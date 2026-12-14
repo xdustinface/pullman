@@ -302,6 +302,11 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   openIssue(12); await settle();
   check("an issue closed from the list is read again when opened", el("iv-acts").innerHTML.includes("Reopen"), el("iv-acts").innerHTML);
   closeInnermostView();
+  await editIssues([{ number: 12, label: "web", on: true }], false); await drain();
+  const read = asked.length;
+  openIssue(12); await drain();
+  check("and so is one labelled from the list", asked.slice(read).includes("/api/issue?number=12"), asked.slice(read).join());
+  closeInnermostView();
   const quick = fetch;
   let land;
   fetch = url => {

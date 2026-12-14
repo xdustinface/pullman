@@ -368,7 +368,7 @@ async function editIssues(edits, undoable) {
   }
   renderIssues();
   loadIssues();
-  if (ISSUE_OPEN && done.some(([e]) => String(e.number) === ISSUE_OPEN)) rereadIssue(ISSUE_OPEN);
+  issuesWritten(done.map(([e]) => e.number));
   const what = done.length === 1 ? `#${done[0][0].number}` : manyIssues(done.length);
   const first = done.length && done[0][0];
   const said = !first ? "" : "label" in first ? (first.on ? `Labelled ${what} ${first.label}` : `Took ${first.label} off ${what}`)
