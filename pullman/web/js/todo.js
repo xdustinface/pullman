@@ -541,11 +541,12 @@ function isTyping(target) {
 
 /* Whether a work card's session may be in the middle of something. The board counts one as at
    rest only after a minute at its prompt, so a session that just finished still says yes. So
-   does one stopped on a menu, an approval or a question, because its turn is still open, and
-   one at its prompt with a workflow or a build in the background. */
+   does one stopped on a menu, an approval or a question, because its turn is still open, one
+   whose plan waits for approval, and one with a workflow or a build in the background. */
 function mayBeWorking(t) {
   return !!(t.running || t.session_unknown)
-    && (!WORK_ATTENTION[t.id] || WORK_CHOOSING.has(t.id) || WORK_BACKGROUND.has(t.id));
+    && (!WORK_ATTENTION[t.id] || WORK_CHOOSING.has(t.id) || WORK_BACKGROUND.has(t.id)
+      || !!(WORK_WAITS[t.id] || {}).plan);
 }
 
 /* The work cards that go with this merged or closed card. One that is pinned, or has another pull

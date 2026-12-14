@@ -153,6 +153,12 @@ fetch = async (url, opts) => {
   el("ask-cancel").click();
   await unseen;
   WORK_BACKGROUND = new Set();
+  WORK_WAITS = { w1: { plan: true } };
+  const planned = confirmDismissPR("77");
+  check("and one whose plan waits for approval", open() && !PENDING_DISMISS.has("77"));
+  el("ask-cancel").click();
+  await planned;
+  WORK_WAITS = {};
   WORK_ATTENTION = {};
   STATE.todos[0].running = false;
   await confirmDismissPR("77");
