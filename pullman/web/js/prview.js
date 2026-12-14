@@ -1090,7 +1090,8 @@ async function readOpening(number, entry) {
   } catch {
     return;
   }
-  if (PR_CONV.get(number) !== entry || entry.data) return;
+  // With `again`, this answer may be older than a task ticked meanwhile. The next read replaces it.
+  if (PR_CONV.get(number) !== entry || entry.data || entry.again) return;
   entry.opening = opening;
   keepAvatars(opening);
   if (String(PRVIEW) === number) drawConversation(number);
@@ -1110,7 +1111,7 @@ async function refreshConversation(number, pr, force = false) {
   if (held && held.head === head && !old && !force) return;
   const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, opening: held ? held.opening : null, error: null };
   PR_CONV.set(number, entry);
-  if (!FIXTURE && !entry.data && !entry.opening) readOpening(number, entry);
+  if (!FIXTURE && !entry.data) readOpening(number, entry);
   try {
     if (FIXTURE) {
       entry.data = ((FIXTURE_STATE && FIXTURE_STATE.pr_conversation) || {})[number]
