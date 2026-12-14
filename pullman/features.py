@@ -51,6 +51,7 @@ ROUTE_FEATURES = {
     "/api/reprioritize": "lanes",
     "/api/history": "lanes",
     "/api/pr-detail": "github",
+    "/api/pr-opening": "github",
     "/api/pr-conversation": "github",
     "/api/pr-files": "github",
     "/api/pr/viewed": "github",
