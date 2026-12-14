@@ -6,11 +6,24 @@ import threading
 import time
 from pathlib import Path
 
-from . import account_moves, account_watch, agents, backends, platforms, sessions, workflow
+from . import (
+    account_moves,
+    account_watch,
+    accounts,
+    agents,
+    backends,
+    platforms,
+    sessions,
+    workflow,
+)
 from .accounts import checks, store
-from .accounts import name as account_name
-from .actions.accounts import conversation_file, move_conversation, move_session
-from .actions.claude import CLAUDE_BOOT_TIMEOUT
+from .actions.accounts import (
+    conversation_file,
+    move_conversation,
+    move_session,
+    running_agent,
+)
+from .actions.claude import CLAUDE_BOOT_TIMEOUT, session_agent
 from .actions.common import ActionError
 from .actions.pr_sessions import reopen, resume_launch, send_to_driver
 from .agent_driver import BUSY_STATES, AgentError, log_path
@@ -22,7 +35,7 @@ LOGIN_CHECK_SECONDS = 30.0
 LIMIT_CHECK_SECONDS = 10.0
 
 CARRY_ON_PROMPT = (
-    "Your last turn was cut off by the Claude account's usage limit. You are on a fresh account"
+    "Your last turn was cut off by the account's usage limit. You are on a fresh account"
     " now. Check where you were and carry on with what was interrupted, restarting any subagent"
     " or workflow that died with it."
 )
@@ -34,11 +47,12 @@ def advance_account_move(
     """Restarts the next session at rest onto the new account and returns the move's status.
 
     `live_sessions` holds terminal and driver sessions, and `facts` covers the terminal ones.
-    At most one restart starts per poll. Each one boots a Claude and replays its whole
+    At most one restart starts per poll. Each one boots an agent and replays its whole
     conversation, so many at once would load the machine.
     """
     rows = owe_login_restarts(server, engine, live_sessions)
-    rows = adopt_outside_switch(server, engine, live_sessions, rows)
+    for agent in accounts.PROVIDERS:
+        rows = adopt_outside_switch(server, engine, live_sessions, rows, agent)
     rows = find_cut_off(server, engine, live_sessions, facts, rows)
     record = account_moves.pending()
     if record is None:
@@ -67,18 +81,27 @@ def advance_account_move(
                 continue
             sess = by_name.get(name)
             driver = _driver(server, name, facts)
-            # Codex's login is not the board's to switch.
-            if sess is None or (driver is None and name not in facts) or _codex(driver):
-                # Whatever reopens it starts a new Claude, which reads the new login.
+            if sess is None or (driver is None and name not in facts):
+                # Whatever reopens it starts a new agent, which reads the new login.
                 done.append(name)
+                continue
+            try:
+                agent = _agent(sess, driver)
+            except ActionError as exc:
+                held[name] = str(exc)
                 continue
             launched_in, root = _launched(server, engine, name, driver)
             ended = driver is None and facts[name][0]
-            # Only a Claude positively seen gone is settled, never on an unreadable table.
-            if not ended and (rows is None or root is None):
+            if _codex(driver):
+                # The shared daemon can run it, so its processes are not told apart by a pid.
+                command, busy_below = "", _left_running(driver)
+            elif not ended and (rows is None or root is None):
+                # Only an agent positively seen gone is settled, never on an unreadable table.
                 held[name] = "what is running in it could not be read"
                 continue
-            claude, busy_below = account_moves.claude_under(rows or [], root)
+            else:
+                running, busy_below = account_moves.agent_under(rows or [], root, agent)
+                command = running and running["command"]
             term = server.terminals.get(name)
             try:
                 found = launched_in and move_conversation(sess, launched_in, repo_root)
@@ -89,19 +112,22 @@ def advance_account_move(
             stuck = account_moves.stuck(record, name, transcript or None)
             verdict, why = account_moves.decide(
                 ended=ended,
-                running_claude=claude is not None,
+                running=command is not None,
                 conversation=bool(found),
                 tree=bool(found) and found[1].is_dir(),
                 reader=driver is None and bool(term and term.has_readers),
                 busy_below=busy_below,
                 turn_open=(
-                    account_moves.turn_open(transcript) if transcript and not driver else None
+                    account_moves.turn_open(transcript, agent)
+                    if transcript and not driver
+                    else None
                 ),
                 screen="" if driver else facts[name][2],
                 at_rest=waiting.get(name) is not None,
                 stuck=stuck,
                 cut_off=name in cut_off,
                 state=driver and driver.state(),
+                agent=agent,
             )
             if verdict == account_moves.DONE:
                 done.append(name)
@@ -110,7 +136,7 @@ def advance_account_move(
             elif verdict == account_moves.MOVE and ready is None:
                 # Lets the move thread tell whether the session has woken since.
                 size = transcript.stat().st_size if transcript.exists() else -1
-                ready = (sess, launched_in, claude["command"], transcript, size, stuck, driver)
+                ready = (sess, launched_in, command, transcript, size, stuck, driver, agent)
             else:
                 held[name] = why or "waiting for another session to finish moving"
         account_moves.settle(done=done, left=left)
@@ -122,6 +148,7 @@ def advance_account_move(
                 ready[5],
                 carry_on=ready[0].name in cut_off,
                 driven=ready[6] is not None,
+                agent=ready[7],
             )
             held[ready[0].name] = "restarting now"
         server.move_waiting = held
@@ -141,32 +168,42 @@ def advance_account_move(
     }
 
 
-def adopt_outside_switch(server, engine, live_sessions: list, rows: list[dict] | None):
+def adopt_outside_switch(
+    server, engine, live_sessions: list, rows: list[dict] | None, agent: str
+) -> list[dict] | None:
     """Owes a move to the sessions a switch this board did not make left on the old account.
 
     The account in use is shared, so a terminal or another board can switch it. Only sessions
-    whose process started before that are owed a move. Returns the process table if read.
+    of `agent` that started before that are owed a move. Returns the process table if read.
     """
     try:
-        in_use = store.in_use(agents.CLAUDE)
+        in_use = store.in_use(agent)
     except UnreadableState:
         return rows
     at = in_use.switched_at
     if at is None:
         return rows
-    own = account_moves.last_switch()
+    own = account_moves.last_switch(agent)
     if own is not None and at <= own["at"]:
         return rows
     rows = rows or account_moves.process_table()
     if rows is None:
         # Which sessions predate it cannot be told yet, so the next poll tries again.
         return rows
-    roots = {
-        s.name: _launched(server, engine, s.name, server.drivers.running(s.name))[1]
-        for s in live_sessions
-    }
-    account = account_name(checks.known(in_use.account))
-    if account_moves.adopt_switch(at, account, account_moves.started_before(rows, roots, at)):
+    roots: dict[str, int | None] = {}
+    old: list[str] = []
+    for sess in live_sessions:
+        driver = server.drivers.running(sess.name)
+        if running_agent(sess, server.drivers) != agent:
+            continue
+        if _codex(driver):
+            if _home(server, sess.name) != in_use.account.home:
+                old.append(sess.name)
+        else:
+            roots[sess.name] = _launched(server, engine, sess.name, driver)[1]
+    old += account_moves.started_before(rows, roots, at)
+    account = accounts.name(checks.known(in_use.account))
+    if account_moves.adopt_switch(at, account, old, agent):
         print(f"board: took on a switch to {account} made outside this board", flush=True)
     return rows
 
@@ -174,10 +211,9 @@ def adopt_outside_switch(server, engine, live_sessions: list, rows: list[dict] |
 def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[dict] | None):
     """Finds the sessions a usage limit cut off, and owes a move to those on the old account.
 
-    A limit error older than the Claude running now was cleared by a restart since, so the
-    session is not cut off. A Codex session is only reported, since the board switches only
-    Claude's account. A driver session's limit comes from its event log. Returns the process
-    table if read.
+    A limit error older than the agent running now was cleared by a restart since, so the
+    session is not cut off. A driver session's limit comes from its event log. Returns the
+    process table if read.
     """
     watch = server.account_watch
     now = time.time()
@@ -185,62 +221,68 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         return rows
     watch.limits_checked_at = now
     repo_root = server.board.cfg.repo_root
-    hits: dict[str, tuple[int | None, float]] = {}
+    # Each session's agent, and when the limit cut it off.
+    hits: dict[str, tuple[str, float]] = {}
     cut: dict[str, str] = {}
     for sess in live_sessions:
         driver = _driver(server, sess.name, facts)
         if driver is not None:
             hit = account_moves.limit_hit(log_path(sess.name), log=True)
-            if hit and _codex(driver):
-                cut[sess.name] = account_watch.CUT_CODEX
-            elif hit:
-                hits[sess.name] = (server.drivers.root(sess.name), hit[0])
+            if hit:
+                hits[sess.name] = (driver.agent, hit[0])
             continue
         if sess.name not in facts or facts[sess.name][0]:
             continue
+        launched_in, _ = engine.launched(sess.name)
         try:
-            cid = workflow.claude_id(sess.pr, sess.kind)
-        except UnreadableState:
-            continue
-        if agents.of_conversation(cid) == agents.CODEX:
-            rollout = agents.codex_rollout(cid)
-            if rollout and account_moves.limit_hit(rollout, agents.CODEX):
-                cut[sess.name] = account_watch.CUT_CODEX
-            continue
-        launched_in, root = engine.launched(sess.name)
-        try:
+            agent = agents.of_conversation(workflow.claude_id(sess.pr, sess.kind))
             transcript = launched_in and conversation_file(sess, launched_in, repo_root)
         except UnreadableState:
             continue
-        hit = transcript and account_moves.limit_hit(transcript)
+        hit = transcript and account_moves.limit_hit(transcript, agent)
         if hit:
-            hits[sess.name] = (root, hit[0])
+            hits[sess.name] = (agent, hit[0])
+    watch.agents = {name: agent for name, (agent, _) in hits.items()}
     watch.hit_at = {name: hit_at for name, (_, hit_at) in hits.items()}
     if not hits:
         watch.cut_off = cut
         return rows
     rows = rows or account_moves.process_table()
-    switch = account_moves.last_switch()
-    for name, (root, hit_at) in hits.items():
-        claude, _ = account_moves.claude_under(rows or [], root)
-        started = claude and claude.get("started")
+    for name, (agent, hit_at) in hits.items():
+        driver = _driver(server, name, facts)
+        started, previous = _started(server, engine, name, driver, agent, rows)
         if started is None:
             cut[name] = account_watch.CUT_UNKNOWN
         elif hit_at >= started:
-            cut[name] = (
-                account_watch.CUT_PREVIOUS
-                if switch is not None and started < switch["at"]
-                else account_watch.CUT_ACTIVE
-            )
-    account_moves.owe_revival(
-        [name for name, where in cut.items() if where == account_watch.CUT_PREVIOUS]
-    )
+            cut[name] = account_watch.CUT_PREVIOUS if previous else account_watch.CUT_ACTIVE
+    for agent in accounts.PROVIDERS:
+        stalled = [n for n, where in cut.items() if where == account_watch.CUT_PREVIOUS]
+        account_moves.owe_revival([n for n in stalled if hits[n][0] == agent], agent=agent)
     running_out = {name for name, where in cut.items() if where == account_watch.CUT_ACTIVE}
     if server.board.accounts is not None and running_out - set(watch.cut_off):
         # The limits last read can predate the cut-off, and the offer is made from them.
         server.board.accounts.refresh()
     watch.cut_off = cut
     return rows
+
+
+def _started(
+    server, engine, name: str, driver, agent: str, rows: list[dict] | None
+) -> tuple[float | None, bool]:
+    """Returns when a session's agent started, and whether it runs on the account before the last
+    switch."""
+    if _codex(driver):
+        started = server.drivers.account(name)[1]
+        try:
+            return started, _home(server, name) != store.in_use(agent).account.home
+        except UnreadableState:
+            return None, False
+    running, _ = account_moves.agent_under(
+        rows or [], _launched(server, engine, name, driver)[1], agent
+    )
+    started = running and running.get("started")
+    switch = account_moves.last_switch(agent)
+    return started, bool(started and switch and started < switch["at"])
 
 
 def owe_login_restarts(server, engine, live_sessions: list) -> list[dict] | None:
@@ -265,17 +307,18 @@ def move_in_background(
     server,
     sess,
     launched_in: Path,
-    claude_command: str,
+    agent_command: str,
     transcript: Path,
     judged_size: int,
     repo_root: Path,
     stuck: bool = False,
     carry_on: bool = False,
     driven: bool = False,
+    agent: str = agents.CLAUDE,
 ) -> None:
     """Restarts one session onto the new account, and with `carry_on` tells it to carry on.
 
-    A `driven` session resumes through a new driver, whose host starts a new Claude. The session
+    A `driven` session resumes through a new driver, which starts a new agent. The session
     stays claimed until the prompt is sent, so nothing else types into it first.
     """
     if not account_moves.claim(sess.name):
@@ -305,11 +348,11 @@ def move_in_background(
                     return
                 # A background task's notification can start a turn after the verdict.
                 # Killing it then would cut the turn off, so it stays owed for the next poll.
-                if not account_moves.still_at_rest(transcript, judged_size, stuck):
+                if not account_moves.still_at_rest(transcript, judged_size, stuck, agent):
                     return
                 # A bridge nobody is reading still holds the old pane open.
                 term_manager.close(sess.name)
-                move_session(engine, sess, repo_root, launched_in, claude_command)
+                move_session(engine, sess, repo_root, launched_in, agent_command)
             account_moves.settle(moved=[sess.name])
             if carry_on and not _carry_on(server, engine, sess.name, driven):
                 account_moves.note_unprompted(sess.name)
@@ -342,15 +385,39 @@ def _driver(server, name: str, facts: dict):
     return None if name in facts else server.drivers.running(name)
 
 
+def _agent(sess, driver) -> str:
+    """Returns the agent a session runs. Raises `ActionError` when its record cannot be read."""
+    return driver.agent if driver is not None else session_agent(sess.pr, sess.kind)
+
+
 def _codex(driver) -> bool:
     return driver is not None and driver.agent == agents.CODEX
+
+
+def _home(server, name: str) -> Path | None:
+    """Returns the account folder a Codex driver session runs on, None for Codex's own login."""
+    home = server.drivers.account(name)[0]
+    return home and Path(home)
+
+
+def _left_running(driver) -> bool:
+    """Whether a Codex driver session at rest left commands running, which a move would end.
+
+    Also when Codex does not say, since a build would be lost without a word.
+    """
+    if driver.state() in BUSY_STATES:
+        return False
+    try:
+        return driver.background_commands() > 0
+    except AgentError:
+        return True
 
 
 def _launched(server, engine, name: str, driver) -> tuple[Path | None, int | None]:
     """Returns the folder a session runs in and the pid at the root of its processes.
 
     `driver` runs the session, or is None for a terminal session. A driver session's root is
-    its Claude host.
+    its Claude host, and unknown for Codex.
     """
     if driver is not None:
         return server.drivers.launched(name), server.drivers.root(name)

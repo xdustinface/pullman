@@ -1270,7 +1270,7 @@ class ClaudeDriver:
             sock.close()
         self._replies.fail_all({"error": "detached from the Claude host"})
 
-    def stop(self) -> None:
+    def stop(self, hand_over: bool = False) -> None:  # noqa: ARG002 - it always does
         """Ends the conversation's Claude and waits for its host to exit.
 
         Another process may resume the conversation once this returns, so Claude must be gone.

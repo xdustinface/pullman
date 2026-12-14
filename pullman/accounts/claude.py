@@ -26,8 +26,6 @@ from .base import (
     neutral_dir,
 )
 
-ACCOUNT_SCRIPT = Path(__file__).parent.parent / "shell" / "claude-account.sh"
-
 STATUS_SECONDS = 30.0
 USAGE_SECONDS = 30.0
 
@@ -134,11 +132,6 @@ class ClaudeAccounts(Provider):
         else:
             found["ANTHROPIC_CONFIG_DIR"] = store.not_ours(os.environ.get("ANTHROPIC_CONFIG_DIR"))
         return found
-
-    def launch_words(self, home: Path | None) -> list[str]:
-        if home is None:
-            return super().launch_words(home)
-        return ["sh", str(ACCOUNT_SCRIPT), home.name]
 
     def prepare(self, home: Path) -> None:
         own = own_folder()

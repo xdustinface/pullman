@@ -1460,13 +1460,13 @@ LIMIT_MENU='⏺ Teammate @law-usa-2 failed: You'"'"'ve hit your Fable limit · r
 out=$(REST="$REST" WORKING="$WORKING" MENU="$MENU" DRAFT="$DRAFT" LIMIT_MENU="$LIMIT_MENU" py "
 import os
 from pullman import account_moves as m
-at = dict(ended=False, running_claude=True, conversation=True, tree=True, reader=False, turn_open=False,
+at = dict(ended=False, running=True, conversation=True, tree=True, reader=False, turn_open=False,
           busy_below=False, screen=os.environ['REST'], at_rest=True)
 def v(**over):
     return m.decide(**{**at, **over})[0]
 print('rest', v())
 print('ended', v(ended=True))
-print('noclaude', v(running_claude=False))
+print('noclaude', v(running=False))
 print('noconv', v(conversation=False))
 print('notree', v(tree=False))
 print('reader', v(reader=True))
@@ -1531,11 +1531,11 @@ rows = [
     {'pid': 42, 'ppid': 41, 'command': '/bin/zsh -c source ~/.claude/shell-snapshots/snapshot-zsh-1.sh && eval sleep 600'},
     {'pid': 43, 'ppid': 41, 'command': 'npm exec @playwright/mcp@latest'},
 ]
-c, busy = m.claude_under(rows, 1); print('quiet', c['pid'], busy)
-c, busy = m.claude_under(rows, 10); print('busy', c['pid'], busy)
-c, busy = m.claude_under(rows, 20); print('none', c, busy)
-c, busy = m.claude_under(rows, 30); print('helpers', c['pid'], busy)
-c, busy = m.claude_under(rows, 40); print('shell', c['pid'], busy)
+c, busy = m.agent_under(rows, 1); print('quiet', c['pid'], busy)
+c, busy = m.agent_under(rows, 10); print('busy', c['pid'], busy)
+c, busy = m.agent_under(rows, 20); print('none', c, busy)
+c, busy = m.agent_under(rows, 30); print('helpers', c['pid'], busy)
+c, busy = m.agent_under(rows, 40); print('shell', c['pid'], busy)
 print('model', m.model_of(rows[1]['command']), m.model_of('claude --model=sonnet'), m.model_of('claude'))
 ")
 expect "empty False" "an empty input box is not a draft"
@@ -2293,7 +2293,7 @@ expect "later None" "a turn started after the limit clears it"
 expect "restarted True" "a restart alone does not, since the process start time tells that apart"
 
 # A driver session at rest is ended and resumed through a new driver, a busy one waits, a Codex
-# one is counted but never moved, and a terminal session moves in the same switch.
+# one moves in a switch of its own, and a terminal session moves in the same switch.
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
 from pullman import account_mover, account_watch, agent_driver, backends, sessions, workflow, account_moves as m
@@ -2305,7 +2305,7 @@ end = {'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}
 weekly = 'You' + chr(39) + 've hit your weekly limit · resets 6am'
 account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
 account_mover.move_conversation = lambda sess, where, root: ('cid', where)
-for n in ('rocket-pr-1', 'rocket-pr-2', 'rocket-pr-3', 'rocket-pr-5', 'rocket-pr-6'):
+for n in ('rocket-pr-1', 'rocket-pr-2', 'rocket-pr-3', 'rocket-pr-4', 'rocket-pr-5', 'rocket-pr-6'):
     (d / (n + '.jsonl')).write_text(line(end))
 def limited(name, error, limits=None):
     log = agent_driver.EventLog(agent_driver.log_path(name))
@@ -2320,6 +2320,7 @@ class Stub:
     def state(self): return self.now
     def send(self, text): self.sent.append(text)
     def steer(self, text): self.sent.append(text)
+    def background_commands(self): return 0
 # 1 terminal. 2 driver cut off. 3 driver working. 4 Codex driver cut off. 5 driver with a
 # background build under its host. 6 driver on a pinned card.
 board = Drivers()
@@ -2336,6 +2337,8 @@ live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.
 pid = {n: 100 * (i + 1) for i, n in enumerate(names)}
 board.root = lambda name: None if name == 'rocket-pr-4' else pid[name]
 board.launched = lambda name: d
+# The daemon runs the Codex one, so its account is the folder it was opened on.
+board.account = lambda name: ('/accounts/codex-1', 4000.0) if name == 'rocket-pr-4' else (None, None)
 rows = [r for n in names if n != 'rocket-pr-4' for r in (
     {'pid': pid[n], 'ppid': 1, 'command': 'python3 -m pullman.agenthost', 'started': 4000.0},
     {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude -p --resume x', 'started': 4000.0})]
@@ -2364,7 +2367,10 @@ server = types.SimpleNamespace(terminals=Terms(), board=Board(), move_waiting={}
                                account_watch=account_watch.Watch(), login_checked_at=time.time())
 m._path().unlink(missing_ok=True)
 m.record_switch('work', 'home', now=5000.0)
-m.begin('work', names, now=5000.0)
+m.begin('work', [n for n in names if n != 'rocket-pr-4'], now=5000.0)
+m.record_switch('codex-own', 'codex-1', now=5000.0, agent='codex')
+m.begin('codex-own', ['rocket-pr-4'], now=5000.0, agent='codex')
+print('both', m.pending()['account'], m.pending()['total'])
 facts = {'rocket-pr-1': (False, 0.0, os.environ['REST'])}
 waiting = {n: 1.0 for n in names}
 
@@ -2377,7 +2383,8 @@ first = poll()
 print('cut', sorted(server.account_watch.cut_off.items()))
 print('first', sorted(first['waiting'].items()))
 print('reopened', reopened, stubs['rocket-pr-2'].sent == [account_mover.CARRY_ON_PROMPT])
-print('codex', 'rocket-pr-4' in m.pending()['sessions'], stubs['rocket-pr-4'].sent)
+poll()
+print('codex', reopened[-1][0], stubs['rocket-pr-4'].sent == [account_mover.CARRY_ON_PROMPT])
 poll(); poll()
 print('then', moved, [r[0] for r in reopened], sorted(m.pending()['sessions']), sorted(m.pending()['moved']), stubs['rocket-pr-6'].sent)
 stubs['rocket-pr-3'].now = 'idle'
@@ -2393,14 +2400,15 @@ stubs['rocket-pr-3'].now = 'waiting_approval'
 poll(); poll()
 print('stuck', [r[0] for r in reopened[before:]], sorted(m.pending()['sessions']))
 ")
-expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'codex')]" \
-	"a driver session's limit is read from its log, a Claude one on the account left and a Codex one counted apart"
-expect "first [('rocket-pr-1', 'waiting for another session to finish moving'), ('rocket-pr-2', 'restarting now'), ('rocket-pr-3', 'it is working'), ('rocket-pr-5', 'it is still running something in the background'), ('rocket-pr-6', 'waiting for another session to finish moving')]" \
+expect "both work and codex-own 6" "a Codex switch joins a Claude one still under way"
+expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'previous')]" \
+	"a driver session's limit is read from its log, and either agent's is on the account left"
+expect "first [('rocket-pr-1', 'waiting for another session to finish moving'), ('rocket-pr-2', 'restarting now'), ('rocket-pr-3', 'it is working'), ('rocket-pr-4', 'waiting for another session to finish moving'), ('rocket-pr-5', 'it is still running something in the background'), ('rocket-pr-6', 'waiting for another session to finish moving')]" \
 	"the cut-off driver session moves first, a working one waits, and so does one with a build running under its host"
 expect "reopened [('rocket-pr-2', 'cid-2', 'agent')] True" \
 	"it resumes its own conversation through a driver, and is told to carry on"
-expect "codex False []" "a Codex driver session is never moved"
-expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-6'] []" \
+expect "codex rocket-pr-4 True" "the cut-off Codex one goes next, and is told to carry on"
+expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] []" \
 	"the terminal session and the pinned driver one move in the same switch, one per poll, with no prompt"
 expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
 expect "stuck ['rocket-pr-3', 'rocket-pr-6'] ['rocket-pr-5']" \
@@ -2418,27 +2426,34 @@ def report(accounts, cut_off={}, enabled=True, provider='claude', switched_at=No
     c = cache.Cache('offer-test')
     c.get('accounts', 60, lambda: {'providers': [{'id': provider, 'in_use': accounts[0]['id'], 'switched_at': switched_at, 'accounts': accounts}]}, blocking=True)
     board = types.SimpleNamespace(accounts=object() if enabled else None, cache=c)
-    watch = w.Watch(cut_off=dict.fromkeys(cut_off, w.CUT_ACTIVE), hit_at=cut_off)
+    watch = w.Watch(cut_off=dict.fromkeys(cut_off, w.CUT_ACTIVE), agents=dict.fromkeys(cut_off, provider), hit_at=cut_off)
     return w.report(types.SimpleNamespace(board=board, account_watch=watch, move_waiting={}))
 print('quiet', report([acct('claude', 20), acct('claude-1', 5)]))
-print('near', report([acct('claude', 92), acct('claude-1', 5)])['offer'])
+print('near', report([acct('claude', 92), acct('claude-1', 5)])['offers'])
 got = report([acct('claude', 20), acct('claude-1', 5)], cut_off={'rocket-pr-1': 1001.0})
-print('cut', got['offer']['why'], '|', got['offer']['account'], '|', sorted(got['cut_off']))
+print('cut', got['offers'][0]['why'], '|', got['offers'][0]['account'], '|', sorted(got['cut_off']))
 got = report([acct('claude', 20), acct('claude-1', 5)], cut_off={'rocket-pr-1': 999.0})
-print('reset', got['offer'], '|', sorted(got['cut_off']))
-print('switched', report([acct('claude-1', 20), acct('claude', 5)], cut_off={'rocket-pr-1': 1001.0}, switched_at=1002.0)['offer'])
+print('reset', got['offers'], '|', sorted(got['cut_off']))
+print('switched', report([acct('claude-1', 20), acct('claude', 5)], cut_off={'rocket-pr-1': 1001.0}, switched_at=1002.0)['offers'])
 print('off', report([acct('claude', 92), acct('claude-1', 5)], enabled=False))
-print('codex', report([acct('codex', 92), acct('codex-1', 5)], provider='codex'))
+print('codex', report([acct('codex', 92), acct('codex-1', 5)], provider='codex')['offers'][0]['account'])
+watch = w.Watch(cut_off={'rocket-pr-1': w.CUT_ACTIVE}, agents={'rocket-pr-1': 'codex'}, hit_at={'rocket-pr-1': 1001.0})
+c = cache.Cache('two-test')
+c.get('accounts', 60, lambda: {'providers': [
+    {'id': p, 'in_use': p, 'switched_at': None, 'accounts': [acct(p, 20), acct(p + '-1', 5)]} for p in ('claude', 'codex')]}, blocking=True)
+got = w.report(types.SimpleNamespace(board=types.SimpleNamespace(accounts=object(), cache=c), account_watch=watch, move_waiting={}))
+print('own', [o['account'] for o in got['offers']])
 print('untouched', m.last_switch(), m.pending())
 ")
 expect "quiet None" "with room left there is nothing to say"
-expect "near {'provider': 'claude', 'in_use': 'claude', 'why': 'it used 92% of its weekly limit', 'model': None, 'account': 'claude-1'}" \
+expect "near [{'provider': 'claude', 'in_use': 'claude', 'why': 'it used 92% of its weekly limit', 'model': None, 'account': 'claude-1'}]" \
 	"near a limit the page is told why, and which account has room"
 expect "cut a session ran into its usage limit | claude-1 | ['rocket-pr-1']" "and once a limit cut a session off"
-expect "reset None | ['rocket-pr-1']" "but not once a later check shows room again, though the session is still named"
-expect "switched None" "nor for a limit hit before the switch, which was on the account left"
+expect "reset [] | ['rocket-pr-1']" "but not once a later check shows room again, though the session is still named"
+expect "switched []" "nor for a limit hit before the switch, which was on the account left"
 expect "off None" "a board with accounts off offers nothing"
-expect "codex None" "nor does one whose agent cannot change accounts yet"
+expect "codex codex-1" "Codex accounts are offered the same way"
+expect "own ['codex-1']" "a Codex session cut off asks for another Codex account, never a Claude one"
 expect "untouched None None" "and the board itself never switches"
 
 echo "== a switch made outside the board moves its sessions too =="
@@ -2463,7 +2478,7 @@ work = replace(store.new_home('claude'), email='work@example.org')
 store.save(work)
 def switched(account, at):
     store._write(store.added(), {'claude': {'id': account, 'at': at}} if at else {})
-    account_mover.adopt_outside_switch(server, Engine(), live, None)
+    account_mover.adopt_outside_switch(server, Engine(), live, None, 'claude')
 switched('claude', None)
 print('none', m.last_switch())
 switched(work.id, at)
@@ -2483,7 +2498,7 @@ switched(work.id, at + 400)
 print('blind', m.last_switch()['at'])
 listing = store.root() / 'accounts.json'
 listing.write_text('{')
-account_mover.adopt_outside_switch(server, Engine(), live, rows)
+account_mover.adopt_outside_switch(server, Engine(), live, rows, 'claude')
 print('torn', m.last_switch()['at'])
 listing.unlink(); store.delete_home(work)
 ")
@@ -2760,7 +2775,7 @@ print('stuck', m.stuck(rec, 'cut-off', t))
 print('fresh', m.stuck(rec, 'cut-off', t, now=time.time() - m.LOGIN_STUCK_SECONDS))
 print('account', m.stuck({'sessions': ['cut-off']}, 'cut-off', t))
 print('missing', m.stuck(rec, 'cut-off', None))
-at = dict(ended=False, running_claude=True, conversation=True, tree=True, reader=False, turn_open=True,
+at = dict(ended=False, running=True, conversation=True, tree=True, reader=False, turn_open=True,
           busy_below=True, screen='working', at_rest=False)
 print('decide', m.decide(**at, stuck=True)[0], m.decide(**at)[0])
 print('reader', m.decide(**{**at, 'reader': True}, stuck=True)[0])

@@ -753,27 +753,75 @@ if account_moves.limit_hit(usage(0, window(1, 10080), extra=(limit,))) is not No
     raise SystemExit("a Codex rollout read as a Claude transcript found a limit")
 print("ok")'
 
-probe "a cut-off Codex session is reported, never moved and never a reason to switch Claude" "$USAGE"'
-import types
+probe "a Codex terminal session is at rest only when its rollout closed the turn and nothing is typed or running" "$USAGE"'
+event = lambda kind: {"type": "event_msg", "payload": {"type": kind}}
+said = {"type": "response_item", "payload": {"type": "message", "role": "assistant"}}
+for events, want in (((), None), (("task_started",), True), (("task_started", "task_complete", "token_count"), False),
+                     (("task_started", "turn_aborted"), False), (("task_complete", "user_message"), True)):
+    got = account_moves.turn_open(usage(0, window(1, 10080), extra=[said, *map(event, events)]), agents.CODEX)
+    if got is not want:
+        raise SystemExit(repr(events) + " read as " + repr(got))
+hint = chr(10) + "  gpt-6-luna · /work · ← for agents"
+for text, shown, typed in (("Ask Codex to do anything", hint, False), ("fix the", "", True), ("", "", False)):
+    if account_moves.typed_but_not_sent("› " + text + shown, agents.CODEX) is not typed:
+        raise SystemExit(repr(text) + " did not read as typed: " + repr(typed))
+row = lambda pid, ppid, command: {"pid": pid, "ppid": ppid, "command": command, "started": 5.0}
+# An npm install runs the real Codex under a node script of the same name.
+rows = [row(1, 0, "bash -lc codex"), row(2, 1, "node /opt/bin/codex resume x"), row(3, 2, "/opt/lib/codex resume x"), row(4, 3, "npx some-server")]
+found, busy = account_moves.agent_under(rows, 1, agents.CODEX)
+if (found["pid"], busy) != (3, False) or not account_moves.agent_under([*rows, row(5, 3, "/bin/zsh -lc make")], 1, agents.CODEX)[1]:
+    raise SystemExit("found " + repr((found, busy)))
+if account_moves.agent_under(rows, 1)[0] is not None:
+    raise SystemExit("a Codex session read as running Claude")
+print("ok")'
+
+probe "a cut-off Codex session moves to the Codex account switched to, on its thread, and one on the account in use does not" "$USAGE"'
+import calendar, types
 from pullman import account_mover, account_watch
+from pullman.drivers import Drivers
+agents.adopt("python3", "codex")
 cid = rollout(tree, "build it")
 with agents.codex_rollout(cid).open("a") as fh:
-    fh.write(json.dumps(limit) + "\n")
+    fh.write(json.dumps(limit) + "\n" + json.dumps({"type": "event_msg", "payload": {"type": "task_complete"}}) + "\n")
 workflow.set_claude_id("21", "main", cid)
 workflow.set_claude_id("22", "main", rollout(tree, "other"))
+ran = []
 class Engine:
-    def launched(self, name): raise SystemExit("a Codex session was looked up as a Claude one")
-server = types.SimpleNamespace(board=types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=tree), accounts=None),
-                               account_watch=account_watch.Watch(), move_waiting={})
+    def launched(self, name): return tree, 10
+    def relaunch(self, name, cwd, line): ran.append((name, cwd, line))
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text): return text == account_mover.CARRY_ON_PROMPT
+engine = Engine()
+account_mover.backends.current = lambda: engine
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=tree), accounts=None, forget_sessions=lambda: None)
+server = types.SimpleNamespace(board=board, account_watch=account_watch.Watch(), move_waiting={}, login_checked_at=time.time(),
+                               drivers=Drivers(), terminals=types.SimpleNamespace(get=lambda n: None, close=lambda n: None))
+hit = calendar.timegm(time.strptime("2026-12-08T10:00:00", "%Y-%m-%dT%H:%M:%S"))
+account_moves.process_table = lambda: [{"pid": 10, "ppid": 1, "command": "bash", "started": hit - 60},
+                                       {"pid": 11, "ppid": 10, "command": "codex resume x", "started": hit - 60}]
 names = [live("21", "main"), live("22", "main")]
-account_mover.find_cut_off(server, Engine(), names, {s.name: (False, 0.0, "") for s in names}, None)
-if server.account_watch.cut_off != {"rocket-pr-21": account_watch.CUT_CODEX}:
-    raise SystemExit("found " + repr(server.account_watch.cut_off))
-if account_moves.pending() is not None or account_watch.CUT_ACTIVE in server.account_watch.cut_off.values():
-    raise SystemExit("a Codex session was owed a move or asked for a Claude switch")
-report = account_watch.report(server)["cut_off"]
-if report != {"rocket-pr-21": "it ran out of Codex usage, so it waits for Codex" + chr(39) + "s limit to reset"}:
-    raise SystemExit("reported " + repr(report))
+facts = {s.name: (False, 0.0, "› Ask Codex to do anything" + chr(10) + "  gpt-6-luna · ← for agents") for s in names}
+account_mover.find_cut_off(server, engine, names, facts, None)
+if server.account_watch.cut_off != {"rocket-pr-21": account_watch.CUT_ACTIVE} or account_moves.pending():
+    raise SystemExit("before a switch " + repr((server.account_watch.cut_off, account_moves.pending())))
+account_moves.record_switch("claude-work", "claude-own", now=hit + 60)
+server.account_watch.limits_checked_at = 0
+account_mover.find_cut_off(server, engine, names, facts, None)
+if server.account_watch.cut_off != {"rocket-pr-21": account_watch.CUT_ACTIVE}:
+    raise SystemExit("a Claude switch counted for Codex")
+account_moves.record_switch("codex-work", "codex-own", now=hit + 60, agent=agents.CODEX)
+server.account_watch.limits_checked_at = 0
+got = account_mover.advance_account_move(server, engine, names, facts, {})
+for _ in range(200):
+    if not account_moves.is_moving("rocket-pr-21"):
+        break
+    time.sleep(0.02)
+record = account_moves.pending()
+if (record["account"], record["moved"], record.get("unprompted")) != ("codex-work", ["rocket-pr-21"], None):
+    raise SystemExit("moved " + repr(record))
+(name, cwd, line), = ran
+if (name, cwd) != ("rocket-pr-21", tree) or " resume " not in line or not line.endswith(agents.codex_id(cid)):
+    raise SystemExit("relaunched " + repr(ran))
 print("ok")'
 
 finish

@@ -218,7 +218,7 @@ A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry"
 | `401` | The token is missing or wrong |
 | `403` | The `Host`, `Content-Type` or `Origin` is not acceptable |
 | `404` | The config gives the action no command |
-| `409` | The board will not do it now. The `error` says why: zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another Claude account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, zmx failed, or the session is busy (with `retry`) |
+| `409` | The board will not do it now. The `error` says why: zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, zmx failed, or the session is busy (with `retry`) |
 | `500` | The board hit an error of its own |
 
 ## Session environment
@@ -415,7 +415,7 @@ pullman accounts login <account>
 pullman accounts remove <account>
 ```
 
-`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. It takes Claude accounts only so far. The ids `claude` and `codex` are the logins your terminal uses in `~/.claude` and `~/.codex`, which `remove` refuses. It also refuses the account in use, and one a session still runs on, such as a session that has not moved over yet after a switch.
+`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. Claude and Codex each have an account in use of their own. The ids `claude` and `codex` are the logins your terminal uses in `~/.claude` and `~/.codex`, which `remove` refuses. It also refuses the account in use, and one a session still runs on, such as a session that has not moved over yet after a switch.
 
 `--json` prints `{"accounts": [...]}`. Each entry has:
 
@@ -433,15 +433,16 @@ pullman accounts remove <account>
 | `0` | Done |
 | `1` | The sign-in did not finish, the account is already added or unknown, `remove` refused it, or the list could not be read |
 
-### `pullman claude`
+### `pullman claude` and `pullman codex`
 
-Runs Claude Code on the account in use, with whatever arguments follow. Plain `claude` keeps using the login in `~/.claude`.
+Run Claude Code or Codex on the account in use, with whatever arguments follow. Plain `claude` and `codex` keep using the logins in `~/.claude` and `~/.codex`.
 
 ```
 pullman claude [<claude arguments>...]
+pullman codex [<codex arguments>...]
 ```
 
-The exit status is Claude's own, or `1` when the account could not be used.
+The exit status is the agent's own, or `1` when the account could not be used.
 
 ### `pullman request converge`
 

@@ -222,8 +222,11 @@ class Drivers:
             pending.settle(reason)
             self._heard(session, {})
 
-    def end(self, session: str) -> bool:
-        """Stops the conversation `session` runs and lets go of its driver. Whether one ran."""
+    def end(self, session: str, hand_over: bool = False) -> bool:
+        """Stops the conversation `session` runs and lets go of its driver. Whether one ran.
+
+        With `hand_over` it returns once another process can resume the conversation.
+        """
         with self._changed:
             driver = self._drivers.pop(session, None)
         if isinstance(driver, Starting):
@@ -233,7 +236,7 @@ class Drivers:
                 return False
         if driver is None or driver.state() == "exited":
             return False
-        driver.stop()
+        driver.stop(hand_over)
         return True
 
     def live(self) -> list[sessions.Session]:
@@ -287,6 +290,15 @@ class Drivers:
         """
         driver = self.running(session)
         return driver.host_pid() if isinstance(driver, ClaudeDriver) else None
+
+    def account(self, session: str) -> tuple[str | None, float | None]:
+        """Returns the account folder a Codex session runs on, None for the terminal's own login,
+        and when its conversation was opened."""
+        driver = self.running(session)
+        driver = driver.driver if isinstance(driver, Starting) else driver
+        if not isinstance(driver, CodexDriver):
+            return None, None
+        return driver.home, driver.opened_at
 
     def launched(self, session: str) -> Path | None:
         """Returns the directory the conversation of `session` runs in, or None."""

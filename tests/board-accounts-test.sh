@@ -83,6 +83,8 @@ if sys.argv[1] == "login":
     login.write_text(os.environ["SIGN_IN_AS"])
 elif sys.argv[1] == "logout":
     login.unlink(missing_ok=True)
+elif sys.argv[1] == "--run":
+    print("ran", *sys.argv[1:], home)
 else:
     for line in sys.stdin:
         ask = json.loads(line)
@@ -420,6 +422,45 @@ listing.write_text(good)
 accounts.use(store.default("claude"))
 print("ok")'
 
+probe "Codex sessions start on the picked Codex account, which shares everything but the login" '
+import subprocess, sys
+from pullman import sessions, state
+from pullman.actions import claude as launch
+from pullman.codex_driver import CodexDriver
+sessions.adopt("rocket")
+state.adopt(home / "state")
+codex = accounts.PROVIDERS["codex"]
+own = home / ".codex"
+for name in ("config.toml", "state_5.sqlite", "state_5.sqlite-wal", "models_cache.json", "auth.json", "log"):
+    (own / name).touch()
+(own / "app-server-control").mkdir()
+other = accounts.add("codex", signs_in_as("codex-work@example.org"))
+same(sorted(p.name for p in other.home.iterdir() if p.is_symlink()), ["archived_sessions", "config.toml", "plugins", "rules",
+    "sessions", "shell_snapshots", "skills", "state_5.sqlite", "thread-writer-locks"], "linked")
+same(f"env -u CODEX_HOME CODEX_HOME={own} codex" in launch._codex_launch(), True, "the own login")
+accounts.use(other)
+same(f"codex-account.sh {other.id} codex" in launch._codex_launch(resume="x"), True, "a terminal session")
+same("claude-account.sh" in launch._claude_launch("main"), False, "a Claude session")
+class Started:
+    def launch(self, *args, **kwargs): return kwargs
+asked = launch.launch_driver(Started(), launch.Launch("1", "main", "codex", home, None))
+same(asked["home"], str(other.home), "an agent view session")
+for name in codex.login_env:
+    os.environ[name] = "1"
+words = [*codex.launch_words(other.home), sys.executable, "-c", "import json, os; print(json.dumps(dict(os.environ)))"]
+ran = json.loads(subprocess.check_output(words))
+same((ran["CODEX_HOME"], [n for n in codex.login_env if n in ran]), (str(other.home), []), "its environment")
+for name in codex.login_env:
+    del os.environ[name]
+# A board started inside a session on that account still reads the terminal own login.
+out = subprocess.check_output([sys.executable, "-c", "from pullman import agents; print(agents.CODEX_HOME)"],
+    env={**os.environ, "CODEX_HOME": str(other.home)}, text=True)
+same(out.strip(), str(own), "an inherited account folder")
+accounts.use(store.default("codex"))
+accounts.remove(other)
+same((own / "config.toml").exists(), True, "the own settings")
+print("ok")'
+
 probe "an account no session could run on is refused, and the one in use stays" '
 work = accounts.listed("claude")[1]
 (work.home / ".login").rename(work.home / ".away")
@@ -625,7 +666,9 @@ out=$(PYTHONPATH="$BOARD" python3 -m pullman claude --run --resume x 2>&1)
     fail "pullman claude said: $out"
 out=$(pullman remove cli@example.org) && fail "removed the account in use: $out" || pass "the account in use is not removed ($out)"
 pullman use claude >/dev/null
-out=$(pullman use codex) && fail "a Codex switch passed: $out" || pass "Codex sessions cannot change accounts yet ($out)"
+out=$(PYTHONPATH="$BOARD" python3 -m pullman codex --run --resume x 2>&1)
+[ "$out" = "ran --run --resume x $HOME/.codex" ] && pass "pullman codex runs Codex on the account in use, with its own arguments" ||
+    fail "pullman codex said: $out"
 out=$(pullman add claude) && fail "a sign-in that did not finish passed" || pass "a sign-in that did not finish fails ($out)"
 out=$(pullman remove nobody@example.org) && fail "an unknown account was removed" || pass "an unknown account is refused ($out)"
 out=$(pullman remove claude) && fail "removed the own login: $out" || pass "the terminal's own login is not removed ($out)"

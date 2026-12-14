@@ -138,8 +138,6 @@ def use(account: Account) -> Account:
 
     Raises `ProviderError` when no session could run on it.
     """
-    if account.provider != agents.CLAUDE:
-        raise ProviderError("only Claude sessions can change accounts so far")
     report = check(account)
     account = report.account
     if report.state == SIGNED_OUT:

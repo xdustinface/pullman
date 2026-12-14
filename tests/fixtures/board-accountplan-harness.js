@@ -24,7 +24,7 @@ const account = (extra, ...limits) => ({ id: "claude-1", email: "one@example.com
   state: "ok", expires_at: null, subscribed_at: at(2026, 5, 20, 9), error: "",
   usage: { updated_at: t, limits, reset_credits: 0 }, ...extra });
 const view = (extra, ...limits) => accountView(account(extra, ...limits), "claude", t);
-const row = (v, picks = true) => accountRow(v, t, false, picks);
+const row = v => accountRow(v, t, false);
 
 const full = view({}, limit("5 hours", 5, t + 600), limit("Weekly", 63, t + 86400 * 2), limit("Weekly, Fable", 91, null, "Fable"));
 check("a paid plan shows its renewal day", full.renews, "20 Oct");
@@ -56,7 +56,8 @@ check("and names what failed", row(view({ usage: null, error: "Claude did not an
 check("an account not checked yet says that", row(view({ usage: null, state: "unchecked" })).includes("Not checked yet."), true);
 check("the terminal's own login is named before its first check",
   accountView({ id: "claude", email: "", is_default: true, state: "unchecked" }, "claude", t).name, "Your terminal's login");
-check("a provider that cannot switch picks nothing", /data-to|role="radio"/.test(row(full, false)), false);
+check("the account in use is marked and offers no switch to itself",
+  /aria-checked="true"/.test(row({ ...full, active: true })) && !row({ ...full, active: true }).includes("data-to"), true);
 check("unused limit resets are counted", row(view({ usage: { updated_at: t, limits: [], reset_credits: 2 } })).includes("2 unused limit resets."), true);
 check("a name never reaches the page as markup", row(view({ email: "<b>@x.y" })).includes("<b>"), false);
 

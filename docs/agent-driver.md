@@ -156,6 +156,10 @@ A driver session's card shows it waiting on a person from its `state`, the way a
 
 The driver speaks JSON-RPC to `codex app-server`. It joins the shared daemon (one per `CODEX_HOME`, the same one Codex's terminal uses) through `codex app-server proxy`. The proxy relays the daemon's control socket byte for byte, and the socket speaks WebSocket, so the driver sends WebSocket frames over the proxy's stdio. When the proxy cannot connect, as after a reboot, the driver runs `codex app-server daemon start` and tries once more. The daemon outlives the board and keeps the environment it starts in, so it is started without the board's `PULLMAN_*`, `CLAUDE*` and `ZMX_*` variables. A daemon that was never installed (no `packages/app-server-daemon/current` in `CODEX_HOME`) is left alone, since starting it would install one. Failing all that, the driver starts a private `codex app-server`, which speaks one JSON message per line over stdio, and logs a `notice` saying why. That server ends with the board, so a board restart cuts off its running turn.
 
+The daemon runs on the terminal's own login. A conversation on an account added with `pullman accounts` gets a private `codex app-server` in that account's folder instead, with no `notice`, so a board restart ends its running turn. `agents/<session>.json` records the folder as `home` for a reattach.
+
+Only one Codex process can hold a conversation at a time, and the daemon keeps one for 30 minutes after its last listener left. So the driver opens each thread with `thread_unload_delay_secs` set to 5. Moving a session to a terminal or another account waits until `thread/loaded/list` no longer names it.
+
 | Codex message | Contract |
 | --- | --- |
 | `initialize`, then `initialized` | sent on connecting |

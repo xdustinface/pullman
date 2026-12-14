@@ -24,9 +24,42 @@ CODEX_PREFIX = "codex:"
 # A Codex model as its catalog names it. Matched in full because it reaches `bash -lc`.
 CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 CODEX_ID_RE = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+SHELL_DIR = Path(__file__).parent / "shell"
+
+
+def accounts_root() -> Path:
+    """Returns the folder of the added accounts' list and folders.
+
+    It must not move: macOS files a Claude login under its folder's path.
+    """
+    return Path.home() / ".local" / "share" / "pullman"
+
+
+def account_home(value: str | os.PathLike) -> bool:
+    """Whether `value` names the folder of an added account, or something in it."""
+    return Path(value).is_relative_to(accounts_root() / "accounts")
+
+
+def account_words(agent: str, home: str | os.PathLike) -> list[str]:
+    """Returns the words that run `agent`'s command on the added account in `home`."""
+    return ["sh", str(SHELL_DIR / f"{agent}-account.sh"), Path(home).name]
+
+
+def _own_codex_home() -> Path:
+    # A board started in a session on an added account inherits that account's folder.
+    value = os.environ.get("CODEX_HOME")
+    return Path(value) if value and not account_home(value) else Path.home() / ".codex"
+
+
+def own_codex_env() -> list[str]:
+    """Returns the words after `env` that point Codex at the terminal's own login."""
+    own = str(CODEX_HOME)
+    # Codex refuses a `CODEX_HOME` that does not exist, but creates its default one.
+    return ["-u", "CODEX_HOME", *([f"CODEX_HOME={own}"] if CODEX_HOME.is_dir() else [])]
+
 
 # Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
-CODEX_HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+CODEX_HOME = _own_codex_home()
 
 _COMMANDS = {CLAUDE: "claude", CODEX: "codex"}
 

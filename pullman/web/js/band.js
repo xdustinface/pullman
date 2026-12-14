@@ -191,8 +191,6 @@ const ACCOUNT_CHIP_FROM = 70;
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ACCOUNT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const ACCOUNT_SHORT = { "5 hours": "5h", Weekly: "wk" };
-// The provider whose sessions can change accounts.
-const ACCOUNT_SWITCHES = "claude";
 const REFRESH_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.6v3.3h-3.3"/></svg>`;
 let ACCOUNT_SWITCH = null;
 let ACCOUNT_LANDED = null;
@@ -291,31 +289,30 @@ function accountWhy(v) {
   return `Its limits could not be read. <button data-act="refresh">Check again</button>`;
 }
 
-function accountRow(v, t, busy, picks) {
+function accountRow(v, t, busy) {
   const mine = ACCOUNT_SWITCH && ACCOUNT_SWITCH.to === v.id;
   const pending = !!(mine && !ACCOUNT_SWITCH.failed);
   const failed = !!(mine && ACCOUNT_SWITCH.failed);
   const usable = v.state !== "signed_out" && v.state !== "no_plan";
   const cls = ["arow", v.state === "signed_out" ? "dead" : !usable || !v.limits.length ? "never" : "",
-    v.active && picks ? "active" : "", pending ? "pending" : "", failed ? "failed" : "",
+    v.active ? "active" : "", pending ? "pending" : "", failed ? "failed" : "",
     ACCOUNT_LANDED === v.id ? "landed" : ""].filter(Boolean).join(" ");
   let tag = "";
   if (pending) tag = `<span class="tag busy">switching…</span>`;
   else if (failed) tag = `<span class="tag fail">failed</span>`;
   else if (v.state === "signed_out") tag = `<span class="tag out">signed out</span>`;
   else if (v.blocked) tag = `<span class="tag out">out</span>`;
-  else if (v.active && picks) tag = `<span class="tag use">in use</span>`;
+  else if (v.active) tag = `<span class="tag use">in use</span>`;
   else if (v.suggested) tag = `<span class="tag next">best next</span>`;
-  const can = picks && usable && !v.active && !busy;
+  const can = usable && !v.active && !busy;
   const go = can ? `<span class="go">${v.blocked ? "use anyway" : "use this"}</span>` : "";
   const plan = v.state === "no_plan" ? `<span class="plan ended">no paid plan</span>`
     : v.plan ? `<span class="plan">${esc(v.plan)}${v.renews ? ` · renews ${v.renews}` : ""}</span>` : "";
   const credits = v.credits
     ? `<span class="why">${v.credits} unused limit reset${v.credits === 1 ? "" : "s"}.</span>` : "";
   const why = accountWhy(v);
-  const radio = picks
-    ? ` role="radio" aria-checked="${v.active}" tabindex="${usable ? 0 : -1}"${busy && !v.active ? ` aria-disabled="true"` : ""}`
-    : "";
+  const radio = ` role="radio" aria-checked="${v.active}" tabindex="${usable ? 0 : -1}"`
+    + (busy && !v.active ? ` aria-disabled="true"` : "");
   return `<div class="${cls}"${radio} data-k="${esc(v.id)}"${can ? ` data-to="${esc(v.id)}"` : ""}`
     + ` title="${esc(accountTitle(v, failed))}"><span class="nm">${esc(v.name)}${plan}</span>${tag}${go}`
     + v.limits.map(l => accountMeter(l, v.stale, t)).join("")
@@ -324,15 +321,14 @@ function accountRow(v, t, busy, picks) {
 
 // One provider's accounts, with when the oldest of their numbers was read.
 function accountSection(p, t, busy, refresh) {
-  const picks = p.id === ACCOUNT_SWITCHES;
   const read = p.views.filter(v => v.updated).map(v => v.updated);
   const age = read.length
     ? `<span class="checked${p.views.some(v => v.stale) ? " stale" : ""}">${ageSpan(Math.min(...read), "", true)} ago</span>`
     : "";
   return `<div class="acct-head${refresh ? "" : " sub"}"><span>${esc(p.label)}</span>${age}${refresh}</div>`
-    + `<div class="acct-rows${busy && picks ? " locked" : ""}"`
-    + (picks ? ` role="radiogroup" aria-label="${esc(p.label)} account for every session"` : "") + ">"
-    + p.views.map(v => accountRow(v, t, busy, picks)).join("") + "</div>";
+    + `<div class="acct-rows${busy ? " locked" : ""}" role="radiogroup"`
+    + ` aria-label="${esc(p.label)} account for every session">`
+    + p.views.map(v => accountRow(v, t, busy)).join("") + "</div>";
 }
 
 const chipMeter = (key, w) => `<span class="met"><em>${esc(key)}</em>`
@@ -382,14 +378,16 @@ function accountMoveText(move) {
 }
 
 /* What to do about the account in use and the sessions a limit cut off: why it should be
-   switched away from, the account to offer, and each cut-off session with its move state. */
+   switched away from, the accounts to offer, and each cut-off session with its move state. */
 function accountWatchText(watch, views) {
   if (!watch) return null;
-  const named = id => (views.find(v => v.id === id) || { name: "the account in use" }).name;
+  const viewOf = id => views.find(v => v.id === id) || { name: "the account in use" };
+  const offers = watch.offers || [];
   const lines = [];
-  const offer = watch.offer;
-  if (offer) {
-    lines.push(`${named(offer.in_use)}: ${offer.why}.`
+  for (const offer of offers) {
+    const from = viewOf(offer.in_use);
+    // One email can belong to both a Claude and a Codex account.
+    lines.push(`${from.vendor ? `${from.vendor}, ` : ""}${from.name}: ${offer.why}.`
       + (offer.account ? "" : ` No other account has room${offer.model ? ` for ${offer.model}` : ""}.`));
   }
   const cut = Object.entries(watch.cut_off || {});
@@ -397,14 +395,14 @@ function accountWatchText(watch, views) {
     lines.push(`${cut.length} ${cut.length === 1 ? "session was" : "sessions were"} cut off by the usage limit.`);
   }
   const tip = cut.map(([name, state]) => `${name}: ${state}`).join("\n");
-  const to = offer && offer.account ? { id: offer.account, name: named(offer.account) } : null;
+  const to = offers.filter(o => o.account).map(o => ({ id: o.account, name: viewOf(o.account).name }));
   return { lines, tip, cut: cut.length, to };
 }
 
-function accountChip(vs, checking) {
+function accountChip(vs, checking, everyone = vs) {
   const pending = ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed ? ACCOUNT_SWITCH.to : null;
   const v = vs.find(x => (pending ? x.id === pending : x.active)) || vs[0];
-  const watch = pending ? null : accountWatchText(ACCOUNT_WATCH, vs);
+  const watch = pending ? null : accountWatchText(ACCOUNT_WATCH, everyone);
   const dead = v.state === "signed_out" || v.state === "no_plan";
   const cls = ["acct-chip", ACCOUNT_OPEN ? "open" : "", pending ? "busy" : "",
     ACCOUNT_SWITCH && ACCOUNT_SWITCH.failed ? "failed" : "",
@@ -447,13 +445,13 @@ function accountPanel(providers, t, checking) {
   let foot = "";
   if (watch) {
     foot += `<div class="acct-foot alert" title="${esc(watch.tip)}">${watch.lines.map(esc).join("<br>")}`
-      + (watch.to && !busy
-        ? `<button class="rbtn tiny go" data-to="${esc(watch.to.id)}" data-k="offer">Switch to ${esc(watch.to.name)}</button>`
-        : "") + `</div>`;
+      + (busy ? "" : watch.to.map(a =>
+        `<button class="rbtn tiny go" data-to="${esc(a.id)}" data-k="offer:${esc(a.id)}">Switch to ${esc(a.name)}</button>`).join(""))
+      + `</div>`;
   }
   foot += move
     ? `<div class="acct-foot" title="${esc(move.tip)}">${esc(move.line)}</div>`
-    : `<div class="acct-foot">Picking one starts new sessions on it at once. Running sessions move over one by one, each once it has finished what it is doing. To add one, run <code>pullman accounts add claude</code> in a terminal.</div>`;
+    : `<div class="acct-foot">Picking one starts new sessions on it at once. Running sessions move over one by one, each once it has finished what it is doing. To add one, run <code>pullman accounts add claude</code> or <code>add codex</code> in a terminal.</div>`;
   return `<div class="acct-pop">`
     + providers.map((p, i) => accountSection(p, t, busy, i ? "" : refresh)).join("") + foot + `</div>`;
 }
@@ -470,13 +468,16 @@ function renderAccounts() {
   }
   const t = now();
   const providers = data.providers.map(q => ({
-    id: q.id, label: q.label, views: q.accounts.map(a => accountView(a, q.in_use, t)),
+    id: q.id, label: q.label, views: q.accounts.map(a => ({ ...accountView(a, q.in_use, t), vendor: q.label })),
   }));
-  const main = providers.find(q => q.id === ACCOUNT_SWITCHES) || providers[0];
   // The idle account with the most room is named, so a switch needs no comparing.
-  const best = main.views.filter(v => !v.active && !v.blocked && v.room > 0).sort((x, y) => y.room - x.room)[0];
-  if (best) best.suggested = true;
-  let html = accountChip(main.views, data.checking);
+  for (const q of providers) {
+    const best = q.views.filter(v => !v.active && !v.blocked && v.room > 0).sort((x, y) => y.room - x.room)[0];
+    if (best) best.suggested = true;
+  }
+  // A switch under way shows on the chip, whichever provider it is for.
+  const main = providers.find(q => ACCOUNT_SWITCH && q.views.some(v => v.id === ACCOUNT_SWITCH.to)) || providers[0];
+  let html = accountChip(main.views, data.checking, providers.flatMap(q => q.views));
   if (ACCOUNT_OPEN) html += accountPanel(providers, t, data.checking);
   box.hidden = false;
   if (html !== ACCOUNT_HTML) {
@@ -518,7 +519,7 @@ async function accountPost(body) {
 
 async function switchAccount(to) {
   const p = panel("accounts");
-  const own = p.present && p.data && p.data.providers.find(q => q.id === ACCOUNT_SWITCHES);
+  const own = p.present && p.data && p.data.providers.find(q => q.accounts.some(a => a.id === to));
   if (!own || (ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed) || own.in_use === to) return;
   const from = own.in_use;
   const viewOf = id => accountView(own.accounts.find(a => a.id === id) || { id }, from, now());
@@ -539,8 +540,10 @@ async function switchAccount(to) {
     setTimeout(() => { ACCOUNT_LANDED = null; ACCOUNT_HTML = null; if (STATE) renderAccounts(); }, 1000);
     // Set locally, so polls before the next snapshot do not flash the old account.
     own.in_use = to;
-    // It was made about the account just left.
-    if (ACCOUNT_WATCH) ACCOUNT_WATCH = { ...ACCOUNT_WATCH, offer: null };
+    // They were made about the account just left.
+    if (ACCOUNT_WATCH) {
+      ACCOUNT_WATCH = { ...ACCOUNT_WATCH, offers: (ACCOUNT_WATCH.offers || []).filter(o => o.provider !== own.id) };
+    }
     const out = target.blocked
       ? ` ${target.name} is out of usage${target.until ? ` until ${accountDay(target.until)}` : ""}, so sessions stall until then.`
       : "";

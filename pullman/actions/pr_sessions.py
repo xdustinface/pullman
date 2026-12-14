@@ -495,7 +495,7 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
     """
     name = sessions.session_name(launch.pr, launch.kind)
     try:
-        if not drivers.end(name) and engine.exists(name):
+        if not drivers.end(name, hand_over=True) and engine.exists(name):
             engine.kill_and_wait(name)
         if view == "agent":
             return launch_driver(drivers, launch)

@@ -57,7 +57,7 @@ import types
 from pullman import account_mover, account_moves
 from pullman.actions import claude
 from pullman.drivers import Drivers
-account_mover.adopt_outside_switch(types.SimpleNamespace(drivers=Drivers()), engine, [], None)
+account_mover.adopt_outside_switch(types.SimpleNamespace(drivers=Drivers()), engine, [], None, "claude")
 own = account_moves.last_switch()
 print(own["account"], own.get("outside", False), "claude-account.sh claude-" in claude._claude_launch("main"))
 '

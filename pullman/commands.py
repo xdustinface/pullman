@@ -24,7 +24,6 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from . import (
-    agents,
     backends,
     config,
     conversations,
@@ -37,6 +36,7 @@ from . import (
     state,
     todos,
 )
+from .accounts import PROVIDERS
 from .accounts import command as accounts_command
 
 NAMES = (
@@ -50,7 +50,7 @@ NAMES = (
     "request",
     "stamp",
     "accounts",
-    "claude",
+    *PROVIDERS,
     "app",
 )
 
@@ -198,9 +198,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str]) -> int:
-    # Before argparse, which would take Claude's own flags for Pullman's.
-    if argv[:1] == [agents.CLAUDE]:
-        return accounts_command.run_agent(agents.CLAUDE, argv[1:])
+    # Before argparse, which would take the agent's own flags for Pullman's.
+    if argv and argv[0] in PROVIDERS:
+        return accounts_command.run_agent(argv[0], argv[1:])
     args = build_parser().parse_args(argv)
     return {
         "init": init,
