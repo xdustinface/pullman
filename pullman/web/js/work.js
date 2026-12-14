@@ -366,7 +366,8 @@ function moveCategory(by) {
   if (at < 0 || to < 0 || to >= list.length) return;
   [list[at], list[to]] = [list[to], list[at]];
   keepCategories(list, `“${list[to].name}” moved`);
-  openCategory(CAT_OPEN);
+  el("cat-left").disabled = to === 0;
+  el("cat-right").disabled = to === list.length - 1;
 }
 
 function removeCategory() {

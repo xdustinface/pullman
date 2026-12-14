@@ -1634,8 +1634,9 @@ openCategory("a1b2c3");
 console.log("dialog", el("cat-name").value, el("cat-note").value, el("cat-left").disabled, el("cat-right").disabled, frontView());
 el("cat-name").value = "Money"; el("cat-note").value = ""; saveCategory();
 console.log("renamed", names(), el("catdim").hidden, cols());
-openCategory("a1b2c3"); moveCategory(1); closeCategory();
-console.log("reordered", names());
+openCategory("a1b2c3"); el("cat-name").value = "Cash"; moveCategory(1);
+console.log("reordered", names(), el("cat-name").value, el("cat-left").disabled, el("cat-right").disabled);
+closeCategory();
 openCategory(""); el("cat-name").value = "docs"; saveCategory();
 console.log("twice", names(), el("catdim").hidden);
 el("cat-name").value = "Later"; saveCategory();
@@ -1689,7 +1690,7 @@ JS
 	expect "places a1b2c3 b2c3d4 c3d4e5 d4e5f6*" "and its menu moves it too, the place it has ticked"
 	expect "dialog Billing Invoices and payments true false category" "a column's name opens what it is called and what belongs there"
 	expect "renamed Money,Public API,Docs,Desktop true Money:3|Public API:12|Docs:6|Desktop:|Unsorted:45" "a renamed category keeps its cards"
-	expect "reordered Public API,Money,Docs,Desktop" "a column moves one place"
+	expect "reordered Public API,Money,Docs,Desktop Cash false false" "a column moves one place, and what was typed stays"
 	expect "twice Public API,Money,Docs,Desktop false" "a second category of the same name is refused, and what was typed stays"
 	expect "added Public API,Money,Docs,Desktop,Later true" "a new one goes last"
 	expect "removed Money,Docs,Desktop,Later Money:3|Docs:6|Desktop:|Later:|Unsorted:1245" "a removed category's cards go to Unsorted"
