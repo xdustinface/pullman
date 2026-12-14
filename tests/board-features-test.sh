@@ -1650,6 +1650,13 @@ setBoardSetting("categories", [{ id: "a1b2c3", name: "Billing", note: "" }], ren
 console.log("sheet", el("todo-category").hidden, el("todo-category").innerHTML.replace(/<[^>]*>/g, "|"));
 STATE.todos = []; renderWork();
 console.log("none", html().includes("No work in flight"));
+askCategories = async action => {
+  if (action !== "suggest") return null;
+  setBoardSetting("categories", [...workCategories(), { id: "b2c3d4", name: "Mine", note: "" }], renderWork);
+  return { categories: [{ id: "c3d4e5", name: "mine", note: "" }, { id: "d4e5f6", name: "Docs", note: "" }] };
+};
+askConfirm = async () => true;
+suggestCategories().then(() => console.log("suggested", names()));
 JS
 )
 	expect "hidden true true" "it is drawn only while its tab is picked"
@@ -1690,6 +1697,7 @@ JS
 	expect "sheet true" "and asks for none on a new prompt"
 	expect "sheet false |File it for me||Billing|" "a new prompt can name its category or leave it to Claude"
 	expect "none true" "a board with no card says so"
+	expect "suggested Billing,Mine,Docs" "suggested categories join the ones added while Claude was reading the cards"
 fi
 
 section "with a coordinator, the columns say who has each pull request"
