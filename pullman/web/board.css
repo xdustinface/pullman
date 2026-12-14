@@ -2002,6 +2002,9 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvboxh .sp { flex: 1; }
 .pvbox .cklist { margin: 0; border: 0; border-radius: 0; }
 .pvbox .ckrow { padding: 9px 16px; font-size: 13px; }
+/* Taller than the text beside it, so it is kept from making its row taller. */
+.pvbox [data-rerun] { flex: none; margin: -4px 0; }
+.pvbox [data-rerun]:disabled { opacity: .45; cursor: default; }
 .pvcksum { display: flex; align-items: center; gap: 14px; padding: 16px 18px; }
 .pvcksum > .ckglyph { width: 22px; height: 22px; }
 .pvcksum b { font-size: 15px; }

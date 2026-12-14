@@ -54,7 +54,8 @@ function makeFixture(calm) {
       const done = state === "passed" || state === "failed";
       return { name, workflow: name === "pre-commit" ? "Pre-commit" : "CI", state,
         started: state === "queued" || state === "skipped" ? null : at + i * 9,
-        completed: done ? at + i * 9 + 60 + i * 47 : null, url: state === "queued" ? null : "#" };
+        completed: done ? at + i * 9 + 60 + i * 47 : null, url: state === "queued" ? null : "#",
+        run: p.number * 10 + (name === "pre-commit" ? 1 : 0), rerun: state === "failed" ? p.number * 100 + i : null };
     });
   };
   const configured = snap => {

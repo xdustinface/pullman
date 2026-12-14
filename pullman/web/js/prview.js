@@ -1400,7 +1400,8 @@ function renderPRChecks(list) {
   const key = checksKey(PRVIEW, true);
   const flows = [...new Set(list.map(c => c.workflow || "Checks"))];
   const shown = PR_TAB === "checks";
-  const sig = JSON.stringify([key, list, shown, flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
+  const busy = busyRuns(list);
+  const sig = JSON.stringify([key, list, shown, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
   if (strip.dataset.sig === sig) return;
   strip.dataset.sig = sig;
   strip.innerHTML = checksStrip(list, key);
@@ -1418,9 +1419,10 @@ function renderPRChecks(list) {
     <div class="pvbox pvcksum">${checkGlyph(glyph)}<div><b>${word}</b><div class="t-mut">${esc(checkSummary(list))}</div></div></div>
     ${flows.map(w => {
       const mine = list.filter(c => (c.workflow || "Checks") === w);
+      const failed = mine.find(c => c.rerun);
       return `<div class="pvbox"><div class="pvboxh"><b>${esc(w)}</b><span class="sp"></span>
-        <span class="t-mut">${mine.filter(checkDone).length} of ${mine.length} done</span></div>
-        ${checksList(mine.map(c => ({ ...c, workflow: "" })), `${key}:${w}`)}</div>`;
+        <span class="t-mut">${mine.filter(checkDone).length} of ${mine.length} done</span>${failed ? rerunButton(failed.run, null, busy) : ""}</div>
+        ${checksList(mine.map(c => ({ ...c, workflow: "" })), `${key}:${w}`, busy)}</div>`;
     }).join("")}
   </div>`;
 }

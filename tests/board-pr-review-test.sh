@@ -69,6 +69,21 @@ print("graphql", refused('{"data":null,"errors":[{"message":"Could not resolve"}
 print("bare", refused('{"message":"Validation Failed","errors":[{"code":"missing"}]}'))
 print("silent", refused(""))
 
+fails = None
+g.rerun(51)
+print("rerun job", calls[-1][0][2:], g._rerun_jobs)
+g.rerun(52, 5)
+print("rerun run", calls[-1][0][2:])
+def rerun_fails(exc):
+    global fails
+    fails = exc
+    try:
+        g.rerun(53)
+    except RuntimeError as err:
+        return str(err), 53 in g._rerun_jobs
+print("rerun refused", *rerun_fails(providers.CommandFailed("gh: HTTP 403", '{"message":"This workflow is already running"}')))
+print("rerun timed out", *rerun_fails(RuntimeError("gh api timed out")))
+
 # A read that was under way while a write landed may not hold it, so it is not cached.
 fails = None
 PULL = {"author": {"login": "dev"}}
@@ -96,6 +111,10 @@ expect "own Can not approve your own pull request" "a refusal says what GitHub s
 expect "graphql Could not resolve" "a GraphQL refusal too"
 expect "bare Validation Failed" "errors without words fall back to the message"
 expect "silent gh api x: gh: Unprocessable Entity (HTTP 422)" "and a gh that printed no answer to its own error"
+expect "rerun job ['--method', 'POST', 'repos/o/r/actions/jobs/51/rerun'] {51}" "one job is run again by its id, and waited for"
+expect "rerun run ['--method', 'POST', 'repos/o/r/actions/runs/5/rerun-failed-jobs']" "a workflow's failed jobs by their run's"
+expect "rerun refused This workflow is already running False" "a refused re-run says why and is not waited for"
+expect "rerun timed out gh api timed out True" "one that timed out may have landed, so it is"
 expect "raced [] False" "a read a write overtook is not cached"
 
 section "what a route refuses"
@@ -116,9 +135,13 @@ class Gh:
         return call
 
 gh, expired = Gh(), []
+def check(run, rerun):
+    return {"run": run, "rerun": rerun}
+PULLS = {"7": {"check_list": [check(None, None), check(5, None), check(5, 51), check(5, 52), check(6, 61), check(8, None)]}}
 def post(route, github=gh, **payload):
     sent = []
-    board = types.SimpleNamespace(github=github, cache=types.SimpleNamespace(expire=expired.append))
+    board = types.SimpleNamespace(github=github, cache=types.SimpleNamespace(expire=expired.append),
+                                  pull=lambda number: PULLS.get(number))
     h = server.BoardHandler.__new__(server.BoardHandler)
     h.server = types.SimpleNamespace(board=board)
     h._json = lambda status, body: sent.append(int(status))
@@ -148,8 +171,18 @@ print("bad event", post("/api/pr/review", event="MERGE", body="x"))
 print("no words", post("/api/pr/review", event="REQUEST_CHANGES", body=""))
 print("headless", post("/api/pr/review", event="COMMENT", comments=[line]))
 print("no repo", post("/api/pr/comment", github=None, body="hi"))
+expired.clear()
+print("rerun job", post("/api/pr/rerun", run=5, job=52), expired)
+print("rerun run", post("/api/pr/rerun", run=5))
+print("rerun words", post("/api/pr/rerun", run="5"), "|", post("/api/pr/rerun", run=True), "|", post("/api/pr/rerun", run=5, job="52"))
+for name, payload in {"other run's job": {"run": 5, "job": 61}, "passed run": {"run": 8}, "unlisted run": {"run": 9},
+                      "unlisted job": {"run": 5, "job": 99}, "no job": {"run": 5, "job": 0}, "other pull": {"pr": "9", "run": 5}}.items():
+    print("rerun", name, post("/api/pr/rerun", **payload))
+print("rerun no repo", post("/api/pr/rerun", github=None, run=5))
 gh.down = True
 print("refused", post("/api/pr/review", event="APPROVE"))
+expired.clear()
+print("rerun refused", post("/api/pr/rerun", run=5).split(":")[0], expired)
 PYSRC
 )
 expect "comment (200, ('comment', '7', 'hi'))" "a comment reaches GitHub"
@@ -171,6 +204,18 @@ expect "bad event 400 event must be COMMENT, APPROVE or REQUEST_CHANGES" "an eve
 expect "no words 400 the comment is empty" "requested changes need words"
 expect "headless 400 head must be a commit sha" "a review with comments needs their commit"
 expect "no repo 409 this board reads no GitHub repository" "a board without a repository says so"
+expect "rerun job (200, ('rerun', 52, None)) ['github', 'review']" "a failed job runs again, and the board reads its pull requests again"
+expect "rerun run (200, ('rerun', 51, 5))" "without a job, every failed one of the run does"
+words="400 a re-run needs its workflow run, and may name one job of it"
+expect "rerun words $words | $words | $words" "a run and a job are numbers"
+expect "rerun other run's job 409 #7 no longer shows that check as failed" "a job of another run is refused before GitHub is asked"
+expect "rerun passed run 409 #7 no longer shows that check as failed" "so is a run with no failed job"
+expect "rerun unlisted run 409 #7 no longer shows that check as failed" "a run that is not the pull request's"
+expect "rerun unlisted job 409 #7 no longer shows that check as failed" "a job that is not"
+expect "rerun no job 409 #7 no longer shows that check as failed" "a job of zero, which is no job rather than all of them"
+expect "rerun other pull 409 #9 no longer shows that check as failed" "and a pull request the board does not list"
+expect "rerun no repo 409 this board reads no GitHub repository" "a board without a repository cannot run one again"
+expect "rerun refused 502 GitHub did not re-run it ['github', 'review']" "a failed re-run still reads again, since it may have landed"
 expect "refused 502 GitHub did not submit the review: Can not approve your own pull request" "GitHub's reason reaches the page"
 
 section "the page"
