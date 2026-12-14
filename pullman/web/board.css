@@ -991,7 +991,7 @@ button { font: inherit; color: inherit; }
 .agview .chev { color: var(--faint); font-size: 11px; transition: transform .15s; }
 .agturn.open > .trow .chev, .agrow.work.open .agworkh .chev, .agview .grp.open > .grph .chev, .agview .tl.open > .tlh .chev { transform: rotate(90deg); }
 .agturn .trow .n { font-size: 11.5px; color: var(--mut); font-weight: 600; white-space: nowrap; }
-.agturn .trow .n .mono { font-weight: 400; color: var(--faint); font-size: 10.5px; }
+.agturn .trow .n .mono { display: block; font-weight: 400; color: var(--faint); font-size: 10.5px; }
 .agturn .trow .what { min-width: 0; }
 .agturn .trow .ask { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
   font-size: 13.5px; line-height: 1.45; font-weight: 500; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1016,6 +1016,9 @@ button { font: inherit; color: inherit; }
 .agrow > .at b { font-size: 11.5px; line-height: var(--lh); font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .agrow > .at .mono { margin-top: -3px; font-size: 10.5px; line-height: 14px; color: var(--faint); }
 .agrow > .at .mono:first-child { margin-top: 0; line-height: var(--lh); color: var(--mut); }
+.agrow > .at .mono.day { margin-top: 0; line-height: 11px; }
+/* A note is one short line under its work's own dated one. */
+.agrow.sub > .at .day { display: none; }
 /* Each entry draws its own piece of the rail, from its mark down to the next one. `--n`
    is how far into the next row that mark sits. */
 .agrow > .rail { position: relative; }

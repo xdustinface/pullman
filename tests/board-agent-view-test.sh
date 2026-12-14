@@ -24,7 +24,8 @@ grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$P
 
 have node "the agent view cannot be rendered" || finish
 
-OUT=$(page_js "$FIXTURES/board-agent-view-harness.js" --search '?fixture=1' 2>&1)
+# UTC keeps the events, a few hours into 1970, on one day.
+OUT=$(TZ=UTC page_js "$FIXTURES/board-agent-view-harness.js" --search '?fixture=1' 2>&1)
 printf '%s\n' "$OUT" | grep -v '^ok ' | sed 's/^/  /'
 printf '%s\n' "$OUT" | contains '^FAIL\|Error' && fail "the agent view does not behave as its checks expect"
 printf '%s\n' "$OUT" | contains '^ok ' || fail "the agent view's checks did not run: $OUT"
