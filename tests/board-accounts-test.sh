@@ -743,16 +743,20 @@ same((homes("claude"), accounts.listed()), had, "left behind")
 print("ok")'
 
 SIGN_IN_AS=page@example.org probe "Codex opens ChatGPT's own page, and an ended sign-in is renewed in place" "$PAGE"'
-finish, opened = home / "finish", home / "opened"
+opened = home / "opened"
+def finish(error):
+    # Renamed into place, since the stand-in would take a file not written yet for a success.
+    (home / "finishing").write_text(error)
+    (home / "finishing").rename(home / "finish")
 asked(op="add", provider="codex")
 at = until(lambda: (s := page.sign_ins.shown())["url"] and s, "the page")
 same((at["url"], at["takes_code"]), ("https://chatgpt.example/sign-in", False), "the page")
 same(until(lambda: opened.exists() and opened.read_text(), "opened"), "https://chatgpt.example/sign-in\n", "opened")
-finish.write_text("")
+finish("")
 added = step("done")["signed"]
 asked(op="sign_in", provider="codex", account=added)
 until(lambda: page.sign_ins.shown()["url"], "the page again")
-finish.write_text("access denied")
+finish("access denied")
 same(step("failed")["error"], "access denied", "why")
 (store.root() / "accounts/codex" / added / ".login").unlink()
 until(lambda: not page.checker.running(), "no check")
@@ -760,7 +764,7 @@ checks.run_one(next(a for a in accounts.listed() if a.id == added))
 same(checks.read()[added]["state"], "signed_out", "ended")
 asked(op="sign_in", provider="codex", account=added)
 until(lambda: page.sign_ins.shown()["url"], "the page again")
-finish.write_text("")
+finish("")
 same(step("done")["account"], added, "the same account")
 until(lambda: checks.read()[added]["state"] != "signed_out", "a new check")
 asked(op="remove", provider="codex", account=added)
