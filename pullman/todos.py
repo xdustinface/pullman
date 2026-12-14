@@ -117,6 +117,11 @@ def load() -> list[dict]:
                     # `None` follows the board's default model at start time.
                     "model": _clean_model(entry.get("model")),
                     "pinned": bool(entry.get("pinned")),
+                    # One of `settings.categories`, by id. One since removed stays on the card,
+                    # so putting the category back puts its cards back.
+                    "category": entry.get("category") or None,
+                    # Whether the user chose that, or chose none. Nothing files it again then.
+                    "placed": bool(entry.get("placed")),
                     "created_at": entry.get("created_at"),
                     "started_at": entry.get("started_at"),
                     "session": entry.get("session"),
@@ -152,6 +157,7 @@ def add(
     model: object = None,
     issues: object = None,
     auto_title: object = None,
+    category: str | None = None,
 ) -> dict:
     items = load()
     item = {
@@ -165,6 +171,8 @@ def add(
         # Haiku's name for the card, or its issue's title, shown until the person types a `title`.
         "auto_title": _clean_title(auto_title),
         "pinned": False,
+        "category": category,
+        "placed": category is not None,
         "created_at": time.time(),
         "started_at": None,
         "session": None,
@@ -307,6 +315,28 @@ def set_pinned(item_id: str, pinned: bool) -> dict | None:
             save(items)
             return item
     return None
+
+
+@_locked
+def place(item_id: str, category: str | None) -> dict | None:
+    """Puts a card in the category the user chose, or in none."""
+    items = load()
+    for item in items:
+        if item["id"] == item_id:
+            item.update(category=category, placed=True)
+            save(items)
+            return item
+    return None
+
+
+@_locked
+def file_unsorted(item_id: str, category: str, unsorted) -> None:
+    """Puts a card in `category`, unless it is gone or `unsorted(card)` no longer holds."""
+    items = load()
+    for item in items:
+        if item["id"] == item_id and unsorted(item):
+            item.update(category=category, placed=False)
+            save(items)
 
 
 @_locked

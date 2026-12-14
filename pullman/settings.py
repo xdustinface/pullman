@@ -1,5 +1,5 @@
 """Board-wide preferences: session model, permission prompts, session view, lane count, editor,
-mode, palette, shortcuts and what the Work tab shows.
+mode, palette, shortcuts, what the Work tab shows and its categories.
 
 Stored server-side, not in `localStorage`, because the server builds each session's
 launch command, the native shell and browser tabs must all see one value, and the
@@ -12,6 +12,7 @@ import functools
 import json
 import re
 import threading
+import uuid
 from pathlib import Path
 
 from . import agents, lanes, platforms, todos
@@ -339,7 +340,7 @@ def set_keys(value: object) -> dict[str, str]:
 
 
 # What the Work tab's columns can stand for, the default first.
-WORK_COLUMNS = ("stage", "time")
+WORK_COLUMNS = ("stage", "category", "time")
 # The parts of a work card that can be turned on and off.
 WORK_PARTS = frozenset(
     ("stage", "prs", "said", "branch", "gone", "context", "turns", "subagents", "files")
@@ -367,3 +368,61 @@ def set_work_view(value: object) -> dict:
         raise ValueError("the Work tab has no such column or card part")
     store("work_view", chosen)
     return chosen
+
+
+MAX_CATEGORIES = 24
+MAX_CATEGORY_NAME = 40
+MAX_CATEGORY_NOTE = 200
+_CATEGORY_ID = re.compile(r"[a-z0-9]{4,32}")
+
+
+def clean_categories(value: object) -> list[dict] | None:
+    """Returns the work categories as `{id, name, note}` in their order, or `None` if malformed.
+
+    One without an id gets a new one. Two of the same name are refused, since Claude files a
+    card by name.
+    """
+    if not isinstance(value, list) or len(value) > MAX_CATEGORIES:
+        return None
+    out = []
+    for entry in value:
+        if not isinstance(entry, dict):
+            return None
+        chosen = entry.get("id") or uuid.uuid4().hex[:12]
+        name = " ".join(str(entry.get("name") or "").split())
+        note = " ".join(str(entry.get("note") or "").split())[:MAX_CATEGORY_NOTE]
+        if not name or len(name) > MAX_CATEGORY_NAME or not _CATEGORY_ID.fullmatch(str(chosen)):
+            return None
+        out.append({"id": str(chosen), "name": name, "note": note})
+    names = {c["name"].casefold() for c in out}
+    ids = {c["id"] for c in out}
+    # "none" is how Claude says that no category fits.
+    return out if len(names) == len(ids) == len(out) and "none" not in names else None
+
+
+def categories() -> list[dict]:
+    return clean_categories(load().get("categories")) or []
+
+
+def set_categories(value: object) -> list[dict]:
+    """Replaces the work categories, which adds, renames, reorders and removes them."""
+    chosen = clean_categories(value)
+    if chosen is None:
+        raise ValueError(
+            f"a category needs a name of its own, at most {MAX_CATEGORY_NAME} characters long, "
+            f"and there can be {MAX_CATEGORIES}"
+        )
+    store("categories", chosen or None)
+    return chosen
+
+
+def filing() -> bool:
+    """Whether Claude files new work cards into the categories."""
+    return load().get("filing") != "off"
+
+
+def set_filing(value: object) -> bool:
+    if value not in ("on", "off"):
+        raise ValueError("filing must be on or off")
+    store("filing", "off" if value == "off" else None)
+    return value == "on"

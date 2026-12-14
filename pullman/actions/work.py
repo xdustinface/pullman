@@ -16,7 +16,7 @@ from .. import (
     workflow,
 )
 from ..agent_driver import BUSY_STATES, AgentError
-from . import titles
+from . import categories, titles
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _brief,
@@ -70,9 +70,12 @@ def todo_action(
             model=settings.clean_model(payload.get("model")),
             issues=payload.get("issues"),
             auto_title=payload.get("title"),
+            category=_category(payload),
         )
         if not item["auto_title"]:
             titles.request(item)
+        if not item["placed"]:
+            categories.request(item)
         if payload.get("start"):
             return _todo_start(repo_root, item, prefix, drivers)
         return ActionResult(True, 0, "saved", [item["id"]]), None
@@ -97,18 +100,8 @@ def todo_action(
         if item.get("started_at"):
             return ActionResult(True, 0, "saved — its session still has the old prompt", []), None
         return ActionResult(True, 0, "saved", []), None
-    if action == "rename":
-        # A title is display only. Clearing it shows the automatic one again.
-        item = todos.rename(str(payload.get("id", "")), str(payload.get("title", "")))
-        if item is None:
-            raise ActionError("no saved prompt with that id")
-        named = "named" if item.get("title") else "back to its automatic title"
-        return ActionResult(True, 0, named, []), None
-    if action == "pin":
-        item = todos.set_pinned(str(payload.get("id", "")), bool(payload.get("pinned")))
-        if item is None:
-            raise ActionError("no saved prompt with that id")
-        return ActionResult(True, 0, "pinned" if item["pinned"] else "unpinned", []), None
+    if action in ("rename", "pin", "place"):
+        return _todo_set(action, payload), None
     if action == "restore":
         item = todos.restore(str(payload.get("id", "")))
         return ActionResult(bool(item), 0, "restored" if item else "nothing to restore", []), None
@@ -126,7 +119,37 @@ def todo_action(
         ended = _park_card(item, drivers)
         # The card keeps `started_at`, so the next start resumes instead of retyping the prompt.
         return ActionResult(True, 0, "parked" if ended else "nothing to park", []), None
-    raise ActionError("action must be add, edit, remove, rename, pin, restore, start or park")
+    raise ActionError(
+        "action must be add, edit, remove, rename, pin, place, restore, start or park"
+    )
+
+
+def _todo_set(action: str, payload: dict) -> ActionResult:
+    """Changes how a card shows: its title, whether it is pinned or its category."""
+    card = str(payload.get("id", ""))
+    if action == "rename":
+        # A title is display only. Clearing it shows the automatic one again.
+        item = todos.rename(card, str(payload.get("title", "")))
+        said = "named" if item and item["title"] else "back to its automatic title"
+    elif action == "pin":
+        item = todos.set_pinned(card, bool(payload.get("pinned")))
+        said = "pinned" if item and item["pinned"] else "unpinned"
+    else:
+        item = todos.place(card, _category(payload))
+        said = "moved"
+    if item is None:
+        raise ActionError("no saved prompt with that id")
+    return ActionResult(True, 0, said, [])
+
+
+def _category(payload: dict) -> str | None:
+    """Returns the id of the category a request names, or None when it names none."""
+    wanted = payload.get("category")
+    if not wanted:
+        return None
+    if not any(c["id"] == wanted for c in settings.categories()):
+        raise ActionError("that category is not on the board any more")
+    return wanted
 
 
 def _todo_remove(wanted: str, end: bool, drivers=None) -> ActionResult:

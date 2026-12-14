@@ -227,7 +227,7 @@ How the board launches Claude.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `command` | `"claude"` | The command that starts Claude, for a session and for the short Haiku call that titles a new work card |
+| `command` | `"claude"` | The command that starts Claude, for a session and for the short Haiku calls that title a new work card and file it into your categories |
 | `permission_mode` | none | Passed as `--permission-mode`: `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` or `bypassPermissions`. Unset, Claude prompts as it normally does |
 | `model` | Claude's own default | The model a session gets when neither its card nor the default model in Settings names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
 | `brief_dir` | none | A directory with your own `ask.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs |

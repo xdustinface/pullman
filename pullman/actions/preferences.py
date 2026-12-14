@@ -32,6 +32,10 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
         return _keys_action(payload)
     if "work_view" in payload:
         return _work_view_action(payload)
+    if "categories" in payload:
+        return _categories_action(payload)
+    if "filing" in payload:
+        return _filing_action(payload)
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
@@ -108,6 +112,24 @@ def _work_view_action(payload: dict) -> ActionResult:
     except ValueError as exc:
         raise ActionError(str(exc)) from exc
     return ActionResult(True, 0, "saved", [])
+
+
+def _categories_action(payload: dict) -> ActionResult:
+    """Replaces the work categories. The page says what changed in its own toast."""
+    try:
+        settings.set_categories(payload.get("categories") or [])
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    return ActionResult(True, 0, "categories saved", [])
+
+
+def _filing_action(payload: dict) -> ActionResult:
+    try:
+        on = settings.set_filing(payload.get("filing"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    said = "Claude files new cards" if on else "new cards stay unsorted until you file them"
+    return ActionResult(True, 0, said, [])
 
 
 def _lanes_action(payload: dict, pool: object) -> ActionResult:

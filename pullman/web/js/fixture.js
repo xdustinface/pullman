@@ -125,7 +125,9 @@ function makeFixture(calm) {
       prompts: "off", permission_mode: "bypassPermissions", config_permission_mode: null,
       editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
       ...(features.lanes ? { lanes: 4, lanes_max: 6, lanes_min: 2, lanes_agents: 3 } : {}),
-      mode: "system", palette: "pullman", keys: {}, session_view: "agent",
+      mode: "system", palette: "pullman", keys: {}, session_view: "agent", filing: "on",
+      categories: [{ id: "a1b2c3", name: "Billing", note: "Invoices and payments" }, { id: "b2c3d4", name: "Public API", note: "" },
+        { id: "c3d4e5", name: "Docs", note: "" }, { id: "d4e5f6", name: "Desktop", note: "" }],
     },
     coordinator: {
       supervisor: { state: "running", passed_at: ago(m(4)) },
@@ -640,12 +642,12 @@ function makeFixture(calm) {
     // Built as the snapshot builds it, so the shape cannot drift.
     branch_prs: Object.fromEntries(pulls.filter(p => p.branch).map(p => [p.branch, { number: p.number, url: p.url, title: p.title }])),
     todos: [
-      work("1a2b3c4d5e6f", "Send rate-limit headers from the public API", { started_at: ago(m(18)), running: true }),
-      work("2b3c4d5e6f70", "Add a health check endpoint for the load balancer", { started_at: ago(m(41)), running: true }),
-      work("3c4d5e6f7081", "Invoice export: write the CSV rows", { started_at: ago(h(2)), running: true }),
+      work("1a2b3c4d5e6f", "Send rate-limit headers from the public API", { started_at: ago(m(18)), running: true, category: "b2c3d4" }),
+      work("2b3c4d5e6f70", "Add a health check endpoint for the load balancer", { started_at: ago(m(41)), running: true, category: "b2c3d4" }),
+      work("3c4d5e6f7081", "Invoice export: write the CSV rows", { started_at: ago(h(2)), running: true, category: "a1b2c3" }),
       work("4d5e6f708192", null, { started_at: ago(h(26)), auto_title: "Find the slow queries behind the search page",
         prompt: "/srv/state/rocket/drops/1-a/pasted.png why is this page so slow??" }),
-      work("6f708192a3b4", "Move the changelog into the docs site", { started_at: ago(d(4)) }),
+      work("6f708192a3b4", "Move the changelog into the docs site", { started_at: ago(d(4)), category: "c3d4e5" }),
       work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus", issues: [386] }),
     ],
     // What `/api/refs` would answer, one of each status.

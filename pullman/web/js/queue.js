@@ -231,7 +231,7 @@ function dropColumn(target) {
 }
 
 function markDropColumn(column) {
-  for (const node of document.querySelectorAll(".bucket.dropto")) if (node !== column) node.classList.remove("dropto");
+  for (const node of document.querySelectorAll(".dropto")) if (node !== column) node.classList.remove("dropto");
   if (column) column.classList.add("dropto");
 }
 
