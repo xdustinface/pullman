@@ -452,10 +452,14 @@ def plan_launch(
 ) -> Launch:
     """Decides which agent and conversation a launch of this kind starts, and where.
 
-    An unreadable record raises `ActionError`, like any other refusal.
+    An unreadable record raises `ActionError`, like any other refusal. So does an account no
+    Claude can start on, since callers end the running session before they start the launch.
     """
     try:
-        return _plan_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+        launch = _plan_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+        if launch.agent == agents.CLAUDE:
+            account_words()
+        return launch
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
 

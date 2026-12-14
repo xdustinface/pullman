@@ -2044,6 +2044,20 @@ server.account_watch.limits_checked_at = 0.0
 account_mover.find_cut_off(server, engine, live, {}, None)
 if server.account_watch.cut_off:
     raise SystemExit("the resumed session still reads as cut off: " + repr(server.account_watch.cut_off))
+from pullman.accounts import store
+gone = store.new_home("claude")
+store.save(gone)
+store.use(gone)
+store.delete_home(gone)
+account_moves.begin("gone", [name])
+account_mover.move_in_background(server, live[0], WORK, "claude", saved, 0, WORK, stuck=True, driven=True)
+end = time.time() + 15
+while account_moves.is_moving(name) and time.time() < end:
+    time.sleep(0.05)
+why = [entry["reason"] for entry in account_moves.pending()["left"]]
+if board.running(name) is not new or len(why) != 1 or "could not be set up" not in why[0]:
+    raise SystemExit("a move to an account without a folder ended the session: " + repr(why))
+(store.root() / "accounts.json").unlink()
 new.stop()
 print("ok")'
 
