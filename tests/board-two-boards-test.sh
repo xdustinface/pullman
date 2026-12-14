@@ -49,7 +49,7 @@ from pullman.accounts import store
 from pullman.actions.accounts import account_action
 work = replace(store.new_home("claude"), email="work@example.org")
 store.save(work)
-accounts.check = lambda account: accounts.Report(account, accounts.OK)
+accounts.check = lambda account, limits: accounts.Report(account, accounts.OK)
 print(account_action(None, {"op": "use", "provider": "claude", "account": work.id}).ok)
 '
 SEEN='

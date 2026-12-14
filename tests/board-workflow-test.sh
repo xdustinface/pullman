@@ -1602,7 +1602,7 @@ from pullman.drivers import Drivers
 work = replace(store.new_home('claude'), email='work@example.org')
 store.save(work)
 states = {}
-accounts.check = lambda a: accounts.Report(a, states.get(a.id, accounts.OK), error='no answer')
+accounts.check = lambda a, limits: accounts.Report(a, states.get(a.id, accounts.OK), error='no answer')
 class Engine:
     def live(self):
         return [sessions.Session(name=n, pr='1', kind='main', touched=0.0) for n in ('rocket-pr-1', 'rocket-work-abcd')]

@@ -78,8 +78,8 @@ def identified(account: Account) -> Account:
     return replace(account, email=login.email, identity=login.identity, plan=login.plan)
 
 
-def check(account: Account, now: float | None = None) -> Report:
-    """Asks the provider's CLI who `account` is signed in as, and for its limits."""
+def check(account: Account, now: float | None = None, limits: bool = True) -> Report:
+    """Asks the provider's CLI who `account` is signed in as and, with `limits`, for its limits."""
     provider = PROVIDERS[account.provider]
     try:
         login = provider.login(account.home)
@@ -102,7 +102,7 @@ def check(account: Account, now: float | None = None) -> Report:
         return Report(account, NO_PLAN, login.expires_at, error=error)
     usage = None
     try:
-        usage = provider.usage(account.home)
+        usage = provider.usage(account.home) if limits else None
     except ProviderError as exc:
         error = str(exc)
     state = EXPIRING if left is not None and left < EXPIRING_SECONDS else OK
@@ -138,7 +138,7 @@ def use(account: Account) -> Account:
 
     Raises `ProviderError` when no session could run on it.
     """
-    report = check(account)
+    report = check(account, limits=False)
     account = report.account
     if report.state == SIGNED_OUT:
         raise ProviderError(
