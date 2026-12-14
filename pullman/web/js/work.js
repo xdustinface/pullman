@@ -499,7 +499,8 @@ function workClick(ev) {
 /* Handles a key pressed on the Work tab. Whether it was one. */
 function workKey(ev) {
   if (ev.key === "Escape" && closeWorkMenu()) return true;
-  if (ev.key === "Enter" && ev.target && /^cat-(name|note)$/.test(ev.target.id)) { saveCategory(); return true; }
+  // Enter that ends an IME composition only accepts its text. Safari marks it by the key code alone.
+  if (ev.key === "Enter" && !ev.isComposing && ev.keyCode !== 229 && ev.target && /^cat-(name|note)$/.test(ev.target.id)) { saveCategory(); return true; }
   if (ev.key === "Escape" && ev.target && ev.target.id === "wq") {
     if (ev.target.value) { ev.target.value = ""; renderWork(); }
     else ev.target.blur();

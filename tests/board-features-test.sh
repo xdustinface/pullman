@@ -1639,7 +1639,9 @@ console.log("reordered", names(), el("cat-name").value, el("cat-left").disabled,
 closeCategory();
 openCategory(""); el("cat-name").value = "docs"; saveCategory();
 console.log("twice", names(), el("catdim").hidden);
-el("cat-name").value = "Later"; saveCategory();
+el("cat-name").value = "Later";
+const enter = extra => workKey({ key: "Enter", target: el("cat-name"), ...extra });
+console.log("composing", enter({ isComposing: true }), enter({ keyCode: 229 }), el("catdim").hidden, enter());
 console.log("added", names(), /^[a-z0-9]{4,32}$/.test(workCategories()[4].id));
 openCategory("b2c3d4"); removeCategory();
 console.log("removed", names(), cols());
@@ -1692,6 +1694,7 @@ JS
 	expect "renamed Money,Public API,Docs,Desktop true Money:3|Public API:12|Docs:6|Desktop:|Unsorted:45" "a renamed category keeps its cards"
 	expect "reordered Public API,Money,Docs,Desktop Cash false false" "a column moves one place, and what was typed stays"
 	expect "twice Public API,Money,Docs,Desktop false" "a second category of the same name is refused, and what was typed stays"
+	expect "composing false false false true" "Enter saves it, but not while an input method is composing"
 	expect "added Public API,Money,Docs,Desktop,Later true" "a new one goes last"
 	expect "removed Money,Docs,Desktop,Later Money:3|Docs:6|Desktop:|Later:|Unsorted:1245" "a removed category's cards go to Unsorted"
 	expect "bare true true add -" "a board with no category offers to make one or to have some suggested"
