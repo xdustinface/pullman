@@ -139,6 +139,7 @@ console.log("pairs", splitPairs(parsePatch("@@ -1,3 +1,2 @@\n-a\n-b\n+c\n d")).m
 console.log("hl", highlightLine('let x = "<b>"; // done', "a.rs"));
 console.log("hash", highlightLine("x = 1  # note", "a.py"));
 console.log("order", ["b.txt", "src/z.rs", "a/b/c.rs", "a/a.rs"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
+console.log("cased", ["foo/a", "Foo/b", "foo/c"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
 PR_FILES = { number: "0" };
 const treeRows = (...paths) => [...fileTreeHTML(paths.map(path => ({ path, additions: 1, deletions: 0 })).sort(fileTreeOrder))
   .matchAll(/--d:(\d+)"[^]*?class="nm">([^]*?)<\/(?:div|button)>/g)].map(m => `${m[1]}:${m[2].replace(/<span class="pvtstat"[^]*/, "").replace(/<[^>]*>/g, "")}`).join(" ");
@@ -328,6 +329,7 @@ JS
 		"a line is escaped, with its keywords, strings and comments coloured"
 	expect 'hash x = <span class="hl-num">1</span>  <span class="hl-com"># note</span>' "a Python file's comments start with #"
 	expect "order a/b/c.rs a/a.rs src/z.rs b.txt" "files list in GitHub's tree order, folders first"
+	expect "cased foo/a foo/c Foo/b" "folders that differ only in case keep their files together"
 	expect "tree 0:.github/workflows 1:ci.yml 0:android/app/src 1:ui 2:B.kt 1:A.kt 0:docs 1:a 2:x.md 1:b 2:y.md 0:top.txt" "folders that hold only one other folder share a row"
 	expect "filtered 0:android/app/src/ui 1:B.kt" "folder rows join again for the files a filter leaves"
 	expect "tips a a/&lt;b&gt;/&quot;c&quot; a/d" "a folder row's tooltip is its full path, escaped"

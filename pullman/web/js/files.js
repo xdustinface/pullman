@@ -101,7 +101,8 @@ function fileTreeOrder(a, b) {
   for (let i = 0; ; i++) {
     const xd = i < x.length - 1, yd = i < y.length - 1;
     if (xd !== yd) return xd ? -1 : 1;
-    const c = x[i].toLowerCase().localeCompare(y[i].toLowerCase());
+    // The exact name breaks a tie, so `Foo` and `foo` each keep their files together.
+    const c = x[i].toLowerCase().localeCompare(y[i].toLowerCase()) || x[i].localeCompare(y[i]);
     if (c || !xd) return c;
   }
 }
