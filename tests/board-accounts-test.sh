@@ -46,7 +46,8 @@ if args[:2] == ["auth", "status"]:
 elif args[:2] == ["auth", "login"]:
     if not os.environ.get("SIGN_IN_AS"):
         sys.exit(1)
-    login.write_text(os.environ["SIGN_IN_AS"])
+    by_token = os.environ.get("CLAUDE_CODE_OAUTH_REFRESH_TOKEN")
+    login.write_text("token@example.org" if by_token else os.environ["SIGN_IN_AS"])
 elif args[:2] == ["auth", "logout"]:
     if os.environ.get("FAKE") == "stuck":
         sys.exit(1)
@@ -325,8 +326,8 @@ section "pullman accounts"
 # Run from inside a project, as it usually is.
 pullman() { (cd "$HOME/checkout" && PYTHONPATH="$BOARD" python3 -m pullman accounts "$@" 2>&1); }
 
-out=$(SIGN_IN_AS=cli@example.org pullman add claude)
-[ "$out" = "pullman: added cli@example.org" ] && pass "add runs the provider's own sign-in" || fail "add said: $out"
+out=$(CLAUDE_CODE_OAUTH_REFRESH_TOKEN=once SIGN_IN_AS=cli@example.org pullman add claude)
+[ "$out" = "pullman: added cli@example.org" ] && pass "add runs the provider's own sign-in, never one by an exported token" || fail "add said: $out"
 printf '%s' "$USAGE" >"$(find "$HOME/.local/share/pullman/accounts/claude" -mindepth 1 -maxdepth 1)/usage.json"
 out=$(pullman)
 if contains "Weekly, Fable: 92% used" <<<"$out" && contains "2 unused limit reset" <<<"$out" &&
