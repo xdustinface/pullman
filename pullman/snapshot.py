@@ -1040,12 +1040,11 @@ class Board:
 
     def opened_prs(self) -> dict[str, dict]:
         """Returns what `opened_prs.scan` last found, or none before the first scan ends."""
-        if self.github is None:
-            return {}
+        github = self.cfg.github
         entry = self.cache.get(
             "opened-prs",
             OPENED_PRS_TTL,
-            lambda: opened_prs.scan(self.cfg.github.repo),
+            lambda: opened_prs.scan(github.repo if github else None),
             background=True,
         )
         return entry.value or {}

@@ -4127,8 +4127,8 @@ fi
 section "the board finds the pull requests a work card's sessions opened"
 
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
-import json, pathlib, tempfile
-from pullman import agents, conversations, opened_prs, sessions, state, todos, workflow
+import json, pathlib, tempfile, types
+from pullman import agents, conversations, opened_prs, sessions, snapshot, state, todos, workflow
 
 root = pathlib.Path(tempfile.mkdtemp())
 state.adopt(root / "state")
@@ -4248,7 +4248,17 @@ expect((facts[lost], "unstarted" in facts), ({"gone": True}, False), "a lost con
 for reply, want in [("#415 is open.\n\nMerge it?", "#415 is open."), ("## Done\nThe export works.", "The export works."),
                     ("It works.\n## Next\nMore.", "It works."), ("## Done", "")]:
     expect(work_facts.headline(reply), want, f"the headline of {reply!r}")
+
+# A board without GitHub counts too, and finds the pull requests once it has a repo.
 path = workflow.directory() / opened_prs.STATE_FILE
+path.unlink()
+cache = types.SimpleNamespace(get=lambda key, ttl, read, **_: types.SimpleNamespace(value=read()))
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(github=None), cache=cache)
+expect((snapshot.Board.opened_prs(board)[worker], opened_prs.counts()[worker]), ({}, {"turns": 2, "files": 2}),
+       "a scan without a repo")
+board.cfg.github = types.SimpleNamespace(repo="o/r")
+snapshot.Board.opened_prs(board)
+expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}), "the first scan with a repo")
 held = json.loads(path.read_text())
 for card_held in held.values():
     del card_held["turns"], card_held["files"]

@@ -39,15 +39,18 @@ def opened_by(card: dict, by_pr: dict[str, dict]) -> list[str]:
     return sorted(found, key=int, reverse=True)
 
 
-def scan(repo: str) -> dict[str, dict[str, list]]:
+def scan(repo: str | None) -> dict[str, dict[str, list]]:
     """Returns, per work card id, each number its commands named and when those commands ran.
 
-    Only what the transcripts gained since the last scan is read. Raises `UnreadableState` when
-    the cards or the stored result cannot be read.
+    Only what the transcripts gained since the last scan is read. Without a `repo` no pull
+    request is looked for, and the messages and files are still counted. Raises
+    `UnreadableState` when the cards or the stored result cannot be read.
     """
     path = workflow.directory() / STATE_FILE
     held = read_state(path, dict)
-    url = re.compile(rf"github\.com/{re.escape(repo)}/pull/(\d+)", re.IGNORECASE)
+    # `(?!)` matches nothing.
+    link = rf"github\.com/{re.escape(repo)}/pull/(\d+)" if repo else r"(?!)"
+    url = re.compile(link, re.IGNORECASE)
     cards = {}
     for card_id in todos.remembered_ids():
         try:
@@ -61,13 +64,16 @@ def scan(repo: str) -> dict[str, dict[str, list]]:
         if not cid:
             continue
         card = held.get(card_id) or {}
-        # A card last read before messages and files were counted is read again from the start.
-        # What it found is kept, since a transcript it came from may be deleted by now.
-        if "turns" not in card:
+        # A card last read before messages and files were counted, or without a repo to find pull
+        # requests in, is read again from the start. What it found is kept, since a transcript it
+        # came from may be deleted by now.
+        if "turns" not in card or (repo and card.get("unlinked")):
             kept = {"prs": card.get("prs") or {}, "threads": card.get("threads") or []}
             card = {**kept, "read": {}, "calls": {}, "turns": 0, "files": []}
         # A copy, so the comparison with `held` below sees what changed.
         cards[card_id] = card = json.loads(json.dumps(card))
+        if not repo:
+            card["unlinked"] = True
         for each in [cid, *replaced]:
             _read_conversation(each, card, url)
         # A Codex subagent is a conversation of its own, and can start further ones.
