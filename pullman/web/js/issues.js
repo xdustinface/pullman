@@ -479,6 +479,16 @@ function rereadIssue(number) {
   readIssue(number);
 }
 
+/* Has issues changed on GitHub read again when next opened, and the open one now. */
+function issuesWritten(numbers) {
+  for (const number of numbers) {
+    const read = ISSUE_READS.get(String(number));
+    // A read under way may predate the change, so it reads again after.
+    if (read) Object.assign(read, { at: 0, again: read.busy });
+  }
+  if (ISSUE_OPEN && numbers.includes(Number(ISSUE_OPEN))) readIssue(ISSUE_OPEN);
+}
+
 const issueLink = ref => markRefs(extLink(ref.url, `class="pvlink"`, `<span class="mono">#${esc(ref.number)}</span> ${esc(ref.title)}`));
 
 function issueTimelineItem(e) {
