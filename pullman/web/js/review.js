@@ -158,14 +158,14 @@ function reviewLineBox(box) {
   </div>`;
 }
 
-/* The box at the end of Conversation. */
-function reviewCommentBox(number) {
+/* The box at the end of a conversation, with `buttons` under it. */
+function reviewCommentBox(number, buttons = `<button class="rbtn go" data-pvr="comment">Comment</button>`) {
   const key = `new:${number}`;
   return `<div class="pvtlend"></div>
     <div class="pvit pvnewc">${pvAvatar(reviewMe(), false)}<div class="pvcard"><div class="pvcard-h"><b>Add a comment</b></div>
       <div class="pvnewc-b"><textarea class="pvta tall" data-pvr-draft="${esc(key)}" placeholder="Leave a comment">${esc(reviewDraft(key))}</textarea>
       <div class="pvrow"><span class="t-faint">Markdown is supported.</span><span class="sp"></span>
-        <button class="rbtn go" data-pvr="comment">Comment</button></div></div></div></div>`;
+        ${buttons}</div></div></div></div>`;
 }
 
 const reviewPopOpen = number => REVIEW_POP.open && REVIEW_POP.number === number;

@@ -20,6 +20,7 @@ from .github import (
     avatars,
     parse_ts,
     ref_state,
+    rewrite_task,
     timeline_entry,
     written,
 )
@@ -130,6 +131,43 @@ REOPEN_MUTATION = "mutation($id: ID!) { reopenIssue(input: {issueId: $id}) { iss
 COMMENT_MUTATION = """
 mutation($id: ID!, $body: String!) {
   addComment(input: {subjectId: $id, body: $body}) { clientMutationId }
+}
+"""
+# The repo's labels and open milestones, by page.
+OPTIONS_QUERY = """
+query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    labels(first: 100, after: $after, orderBy: {field: NAME, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { id name color }
+    }
+    milestones(first: 100, states: [OPEN], orderBy: {field: DUE_DATE, direction: ASC}) {
+      nodes { id title }
+    }
+  }
+}
+"""
+# The milestones whose title matches, closed ones too.
+MILESTONE_QUERY = """
+query($owner: String!, $name: String!, $title: String!) {
+  repository(owner: $owner, name: $name) {
+    milestones(first: 100, query: $title) { nodes { id title } }
+  }
+}
+"""
+OPTIONS_PAGES = 5
+OPTIONS_TTL_SECONDS = 300
+LABEL_MUTATIONS = {
+    on: f"""
+mutation($id: ID!, $labels: [ID!]!) {{
+  {name}(input: {{labelableId: $id, labelIds: $labels}}) {{ clientMutationId }}
+}}
+"""
+    for on, name in ((True, "addLabelsToLabelable"), (False, "removeLabelsFromLabelable"))
+}
+MILESTONE_MUTATION = """
+mutation($id: ID!, $milestone: ID) {
+  updateIssue(input: {id: $id, milestoneId: $milestone}) { clientMutationId }
 }
 """
 # What a malformed or refused answer raises while it is taken apart.
@@ -249,6 +287,9 @@ class IssueProvider:
         self._writes = 0
         # The newest `updatedAt` seen, where the next read of changes starts.
         self._since: str | None = None
+        # The labels and milestones an issue can get, as (read at, answer with node ids).
+        self._options: tuple[float, dict] | None = None
+        self._tick_lock = threading.Lock()
         # Each opened issue as (read at, issue).
         self._issues: dict[str, tuple[float, dict]] = {}
 
@@ -400,11 +441,9 @@ class IssueProvider:
         if hit is not None and now - hit[0] < CONVERSATION_TTL_SECONDS:
             return hit[1]
         writes = self._writes
-        page = f"https://github.com/{self.repo}/issues/{number}"
+        page = self._page(number)
         try:
             node = self._ask(ISSUE_QUERY, number=int(number))["issue"]
-            # A box is ticked by rewriting the text, which only a pull request's route does.
-            node = _read_only(node)
             out = {
                 **to_row(node),
                 "description": written(node, page),
@@ -422,6 +461,37 @@ class IssueProvider:
                 self._issues[number] = (now, out)
         return out
 
+    def _page(self, number: str) -> str:
+        return f"https://github.com/{self.repo}/issues/{number}"
+
+    def options(self) -> dict:
+        """Returns the repo's labels and open milestones, each with its node `id`.
+
+        Cached for OPTIONS_TTL_SECONDS. Raises RuntimeError when GitHub does not answer.
+        """
+        now = time.time()
+        if self._options is not None and now - self._options[0] < OPTIONS_TTL_SECONDS:
+            return self._options[1]
+        labels: list[dict] = []
+        after = None
+        try:
+            for _ in range(OPTIONS_PAGES):
+                answer = self._ask(OPTIONS_QUERY, after=after)
+                labels += [{**_label(node), "id": node["id"]} for node in _nodes(answer["labels"])]
+                info = answer["labels"]["pageInfo"]
+                if not info["hasNextPage"]:
+                    break
+                after = info["endCursor"]
+            found = _nodes(answer["milestones"])
+            out = {
+                "labels": labels,
+                "milestones": [{"id": node["id"], "title": node["title"]} for node in found],
+            }
+        except (ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError("its answer holds no labels") from exc
+        self._options = (now, out)
+        return out
+
     # -- writes --------------------------------------------------------------
 
     def _write(self, number: str, mutation: str, **variables: object) -> None:
@@ -437,9 +507,13 @@ class IssueProvider:
             raise RuntimeError("it did not answer with that issue") from exc
         finally:
             with self._lock:
-                self._at = 0.0
-                self._writes += 1
-                self._issues.pop(number, None)
+                self._wrote(number)
+
+    def _wrote(self, number: str) -> None:
+        """Has the next reads ask GitHub again. Needs the lock."""
+        self._at = 0.0
+        self._writes += 1
+        self._issues.pop(number, None)
 
     def set_state(self, number: str, reason: str | None) -> None:
         """Closes issue `number` for `reason`, a key of CLOSE_REASONS, or reopens it with None."""
@@ -455,8 +529,38 @@ class IssueProvider:
         """Posts a comment on issue `number`."""
         self._write(number, COMMENT_MUTATION, body=body)
 
+    def set_label(self, number: str, name: str, on: bool) -> None:
+        """Puts the label `name` on issue `number`, or takes it off."""
+        found = [label["id"] for label in self.options()["labels"] if label["name"] == name]
+        if not found:
+            raise RuntimeError(f"the repo has no label {name}")
+        self._write(number, LABEL_MUTATIONS[on], labels=found)
 
-def _read_only(node: dict) -> dict:
-    """Returns an issue with each text marked as not the viewer's to edit, so no box ticks."""
-    items = [{**n, "viewerCanUpdate": False} for n in _nodes(node.get("timelineItems"))]
-    return {**node, "viewerCanUpdate": False, "timelineItems": {"nodes": items}}
+    def set_milestone(self, number: str, title: str | None) -> None:
+        """Puts issue `number` in the milestone `title`, or with None in none.
+
+        The milestone may be closed, since an Undo can put an issue back in one.
+        """
+        if title is None:
+            self._write(number, MILESTONE_MUTATION, milestone=None)
+            return
+        try:
+            nodes = _nodes(self._ask(MILESTONE_QUERY, title=title)["milestones"])
+            found = [node["id"] for node in nodes if node["title"] == title]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise RuntimeError("its answer holds no milestones") from exc
+        if not found:
+            raise RuntimeError(f"the repo has no milestone {title}")
+        self._write(number, MILESTONE_MUTATION, milestone=found[0])
+
+    def set_task(
+        self, number: str, node_id: str, index: int, checked: bool, digest: str
+    ) -> dict | None:
+        """Ticks or clears one task box of issue `number` or its comments, as `rewrite_task`."""
+        with self._tick_lock:
+            try:
+                page = self._page(number)
+                return rewrite_task(self.repo, number, page, node_id, index, checked, digest)
+            finally:
+                with self._lock:
+                    self._wrote(number)

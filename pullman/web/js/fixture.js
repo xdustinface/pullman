@@ -684,6 +684,7 @@ function makeFixture(calm) {
     },
     // What `/api/pr-conversation` would answer, with every kind of timeline entry an open pull request can show.
     issues: fixtureIssues(ago),
+    issue_options: { labels: Object.entries(FIXTURE_LABELS).map(([name, color]) => ({ name, color })), milestones: ["v2.3", "v2.4"] },
     issue_details: fixtureIssueDetails(ago),
     pr_conversation: {
       412: {
@@ -1118,9 +1119,19 @@ function fixtureIssueDetails(ago) {
   const ref = (number, title, state, kind = "issues") => ({ number, title, state, url: `https://github.com/acme/rocket/${kind}/${number}` });
   return {
     398: {
-      description: { body: "`GET /v1/search` builds the whole result set before it answers. An account with 40,000 invoices waits eleven seconds, and the phone apps give up after ten.\n\n"
-        + "## What to do\n\n- Agree on the shape of the cursor\n- Add a `cursor` and a `limit`, 50 rows by default\n- Keep the old shape while a client sends neither\n\n"
-        + "## Done when\n\nA search on the largest test account answers its first page in under 200 ms.\n\n```\nGET /v1/search?q=rail&limit=50\n{ \"rows\": [ … ], \"next\": \"eyJpZCI6…\" }\n```" },
+      // As GitHub renders it, so the task boxes are real ones.
+      description: { id: "fixture-398", digest: "d", html: `<p><code>GET /v1/search</code> builds the whole result set before it answers. An account with 40,000 invoices waits eleven seconds, and the phone apps give up after ten.</p>
+<h2>What to do</h2>
+<ul class="gh-contains-task-list">
+<li class="gh-task-list-item"><input type="checkbox" aria-label="Task" checked data-ghtask="0"> Agree on the shape of the cursor</li>
+<li class="gh-task-list-item"><input type="checkbox" aria-label="Task" data-ghtask="1"> Add a <code>cursor</code> and a <code>limit</code>, 50 rows by default</li>
+<li class="gh-task-list-item"><input type="checkbox" aria-label="Task" data-ghtask="2"> Keep the old shape while a client sends neither</li>
+</ul>
+<h2>Done when</h2>
+<p>A search on the largest test account answers its first page in under 200 ms.</p>
+<pre><code>GET /v1/search?q=rail&amp;limit=50
+{ "rows": [ … ], "next": "eyJpZCI6…" }
+</code></pre>` },
       parent: ref(394, "epic: searchable archive for every account", "issue_open"),
       children: [], pulls: [ref(412, "feat(api): paginate the search endpoint", "open", "pull")],
       timeline: [

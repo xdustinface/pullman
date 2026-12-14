@@ -26,6 +26,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
+from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -77,6 +78,7 @@ from .actions.pr_sessions import (
 )
 from .actions.preferences import settings_action
 from .actions.queue import reprioritize
+from .actions.review import body as comment_body
 from .actions.review import review_write
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
@@ -254,6 +256,23 @@ class BoardServer(ThreadingHTTPServer):
     def server_close(self) -> None:
         self.closed.set()
         super().server_close()
+
+
+def tick_task(provider, number: str, payload: dict) -> dict:
+    """Ticks or clears the task box `payload` names through `provider`. Returns the new text."""
+    index, checked = payload.get("index"), payload.get("checked")
+    if type(index) is not int or index < 0 or type(checked) is not bool:
+        raise ActionError("a task needs its index and whether it is checked")
+    if provider is None:
+        raise ActionError("this board reads no GitHub repository", 409)
+    node_id, digest = str(payload.get("id") or ""), str(payload.get("digest") or "")
+    try:
+        text = provider.set_task(number, node_id, index, checked, digest)
+    except RuntimeError as exc:
+        raise ActionError(f"GitHub did not change the task: {exc}", 502) from exc
+    if text is None:
+        raise ActionError("the text changed on GitHub since it was drawn, so try again", 409)
+    return text
 
 
 class BoardHandler(BaseHTTPRequestHandler):
@@ -842,20 +861,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     def _pr_task(self, payload: dict) -> None:
         """Ticks or clears one task box of a pull request's text on GitHub, and returns the text."""
-        number = pr_number(payload.get("pr"))
-        index, checked = payload.get("index"), payload.get("checked")
-        if type(index) is not int or index < 0 or type(checked) is not bool:
-            raise ActionError("a task needs its index and whether it is checked")
-        board = self.server.board
-        if board.github is None:
-            raise ActionError("this board reads no GitHub repository", 409)
-        node_id, digest = str(payload.get("id") or ""), str(payload.get("digest") or "")
-        try:
-            text = board.github.set_task(number, node_id, index, checked, digest)
-        except RuntimeError as exc:
-            raise ActionError(f"GitHub did not change the task: {exc}", 502) from exc
-        if text is None:
-            raise ActionError("the text changed on GitHub since it was drawn, so try again", 409)
+        text = tick_task(self.server.board.github, pr_number(payload.get("pr")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _pr_rerun(self, payload: dict) -> None:
@@ -1306,6 +1312,55 @@ class BoardHandler(BaseHTTPRequestHandler):
             except RuntimeError as exc:
                 warning = f"#{number} is closed, but the comment was not posted: {exc}"
         self._json(HTTPStatus.OK, {"ok": True, "warning": warning})
+
+    def _issue_options(self, _query: dict) -> None:
+        """Returns the labels and milestones an issue can get."""
+        try:
+            found = self.server.board.issues.options()
+        except RuntimeError as exc:
+            raise ActionError(f"GitHub did not list the labels: {exc}", 502) from exc
+        self._json(
+            HTTPStatus.OK,
+            {
+                "ok": True,
+                "labels": [{"name": x["name"], "color": x["color"]} for x in found["labels"]],
+                "milestones": [x["title"] for x in found["milestones"]],
+            },
+        )
+
+    def _issue_edit(self, payload: dict) -> None:
+        """Puts a label on one issue or takes it off with `on` false, or sets its milestone."""
+        number = pr_number(payload.get("number"))
+        issues = self.server.board.issues
+        label, milestone = payload.get("label"), payload.get("milestone")
+        if label is not None:
+            if not isinstance(label, str) or type(payload.get("on")) is not bool:
+                raise ActionError("a label needs its name and whether it is on")
+            write = partial(issues.set_label, number, label, payload["on"])
+        elif "milestone" in payload and (milestone is None or isinstance(milestone, str)):
+            write = partial(issues.set_milestone, number, milestone)
+        else:
+            raise ActionError("nothing to change was named")
+        try:
+            write()
+        except RuntimeError as exc:
+            raise ActionError(f"GitHub did not change #{number}: {exc}", 502) from exc
+        self._json(HTTPStatus.OK, {"ok": True})
+
+    def _issue_comment(self, payload: dict) -> None:
+        """Posts a comment on an issue."""
+        number = pr_number(payload.get("number"))
+        text = comment_body(payload)
+        try:
+            self.server.board.issues.comment(number, text)
+        except RuntimeError as exc:
+            raise ActionError(f"GitHub did not post the comment: {exc}", 502) from exc
+        self._json(HTTPStatus.OK, {"ok": True})
+
+    def _issue_task(self, payload: dict) -> None:
+        """Ticks or clears one task box of an issue's text on GitHub, and returns the text."""
+        text = tick_task(self.server.board.issues, pr_number(payload.get("number")), payload)
+        self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _closed(self, query: dict) -> None:
         """Returns one page of merged or closed pull requests, newest touched first."""
@@ -1834,6 +1889,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/closed": _closed,
         "/api/issues": _issues,
         "/api/issue": _issue,
+        "/api/issue/options": _issue_options,
         "/api/clipboard/files": _clipboard_files,
         "/api/healthz": _healthz,
     }
@@ -1858,6 +1914,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/task": _pr_task,
         "/api/pr/rerun": _pr_rerun,
         "/api/issue/state": _issue_state,
+        "/api/issue/edit": _issue_edit,
+        "/api/issue/comment": _issue_comment,
+        "/api/issue/task": _issue_task,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/categories": _categories,

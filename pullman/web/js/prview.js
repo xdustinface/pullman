@@ -1200,14 +1200,10 @@ const PR_TASK_TIMEOUT_MS = 70000;
 
 /* Ticks or clears one task box on GitHub, by rewriting the text it is in. A failure says why
    and puts the box back. It then reads again, since a write that timed out may have landed. */
-async function setTask(box) {
+async function setTask(box, home = prTaskHome()) {
   const text = box.closest("[data-body]");
   const id = text.dataset.body;
-  const number = String(PRVIEW);
-  const held = () => {
-    const { data, opening } = PR_CONV.get(number) || {};
-    return convTexts(data || opening || {}).find(t => t.id === id);
-  };
+  const held = () => convTexts(home.data() || {}).find(t => t.id === id);
   const drawn = held();
   if (FIXTURE || !drawn) return;
   const task = { index: Number(box.dataset.ghtask), checked: box.checked };
@@ -1216,10 +1212,10 @@ async function setTask(box) {
   for (const t of [text, ...document.querySelectorAll("#prviewbody [data-body]")]) holdTasks(t);
   let failed = null;
   try {
-    const res = await fetchWithin("/api/pr/task", {
+    const res = await fetchWithin(home.route, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pr: number, id, digest: drawn.digest, ...task }),
+      body: JSON.stringify({ ...home.name, id, digest: drawn.digest, ...task }),
     }, PR_TASK_TIMEOUT_MS);
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `GitHub refused (${res.status})`);
@@ -1231,15 +1227,31 @@ async function setTask(box) {
   }
   PR_TASKS.delete(id);
   if (failed) toast(failed, null, true);
-  redrawReview(number);
-  const entry = PR_CONV.get(number);
-  if (failed || (entry && entry.busy)) refreshConversation(number, prByNumber(number), true);
+  home.done(failed);
 }
 
-/* A task box ticked in Conversation or Files changed. */
-function taskChange(ev) {
+/* Where a task box of the open pull request is read, written and drawn. */
+function prTaskHome() {
+  const number = String(PRVIEW);
+  return {
+    route: "/api/pr/task",
+    name: { pr: number },
+    data() {
+      const { data, opening } = PR_CONV.get(number) || {};
+      return data || opening;
+    },
+    done(failed) {
+      redrawReview(number);
+      const entry = PR_CONV.get(number);
+      if (failed || (entry && entry.busy)) refreshConversation(number, prByNumber(number), true);
+    },
+  };
+}
+
+/* A task box ticked in Conversation or Files changed, or in the text `home` says. */
+function taskChange(ev, home) {
   const box = ev.target.closest("[data-ghtask]");
-  if (box) setTask(box);
+  if (box) setTask(box, home);
 }
 
 function pvCard(e, head) {
@@ -1378,7 +1390,7 @@ async function renderConversation(number) {
     // `reviewClick` returns false for a click that is not its own, which would cancel the click here.
     host.onclick = ev => { reviewClick(ev); };
     host.oninput = reviewInput;
-    host.onchange = taskChange;
+    host.onchange = ev => taskChange(ev);
     drawConversation(number);
     try {
       const detail = await prDetail(number);

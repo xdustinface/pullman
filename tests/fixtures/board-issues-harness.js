@@ -200,6 +200,39 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   closeIssueAsk();
   ISSUES.rows = ROWS.map(issueRow);
 
+  // Labels, milestones and the check.
+  posts.length = 0; answer = () => ({ ok: true });
+  reply = url => (url === "/api/issue/options" ? { ok: true, labels: [{ name: "bug", color: "d73a4a" }, { name: "web", color: "ff0000" }], milestones: ["v2"] }
+    : { version: "4", reading: false, complete: true, total: 4, closed: 7, error: null });
+  pickIssues([...ISSUE_PICKED], false);
+  tick(11); tick(13); click("issue-menu", "setlabel");
+  check("the label menu reads what the repo has", el("issue-menu").innerHTML.includes("Reading"));
+  await drain();
+  check("and offers it", el("issue-menu").innerHTML.includes('data-issue-pick="web"'));
+  click("issue-pick", "bug"); await drain();
+  check("a label goes only on the issues without it", JSON.stringify(posts.map(p => p[1])) === JSON.stringify([{ number: "11", label: "bug", on: true }])
+    && hasLabel(issueByNumber(11), "bug"), JSON.stringify(posts));
+  posts.length = 0; undoFn(); await drain();
+  check("Undo takes it off just that one", posts.length === 1 && posts[0][1].number === "11" && posts[0][1].on === false && hasLabel(issueByNumber(13), "bug"));
+  posts.length = 0; click("issue-menu", "setmilestone"); click("issue-pick", "v2");
+  click("issue-menu", "setlabel"); click("issue-pick", "web");
+  check("a change during another is refused", toastText() === ISSUE_BUSY_TEXT, toastText());
+  await drain();
+  check("a milestone is set on each", posts.map(p => p[1].milestone).join() === "v2,v2" && issueByNumber(13).milestone === "v2");
+  posts.length = 0; undoFn(); await drain();
+  check("and Undo restores what each had", posts.map(p => p[1].milestone).join() === "," && issueByNumber(13).milestone === null, JSON.stringify(posts));
+  click("issue-menu", "setmilestone"); click("issue-pick", "v2"); await drain();
+  posts.length = 0; ISSUES.rows = []; undoFn(); await drain();
+  check("also once they left the list", posts.map(p => p[1].milestone).join() === ",", JSON.stringify(posts));
+  ISSUES.rows = ROWS.map(issueRow); pickIssues([11, 13], true);
+  STATE.project.trunk = "main"; posts.length = 0; answer = () => ({ ok: true, session: "s9" });
+  click("issue-act", "check"); click("issue-act", "check"); await drain();
+  check("a check starts one session that only reports, outside Work's issues", posts.length === 1 && !ISSUE_BUSY.size && posts[0][1].start && posts[0][1].plain
+    && !posts[0][1].issues && posts[0][1].prompt.includes("- #13") && posts[0][1].prompt.includes("do not close"), JSON.stringify(posts));
+  el("iq").value = "#11, #14"; renderIssues();
+  check("a list of numbers in the search finds each", shown() === "11 14", shown());
+  el("iq").value = ""; renderIssues();
+
   STATE.todos = [{ id: "c1", prompt: "p", title: "Date card", issues: [14], session: "s1", running: true }];
   issueWorkChanged();
   check("an issue with a card shows as in Work", issueStand(issueByNumber(14)) === "work" && list().includes('data-issue-session="c1"'));
@@ -226,7 +259,6 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("starting its issues starts that card once", JSON.stringify(posts.map(p => p[1])) === JSON.stringify([{ action: "start", id: "c2" }])
     && !ticked() && toastText() === "Started one session", JSON.stringify(posts));
   STATE.todos = []; issueWorkChanged();
-  fetch = realFetch;
   ISSUE_AT = 12;
 
   const full = { ...ROWS[1], description: { id: "I", html: "<p>Body</p>", digest: "d" }, parent: null, avatars: {},
@@ -238,18 +270,53 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   press("Enter");
   check("Enter opens the issue over the list", !el("issueview").hidden && ISSUE_OPEN === "12" && location.hash === "#issue=12", location.hash);
   await settle();
-  const body = el("iv-body").innerHTML;
+  const body = el("iv-tl").innerHTML + el("iv-side").innerHTML;
   check("the view draws the description and the timeline",
     ["Body", "Said", "closed this as not planned", "added"].every(t => body.includes(t)), body);
   check("the bar offers the pull request", el("iv-acts").innerHTML.includes("Open #90"));
   check("other issues of the same type and area are named", body.includes("Looks related") && body.includes("date picker"));
+  const menuButton = (isConnected, left) => ({ isConnected, dataset: { issueMenu: "setlabel", issueOne: "12" },
+    getBoundingClientRect() { return this.isConnected ? { bottom: 300, left } : { bottom: 0, left: 0 }; } });
+  const menuLeft = async redrawn => {
+    const button = menuButton(true, 400), { querySelectorAll } = document;
+    ISSUE_OPTIONS.at = 0;
+    openIssueMenu(button);
+    button.isConnected = false;
+    document.querySelectorAll = sel => (sel === '[data-issue-menu="setlabel"]' ? redrawn : querySelectorAll(sel));
+    await drain();
+    document.querySelectorAll = querySelectorAll;
+    closeIssueMenu();
+    return el("issue-menu").style.left;
+  };
+  reply = url => (url === "/api/issue/options" ? { ok: true, labels: [], milestones: [] } : full);
+  const drawnAt = [await menuLeft([menuButton(true, 500)]), await menuLeft([])];
+  check("a menu whose button was redrawn moves to the new one, or stays", drawnAt.join() === "500px,400px", drawnAt.join());
+  // A comment, from the box under the issue.
+  let sayBox = { value: "", disabled: false }, sayHTML = el("iv-say").innerHTML;
+  el("iv-say").querySelector = () => sayBox;
+  // Drawing the box replaces it with an enabled one that holds the draft.
+  Object.defineProperty(el("iv-say"), "innerHTML", { get: () => sayHTML, set(html) {
+    sayHTML = html;
+    sayBox = { value: (/<textarea[^>]*>([^<]*)</.exec(html) || ["", ""])[1], disabled: false };
+  } });
+  posts.length = 0; answer = () => ({ error: "GitHub did not post the comment: no" });
+  sayBox.value = "Hello"; reviewInput({ target: { dataset: { pvrDraft: "new:12" }, value: "Hello" } });
+  await postIssueComment("12");
+  check("a refused comment keeps its text", sayBox.value === "Hello" && reviewDraft("new:12") === "Hello" && !sayBox.disabled && toastText().includes("did not post"));
+  answer = () => ({ ok: true });
+  await drain(); await postIssueComment("12");
+  check("a posted one shows at once and empties the box", posts.length === 2 && posts[1][0] === "/api/issue/comment" && posts[1][1].body === "Hello"
+    && sayBox.value === "" && reviewDraft("new:12") === "" && el("iv-tl").innerHTML.includes("Hello"));
+  await drain();
+  const home = issueTaskHome();
+  check("a task box is written through the issue's own route", home.route === "/api/issue/task" && home.name.number === "12" && convTexts(home.data()).some(t => t.id === "C"));
   const reads = asked.length;
   readIssue("12");
   check("an issue just read is not read again", asked.length === reads);
   reply = () => ({ error: "GitHub did not return issue #13" });
   press("j"); await settle();
   check("j steps to the next issue", ISSUE_OPEN === "13", ISSUE_OPEN);
-  check("an issue that cannot be read says so", el("iv-body").innerHTML.includes("GitHub did not return issue #13"));
+  check("an issue that cannot be read says so", el("iv-tl").innerHTML.includes("GitHub did not return issue #13"));
   closeInnermostView();
   check("closing lands back on the list", el("issueview").hidden && location.hash === "#issues", location.hash);
   reply = url => (url === "/api/issue/state" ? { ok: true }
@@ -259,12 +326,27 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   openIssue(12); await settle();
   check("an issue closed from the list is read again when opened", el("iv-acts").innerHTML.includes("Reopen"), el("iv-acts").innerHTML);
   closeInnermostView();
+  await editIssues([{ number: 12, label: "web", on: true }], false); await drain();
+  const read = asked.length;
+  openIssue(12); await drain();
+  check("and so is one labelled from the list", asked.slice(read).includes("/api/issue?number=12"), asked.slice(read).join());
+  const say = text => reviewInput({ target: { dataset: { pvrDraft: "new:12" }, value: text } });
+  posts.length = 0; say("Once");
+  click("issue-act", "comment"); click("issue-act", "closewith", { issueOne: "12" });
+  check("Close with comment waits for a comment being sent", !ISSUE_ASK && toastText() === ISSUE_BUSY_TEXT, toastText());
+  await drain(); say("Later");
+  editIssues([{ number: 12, label: "web", on: true }], false); click("issue-act", "comment"); await drain();
+  check("and a comment for a change being sent", posts.map(p => p[0]).join() === "/api/issue/comment,/api/issue/edit"
+    && reviewDraft("new:12") === "Later", JSON.stringify(posts));
+  say("");
+  closeInnermostView();
   const quick = fetch;
   let land;
-  fetch = url => {
+  const slow = url => {
     const before = quick(url);
     return url.startsWith("/api/issue?") ? new Promise(r => { land = () => r(before); }) : before;
   };
+  fetch = slow;
   ISSUE_READS.get("12").at = 0;
   openIssue(12); setIssuesState([12], "open"); await drain();
   fetch = quick;
@@ -273,7 +355,22 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   reply = url => (url.startsWith("/api/issue?") ? full : listed(url));
   refreshIssues(); await drain();
   check("an issue reopened while it is being read is read again", !el("iv-acts").innerHTML.includes("Reopen"), el("iv-acts").innerHTML);
+  reply = url => (url.startsWith("/api/issue?") ? { ...full, timeline: [] } : listed(url));
+  ISSUE_READS.get("12").at = 0;
+  fetch = slow; readIssue("12"); fetch = quick;
+  say("Meanwhile"); await postIssueComment("12");
+  land(); await drain();
+  check("a comment posted while the issue is being read stays", el("iv-tl").innerHTML.includes("Meanwhile"), el("iv-tl").innerHTML);
   closeInnermostView();
+  for (const [what, said, kept] of [["refused", { error: "no" }, "Slow"], ["posted", { ok: true }, ""]]) {
+    answer = () => said;
+    say("Slow"); openIssue(12); click("issue-act", "comment");
+    closeInnermostView(); openIssue(12);
+    check(`a comment being sent keeps a reopened box disabled, before it is ${what}`, sayBox.disabled && sayBox.value === "Slow", JSON.stringify(sayBox));
+    closeInnermostView(); await drain(); openIssue(12);
+    check(`a comment ${what} while the view was closed leaves an enabled box`, !sayBox.disabled && sayBox.value === kept, JSON.stringify(sayBox));
+    await drain(); closeInnermostView();
+  }
 
   click("issue-menu", "type"); closeIssue();
   check("another view opening over the list closes its menu", el("issue-menu").hidden);

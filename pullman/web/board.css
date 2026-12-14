@@ -2479,6 +2479,7 @@ a.rbtn { text-decoration: none; }
 .ibar[hidden] { display: none; }
 .ibulk { background: var(--accent-wash); }
 .ibulk b { margin-right: 8px; font-size: 13px; }
+.pvside h4 .pvlink { margin-left: 6px; font-weight: 400; }
 .ibulk .rbtn.tiny.go { background: var(--accent); }
 .ibulk .rbtn.tiny.stop { background: var(--bad-wash); }
 .ibox { display: inline-grid; place-items: center; width: 24px; height: 28px; margin: 0 -4px 0 -5px; cursor: pointer; }
@@ -2526,6 +2527,7 @@ a.rbtn { text-decoration: none; }
   background: none; color: var(--ink2); font-size: 13px; text-align: left; cursor: pointer; }
 .ipop button:hover, .ipop button:focus-visible { background: var(--surf3); outline: none; }
 .ipop button[aria-checked="true"] { color: var(--accent); font-weight: 600; }
+.ipop .empty { padding: 10px 12px; }
 .ipop .tick { flex: none; width: 12px; }
 .ipop .mono { margin-left: auto; padding-left: 18px; font-size: 11px; font-weight: 400; color: var(--faint); }
 #issueview .pvbar > .sp { flex: 0 1 0; }
