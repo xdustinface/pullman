@@ -101,7 +101,8 @@ function fileTreeOrder(a, b) {
   for (let i = 0; ; i++) {
     const xd = i < x.length - 1, yd = i < y.length - 1;
     if (xd !== yd) return xd ? -1 : 1;
-    const c = x[i].toLowerCase().localeCompare(y[i].toLowerCase());
+    // The exact name breaks a tie, so `Foo` and `foo` each keep their files together.
+    const c = x[i].toLowerCase().localeCompare(y[i].toLowerCase()) || x[i].localeCompare(y[i]);
     if (c || !xd) return c;
   }
 }
@@ -258,12 +259,23 @@ function fileTreeHTML(files) {
     }
     at.files.push(f);
   }
-  const walk = (nd, depth) => [...nd.dirs].map(([name, sub]) =>
-    `<div class="pvtr dir" style="--d:${depth}">${pvIcon(FILE_ICONS.folder)}<span class="nm">${esc(name)}</span></div>${walk(sub, depth + 1)}`).join("")
+  // Folders that hold only one other folder share a row, as on GitHub.
+  const dirRow = (name, sub, depth, parent) => {
+    let up = "";
+    while (!sub.files.length && sub.dirs.size === 1) {
+      up += `${name}/`;
+      [[name, sub]] = sub.dirs;
+    }
+    const path = parent + up + name;
+    return `<div class="pvtr dir" style="--d:${depth}" title="${esc(path)}">${pvIcon(FILE_ICONS.folder)}<span class="nm">${
+      up ? `<span class="up">${esc(up.slice(0, -1))}</span><span class="leaf">/${esc(name)}</span>` : `<span class="leaf">${esc(name)}</span>`
+    }</span></div>${walk(sub, depth + 1, `${path}/`)}`;
+  };
+  const walk = (nd, depth, parent) => [...nd.dirs].map(([name, sub]) => dirRow(name, sub, depth, parent)).join("")
     + nd.files.map(f => `<button class="pvtr file${f.viewed ? " viewed" : ""}${FILES_UI.active === f.path ? " on" : ""}" style="--d:${depth}"
         data-pvf="goto" data-path="${esc(f.path)}" title="${esc(f.path)}">${pvIcon(f.viewed ? FILE_ICONS.check : FILE_ICONS.file)}
         <span class="nm">${esc(f.path.split("/").pop())}</span>${fileTalk(f)}<span class="pvtstat">${diffStat(f)}</span></button>`).join("");
-  return walk(root, 0);
+  return walk(root, 0, "");
 }
 
 function filesTopHTML(files) {
