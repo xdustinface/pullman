@@ -179,6 +179,13 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   form.pick = "each"; sendIssueAsk(); await drain();
   check("or each gets its own session", posts.map(p => p[1].issues.join()).join(" ") === "11 14" && posts.every(p => p[1].start)
     && toastText() === "Started 2 sessions", toastText());
+  posts.length = 0;
+  answer = (url, sent) => { ISSUES.rows = []; return { ok: true, added: `c${sent.issues}` }; };
+  const title = issueByNumber(14).title;
+  makeIssueCards([[11], [14]], false); await drain();
+  check("an issue that leaves the list meanwhile keeps its title", posts.length === 2 && posts[1][1].title === title
+    && posts[1][1].prompt.includes(title), JSON.stringify(posts));
+  ISSUES.rows = ROWS.map(issueRow);
   ISSUES.rows = ISSUES.rows.concat(Array.from({ length: 21 }, (_, i) => issueRow(row(100 + i, "fix: many"))));
   askWorkIssues(Array.from({ length: 21 }, (_, i) => 100 + i), false);
   check("too many for one card each can only share one", /value="each" disabled/.test(formHTML()), formHTML().slice(-900));

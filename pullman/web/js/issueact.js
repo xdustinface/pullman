@@ -229,14 +229,17 @@ async function setIssuesState(numbers, state, reason, comment) {
    a card already only gets it started. `prompt` is the text to use for a single card. */
 async function makeIssueCards(groups, start, prompt) {
   holdIssues(groups.flat(), true);
-  const { done, failed } = await issueEach(groups, start ? "Starting" : "Adding", numbers => {
+  // Built before the first is sent, since an issue can leave the list during a long run.
+  const sends = new Map(groups.map(numbers => {
     const card = start && issueWork(numbers[0]);
-    return issueSend("/api/todo", card ? { action: "start", id: card.id } : {
+    return [numbers, card ? { action: "start", id: card.id } : {
       action: "add", start, issues: numbers, prompt: prompt || issuePrompt(numbers),
       // Several issues have no title of their own, so the card gets an automatic one.
       title: numbers.length === 1 ? (issueByNumber(numbers[0]) || issueData()).title : null,
-    });
-  });
+    }];
+  }));
+  const { done, failed } = await issueEach(groups, start ? "Starting" : "Adding",
+    numbers => issueSend("/api/todo", sends.get(numbers)));
   pickIssues(done.flatMap(([numbers]) => numbers), false);
   ETAG = null;
   // Held until the new cards are known, which is what then stops another one.
