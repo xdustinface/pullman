@@ -414,7 +414,7 @@ pullman accounts login <account>
 pullman accounts remove <account>
 ```
 
-`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. It takes Claude accounts only so far. The ids `claude` and `codex` are the logins your terminal uses in `~/.claude` and `~/.codex`, which `remove` refuses. It refuses the account in use too.
+`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. It takes Claude accounts only so far. The ids `claude` and `codex` are the logins your terminal uses in `~/.claude` and `~/.codex`, which `remove` refuses. It also refuses the account in use, and one a session still runs on, such as a session that has not moved over yet after a switch.
 
 `--json` prints `{"accounts": [...]}`. Each entry has:
 
@@ -430,7 +430,7 @@ pullman accounts remove <account>
 | Exit | Meaning |
 |------|---------|
 | `0` | Done |
-| `1` | The sign-in did not finish, the account is already added or unknown, or the list could not be read |
+| `1` | The sign-in did not finish, the account is already added or unknown, `remove` refused it, or the list could not be read |
 
 ### `pullman claude`
 

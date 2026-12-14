@@ -529,10 +529,24 @@ os.environ["FAKE"] = "stuck"
 refused(lambda: accounts.remove(work), "could not be signed out")
 same((work.home.exists(), accounts.listed("claude")[1].id), (True, work.id), "kept while still signed in")
 del os.environ["FAKE"]
+# A session keeps the account it started on until it is moved. `ps` lists its environment.
+listing = home / "bin/ps"
+def running(*found):
+    lines = [f"{command} HOME=/x CLAUDE_CONFIG_DIR={folder} TERM=xterm" for command, folder in found]
+    listing.write_text("\n".join(["#!/bin/sh", "cat <<END", *lines, "END", ""]))
+    listing.chmod(0o755)
+running(("/opt/bin/claude --resume x", work.home))
+refused(lambda: accounts.remove(work), "Claude still runs on work@example.org")
+same((work.home / ".login").exists(), True, "signed in while a session runs")
+listing.write_text("#!/bin/sh\nexit 1\n")
+refused(lambda: accounts.remove(work), "could not be read")
+# Neither a session on another account nor a build a session left behind keeps it.
+running(("claude --resume x", f"{work.home}0"), ("java -jar build.jar", work.home))
 (home / "heard").write_text("")
 os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = ""
 accounts.remove(work)
 del os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"]
+listing.unlink()
 same((work.home.exists(), (shared / "talk.jsonl").exists()), (False, True), "folder")
 same((home / ".claude/.login").exists(), True, "the own login")
 if "claude auth logout " + work.id not in (home / "heard").read_text():

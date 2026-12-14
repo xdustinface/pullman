@@ -6,6 +6,7 @@ To add a provider, write a `base.Provider` and list it in `PROVIDERS`.
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import subprocess
 import time
@@ -36,6 +37,7 @@ UNKNOWN = "unknown"
 # How long before a sign-in ends it counts as ending soon.
 EXPIRING_SECONDS = 3 * 86400.0
 SIGN_OUT_SECONDS = 30.0
+PS_SECONDS = 15.0
 
 
 @dataclass(frozen=True)
@@ -196,16 +198,48 @@ def sign_in_again(account: Account, sign_in: Callable[[Provider, Account], None]
 def remove(account: Account) -> None:
     """Signs `account` out and deletes its folder. Conversations live elsewhere and stay.
 
-    Raises `ProviderError` when the sign-out failed, and then keeps both the folder and the entry.
+    Raises `ProviderError` when a session still runs on it or the sign-out failed, and then keeps
+    both the folder and the entry.
     """
     if account.is_default:
         raise ProviderError("this is the login your own terminal uses, so Pullman leaves it alone")
     if store.in_use(account.provider).account.id == account.id:
         raise ProviderError(f"{name(account)} is in use. Switch to another account first")
+    if _running_on(account):
+        raise ProviderError(
+            f"{PROVIDERS[account.provider].label} still runs on {name(account)}. A board moves its"
+            " sessions over as each comes to rest, so try again later or end them first"
+        )
     # Codex refuses to sign out of a folder that is gone.
     private_dir(account.home)
     _sign_out(account)
     store.drop(account)
+
+
+def _running_on(account: Account) -> bool:
+    """Whether the provider's CLI runs on an added account now, started by a board or by hand.
+
+    A switch moves running sessions only as each comes to rest. Only the environment of a process
+    tells its account. Raises `ProviderError` when the processes cannot be read.
+    """
+    provider = PROVIDERS[account.provider]
+    try:
+        listing = subprocess.run(
+            ["ps", "xeww", "-o", "command="],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=PS_SECONDS,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ProviderError(f"what still runs on {name(account)} could not be read") from exc
+    selected = f" {provider.home_env}={account.home} "
+    # A build started in a session inherits its environment, so only the CLI itself counts.
+    return any(
+        os.path.basename(line.split(" ", 1)[0]) == provider.id and selected in f"{line} "
+        for line in listing.splitlines()
+    )
 
 
 def _sign_out(account: Account) -> None:
