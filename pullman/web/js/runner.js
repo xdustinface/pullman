@@ -546,7 +546,9 @@ document.addEventListener("keydown", ev => {
     closeInnermostView();
     return;
   }
-  if (ev.key === "Escape") {
+  // An Escape that cancels an IME composition belongs to the text field. Safari marks it
+  // only by its key code, 229.
+  if (ev.key === "Escape" && !ev.isComposing && ev.keyCode !== 229) {
     if (refCardEscape()) return;
     if (settingsEscape()) return;
     if (reviewEscape()) return;
