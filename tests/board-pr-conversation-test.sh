@@ -556,7 +556,7 @@ const draw = timeline => {
   return el("pv-timeline").innerHTML;
 };
 // Each line with whether it is unfolded, and each thread drawn in full.
-const state = html => [...html.matchAll(/class="pvline[^"]*" data-pv-fold="([^"]+)" aria-expanded="(\w+)"|data-thread="([^"]+)"/g)]
+const state = html => [...html.matchAll(/class="pvfoldline[^"]*" data-pv-fold="([^"]+)" aria-expanded="(\w+)"|data-thread="([^"]+)"/g)]
   .map(m => (m[3] ? `#${m[3]}` : m[1] + (m[2] === "true" ? "+" : "-"))).join(" ");
 const press = id => reviewClick({ target: { closest: sel => (sel === "[data-pv-fold]" ? { dataset: { pvFold: id } } : null) } });
 let html = draw(list);

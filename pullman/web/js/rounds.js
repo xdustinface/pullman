@@ -95,7 +95,7 @@ function roundLine(round, open) {
     // A force push lists the whole branch again, so its commits are no measure of what is new.
     round.items.some(e => e.kind === "force_pushed") ? "force-pushed" : commits ? agentCount(commits, "1 commit", "# commits") : "",
   ].filter(Boolean).join(" · ");
-  return `<button class="pvline" data-pv-fold="${esc(round.id)}" aria-expanded="${open}">${foldChev(open)}${pvAvatar(review.author, true, "xs")}`
+  return `<button class="pvfoldline" data-pv-fold="${esc(round.id)}" aria-expanded="${open}">${foldChev(open)}${pvAvatar(review.author, true, "xs")}`
     + `<i class="pvdot ${tone}${review.state === "DISMISSED" ? " past" : ""}" title="${chip}${review.state === "DISMISSED" ? ", since dismissed" : ""}"></i>`
     + `<b>${esc(review.author)}</b><span class="said">${esc(said ? said.text : chip)}</span>`
     + `<span class="sp"></span><span class="facts">${facts}</span>${pvAgo(review.at)}</button>`;
@@ -109,7 +109,7 @@ function threadLine(t) {
   const replies = threadReplies(t);
   const facts = [t.path.split("/").pop(), replies.length
     ? `${agentCount(replies.length, "1 reply", "# replies")}, last by ${replies[replies.length - 1].author}` : ""].filter(Boolean).join(" · ");
-  return `<button class="pvline in" data-pv-fold="${esc(t.id)}" aria-expanded="${open}">${foldChev(open)}${pvAvatar(t.comments[0].author, t.comments[0].bot, "xs")}`
+  return `<button class="pvfoldline in" data-pv-fold="${esc(t.id)}" aria-expanded="${open}">${foldChev(open)}${pvAvatar(t.comments[0].author, t.comments[0].bot, "xs")}`
     + `${kind ? `<b class="kind ${tone}">${esc(kind)}</b>` : ""}<span class="said ink">${esc(text)}</span>`
     + `<span class="sp"></span><span class="facts" title="${esc(t.path)}">${esc(facts)}</span>${pvAgo(t.at)}</button>`
     + (open ? `<div class="pvunder">${pvThread(t)}</div>` : "");
@@ -126,7 +126,7 @@ function roundsHTML(number, conv, pr) {
   }
   let html = "", lines = [];
   const flush = () => {
-    if (lines.length) html += `<div class="pvlines">${lines.join("")}</div>`;
+    if (lines.length) html += `<div class="pvfoldlines">${lines.join("")}</div>`;
     lines = [];
   };
   for (const { entry, round } of parts) {
