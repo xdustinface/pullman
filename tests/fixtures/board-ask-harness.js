@@ -204,6 +204,12 @@ fetch = async (url, opts) => {
   check("and goes with the last of them", bothGone());
   undismissPR("77");
   forget();
+  REMOVING.set("78", null);
+  confirmDismissPR("77");
+  check("also when the other's removal was already sent to the board", bothGone());
+  undismissPR("77");
+  REMOVING.delete("78");
+  forget();
   WORK_ATTENTION = {};
   WORK_FOLDED = { w1: ["77"] };
 

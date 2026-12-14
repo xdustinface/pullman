@@ -553,7 +553,7 @@ function mayBeWorking(t) {
 function leavingTodos(number) {
   const key = String(number);
   return foldedTodos(key).filter(t =>
-    !t.pinned && !workPRs(t.id).some(n => n !== key && !PENDING_DISMISS.has(n)));
+    !t.pinned && !workPRs(t.id).some(n => n !== key && !PENDING_DISMISS.has(n) && !REMOVING.has(n)));
 }
 
 /* Whether a merged or closed card holds back its exit, because a session still prints. One
