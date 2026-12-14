@@ -1568,6 +1568,7 @@ section "the Work tab puts every work card in a column"
 if have node "the Work tab cannot be drawn"; then
 	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = makeFixture(false);
+poll = async () => {};
 FETCHED_AT = Date.now() / 1000;
 const api = STATE.workflow_api;
 WORK_WAITS = api.work_waits; WORK_CARDS = api.work_cards; WORK_ATTENTION = api.work_attention;
