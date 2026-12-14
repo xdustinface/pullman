@@ -25,7 +25,9 @@ FIELDS = (
     "reviewDecision,isCrossRepository"
 )
 # A merged card shows no checks or review, so its list skips the costly fields.
-MERGED_FIELDS = "number,title,url,headRefName,headRefOid,baseRefName,author,updatedAt,state"
+MERGED_FIELDS = (
+    "number,title,url,headRefName,headRefOid,baseRefName,author,createdAt,updatedAt,state"
+)
 SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url,body"
 SEARCH_LIMIT = 12
 # Searched separately, because with `--include-prs` pull requests win every

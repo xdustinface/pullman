@@ -22,6 +22,7 @@ from . import (
     features,
     labels,
     lanes,
+    opened_prs,
     platforms,
     sessions,
     settings,
@@ -67,6 +68,9 @@ from .providers.worktrees import WorktreeProvider
 # checked, up to this many.
 MAX_CLEAN_CHECKS = 80
 
+
+# How often the transcripts of the work cards are searched for pull requests they opened.
+OPENED_PRS_TTL = 15.0
 
 # Under the page's poll interval, so the memo only merges requests of one poll.
 SNAPSHOT_MEMO_SECONDS = 1.0
@@ -1024,6 +1028,18 @@ class Board:
             "report": coordinator.read_report(),
             "merge": self.cfg.coordinator.merge,
         }
+
+    def opened_prs(self) -> dict[str, dict]:
+        """Returns what `opened_prs.scan` last found, or none before the first scan ends."""
+        if self.github is None:
+            return {}
+        entry = self.cache.get(
+            "opened-prs",
+            OPENED_PRS_TTL,
+            lambda: opened_prs.scan(self.cfg.github.repo),
+            background=True,
+        )
+        return entry.value or {}
 
     def _work_cards(self) -> list[dict]:
         """Returns the saved prompts, or none when their file is unreadable."""

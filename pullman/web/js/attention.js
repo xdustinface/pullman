@@ -48,10 +48,18 @@ function cardName(t) {
 }
 
 /* Whether a pull request's card carries this one instead. Needs both the
-   server's link to the pull request and that card being drawn. */
-function foldsIntoCard(id) {
-  const pr = WORK_FOLDED[id];
-  return !!pr && FOLD_HOSTS.has(String(pr));
+   server's link to the pull request and that card being drawn. A pinned card
+   keeps its place in Work as well. */
+function foldsIntoCard(t) {
+  return !t.pinned && workPRs(t.id).some(n => FOLD_HOSTS.has(n));
+}
+
+/* Whether an open pull request's card asks for what this card's session waits on. Only the
+   first pull request hears about the session, and a merged card never asks. */
+function askedOnPR(id) {
+  const first = workPRs(id)[0];
+  return FOLD_HOSTS.has(first) && ((STATE && STATE.pulls) || [])
+    .some(p => String(p.number) === first && (!p.state || p.state === "OPEN"));
 }
 
 /* The state line for a work card whose worktree's gate failed, or "". A plan waiting for
@@ -106,11 +114,11 @@ function needsDrawn() {
   return panel("github").present && !(REVIEW_ONLY && feature("to_review"));
 }
 
-/* What a work card with no pull request of its own waits on the reader for, or null. */
+/* What a work card waits on the reader for that no pull request's card asks, or null. */
 function workNeed(t) {
-  if (ENDING_WORK.has(t.id) || foldsIntoCard(t.id)) return null;
+  if (ENDING_WORK.has(t.id)) return null;
   const since = WORK_ATTENTION[t.id] || null;
-  if (WORK_CHOOSING.has(t.id))
+  if (WORK_CHOOSING.has(t.id) && !askedOnPR(t.id))
     return { kind: "menu", since, ask: "Its session stopped on a menu, an approval or a question." };
   if ((WORK_WAITS[t.id] || {}).plan)
     return { kind: "plan", since, ask: "The plan is written and waits for your approval." };
@@ -153,8 +161,7 @@ function needsColumn(items) {
     }
     return `<div class="card needcard ${tier}" data-todo="opensession" data-id="${esc(todo.id)}" style="cursor:pointer">
       ${needAsk(need)}
-      <div class="n"><span class="prnum">Work</span> · started ${ageSpan(todo.started_at || todo.created_at, "", true)}
-        · no pull request yet</div>
+      <div class="n"><span class="prnum">Work</span> · started ${ageSpan(todo.started_at || todo.created_at, "", true)}${workPRs(todo.id).length ? "" : " · no pull request yet"}</div>
       <h5>${esc(cardName(todo))}</h5>
       ${needAct(need, `data-todo="opensession" data-id="${esc(todo.id)}"`)}</div>`;
   };
@@ -225,7 +232,7 @@ function renderWork() {
     : all;
   // A card whose session goes with its removed pull request card is off the board.
   const kept = matched.filter(t => !ENDING_WORK.has(t.id));
-  const todos = kept.filter(t => !foldsIntoCard(t.id));
+  const todos = kept.filter(t => !foldsIntoCard(t));
   // Counted after the query, or it would claim cards the search hid.
   const folded = kept.length - todos.length;
   // Pinned first within each group, never across groups.

@@ -529,12 +529,13 @@ function isTyping(target) {
   return tag === "input" || tag === "textarea" || target.isContentEditable === true;
 }
 
-/* Remove a merged or closed card. A work card folded into it is a session the reader
+/* Remove a merged or closed card. A work card shown only there is a session the reader
    sees on the card, so they choose first whether it goes too, stays on the board, or
-   opens instead. */
+   opens instead. One that is pinned, or on another card as well, just stays. */
 async function confirmDismissPR(number) {
   const key = String(number);
-  const work = foldedTodos(key);
+  const work = foldedTodos(key).filter(t =>
+    !t.pinned && !workPRs(t.id).some(n => n !== key && FOLD_HOSTS.has(n)));
   if (!work.length || PENDING_DISMISS.has(key)) { dismissPR(key); return; }
   const names = work.map(t => `“${cardName(t)}”`).join("\n");
   const its = work.length === 1

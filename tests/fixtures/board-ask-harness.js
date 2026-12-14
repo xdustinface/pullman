@@ -167,7 +167,7 @@ fetch = async (url, opts) => {
 
   // Removing a merged card that a work card folds into.
   STATE = { todos: [{ id: "w1", prompt: "fix the flag", title: "Flag fix", session: "rocket-work-w1" }] };
-  WORK_FOLDED = { w1: "77" };
+  WORK_FOLDED = { w1: ["77"] };
   PRVIEW = null;
   const remove = async label => {
     posted = [];
@@ -210,6 +210,19 @@ fetch = async (url, opts) => {
   check("and leaves it to the board after that, so a restore from the trash shows it again",
     !ENDING_WORK.has("w1"));
   forget();
+
+  // A session with another pull request on the board, or pinned in Work, is not lost with the card.
+  for (const [what, folded, pinned] of [["shown on another card too", ["77", "78"], false], ["pinned", ["77"], true]]) {
+    WORK_FOLDED = { w1: folded };
+    FOLD_HOSTS = new Set(["77", "78"]);
+    STATE.todos[0].pinned = pinned;
+    confirmDismissPR("77");
+    check(`a card whose session is ${what} is removed without a question`,
+      !open() && PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1"));
+    forget();
+  }
+  STATE.todos[0].pinned = false;
+  WORK_FOLDED = { w1: ["77"] };
 
   // Deleting that work session alone, from its row on the card.
   const erase = button => {

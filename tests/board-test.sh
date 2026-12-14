@@ -3960,7 +3960,8 @@ from pullman import sessions, workflow_poll
 by_pr = {"7": {"number": 7}}
 work = sessions.Session(name="rocket-work-a1b2c3d4e5f6", pr="a1b2c3d4e5f6",
                         kind=sessions.WORK_KIND, touched=0.0)
-attribute = workflow_poll.attributed_pr
+def attribute(sess, by_pr, opened=None):
+    return next(iter(workflow_poll.linked_prs(sess.pr, by_pr, opened or {})), None)
 
 if attribute(work, by_pr) is not None:
     raise SystemExit("a run whose conversation is not recorded must fold nothing")
@@ -3999,6 +4000,21 @@ if attribute(work, two) is not None:
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#8\nbranch=fix/a-thing\ntopic=t\n")
 if attribute(work, two) != "8":
     raise SystemExit("an explicit pull request label must win over the branch fallback")
+
+# What the session opened counts beside its label, and an open pull request comes first.
+many = {"7": {"number": 7, "state": "MERGED", "created_ts": 100.0}, "8": {"number": 8, "created_ts": 900.0},
+        "9": {"number": 9, "created_ts": 1900.0}, "10": {"number": 10, "created_ts": 2900.0}}
+spans = {n: [[float(at), at + 5.0]] for n, at in (("7", 100), ("9", 1900), ("10", 2900))}
+links = workflow_poll.linked_prs
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#7\ntopic=t\n")
+if links(work.pr, many, spans) != ["10", "9", "7"]:
+    raise SystemExit(f"every opened pull request must be linked, open ones first: {links(work.pr, many, spans)}")
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#8\ntopic=t\n")
+if links(work.pr, many, spans) != ["8", "10", "9", "7"]:
+    raise SystemExit("the open pull request the session says it is on must lead")
+(labels.LABELS_DIR / "conv-work").unlink()
+if links(work.pr, many, {"9": [[100.0, 105.0]], "42": [[1.0, 2.0]]}):
+    raise SystemExit("a pull request created at another time, or not on the board, must not be linked")
 
 # A session with neither is attributed to nothing, whatever else it carries.
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\ntopic=fix/a-thing\n")
@@ -4040,6 +4056,104 @@ if [ "$OUT" = "ok" ]; then
     pass "a labelled work session is attributed to its pull request, stamp time and all, and an unattributed card hears what its worktree waits on"
 else
     fail "work-session attribution: $OUT"
+fi
+
+section "the board finds the pull requests a work card's sessions opened"
+
+if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
+import json, pathlib, tempfile
+from pullman import agents, conversations, opened_prs, sessions, state, todos, workflow
+
+root = pathlib.Path(tempfile.mkdtemp())
+state.adopt(root / "state")
+conversations.PROJECTS_DIR = root / "projects"
+(root / "projects" / "repo").mkdir(parents=True)
+rollouts = root / "codex" / "2026" / "01" / "02"
+rollouts.mkdir(parents=True)
+agents._sessions_dir = lambda: root / "codex"
+todos.save([])
+URL = "https://github.com/o/r/pull/"
+
+def stamp(at):
+    return f"2026-01-02T03:{at // 60:02d}:{at % 60:02d}Z"
+BASE = conversations.entry_time({"timestamp": stamp(0)})
+
+def call(item, command, at):
+    return {"type": "assistant", "timestamp": stamp(at), "message": {"content": [
+        {"type": "tool_use", "id": item, "name": "Bash", "input": {"command": command}}]}}
+def result(item, text, at, blocks=False):
+    content = [{"type": "text", "text": text}] if blocks else text
+    return {"type": "user", "timestamp": stamp(at), "message": {"content": [
+        {"type": "tool_result", "tool_use_id": item, "content": content}]}}
+def write(path, *records):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as fh:
+        fh.writelines(json.dumps(r) + "\n" for r in records)
+def claude(cid):
+    return root / "projects" / "repo" / f"{cid}.jsonl"
+def codex(thread):
+    return rollouts / f"rollout-2026-01-02T03-00-00-{thread}.jsonl"
+def ran(command, output, at):
+    return {"payload": {"type": "item_completed", "started_at_ms": (BASE + at) * 1000,
+            "completed_at_ms": (BASE + at + 3) * 1000, "item": {"type": "CommandExecution",
+            "command": ["/bin/zsh", "-lc", command], "aggregated_output": output}}}
+def card(*cids):
+    made = todos.add("do the thing")
+    for cid in cids:
+        workflow.set_claude_id(made["id"], sessions.WORK_KIND, cid)
+    return made["id"]
+def scan():
+    found = opened_prs.scan("o/r")
+    return {c: {n: [[a - BASE, b - BASE] for a, b in s] for n, s in prs.items()} for c, prs in found.items()}
+def expect(got, wanted, what):
+    if got != wanted:
+        raise SystemExit(f"{what}: {got}, not {wanted}")
+
+main, old, gone = (f"{n}0000000-0000-4000-8000-000000000000" for n in "123")
+worker = card(old, main)
+write(claude(old), call("a", "gh pr create --fill", 1), result("a", URL + "4\n", 3))
+write(claude(main),
+      call("b", "git push && gh pr create --draft \\\n  --title x", 10), result("b", URL + "5\n", 14, blocks=True),
+      call("c", "gh pr view 6", 20), result("c", URL + "6", 21),
+      call("d", "gh pr create -R x/y", 30), result("d", "https://github.com/x/y/pull/8", 31),
+      call("e", "gh pr create --fill", 40))
+write(claude(main).parent / main / "subagents" / "agent-1.jsonl",
+      call("f", "gh pr create --fill", 50), result("f", URL + "7", 52))
+first = {"4": [[1, 3]], "5": [[10, 14]], "7": [[50, 52]]}
+expect(scan()[worker], first, "a replaced conversation, a subagent and the session itself each count, "
+       "a viewed or foreign pull request does not")
+
+# The answer to a command read by an earlier scan, after a line still being written.
+late = json.dumps(result("e", URL + "9", 45))
+with claude(main).open("a") as fh:
+    fh.write(late[:40])
+expect(scan()[worker], first, "half a line was read")
+with claude(main).open("a") as fh:
+    fh.write(late[40:] + "\n")
+expect(scan()[worker], {**first, "9": [[40, 45]]}, "a result that came later")
+
+threads = [f"{n}1111111-1111-7111-8111-111111111111" for n in "abc"]
+lead = card(agents.CODEX_PREFIX + threads[0])
+write(codex(threads[0]), ran("gh pr create --fill", URL + "20\n", 60), ran("gh pr list", URL + "21", 70),
+      {"payload": {"item": {"type": "SubAgentActivity", "kind": "started", "agent_thread_id": threads[1]}}})
+write(codex(threads[1]), ran("gh pr create --fill", URL + "22\n", 80),
+      {"payload": {"item": {"type": "CollabAgentToolCall", "receiver_thread_ids": [threads[2]]}}})
+write(codex(threads[2]), ran("gh pr create --fill", URL + "23\n", 90))
+lost = card(gone)
+found = scan()
+expect(found[lead], {"20": [[60, 63]], "22": [[80, 83]], "23": [[90, 93]]}, "a Codex session and its subagents")
+expect(found[lost], {}, "a conversation with no transcript")
+
+# What was found outlives the transcript, and nothing is read twice.
+claude(main).unlink()
+conversations._TRANSCRIPTS.clear()
+expect(scan(), found, "a deleted transcript took its links along")
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "a work card keeps every pull request its sessions and their subagents opened, from Claude and Codex, and none they only named"
+else
+    fail "opened pull requests: $(echo "$OUT" | tail -3 | tr '\n' ' ')"
 fi
 
 section "the poll costs the machine once, not once per request"

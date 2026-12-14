@@ -18,6 +18,7 @@ from . import (
     conversations,
     labels,
     merged_cards,
+    opened_prs,
     sessions,
     todos,
     trunkred,
@@ -125,9 +126,6 @@ def poll(server) -> dict:
     busy: set[str] = set()
     printing: set[str] = set()
     work: dict[str, str] = {}
-    # Todo id to the pull request its `/pr` run opened, so the page can fold the work card into
-    # it. An absent id means "keep the work card where it is".
-    folded: dict[str, str] = {}
     printed_before = server.printed_last
     by_pr = {str(p.get("number")): p for p in pulls}
     watch = server.attention
@@ -168,13 +166,24 @@ def poll(server) -> dict:
     work_choosing = sorted(
         s.pr for s in live_sessions if s.kind == sessions.WORK_KIND and s.name in choosing
     )
+    # Todo id to the pull requests its sessions opened, so the page can fold the work card into
+    # them. An absent id means "keep the work card where it is". A card whose session is parked
+    # keeps its links, and so does a live session whose card was just removed.
+    opened = server.board.opened_prs()
+    started = [str(t["id"]) for t in snap.get("todos") or [] if t.get("session")]
+    started += [s.pr for s in live_sessions if s.kind == sessions.WORK_KIND]
+    folded = {
+        card_id: prs
+        for card_id in dict.fromkeys(started)
+        if (prs := linked_prs(card_id, by_pr, opened.get(card_id) or {}))
+    }
     pr_waiting: dict[str, list[float | None]] = {}
     # A pull request with any session at a menu, which waits on the reader however busy the rest,
     # to the kind of the session at the menu.
     pr_choosing: dict[str, str] = {}
     for sess in live_sessions:
-        pr = attributed_pr(sess, by_pr)
-        if pr is None:
+        pr = folded.get(sess.pr, [None])[0] if sess.kind == sessions.WORK_KIND else sess.pr
+        if pr not in by_pr:
             continue
         pr_waiting.setdefault(pr, []).append(waiting[sess.name])
         if sess.name in choosing:
@@ -187,7 +196,6 @@ def poll(server) -> dict:
                 busy.add(pr)
         if sess.kind == sessions.WORK_KIND:
             work[pr] = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
-            folded[sess.pr] = pr
             continue
         if sess.kind == "converge":
             state_now = session_state(ended[sess.name], quiet, waiting[sess.name] is not None)
@@ -305,26 +313,24 @@ def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict])
     return out
 
 
-def attributed_pr(sess: sessions.Session, by_pr: dict[str, dict]) -> str | None:
-    """Returns the pull request on the board this session belongs to, or None.
+def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) -> list[str]:
+    """Returns the pull requests on the board that a work card's sessions opened.
 
-    A work session is keyed by its todo id, so its conversation's labels are asked: first the
-    pull request it names, then its branch when exactly one open pull request has that head.
-    Nothing is guessed, since None only leaves the cards where they are.
+    Open ones come first, and the first is the one the card's session is shown working on.
+    `opened` is the card's entry from `Board.opened_prs`. The pull requests the session
+    labelled count too, or else the branch it labelled when exactly one open pull request has
+    that head. Nothing is guessed, since an empty list only leaves the card where it is.
     """
-    if sess.kind != sessions.WORK_KIND:
-        return sess.pr if sess.pr in by_pr else None
     try:
-        cid = workflow.claude_id(sess.pr, sessions.WORK_KIND)
+        cid = workflow.claude_id(card_id, sessions.WORK_KIND)
     except UnreadableState:
-        return None
+        return []
     if not cid:
-        return None
-    named = next((pr for pr in labels.pull_requests(cid) if pr in by_pr), None)
-    if named is not None:
-        return named
+        return []
+    named = [pr for pr in labels.pull_requests(cid) if pr in by_pr]
+    found = list(dict.fromkeys(named + opened_prs.opened_by(opened, by_pr)))
     wanted = labels.branch(cid)
-    if not wanted:
-        return None
-    on_branch = [pr for pr, pull in by_pr.items() if str(pull.get("branch") or "") == wanted]
-    return on_branch[0] if len(on_branch) == 1 else None
+    if not found and wanted:
+        on_branch = [pr for pr, pull in by_pr.items() if str(pull.get("branch") or "") == wanted]
+        found = on_branch if len(on_branch) == 1 else []
+    return sorted(found, key=lambda pr: by_pr[pr].get("state", "OPEN") != "OPEN")

@@ -1556,11 +1556,11 @@ print("ok")'
 
 probe "the board streams a session's history then its live events, runs each command and a move through its route, and the card waits on the driver's state" '
 import http.client, threading, types
-from pullman import attention, server, sessions, workflow_poll
+from pullman import attention, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
 pulls = [{"number": n, "head_sha": "abc", "branch": "b" + str(n), "state": "OPEN"} for n in (2, 3)]
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None,
-                              snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
+                              opened_prs=lambda: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 httpd.attention = attention.Watch(idle_seconds=0)
@@ -1630,6 +1630,23 @@ if workflow_poll.poll(httpd)["work_choosing"] != ["1a2b3c4d5e6f"]:
 work.now = "working"
 if workflow_poll.poll(httpd)["work_choosing"]:
     raise SystemExit("a working work session still reads as waiting on a choice")
+# A parked card has no session to ask, and keeps its links. A live one shows on the first only.
+pulls.append({"number": 4, "head_sha": "abc", "branch": "b4", "state": "OPEN", "created_ts": 50.0})
+pulls.append({"number": 5, "head_sha": "abc", "branch": "b5", "state": "OPEN", "created_ts": 60.0})
+cards = [{"id": i, "session": sessions.session_name(i, sessions.WORK_KIND)} for i in ("1a2b3c4d5e6f", "aaaaaaaaaaaa")]
+for c in cards:
+    workflow.set_claude_id(c["id"], sessions.WORK_KIND, "conv-" + c["id"])
+spans = {"4": [[49.0, 51.0]], "5": [[59.0, 61.0]]}
+board.opened_prs = lambda: {c["id"]: spans for c in cards}
+board.snapshot = lambda: {"pulls": pulls, "todos": cards, "worktrees": []}
+polled = workflow_poll.poll(httpd)
+if polled["work_folded"] != {c["id"]: ["5", "4"] for c in cards}:
+    raise SystemExit("the cards are linked to " + repr(polled["work_folded"]))
+if polled["workflow"]["5"].get("work_session") != "running" or polled["workflow"].get("4", {}).get("work_session"):
+    raise SystemExit("the live session shows on " + repr(polled["workflow"]))
+del pulls[2:]
+board.snapshot = lambda: {"pulls": pulls, "todos": [], "worktrees": []}
+board.opened_prs = lambda: {}
 stub.now = "waiting_input"
 if not card("3").get("attention") or not card("3").get("choosing"):
     raise SystemExit("a session waiting on an answer leaves its card " + repr(card("3")))
@@ -1668,7 +1685,7 @@ from pullman import attention, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
 pulls = [{"number": 5, "head_sha": "abc", "branch": "b5", "state": "OPEN"}]
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None,
-                              snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
+                              opened_prs=lambda: {}, snapshot=lambda: {"pulls": pulls, "todos": [], "worktrees": []})
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 name = "rocket-pr-5-review"
