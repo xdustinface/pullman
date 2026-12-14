@@ -252,6 +252,13 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("an issue that cannot be read says so", el("iv-body").innerHTML.includes("GitHub did not return issue #13"));
   closeInnermostView();
   check("closing lands back on the list", el("issueview").hidden && location.hash === "#issues", location.hash);
+  reply = url => (url === "/api/issue/state" ? { ok: true }
+    : url.startsWith("/api/issues") ? { issues: ROWS, version: "5", reading: false, complete: true, total: 4, closed: 7, error: null }
+    : { ...full, state: "issue_completed" });
+  setIssuesState([12], "closed"); await drain();
+  openIssue(12); await settle();
+  check("an issue closed from the list is read again when opened", el("iv-acts").innerHTML.includes("Reopen"), el("iv-acts").innerHTML);
+  closeInnermostView();
 
   click("issue-menu", "type"); closeIssue();
   check("another view opening over the list closes its menu", el("issue-menu").hidden);

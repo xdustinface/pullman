@@ -218,11 +218,11 @@ async function setIssuesState(numbers, state, reason, comment) {
   if (closing && ISSUE_SHOW.state === "closed") loadClosedIssues(true);
   pickIssues(changed, false);
   loadIssues();
-  if (ISSUE_OPEN && changed.includes(Number(ISSUE_OPEN))) {
-    const read = ISSUE_READS.get(ISSUE_OPEN);
+  for (const number of changed) {
+    const read = ISSUE_READS.get(String(number));
     if (read) read.at = 0;
-    readIssue(ISSUE_OPEN);
   }
+  if (ISSUE_OPEN && changed.includes(Number(ISSUE_OPEN))) readIssue(ISSUE_OPEN);
   const said = changed.length ? `${closing ? "Closed" : "Reopened"} ${changed.length === 1 ? `#${changed[0]}` : manyIssues(changed.length)}` : "";
   const trouble = failed.concat(done.map(([, body]) => body.warning).filter(Boolean));
   toast([said, trouble.length > 1 ? `${trouble.length} problems, the first: ${trouble[0]}` : trouble[0]].filter(Boolean).join(". "),
