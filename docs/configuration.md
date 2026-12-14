@@ -317,7 +317,7 @@ services = ["XCBBuildService", "SWBBuildService"]
 
 ## `[accounts]`
 
-The agent accounts on this machine and their limits. Every board shares them, and this is on without the section. The header gets a chip naming the Claude account in use, and the chip opens a list of every account to switch between. Settings, Accounts shows each one with its sign-in and every limit its provider reports, such as Claude's weekly Fable limit. Picking an account starts that provider's new sessions on it at once, on every board, and moves running ones over as each comes to rest, in the terminal or the agent view.
+The agent accounts on this machine and their limits. Every board shares them, and this is on without the section. The header gets a chip with a line for Claude and one for Codex: the account in use, its fullest limit and when that resets. The chip opens a table of every account to switch between. Settings, Accounts shows each one with its sign-in and every limit its provider reports, such as Claude's weekly Fable limit. Picking an account starts that provider's new sessions on it at once, on every board, and moves running ones over as each comes to rest, in the terminal or the agent view.
 
 Accounts are added, signed in again and removed in Settings, Accounts, or with [`pullman accounts`](contract.md#pullman-accounts) in a terminal, not here. The board checks the account in use every 5 minutes and the others every 15.
 
