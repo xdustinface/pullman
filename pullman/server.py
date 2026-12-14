@@ -84,6 +84,7 @@ from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
 from .providers.github import CLOSED_FILTERS, MENTION_TYPED, REF, REFS_MAX
+from .providers.issues import CLOSE_REASONS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
@@ -675,8 +676,11 @@ class BoardHandler(BaseHTTPRequestHandler):
         extra = {}
         if session:
             extra.update(session=session, **drivers.describe(session))
-        if str(payload.get("action", "")) == "remove" and result.command:
+        action = str(payload.get("action", ""))
+        if action == "remove" and result.command:
             extra["removed"] = result.command[0]
+        if action == "add" and result.command and not session:
+            extra["added"] = result.command[0]
         self._reply(result, extra)
 
     def _backlog(self, query: dict) -> None:
@@ -1272,6 +1276,29 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         self._json(HTTPStatus.OK, {"ok": True, **found})
 
+    def _issue_state(self, payload: dict) -> None:
+        """Closes one issue with a reason and an optional comment, or opens it again."""
+        number = pr_number(payload.get("number"))
+        state, reason = payload.get("state"), payload.get("reason")
+        if state not in ("open", "closed"):
+            raise ActionError("state must be open or closed")
+        if state == "closed" and reason not in CLOSE_REASONS:
+            raise ActionError(f"reason must be one of {', '.join(CLOSE_REASONS)}")
+        issues = self.server.board.issues
+        try:
+            issues.set_state(number, reason if state == "closed" else None)
+        except RuntimeError as exc:
+            what = "close" if state == "closed" else "reopen"
+            raise ActionError(f"GitHub did not {what} #{number}: {exc}", 502) from exc
+        comment, warning = str(payload.get("comment") or ""), None
+        if state == "closed" and comment.strip():
+            # The issue is closed by now, so a lost comment is told rather than failing the close.
+            try:
+                issues.comment(number, comment)
+            except RuntimeError as exc:
+                warning = f"#{number} is closed, but the comment was not posted: {exc}"
+        self._json(HTTPStatus.OK, {"ok": True, "warning": warning})
+
     def _closed(self, query: dict) -> None:
         """Returns one page of merged or closed pull requests, newest touched first."""
         which = (query.get("state") or ["all"])[0]
@@ -1822,6 +1849,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/review": _pr_review,
         "/api/pr/task": _pr_task,
         "/api/pr/rerun": _pr_rerun,
+        "/api/issue/state": _issue_state,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/account": _account,

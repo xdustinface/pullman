@@ -120,6 +120,7 @@ def load() -> list[dict]:
                     "created_at": entry.get("created_at"),
                     "started_at": entry.get("started_at"),
                     "session": entry.get("session"),
+                    "issues": _clean_issues(entry.get("issues")),
                 }
             )
     return items[:MAX_ITEMS]
@@ -139,8 +140,19 @@ def _clean_model(value: object) -> str | None:
     return text or None
 
 
+def _clean_issues(value: object) -> list[int]:
+    """Returns the issue numbers in `value`, dropping anything else."""
+    return [n for n in value if type(n) is int and n > 0] if isinstance(value, list) else []
+
+
 @_locked
-def add(prompt: str, plain: bool = False, model: object = None) -> dict:
+def add(
+    prompt: str,
+    plain: bool = False,
+    model: object = None,
+    issues: object = None,
+    auto_title: object = None,
+) -> dict:
     items = load()
     item = {
         "id": uuid.uuid4().hex[:12],
@@ -150,12 +162,14 @@ def add(prompt: str, plain: bool = False, model: object = None) -> dict:
         "plain": bool(plain),
         "model": _clean_model(model),
         "title": None,
-        # Haiku's name for the card, shown until the person types a `title`.
-        "auto_title": None,
+        # Haiku's name for the card, or its issue's title, shown until the person types a `title`.
+        "auto_title": _clean_title(auto_title),
         "pinned": False,
         "created_at": time.time(),
         "started_at": None,
         "session": None,
+        # The issues the card was made from, which the Issues tab shows as in Work.
+        "issues": _clean_issues(issues),
     }
     items.insert(0, item)
     save(items)
@@ -253,6 +267,7 @@ def recently_removed() -> list[dict]:
                 "removed_at": entry.get("removed_at"),
                 # Tells the page whether restoring also reconnects the session.
                 "session": entry.get("session"),
+                "issues": _clean_issues(entry.get("issues")),
             }
         )
     return items

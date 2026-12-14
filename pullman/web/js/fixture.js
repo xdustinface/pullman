@@ -646,7 +646,7 @@ function makeFixture(calm) {
       work("4d5e6f708192", null, { started_at: ago(h(26)), auto_title: "Find the slow queries behind the search page",
         prompt: "/srv/state/rocket/drops/1-a/pasted.png why is this page so slow??" }),
       work("6f708192a3b4", "Move the changelog into the docs site", { started_at: ago(d(4)) }),
-      work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus" }),
+      work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus", issues: [386] }),
     ],
     // What `/api/refs` would answer, one of each status.
     refs: {
