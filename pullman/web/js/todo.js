@@ -540,9 +540,10 @@ function isTyping(target) {
 }
 
 /* Whether a work card's session may be in the middle of something. The board counts one as at
-   rest only after a minute at its prompt, so a session that just finished still says yes. */
+   rest only after a minute at its prompt, so a session that just finished still says yes. So
+   does one stopped on a menu, an approval or a question, because its turn is still open. */
 function mayBeWorking(t) {
-  return !!(t.running || t.session_unknown) && !WORK_ATTENTION[t.id];
+  return !!(t.running || t.session_unknown) && (!WORK_ATTENTION[t.id] || WORK_CHOOSING.has(t.id));
 }
 
 /* The work cards that go with this merged or closed card, because only it shows them. One that

@@ -140,6 +140,13 @@ fetch = async (url, opts) => {
   check("and the toast says both went", toasts[0].text.startsWith("#77 and its session removed — "), toasts[0].text);
   undoLastDismiss();
   check("an undo brings both back", !PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1"));
+  WORK_CHOOSING = new Set(["w1"]);
+  const stopped = confirmDismissPR("77");
+  check("a session waiting on a question or an approval asks first, however long it waited",
+    open() && !PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1"));
+  el("ask-cancel").click();
+  await stopped;
+  WORK_CHOOSING = new Set();
   WORK_ATTENTION = {};
   STATE.todos[0].running = false;
   await confirmDismissPR("77");
