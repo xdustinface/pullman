@@ -65,6 +65,7 @@ class ClaudeAccounts(Provider):
         "CLAUDE_CODE_USE_FOUNDRY",
         "CLAUDE_CODE_USE_MANTLE",
         "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     )
 
     def command(self) -> list[str]:

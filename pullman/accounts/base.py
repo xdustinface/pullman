@@ -80,7 +80,8 @@ class Provider(ABC):
     label: str
     # The variable that points the CLI at an account's folder.
     home_env: str
-    # Variables that sign the CLI in by themselves, whatever the folder it is pointed at holds.
+    # Variables that sign the CLI in by themselves, or point it at another folder's login,
+    # whatever the folder in `home_env` holds.
     login_env: tuple[str, ...] = ()
 
     @abstractmethod

@@ -8,6 +8,7 @@ set -u
 
 # Both stand-ins keep a login as a `login` file in the account's folder, holding the email.
 # `claude` answers usage from `usage.json` there, and signs in as $SIGN_IN_AS.
+# $CLAUDE_SECURESTORAGE_CONFIG_DIR moves its `login` file, to ~/.claude when set but empty.
 # In `checkout`, whose project settings hold an API key, `claude` says that key is signed in.
 mkdir -p "$HOME/bin" "$HOME/.claude" "$HOME/.codex" "$HOME/checkout/.claude"
 printf '{"apiKeyHelper": "echo key"}' >"$HOME/checkout/.claude/settings.json"
@@ -15,7 +16,8 @@ cat >"$HOME/bin/claude" <<'FAKE'
 #!/usr/bin/env python3
 import json, os, pathlib, sys
 home = pathlib.Path(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
-login = home / "login"
+secure = os.environ.get("CLAUDE_SECURESTORAGE_CONFIG_DIR")
+login = (home if secure is None else pathlib.Path(secure or os.path.expanduser("~/.claude"))) / "login"
 args = sys.argv[1:]
 with open(os.path.expanduser("~/heard"), "a") as log:
     log.write(" ".join(["claude", *args[:2], home.name, os.environ.get("CLAUDE_CODE_SESSION_ID", "-"), os.getcwd()]) + "\n")
@@ -221,6 +223,14 @@ for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_MANTLE")
     own = claude.login(None)
     same((own.plan, own.identity), ("API billing", ""), "the own login by " + name)
     del os.environ[name]
+# Nor does a variable that points Claude at the own login, which a failed add leaves signed in.
+for folder in ("", str(home / ".claude")):
+    os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = folder
+    report = accounts.check(accounts.listed("claude")[1])
+    same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside the own login")
+    refused(lambda: accounts.add("claude", lambda provider, account: None), "nobody signed in")
+    same((home / ".claude/login").exists(), True, "the own login after a failed add")
+del os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"]
 # Nor does a shared Anthropic profile, which signs in a folder without a login.
 profile = home / ".config/anthropic/profile"
 profile.parent.mkdir(parents=True)
@@ -289,8 +299,11 @@ refused(lambda: accounts.remove(work), "could not be signed out")
 same((work.home.exists(), accounts.listed("claude")[1].id), (True, work.id), "kept while still signed in")
 del os.environ["FAKE"]
 (home / "heard").write_text("")
+os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = ""
 accounts.remove(work)
+del os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"]
 same((work.home.exists(), (shared / "talk.jsonl").exists()), (False, True), "folder")
+same((home / ".claude/login").exists(), True, "the own login")
 if "claude auth logout " + work.id not in (home / "heard").read_text():
     raise SystemExit("it was not signed out")
 same([a.id for a in accounts.listed("claude")], ["claude"], "listed")
