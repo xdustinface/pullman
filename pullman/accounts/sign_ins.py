@@ -42,11 +42,14 @@ class _SignIn:
         except (ProviderError, UnreadableState, OSError) as exc:
             self.error = str(exc)
             self.step = ALREADY_ADDED if isinstance(exc, AlreadyAdded) else FAILED
+            # A failed sign-in can still have changed or dropped the login of an account it renewed.
+            touched = self.account
         else:
-            self.signed = signed
+            self.signed = touched = signed
             self.step = DONE
+        if touched is not None:
             changed()
-            checks.run_one(signed)
+            checks.run_one(touched)
         changed()
 
     def _in_browser(self, provider: Provider, account: Account) -> None:
