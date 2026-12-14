@@ -628,6 +628,25 @@ rc=$?
 [ "$rc" = 4 ] && [ $((SECONDS - began)) -lt 15 ] && printf '%s' "$out" | contains "nothing to restart" &&
     pass "restart with no board running says so promptly" || fail "restart with no board: $rc $out"
 
+# A board with a read in flight that outlasts the wait of `pullman stop`.
+(cd "$LOCAL" && PYTHONPATH="$BOARD" exec python3 -c '
+import sys, time
+from concurrent.futures import ThreadPoolExecutor
+from pullman import cli
+ThreadPoolExecutor().submit(time.sleep, 60)
+sys.exit(cli.main(["--no-open", "--port", "0"]))
+' >"$T/busy.log" 2>&1) &
+BUSY=$!
+disown "$BUSY"
+on_exit "kill -9 $BUSY 2>/dev/null"
+for _ in $(seq 150); do
+    (cd "$LOCAL" && pullman locate >/dev/null 2>&1) && break
+    sleep 0.1
+done
+out="$(cd "$LOCAL" && pullman stop 2>&1)"
+[ $? = 0 ] && contains "pullman: stopped" <"$T/busy.log" && pass "stop does not wait for a read in flight" ||
+    fail "stop with a read in flight: $out / $(cat "$T/busy.log")"
+
 
 section "request converge asks the running board, as the card's button does"
 
