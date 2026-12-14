@@ -11,7 +11,7 @@
 Pullman runs on your own machine, next to your checkout. It reads your open pull requests with the GitHub CLI, watches the builds your machine is running, and keeps one long-lived Claude Code session per pull request that you can open, drive and hand commands to from the page. It is a single stdlib Python program with no dependencies to install, and every feature beyond the pull request queue is a config section you turn on when you want it.
 
 <p align="center">
-  <img src="assets/board.png" alt="The Pullman board for a demo repo: the machine panel with build lanes and a wait queue on the left, the merge queue with its Review and In progress columns in the middle, and the work column on the right with running and saved work cards, one of them drawn on the pull request it opened" width="800" />
+  <img src="assets/board.png" alt="The Pullman board for a demo repo: the header with the machine, the accounts and the coordinator, and the merge queue with its Needs you, Coordinated and WIP columns, beside the Issues and Work tabs" width="800" />
 </p>
 
 ## Why Pullman

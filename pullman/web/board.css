@@ -1437,11 +1437,9 @@ div.agworkh:hover { background: none; }
 .link.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-wash); color: var(--bad); }
 
 /* ---- panels ---- */
-/* Every track may shrink, so a narrow window never clips the right-hand panel. */
-.main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
+/* The track may shrink, so a narrow window never clips the panel. */
+.main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
   gap: 10px; min-height: 0; min-width: 0; }
-/* A panel the config leaves out gives its width to the one that is left. */
-.main.no-mq { grid-template-columns: minmax(0, 1fr); }
 
 /* --- the machine, folded ------------------------------------------------
    One button in the band: a cell per lane, then the machine's state in words. It opens
@@ -1679,8 +1677,8 @@ div.agworkh:hover { background: none; }
    Below each width the least time-critical column moves under the queue rather
    than being squeezed and clipped. */
 @media (max-width: 1040px) {
-  /* One column: each panel keeps a readable height and the column scrolls. */
-  .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: none;
+  /* The panel keeps a readable height and the page scrolls. */
+  .main { grid-template-rows: none;
     grid-auto-rows: minmax(300px, auto); overflow-y: auto; overflow-x: hidden; }
 }
 @media (max-width: 1240px) {
@@ -1776,27 +1774,45 @@ div.agworkh:hover { background: none; }
 .bucket.stale .card .foot > :not(.handbtn) { display: none; }
 .card a.open { text-decoration: none; }
 
-/* ---- attention ---- */
-.att {
-  display: grid; grid-template-columns: 3px 1fr; gap: 10px; padding: 8px 10px 8px 0; margin-bottom: 6px;
-  border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf2); overflow: hidden;
-}
-.att .rail { align-self: stretch; background: var(--warn); }
-.att.stuck .rail { background: var(--bad); }
-.att.stuck { border-color: color-mix(in srgb, var(--bad) 38%, var(--line)); background: var(--bad-wash); }
+/* ---- the Work tab ---- */
 /* A session at rest with nothing asked. Quiet, since an ask moves its card to Needs you. */
 .chip.idle { color: var(--mut); background: none; }
-/* A work card shown under Needs you, kept here dimmed so the panel still lists it. */
-.att.nydim { opacity: .55; }
-.att b { font-size: 12px; display: block; line-height: 1.25; overflow-wrap: anywhere; }
-.att .w { margin-top: 2px; font-size: 11px; color: var(--ink2); }
-/* The buttons wrap as one group rather than stacking down a narrow card. */
-.att .row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 6px; }
-.att .row .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-.att .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); white-space: nowrap; }
-.att .btn { padding: 2px 8px; font-size: 10.5px; }
+.mtabs .mono i { font-style: normal; color: var(--ok); }
+.wlab { font-size: 12px; color: var(--mut); }
+.ibar #wq { width: 260px; }
+.wcols { display: flex; gap: 10px; padding: 12px 14px; min-height: 0; overflow: auto hidden; }
+.wcols > .empty { margin: auto; text-align: center; }
+.wcol {
+  flex: 1 0 288px; max-width: 460px; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  border: 1px solid var(--line); border-radius: var(--r); background: var(--surf2); overflow: hidden;
+}
+.wcol > h3 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 11px; border-bottom: 1px solid var(--line);
+  font: 650 12.5px var(--ui); color: var(--ink); }
+.wcol > h3 > span:first-child { margin-right: auto; }
+.wcol > h3 .c, .wcol > h3 .o { font: 11px var(--mono); color: var(--faint); }
+.wcol > h3 .o { color: var(--ok); }
+.wcol > .list { display: grid; gap: 7px; align-content: start; padding: 8px 8px 60px; overflow: auto; min-height: 0; }
+.wc { position: relative; display: grid; gap: 5px; min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--line);
+  border-radius: var(--r-sm); background: var(--surf); cursor: pointer; }
+.wc:hover { border-color: var(--line2); box-shadow: var(--shadow); }
+.wc.run { border-left: 3px solid var(--ok); }
+.wc.ask { border-left: 3px solid var(--warn); }
+.wt { display: flex; align-items: baseline; gap: 6px; }
+.wname { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: 600 12.5px/1.3 var(--ui); color: var(--ink);
+  text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.wt .pp { font-size: 10px; }
+.wt .age { font: 10.5px var(--mono); color: var(--mut); white-space: nowrap; }
+.wmore { padding: 0 3px; border: 0; border-radius: 4px; background: none; color: var(--faint); font-size: 14px; line-height: 1; cursor: pointer; }
+.wmore:hover { color: var(--ink); background: var(--surf3); }
+.ws { font-size: 11.5px; line-height: 1.4; color: var(--mut); overflow-wrap: anywhere; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ws b { font-weight: 600; }
+.ws strong { font-weight: inherit; }
+.wc.run .ws, .wc.ask .ws { color: var(--ink2); }
+.wf { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 11px; color: var(--faint); }
+.wf .br { max-width: 100%; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* How far a card is, one step each for plan, build, review and merge. */
-.stg { display: flex; align-items: center; gap: 7px; margin-top: 4px; font-size: 11px; font-weight: 600; color: var(--ink2); }
+.stg { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; color: var(--ink2); }
 .stg.waits { color: var(--warn); }
 .stg.s-merged { color: var(--merged); }
 .sb { display: inline-flex; gap: 2px; }
@@ -1806,7 +1822,7 @@ div.agworkh:hover { background: none; }
 .waits .sb i.at { background: var(--warn); }
 .s-merged .sb i.on { background: var(--merged); opacity: .75; }
 /* The pull requests a card's sessions opened. */
-.wprs { display: grid; gap: 1px; margin: 4px 0 0 -4px; }
+.wprs { display: grid; gap: 1px; margin: 0 -4px; }
 .wpr, .wsum {
   display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; padding: 2px 4px; border: 0; border-radius: 4px;
   background: none; color: var(--mut); font: 11.5px var(--ui); text-align: left; text-decoration: none; cursor: pointer;
@@ -1819,7 +1835,6 @@ div.agworkh:hover { background: none; }
 .wpr .pw { font-size: 11px; font-weight: 600; }
 .wsum .car { margin-left: auto; font-size: 10px; color: var(--faint); }
 .wall { max-height: 190px; overflow: auto; margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--line); }
-.att .row .btn:first-of-type { margin-left: auto; }
 
 /* ---- worktree strip ---- */
 

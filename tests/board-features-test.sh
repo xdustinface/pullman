@@ -482,13 +482,18 @@ print("keys", [settings.clean_key(k) for k in ("Shift+Mod+Enter", "meta+w", "f5"
 print("bad keys", [settings.clean_key(k) for k in ("k", "ctrl+r", "ctrl+shift+r", "mod+mod+k", "hyper+k", "meta+home", "")])
 settings_action({"keys": {"ask": "Meta+J"}})
 print("stored", settings.keys())
-for bad in ({"mode": "dusk"}, {"palette": "neon"}, {"keys": {"ask": "ctrl+r"}}, {"keys": {"nope": "meta+j"}}, {"keys": ["meta+j"]}):
+for bad in ({"mode": "dusk"}, {"palette": "neon"}, {"keys": {"ask": "ctrl+r"}}, {"keys": {"nope": "meta+j"}}, {"keys": ["meta+j"]},
+            {"work_view": {"by": "mood", "show": {}}}, {"work_view": {"by": "time", "show": {"nope": True}}}, {"work_view": {"by": "time"}}):
     try:
         settings_action(bad)
         print("accepted", bad)
     except ActionError:
         print("refused setting")
 print("kept", settings.keys())
+first = settings.work_view()
+settings_action({"work_view": {"by": "time", "show": {"prs": 0}}})
+print("view", first, settings.work_view(), settings.load().get("work_view") == settings.work_view())
+settings.store("work_view", None)
 settings.set_model("haiku")
 settings_action({"keys": {}})
 print("cleared", sorted(settings.load()))
@@ -507,10 +512,11 @@ expect "cold system pullman {}" "with nothing stored the mode follows the system
 expect "night the board stays night night" "a mode is stored with the board"
 expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
 expect "palette theme saved False" "and so is the default palette"
+expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Work tab shows is stored, its stages by default"
 expect "keys ['mod+shift+enter', 'meta+w', 'f5', 'alt+,']" "a shortcut is stored in one spelling, its modifiers in order"
 expect "bad keys [None, None, None, None, None, None, None]" "a bare key, a Ctrl letter the terminal needs and a malformed key are refused"
 expect "stored {'ask': 'meta+j'}" "a moved shortcut is stored"
-[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 5 ] && pass "an unknown mode, palette, command or key is refused" || fail "setting refusals: $OUT"
+[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 8 ] && pass "an unknown mode, palette, command, key, Work column or card part is refused" || fail "setting refusals: $OUT"
 expect "kept {'ask': 'meta+j'}" "and a refusal leaves what was stored"
 expect "cleared ['model']" "every setter writes through one store, so clearing the shortcuts keeps the model"
 expect "snapshot day pullman {} sonnet acceptEdits" "the snapshot carries the mode, the palette, the shortcuts and the config's fallbacks"
@@ -598,7 +604,7 @@ WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"] } };
 el("pv-past").hidden = false; renderPastSessions();
 console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
 renderMachine(); renderWorkPrefix();
-console.log("deck", el("machinesum").hidden, el("panel-mq").hidden, String(el("deckmain").classList) || "none",
+console.log("deck", el("machinesum").hidden, el("panel-mq").hidden, el("panel-work").hidden,
   el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome").hidden);
 console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
 const queued = el("machine").innerHTML.split("Waiting for browsers")[1] || "";
@@ -617,7 +623,7 @@ JS
 	expect "work tabs true session true" "a work session has no tabs and no pull request actions in its bar"
 	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
-	expect "deck false false none false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"
+	expect "deck false false true false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"
 	expect "machine false true" "and the machine panel says nothing about what is not configured"
 	expect "device queue true true" "a device pool lists who waits for it, with the PR its worktree carries and when it gives up"
 
@@ -625,9 +631,9 @@ JS
 	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
 	expect "custom false false" "and no button of its own"
 	expect "states park | dismiss park | dismiss park | park | park" "and a finished pull request there still has Remove"
-	expect "deck true false none true none false" "the machine summary and prefix switch are not drawn, and the queue takes the width"
+	expect "deck true false true true none false" "the machine summary and prefix switch are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
-	expect "deck false true no-mq true none false" "a board with no merge queue gives its column to the others"
+	expect "deck false true false true none false" "a board with no merge queue shows Work in its place"
 
 	OUT=$(page_js - --search '?fixture=1&verdict=checks' 2>&1 <<'JS'
 STATE = makeFixture(false);
@@ -1483,11 +1489,12 @@ console.log("ask", needs.includes("<b>Asked you:</b> Should the settings page ke
   needs.includes("<b>Waiting on a choice.</b>"), needs.includes("<b>Plan to approve.</b>"));
 console.log("left", /prnum">#40[57]</.test(el("b-ready").innerHTML + el("b-active").innerHTML));
 console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /class="card [^"]*waiting/.test(el("b-ready").innerHTML));
-console.log("work", el("work").innerHTML.includes("shown under Needs you"), (el("work").innerHTML.match(/nydim/g) || []).length);
+showDeck("work");
+console.log("work", (el("work").innerHTML.match(/class="wc ask"/g) || []).length, el("panel-mq").hidden, el("panel-work").hidden);
 console.log("sum", el("mq-sum").textContent);
 WORK_CARDS = api.work_cards;
-renderMergeQueue();
-const row = id => el("work").innerHTML.split('<div class="att ').find(r => r.includes(`data-id="${id}"`)) || "";
+keepWorkView({ by: "time" });
+const row = id => el("work").innerHTML.split('<div class="wc ').find(r => r.includes(`data-id="${id}"`)) || "";
 const prs = id => [...row(id).matchAll(/class="wpr"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",") || "none";
 console.log("stages", ["1a2b3c4d5e6f", "2b3c4d5e6f70", "6f708192a3b4", "5e6f708192a3"].map(id =>
   (row(id).match(/class="stg [^]*?<\/span><span>([^<]*)</) || [, "none"])[1]).join("|"));
@@ -1512,7 +1519,7 @@ const gh = STATE.panels.github;
 STATE.panels.github = { present: false, reason: "off" };
 renderMergeQueue();
 const alone = el("work").innerHTML;
-console.log("alone", alone.includes("shown under Needs you"), alone.includes("Waiting on a choice."), alone.includes("Plan to approve."));
+console.log("alone", alone.includes("Waiting on a choice."), alone.includes("Plan to approve."));
 STATE.panels.github = gh;
 WFLOW["409"] = { review: "ready", gate: "passed" };
 renderMergeQueue();
@@ -1534,7 +1541,7 @@ JS
 	expect "ask true true true true" "each card leads with what it asks, and its button opens the session that asked"
 	expect "left false" "a pull request in Needs you is not drawn in its own column too"
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
-	expect "work true 2" "a work card waiting on the reader stays in Work, dimmed, and says where it went"
+	expect "work 2 true false" "a work card waiting on the reader is marked in Work too, which shows in the merge queue's place"
 	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
 	expect "stages Planning, waits for you|Building|Merged|none" "a work card names its stage, and one never started has none"
 	expect "folded none true" "its finished pull requests are one line of counts"
@@ -1543,10 +1550,88 @@ JS
 	expect "lines 407,9 true true" "an open one has a line with its state, and a single finished one is named rather than counted"
 	expect "review true" "a plan waiting beside an open pull request leaves the stage in review"
 	expect "older false" "a board server without the stages draws the cards without them"
-	expect "alone false true true" "without the Needs you column a work card keeps its own ask rather than pointing at nothing"
+	expect "alone true true" "and without the Needs you column as well"
 	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
 	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
 	expect "empty true 0" "with nothing waiting the column says so"
+fi
+
+section "the Work tab puts every work card in a column"
+
+if have node "the Work tab cannot be drawn"; then
+	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+FETCHED_AT = Date.now() / 1000;
+const api = STATE.workflow_api;
+WORK_WAITS = api.work_waits; WORK_CARDS = api.work_cards; WORK_ATTENTION = api.work_attention;
+const html = () => el("work").innerHTML;
+const cols = () => html().split('<section class="wcol" data-col="').slice(1)
+  .map(c => `${c.split('"')[0]}:${[...c.matchAll(/class="wname"[^>]*data-id="(\w)/g)].map(m => m[1]).join("")}`).join("|") || "none";
+const card = id => html().split('<div class="wc ').find(c => c.includes(`data-id="${id}`)) || "";
+const press = (name, data = {}) => {
+  const target = { dataset: data, closest: q => (q === `[data-work-${name}]` ? target : null), getBoundingClientRect: () => ({ bottom: 0, left: 0 }) };
+  return workClick({ target });
+};
+showDeck("queue");
+console.log("hidden", el("panel-work").hidden, html() === "");
+showDeck("work");
+console.log("stage", cols());
+console.log("bar", html().includes('class="stg'));
+console.log("says", card("1").includes("Plan to approve.</b> The plan has <strong>two steps</strong>"),
+  card("3").includes("Now:</b> Columns are in."), /Now:|Running/.test(card("2")), card("4").includes("gate failed</span>, the `lint` gate"));
+console.log("facts", card("2").includes("feat/health-check"), card("3").includes("feat/web-invoice-export"),
+  card("6").includes("conversation not found"), html().includes("k tokens"));
+console.log("act", card("1").includes('data-todo="park"'), card("4").includes('data-todo="park"'), card("5").includes('data-todo="start"'),
+  card("5").startsWith('" data-todo="edit"'));
+for (const query of ["415", "#371", "CSV rows", "database that is down", "invoice", "nothing like it"]) {
+  el("wq").value = query; renderWork();
+  console.log("find", query, cols());
+}
+console.log("clear", press("clear"), el("wq").value === "", cols().split("|").length);
+press("open"); console.log("open", cols());
+press("open"); console.log("all", cols().split("|").length);
+press("by", { workBy: "time" });
+console.log("time", cols(), html().includes('class="stg'));
+press("menu", { workMenu: "show" });
+console.log("menu", el("work-menu").hidden, (el("work-menu").innerHTML.match(/aria-checked="true"/g) || []).length);
+for (const part of ["context", "subagents", "files", "turns", "prs", "stage", "said", "branch"]) press("show", { workShow: part });
+console.log("parts", /152k tokens<\/span><span>6 messages<\/span><span>5 subagents<\/span><span>11 files</.test(card("3")),
+  html().includes('class="wpr'), html().includes('class="stg'), card("4").includes("Two queries"), card("4").includes("fix/slow-search"));
+const kept = workView();
+console.log("kept", kept.by, kept.show.prs, kept.show.context);
+press("menu", { workMenu: "card", id: "5e6f708192a3" });
+console.log("card menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="5e6f708192a3"/g)].map(m => m[1]).join(" "));
+console.log("escape", workKey({ key: "Escape", target: {} }), el("work-menu").hidden, workKey({ key: "Escape", target: {} }));
+keepWorkView({ by: "stage", show: {} });
+STATE.todos[3].pinned = true; renderWork();
+console.log("pinned", cols());
+STATE.todos = []; renderWork();
+console.log("none", html().includes("No work in flight"));
+JS
+)
+	expect "hidden true true" "it is drawn only while its tab is picked"
+	expect "stage Planning:1|Building:24|In review:3|Merged:6|Not started:5" "a column per stage, without the empty ones"
+	expect "bar false" "where no card repeats its stage"
+	expect "says true true false true" "a card says what it asks, what a busy session does, and a failed gate, and an idle one is not called busy"
+	expect "facts true false true false" "it names its branch until a pull request is open, and a lost conversation, and no size until asked to"
+	expect "act true false true true" "a running card can be parked, and one not started can be started or opens its prompt"
+	expect "find 415 In review:3" "a card is found by a pull request's number"
+	expect "find #371 In review:3" "a merged one's too"
+	expect "find CSV rows In review:3" "by its title"
+	expect "find database that is down Building:2" "by the agent's last words"
+	expect "find invoice In review:3|Not started:5" "and by name"
+	expect "find nothing like it none" "and a search that finds nothing"
+	expect "clear true true 5" "can be cleared"
+	expect "open In review:3" "the cards with an open pull request can be shown alone"
+	expect "all 5" "and all of them again"
+	expect "time Now:123|This week:456 true" "by when they were last opened, running ones under Now, each with its stage"
+	expect "menu false 5" "a menu lists what cards show"
+	expect "parts true false false false false" "and each part can be turned on and off"
+	expect "kept time false true" "which the board remembers"
+	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
+	expect "escape true true false" "and Escape closes it"
+	expect "pinned Planning:1|Building:42|In review:3|Merged:6|Not started:5" "a pinned card leads its column"
+	expect "none true" "a board with no card says so"
 fi
 
 section "with a coordinator, the columns say who has each pull request"

@@ -4083,9 +4083,11 @@ if work_stage.stage({"id": "ffffffffffff"}, [], planning, "", set()) != "saved":
 gone = {"7": {"number": 7, "title": "a", "state": "MERGED", "created_ts": 100.0, "branch": "feat/a"}}
 on_board = {"9": {"number": 9, "title": "b", "draft": True, "created_ts": 1900.0, "branch": "feat/b"}}
 no_trees = {"todos": cards, "worktrees": []}
-got = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: {"9": [[1900.0, 1905.0]]}})
+got = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: {"9": [[1900.0, 1905.0]]}},
+                               {work.pr: {"said": "hi"}})
 if got != {work.pr: {"stage": "build", "branch": "feat/plan", "prs": [
-        {"number": 9, "title": "b", "state": "draft"}, {"number": 7, "title": "a", "state": "merged"}]}}:
+        {"number": 9, "title": "b", "state": "draft"}, {"number": 7, "title": "a", "state": "merged"}],
+        "facts": {"said": "hi"}}}:
     raise SystemExit(f"a started card must carry its stage and every pull request, open ones first: {got}")
 (stamps / f"{work.pr}.json").unlink()
 for what, branch, spans, want in [
@@ -4093,14 +4095,14 @@ for what, branch, spans, want in [
     ("another card's finished pull request on the labelled branch", "feat/a", {}, ("talk", [])),
 ]:
     (labels.LABELS_DIR / "conv-work").write_text(f"activity=pr\nbranch={branch}\ntopic=t\n")
-    card = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: spans})[work.pr]
+    card = workflow_poll.work_cards(no_trees, on_board, gone, {work.pr: spans}, {})[work.pr]
     if (card["stage"], [p["number"] for p in card["prs"]]) != want:
         raise SystemExit(f"{what} must read as {want}: {card}")
 for project, branch, want in [({"trunk": "dev"}, "dev", "talk"), ({"trunk": "dev"}, "main", "build"),
                               ({"trunk": None}, "main", "talk"), ({}, "feat/plan", "build")]:
     (labels.LABELS_DIR / "conv-work").write_text(f"activity=pr\nbranch={branch}\ntopic=t\n")
     trees = [{"path": "/w", "branch": branch}, {"path": "/d", "branch": None}]
-    got = workflow_poll.work_cards({"todos": cards, "worktrees": trees, "project": project}, {}, {}, {})[work.pr]["stage"]
+    got = workflow_poll.work_cards({"todos": cards, "worktrees": trees, "project": project}, {}, {}, {}, {})[work.pr]["stage"]
     if got != want:
         raise SystemExit(f"a session on {branch} with {project} reads as {got}, not {want}: the trunk is no build")
 says(phase="implementing", branch="feat/plan")
@@ -4209,6 +4211,43 @@ found = scan()
 expect(found[lead], {"20": [[60, 63]], "22": [[80, 83]], "23": [[90, 93]]}, "a Codex session and its subagents")
 expect(found[lost], {}, "a conversation with no transcript")
 
+# What a card says about its conversation: its last words and how much it did itself.
+from pullman import work_facts
+
+def said(text, at, **more):
+    return {"type": "assistant", "timestamp": stamp(at), "message": {"content": [{"type": "text", "text": text}],
+            "usage": {"input_tokens": 1000, "cache_read_input_tokens": 500}}, **more}
+def edits(path, at, **more):
+    return {"type": "assistant", "timestamp": stamp(at), "message": {"content": [
+        {"type": "tool_use", "id": path, "name": "Edit", "input": {"file_path": path}}]}, **more}
+def typed(text, at, **more):
+    return {"type": "user", "timestamp": stamp(at), "message": {"content": text}, **more}
+write(claude(main), typed("do it", 100), typed("bookkeeping", 100, isMeta=True), edits("/a", 101), edits("/a", 102),
+      edits("/b", 103), edits("/c", 104, isSidechain=True), typed("and now?", 105),
+      said("## Done\n\nIt is\nfixed. " + "x" * 400 + "\n\nMore.", 106), said("a subagent", 107, isSidechain=True),
+      said("API Error: no network", 108, isApiErrorMessage=True))
+def message(role, text):
+    return {"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": "text", "text": text}]}}
+write(codex(threads[0]), message("user", "hello"), message("assistant", "Hi from Codex."),
+      {"payload": {"item": {"type": "FileChange", "changes": {"/x": {}, "/y": {}}}}})
+write(codex(threads[1]), message("user", "a subagent's task"))
+found = scan()
+cards = [{"id": c, "session": "s"} for c in (worker, lead, lost)] + [{"id": "unstarted", "session": None}]
+facts = work_facts.read(cards)
+mine = facts[worker]
+expect((mine["said"][:15], len(mine["said"]), mine["context"], mine["turns"], mine["files"], mine["subagents"]),
+       ("It is fixed. xx", work_facts.SAID_MAX + 1, 1500, 2, 2, 1), "the facts of a Claude session")
+expect(mine["at"] % 60 == 0 and mine["at"] > 0, True, "when it was last used, to the minute")
+expect({k: facts[lead][k] for k in ("said", "turns", "files")}, {"said": "Hi from Codex.", "turns": 1, "files": 2},
+       "the facts of a Codex session")
+expect((facts[lost], "unstarted" in facts), ({"gone": True}, False), "a lost conversation and a card with none")
+path = workflow.directory() / opened_prs.STATE_FILE
+held = json.loads(path.read_text())
+for card_held in held.values():
+    del card_held["turns"], card_held["files"]
+path.write_text(json.dumps(held))
+expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}), "a scan from before the counts is read again")
+
 # What was found outlives the transcript, and nothing is read twice.
 claude(main).unlink()
 conversations._TRANSCRIPTS.clear()
@@ -4216,7 +4255,7 @@ expect(scan(), found, "a deleted transcript took its links along")
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
-    pass "a work card keeps every pull request its sessions and their subagents opened, from Claude and Codex, and none they only named"
+    pass "a work card keeps every pull request its sessions and their subagents opened, from Claude and Codex, and none they only named, and says what its session did"
 else
     fail "opened pull requests: $(echo "$OUT" | tail -3 | tr '\n' ' ')"
 fi

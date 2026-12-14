@@ -28,6 +28,7 @@ from . import (
     settings,
     state,
     todos,
+    work_facts,
     workflow,
 )
 from .actions import claude
@@ -73,6 +74,7 @@ MAX_CLEAN_CHECKS = 80
 
 # How often the transcripts of the work cards are searched for pull requests they opened.
 OPENED_PRS_TTL = 15.0
+WORK_FACTS_TTL = 5.0
 # How often GitHub is asked about those that left the board. A finished one is asked once.
 FINISHED_PRS_TTL = 30.0
 
@@ -529,6 +531,7 @@ class Board:
                     "mode": settings.mode(),
                     "palette": settings.palette(),
                     "keys": settings.keys(),
+                    "work_view": settings.work_view(),
                     # What applies with nothing set on the board, which Settings names.
                     "config_model": self.cfg.claude.model,
                     "config_permission_mode": self.cfg.claude.permission_mode,
@@ -1043,6 +1046,16 @@ class Board:
             "opened-prs",
             OPENED_PRS_TTL,
             lambda: opened_prs.scan(self.cfg.github.repo),
+            background=True,
+        )
+        return entry.value or {}
+
+    def work_facts(self) -> dict[str, dict]:
+        """Returns what `work_facts.read` last found, or none before the first read ends."""
+        entry = self.cache.get(
+            "work-facts",
+            WORK_FACTS_TTL,
+            lambda: work_facts.read(self._work_cards()),
             background=True,
         )
         return entry.value or {}

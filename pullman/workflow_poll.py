@@ -265,7 +265,7 @@ def poll(server) -> dict:
         # still run something.
         "work_background": background_work(server, engine, resting, driver_facts, now),
         "work_folded": folded,
-        "work_cards": work_cards(snap, by_pr, finished, opened),
+        "work_cards": work_cards(snap, by_pr, finished, opened, server.board.work_facts()),
         "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
         "account_move": account_move,
         "account_watch": account_watch.report(server),
@@ -396,13 +396,18 @@ def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict])
 
 
 def work_cards(
-    snap: dict, by_pr: dict[str, dict], finished: dict[str, dict], opened: dict[str, dict]
+    snap: dict,
+    by_pr: dict[str, dict],
+    finished: dict[str, dict],
+    opened: dict[str, dict],
+    facts: dict[str, dict],
 ) -> dict[str, dict]:
-    """Returns each started work card's `stage`, `branch` and `prs`, by todo id.
+    """Returns each started work card's `stage`, `branch`, `prs` and `facts`, by todo id.
 
     `prs` holds every pull request its sessions opened, open ones first, each with its
     `number`, `title` and `state` (a key of the page's `REF_STATES`). `by_pr` holds the pull
     requests on the board and `finished` those that left it, whichever card they belong to.
+    `facts` are those of `work_facts.read`.
     """
     trunk = (snap.get("project") or {}).get("trunk") or "main"
     branches = {w["branch"] for w in snap.get("worktrees") or []} - {None, "", trunk}
@@ -426,6 +431,7 @@ def work_cards(
                 {"number": p["number"], "title": p.get("title") or "", "state": pr_state(p)}
                 for p in prs
             ],
+            "facts": facts.get(tid, {}),
         }
     return out
 

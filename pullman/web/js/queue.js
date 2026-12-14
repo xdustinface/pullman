@@ -181,7 +181,7 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
       <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_GLYPH}</span> ` : ""}${prNumber(pr.number)}<span class="chip ${goneClass}">${goneWord}</span>
         ${leave}</div>
       <h5>${esc(pr.title)}</h5>
-      ${/* A work card folds into this card while it is drawn, so its row shows here. */
+      ${/* The work sessions that opened this pull request. */
         foldedRows(pr.number, false)}</div>`;
   }
   const tone = VERDICT_TONE[pr.verdict] || "idle";
@@ -538,8 +538,7 @@ function partitionPulls(pulls, inFlow, stackedTest) {
   };
 }
 
-/* The queue, then the work panel. Which work cards the panel draws depends on the
-   pull-request cards just drawn, so they always render together. */
+/* The queue, then the Work tab, whose cards show the same pull requests. */
 function renderMergeQueue() {
   // Redrawing would remove the dragged card from the page, which ends the drag.
   if (DRAGGED) return;

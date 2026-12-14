@@ -30,6 +30,8 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
         return _palette_action(payload)
     if "keys" in payload:
         return _keys_action(payload)
+    if "work_view" in payload:
+        return _work_view_action(payload)
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
@@ -98,6 +100,14 @@ def _keys_action(payload: dict) -> ActionResult:
     except ValueError as exc:
         raise ActionError(str(exc)) from exc
     return ActionResult(True, 0, "shortcuts saved", [])
+
+
+def _work_view_action(payload: dict) -> ActionResult:
+    try:
+        settings.set_work_view(payload.get("work_view"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    return ActionResult(True, 0, "saved", [])
 
 
 def _lanes_action(payload: dict, pool: object) -> ActionResult:
