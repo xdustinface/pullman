@@ -682,6 +682,16 @@ agentAct("apptab", { req: "rb1" });
 check("its tab says how it was answered", apcard().includes("Run this command? Allowed. One still waiting."), apcard());
 agentEvents([E("approval.resolved", { request: "rb2", decision: "decline" }), E("state", { state: "working" })]);
 check("the card goes once the last is answered", !open().includes("apcard") && v.batch.length === 0, open());
+SEQ = 0;
+v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "t" }),
+  E("approval.request", { request: "rt1", turn: "t", item: "t1", kind: "permissions", title: "Read /etc/hosts",
+    permissions: { tool: "Read", input: { file_path: "/etc/hosts" } }, choices: ["accept", "decline"] }),
+  E("approval.request", { request: "rt2", turn: "t", item: "t2", kind: "permissions", title: "https://example.com/",
+    permissions: { tool: "WebFetch", input: { url: "https://example.com/" } }, choices: ["accept", "decline"] }),
+  E("approval.request", { request: "rt3", turn: "t", item: "t3", kind: "permissions", title: "docs/search",
+    permissions: { tool: "mcp__docs__search", input: {} }, choices: ["accept", "decline"] }),
+  E("state", { state: "waiting_approval" })]);
+check("a tool request's tab names the tool, not its subject", apcard().startsWith("1 Use Read 2 Use WebFetch 3 Use search"), apcard());
 
 v = mount("codex", asking("codex"));
 check("Codex's card offers its own words and x", ["y Run Just", "a Run, and allow git push this session", "n Decline Codex is told no",

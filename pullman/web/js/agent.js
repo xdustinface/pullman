@@ -957,7 +957,7 @@ function agentApprovalTab(r) {
     const changes = agentChangesOf(r);
     return changes.length === 1 ? `Edit ${changes[0].path.split("/").pop()}` : "Edit files";
   }
-  return r.permissions && r.permissions.tool ? `Use ${String(r.title).split(/[\s/]/).pop()}` : String(r.title || "Grant permissions");
+  return r.permissions && r.permissions.tool ? `Use ${String(r.permissions.tool).split("__").pop()}` : String(r.title || "Grant permissions");
 }
 
 /* One request: what it asks, why, what it would run or change, and one list of
