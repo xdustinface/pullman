@@ -616,8 +616,8 @@ driver.send("7", skill="check")
 ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
 if (ask["kind"], ask["title"], ask["cwd"], ask["choices"]) != ("command", "touch made.txt", str(WORK), list(DECISIONS)):
     raise SystemExit("asked " + repr(ask))
-# The description Claude gives a command is not a reason, and the session-wide answer names the rule it adds.
-if (ask["description"], ask["scope"], "reason" in ask) != ("Create empty file made.txt in current directory", "touch made.txt", False):
+# The description Claude gives a command is not a reason, and the session-wide answer names the rule and the folder it adds.
+if (ask["description"], ask["scope"], "reason" in ask) != ("Create empty file made.txt in current directory", "touch made.txt, /work/rocket", False):
     raise SystemExit("asked " + repr(ask))
 if settled(driver, "waiting_approval") != "waiting_approval":
     raise SystemExit("waiting for an approval reads as " + driver.state())

@@ -1107,7 +1107,7 @@ def _session_rules(request: dict) -> list[dict]:
 
 
 def _session_scope(rules: list[dict]) -> str:
-    """Returns what `rules` allow, in short: the commands or tools they name, else the folders."""
+    """Returns what `rules` allow, in short: the commands or tools they name, then the folders."""
     named = [
         # A rule ending in `:*` allows every command starting with what comes before it.
         (r.get("ruleContent") or "").removesuffix(":*") or r.get("toolName") or ""
@@ -1122,7 +1122,7 @@ def _session_scope(rules: list[dict]) -> str:
         if rule.get("type") == "addDirectories"
         for d in rule.get("directories") or ()
     ]
-    return ", ".join(x for x in (named or dirs) if x)
+    return ", ".join(x for x in (*named, *dirs) if x)
 
 
 def _answer(request: dict, decision: str, answers: dict | None) -> dict:
