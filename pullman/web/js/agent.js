@@ -868,7 +868,8 @@ function agentBarHTML(m, spec) {
 const AGENT_REQ_KIND = { command: "Run a command", file_change: "Edit files", permissions: "Use a tool" };
 // What each answer does, under its words.
 const AGENT_DECISION_NOTES = {
-  accept: () => "Just this once. It asks again next time.",
+  // Codex keeps a permissions grant for the rest of the turn.
+  accept: (spec, r) => (r.kind === "permissions" && spec === AGENT_SPECS.codex ? "For the rest of this turn." : "Just this once. It asks again next time."),
   accept_session: () => "Until this session ends, nothing like it asks again.",
   decline: spec => `${spec.name} is told no and carries on with the turn.`,
   cancel: spec => `${spec.name} is told no and stops here.`,
@@ -967,7 +968,7 @@ function agentApprovalBody(r, spec) {
   const ctx = [r.description ? esc(r.description) : "", agentWhy(r)].filter(Boolean);
   const opts = (r.choices || []).map(d => `<button class="agopt ap${d === "accept" ? " go" : d === "decline" || d === "cancel" ? " no" : ""}"`
     + ` data-agact="approve" data-req="${esc(r.request)}" data-dec="${esc(d)}"><span class="mk">${agentKeycap(keyOf[d])}</span>`
-    + `<span class="tx"><span class="l">${agentChoice(r, d, spec)}</span><span class="d">${esc(AGENT_DECISION_NOTES[d](spec))}</span></span>`
+    + `<span class="tx"><span class="l">${agentChoice(r, d, spec)}</span><span class="d">${esc(AGENT_DECISION_NOTES[d](spec, r))}</span></span>`
     + `<span class="end"></span></button>`).join("");
   return `<div class="ask">${agentApprovalLead(r)}</div>${ctx.map(x => `<div class="ctx">${x}</div>`).join("")}${what}`
     + `<div class="opts">${opts}</div>`;
