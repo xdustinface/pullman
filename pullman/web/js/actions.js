@@ -28,7 +28,9 @@ el("toast-undo").addEventListener("click", () => {
 let ASK_OPEN = null;
 
 // Resolves to true or false, or with `value` set, to the text entered or null.
-function askOpen(text, { ok = "OK", cancel = "Cancel", danger = false, value = null } = {}) {
+// With `choices` it shows one button per choice in place of OK, and resolves to the
+// `value` of the one pressed, or null on Cancel.
+function askOpen(text, { ok = "OK", cancel = "Cancel", danger = false, value = null, choices = null } = {}) {
   // A second question answers the first with a cancel.
   askClose(false);
   const typing = value !== null;
@@ -38,25 +40,39 @@ function askOpen(text, { ok = "OK", cancel = "Cancel", danger = false, value = n
   input.value = typing ? value : "";
   el("ask-ok").textContent = ok;
   el("ask-ok").className = `rbtn ${danger ? "stop" : "go"}`;
+  el("ask-ok").hidden = !!choices;
   el("ask-cancel").textContent = cancel;
+  const picks = (choices || []).map(c => {
+    const btn = document.createElement("button");
+    btn.className = c.danger ? "rbtn stop" : "rbtn";
+    btn.textContent = c.label;
+    btn.dataset.askChoice = c.value;
+    btn.addEventListener("click", () => askClose(true, c.value));
+    return btn;
+  });
+  el("ask-choices").replaceChildren(...picks);
   el("ask-card").setAttribute("role", typing ? "dialog" : "alertdialog");
   const back = document.activeElement;
   el("askdim").hidden = false;
-  if (typing) { input.focus(); input.select(); } else el("ask-ok").focus();
-  return new Promise(resolve => { ASK_OPEN = { resolve, typing, back }; });
+  if (typing) { input.focus(); input.select(); }
+  else if (picks.length) (picks.find((_, i) => choices[i].focus) || picks[0]).focus();
+  else el("ask-ok").focus();
+  return new Promise(resolve => { ASK_OPEN = { resolve, typing, choosing: picks.length > 0, back }; });
 }
 
-function askClose(yes) {
+function askClose(yes, choice = null) {
   const open = ASK_OPEN;
   if (!open) return;
   ASK_OPEN = null;
   el("askdim").hidden = true;
   if (open.back && typeof open.back.focus === "function") open.back.focus();
-  open.resolve(open.typing ? (yes ? el("ask-input").value : null) : yes);
+  open.resolve(open.choosing ? (yes ? choice : null)
+    : open.typing ? (yes ? el("ask-input").value : null) : yes);
 }
 
 function askConfirm(text, opts = {}) { return askOpen(text, { ...opts, value: null }); }
 function askText(label, value = "", opts = {}) { return askOpen(label, { ...opts, value: String(value) }); }
+function askChoice(text, choices, opts = {}) { return askOpen(text, { ...opts, value: null, choices }); }
 
 el("ask-ok").addEventListener("click", () => askClose(true));
 el("ask-cancel").addEventListener("click", () => askClose(false));
@@ -69,10 +85,13 @@ document.addEventListener("keydown", ev => {
     askClose(false);
   } else if (ev.key === "Enter" && !ev.isComposing) {
     ev.preventDefault();
-    askClose(ev.target !== el("ask-cancel"));
+    const pick = ev.target && ev.target.dataset && ev.target.dataset.askChoice;
+    if (ASK_OPEN.choosing) askClose(pick != null, pick);
+    else askClose(ev.target !== el("ask-cancel"));
   } else if (ev.key === "Tab") {
     ev.preventDefault();
-    const stops = [el("ask-input"), el("ask-cancel"), el("ask-ok")].filter(n => !n.hidden);
+    const stops = [el("ask-input"), el("ask-cancel"), ...el("ask-choices").children, el("ask-ok")]
+      .filter(n => !n.hidden);
     const at = stops.indexOf(document.activeElement);
     const step = ev.shiftKey ? stops.length - 1 : 1;
     stops[at < 0 ? (ev.shiftKey ? stops.length - 1 : 0) : (at + step) % stops.length].focus();
