@@ -1262,13 +1262,15 @@ function pvCard(e, head) {
 const pvEvent = (glyph, html, tone = "") =>
   `<div class="pvev"><span class="pvbadge${tone ? " " + tone : ""}">${pvIcon(PV_GLYPH[glyph])}</span><div class="pvev-t">${html}</div></div>`;
 
-/* The diff lines a thread sits on, its own line last, as GitHub shows them above the comments. */
-function pvExcerpt(rows) {
+/* The diff lines a thread sits on, its own line last, as GitHub shows them above the comments.
+   `anchor` marks that last line, and `numbers` shows the line numbers. */
+function pvExcerpt(rows, { anchor = true, numbers = true } = {}) {
   if (!rows || !rows.length) return "";
   const mark = { add: "+", del: "-" };
-  return `<table class="pvexcerpt"><colgroup><col class="n"><col class="n"><col></colgroup><tbody>${rows.map((r, i) =>
-    `<tr class="${esc(r.kind)}${i === rows.length - 1 ? " anchor" : ""}"><td class="pvn">${r.old == null ? "" : esc(r.old)}</td>`
-    + `<td class="pvn">${r.new == null ? "" : esc(r.new)}</td><td class="pvc"><span class="pvmk">${mark[r.kind] || ""}</span>${esc(r.text)}</td></tr>`).join("")
+  const n = x => (numbers ? `<td class="pvn">${x == null ? "" : esc(x)}</td>` : "");
+  return `<table class="pvexcerpt"><colgroup>${numbers ? `<col class="n"><col class="n">` : ""}<col></colgroup><tbody>${rows.map((r, i) =>
+    `<tr class="${esc(r.kind)}${anchor && i === rows.length - 1 ? " anchor" : ""}">${n(r.old)}${n(r.new)}`
+    + `<td class="pvc"><span class="pvmk">${mark[r.kind] || ""}</span>${esc(r.text)}</td></tr>`).join("")
   }</tbody></table>`;
 }
 

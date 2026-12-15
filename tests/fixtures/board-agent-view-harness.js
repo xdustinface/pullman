@@ -207,7 +207,7 @@ check("notes sit on the rail with their times and the steps under them without, 
 const rows = kind => (open().match(new RegExp(`class="agrow ${kind}"`, "g")) || []).length;
 check("every entry of the turn is a row on the rail, marked by who it is from",
   rows("user") === 1 && rows("rep") === 3 && rows("work open bad") === 1 && rows("work") === 2 && rows("work open live") === 1
-  && rows("aside ") === 1, open());
+  && rows("aside ") === 0 && rows("ask") === 1, open());
 check("no pause is written between entries less than four minutes apart", !/class="agrow aside gap/.test(open()), open());
 check("the turn's markup carries no inline handler", !/\son\w+=/.test(open()), open());
 agentAct("fold", { key: "w:w:s4", open: "0" });
@@ -547,19 +547,22 @@ const b = text(bar());
 check("the bar says the agent is stopped and points to the question",
   b.startsWith("Claude is stopped until you answer 2 requests and one question in the conversation below, from turn 1")
   && bar().includes('data-agact="showask"'), b);
-check("the bar holds the approval with its answers and keys",
-  b.includes("Run git push origin x Allow y Allow git push this session a Deny n"), b);
-check("the bar leaves the question to the conversation", !b.includes("30s or 20s?") && !b.includes("1 – 9"), b);
-check("a request says what it rests on, once", (b.match(/It said\. Tests pass\. Pushing now\./g) || []).length === 1, b);
-check("a command says where it runs", b.includes("in /w"), b);
-check("the first request starts focused", /class="brow focus" data-agfocus="0"/.test(bar()), bar());
+check("the bar leaves the requests and the question to the conversation", !b.includes("git push") && !b.includes("30s or 20s?"), b);
+const apcard = () => text(open().slice(open().indexOf('<div class="agask apcard"')));
+check("the approvals wait as one card with a tab each, where the last was asked",
+  (open().match(/class="agask apcard"/g) || []).length === 1 && apcard().startsWith("1 Run git push 2 Edit files"), apcard());
+check("the open request leads with what it asks, then the command, where it runs and each answer with its key and what it does",
+  apcard().includes("Run this command? git push origin x in /w y Allow Just this once. It asks again next time. "
+    + "a Allow git push this session Until this session ends, nothing like it asks again. n Deny Claude is told no and carries on with the turn."), apcard());
+check("a request without a reason gives none", !apcard().includes("Why it asks"), apcard());
+check("the first request's tab starts open", /class="tab cur" data-agact="apptab" data-req="r1"/.test(open()), open());
 check("the question waits as a card on the rail where it was asked",
   open().includes('class="agrow ask"') && text(open()).includes("Asks you Timeout Your pick is sent at once 30s or 20s? 1 30s keep 2 20s change 3 Setting both o"), text(open()));
-check("a lone question taking one answer has no tabs and no Send", !open().includes('class="tabs"') && !open().includes('data-agact="asksend"'), open());
-check("the turn points at the bar for an approval", text(open()).includes("Waiting on you: approval for git push origin x , at the top.")
-  && text(open()).includes("needs approval"), text(open()));
+const qcard = open().slice(open().indexOf('data-agask="r2"'));
+check("a lone question taking one answer has no tabs and no Send", !qcard.includes('class="tabs"') && !qcard.includes('data-agact="asksend"'), qcard);
+check("the turn points nowhere else for an approval", !text(open()).includes("at the top") && text(open()).includes("needs approval"), text(open()));
 check("the composer hides while the agent asks, and says how to go on", el("agv-cp").hidden
-  && text(el("agv-note").innerHTML).includes("Answer Claude's questions above to write to it again. Or stop the turn with esc"), el("agv-note").innerHTML);
+  && text(el("agv-note").innerHTML).includes("Answer Claude above to write to it again. Or stop the turn with esc"), el("agv-note").innerHTML);
 check("the skill key cannot reach the hidden composer", !key("/"), "");
 
 check("y allows", key("y") && sent.pop().decision === "accept");
@@ -569,10 +572,12 @@ check("x is not Claude's to take", !key("x") && !sent.length, sent);
 check("2 picks the question's second option and sends it",
   key("2") && JSON.stringify(sent.pop()) === '{"command":"approve","request":"r2","decision":"accept","answers":{"q1":"20s"}}');
 check("4 is past the options and does nothing", !key("4") && !sent.length, sent);
-check("Tab moves the focus to the next approval", key("Tab") && v.focus === 1 && /class="brow focus" data-agfocus="1"/.test(bar()), v.focus);
-check("y goes to the focused approval", key("y") && sent.pop().request === "r3");
-check("a answer the focused approval cannot take goes to the first that can", key("a") && sent.pop().request === "r1");
-check("Shift-Tab moves it back", key("Tab", { shiftKey: true }) && v.focus === 0, v.focus);
+check("Tab opens the next request's tab", key("Tab") && v.tab === "r3" && /class="tab cur" data-agact="apptab" data-req="r3"/.test(open()), v.tab);
+check("an answer the open request cannot take goes to the first that can", key("a") && sent.pop().request === "r1");
+check("the arrows switch requests too", key("ArrowRight") && v.tab === "r3" && key("ArrowLeft") && v.tab === "r1", v.tab);
+check("Shift-Tab moves back", key("Tab", { shiftKey: true }) && v.tab === "r3", v.tab);
+check("y goes to the request whose tab is open", key("y") && sent.pop().request === "r3");
+check("an answer lets the first request still waiting open", v.tab === null, v.tab);
 let focused = null;
 v.host.querySelector = sel => (sel === '[data-agown="r2"]' ? { focus() { focused = sel; } } : null);
 check("o puts the cursor in the question's own answer", key("o") && focused === '[data-agown="r2"]', focused);
@@ -639,14 +644,47 @@ v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "
   E("approval.request", { request: "rk", turn: "k", item: "k1", kind: "command", title: "make deploy", choices: ["accept", "decline"] }),
   E("state", { state: "waiting_approval" })]);
 check("a command waiting on approval does not spin", !open().includes("ckspin") && text(open()).includes("needs approval"), text(open()));
-check("an approval alone leaves the composer in place", !el("agv-cp").hidden, "");
+check("an approval alone hides the composer too", el("agv-cp").hidden, "");
+check("a lone approval has no tabs and says its pick is sent at once",
+  !open().includes('class="tabs"') && text(open()).includes("Run a command Your pick is sent at once Run this command?"), text(open()));
 agentEvents([E("approval.resolved", { request: "rk", decision: "accept" }), E("state", { state: "working" })]);
 check("an approved command that still runs spins and says so", open().includes("ckspin") && text(open()).includes("make deploy running")
   && text(el("agv-note").innerHTML).includes("make deploy"), [text(open()), text(el("agv-note").innerHTML)]);
 
+// A command a step per line, an edit as its diff, and the requests asked together kept as tabs until the last is answered.
+const steps = cmd => agentSteps(cmd).map(x => x.text + (x.join ? ` ${x.join}` : ""));
+check("a command splits into steps at new lines, ; && and ||",
+  JSON.stringify(steps("cd /w; rm -rf x\ngit add -A && git commit -m 'a && b; c' || echo \"no; way\"")) === JSON.stringify(
+    ["cd /w", "rm -rf x", "git add -A &&", "git commit -m 'a && b; c' ||", 'echo "no; way"']), steps("cd /w; rm -rf x"));
+check("a step keeps what sits in $( ) and escaped marks", JSON.stringify(steps('rm "$(cat a; echo b)" && echo \\; done'))
+  === JSON.stringify(['rm "$(cat a; echo b)" &&', "echo \\; done"]), steps('rm "$(cat a; echo b)" && echo \\; done'));
+SEQ = 0;
+v = mount("codex", [E("state", { state: "working" }), E("turn.start", { turn: "b" }),
+  E("tool.start", { turn: "b", item: "b1", kind: "command", title: "cd /w && make\nmake test", cwd: "/w" }),
+  E("approval.request", { request: "rb1", turn: "b", item: "b1", kind: "command", title: "cd /w && make\nmake test", cwd: "/w",
+    description: "Build and test", choices: ["accept", "decline"] }),
+  E("tool.start", { turn: "b", item: "b2", kind: "file_change", title: "a.rs",
+    changes: [{ path: "src/a.rs", change: "update", added: 1, removed: 1, diff: "@@ -1,2 +1,2 @@\n fn a() {\n-  1\n+  2\n" }] }),
+  E("approval.request", { request: "rb2", turn: "b", item: "b2", kind: "file_change", title: "Apply file changes", choices: ["accept", "decline"] }),
+  E("state", { state: "waiting_approval" })]);
+check("a command shows a step per line with its program in bold, and Claude's or Codex's words for it",
+  open().includes('<code class="apstep"><b>cd</b> /w<span class="j"> &amp;&amp;</span></code><code class="apstep"><b>make</b></code>')
+  && apcard().includes("Run this command? Build and test"), open());
+check("a tab names what its request does", apcard().startsWith("1 Run make 2 Edit a.rs"), apcard());
+agentAct("apptab", { req: "rb2" });
+check("an edit shows the diff its call carries, without line numbers",
+  apcard().includes("Edit a.rs ? src/a.rs +1 -1 fn a() { - 1 + 2") && !/class="pvn"/.test(open()), apcard());
+agentEvents([E("approval.resolved", { request: "rb1", decision: "accept" })]);
+check("an answered request keeps its tab with a tick", /class="tab done"[^>]*data-req="rb1"><span class="mk">✓/.test(open()), open());
+agentAct("apptab", { req: "rb1" });
+check("its tab says how it was answered", apcard().includes("Run this command? Allowed. One still waiting."), apcard());
+agentEvents([E("approval.resolved", { request: "rb2", decision: "decline" }), E("state", { state: "working" })]);
+check("the card goes once the last is answered", !open().includes("apcard") && v.batch.length === 0, open());
+
 v = mount("codex", asking("codex"));
-check("Codex's bar offers its own words and x", text(bar()).includes("Run y Run, and allow git push this session a Decline n Decline and stop x"), text(bar()));
-check("Codex's reason is what the command rests on", text(bar()).includes("Why it asks. So CI reruns."), text(bar()));
+check("Codex's card offers its own words and x", ["y Run Just", "a Run, and allow git push this session", "n Decline Codex is told no",
+  "x Decline and stop Codex is told no and stops here."].every(x => apcard().includes(x)), apcard());
+check("Codex's reason is why it asks", apcard().includes("Why it asks. So CI reruns."), apcard());
 check("x declines and stops for Codex", key("x") && sent.pop().decision === "cancel");
 
 // A request holding two questions: a tab each, then Review sends both together.
@@ -716,7 +754,6 @@ v = mount("claude", [
 ]);
 const mentioned = html => Array.from(html.matchAll(/data-ref="[^"#]*#(\d+)"/g), x => x[1]).join(" ");
 const card = open().slice(open().indexOf('class="agask"'));
-check("what an approval rests on keeps a row's number as text", mentioned(bar()) === "9" && text(bar()).includes("I will fix #2, then"), bar());
 check("a question and its options keep a row's number as text", mentioned(card) === "9 9 9 9" && text(card).includes("Fix #2 before"), card);
 
 // The question leads wherever it stands in its text, and the rest follows it.
@@ -1114,7 +1151,7 @@ v = mount("claude", [
 ]);
 const tripLink = `data-agact="reveal" data-path="/Users/dev/Field Trip/V8p.mp4" title="/Users/dev/Field Trip/V8p.mp4">the clip</a>`;
 check("a markdown link to a local file shows the file from an open turn's line", open().includes(tripLink), open());
-check("and from the reason of an approval", agentRestsOn(v.m.reqs.rp, v.m).includes(tripLink), agentRestsOn(v.m.reqs.rp, v.m));
+check("and from the reason of an approval", agentWhy(v.m.reqs.rp).includes(tripLink), agentWhy(v.m.reqs.rp));
 check("a folded turn's line keeps the link's label with no control in it, and cuts a spaced path to its file name",
   past().includes(">the clip</a> and <code>V9.mp4</code></span>") && !past().includes("pathlink") && !past().includes("href="), past());
 

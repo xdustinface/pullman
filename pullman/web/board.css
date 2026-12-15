@@ -887,31 +887,11 @@ button { font: inherit; color: inherit; }
 
 .agview .block { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: var(--warn-wash); }
 .agview .block[hidden] { display: none; }
-.agview .blockh { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12.5px; color: var(--ink2); }
+.agview .blockh { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink2); }
 .agview .blockh b { color: var(--warn); font-weight: 600; }
-.agview .blockh .rbtn.stop { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-.agkeys { display: flex; gap: 12px; font-size: 11px; color: var(--faint); }
+.agview .blockh .rbtn.stop { display: inline-flex; align-items: center; gap: 6px; }
 .agview .kbd { padding: 0 5px; font-size: 10px; line-height: 1.45; }
-.agview .blockrow { display: grid; gap: 6px; }
-.agview .brow { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 3px 12px; align-items: center; padding: 7px 10px;
-  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line)); border-radius: var(--r-sm); background: var(--surf); }
-.agview .brow.focus { border-color: var(--accent); box-shadow: var(--shadow); }
-.agview .brow .k { font-size: 11px; font-weight: 600; color: var(--warn); }
-.agview .brow .what { display: flex; align-items: center; gap: 10px; min-width: 0; flex-wrap: wrap; }
-.agview .brow .what code { font-size: 12px; padding: 2px 6px; }
-.agview .brow .acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-.agview .brow .acts .rbtn { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; }
-.agview .brow .acts .rbtn.go .kbd { background: transparent; border-color: color-mix(in srgb, var(--accent-ink) 45%, transparent); color: var(--accent-ink); }
-.agview .brow .acts .rbtn.no { color: var(--bad); }
-.agview .brow.focus .acts .rbtn:not(.go) .kbd { border-color: var(--accent); color: var(--accent); }
-.agview .brow .rests { grid-column: 2; font-size: 12px; line-height: 1.5; color: var(--mut);
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.agview .brow .rests b { color: var(--ink2); font-weight: 600; }
-.agview .brow .where { grid-column: 2; font-family: var(--mono); font-size: 10.5px; color: var(--faint);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agview .blockh .rbtn.show { margin-left: auto; }
-.agview .blockh .rbtn.show + .rbtn.stop { margin-left: 0; }
-.agview .blockh:not(:has(+ .blockrow)) { margin-bottom: 0; }
 .agview .cp[hidden] { display: none; }
 
 /* The agent's questions, as a card on the rail where it asked them. */
@@ -943,6 +923,30 @@ button { font: inherit; color: inherit; }
 .agask .ask { max-width: 64ch; font-size: 17px; line-height: 25px; font-weight: 600; color: var(--ink); text-wrap: pretty; }
 .agask .ask .any { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--mut); }
 .agask .opts { margin-top: 16px; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: hidden; }
+.apcard { max-width: 880px; }
+.apcard .ctx + .ctx { margin-top: 4px; }
+.apbox { margin-top: 14px; padding: 8px 0 0; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf2); overflow: hidden; }
+.agview .apstep { display: block; padding: 2px 14px; border: 0; border-radius: 0; background: none; font-size: 12.5px; line-height: 20px; color: var(--ink2);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+.agview .apstep:last-child { padding-bottom: 8px; }
+.agview .apstep b { color: var(--ink); font-weight: 600; }
+.agview .apstep .j { color: var(--faint); }
+.apwhere { margin-top: 6px; padding: 5px 14px 6px; border-top: 1px solid var(--line); font: 11px/16px var(--mono); color: var(--faint);
+  overflow-wrap: anywhere; }
+.apfield { display: grid; grid-template-columns: minmax(70px, auto) minmax(0, 1fr); gap: 12px; padding: 2px 14px; font-size: 12.5px; line-height: 19px; }
+.apfield:last-child { padding-bottom: 8px; }
+.apfield > span { color: var(--mut); }
+.agview .apfield code { padding: 0; border: 0; background: none; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.apdiff { margin-top: 14px; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+.apdiff .pvexcerpt { border-bottom: 0; }
+.apfile { display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surf2);
+  font: 12px/18px var(--mono); color: var(--ink2); }
+.apfile em { font-style: normal; }
+.agopt.ap .l code { font-size: 12.5px; padding: 0 5px; }
+.agopt.ap.go .mk .kbd { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.agopt.ap.no .l { color: var(--bad); }
+.apcard .apdone { color: var(--ok); font-weight: 600; }
+.apcard .apfoot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--faint); }
 .agask .revlist { display: grid; gap: 4px; margin-top: 12px; }
 .agopt { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; padding: 11px 14px;
   border: 0; border-radius: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
