@@ -248,34 +248,51 @@ fetch = async (url, opts) => {
     !ENDING_WORK.has("w1"));
   forget();
 
-  // A session with another pull request on the board, or pinned in Work, is asked about too, with
-  // Keep session the default.
+  // A session with another pull request on the board, or pinned in Work, stays without a question.
   WORK_ATTENTION = { w1: 50 };
   for (const [what, folded, pinned] of [["on another pull request whose card is not drawn", ["77", "78"], false], ["pinned", ["77"], true]]) {
     WORK_FOLDED = { w1: folded };
     FOLD_HOSTS = new Set(["77"]);
     STATE.todos[0].pinned = pinned;
+    toasts = [];
     asked = confirmDismissPR("77");
-    check(`a card whose session is ${what} asks, with Keep session the default`,
-      open() && document.activeElement === choice("Keep session"));
-    press("Enter");
+    check(`a card whose only session is ${what} is removed without a question, keeping the session`,
+      !open() && cardOnly());
     await asked;
-    check("and Enter keeps the session", cardOnly());
+    check("and the toast says the session stays", toasts[0].text.startsWith("#77 removed, its session stays — "),
+      toasts[0].text);
     forget();
   }
   STATE.todos[0].pinned = false;
   WORK_FOLDED = { w1: ["77", "78"] };
   REMOVING.set("78", null);
   asked = confirmDismissPR("77");
-  check("Remove both is the default again once the other's removal was sent to the board",
-    document.activeElement === choice("Remove both"));
+  check("a session is offered again once the other card's removal was sent to the board",
+    open() && document.activeElement === choice("Remove both"));
   el("ask-cancel").click();
   await asked;
   REMOVING.delete("78");
-  await remove("77", "Remove both");
-  check("Remove both ends a session another pull request still has", bothGone());
+
+  // With one session going and others staying, it asks only about the one going and says why the rest stay.
+  STATE.todos.push({ id: "w2", prompt: "tidy", title: "Tidy up", session: "rocket-work-w2", running: true },
+    { id: "w3", prompt: "pin me", title: "Pinned one", session: "rocket-work-w3", running: true, pinned: true });
+  WORK_FOLDED = { w1: ["77", "78", "79"], w2: ["77"], w3: ["77"] };
+  WORK_ATTENTION = { w2: 50 };
+  asked = confirmDismissPR("77");
+  check("a card with sessions that stay asks only about the one going, saying why the others stay",
+    open() && el("ask-text").textContent === "Remove #77 and its work session?\n\n“Tidy up”"
+      + "\n\n“Flag fix” stays, it is also on #78, #79.\n“Pinned one” stays, it is pinned."
+      && el("ask-choices").children.map(b => b.textContent).join() === "Keep session,Remove both"
+      && document.activeElement === choice("Remove both"), el("ask-text").textContent);
+  check("and is not red while only the sessions that stay are working", !choice("Remove both").classList.contains("stop"));
+  choice("Remove both").click();
+  await asked;
+  check("Remove both ends only the session going",
+    ENDING_WORK.has("w2") && !ENDING_WORK.has("w1") && !ENDING_WORK.has("w3")
+    && JSON.stringify(PENDING_DISMISS.get("77").work) === '["w2"]');
   undismissPR("77");
   forget();
+  STATE.todos.splice(1);
   WORK_ATTENTION = {};
   WORK_FOLDED = { w1: ["77"] };
 

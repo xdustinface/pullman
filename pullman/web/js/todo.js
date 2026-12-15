@@ -554,12 +554,16 @@ function mayBeWorking(t) {
       || !!(WORK_WAITS[t.id] || {}).plan);
 }
 
+/* The other pull requests on the board that still hold this work card. */
+function otherPRs(t, number) {
+  const key = String(number);
+  return workPRs(t.id).filter(n => n !== key && !PENDING_DISMISS.has(n) && !REMOVING.has(n));
+}
+
 /* The work cards that go with this merged or closed card. One that is pinned, or has another pull
    request on the board, stays, even while a filter or a hidden column leaves that one undrawn. */
 function leavingTodos(number) {
-  const key = String(number);
-  return foldedTodos(key).filter(t =>
-    !t.pinned && !workPRs(t.id).some(n => n !== key && !PENDING_DISMISS.has(n) && !REMOVING.has(n)));
+  return foldedTodos(number).filter(t => !t.pinned && !otherPRs(t, number).length);
 }
 
 /* Whether a merged or closed card holds back its exit, because a session still prints. One
@@ -568,24 +572,26 @@ function exitWithheld(number) {
   return WF_BUSY.has(String(number)) && !leavingTodos(number).some(mayBeWorking);
 }
 
-/* Remove a merged or closed card. With work sessions folded into it, it first asks whether they
-   go too. Keep session is the default when one is pinned or has another pull request on the board. */
+/* Remove a merged or closed card. With work sessions that go with it, it first asks whether they
+   go too. A session that stays is never offered for removal, only named with the reason. */
 async function confirmDismissPR(number) {
   const key = String(number);
   if (PENDING_DISMISS.has(key)) return;
-  const work = foldedTodos(key);
-  if (!work.length) { dismissPR(key); return; }
-  const one = work.length === 1;
-  const live = work.some(mayBeWorking);
-  const stays = leavingTodos(key).length < work.length;
+  const leaving = leavingTodos(key);
+  if (!leaving.length) { dismissPR(key); return; }
+  const staying = foldedTodos(key).filter(t => !leaving.includes(t));
+  const one = leaving.length === 1;
+  const live = leaving.some(mayBeWorking);
+  const why = t => t.pinned ? "it is pinned" : `it is also on ${otherPRs(t, key).map(n => `#${n}`).join(", ")}`;
   const pick = await askChoice(
     `Remove #${key} and its work session${one ? "" : "s"}?`
     + (live ? ` ${one ? "It" : "One"} may still be working, and removing it stops what it is doing.` : "")
     + (WF_BUSY.has(key) ? " The card's own sessions are still printing, and removing the card stops them." : "")
-    + "\n\n" + work.map(t => `“${cardName(t)}”`).join("\n"),
-    [{ value: "keep", label: one ? "Keep session" : "Keep sessions", focus: stays },
-     { value: "both", label: "Remove both", danger: live, focus: !stays }]);
-  if (pick) dismissPR(key, pick === "both" ? work.map(t => t.id) : []);
+    + "\n\n" + leaving.map(t => `“${cardName(t)}”`).join("\n")
+    + (staying.length ? "\n\n" + staying.map(t => `“${cardName(t)}” stays, ${why(t)}.`).join("\n") : ""),
+    [{ value: "keep", label: one ? "Keep session" : "Keep sessions" },
+     { value: "both", label: "Remove both", danger: live, focus: true }]);
+  if (pick) dismissPR(key, pick === "both" ? leaving.map(t => t.id) : []);
 }
 
 /* `work` holds the ids of work cards whose sessions end with this one. */
