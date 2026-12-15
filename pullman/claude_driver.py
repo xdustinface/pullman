@@ -982,9 +982,14 @@ class ClaudeSession(Emitter):
             fields.update(tool, kind=kind)
             if kind == "permissions":
                 fields["permissions"] = {"tool": name, "input": given}
-            offers_session = bool(_session_rules(request))
-            fields["choices"] = [d for d in DECISIONS if offers_session or d != "accept_session"]
-        reason = request.get("decision_reason") or request.get("description")
+            rules = _session_rules(request)
+            fields["choices"] = [d for d in DECISIONS if rules or d != "accept_session"]
+            if rules:
+                fields["scope"] = _session_scope(rules)
+            # Claude's own words for what a command does. Other tools carry no such words.
+            if name == "Bash" and given.get("description"):
+                fields["description"] = str(given["description"])
+        reason = request.get("decision_reason")
         if reason:
             fields["reason"] = str(reason)
         self._emit("approval.request", **fields)
@@ -1099,6 +1104,25 @@ def _session_rules(request: dict) -> list[dict]:
         for rule in request.get("permission_suggestions") or ()
         if isinstance(rule, dict) and rule.get("type") in ("addRules", "addDirectories")
     ]
+
+
+def _session_scope(rules: list[dict]) -> str:
+    """Returns what `rules` allow, in short: the commands or tools they name, else the folders."""
+    named = [
+        # A rule ending in `:*` allows every command starting with what comes before it.
+        (r.get("ruleContent") or "").removesuffix(":*") or r.get("toolName") or ""
+        for rule in rules
+        if rule.get("type") == "addRules"
+        for r in rule.get("rules") or ()
+        if isinstance(r, dict)
+    ]
+    dirs = [
+        d
+        for rule in rules
+        if rule.get("type") == "addDirectories"
+        for d in rule.get("directories") or ()
+    ]
+    return ", ".join(x for x in (named or dirs) if x)
 
 
 def _answer(request: dict, decision: str, answers: dict | None) -> dict:
