@@ -122,7 +122,70 @@ function parsePatch(patch) {
     else if (c === "-") rows.push({ type: "del", old: o++, new: null, text });
     else rows.push({ type: "ctx", old: o++, new: n++, text });
   }
+  // GitHub marks changed words only where a change removes as many lines as it adds,
+  // pairing them in order.
+  for (let i = 0; i < rows.length;) {
+    let j = i;
+    while (j < rows.length && (rows[j].type === "del" || rows[j].type === "add")) j++;
+    const dels = rows.slice(i, j).filter(r => r.type === "del"), adds = rows.slice(i, j).filter(r => r.type === "add");
+    if (dels.length && dels.length === adds.length) {
+      dels.forEach((d, k) => { [d.marks, adds[k].marks] = wordDiff(d.text, adds[k].text); });
+    }
+    i = Math.max(j, i + 1);
+  }
   return rows;
+}
+
+// Past this many tokens a pair is not diffed and its whole changed middle is marked.
+const WORD_DIFF_MAX = 1000;
+
+/* The changed stretches of a removed line `a` and of the added line `b` it pairs with,
+   as `[from, to)` offsets, the way GitHub marks them. A run of letters, digits and `_`
+   is one token and any other character is a token of its own. The common start and end
+   are dropped before a Myers diff, and an unchanged stretch of two characters or less
+   between two changes counts as changed. */
+function wordDiff(a, b) {
+  const tok = s => s.match(/[\p{L}\p{N}_]+|[^]/gu) || [];
+  const A = tok(a), B = tok(b);
+  let p = 0, q = 0;
+  while (p < A.length && p < B.length && A[p] === B[p]) p++;
+  while (q < A.length - p && q < B.length - p && A[A.length - 1 - q] === B[B.length - 1 - q]) q++;
+  const x = A.slice(p, A.length - q), y = B.slice(p, B.length - q);
+  const keepX = new Array(x.length).fill(false), keepY = new Array(y.length).fill(false);
+  if (x.length && y.length && x.length + y.length <= WORD_DIFF_MAX) {
+    const trace = [], v = { 1: 0 };
+    for (let d = 0, done = false; !done; d++) {
+      for (let k = -d; k <= d && !done; k += 2) {
+        let i = k === -d || (k !== d && v[k - 1] < v[k + 1]) ? v[k + 1] : v[k - 1] + 1, j = i - k;
+        while (i < x.length && j < y.length && x[i] === y[j]) { i++; j++; }
+        v[k] = i;
+        done = i >= x.length && j >= y.length;
+      }
+      trace.push({ ...v });
+    }
+    // Back along the edit path. Each diagonal run is one unchanged stretch, and the
+    // middle starts and ends with a change, so every stretch sits between two.
+    let i = x.length, j = y.length;
+    for (let d = trace.length - 1; d >= 0; d--) {
+      const k = i - j, prev = trace[d - 1];
+      const down = d > 0 && (k === -d || (k !== d && prev[k - 1] < prev[k + 1]));
+      const from = d === 0 ? 0 : down ? prev[k + 1] : prev[k - 1] + 1;
+      const kept = x.slice(from, i).join("").length > 2;
+      for (; i > from; i--, j--) keepX[i - 1] = keepY[j - 1] = kept;
+      if (d && down) j--; else if (d) i--;
+    }
+  }
+  const ranges = (toks, keep) => {
+    const out = [];
+    let at = toks.slice(0, p).join("").length;
+    keep.forEach((k, n) => {
+      const len = toks[p + n].length, last = out[out.length - 1];
+      if (!k) { if (last && last[1] === at) last[1] += len; else out.push([at, at + len]); }
+      at += len;
+    });
+    return out;
+  };
+  return [ranges(A, keepX), ranges(B, keepY)];
 }
 
 // Keywords shared by the languages a repo most often holds. A word that is a keyword
@@ -134,11 +197,27 @@ const HL_WORDS = new Set(("as async await break case catch class const continue 
 const HL_HASH = /\.(py|sh|bash|zsh|rb|toml|ya?ml|cfg|conf|ini|pl|r|mk)$|(^|\/)(Makefile|Dockerfile|justfile)$/i;
 
 /* Escaped HTML for one line of `path`, with comments, strings, keywords, numbers and
-   type names wrapped in `hl-*` spans. Lines are coloured alone, so a block comment
-   or a string spanning lines colours only the lines that show its delimiter. */
-function highlightLine(text, path) {
+   type names wrapped in `hl-*` spans, and the changed stretches in `marks` in `pvword`
+   spans inside those. Lines are coloured alone, so a block comment or a string
+   spanning lines colours only the lines that show its delimiter. */
+function highlightLine(text, path, marks = []) {
+  const piece = (from, to) => {
+    let html = "";
+    for (const [s, e] of marks) {
+      if (e <= from || s >= to) continue;
+      html += esc(text.slice(from, Math.max(s, from))) + `<span class="pvword">${esc(text.slice(Math.max(s, from), Math.min(e, to)))}</span>`;
+      from = Math.min(e, to);
+    }
+    return html + esc(text.slice(from, to));
+  };
   if (/\.(md|markdown|txt|rst)$/i.test(path)) {
-    return esc(text).replace(/`([^`]+)`/g, '<span class="hl-str">`$1`</span>').replace(/^(#+ .*)$/, '<span class="hl-kw">$1</span>');
+    let html = "", from = 0;
+    for (const m of text.matchAll(/`[^`]+`/g)) {
+      html += piece(from, m.index) + `<span class="hl-str">${piece(m.index, m.index + m[0].length)}</span>`;
+      from = m.index + m[0].length;
+    }
+    html += piece(from, text.length);
+    return /^#+ /.test(text) ? `<span class="hl-kw">${html}</span>` : html;
   }
   const comment = HL_HASH.test(path) ? "#.*$" : "\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*.*$";
   const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b`, "g");
@@ -150,10 +229,10 @@ function highlightLine(text, path) {
     else if (m[2]) cls = "str";
     else if (m[3]) cls = HL_WORDS.has(m[3]) ? "kw" : /^[A-Z][a-z0-9]/.test(m[3]) ? "ty" : "";
     else if (m[4]) cls = "num";
-    out += esc(text.slice(last, m.index)) + (cls ? `<span class="hl-${cls}">${esc(m[0])}</span>` : esc(m[0]));
+    out += piece(last, m.index) + (cls ? `<span class="hl-${cls}">${piece(m.index, re.lastIndex)}</span>` : piece(m.index, re.lastIndex));
     last = re.lastIndex;
   }
-  return out + esc(text.slice(last));
+  return out + piece(last, text.length);
 }
 
 /* Pairs removed and added lines side by side for the split view. */
@@ -195,7 +274,7 @@ function diffTable(f) {
   const mark = { add: "+", del: "-", ctx: "" };
   const plus = (r, side) => `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
     data-side="${side}" title="Comment on this line">+</button>`;
-  const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path) || " "}</td>`;
+  const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path, r.marks) || " "}</td>`;
   const hunk = (r, span) => `<tr class="pvhunk"><td class="pvn"></td><td class="pvc" colspan="${span}">`
     + `<span class="pvhh">${esc(r.text.replace(/ @@ .*$/, " @@"))}</span> ${esc(r.context || "")}</td></tr>`;
   let body = "";

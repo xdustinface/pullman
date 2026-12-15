@@ -2189,8 +2189,8 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh .gh-js-suggested-changes-blob td.gh-blob-num { width: 1%; }
 .gh .gh-blob-code-marker-addition::before { content: "+ "; color: var(--mut); }
 .gh .gh-blob-code-marker-deletion::before { content: "- "; color: var(--mut); }
-.gh .gh-blob-code-addition .gh-x { background: color-mix(in srgb, var(--ok) 24%, transparent); }
-.gh .gh-blob-code-deletion .gh-x { background: color-mix(in srgb, var(--bad) 24%, transparent); }
+.gh .gh-blob-code-addition .gh-x, .pvdiff td.add .pvword { background: color-mix(in srgb, var(--ok) 24%, transparent); }
+.gh .gh-blob-code-deletion .gh-x, .pvdiff td.del .pvword { background: color-mix(in srgb, var(--bad) 24%, transparent); }
 /* GitHub's highlighting in the colours of the Files changed tab. */
 .gh .gh-pl-c { color: var(--faint); font-style: italic; }
 .gh .gh-pl-k { color: var(--bad); }

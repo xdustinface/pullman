@@ -138,6 +138,19 @@ console.log("rows", rows.map(r => `${r.type}:${r.old ?? "-"}/${r.new ?? "-"}`).j
 console.log("pairs", splitPairs(parsePatch("@@ -1,3 +1,2 @@\n-a\n-b\n+c\n d")).map(p => [p.l, p.r].map(r => (r ? (r.type === "hunk" ? "hunk" : r.text) : "_")).join("|")).join(" "));
 console.log("hl", highlightLine('let x = "<b>"; // done', "a.rs"));
 console.log("hash", highlightLine("x = 1  # note", "a.py"));
+// Each removed and added line with its marked stretches in brackets, as GitHub marked them.
+const words = patch => parsePatch(`@@ -1 +1 @@\n${patch}`).slice(1)
+  .map(r => (r.marks || []).reduceRight((t, [s, e]) => `${t.slice(0, s)}[${t.slice(s, e)}]${t.slice(e)}`, r.text)).join(" / ");
+console.log("words", words("-asgiref >= 3.12.1\n+asgiref >= 3.14"));
+console.log("short", words("-BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty());\n+BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U);"));
+console.log("kept", words('-i2c_bus = of_get_child_by_name(dev->of_node, "i2c");\n+fwnode = device_get_named_child_node(dev, "i2c");'));
+console.log("split", words("-sessions on macOS and Windows offer\n+sessions on macOS, Windows, and Linux offer"));
+console.log("spaces", words("-map_doc,       \t/* tp_doc */\n+map_new__doc__,\t/* tp_doc */"));
+console.log("blocks", words("-a x\n-b x\n+a y\n+b y\n c\n-d x\n+d y\n+e y"));
+const long = parsePatch(`@@ -1 +1 @@\n-x ${"a b ".repeat(300)}.\n+x ${"b a ".repeat(300)}.`);
+console.log("long", long.slice(1).map(r => JSON.stringify(r.marks)).join(" "));
+console.log("marked", highlightLine('let x = "<b>"; // done', "a.rs", [[9, 12], [15, 20]]));
+console.log("mdmarked", highlightLine("# use `a b` here", "a.md", [[8, 13]]));
 console.log("order", ["b.txt", "src/z.rs", "a/b/c.rs", "a/a.rs"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
 console.log("cased", ["foo/a", "Foo/b", "foo/c"].map(p => ({ path: p })).sort(fileTreeOrder).map(f => f.path).join(" "));
 PR_FILES = { number: "0" };
@@ -328,6 +341,21 @@ JS
 	expect 'hl <span class="hl-kw">let</span> x = <span class="hl-str">&quot;&lt;b&gt;&quot;</span>; <span class="hl-com">// done</span>' \
 		"a line is escaped, with its keywords, strings and comments coloured"
 	expect 'hash x = <span class="hl-num">1</span>  <span class="hl-com"># note</span>' "a Python file's comments start with #"
+	expect "words asgiref >= 3.[12.1] / asgiref >= 3.[14]" "changed words are marked whole, never single characters of them"
+	expect "short [BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty()]); / [BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U]);" \
+		"an unchanged stretch of two characters or less between changes is marked too"
+	expect 'kept [i2c_bus] = [of_get_child_by_name](dev[->of_node], "i2c"); / [fwnode] = [device_get_named_child_node](dev, "i2c");' \
+		"a longer unchanged stretch between changes stays unmarked"
+	expect "split sessions on macOS[ ]and [Windows] offer / sessions on macOS[, Windows, ]and [Linux] offer" \
+		"the marks follow GitHub's choice between equally short diffs"
+	expect "spaces [map_doc,       ]	/* tp_doc */ / [map_new__doc__,]	/* tp_doc */" "each space is a token of its own"
+	expect "blocks a [x] / b [x] / a [y] / b [y] / c / d x / d y / e y" \
+		"lines pair in order where a change removes as many lines as it adds, and nowhere else"
+	expect "long [[2,1201]] [[2,1201]]" "a pair too long to diff is marked between its common start and end"
+	expect 'marked <span class="hl-kw">let</span> x = <span class="hl-str">&quot;<span class="pvword">&lt;b&gt;</span>&quot;</span>; <span class="hl-com"><span class="pvword">// do</span>ne</span>' \
+		"marked stretches sit escaped inside the syntax colours"
+	expect 'mdmarked <span class="hl-kw"># use <span class="hl-str">`a<span class="pvword"> b`</span></span><span class="pvword"> h</span>ere</span>' \
+		"a markdown line takes the marks too, split where they cross a colour"
 	expect "order a/b/c.rs a/a.rs src/z.rs b.txt" "files list in GitHub's tree order, folders first"
 	expect "cased foo/a foo/c Foo/b" "folders that differ only in case keep their files together"
 	expect "tree 0:.github/workflows 1:ci.yml 0:android/app/src 1:ui 2:B.kt 1:A.kt 0:docs 1:a 2:x.md 1:b 2:y.md 0:top.txt" "folders that hold only one other folder share a row"
