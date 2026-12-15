@@ -689,6 +689,15 @@ check("Codex's card offers its own words and x", ["y Run Just", "a Run, and allo
 check("Codex's reason is why it asks", apcard().includes("Why it asks. So CI reruns."), apcard());
 check("x declines and stops for Codex", key("x") && sent.pop().decision === "cancel");
 
+// A subagent works on after the turn that spawned it, and its request is filed under that turn.
+SEQ = 0;
+v = mount("codex", [E("state", { state: "working" }), E("turn.start", { turn: "o" }),
+  E("message", { turn: "o", item: "uo", role: "user", text: "Spawn a helper" }), E("turn.end", { turn: "o", status: "completed" }),
+  E("turn.start", { turn: "n" }), E("message", { turn: "n", item: "un", role: "user", text: "Next" }),
+  E("approval.request", { request: "ro", turn: "o", item: "s1", kind: "command", title: "make", cwd: "/w", choices: ["accept", "decline"] }),
+  E("state", { state: "waiting_approval" })]);
+check("an approval asked in a finished turn unfolds that turn to its card", past().includes('data-agask="ro"'), past());
+
 // A request holding two questions: a tab each, then Review sends both together.
 SEQ = 0;
 v = mount("codex", [

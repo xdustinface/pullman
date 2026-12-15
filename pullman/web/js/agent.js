@@ -676,11 +676,13 @@ function agentTurnAsk(t, spec, open) {
 }
 
 /* A turn's line: what was asked, how it is going or why it stopped short, and its facts.
-   The open turn starts unfolded. An open turn's line is no `<button>`, since its prompt holds
-   links and text to select. A turn with nothing more to show than its line has no fold. */
+   The open turn starts unfolded, and so does the turn holding the approval card, since a
+   subagent can ask in a turn that has ended. An open turn's line is no `<button>`, since its
+   prompt holds links and text to select. A turn with nothing more to show than its line has no fold. */
 function agentTurnHTML(t, m, spec, current) {
   const bare = !agentTurnItems(t, m).length && !(t.prompt && agentLong(t.prompt.text));
-  const open = bare || agentOpen(t.id, current);
+  const last = agentApprovals(m).at(-1);
+  const open = bare || agentOpen(t.id, current || (last && last.turn === t.id));
   const tag = open ? "div" : "button";
   const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
