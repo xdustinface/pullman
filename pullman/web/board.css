@@ -769,6 +769,8 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 8px 11px;
   font-family: inherit; font-size: 13.5px; }
 .askinput:focus { outline: none; border-color: var(--accent); }
+/* `contents`, so the choices space out like the buttons beside them. */
+.askchoices { display: contents; }
 .askcard .rbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Wider than the compose dialog, so a prompt row is not truncated. */
 .composecard.wide { width: min(760px, 100%); }

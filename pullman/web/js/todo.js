@@ -568,25 +568,31 @@ function exitWithheld(number) {
   return WF_BUSY.has(String(number)) && !leavingTodos(number).some(mayBeWorking);
 }
 
-/* Remove a merged or closed card with its `leavingTodos`. It asks only when one of them may
-   still be working. */
+/* Remove a merged or closed card. With work sessions folded into it, it first asks whether they
+   go too. Keep session is the default when one is pinned or has another pull request on the board. */
 async function confirmDismissPR(number) {
   const key = String(number);
   if (PENDING_DISMISS.has(key)) return;
-  const work = leavingTodos(key);
-  const live = work.filter(mayBeWorking);
-  if (live.length && !await askConfirm(
-    `#${key}'s work session${live.length === 1 ? "" : "s"} may still be working. `
-    + "Removing the card ends all its sessions, and anything they are doing stops.\n\n"
-    + live.map(t => `“${cardName(t)}”`).join("\n"),
-    { ok: "Stop and remove", danger: true })) return;
-  dismissPR(key, work.map(t => t.id));
+  const work = foldedTodos(key);
+  if (!work.length) { dismissPR(key); return; }
+  const one = work.length === 1;
+  const live = work.some(mayBeWorking);
+  const stays = leavingTodos(key).length < work.length;
+  const pick = await askChoice(
+    `Remove #${key} and its work session${one ? "" : "s"}?`
+    + (live ? ` ${one ? "It" : "One"} may still be working, and removing it stops what it is doing.` : "")
+    + (WF_BUSY.has(key) ? " The card's own sessions are still printing, and removing the card stops them." : "")
+    + "\n\n" + work.map(t => `“${cardName(t)}”`).join("\n"),
+    [{ value: "keep", label: one ? "Keep session" : "Keep sessions", focus: stays },
+     { value: "both", label: "Remove both", danger: live, focus: !stays }]);
+  if (pick) dismissPR(key, pick === "both" ? work.map(t => t.id) : []);
 }
 
 /* `work` holds the ids of work cards whose sessions end with this one. */
 function dismissPR(number, work = []) {
   const key = String(number);
   if (PENDING_DISMISS.has(key)) return;
+  const kept = foldedTodos(key).length - work.length;
   PENDING_DISMISS.set(key, {
     at: Date.now(),
     timer: setTimeout(() => reallyDismissPR(key), DISMISS_GRACE_MS),
@@ -596,7 +602,8 @@ function dismissPR(number, work = []) {
   if (PRVIEW === key) closePRView();
   render();
   const gone = !work.length ? "" : work.length === 1 ? " and its session" : " and its sessions";
-  toast(`#${key}${gone} removed — ${shortcutLabel("undo")} to bring ${gone ? "them" : "it"} back`,
+  const stay = !kept ? "" : kept === 1 ? ", its session stays" : ", its sessions stay";
+  toast(`#${key}${gone} removed${stay} — ${shortcutLabel("undo")} to bring ${gone ? "them" : "it"} back`,
     () => undismissPR(key), false, "Bring back");
 }
 
