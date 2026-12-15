@@ -2175,14 +2175,22 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh .gh-markdown-alert-important { --tone: var(--merged); }
 .gh .gh-markdown-alert-warning { --tone: var(--warn); }
 .gh .gh-markdown-alert-caution { --tone: var(--bad); }
-/* Lines of a file a permalink quotes, under the file's name. */
-.gh .gh-Box { margin: 0 0 12px; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: clip; }
-.gh .gh-Box-header { padding: 7px 12px; background: var(--surf2); border-bottom: 1px solid var(--line); font-size: 12px; }
+/* Lines of a file a permalink quotes, under the file's name, or a suggested change. */
+.gh :is(.gh-Box, .gh-js-suggested-changes-blob) { margin: 0 0 12px; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: clip; }
+.gh :is(.gh-Box-header, .gh-js-suggested-changes-blob > :first-child) { padding: 7px 12px; background: var(--surf2); border-bottom: 1px solid var(--line); font-size: 12px; }
 .gh .gh-Box-header p { margin: 0; }
 .gh .gh-blob-wrapper table { width: auto; margin: 0; padding: 5px 0; }
-.gh td.gh-blob-num, .gh td.gh-blob-code { border: 0; padding: 0 12px; font: 12px/20px var(--mono); }
+.gh td.gh-blob-num, .gh td.gh-blob-code-inner { border: 0; padding: 0 12px; font: 12px/20px var(--mono); }
 .gh td.gh-blob-num { text-align: right; color: var(--faint); user-select: none; }
-.gh td.gh-blob-code { white-space: pre; }
+.gh td.gh-blob-code-inner { white-space: pre; }
+.gh .gh-js-suggested-changes-blob .gh-blob-wrapper { overflow-x: auto; }
+/* A real table, so the rows' colours reach the box's edge. */
+.gh .gh-js-suggested-changes-blob table { display: table; min-width: 100%; max-width: none; padding: 0; }
+.gh .gh-js-suggested-changes-blob td.gh-blob-num { width: 1%; }
+.gh .gh-blob-code-marker-addition::before { content: "+ "; color: var(--mut); }
+.gh .gh-blob-code-marker-deletion::before { content: "- "; color: var(--mut); }
+.gh .gh-blob-code-addition .gh-x { background: color-mix(in srgb, var(--ok) 24%, transparent); }
+.gh .gh-blob-code-deletion .gh-x { background: color-mix(in srgb, var(--bad) 24%, transparent); }
 /* GitHub's highlighting in the colours of the Files changed tab. */
 .gh .gh-pl-c { color: var(--faint); font-style: italic; }
 .gh .gh-pl-k { color: var(--bad); }
@@ -2369,10 +2377,10 @@ a.pvsha:hover { color: var(--accent); }
 :where(.pvdiff) td { padding: 0; vertical-align: top; }
 .pvdiff td.pvn { text-align: right; padding: 0 10px 0 4px; color: var(--faint); user-select: none; font-size: 11.5px; }
 .pvdiff td.pvc { position: relative; padding: 0 16px 0 22px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
-.pvdiff td.add { background: var(--ok-wash); }
-.pvdiff td.pvn.add { background: color-mix(in srgb, var(--ok) 24%, transparent); color: var(--ink2); }
-.pvdiff td.del { background: var(--bad-wash); }
-.pvdiff td.pvn.del { background: color-mix(in srgb, var(--bad) 24%, transparent); color: var(--ink2); }
+.pvdiff td.add, .gh td.gh-blob-code-addition { background: var(--ok-wash); }
+.pvdiff td.pvn.add, .gh td.gh-blob-num-addition { background: color-mix(in srgb, var(--ok) 24%, transparent); color: var(--ink2); }
+.pvdiff td.del, .gh td.gh-blob-code-deletion { background: var(--bad-wash); }
+.pvdiff td.pvn.del, .gh td.gh-blob-num-deletion { background: color-mix(in srgb, var(--bad) 24%, transparent); color: var(--ink2); }
 .pvdiff td.empty { background: var(--surf2); }
 .pvdiff.split td.lhalf { border-right: 1px solid var(--line); }
 .pvhunk td { background: var(--accent-wash); color: var(--ink2); line-height: 30px; }

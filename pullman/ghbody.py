@@ -75,7 +75,7 @@ _LOADER = "js-render-enrichment-loader"
 # cannot borrow one of the board's own.
 _CLASSES = re.compile(
     r"pl-[a-z0-9]{1,4}|blob-[a-z-]{1,30}|markdown-alert(?:-[a-z]{1,12})?|task-list-item"
-    r"|contains-task-list|footnotes|sr-only|Box|Box-header"
+    r"|contains-task-list|footnotes|sr-only|Box|Box-header|js-suggested-changes-blob|x"
 )
 # The plain attributes kept on any tag, each with the values it may hold.
 _ATTRS = {

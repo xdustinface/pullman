@@ -741,7 +741,12 @@ function makeFixture(calm) {
             ],
             comments: [
               { author: "manki-review", bot: true, at: ago(h(5)),
-                body: "A cursor that does not decode starts again at the first page, which a client takes for fresh results. Answer 400 instead." },
+                html: `<p dir="auto">A cursor that does not decode starts again at the first page, which a client takes for fresh results. Answer 400 instead.</p>
+<div class="gh-js-suggested-changes-blob"><div><div>Suggested change</div></div>
+<div class="gh-blob-wrapper"><table><tbody>
+<tr><td class="gh-blob-num gh-blob-num-deletion">13</td><td class="gh-blob-code-inner gh-blob-code-deletion gh-blob-code-marker-deletion">        <span class="gh-pl-kos">.</span><span class="gh-pl-en gh-x">unwrap_or</span><span class="gh-pl-kos gh-x">(</span><span class="gh-pl-c1 gh-x">0</span><span class="gh-pl-kos">)</span></td></tr>
+<tr><td class="gh-blob-num gh-blob-num-addition">13</td><td class="gh-blob-code-inner gh-blob-code-addition gh-blob-code-marker-addition">        <span class="gh-pl-kos">.</span><span class="gh-pl-en gh-x">ok_or</span><span class="gh-pl-kos gh-x">(</span><span class="gh-pl-v gh-x">BadCursor</span><span class="gh-pl-kos">)</span></td></tr>
+</tbody></table></div><div></div></div>` },
             ] },
           { kind: "comment", author: "dev", bot: false, at: ago(h(4) + m(5)),
             body: "Thanks. The clamp is in. The cursor stays readable for now, see #398. #371 does the same for exports, and [#355](https://github.com/acme/rocket/pull/355) was the first try. "
