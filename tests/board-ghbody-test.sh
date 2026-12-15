@@ -7,7 +7,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 # Written to a file, since bash 3.2 cannot hold these quotes inside `$(...)`.
 OUT=$(mktemp)
-PYTHONPATH="$BOARD" python3 - >"$OUT" <<'PYSRC' || fail "the cleaner raised"
+PKG="$PKG" PYTHONPATH="$BOARD" python3 - >"$OUT" <<'PYSRC' || fail "the cleaner raised"
+import os
 import re
 from html.parser import HTMLParser
 from pullman.ghbody import clean, image_url, tasks, tick, opening
@@ -43,6 +44,22 @@ same("GitHub's classes are prefixed and the board's own are not let through",
 same("a snippet's line number becomes text",
      '<table><tr><td data-line-number="92" class="blob-num"></td></tr></table>',
      '<table><tr><td class="gh-blob-num">92</td></tr></table>')
+SUGGESTION = ('<div class="my-2 border js-suggested-changes-blob diff-view" id=""><div class="f6 p-2">Suggested change</div><div class="blob-wrapper data"><table><tbody>'
+     '<tr><td class="blob-num blob-num-deletion" data-line-number="69"></td><td class="px-2 blob-code-inner blob-code-deletion js-blob-code-deletion blob-code-marker-deletion">    a: <span class="pl-kos x x-first">b</span></td></tr>'
+     '<tr><td class="blob-num blob-num-addition" data-line-number="69"></td><td class="px-2 blob-code-inner blob-code-addition js-blob-code-addition blob-code-marker-addition">    a: <span class="x x-last">c</span></td></tr>'
+     '</tbody></table></div></div>')
+same("a suggested change keeps its box, its lines' sides and its changed words", SUGGESTION,
+     '<div class="gh-js-suggested-changes-blob"><div>Suggested change</div><div class="gh-blob-wrapper"><table><tbody>'
+     '<tr><td class="gh-blob-num gh-blob-num-deletion">69</td><td class="gh-blob-code-inner gh-blob-code-deletion gh-blob-code-marker-deletion">    a: <span class="gh-pl-kos gh-x">b</span></td></tr>'
+     '<tr><td class="gh-blob-num gh-blob-num-addition">69</td><td class="gh-blob-code-inner gh-blob-code-addition gh-blob-code-marker-addition">    a: <span class="gh-x">c</span></td></tr>'
+     '</tbody></table></div></div>')
+same("an outdated one that only deletes an empty line keeps its row",
+     '<table><tr><td class="blob-num blob-num-hidden" data-line-number="\u00b7"></td><td class="blob-code-inner blob-code-marker-deletion"></td></tr></table>',
+     '<table><tr><td class="gh-blob-num gh-blob-num-hidden"></td><td class="gh-blob-code-inner gh-blob-code-marker-deletion"></td></tr></table>')
+same("a class that only resembles a kept one is dropped", '<p class="xx x-first js-suggested-changes js-other">t</p>', "<p>t</p>")
+styles = open(os.path.join(os.environ["PKG"], "web/board.css")).read()
+for name in sorted(set(re.findall(r"gh-(?:js|blob|x)[\w-]*", clean(SUGGESTION, PAGE)))):
+    check(f"the stylesheet draws {name}", re.search(rf"\.{name}(?![\w-])", styles))
 same("a diagram keeps its source and loses its spinner",
      '<pre>graph</pre><span class="js-render-enrichment-loader"><span>Loading</span></span>', "<pre>graph</pre>")
 
