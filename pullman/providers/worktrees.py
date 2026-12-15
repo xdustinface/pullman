@@ -48,8 +48,7 @@ class WorktreeProvider:
 
     def path_of(self, branch: str) -> str | None:
         """Returns the worktree checked out on `branch`, read from git rather than the cache."""
-        raw = run(["git", "-C", str(self.root), "worktree", "list", "--porcelain"], timeout=30)
-        trees = parse_worktree_list(raw)
+        trees = list_worktrees(self.root)
         return next((t["path"] for t in trees if t.get("branch") == branch), None)
 
     def add_for_pull(self, number: int, branch: str, fork: bool, under: Path) -> str:
@@ -92,8 +91,7 @@ class WorktreeProvider:
         return str(path.resolve())
 
     def read(self) -> dict:
-        raw = run(["git", "-C", str(self.root), "worktree", "list", "--porcelain"], timeout=30)
-        trees = parse_worktree_list(raw)
+        trees = list_worktrees(self.root)
         ahead_behind, ab_error = self._ahead_behind()
         return {
             "worktrees": trees,
@@ -529,6 +527,41 @@ def _git_bytes(root: Path, *args: str | bytes) -> bytes:
 
 def _holds_run_record(path: str) -> bool:
     return any(any((Path(path) / d).glob("*.json")) for d in prruns.RUN_DIRS)
+
+
+def list_worktrees(root: Path) -> list[dict]:
+    """Returns git's worktree list for `root`, naming the branch a stopped rebase works on.
+
+    Git reports a worktree mid-rebase as detached, so without this its branch would have
+    no worktree until the rebase finished.
+    """
+    raw = run(["git", "-C", str(root), "worktree", "list", "--porcelain"], timeout=30)
+    trees = parse_worktree_list(raw)
+    for tree in trees:
+        if tree.get("detached") and not tree.get("branch"):
+            branch = rebasing_branch(Path(tree["path"]))
+            if branch:
+                tree["branch"] = branch
+    return trees
+
+
+def rebasing_branch(path: Path) -> str | None:
+    """Returns the branch a rebase in the worktree at `path` is rewriting, or None."""
+    try:
+        dot_git = path / ".git"
+        git_dir = dot_git
+        if dot_git.is_file():
+            git_dir = Path(dot_git.read_text("utf-8").strip().removeprefix("gitdir:").strip())
+            if not git_dir.is_absolute():
+                git_dir = path / git_dir
+        for state in ("rebase-merge", "rebase-apply"):
+            head = git_dir / state / "head-name"
+            if head.is_file():
+                name = head.read_text("utf-8").strip()
+                return name.removeprefix("refs/heads/") if name.startswith("refs/heads/") else None
+    except OSError:
+        return None
+    return None
 
 
 def parse_worktree_list(raw: str) -> list[dict]:
