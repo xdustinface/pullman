@@ -223,6 +223,15 @@ fetch = async (url, opts) => {
     reset();
   }
   WORK_ATTENTION = {};
+  WF_BUSY = new Set(["77"]);
+  asked = confirmDismissPR("77");
+  check("a card whose own sessions still print says removing it stops them",
+    open() && el("ask-text").textContent === "Remove #77 and its work session? It may still be working, "
+      + "and removing it stops what it is doing. The card's own sessions are still printing, "
+      + "and removing the card stops them.\n\n“Flag fix”", el("ask-text").textContent);
+  el("ask-cancel").click();
+  await asked;
+  WF_BUSY = new Set();
   posted = [];
   await remove("77", "Remove both");
   check("Remove both on a working session removes both", bothGone() && posted.length === 0, posted.join());

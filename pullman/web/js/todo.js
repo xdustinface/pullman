@@ -581,6 +581,7 @@ async function confirmDismissPR(number) {
   const pick = await askChoice(
     `Remove #${key} and its work session${one ? "" : "s"}?`
     + (live ? ` ${one ? "It" : "One"} may still be working, and removing it stops what it is doing.` : "")
+    + (WF_BUSY.has(key) ? " The card's own sessions are still printing, and removing the card stops them." : "")
     + "\n\n" + work.map(t => `“${cardName(t)}”`).join("\n"),
     [{ value: "keep", label: one ? "Keep session" : "Keep sessions", focus: stays },
      { value: "both", label: "Remove both", danger: live, focus: !stays }]);
