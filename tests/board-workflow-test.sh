@@ -1252,9 +1252,19 @@ for k in [k for k in os.environ if k.startswith('GIT_')]:
     del os.environ[k]
 p = WorktreeProvider(root, None, 'main')
 print(p.path_of('fix/fresh') == str(fresh.resolve()), p.path_of('fix/none'))
+# A rebase stopped on a conflict leaves the worktree detached, yet it still holds its branch.
+c = ['-c', 'user.name=t', '-c', 'user.email=t@t']
+wt = lambda *a: subprocess.run(['git', '-C', str(fresh), *c, *a], env=env, capture_output=True)
+(fresh / 'f').write_text('ours'); wt('add', 'f'); wt('commit', '-qm', 'ours')
+(root / 'f').write_text('theirs'); git('add', 'f'); git(*c, 'commit', '-qm', 'theirs')
+if wt('rebase', 'main').returncode == 0:
+    raise SystemExit('the rebase was meant to stop on a conflict')
+tree = next(t for t in p.read()['worktrees'] if t['path'] == str(fresh.resolve()))
+print(p.path_of('fix/fresh') == str(fresh.resolve()), tree.get('detached'), tree.get('branch'))
 " 2>&1)
-[ "$out" = "True None" ] \
-	&& pass "path_of finds a branch's worktree in git's own list, and nothing for a branch without one" \
+[ "$out" = "True None
+True True fix/fresh" ] \
+	&& pass "path_of finds a branch's worktree in git's own list, mid-rebase too, and nothing for a branch without one" \
 	|| fail "path_of: $out"
 
 # add_for_pull checks a pull request's head out from a real origin.
