@@ -665,7 +665,8 @@ v = mount("codex", [E("state", { state: "working" }), E("turn.start", { turn: "b
     description: "Build and test", choices: ["accept", "decline"] }),
   E("tool.start", { turn: "b", item: "b2", kind: "file_change", title: "a.rs",
     changes: [{ path: "src/a.rs", change: "update", added: 1, removed: 1, diff: "@@ -1,2 +1,2 @@\n fn a() {\n-  1\n+  2\n" }] }),
-  E("approval.request", { request: "rb2", turn: "b", item: "b2", kind: "file_change", title: "Apply file changes", choices: ["accept", "decline"] }),
+  E("approval.request", { request: "rb2", turn: "b", item: "b2", kind: "file_change", title: "Apply file changes", grant_root: "/w/src",
+    choices: ["accept", "decline"] }),
   E("state", { state: "waiting_approval" })]);
 check("a command shows a step per line with its program in bold, and Claude's or Codex's words for it",
   open().includes('<code class="apstep"><b>cd</b> /w<span class="j"> &amp;&amp;</span></code><code class="apstep"><b>make</b></code>')
@@ -674,6 +675,7 @@ check("a tab names what its request does", apcard().startsWith("1 Run make 2 Edi
 agentAct("apptab", { req: "rb2" });
 check("an edit shows the diff its call carries, without line numbers",
   apcard().includes("Edit a.rs ? src/a.rs +1 -1 fn a() { - 1 + 2") && !/class="pvn"/.test(open()), apcard());
+check("an edit names the folder Codex asks to write to", open().includes('<div class="apwhere">in /w/src</div></div>'), open());
 agentEvents([E("approval.resolved", { request: "rb1", decision: "accept" })]);
 check("an answered request keeps its tab with a tick", /class="tab done"[^>]*data-req="rb1"><span class="mk">✓/.test(open()), open());
 agentAct("apptab", { req: "rb1" });

@@ -897,29 +897,31 @@ function agentSteps(cmd) {
   return out;
 }
 
+/* The folder a request runs in or asks to write to, as the foot of its box. */
+const agentWhereHTML = where => (where ? `<div class="apwhere">in ${esc(where)}</div>` : "");
+
 /* A command a step per line, its program in bold, and where it runs. */
 function agentCommandHTML(r) {
-  const where = r.cwd || r.grant_root;
   return `<div class="apbox">${agentSteps(String(r.title || "")).map(st => {
     const [prog, ...rest] = st.text.split(" ");
     return `<code class="apstep"><b>${esc(prog)}</b>${rest.length ? ` ${esc(rest.join(" "))}` : ""}`
       + `${st.join ? `<span class="j"> ${esc(st.join)}</span>` : ""}</code>`;
-  }).join("")}${where ? `<div class="apwhere">in ${esc(where)}</div>` : ""}</div>`;
+  }).join("")}${agentWhereHTML(r.cwd || r.grant_root)}</div>`;
 }
 
 /* The files an edit request changes. Codex names them only on the call it asks about. */
 const agentChangesOf = r => r.changes || (r.tool && r.tool.changes) || [];
 
-/* The changes an edit makes, as each file's diff. Claude's edits count lines from the
-   start of the text they replace, so no line numbers show. */
+/* The changes an edit makes, as each file's diff, and the folder Codex asks to write to.
+   Claude's edits count lines from the start of the text they replace, so no line numbers show. */
 function agentChangesHTML(r) {
-  const changes = agentChangesOf(r);
-  if (!changes.length) return `<div class="apbox"><code class="apstep">${esc(r.title)}</code></div>`;
-  return changes.map(c => {
+  const changes = agentChangesOf(r), where = agentWhereHTML(r.grant_root);
+  if (!changes.length) return `<div class="apbox"><code class="apstep">${esc(r.title)}</code>${where}</div>`;
+  return changes.map((c, i) => {
     const rows = parsePatch(c.diff || "").filter(x => x.type !== "hunk").map(x => Object.assign({ kind: x.type }, x));
     return `<div class="apdiff"><div class="apfile"><span>${esc(c.path)}</span>`
       + `<span>${c.added != null ? `<em class="t-ok">+${c.added}</em> <em class="t-bad">-${c.removed}</em>` : esc(c.change || "")}</span></div>`
-      + `${pvExcerpt(rows, { anchor: false, numbers: false })}</div>`;
+      + `${pvExcerpt(rows, { anchor: false, numbers: false })}${i === changes.length - 1 ? where : ""}</div>`;
   }).join("");
 }
 
