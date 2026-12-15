@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- The Files changed tab marks the changed words inside a changed line, the way GitHub does. Where a change removes as many lines as it adds, each removed line is paired with its added line and the words that differ are shaded in a stronger red or green.
 - A pull request whose worktree is in the middle of a rebase, such as one stopped on a conflict, keeps its worktree on the board. Its card offers Hand over and its session again. Git reports such a worktree as detached, so the board used to treat the pull request as having no worktree until the rebase finished.
 - Code in the pull request view's Files changed tab is drawn as code again: in the monospace font, with tight lines and the green or red across the whole line. The style of the Conversation tab's new review lines had leaked onto it.
 - A suggested change in a review comment looks as it does on GitHub: a box with the old lines in red and the new ones in green, their indentation kept and the changed words marked. It used to be a bare table.
