@@ -312,9 +312,8 @@ async function suggestCategories() {
   CAT_SUGGESTING = false;
   renderWork();
   if (!body) return;
-  const list = body.categories.map(c => `${c.name}${c.note ? `: ${c.note}` : ""}`).join("\n");
-  if (!await askConfirm(`Start with these categories? You can rename, move and remove each one, and Claude files your cards into them.\n\n${list}`,
-    { ok: "Use these" })) return;
+  if (!await askConfirm("Start with these categories? You can rename, move and remove each one, and Claude files your cards into them.",
+    { ok: "Use these", list: body.categories })) return;
   // The user may have added some of their own while Claude was reading.
   const taken = new Set(workCategories().map(c => c.name.toLowerCase()));
   const fresh = body.categories.filter(c => !taken.has(c.name.toLowerCase()));
