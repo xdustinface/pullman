@@ -14,6 +14,13 @@ function check(name, cond, detail) {
 for (const id of ["ask-input", "ask-cancel", "ask-ok"]) {
   el(id).focus = function () { document.activeElement = this; };
 }
+const makeElement = document.createElement;
+document.createElement = tag => {
+  const made = makeElement(tag);
+  made.focus = function () { document.activeElement = this; };
+  return made;
+};
+const choice = label => [...el("ask-choices").children].find(b => b.textContent === label);
 
 function press(key, extra = {}) {
   let stopped = false, prevented = false;
@@ -125,59 +132,100 @@ fetch = async (url, opts) => {
   el("ask-cancel").click();
   await answer;
 
+  const options = [
+    { value: "keep", label: "Keep session" },
+    { value: "both", label: "Remove both", danger: true, focus: true },
+  ];
+  answer = askChoice("Pick one", options);
+  check("a choice shows one button per choice in place of OK",
+    open() && el("ask-ok").hidden && el("ask-choices").children.map(b => b.textContent).join() === "Keep session,Remove both");
+  check("a choice marked danger is red", choice("Remove both").classList.contains("stop")
+    && !choice("Keep session").classList.contains("stop"));
+  check("the choice marked focus takes focus", document.activeElement === choice("Remove both"));
+  press("Tab");
+  check("Tab wraps from the last choice to Cancel", document.activeElement === el("ask-cancel"));
+  press("Tab");
+  check("and moves on to the first choice", document.activeElement === choice("Keep session"));
+  choice("Remove both").click();
+  check("clicking a choice answers its value", await settled(answer) === "both" && !open());
+  answer = askChoice("Pick one", options);
+  press("Enter");
+  check("Enter answers the focused choice", await settled(answer) === "both");
+  answer = askChoice("Pick one", options);
+  el("ask-cancel").click();
+  check("Cancel answers null", await settled(answer) === null);
+  answer = askChoice("Pick one", options);
+  press("Escape");
+  check("Escape answers null", await settled(answer) === null);
+  answer = askConfirm("After a choice");
+  check("a confirm after a choice shows OK and no choices",
+    !el("ask-ok").hidden && el("ask-choices").children.length === 0);
+  el("ask-cancel").click();
+  await answer;
+
   // Removing a merged card that a work card folds into.
   STATE = { todos: [{ id: "w1", prompt: "fix the flag", title: "Flag fix", session: "rocket-work-w1", running: true }] };
   WORK_FOLDED = { w1: ["77"] };
   PRVIEW = null;
   const bothGone = () => PENDING_DISMISS.has("77") && ENDING_WORK.has("w1");
+  const cardOnly = () => PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1");
   const forget = () => { for (const [, p] of PENDING_DISMISS) clearTimeout(p.timer); PENDING_DISMISS.clear(); };
+  const remove = async (number, label) => {
+    const done = confirmDismissPR(number);
+    if (label === "Cancel") el("ask-cancel").click(); else choice(label).click();
+    await done;
+  };
   WORK_ATTENTION = { w1: 50 };
   posted = [];
   toasts = [];
-  await confirmDismissPR("77");
-  check("a card whose work session is at rest goes with it, without a question",
-    !open() && bothGone() && posted.length === 0, posted.join());
-  check("and the toast says both went", toasts[0].text.startsWith("#77 and its session removed — "), toasts[0].text);
-  undoLastDismiss();
-  check("an undo brings both back", !PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1"));
-  WORK_CHOOSING = new Set(["w1"]);
-  const stopped = confirmDismissPR("77");
-  check("a session waiting on a question or an approval asks first, however long it waited",
-    open() && !PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1"));
-  el("ask-cancel").click();
-  await stopped;
-  WORK_CHOOSING = new Set();
-  WORK_BACKGROUND = new Set(["w1"]);
-  const unseen = confirmDismissPR("77");
-  check("so does one at its prompt with something running in the background", open() && !PENDING_DISMISS.has("77"));
-  el("ask-cancel").click();
-  await unseen;
-  WORK_BACKGROUND = new Set();
-  WORK_WAITS = { w1: { plan: true } };
-  const planned = confirmDismissPR("77");
-  check("and one whose plan waits for approval", open() && !PENDING_DISMISS.has("77"));
-  el("ask-cancel").click();
-  await planned;
-  WORK_WAITS = {};
-  WORK_ATTENTION = {};
-  STATE.todos[0].running = false;
-  await confirmDismissPR("77");
-  check("nor does one whose session has ended ask", !open() && bothGone());
-  undoLastDismiss();
-
-  STATE.todos[0].running = true;
   let asked = confirmDismissPR("77");
-  check("a session that may still be working asks first, naming it and what stops",
-    open() && el("ask-ok").textContent === "Stop and remove" && el("ask-ok").classList.contains("stop")
-    && el("ask-text").textContent === "#77's work session may still be working. Removing the card ends all its "
-      + "sessions, and anything they are doing stops.\n\n“Flag fix”", el("ask-text").textContent);
+  check("removing a card with a work session at rest asks whether it goes too, naming it",
+    open() && el("ask-text").textContent === "Remove #77 and its work session?\n\n“Flag fix”"
+      && el("ask-choices").children.map(b => b.textContent).join() === "Keep session,Remove both",
+    el("ask-text").textContent);
+  check("with Remove both the default, and not red", document.activeElement === choice("Remove both")
+    && !choice("Remove both").classList.contains("stop"));
   el("ask-cancel").click();
   await asked;
   check("Cancel removes nothing", !PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1") && posted.length === 0, posted.join());
+  await remove("77", "Remove both");
+  check("Remove both takes the card and its session", bothGone() && posted.length === 0, posted.join());
+  check("and the toast says both went", toasts[0].text.startsWith("#77 and its session removed — "), toasts[0].text);
+  undoLastDismiss();
+  check("an undo brings both back", !PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1"));
+  toasts = [];
+  await remove("77", "Keep session");
+  check("Keep session takes only the card", cardOnly() && posted.length === 0, posted.join());
+  check("and the toast says the session stays", toasts[0].text.startsWith("#77 removed, its session stays — "), toasts[0].text);
+  undoLastDismiss();
+  STATE.todos[0].running = false;
   asked = confirmDismissPR("77");
-  el("ask-ok").click();
+  check("a session that has ended is asked about too", open());
+  el("ask-cancel").click();
   await asked;
-  check("a confirm removes both", bothGone() && posted.length === 0, posted.join());
+  STATE.todos[0].running = true;
+
+  // A session that may still be working says so, and Remove both turns red.
+  for (const [what, set, reset] of [
+    ["working", () => { WORK_ATTENTION = {}; }, () => { WORK_ATTENTION = { w1: 50 }; }],
+    ["waiting on a question or an approval", () => { WORK_CHOOSING = new Set(["w1"]); }, () => { WORK_CHOOSING = new Set(); }],
+    ["running something in the background", () => { WORK_BACKGROUND = new Set(["w1"]); }, () => { WORK_BACKGROUND = new Set(); }],
+    ["holding a plan for approval", () => { WORK_WAITS = { w1: { plan: true } }; }, () => { WORK_WAITS = {}; }],
+  ]) {
+    set();
+    asked = confirmDismissPR("77");
+    check(`a session ${what} is named as maybe still working`,
+      open() && el("ask-text").textContent === "Remove #77 and its work session? It may still be working, "
+        + "and removing it stops what it is doing.\n\n“Flag fix”" && choice("Remove both").classList.contains("stop"),
+      el("ask-text").textContent);
+    el("ask-cancel").click();
+    await asked;
+    reset();
+  }
+  WORK_ATTENTION = {};
+  posted = [];
+  await remove("77", "Remove both");
+  check("Remove both on a working session removes both", bothGone() && posted.length === 0, posted.join());
   clearTimeout(PENDING_DISMISS.get("77").timer);
   await reallyDismissPR("77");
   await tick();
@@ -191,30 +239,33 @@ fetch = async (url, opts) => {
     !ENDING_WORK.has("w1"));
   forget();
 
-  // A session with another pull request on the board, or pinned in Work, is not lost with the card.
+  // A session with another pull request on the board, or pinned in Work, is asked about too, with
+  // Keep session the default.
+  WORK_ATTENTION = { w1: 50 };
   for (const [what, folded, pinned] of [["on another pull request whose card is not drawn", ["77", "78"], false], ["pinned", ["77"], true]]) {
     WORK_FOLDED = { w1: folded };
     FOLD_HOSTS = new Set(["77"]);
     STATE.todos[0].pinned = pinned;
-    confirmDismissPR("77");
-    check(`a card whose session is ${what} is removed without a question`,
-      !open() && PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1"));
+    asked = confirmDismissPR("77");
+    check(`a card whose session is ${what} asks, with Keep session the default`,
+      open() && document.activeElement === choice("Keep session"));
+    press("Enter");
+    await asked;
+    check("and Enter keeps the session", cardOnly());
     forget();
   }
   STATE.todos[0].pinned = false;
   WORK_FOLDED = { w1: ["77", "78"] };
-  WORK_ATTENTION = { w1: 50 };
-  confirmDismissPR("78");
-  check("a session stays while one of its pull requests is left", !ENDING_WORK.has("w1"));
-  confirmDismissPR("77");
-  check("and goes with the last of them", bothGone());
-  undismissPR("77");
-  forget();
   REMOVING.set("78", null);
-  confirmDismissPR("77");
-  check("also when the other's removal was already sent to the board", bothGone());
-  undismissPR("77");
+  asked = confirmDismissPR("77");
+  check("Remove both is the default again once the other's removal was sent to the board",
+    document.activeElement === choice("Remove both"));
+  el("ask-cancel").click();
+  await asked;
   REMOVING.delete("78");
+  await remove("77", "Remove both");
+  check("Remove both ends a session another pull request still has", bothGone());
+  undismissPR("77");
   forget();
   WORK_ATTENTION = {};
   WORK_FOLDED = { w1: ["77"] };
