@@ -60,9 +60,14 @@ def _limits(row: dict) -> list[dict]:
     return list((row["usage"] or {}).get("limits", ()))
 
 
+def _matter(row: dict, model: str | None) -> list[dict]:
+    """Returns the limits that stop `model` on an account: its own and the ones on everything."""
+    return [limit for limit in _limits(row) if limit["model"] in (None, model)]
+
+
 def _most_used(row: dict, model: str | None, now: float) -> float | None:
     """Returns the fullest limit that matters for `model`, or None when one was never read."""
-    limits = [limit for limit in _limits(row) if limit["model"] in (None, model)]
+    limits = _matter(row, model)
     if not limits or (model and all(limit["model"] != model for limit in limits)):
         return None
     return max(used(limit, now) for limit in limits)
