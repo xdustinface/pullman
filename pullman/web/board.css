@@ -775,7 +775,6 @@ button { font: inherit; color: inherit; }
 .composecmd-add { height: 28px; font-size: 12px; color: var(--faint); cursor: pointer;
   border: 1px dashed var(--line2); background: transparent; border-radius: var(--r-sm); padding: 0 10px; }
 .composecmd-add:hover { color: var(--accent); border-color: var(--accent); }
-.composecmd[hidden], .composecmd-add[hidden] { display: none; }
 /* Under the box, where it covers nothing being typed. */
 .composefield .sk { top: calc(100% + 6px); bottom: auto; left: 0; right: 0; max-height: min(320px, 40vh); }
 .composeprops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -783,7 +782,6 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf); color: var(--ink2); cursor: pointer; }
 .composechip:hover { background: var(--surf3); }
 .composechip:focus-within { border-color: var(--accent); }
-.composechip[hidden] { display: none; }
 .composechip > svg { width: 14px; height: 14px; flex: none; color: var(--mut); }
 .composechip select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: inherit;
   font: inherit; padding: 0 14px 0 0; cursor: pointer; outline: none; }
