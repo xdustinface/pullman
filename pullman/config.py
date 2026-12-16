@@ -437,6 +437,10 @@ PLUGIN_PRESET = "pullman"
 # What a command template may name: the pull request's number, its base branch
 # and its own branch.
 TEMPLATE_FIELDS = ("pr", "base", "branch")
+# A command the board runs may also name the pull request's head commit.
+RUN_FIELDS = (*TEMPLATE_FIELDS, "head")
+# The states a button's `when` limits it to.
+BUTTON_WHEN = ("draft", "ready")
 _TEMPLATE_RE = re.compile(r"\{([a-z_]+)\}")
 
 
@@ -452,11 +456,18 @@ def expand(command: str, values: dict[str, str]) -> str:
 
 @dataclass(frozen=True)
 class ActionButton:
-    """A PR button the config adds. `id` names its action and its session kind."""
+    """A PR button the config adds. `id` names its action and its session kind.
+
+    A button with `run` runs that shell command itself instead of typing into a session.
+    `when` limits it to a "draft" or a "ready" pull request, and `confirm` is asked first.
+    """
 
     id: str
     label: str
     hint: str = ""
+    run: str = ""
+    when: str = ""
+    confirm: str = ""
 
 
 @dataclass(frozen=True)
@@ -904,35 +915,40 @@ def _actions(table: object, source: Path | None) -> ActionsConfig:
             continue
         commands[key] = _typed_command(where, key, value)
     buttons = _buttons(table.get("buttons", []), where)
-    commands.update({b.id: command for b, command in buttons})
+    commands.update({b.id: command for b, command in buttons if command is not None})
     return ActionsConfig(commands=commands, buttons=tuple(b for b, _ in buttons), preset=preset)
 
 
 def _typed_command(where: str, key: str, value: str) -> str:
     """`value` as a command a button may type, or a `ConfigError` saying why not."""
-    unknown = template_fields(value) - set(TEMPLATE_FIELDS)
+    return _template(where, key, value, TEMPLATE_FIELDS)
+
+
+def _template(where: str, key: str, value: str, fields: tuple[str, ...]) -> str:
+    """`value` as one line naming only `fields`, or a `ConfigError` saying why not."""
+    unknown = template_fields(value) - set(fields)
     if unknown:
         raise ConfigError(
             f"{where}: {key} names {{{sorted(unknown)[0]}}}, but a command can only use "
-            + ", ".join(f"{{{f}}}" for f in TEMPLATE_FIELDS)
+            + ", ".join(f"{{{f}}}" for f in fields)
         )
     if "\n" in value or "\r" in value:
         raise ConfigError(f"{where}: {key} must be one line")
     return value
 
 
-def _buttons(entries: object, where: str) -> list[tuple[ActionButton, str]]:
-    """The `[[actions.buttons]]` entries, each with the command it types."""
+def _buttons(entries: object, where: str) -> list[tuple[ActionButton, str | None]]:
+    """The `[[actions.buttons]]` entries, each with the command it types, or None for a run."""
     if not isinstance(entries, list):
         raise ConfigError(f"{where}: buttons must be a list of [[actions.buttons]] tables")
     taken = {*ACTION_KEYS, "open"}
-    buttons: list[tuple[ActionButton, str]] = []
+    buttons: list[tuple[ActionButton, str | None]] = []
     for entry in entries:
         if not isinstance(entry, dict):
             raise ConfigError(f"{where}: each button must be a [[actions.buttons]] table")
         values = {}
-        for key in ("id", "label", "command", "hint"):
-            optional = key == "hint"
+        for key in ("id", "label", "command", "run", "hint", "when", "confirm"):
+            optional = key not in ("id", "label")
             value = entry.get(key, "" if optional else None)
             if not isinstance(value, str) or (not optional and not value.strip()):
                 wanted = "a string" if optional else "a non-empty string"
@@ -948,8 +964,19 @@ def _buttons(entries: object, where: str) -> list[tuple[ActionButton, str]]:
         if bid in taken:
             raise ConfigError(f"{where}: button id {bid!r} names another button already")
         taken.add(bid)
-        command = _typed_command(where, f"button {bid}", values["command"])
-        buttons.append((ActionButton(bid, values["label"], values["hint"]), command))
+        if bool(values["command"]) == bool(values["run"]):
+            raise ConfigError(f"{where}: button {bid} needs either a command or a run, not both")
+        if values["when"] and values["when"] not in BUTTON_WHEN:
+            raise ConfigError(f"{where}: button {bid}'s when must be {' or '.join(BUTTON_WHEN)}")
+        for key in ("run", "confirm"):
+            _template(where, f"button {bid}'s {key}", values[key], RUN_FIELDS)
+        command = (
+            _typed_command(where, f"button {bid}", values["command"]) if values["command"] else None
+        )
+        button = ActionButton(
+            bid, values["label"], values["hint"], values["run"], values["when"], values["confirm"]
+        )
+        buttons.append((button, command))
     return buttons
 
 

@@ -196,13 +196,16 @@ merge  = "/merge {pr}"
 
 ### `[[actions.buttons]]`
 
-Buttons of your own, drawn after Rebase. Each press starts a fresh session of the button's own, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it.
+Buttons of your own, drawn after Rebase. A button with `command` starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
 
 | Key | Meaning |
 |-----|---------|
 | `id` | 1 to 12 lowercase letters. It names the session, so it cannot be another button's key, `open`, `main`, `work` or a board session's name |
 | `label` | The button's text |
 | `command` | What it types, with the same `{pr}`, `{base}` and `{branch}` |
+| `run` | Instead of `command`, a shell command the board runs, which may also name `{head}`, the pull request's head commit. `GH_REPO` is set to `[github] repo`, so `gh` acts on the board's repository |
+| `when` | Optional. `"draft"` or `"ready"` draws the button only on a pull request in that state, and the board refuses it on any other |
+| `confirm` | Optional question asked before a press, with the same fields as `run` |
 | `hint` | Optional text shown on hover |
 
 ```toml
@@ -211,6 +214,17 @@ id      = "audit"
 label   = "Audit"
 command = "/audit {pr}"
 hint    = "Read-only audit of the change"
+```
+
+In `run`, each field reaches the shell as a variable, so a branch name can never run as code. Write a field bare or inside double quotes. Inside single quotes it stays unexpanded. The board refuses the run when the pull request got a new commit after the page showed it. For example, a button that takes a draft out of draft and posts the author's self-review for the exact commit you read:
+
+```toml
+[[actions.buttons]]
+id      = "selfreview"
+label   = "Ready + self-reviewed"
+run     = "gh pr ready {pr} && gh pr comment {pr} --body \"/self-reviewed {head}\""
+when    = "draft"
+confirm = "Mark #{pr} ready and post /self-reviewed for {head}?"
 ```
 
 ## `[work]`

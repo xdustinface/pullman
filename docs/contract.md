@@ -193,7 +193,7 @@ X-Board-Token: <the t parameter of the URL>
 | Field | Default | Meaning |
 |-------|---------|---------|
 | `pr` | required | The pull request's number, as a number or a string, with or without a leading `#` |
-| `action` | `"open"` | `open`, `review`, `fix`, `converge`, `rebase`, `merge`, `reopen-review`, `reopen-converge`, or the `id` of a button in `[[actions.buttons]]` |
+| `action` | `"open"` | `open`, `review`, `fix`, `converge`, `rebase`, `merge`, `reopen-review`, `reopen-converge`, or the `id` of a button in `[[actions.buttons]]` that has a `command` |
 | `attach` | `false` | Also open the session in a terminal window, as `[sessions] terminal` says. A tool should leave it false |
 | `force` | `false` | Replace the session even when it is busy |
 | `in_kind` | none | For `merge`: the live session kind to type the merge into, when it is live |

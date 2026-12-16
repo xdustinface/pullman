@@ -562,6 +562,7 @@ function prActions() {
 }
 
 function prActionHint(spec, pr) {
+  if (spec.run) return spec.hint ? `${spec.hint}. Runs ${fillTemplate(spec.run, pr)}` : `Runs ${fillTemplate(spec.run, pr)}`;
   const typed = spec.id === "open" ? "" : actionCommand(spec.id, pr);
   if (!typed) return spec.hint;
   return spec.hint ? `${spec.hint}. Types ${typed}` : `Types ${typed}`;
@@ -1931,9 +1932,11 @@ function renderPRView() {
   // A button with no configured command is not drawn. Converge also needs the
   // branch's worktree, so it is withheld without one. Fix and Rebase change the
   // branch, so a finished pull request has neither.
+  // A configured button with `when` shows only while the pull request is open in that state.
   for (const a of prActions()) {
     const b = el(`pv-act-${a.id}`);
-    if (b && a.id !== "open" && !a.custom)
+    if (b && a.custom) b.hidden = !!a.when && !(pr && !gone && (a.when === "draft") === !!pr.draft);
+    else if (b && a.id !== "open")
       b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
         || (gone && ["fix", "rebase"].includes(a.id));
   }
