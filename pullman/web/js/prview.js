@@ -1730,6 +1730,7 @@ function renderPRView() {
   const own = lead || ask || coord;
   if (work) {
     el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : coord ? "coordinator" : "new work";
+    el("pv-num").classList.remove("ref");
     el("pv-gh").hidden = true;
     el("pv-editor").hidden = true;
     // Removing reuses the list row's handler, so the prompt is named and undo is
@@ -1805,6 +1806,7 @@ function renderPRView() {
   }
   const pr = prByNumber(PRVIEW);
   el("pv-num").textContent = `#${PRVIEW}`;
+  el("pv-num").classList.add("ref");
   // A pull request is not the board's to delete.
   if (el("pv-remove")) el("pv-remove").hidden = true;
   // A pull request the board has not read links by the configured repo, and
