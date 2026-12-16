@@ -2589,6 +2589,7 @@ a.rbtn { text-decoration: none; }
 .ilist { overflow: auto; min-height: 0; padding-bottom: 24px; }
 .ilist .note { margin: 12px 16px; }
 .ilist > .empty { padding: 28px 16px; text-align: center; }
+.ilist .closedmore { display: block; margin: 14px auto 0; }
 /* Hundreds of rows are common, so one out of sight is not laid out. */
 .irow { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 16px; border-bottom: 1px solid var(--line);
   font-size: 13.5px; cursor: pointer; content-visibility: auto; contain-intrinsic-height: 40px; }
