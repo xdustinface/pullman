@@ -339,7 +339,7 @@ Accounts are added, signed in again and removed in Settings, Accounts, or with [
 |-----|---------|---------|
 | `enabled` | `true` | `false` hides the accounts on this board. Its sessions still start on the account in use |
 
-From 90% of a limit, or once a limit cuts a session off, the board offers the account with the most room. It never switches by itself.
+From 90% of a limit, or once a limit cuts a session off, the board offers another account with room: at most 70% of any limit used. Of those it offers the one whose weekly limit resets first, since that room is lost unused at the reset, and says when that is. Of two that reset together it offers the one with more room. It never switches by itself.
 
 `command`, `switch_at` and `ttl` set up the external account tool of older versions. They do nothing, and `pullman doctor` names them.
 

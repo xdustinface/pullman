@@ -2459,7 +2459,7 @@ print('own', [o['account'] for o in got['offers']])
 print('untouched', m.last_switch(), m.pending())
 ")
 expect "quiet None" "with room left there is nothing to say"
-expect "near [{'provider': 'claude', 'in_use': 'claude', 'why': 'it used 92% of its weekly limit', 'model': None, 'account': 'claude-1'}]" \
+expect "near [{'provider': 'claude', 'in_use': 'claude', 'why': 'it used 92% of its weekly limit', 'model': None, 'account': 'claude-1', 'resets_at': None}]" \
 	"near a limit the page is told why, and which account has room"
 expect "cut a session ran into its usage limit | claude-1 | ['rocket-pr-1']" "and once a limit cut a session off"
 expect "reset [] | ['rocket-pr-1']" "but not once a later check shows room again, though the session is still named"
