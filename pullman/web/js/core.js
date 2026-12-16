@@ -78,6 +78,10 @@ function termTheme() {
     foreground: read("--term-fg", "#d9dde2"),
     cursor: read("--term-cursor", "#79aaf2"),
     selectionBackground: read("--term-sel", "#2a3a52"),
+    // One colour in every state, as the scrollbar has no hover look elsewhere on the page.
+    scrollbarSliderBackground: read("--line2", "#3a4250"),
+    scrollbarSliderHoverBackground: read("--line2", "#3a4250"),
+    scrollbarSliderActiveBackground: read("--line2", "#3a4250"),
   };
 }
 

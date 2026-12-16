@@ -15,6 +15,14 @@ HTML="${1:-$PAGE_SRC}"
 grep -qF '.pvterm.loading .xterm { visibility: hidden; }' "$HTML" ||
   fail "the opening burst does not hide .xterm. If that is deliberate, this guard and the visibility check in focusTerminal go with it"
 
+# The board restyles xterm's own elements, so each class it names has to exist in the
+# vendored xterm's stylesheet or script. A rename in an upgrade would otherwise drop the
+# styling silently.
+for class in $(grep -o '^\.pvterm [^{]*' "$PKG/web/board.css" | grep -o '\.xterm[a-z-]*\|\.scrollbar\|\.slider' | sort -u); do
+  grep -qF -- "$class" "$PKG/web/vendor/xterm.css" "$PKG/web/vendor/xterm.js" ||
+    fail "board.css styles $class, which the vendored xterm no longer has"
+done
+
 grep -qF 'function focusTerminal()' "$HTML" ||
   fail "focusTerminal is gone; the caret is being placed without checking it can be taken"
 
