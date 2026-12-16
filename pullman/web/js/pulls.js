@@ -12,7 +12,7 @@ let PULLS_ON = false;
 const PULL_DEFAULTS = { state: "open", author: "", review: "", checks: "", label: "", draft: "", sort: "updated", q: "" };
 const PULL_SHOW = { ...PULL_DEFAULTS };
 // The page shown and the answer for it. `seq` changes with every ask, so an older reply is dropped.
-let PULLS = { page: 1, pages: 1, total: null, rows: [], state: "idle", error: "", open: null, seq: 0, at: 0 };
+let PULLS = { page: 1, pages: 1, total: null, openTotal: null, rows: [], state: "idle", error: "", open: null, seq: 0, at: 0 };
 // The open filter menu's name, or null.
 let PULL_MENU = null;
 let PULLS_TYPING = null;
@@ -58,9 +58,12 @@ async function loadPulls(page) {
     body = { error: `the board did not answer: ${err.message || err}` };
   }
   if (seq !== PULLS.seq) return;
+  // The tab's count is the total of the unfiltered open ones, so only that read sets or drops it.
+  const counted = PULL_SHOW.state === "open" && !pullsFiltered();
   PULLS = body.error
-    ? { ...PULLS, state: "failed", error: body.error }
-    : { ...PULLS, state: "done", rows: body.results || [], total: body.total, pages: body.pages || 1, at: Date.now() };
+    ? { ...PULLS, state: "failed", error: body.error, openTotal: counted ? null : PULLS.openTotal }
+    : { ...PULLS, state: "done", rows: body.results || [], total: body.total, pages: body.pages || 1, at: Date.now(),
+      openTotal: counted ? body.total : PULLS.openTotal };
   renderPulls();
 }
 
@@ -186,7 +189,7 @@ function pagerHTML(page, pages) {
 
 function renderPulls() {
   document.querySelectorAll("[data-pull-count]").forEach(n => {
-    n.textContent = PULL_SHOW.state === "open" && !pullsFiltered() && PULLS.total != null ? PULLS.total : "";
+    n.textContent = PULL_SHOW.state === "open" && !pullsFiltered() && PULLS.openTotal != null ? PULLS.openTotal : "";
   });
   if (!PULLS_ON) return;
   renderPullBar();

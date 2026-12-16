@@ -32,6 +32,10 @@ STATE = { pulls: [{ number: 7, title: "on the board" }], review_pulls: [], featu
 const opened = [];
 openPRView = n => opened.push(n);
 
+// The page's stand-in finds no element, so the tab's count is handed over here.
+const tab = { textContent: "" };
+document.querySelectorAll = sel => sel === "[data-pull-count]" ? [tab] : [];
+
 (async () => {
   showDeck("pulls");
   check("opening the tab asks for the first page of the open ones",
@@ -46,6 +50,7 @@ openPRView = n => opened.push(n);
   check("the page numbers show, the first one current and Previous off",
     /aria-current="page">1</.test(list()) && /data-pull-page="0" disabled/.test(list()) && list().includes('data-pull-page="3"'));
   check("the open state carries the count", el("pull-state").innerHTML.includes('<span class="mono">60</span>'));
+  check("and so does the tab", tab.textContent === 60, tab.textContent);
 
   click({ "data-pull-page": "2" });
   check("a page number asks for that page", asked[1].url === "/api/pulls?page=2&state=open&sort=updated", asked[1].url);
@@ -53,6 +58,7 @@ openPRView = n => opened.push(n);
   await settle();
   check("a failed page says why and offers to try again",
     list().includes("GitHub did not answer") && list().includes("Try again"));
+  check("a failed read of the open ones drops the tab's count", tab.textContent === "", tab.textContent);
   click({ "data-pull-page": "2" });
   check("trying again asks for the same page", asked[2].url === "/api/pulls?page=2&state=open&sort=updated", asked[2].url);
 
@@ -87,6 +93,16 @@ openPRView = n => opened.push(n);
   check("and folds it again", !list().includes("the body 1"));
   click({ "data-pull-row": "7" });
   check("a row the board holds opens its view", opened.join() === "7");
+
+  click({ "data-pull-state": "open" });
+  answer(6, { ok: true, total: 60, page: 1, pages: 3, results: [row(1)] });
+  await settle();
+  click({ "data-pull-state": "merged" });
+  answer(7, { ok: true, total: 1, page: 1, pages: 1, results: [row(4, { state: "merged" })] });
+  await settle();
+  click({ "data-pull-state": "open" });
+  check("back on the open ones, the tab keeps their count while it reads, never another state's",
+    tab.textContent === 60, tab.textContent);
 
   check("a title is drawn as text", !pullRowHTML(row(5, { title: "<img src=x>" }), false).includes("<img"));
   check("an author is drawn as text", !pullRowHTML(row(5, { author: "<b>x</b>" }), false).includes("<b>x"));
