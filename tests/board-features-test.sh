@@ -1717,6 +1717,14 @@ console.log("parts", /152k tokens<\/span><span>6 messages<\/span><span>5 subagen
   html().includes('class="wpr'), html().includes('class="stg'), card("4").includes("Two queries"), card("4").includes("fix/slow-search"));
 const kept = workView();
 console.log("kept", kept.by, kept.show.prs, kept.show.context);
+const todo = c => STATE.todos.find(t => t.id[0] === c);
+[["1", 5], ["2", 3], ["3", 40], ["4", 2], ["5", 0], ["6", 10]].forEach(([c, days]) => { todo(c).created_at = now() - days * 86400; });
+press("by", { workBy: "created" });
+console.log("created", cols(), el("work-by").innerHTML.includes('data-work-by="created" aria-pressed="true">Created<'),
+  card("3").includes(`data-since="${todo("3").created_at}"`), workView().by);
+todo("1").pinned = true; renderWork();
+console.log("created pinned", cols());
+todo("1").pinned = false; keepWorkView({ by: "time" });
 press("menu", { workMenu: "card", id: "5e6f708192a3" });
 console.log("card menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="5e6f708192a3"/g)].map(m => m[1]).join(" "));
 console.log("escape", workKey({ key: "Escape", target: {} }), el("work-menu").hidden, workKey({ key: "Escape", target: {} }));
@@ -1790,6 +1798,9 @@ JS
 	expect "menu false 5" "a menu lists what cards show"
 	expect "parts true false false false false" "and each part can be turned on and off"
 	expect "kept time false true" "which the board remembers"
+	expect "created Today:5|This week:421|This month:6|Older:3 true true created" \
+		"by when they were made, newest first even before a running or asking card, each aged from its making"
+	expect "created pinned Today:5|This week:142|This month:6|Older:3" "though a pinned card still leads its column"
 	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
 	expect "escape true true false" "and Escape closes it"
 	expect "pinned Planning:1|Building:42|In review:3|Merged:6|Not started:5" "a pinned card leads its column"

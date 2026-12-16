@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- The Work tab can put its cards in columns by when each was made: Today, This week, This month and Older, newest first. Pick Created beside Category, Stage and Last opened. Cards stay in the order they were made even while one runs or asks something, a pinned card still leads its column, and each card shows how long ago it was made.
 - A button in `[[actions.buttons]]` can run a shell command instead of typing into a session, with `run`. It can name the head commit as `{head}`, show only on a draft or only on a ready pull request with `when`, and ask first with `confirm`. One such button can take a draft out of draft and post `/self-reviewed <commit>` in one press, from the pull request view, where it sits beside Self-reviewed and Merge.
 - Every comment, review and description in the pull request and issue views has a ⋯ menu, as on GitHub. Copy link copies its GitHub link. Edit opens its markdown in place, Hide asks for one of GitHub's reasons and folds the comment, and Delete asks first. The menu offers only what GitHub lets you do to that text, and a comment someone hid shows folded with its reason and a Show comment button.
 - A message another session sends while Claude is working shows in the agent view as that session's message, with its name and only its words. It used to show as the raw `<cross-session-message>` tag under You.
