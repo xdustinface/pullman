@@ -1312,14 +1312,19 @@ div.agworkh:hover { background: none; }
 .sk .skh { padding: 3px 8px 5px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .pvagent { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); }
 .wfstrip { font-size: 11.5px; font-weight: 600; margin: 3px 0 1px; }
-.foldwork { margin: 8px 0 1px; padding: 6px 8px 6px 10px; border-radius: 8px; background: var(--surf3);
-  font-size: 11.5px; }
+/* An outline on the card's own surface, so a session reads as its own object inside the card. */
+.foldwork { margin: 8px 0 1px; padding: 7px 8px 7px 10px; border-radius: 8px; background: var(--surf);
+  border: 1px solid var(--line2); font-size: 11.5px; }
 .foldwork .fwtop { display: flex; align-items: center; gap: 8px; }
 .foldwork .fwmeta { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
 /* The name gets its own line and wraps, so a narrow column never cuts it short. */
 .foldwork b { flex: 1 1 auto; min-width: 0; font-size: 11.5px; line-height: 1.3; overflow-wrap: anywhere; }
-.foldwork .fwtop .rbtn { flex: 0 0 auto; }
-.foldwork .fwtop .bin { align-self: stretch; display: inline-flex; align-items: center; padding: 0 6px; }
+.foldwork .fwtop .rbtn { flex: 0 0 auto; height: 24px; display: inline-flex; align-items: center; gap: 4px;
+  align-self: flex-start; font-weight: 600; }
+.foldwork .fwtop .fwopen { color: var(--accent); background: var(--accent-wash);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.foldwork .fwtop .fwopen:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.foldwork .fwtop .bin { padding: 0 7px; }
 .foldwork .fwtop .bin svg { width: 13px; height: 13px; }
 .foldwork .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 .basechip { font-family: var(--mono); font-size: 10.5px; color: var(--faint); font-weight: 500; }

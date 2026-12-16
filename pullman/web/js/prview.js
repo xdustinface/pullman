@@ -536,8 +536,8 @@ function foldedRows(number, cardShowsWait = true) {
     // Two lines, since on one the name is what gets squeezed out at column width.
     return `<div class="foldwork">
       <div class="fwtop"><b>${esc(cardName(t))}</b>
-        <button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}"
-          title="Open the work session that opened this pull request">Open</button>
+        <button class="rbtn tiny fwopen" data-todo="opensession" data-id="${esc(t.id)}"
+          title="Open the work session that opened this pull request">Open<span aria-hidden="true">→</span></button>
         <button class="rbtn tiny stop bin" data-todo="delete" data-id="${esc(t.id)}"
           title="Delete this work session" aria-label="Delete this work session">${BIN_GLYPH}</button></div>
       <div class="fwmeta"><span class="t-${st.tone}">${esc(st.word)}</span>
