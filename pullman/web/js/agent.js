@@ -89,22 +89,24 @@ function shownSession() {
 function agentFold(events, sent) {
   const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
   const tools = {}, msgs = {};
-  // Whether the process exited or started again since the last turn began.
+  // Whether the process exited or started again since a turn was last heard from live.
   let restart = false;
+  // The first live turn after a restart takes the notices that restart logged. A turn read
+  // back from history never does, since nobody started it from here.
+  const claim = t => { t.notes.push(...m.held); m.held = []; restart = false; };
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
       // `before` is the plan's limits as the turn started, so its line can say what it used.
       t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
-        notes: m.held, cost: null, before: m.limits, limits: null, error: null };
+        notes: [], cost: null, before: m.limits, limits: null, error: null };
       m.turns.push(t);
-      m.held = [];
-      restart = false;
     }
     return t;
   };
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
+    if (restart && ev.turn != null && !ev.backfill) claim(t);
     if (ev.type === "state") {
       m.state = ev.state;
       if (ev.state === "exited" || ev.state === "starting") restart = true;
@@ -200,6 +202,7 @@ function agentFold(events, sent) {
     // there were when it was sent, so an older turn never takes it.
     const last = m.turns[m.turns.length - 1];
     const t = m.turns.length > sent.after && last.status === "running" ? last : turnOf(`sent:${sent.at}`, sent.at);
+    if (restart) claim(t);
     if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: sent.text };
   }
   return m;
