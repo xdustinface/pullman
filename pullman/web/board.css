@@ -523,11 +523,14 @@ button { font: inherit; color: inherit; }
 .refcard .top .ghicon { flex: none; width: 14px; height: 14px; margin-right: 6px; }
 .refcard .top .name { margin-left: auto; padding-left: 12px; min-width: 0; font: 11.5px var(--mono); color: var(--faint);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.refcard b { display: block; margin: 5px 0; font-size: 14px; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.refcard > b { display: block; margin: 5px 0; font-size: 14px; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
 .refcard p { margin: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
 .refcard code { font: 12px var(--mono); padding: 0 4px; border-radius: 4px; background: var(--surf3); }
 .refcard .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 9px; font-size: 11.5px; color: var(--mut); }
 .refcard .foot > span + span::before { content: "\00b7"; margin-right: 8px; color: var(--faint); }
+.refcard .foot .pvav { width: 16px; height: 16px; margin-right: 5px; font-size: 9px; vertical-align: middle; }
+.refcard .foot b { color: var(--ink); }
+.refcard .foot .pvbot { margin-left: 5px; }
 .refcard .wait i { display: block; width: 90%; height: 9px; margin: 6px 0; border-radius: 4px; background: var(--surf3); }
 .refcard .wait i:first-child { width: 40%; }
 

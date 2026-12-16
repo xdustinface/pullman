@@ -99,6 +99,7 @@ REF_CARD_FIELDS = """{ issueOrPullRequest(number: %s) {
     __typename
     ... on PullRequest {
       state isDraft title bodyHTML createdAt closedAt mergedAt additions deletions
+      author { __typename login avatarUrl(size: 72) }
       repository { nameWithOwner }
       labels(first: 4) { nodes { name } }
       commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
@@ -112,6 +113,7 @@ REF_CARD_FIELDS = """{ issueOrPullRequest(number: %s) {
     }
     ... on Issue {
       state stateReason(enableDuplicate: true) title bodyHTML createdAt closedAt
+      author { __typename login avatarUrl(size: 72) }
       repository { nameWithOwner }
       labels(first: 4) { nodes { name } }
       comments { totalCount }
@@ -513,6 +515,8 @@ class GitHubPRProvider:
             "opening": ghbody.opening(str(node.get("bodyHTML") or "")),
             "event": "opened" if event == "created" else event,
             "at": parse_ts(node.get(f"{event}At")),
+            **_who(node.get("author")),
+            "avatars": avatars(node.get("author") or {}),
             "labels": [
                 lb["name"] for lb in (node.get("labels") or {}).get("nodes") or [] if lb["name"]
             ],
