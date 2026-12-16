@@ -116,13 +116,20 @@ echo "== stopping a build takes its children with it =="
 # TERM the subtree, then KILL only what still runs the same command, so a
 # recycled pid is never hit.
 out=$(py "
-import subprocess, time
+import os, subprocess, time
 from pullman import lanes
-top = subprocess.Popen(['bash', '-c', 'bash -c \'sleep 61457\' & sleep 61458'])
+top = subprocess.Popen(['bash', '-c', 'bash -c \'sleep 61457\' & sleep 61458'], start_new_session=True)
 time.sleep(1.5)
 rows = lanes._process_table()
-# A duration nothing else would be sleeping for.
-before = [r['pid'] for r in rows if r['command'].startswith('sleep 6145')]
+
+def ours(pid):
+    # Another run of this test, live or orphaned, sleeps the same way.
+    try:
+        return os.getpgid(pid) == top.pid
+    except ProcessLookupError:
+        return False
+
+before = [r['pid'] for r in rows if r['command'].startswith('sleep 6145') and ours(r['pid'])]
 signalled = lanes.evict(lanes._process_table(), top.pid)
 time.sleep(0.5)
 after = [r['pid'] for r in lanes._process_table() if r['pid'] in before]
