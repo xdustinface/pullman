@@ -28,11 +28,18 @@ function authorMark(pr) {
   return ` · <span title="Opened by ${esc(pr.author)}">${esc(pr.author)}</span>`;
 }
 
-/* A draft, with the button that marks it ready for review when it is the viewer's own. */
+/* A draft, with the button that marks it ready for review when it is the viewer's own.
+   The viewer's own open pull request that is not a draft gets one that converts it to a
+   draft instead, shown while the card is hovered. */
 function draftMark(pr) {
-  if (!pr.draft) return "";
   const viewer = (STATE.project || {}).viewer;
-  if (!viewer || pr.author !== viewer) return " · draft";
+  const own = !!viewer && pr.author === viewer;
+  if (!pr.draft) {
+    if (!own || (pr.state && pr.state !== "OPEN")) return "";
+    return ` <button class="readybtn draftbtn" data-pr-draft="${pr.number}"`
+      + ` title="Convert it to a draft on GitHub">to draft</button>`;
+  }
+  if (!own) return " · draft";
   return ` · draft <button class="readybtn" data-pr-ready="${pr.number}"`
     + ` title="Mark it ready for review on GitHub">mark ready</button>`;
 }

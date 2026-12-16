@@ -883,6 +883,8 @@ button { font: inherit; color: inherit; }
 .readybtn { background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
   margin-left: 4px; cursor: pointer; font: inherit; color: var(--mut); }
 .readybtn:hover { color: var(--ink); border-color: var(--mut); }
+.draftbtn { opacity: 0; }
+.card:hover .draftbtn, .draftbtn:focus-visible { opacity: 1; }
 .pinmark { font-size: 10.5px; }
 
 /* `minmax(0, 1fr)` is load-bearing: a row defaults to its content's height, and the

@@ -893,10 +893,17 @@ JS
 STATE = makeFixture(false);
 STATE.project.trunk = "main";
 const pr = STATE.pulls.find(p => p.number === 412);
-const button = () => prCard(pr).includes(`data-pr-ready="412"`) ? "button" : "none";
+const button = () => prCard(pr).includes(`data-pr-ready="412"`) ? "ready"
+  : prCard(pr).includes(`data-pr-draft="412"`) ? "draft" : "none";
 pr.draft = false;
 STATE.project.viewer = pr.author;
 console.log("ready", button());
+pr.state = "MERGED";
+console.log("merged", button());
+delete pr.state;
+STATE.project.viewer = "someone-else";
+console.log("ready not yours", button());
+STATE.project.viewer = pr.author;
 pr.draft = true;
 console.log("draft", button());
 STATE.project.viewer = "someone-else";
@@ -920,16 +927,22 @@ poll = () => {};
   answer = true;
   await readyPR(412);
   console.log("stacked confirmed", asked.length, posted.join(" "));
+  posted.length = 0;
+  await readyPR(412, true);
+  console.log("to draft stacked", asked.length, posted.join(" "));
 })();
 JS
 )
-	expect "ready none" "a pull request that is not a draft has no Mark ready button"
-	expect "draft button" "a draft of your own offers the Mark ready button"
+	expect "ready draft" "your own pull request that is not a draft offers the To draft button instead of Mark ready"
+	expect "merged none" "a merged one offers neither"
+	expect "ready not yours none" "and another author's offers neither, so one click cannot convert it under your name"
+	expect "draft ready" "a draft of your own offers the Mark ready button"
 	expect "not yours none" "another author's draft has no button, so one click cannot mark it ready under your name"
 	expect "no viewer none true" "while the board does not know who the viewer is, no button is drawn, but the card still says draft"
 	expect "trunk 0 1" "a draft on the trunk is marked ready without a confirm"
 	expect "stacked declined 1 1 true" "a stacked draft asks first, naming its base, and declining sends nothing"
 	expect 'stacked confirmed 2 /api/pr/ready {"pr":"412"} /api/pr/ready {"pr":"412"}' "and confirming marks it ready"
+	expect 'to draft stacked 2 /api/pr/ready {"pr":"412","draft":true}' "converting even a stacked one to a draft asks nothing and posts the draft flag"
 
 	too_old() {
 		page_js - --search "$1" 2>&1 <<'JS'
@@ -1334,23 +1347,36 @@ board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_
 board.snapshot(blocking=True)
 replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=board), _json=lambda status, body: replies.append(body["message"]))
-def ready(pr):
+def ready(pr, **extra):
     try:
-        server.BoardHandler._ready(handler, {"pr": pr})
+        server.BoardHandler._ready(handler, {"pr": pr, **extra})
         return replies[-1]
     except ActionError as exc:
         return f"refused {exc}"
+def called():
+    return [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "ready" in a]
 open(os.environ["GH_ARGS"], "w").close()
-print("draft", ready("27"), "|", [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "ready" in a])
+print("draft", ready("27"), "|", called())
 print("not draft", ready("21"))
 print("unknown", ready("99"))
+open(os.environ["GH_ARGS"], "w").close()
+print("to draft", ready("21", draft=True), "|", called())
+print("to draft already", ready("27", draft=True))
+print("to draft unknown", ready("99", draft=True))
+print("to draft truthy", ready("21", draft="yes"))
+board.pull("21")["state"] = "MERGED"
+print("to draft merged", ready("21", draft=True))
+board.pull("21")["state"] = "OPEN"
 board.github.viewer = "other"
 print("not yours", ready("27"))
+print("to draft not yours", ready("21", draft=True))
 board.github.viewer = None
 print("no viewer", ready("27"))
+print("to draft no viewer", ready("21", draft=True))
 board.github.viewer = "dev"
 os.environ["PATH"] = "/nonexistent"
 print("gh down", ready("27"))
+print("to draft gh down", ready("21", draft=True))
 board.close()
 ')
 expect "draft #27 is ready for review | ['pr ready 27 --repo a/b']" "a draft is marked ready for review through gh"
@@ -1360,6 +1386,15 @@ expect "not yours refused #27 is not yours, so the board will not mark it ready"
 	"another author's draft is refused, so a stale page cannot mark it ready under your name"
 expect "no viewer refused the board has not read your GitHub login yet" "as is any, while the board does not know who you are"
 expect "gh down refused marking #27 ready failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
+expect "to draft #21 is a draft now | ['pr ready 21 --repo a/b --undo']" "an open pull request is converted to a draft through gh"
+expect "to draft already refused #27 is a draft already" "converting a draft to a draft is refused"
+expect "to draft unknown refused #99 is not open" "as is converting one the board does not know"
+expect "to draft truthy refused #21 is not a draft" "only a literal true asks for a draft, anything else means mark ready"
+expect "to draft merged refused #21 is not open" "a merged pull request is not converted"
+expect "to draft not yours refused #21 is not yours, so the board will not convert it to a draft" \
+	"another author's pull request is not converted under your name"
+expect "to draft no viewer refused the board has not read your GitHub login yet" "nor any, while the board does not know who you are"
+expect "to draft gh down refused converting #21 to a draft failed: gh is not on PATH" "a failed conversion is reported, not swallowed"
 
 OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
 expect "28 checks_passed green - True" "a base matching a trunk pattern is not stacked, and can be ready"
