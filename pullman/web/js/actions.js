@@ -107,8 +107,11 @@ document.addEventListener("keydown", ev => {
    would otherwise look healthy while part of it has stopped working. */
 const SCRIPT_ERRORS_SEEN = new Set();
 function reportScriptError(err) {
-  const detail = err && err.stack ? String(err.stack).split("\n").slice(0, 2).join(" ")
-    : String(err && err.message ? err.message : err);
+  const message = String(err && err.message ? err.message : err);
+  const frames = err && err.stack ? String(err.stack).split("\n").filter(Boolean) : [];
+  // WebKit's stack holds only the frames, so the message goes in front of them there.
+  const lines = frames.length && frames[0].includes(message) ? frames : [message, ...frames];
+  const detail = lines.slice(0, 3).join(" ");
   // Deduped by text, because a fault in a poll re-fires every few seconds.
   if (SCRIPT_ERRORS_SEEN.has(detail)) return;
   SCRIPT_ERRORS_SEEN.add(detail);
