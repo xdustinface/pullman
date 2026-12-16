@@ -83,7 +83,7 @@ function showPulls() {
 function pullMenuButton(menu) {
   const [label, values] = PULL_MENUS[menu];
   const value = PULL_SHOW[menu];
-  const shown = menu === "label" ? value : values[value];
+  const shown = menu === "label" ? value : values[value] ?? value;
   const changed = value !== PULL_DEFAULTS[menu];
   return `<button class="rbtn tiny${changed ? " on" : ""}" data-pull-menu="${menu}" aria-haspopup="true"`
     + ` aria-expanded="${PULL_MENU === menu}">${label}${changed || menu === "sort" ? `: ${esc(shown)}` : ""} <span class="icar">▾</span></button>`;

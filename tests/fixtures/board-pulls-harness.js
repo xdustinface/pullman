@@ -104,6 +104,11 @@ document.querySelectorAll = sel => sel === "[data-pull-count]" ? [tab] : [];
   check("back on the open ones, the tab keeps their count while it reads, never another state's",
     tab.textContent === 60, tab.textContent);
 
+  PULL_MENU = "author";
+  pickPull("octocat");
+  check("an author picked from the page shows as the filter's value",
+    el("pull-filters").innerHTML.includes("Author: octocat"), el("pull-filters").innerHTML);
+
   check("a title is drawn as text", !pullRowHTML(row(5, { title: "<img src=x>" }), false).includes("<img"));
   check("an author is drawn as text", !pullRowHTML(row(5, { author: "<b>x</b>" }), false).includes("<b>x"));
   check("the pages around the current one, with gaps to the ends",
