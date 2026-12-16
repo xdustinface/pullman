@@ -336,7 +336,7 @@ document.addEventListener("input", ev => {
    Enter sends own words, and Cmd or Ctrl with Enter sends the message box. */
 document.addEventListener("keydown", ev => {
   const host = el("pv-coord"), t = ev.target;
-  if (!host || !t || host.hidden || el("prview").hidden) return;
+  if (!host || !t || host.hidden || frontView() !== "prview" || !el("askdim").hidden || !el("pairdim").hidden) return;
   if (ev.isComposing) return;
   if (t.dataset && t.dataset.coown != null && ev.key === "Enter") {
     ev.preventDefault();
