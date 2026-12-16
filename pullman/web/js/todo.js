@@ -216,7 +216,11 @@ function renderTrash() {
 
 // Always opened through the server, which brings the session back when it is not running.
 function openAsk(fresh) { return openBoardSession("/api/ask", "ask session", fresh); }
-function openCoordinator(fresh) { return openBoardSession("/api/coordinator", "coordinator", fresh); }
+function openCoordinator(fresh) {
+  // The fixture has no server to start it, and its briefing needs none.
+  if (FIXTURE) return openWorkSession(sessionNames().coordinator);
+  return openBoardSession("/api/coordinator", "coordinator", fresh);
+}
 
 async function openBoardSession(route, what, fresh) {
   try {
@@ -247,6 +251,8 @@ function openWorkSession(session) {
   setViewHash(`work=${session}`);
   el("prview").hidden = false;
   renderPRView();
+  // The coordinator shows its briefing, and its terminal only once asked for.
+  if (isCoordSession(session) && !COORD_TERM) return;
   mountTerminal(session, true);
 }
 

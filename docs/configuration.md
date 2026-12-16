@@ -390,6 +390,7 @@ One always-running session, `<name>-coordinator`, that steers every open pull re
 | `every_minutes` | `30` | The board wakes the session when a pull request enters a state with something to do, at most this often |
 | `heartbeat_minutes` | `120` | Wake it after this long with nothing to do. At least `every_minutes`. A heartbeat that follows another with nothing new in between waits a day, unless `merge` is on and a pull request is merge-ready |
 | `model` | the board's default | The model it runs on |
+| `merge` | `false` | Whether it merges the merge queue itself, one pull request at a time in its merge order. The switch in its view overrides this and is kept on this machine |
 | `health_every_minutes` | `60` | How often the session is told about the machine's health. The button reads it every tick |
 | `swap_alarm_gb` | `16` | Swap use that counts as a problem |
 | `disk_alarm_gb` | `50` | Free disk below which it counts as a problem |
@@ -400,7 +401,9 @@ With the section, the merge queue's two middle columns say who has each pull req
 
 A fresh conversation carries over only what the session keeps in `state.json`, so a brief of your own must have it write that file before it ends a turn. A conversation the board started fresh is replaced again only once it holds half as much again as it did at its first pass, so a session that needs most of the limit just to start is not restarted on every wake.
 
-A health problem shows on the Coordinator button and is handed to the session when it first appears. One that clears and comes back is handed over again at most once a day. The session writes its report to `workflow/coordinator/report.json` in the state directory, and the header shows it. The Coordinator button's tooltip also says how many pull requests are in scope and how many are left alone, by reason: in draft, dormant, without a worktree, stacked on another branch or taken back. With `merge = true` it names each reviewed pull request that cannot merge, and why.
+A health problem shows on the Coordinator button and is handed to the session when it first appears. One that clears and comes back is handed over again at most once a day. The session writes its report to `workflow/coordinator/report.json` in the state directory, and the header shows it.
+
+The Coordinator button opens a briefing built from that report, not the session's terminal. It says whether the session is resting or working, when it wakes next and whether it merges, with a switch for that. Below come the pull requests ready to merge in its merge order, each with why it sits there and a Merge button, then its questions as cards you answer with one pick or in your own words. Ticking **Keep this as a standing ruling** asks it to apply that answer to every later case like it. Then what it last said, and its recent passes: each one names what woke it and lists the lines the session wrote to `workflow/coordinator/actions.log` during it. A box at the bottom sends it a message of your own. **Open in terminal** in the top bar shows the session itself. The Coordinator button's tooltip also says how many pull requests are in scope and how many are left alone, by reason: in draft, dormant, without a worktree, stacked on another branch or taken back. With `merge = true` it names each reviewed pull request that cannot merge, and why.
 
 ## `[appruns]`
 

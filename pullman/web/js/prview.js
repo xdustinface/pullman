@@ -848,6 +848,8 @@ function closePRView() {
   PRVIEW_REVIVED = null;
   setViewHash("");
   closeTerminal();
+  // The coordinator opens on its briefing each time.
+  COORD_TERM = false;
 }
 
 // A link to a local file gets no `href`, which would open a board URL. `linkPaths` makes
@@ -1791,13 +1793,15 @@ function renderPRView() {
       el("pv-extra").innerHTML = `
         <button class="rbtn tiny" id="pv-backlog-toggle"></button>
         <button class="rbtn tiny" id="pv-fresh" hidden
-          title="Start an empty conversation here. /resume in it brings back the last one.">Fresh chat</button>`;
+          title="Start an empty conversation here. /resume in it brings back the last one.">Fresh chat</button>
+        ${coord ? `<button class="rbtn tiny" id="pv-coord-term"
+          title="The coordinator's own session, where it works and where you can talk to it directly"></button>` : ""}`;
       el("prviewbody").innerHTML = `
       <div class="rmain">
         <div class="pvdrawers"><div class="prdesc" id="pv-backlog" hidden></div></div>
-        <div class="rlogwrap term">
+        ${coord ? coordViewHTML() : `<div class="rlogwrap term">
           <div id="pv-term" class="pvterm"></div>
-        </div>
+        </div>`}
       </div>`;
       PRVIEW_BUILT = PRVIEW;
       wireBacklog();
@@ -1814,6 +1818,7 @@ function renderPRView() {
       const merges = !!(STATE && STATE.coordinator && STATE.coordinator.merge);
       setPRState("steers every open pull request towards merge, woken by the board when one changes. It lists what is ready and in which order, and "
         + (merges ? "merges the merge queue one at a time." : "never merges."));
+      renderCoordView();
       return;
     }
     if (ask) {

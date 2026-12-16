@@ -987,6 +987,65 @@ button { font: inherit; color: inherit; }
 .agopt.ap.no .l { color: var(--bad); }
 .apcard .apdone { color: var(--ok); font-weight: 600; }
 .apcard .apfoot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--faint); }
+/* The coordinator's briefing: one reading column in place of its terminal. */
+.coordview { flex: 1; min-height: 0; overflow-y: auto; }
+.coordview[hidden], .rlogwrap.term[hidden], .coordview section[hidden] { display: none; }
+.cvcol { display: grid; gap: 26px; max-width: 880px; margin: 0 auto; padding: 4px 12px 48px; }
+.cvstatus { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); }
+.cvline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--mut); }
+.cvline b { color: var(--ink); font-weight: 600; }
+.cvline .sep { color: var(--faint); }
+.cvdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.cvdot.run { background: var(--accent); }
+.cvdot.warn { background: var(--warn); }
+.cvdot.bad { background: var(--bad); }
+.cvdot.idle { background: var(--idle); }
+.cvhead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.cvhead h3 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 700; color: var(--ink); }
+.cvcount { font-size: 12px; color: var(--mut); }
+.cvsub { margin: 0 0 10px; font-size: 12.5px; color: var(--mut); }
+.cvlist { border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); overflow: hidden; }
+.cvrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 13px 16px; }
+.cvrow + .cvrow { border-top: 1px solid var(--line); }
+.cvrow .pos { font-size: 13px; line-height: 20px; color: var(--mut); text-align: center; }
+.cvrow .tx { display: grid; gap: 3px; min-width: 0; }
+.cvrow .t { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
+.cvrow .d { font-size: 13px; line-height: 19px; color: var(--ink2); text-wrap: pretty; }
+.cvrow .m { font: 11.5px/17px var(--mono); color: var(--faint); }
+.cvothers { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; line-height: 19px; color: var(--ink2); }
+.cvothers li::marker { color: var(--faint); }
+.cvask { max-width: none; }
+.cvask + .cvask, .cvask + .cvanswered, .cvanswered + .cvask, .cvanswered + .cvanswered { margin-top: 12px; }
+.cvask .opts { width: fit-content; min-width: min(360px, 100%); max-width: 100%; }
+.cvask .head > span:first-child { min-width: 0; color: var(--warn); }
+.cvkeep { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12.5px; color: var(--ink2); cursor: pointer; }
+.cvanswered { display: flex; align-items: baseline; gap: 10px; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--r);
+  background: var(--surf); font-size: 13px; color: var(--ink2); }
+.cvanswered .ok { color: var(--ok); font-weight: 700; }
+.cvanswered .a { margin-left: auto; color: var(--mut); }
+.cvsaid { margin: 0; max-width: 80ch; font-size: 13.5px; line-height: 21px; color: var(--ink2); text-wrap: pretty; }
+.cvpasses { border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); overflow: hidden; }
+.cvpass { display: grid; grid-template-columns: 14px auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%; padding: 9px 14px;
+  border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.cvpass:first-child { border-top: 0; }
+.cvpass:hover { background: var(--surf2); }
+.cvpass .chev { color: var(--faint); transition: transform .12s; }
+.cvpass.open .chev { transform: rotate(90deg); }
+.cvpass .when { font: 12px var(--mono); color: var(--mut); white-space: nowrap; }
+.cvpass .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cvpass.open .what { color: var(--ink); font-weight: 600; }
+.cvpass .n { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.cvpassbody { padding: 0 16px 12px 52px; font-size: 13px; line-height: 19px; color: var(--ink2); }
+.cvpassbody ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.cvpassbody li::marker { color: var(--faint); }
+.cvwoke { margin-bottom: 8px !important; color: var(--mut); }
+.cvyou { padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-wash); color: var(--ink); white-space: pre-line; }
+.cvyou + ul { margin-top: 8px; }
+.cvcompose { display: flex; align-items: flex-end; gap: 10px; }
+.cvcompose textarea { flex: 1; min-height: 44px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line2); border-radius: var(--r);
+  background: var(--surf2); color: var(--ink); font: inherit; font-size: 13.5px; }
+.cvcompose textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.cvscope { font-size: 12px; color: var(--faint); }
 .agask .revlist { display: grid; gap: 4px; margin-top: 12px; }
 .agopt { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; padding: 11px 14px;
   border: 0; border-radius: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }

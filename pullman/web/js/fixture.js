@@ -156,9 +156,25 @@ function makeFixture(calm) {
         { id: "c3d4e5", name: "Docs", note: "" }, { id: "d4e5f6", name: "Desktop", note: "" }],
     },
     coordinator: {
-      supervisor: { state: "running", passed_at: ago(m(4)) },
-      report: calm ? {} : { merge_ready: [412], needs_you: [], summary: "#412 is ready to merge.", merge_order: [412] },
+      supervisor: { state: "resting", passed_at: ago(m(4)), heartbeat_at: ago(-m(56)), in_scope: 4,
+        left_alone: { draft: 1, dormant: 1 }, machine: { problems: calm ? [] : [{ key: "pressure:warning", text: "memory pressure is warning" }] } },
+      merge: true,
+      report: calm ? {} : {
+        at: ago(m(4)), merge_ready: [412], merge_order: [412],
+        needs_you: [{ pr: 415, question: "#415 and #412 both change the search handler. Rebase #415 onto #412 before its review, or review it as it is?",
+          options: ["Rebase it first", "Review it as it is"] }],
+        notes: { 412: "Reviewed, gate green, and shares no file with the rest, so it goes first.",
+          431: "Converging, cycle 2 of 5.", 415: "Waits on your answer about #412." },
+        summary: "#412 is ready to merge. #431 is converging. #415 waits on your answer about its overlap with #412.",
+      },
     },
+    coordinator_log: calm ? [] : [
+      { at: ago(m(4)), kind: "pass", woke: ["#412 @a1b2c3d4e converge READY, gate passed"],
+        lines: ["#412 merge-ready: gate passed, head matches its worktree.", "#415 overlaps #412 in the search handler: asked whether to rebase it first."] },
+      { at: ago(m(34)), kind: "message", woke: ["Hold #409 until the design review."], lines: ["#409 held until the design review, recorded as a ruling."] },
+      { at: ago(h(2)), kind: "heartbeat", woke: [], lines: [] },
+      { at: ago(h(3)), kind: "start", woke: [], lines: ["#431 converge started.", "#412 converge started."] },
+    ],
   });
   const extraPanels = () => ({
     review: panelOf("review", "to review", {

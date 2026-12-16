@@ -213,6 +213,58 @@ OUT=$(page_js "$JS" 2>&1)
 expect "plain Coordinator · 1 ready | 3 in scope." "the button says how many pull requests the coordinator has in scope"
 expect "busy Coordinator · 1 ready · 3 cannot merge | Reviewed but cannot merge: #144, #146. No checks ran. / Reviewed but cannot merge: #150. A review is still required. / 17 in scope. Left alone: 8 in draft, 6 dormant, 6 without a worktree, 2 stacked on another branch." "and names what cannot merge with each reason once, and what it leaves alone"
 
+echo "== its briefing =="
+JS="$WORK/coord-view.js"
+cat >"$JS" <<'PAGEJS'
+fmtShort = s => Math.round(s) + "s";
+mdInline = t => String(t);
+STATE = { now: 1000, features: { merge: true }, pulls: [{ number: 7, title: "Seven", head_sha: "abcdef1234567" }, { number: 8, title: "Eight" }] };
+const text = html => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ ([,.])/g, "$1").trim();
+const c = {
+  merge: true,
+  supervisor: { state: "resting", passed_at: 900, heartbeat_at: 1600, held: [{ pr: 9, why: "a staging test is owed" }] },
+  report: { merge_ready: [7, 8], merge_order: [8, 3, 7], notes: { 7: "Second, after #8.", 5: "Converging." },
+    needs_you: [{ pr: 8, question: "Fix it first?", options: ["Yes", "No"] }, { pr: null, question: "Start #12?", options: [] }] },
+};
+console.log("ready", text(coordReady(c)));
+console.log("off", text(coordReady({ ...c, merge: false })).split(" Merging")[1].split(".")[0].trim());
+console.log("none", text(coordReady({ merge: true, report: {} })));
+console.log("status", text(coordStatus(c, 1000)));
+console.log("dead", text(coordStatus({ merge: false, supervisor: { state: "ended", next_spawn_at: 1030 } }, 1000)));
+const needs = coordNeeds(c);
+console.log("asks", (needs.match(/data-coact="answer"/g) || []).length, (needs.match(/Recommended/g) || []).length, (needs.match(/data-coown/g) || []).length);
+COORD_ANSWERED.set("Fix it first?", "Yes");
+console.log("answered", text(coordNeeds(c)).includes("Answered: Yes"), text(coordNeeds(c)).includes("1 waiting"));
+c.report.needs_you = c.report.needs_you.slice(1);
+coordNeeds(c);
+console.log("forgotten", COORD_ANSWERED.size);
+console.log("answer", JSON.stringify(coordAnswerText({ pr: 8, question: "Fix it first?" }, "Yes", true)));
+console.log("plain-answer", JSON.stringify(coordAnswerText({ pr: null, question: "Start #12?" }, "Leave it", false)));
+console.log("titles", [{ kind: "pass", woke: ["#7 conflicts"] }, { kind: "pass", woke: ["a", "b"] }, { kind: "heartbeat", woke: [] },
+  { kind: "message", woke: ["hi"] }, { kind: "start", woke: [] }, { kind: "log", woke: [] }].map(coordPassTitle).join(" | "));
+COORD_LOG = [{ at: 990, kind: "message", woke: ["Hold #7."], lines: ["#7 held."] }, { at: 900, kind: "heartbeat", woke: [], lines: [] }];
+const passes = coordPasses();
+console.log("passes", (passes.match(/cvpass open/g) || []).length, text(passes).includes("Hold #7."), text(passes).includes("no actions"));
+COORD_FOLD.set(990, false); COORD_FOLD.set(900, true);
+console.log("folded", (coordPasses().match(/cvpass open/g) || []).length, text(coordPasses()).includes("Hold #7."));
+console.log("scope", coordScope({ supervisor: { in_scope: 4, left_alone: { draft: 2, stacked: 1 } } }));
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect "ready Ready to merge, in this order Merging is on, so it merges these itself, one at a time, on its next pass. 1 #8 Eight Merge 2 #7 Seven Second, after #8. head abcdef123 Merge #9 is held: a staging test is owed. #5: Converging." "ready pull requests show in the merge order, each with its note, then what is held and the other notes"
+expect "off is off, so these wait for you" "with merging off it says they wait for the operator"
+expect "none Ready to merge Nothing is ready to merge." "and says when nothing is ready"
+expect "status Resting since its pass 100s ago · next heartbeat in 600s · merging is on Turn off" "the status says it rests, when it wakes next and whether it merges"
+expect "dead Not running, starts again in 30s · merging is off Turn on" "and when it is down, when it starts again"
+expect "asks 2 1 2" "each question offers its answers, the first marked recommended, and a field for own words"
+expect "answered true true" "an answered question folds to its answer and stops counting as waiting"
+expect "forgotten 0" "and is forgotten once the coordinator drops it"
+expect 'answer "Answer to your question on #8: \"Fix it first?\"\nMy answer: Yes\nKeep this as a standing ruling."' "an answer carries its question, and a kept one asks for a standing ruling"
+expect 'plain-answer "Answer to your question: \"Start #12?\"\nMy answer: Leave it"' "and one about no pull request says so by naming none"
+expect "titles Woken: #7 conflicts | Woken by 2 changes | Heartbeat | Your message | Started | Logged" "each pass is titled by what started it"
+expect "passes 1 true true" "only the newest pass starts open, and a quiet one says it did nothing"
+expect "folded 1 false" "the reader can fold the newest and open an older one"
+expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch." "the footer says what it watches and what it leaves alone"
+
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'
 import pathlib, sys, time, types
