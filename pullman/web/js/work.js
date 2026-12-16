@@ -135,11 +135,12 @@ function workModel(t) {
   return t.model ? `<span title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">${esc(modelName(t.model))}</span>` : "";
 }
 
-/* The card's prompt under its title, in two lines until clicked, or "" when the title is the
-   prompt or only repeats it. */
+/* The card's prompt under its title, in two lines until clicked, or "" when the prompt only
+   repeats the title. A leading command, case and closing punctuation do not count. */
 function workPrompt(t) {
   const name = t.title || t.auto_title, words = promptWords(t.prompt || "");
-  if (!workShows("prompt") || !name || words.toLowerCase().includes(name.toLowerCase())) return "";
+  const plain = text => text.toLowerCase().replace(/[\s.,!?]+$/, "");
+  if (!workShows("prompt") || !name || plain(words.replace(/^[/$]\S+\s*/, "")) === plain(name)) return "";
   const open = WORK_PROMPTS_OPEN.has(t.id);
   return `<button class="wq" data-todo="workprompt" data-id="${esc(t.id)}" aria-expanded="${open}"`
     + ` title="${open ? "Fold your prompt" : "Your prompt. Click to read it all"}"><span class="tx">${esc(words)}</span>`
