@@ -2404,14 +2404,16 @@ stubs['rocket-pr-3'].now = 'idle'
 poll()
 print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
 # A driver left waiting on an approval since before the login ended is stuck. It moves anyway,
-# and the session at rest behind it moves next.
+# is told to ask again, and the session at rest behind it moves next.
 before = len(reopened)
+stubs['rocket-pr-3'].sent, stubs['rocket-pr-6'].sent = [], []
 m.owe_restart(['rocket-pr-3', 'rocket-pr-6'], login_at=6000.0)
 stale = time.time() - m.LOGIN_STUCK_SECONDS - 60
 os.utime(d / 'rocket-pr-3.jsonl', (stale, stale))
 stubs['rocket-pr-3'].now = 'waiting_approval'
 poll(); poll()
 print('stuck', [r[0] for r in reopened[before:]], sorted(m.pending()['sessions']))
+print('reask', stubs['rocket-pr-3'].sent == [account_mover.REASK_PROMPT], stubs['rocket-pr-6'].sent)
 ")
 expect "both work and codex-own 6" "a Codex switch joins a Claude one still under way"
 expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'previous')]" \
@@ -2426,6 +2428,7 @@ expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] ['roc
 expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
 expect "stuck ['rocket-pr-3', 'rocket-pr-6'] ['rocket-pr-5']" \
 	"a stuck driver session waiting on an approval moves, and does not hold up the one behind it"
+expect "reask True []" "the one that waited on an approval is told to ask again, the one at rest is not"
 
 echo "== another account is offered, never switched to =="
 out=$(py "
@@ -2818,6 +2821,84 @@ expect "reader wait" "but never while it is open in the board"
 expect "notree leave" "and never when its folder is gone"
 expect "rest True False" "the last check before the kill accepts its open turn"
 expect "woke False" "but not a conversation that has grown since it was judged"
+
+echo "== a stuck session restarted at a question is told to ask it again =="
+# The restart closes the question unanswered, so the resumed session asks it again.
+out=$(py "
+import os, time, types
+from pathlib import Path
+from pullman import account_mover, account_watch, backends, sessions, account_moves as m
+from pullman.drivers import Drivers
+d = Path('$WORK/asking'); d.mkdir(exist_ok=True)
+names = ['rocket-pr-1', 'rocket-pr-2']
+for n in names:
+    t = d / (n + '.jsonl'); t.write_text('{}' + chr(10))
+    old = time.time() - m.LOGIN_STUCK_SECONDS - 60
+    os.utime(t, (old, old))
+account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
+account_mover.move_conversation = lambda sess, where, root: ('cid', where)
+moved, typed = [], []
+account_mover.move_session = lambda engine, sess, *a: moved.append(sess.name)
+pid = {'rocket-pr-1': 100, 'rocket-pr-2': 200}
+m.process_table = lambda: [r for n in names for r in (
+    {'pid': pid[n], 'ppid': 1, 'command': 'bash', 'started': 4000.0},
+    {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --resume x', 'started': 4000.0})]
+class Engine:
+    def launched(self, name): return (d, pid[name])
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text): typed.append((name, text)); return True
+backends.current = lambda: Engine()
+class Terms:
+    def get(self, name): return None
+    def close(self, name): pass
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=d), forget_sessions=lambda: None)
+server = types.SimpleNamespace(terminals=Terms(), board=board, move_waiting={}, drivers=Drivers(),
+                               account_watch=account_watch.Watch(), login_checked_at=time.time())
+live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names]
+menu = '  ❯ 1. Yes' + chr(10) + '    2. No' + chr(10) + 'Enter to select · Esc to cancel'
+working = '✻ Thinking… (esc to interrupt)'
+facts = {'rocket-pr-1': (False, 0.0, menu), 'rocket-pr-2': (False, 0.0, working)}
+m._path().unlink(missing_ok=True)
+m.owe_restart(names, login_at=5000.0)
+for _ in names:
+    account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+    deadline = time.time() + 5
+    while time.time() < deadline and any(m.is_moving(n) for n in names): time.sleep(0.02)
+print('moved', moved)
+print('typed', typed == [('rocket-pr-1', account_mover.REASK_PROMPT)])
+")
+expect "moved ['rocket-pr-1', 'rocket-pr-2']" "both stuck terminal sessions are restarted"
+expect "typed True" "only the one at a question is told to ask it again"
+
+echo "== a converge stopped on a question its session no longer shows asks it again, once =="
+out=$(py "
+import types
+from pullman import account_mover, sessions, workflow_poll
+typed = []
+class Engine:
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text): typed.append(name); return True
+def run(pr, **over):
+    return {'pr_run': {'stop': 'needs-input', 'running': False, 'stale': False, 'at': 100.0, **over}}
+by_pr = {'1': run('1'), '2': run('2'), '3': run('3', running=True), '4': run('4', stale=True),
+         '5': run('5', stop='needs-approval'), '6': run('6'), '7': run('7'), '8': run('8')}
+kinds = {'8': 'main'}
+live = [sessions.Session(name='rocket-pr-' + n, pr=n, kind=kinds.get(n, 'converge'), touched=0.0) for n in by_pr]
+ended = {s.name: s.pr == '7' for s in live}
+waiting = {s.name: None if s.pr == '6' else 50.0 for s in live}
+choosing = {'rocket-pr-2'}
+def poll():
+    typed.clear()
+    workflow_poll.reask_lost_questions(None, Engine(), live, by_pr, ended, waiting, choosing, [])
+    return list(typed)
+print('first', poll())
+print('again', poll())
+by_pr['1']['pr_run']['at'] = 200.0
+print('next', poll())
+")
+expect "first ['rocket-pr-1']" "only an idle converge session stopped on a question, showing none, is asked again"
+expect "again []" "each stop is asked again only once"
+expect "next ['rocket-pr-1']" "a later stop on a question is asked again"
 
 echo "== a launch line replayed in the leftover shell resumes, never refuses =="
 # A replayed launch line resumes, since Claude refuses a `--session-id` it already holds.

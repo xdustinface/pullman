@@ -27,7 +27,7 @@ from . import (
     work_stage,
     workflow,
 )
-from .account_mover import advance_account_move, left_running
+from .account_mover import REASK_PROMPT, advance_account_move, left_running, prompt_to_carry_on
 from .actions.accounts import running_agent
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
@@ -118,6 +118,44 @@ def drawn_by(sess: sessions.Session) -> str:
         return session_agent(sess.pr, sess.kind)
     except ActionError:
         return agents.CLAUDE
+
+
+def reask_lost_questions(
+    server,
+    engine,
+    live_sessions: list,
+    by_pr: dict,
+    ended: dict,
+    waiting: dict,
+    choosing: set,
+    driven: list,
+) -> None:
+    """Has a converge session at rest ask again the question its run stopped on.
+
+    A restart closes an open question unanswered, while the run still says it waits on the
+    user. Each stop is asked again once, so a question the user dismissed is not pressed.
+    """
+    for sess in live_sessions:
+        run = (by_pr.get(sess.pr) or {}).get("pr_run") or {}
+        if (
+            sess.kind != "converge"
+            or run.get("stop") != "needs-input"
+            or run.get("running")
+            or run.get("stale")
+            or ended[sess.name]
+            or waiting[sess.name] is None
+            or sess.name in choosing
+            or account_moves.is_moving(sess.name)
+        ):
+            continue
+        try:
+            if workflow.reasked(sess.pr) == run.get("at"):
+                continue
+            workflow.set_reasked(sess.pr, run.get("at"))
+        except UnreadableState:
+            continue
+        if not prompt_to_carry_on(server, engine, sess.name, sess in driven, REASK_PROMPT):
+            print(f"board: could not ask {sess.name} its question again", flush=True)
 
 
 def poll(server) -> dict:
@@ -250,6 +288,7 @@ def poll(server) -> dict:
         if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
             idle.add(pr)
     server.printed_last = printing
+    reask_lost_questions(server, engine, live_sessions, by_pr, ended, waiting, choosing, driven)
     # Only a merged or closed card ends its work session, so no other session is checked.
     resting = [
         s

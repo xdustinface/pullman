@@ -11,6 +11,7 @@ from . import (
     account_watch,
     accounts,
     agents,
+    attention,
     backends,
     platforms,
     sessions,
@@ -41,6 +42,11 @@ CARRY_ON = (
 CARRY_ON_PROMPT = (
     "Your last turn was cut off by the account's usage limit. You are on a fresh account"
     f" now. {CARRY_ON}"
+)
+# Sent to a session that waited on a person when it was restarted or its question closed.
+REASK_PROMPT = (
+    "The question or approval you last waited on is no longer open, and the user never"
+    " answered it. Ask the question again, or retry the step that needed the approval."
 )
 
 
@@ -139,7 +145,9 @@ def advance_account_move(
             elif verdict == account_moves.MOVE and ready is None:
                 # Lets the move thread tell whether the session has woken since.
                 size = transcript.stat().st_size if transcript.exists() else -1
-                ready = (sess, launched_in, command, transcript, size, stuck, driver, agent)
+                # A driver session's state is read again just before its restart.
+                asking = driver is None and attention.choosing(facts[name][2], agent)
+                ready = (sess, launched_in, command, transcript, size, stuck, driver, agent, asking)
             else:
                 held[name] = why or "waiting for another session to finish moving"
         account_moves.settle(done=done, left=left)
@@ -152,6 +160,7 @@ def advance_account_move(
                 carry_on=ready[0].name in cut_off,
                 driven=ready[6] is not None,
                 agent=ready[7],
+                asking=ready[8],
             )
             held[ready[0].name] = "restarting now"
         server.move_waiting = held
@@ -323,11 +332,13 @@ def move_in_background(
     carry_on: bool = False,
     driven: bool = False,
     agent: str = agents.CLAUDE,
+    asking: bool = False,
 ) -> None:
     """Restarts one session onto the new account, and with `carry_on` tells it to carry on.
 
     A `driven` session resumes through a new driver, which starts a new agent. The session
-    stays claimed until the prompt is sent, so nothing else types into it first.
+    stays claimed until the prompt is sent, so nothing else types into it first. A session
+    `asking` the user something loses the question in the restart, so it is told to ask again.
     """
     if not account_moves.claim(sess.name):
         return
@@ -343,6 +354,7 @@ def move_in_background(
                 # A stuck session moves whatever its state, as `decide` judged it.
                 if driver is None or (driver.state() in BUSY_STATES and not stuck):
                     return
+                was_asking = driver.state() in attention.DRIVER_CHOOSING
                 launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)
                 pending = reopen(launch, "agent", engine, server.drivers)
                 if pending is not None:
@@ -361,8 +373,10 @@ def move_in_background(
                 # A bridge nobody is reading still holds the old pane open.
                 term_manager.close(sess.name)
                 move_session(engine, sess, repo_root, launched_in, agent_command)
+                was_asking = asking
             account_moves.settle(moved=[sess.name])
-            if carry_on and not prompt_to_carry_on(server, engine, sess.name, driven):
+            prompt = REASK_PROMPT if was_asking else CARRY_ON_PROMPT if carry_on else None
+            if prompt and not prompt_to_carry_on(server, engine, sess.name, driven, prompt):
                 account_moves.note_unprompted(sess.name)
         except (ActionError, AgentError, sessions.SessionError, OSError) as exc:
             account_moves.settle(left={sess.name: f"the restart failed: {exc}"})
@@ -376,7 +390,7 @@ def move_in_background(
 def prompt_to_carry_on(
     server, engine, name: str, driven: bool, text: str = CARRY_ON_PROMPT
 ) -> bool:
-    """Tells a session to carry on with its cut-off turn. Whether the prompt landed."""
+    """Sends a session `text` once it is ready for a prompt. Whether the prompt landed."""
     if not driven:
         engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
         return engine.send_prompt(name, text)
