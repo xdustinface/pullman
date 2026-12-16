@@ -910,11 +910,16 @@ def _actions(table: object, source: Path | None) -> ActionsConfig:
 
 def _typed_command(where: str, key: str, value: str) -> str:
     """`value` as a command a button may type, or a `ConfigError` saying why not."""
-    unknown = template_fields(value) - set(TEMPLATE_FIELDS)
+    return _template(where, key, value, TEMPLATE_FIELDS)
+
+
+def _template(where: str, key: str, value: str, fields: tuple[str, ...]) -> str:
+    """`value` as one line naming only `fields`, or a `ConfigError` saying why not."""
+    unknown = template_fields(value) - set(fields)
     if unknown:
         raise ConfigError(
             f"{where}: {key} names {{{sorted(unknown)[0]}}}, but a command can only use "
-            + ", ".join(f"{{{f}}}" for f in TEMPLATE_FIELDS)
+            + ", ".join(f"{{{f}}}" for f in fields)
         )
     if "\n" in value or "\r" in value:
         raise ConfigError(f"{where}: {key} must be one line")
