@@ -3406,6 +3406,11 @@ decks = [];
 location.hash = "";
 restoreView();
 check("and so does a hash naming none, which is the merge queue", decks.join(",") + " " + WORK_ON, " false");
+sessionStorage.setItem(DECK_KEY, "work");
+decks = [];
+location.hash = "#todo";
+restoreView();
+check("a reload with the compose sheet open keeps its hash over the kept panel tab", decks.join(",") + " " + hash, "work todo");
 process.exit(fails ? 1 : 0);
 JS
     ); then
