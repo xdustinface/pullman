@@ -765,6 +765,9 @@ button { font: inherit; color: inherit; }
 /* `pre-line`, so a question's blank line before a quoted prompt survives. */
 .asktext { font-size: 13.5px; line-height: 1.5; color: var(--ink); white-space: pre-line;
   overflow-wrap: anywhere; }
+.asklist { margin: 0; max-height: min(52vh, 440px); overflow-y: auto; display: grid; gap: 10px; }
+.asklist dt { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.asklist dd { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--mut); text-wrap: pretty; }
 .askinput { width: 100%; box-sizing: border-box; background: var(--surf2); color: var(--ink);
   border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 8px 11px;
   font-family: inherit; font-size: 13.5px; }
@@ -809,7 +812,7 @@ button { font: inherit; color: inherit; }
 
 /* `hidden` must beat the `display: flex` below, which outranks the UA `[hidden]` rule. */
 .runner[hidden], .palette[hidden], .composedim[hidden] { display: none !important; }
-.panel[hidden], .mq[hidden], .mq .caveat[hidden], .chrome[hidden], .chrome button[hidden], .composeplain[hidden] { display: none !important; }
+.panel[hidden], .mq[hidden], .mq .caveat[hidden], .chrome[hidden], .chrome button[hidden], .composeplain[hidden], .asklist[hidden] { display: none !important; }
 /* `inset: 0` alone sizes this to the layout viewport, which can be taller than the
    visible one and push the prompt off screen. `100dvh` tracks the visible one. */
 .runner { position: fixed; inset: 0; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }

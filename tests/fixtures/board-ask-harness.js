@@ -69,7 +69,16 @@ fetch = async (url, opts) => {
   check("clicking it answers true and closes the dialog", await settled(answer) === true && !open());
   check("focus goes back to where it was", back.focused === 1);
 
+  answer = askConfirm("Start with these?", { list: [{ name: "Sync <and> accounts", note: "Sign-in & backup" },
+    { name: "Docs", note: "" }] });
+  check("a list shows each entry with its name and note, escaped", !el("ask-list").hidden
+    && el("ask-list").innerHTML === "<div><dt>Sync &lt;and&gt; accounts</dt><dd>Sign-in &amp; backup</dd></div>"
+      + "<div><dt>Docs</dt></div>", el("ask-list").innerHTML);
+  el("ask-cancel").click();
+  await answer;
+
   answer = askConfirm("Mark it ready anyway?");
+  check("a confirm without a list hides it", el("ask-list").hidden && el("ask-list").innerHTML === "");
   check("a plain confirm reads OK on an accent button",
     el("ask-ok").textContent === "OK" && el("ask-ok").classList.contains("go")
     && !el("ask-ok").classList.contains("stop"));

@@ -30,12 +30,16 @@ let ASK_OPEN = null;
 // Resolves to true or false, or with `value` set, to the text entered or null.
 // With `choices` it shows one button per choice in place of OK, and resolves to the
 // `value` of the one pressed, or null on Cancel.
-function askOpen(text, { ok = "OK", cancel = "Cancel", danger = false, value = null, choices = null } = {}) {
+// `list` items, each `{ name, note }`, are drawn as entries below the question.
+function askOpen(text, { ok = "OK", cancel = "Cancel", danger = false, value = null, choices = null, list = [] } = {}) {
   // A second question answers the first with a cancel.
   askClose(false);
   const typing = value !== null;
   const input = el("ask-input");
   el("ask-text").textContent = text;
+  el("ask-list").hidden = !list.length;
+  el("ask-list").innerHTML = list.map(i =>
+    `<div><dt>${esc(i.name)}</dt>${i.note ? `<dd>${esc(i.note)}</dd>` : ""}</div>`).join("");
   input.hidden = !typing;
   input.value = typing ? value : "";
   el("ask-ok").textContent = ok;
