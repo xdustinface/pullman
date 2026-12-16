@@ -168,17 +168,18 @@ for command in (
     {"command": "set_model", "model": "codex"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}},
     {"command": "interrupt"}, {"command": "background"}, {"command": "stop_workflow", "item": "toolu_1"},
-    {"command": "detach"}, {"command": "stop"},
+    {"command": "stop_task", "item": "toolu_2"}, {"command": "detach"}, {"command": "stop"},
 ):
     agent_driver.dispatch(stub, command)
 want = [
     ("send", "fix it", "check"), ("steer", "faster"), ("approve", "0", "accept_session", {"q": "yes"}),
     ("open", pathlib.Path("/work/rocket"), "codex:x", None, None), ("history", 4), ("set_model", "codex"),
-    ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("stop_workflow", "toolu_1"), ("detach",), ("stop",),
+    ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("stop_workflow", "toolu_1"), ("stop_task", "toolu_2"),
+    ("detach",), ("stop",),
 ]
 if stub.calls != want:
     raise SystemExit(repr(stub.calls))
-for bad in ({"command": "fly"}, {"command": "send"}, {"command": "stop_workflow"}, {"command": "approve", "request": "0", "decision": "maybe"}, {}):
+for bad in ({"command": "fly"}, {"command": "send"}, {"command": "stop_workflow"}, {"command": "stop_task"}, {"command": "approve", "request": "0", "decision": "maybe"}, {}):
     try:
         agent_driver.dispatch(stub, bad)
     except AgentError:
@@ -784,6 +785,52 @@ if said[1:] != [(1, "user", None, "Thanks."), (1, "user", "task", "Agent \"scan\
     raise SystemExit("said " + repr(said))
 driver.stop()
 print("ok")'
+
+probe "a background task Claude lists is logged with the call that started it until it ends, and is stopped by its id" '
+driver = ClaudeDriver("rocket-cl-30", **fake("wake"))
+driver.open(WORK)
+driver.send("Run it in the background.")
+wait_for(driver, "the turn the task started", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
+call = next(e["item"] for e in of(driver, "tool.start") if e["kind"] == "command")
+want = {"item": call, "kind": "command", "title": "Sleep 4 seconds then echo done", "started": 1797156775.859}
+# Claude lists the task before it says which call started it.
+listed = [e["tasks"] for e in of(driver, "tasks")]
+if listed != [[{**want, "item": None}], [want], []]:
+    raise SystemExit("listed " + repr(listed))
+try:
+    driver.stop_task("toolu_none")
+except AgentError:
+    pass
+else:
+    raise SystemExit("stopped a task nobody started")
+driver.stop_task(call)
+if controls("stop_task"):
+    raise SystemExit("stopped a task that had ended")
+driver.stop()
+
+steps = [json.loads(line) for line in (CLAUDE / "wake.ndjson").read_text().splitlines()]
+cut = next(i for i, s in enumerate(steps) if s["msg"].get("type") == "result") + 1
+script = home / "running-wake.ndjson"
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:cut]))
+claude = fake("wake")
+claude["claude"][2] = str(script)
+driver = ClaudeDriver("rocket-cl-31", **claude)
+driver.open(WORK)
+driver.send("Run it in the background.")
+wait_for(driver, "the task with its call", lambda e: e["type"] == "tasks" and e["tasks"] and e["tasks"][0]["item"])
+call = next(e["item"] for e in of(driver, "tool.start") if e["kind"] == "command")
+try:
+    driver.stop_task(call)
+except AgentError:
+    # The script has ended, so the fake refuses what it was asked.
+    pass
+if controls("stop_task") != [{"subtype": "stop_task", "task_id": "bw3nbuh7f"}]:
+    raise SystemExit("asked " + repr(controls("stop_task")))
+driver.stop()
+try:
+    CodexDriver("rocket-cl-32", **argvs("turn")).stop_task("x")
+except AgentError:
+    print("ok")'
 
 probe "a background workflow is followed to its end and through a resume, with what its agents run and how it ended" '
 def follow(session, name, task, journal, agents):
@@ -1707,7 +1754,8 @@ if not card("3").get("attention") or not card("3").get("choosing"):
     raise SystemExit("a session waiting on an answer leaves its card " + repr(card("3")))
 commands = [
     {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "interrupt"}, {"command": "background"},
-    {"command": "stop_workflow", "item": "toolu_1"}, {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
+    {"command": "stop_workflow", "item": "toolu_1"}, {"command": "stop_task", "item": "toolu_2"},
+    {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}}, {"command": "stop"},
 ]
 for command in commands:

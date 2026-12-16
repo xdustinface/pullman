@@ -51,6 +51,7 @@ EVENTS = (
     "skills",
     "workflow",
     "workflow.now",
+    "tasks",
 )
 COMMANDS = (
     "send",
@@ -58,6 +59,7 @@ COMMANDS = (
     "interrupt",
     "background",
     "stop_workflow",
+    "stop_task",
     "approve",
     "set_model",
     "set_mode",
@@ -74,6 +76,7 @@ PAGE_COMMANDS = (
     "interrupt",
     "background",
     "stop_workflow",
+    "stop_task",
     "approve",
     "set_model",
     "set_mode",
@@ -134,6 +137,12 @@ class AgentDriver(Protocol):
         Does nothing when it already ended.
         """
 
+    def stop_task(self, item: str) -> None:
+        """Stops the background command, subagent or workflow the tool call `item` started.
+
+        Does nothing when it already ended.
+        """
+
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         """Answers an `approval.request` with one of `DECISIONS`."""
 
@@ -181,6 +190,8 @@ def dispatch(driver: AgentDriver, command: dict) -> object:
         return driver.steer(arg("text"))
     if name == "stop_workflow":
         return driver.stop_workflow(arg("item"))
+    if name == "stop_task":
+        return driver.stop_task(arg("item"))
     if name == "approve":
         decision = arg("decision")
         if decision not in DECISIONS:

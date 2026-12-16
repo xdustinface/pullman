@@ -2,7 +2,7 @@
 
 A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers both agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
 
-The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver), `pullman/workflow_run.py` (what a background workflow came to), `pullman/agenthost.py` (the host process a Claude conversation runs in) and `pullman/drivers.py` (the board's driver sessions). The page's view of a session is `pullman/web/js/agent.js`, and `pullman/web/js/agentflow.js` draws the card of a background workflow. **Session view** in Settings chooses it for the sessions the board starts next (see [On the board](#on-the-board)). The page's fixture opens it too, with `?fixture=1&agent=claude#pr=431`, or `agent=codex`. `&flow=1` and `&flow=done` add a converge run to the Claude one.
+The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver), `pullman/workflow_run.py` (what a background workflow came to), `pullman/agenthost.py` (the host process a Claude conversation runs in) and `pullman/drivers.py` (the board's driver sessions). The page's view of a session is `pullman/web/js/agent.js`, and `pullman/web/js/agentflow.js` draws the card of a background workflow. **Session view** in Settings chooses it for the sessions the board starts next (see [On the board](#on-the-board)). The page's fixture opens it too, with `?fixture=1&agent=claude#pr=431`, or `agent=codex`. `&flow=1` and `&flow=done` add a converge run to the Claude one, and `&tasks=1` two agents and a command running in the background.
 
 ## Events to the page
 
@@ -34,6 +34,7 @@ Every event is one JSON object with the same envelope:
 | `skills` | `skills` | What the agent can be called with, each `{name, description, kind?}`. The latest replaces any before it. |
 | `workflow` | `turn`, `item`, `run`, `name`, `status`, `started`, `ended`, `earlier`, `outcome`, `phases`, `steps`, `findings`?, `budget`?, `bot`? | Where a background workflow stands (see [Background workflows](#background-workflows)). The latest for a `run` replaces any before it. |
 | `workflow.now` | `turn`, `item`, `run`, `text` | The latest tool call of one of the workflow's agents, in a few words. |
+| `tasks` | `tasks` | What still runs in the background, each `{item, kind, title, started}`: the tool call that started it (null until the agent says which), `agent`, `command` or `task`, its description, and when it started. The latest replaces any before it, and an empty list says nothing runs. A workflow has its own `workflow` events and is not listed. The page counts the list on the status line, opens it upwards with each one's step and Stop, and says on the line of the turn that started them how many still work. An `exited` state ends them all. |
 
 The states are:
 
@@ -49,7 +50,7 @@ Tool kinds are `command` (details `cwd`, and on `tool.end` also `exit_code` and 
 
 A file change carries `diff` and the `added` and `removed` line counts wherever the agent says what it changes, which is every change from Codex and Claude's `Edit`, `MultiEdit` and `Write`. `diff` is the hunks of a unified diff, from the first `@@` line on, without file headers. An added file is all `+` lines and a deleted one all `-` lines. Claude's edits name the text they replace rather than its lines, so their hunks count lines from the start of that text. A `Write` over an existing file is diffed against the file as it was when the call started.
 
-An `agent` tool call runs a subagent. Its `tool.end` may carry `output`, the subagent's answer. One with `background` says only that the subagent was started or moved to the background, as a Codex `spawnAgent` call and a Claude background subagent do. No second `tool.end` follows when that subagent is done, so the page shows the call as neither running nor passed while none of its steps run. A tool event or `approval.request` with `parent` is one of the subagent's own steps, and `parent` is the `item` of the `agent` call that started it. The page draws those steps inside that call's block. The subagent's messages, turns and states stay out of the conversation, and its steps carry the `turn` of the conversation's own turn.
+An `agent` tool call runs a subagent. Its `tool.end` may carry `output`, the subagent's answer. One with `background` says only that the subagent was started or moved to the background, as a Codex `spawnAgent` call and a Claude background subagent do. No second `tool.end` follows when that subagent is done, so the page shows the call as neither running nor passed while none of its steps run, unless the latest `tasks` lists it as still running. A tool event or `approval.request` with `parent` is one of the subagent's own steps, and `parent` is the `item` of the `agent` call that started it. The page draws those steps inside that call's block. The subagent's messages, turns and states stay out of the conversation, and its steps carry the `turn` of the conversation's own turn.
 
 The agent reports its `skills` as a conversation opens and again whenever the list changes, and only names it reports itself are listed. A `description` is one line. `kind` is `skill` or `command`, since Claude takes both after a `/`. Codex has only skills. Claude says which is which only as a turn starts, so its first list, sent before any turn, has no `kind`, and neither has a command it adds until the next turn begins. The page offers the list in the composer, behind `$` for Codex and `/` for Claude.
 
@@ -89,6 +90,7 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 | `interrupt` | | Stops the running turn. |
 | `background` | | Moves the running turn's commands and subagents to the background, as Ctrl+B does in Claude's terminal. The turn goes on, and each call ends with a result saying it was moved. Codex refuses it. |
 | `stop_workflow` | `item` | Stops the background workflow the tool call `item` started. What its agents had in hand is lost. Does nothing once the run has ended. Codex refuses it. |
+| `stop_task` | `item` | Stops the background command, subagent or workflow the tool call `item` started. What it had done is lost. Does nothing once it has ended. Codex refuses it. |
 | `approve` | `request`, `decision`, `answers`? | Answers an `approval.request` with `accept`, `accept_session`, `decline` or `cancel`. A question takes `answers` as `{question id: answer or list of answers}`. |
 | `set_model` | `model` | Picks the model for the next turn, as the board names models (`codex`, `codex:<model>`, or a Claude model). |
 | `set_mode` | `mode` | Changes how the agent asks for permission, from the next turn on (see below). |
@@ -105,6 +107,7 @@ The contract keeps these differences instead of hiding them:
 - **Modes.** Claude has permission modes: `{"permission_mode": "default" | "acceptEdits" | "plan" | "auto" | "dontAsk" | "bypassPermissions"}`. Codex has an approval policy and a sandbox: `{"approval_policy": "untrusted" | "on-request" | "never", "sandbox": "read-only" | "workspace-write" | "danger-full-access"}`. The board's prompts setting maps to these when it opens a conversation. Claude's `set_mode` needs a `permission_mode`, since a running Claude cannot drop its mode.
 - **Background.** Claude can move a running command or subagent to the background, where it keeps running and Claude is told when it ends. Codex has no such request, so its driver refuses `background`.
 - **Workflows.** Only Claude runs background workflows, so Codex sends no `workflow` events and its driver refuses `stop_workflow`.
+- **Background tasks.** Only Claude lists what runs in the background, so Codex sends no `tasks` events and its driver refuses `stop_task`.
 - **Steering.** Codex adds `steer` text to the running turn. Claude queues it as the next message, and its `message` is logged when Claude takes it, in the turn that runs it. Both refuse a `steer` while no turn runs.
 
 ## The event log
@@ -126,7 +129,7 @@ A Claude conversation is logged by its host, which runs on while no board listen
 Two routes serve the page, behind the same guards as every other route: the board's token or cookie, and for a POST a JSON body and no foreign `Origin`.
 
 - `GET /api/agent?session=<name>&after=<seq>` streams the session's events as server-sent events. It sends the logged events after `after`, then each new one as it is logged. Every event is one `data:` line with the event's JSON, and its `id:` is the event's `seq`, so a browser that reconnects sends `Last-Event-ID` and gets what it missed. The stream reads the log itself, so it holds every event once and in order, including those of a session no driver runs.
-- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `background`, `stop_workflow`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back. `move` with `view` set to `terminal` or `agent` moves the session to that view (see [Moving between views](#moving-between-views)) and answers with the view it shows in now. `restart` does the same for a session already in the agent view: its host ends and the conversation resumes in a new one.
+- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `background`, `stop_workflow`, `stop_task`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back. `move` with `view` set to `terminal` or `agent` moves the session to that view (see [Moving between views](#moving-between-views)) and answers with the view it shows in now. `restart` does the same for a session already in the agent view: its host ends and the conversation resumes in a new one.
 
 The page follows a session through `GET /api/agent` and sends each command through `POST /api/agent`. A stream the browser gave up on is opened again after the last event the page holds. The workflow poll names the sessions the page shows in the agent view, with their agent, model and mode, in `agent_sessions`, with `outdated` set when a Claude host runs older code than the board's package (see [Claude](#claude)), and with `commands`, the page's commands a Claude host takes. So do `/api/sessions` and the answer to a launch, with `view` set to `agent` or `terminal`.
 
@@ -218,7 +221,7 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 | --- | --- |
 | `control_request` `initialize` | sent on starting, answered with the models, the version and the slash commands, which become the first `skills`. Each is described by its `menuDescription`, else by its `description` without the `descriptionEnding` that names where it comes from. |
 | a `user` line | `send`, and `steer` while a turn runs |
-| `control_request` `interrupt`, `background_tasks`, `stop_task`, `set_model`, `set_permission_mode` | `interrupt`, `background`, `stop_workflow`, `set_model`, `set_mode` |
+| `control_request` `interrupt`, `background_tasks`, `stop_task`, `set_model`, `set_permission_mode` | `interrupt`, `background`, `stop_workflow` and `stop_task`, `set_model`, `set_mode` |
 | closing stdin | `stop` |
 | `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. Its `skills` and `slash_commands` give each entry of `skills` its `kind`. |
 | `system/commands_changed` | `skills`, from its `commands` |
@@ -227,6 +230,8 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 | the `tool_use_result` of a `Workflow` call, with `taskType` `local_workflow` | the first `workflow` of its run |
 | `system/task_progress` for that call | `workflow` when it carries `workflow_progress`, and `workflow.now` when it counts an agent's tool calls. The agents' answers come from the run's `journal.jsonl`, and the tool call from the end of the agent's transcript, since the stream holds neither. |
 | `system/task_notification` for that call | the run's end. Its `outcome` comes from the run's file, which Claude writes a moment later. |
+| `system/background_tasks_changed` | `tasks`, from its `tasks` without the workflows, when they differ from the last logged |
+| `system/task_started` | which tool call (`tool_use_id`) started the task (`task_id`), so `tasks` can name it and `stop_task` find it |
 | `system/task_notification` with `owned_by_subagent` | nothing, since the task belongs to an agent and not to the conversation |
 | `stream_event` text deltas | `message.delta`, with the item `<message id>:<block index>` |
 | `assistant` text blocks | `message` with role `assistant` |

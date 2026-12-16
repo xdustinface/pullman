@@ -109,6 +109,9 @@ OUTCOME_WAIT = 60.0
 EDIT_TOOLS = {"Edit": "update", "MultiEdit": "update", "NotebookEdit": "update", "Write": "add"}
 # A file Claude overwrites is read for its diff only up to this size.
 DIFF_READ_LIMIT = 1024 * 1024
+# What each kind of background task Claude lists shows as. A workflow has a card of its own,
+# and a kind not named here shows as a task.
+BACKGROUND_KINDS = {"local_bash": "command", "local_agent": "agent", "remote_agent": "agent"}
 # The result statuses of an agent call that ended while its subagent works on.
 AGENT_LAUNCHED = ("async_launched", "remote_launched", "teammate_spawned")
 # The argument that best names what a tool call is about, in order of preference.
@@ -319,6 +322,11 @@ class ClaudeSession(Emitter):
         # Background tasks that ended before that message, as `(uuid, text, turn)`, where `turn`
         # is None for one that ended while no turn ran.
         self._woke: list[tuple[str, str, str | None]] = []
+        # The background tasks Claude last listed, the tool call that started each task by the
+        # task's id, and the `tasks` event last logged.
+        self._listed: list[dict] = []
+        self._task_items: dict[str, str] = {}
+        self._tasks: list[dict] | None = None
 
     # -- the contract ---------------------------------------------------------
 
@@ -400,6 +408,16 @@ class ClaudeSession(Emitter):
         except AgentError:
             run.outcome = None
             raise
+
+    def stop_task(self, item: str) -> None:
+        if item in self._runs:
+            self.stop_workflow(item)
+            return
+        task = next((task for task, call in self._task_items.items() if call == item), None)
+        if task is None:
+            raise AgentError("that task is not running here")
+        if any(listed.get("task_id") == task for listed in self._listed):
+            self._control({"subtype": "stop_task", "task_id": task})
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
@@ -746,6 +764,14 @@ class ClaudeSession(Emitter):
         elif subtype == "commands_changed":
             self._commands = message.get("commands") or []
             self._list_skills()
+        elif subtype == "task_started":
+            task, item = message.get("task_id"), message.get("tool_use_id")
+            if isinstance(task, str) and isinstance(item, str):
+                self._task_items[task] = item
+                self._list_tasks()
+        elif subtype == "background_tasks_changed":
+            self._listed = [task for task in message.get("tasks") or () if isinstance(task, dict)]
+            self._list_tasks()
         elif subtype == "task_progress":
             self._on_workflow(message)
         elif subtype == "task_notification":
@@ -766,6 +792,29 @@ class ClaudeSession(Emitter):
         elif subtype == "api_retry":
             error = message.get("error") or "the API failed"
             self._emit("notice", level="warning", text=f"Claude is retrying: {error}")
+
+    def _list_tasks(self) -> None:
+        """Logs the background tasks Claude lists as running, when they changed.
+
+        Claude can list a task before it says which tool call started it, so a task's `item`
+        is None until then.
+        """
+        tasks = []
+        for task in self._listed:
+            if task.get("task_type") == WORKFLOW_TASK:
+                continue
+            started = task.get("start_time")
+            tasks.append(
+                {
+                    "item": self._task_items.get(task.get("task_id")),
+                    "kind": BACKGROUND_KINDS.get(task.get("task_type"), "task"),
+                    "title": task.get("description") or "",
+                    "started": started / 1000 if isinstance(started, (int, float)) else None,
+                }
+            )
+        if tasks != self._tasks:
+            self._tasks = tasks
+            self._emit("tasks", tasks=tasks)
 
     def _launch_workflow(self, item: str, args, result) -> None:
         """Follows the workflow the tool call `item` started, when its `result` says it did."""
@@ -1268,6 +1317,9 @@ class ClaudeDriver:
 
     def stop_workflow(self, item: str) -> None:
         self._call("stop_workflow", item=item)
+
+    def stop_task(self, item: str) -> None:
+        self._call("stop_task", item=item)
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         self._call("approve", request=request, decision=decision, answers=answers)
