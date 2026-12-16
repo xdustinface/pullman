@@ -242,6 +242,8 @@ function reviewStep(pr) {
   if (cv.running || (flow.converge_session === "running" && !settled) || flow.review === "running")
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
   if ((said === "READY" && !cv.stale) || (flow.review === "ready" && !flow.review_stale)) return step("ok", "ready");
+  // A review of an older tree is owed again, so it outranks what GitHub says.
+  if (flow.review_stale || (cv.stale && cv.stop && cv.verdict)) return step("warn", "stale");
   if (pr.review === "APPROVED") return step("ok", "approved");
   if (pr.review === "CHANGES_REQUESTED") return step("bad", "changes");
   return step("idle", "not yet");

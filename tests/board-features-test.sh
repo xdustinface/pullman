@@ -516,6 +516,12 @@ const target = { dataset: { stepRun: "selfreview", pr: "407" }, closest: sel => 
 let stopped = false;
 (document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() { stopped = true; } }));
 console.log("click", ran.join(), stopped);
+const reviewWord = () => cardSteps(pull(412)).find(s => s.key === "review").word;
+WFLOW["412"] = { review: "ready", review_stale: true };
+const staleReview = reviewWord();
+WFLOW["412"] = { converge: { stale: true, stop: "ready", verdict: "READY", stage: "converge" } };
+console.log("stale", staleReview, reviewWord());
+delete WFLOW["412"];
 JS
 )
 	expect "done Review:ok:approved Checks:ok:12/12 Self-review:ok:done Merge:ok:up to date" \
@@ -533,6 +539,7 @@ JS
 	expect "labels false true" "the card's labels leave out the ones a step reads"
 	expect "press false true" "only a step with a fitting button is drawn as a press, naming the button and the pull request"
 	expect "click selfreview 407 true" "and pressing it runs that button without opening the card"
+	expect "stale stale stale" "a review or converge verdict of an older tree reads stale on the Review step, over GitHub's approval"
 
 	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = makeFixture(false);
