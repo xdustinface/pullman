@@ -250,6 +250,10 @@ let WFLOW_INFLIGHT = false;
 // one took. A button press ignores it.
 let WFLOW_NEXT_AT = 0;
 const WFLOW_MAX_GAP_MS = 30000;
+// Settles once the first workflow answer, or its failure, is in. Only that answer says
+// which sessions open in the agent view, so the boot's view restore waits for it.
+let firstWorkflowDone = null;
+const FIRST_WORKFLOW = new Promise(done => { firstWorkflowDone = done; });
 
 async function refreshWorkflow(force) {
   if (WFLOW_INFLIGHT) return;
@@ -273,8 +277,9 @@ async function refreshWorkflow(force) {
     const took = performance.now() - startedAt;
     WFLOW_NEXT_AT = performance.now() + Math.min(WFLOW_MAX_GAP_MS, took);
   }
+  firstWorkflowDone();
   if (!body) return;
-  setAgentSessions(body.agent_sessions);
+  setAgentSessions(body.agent_sessions, startedAt);
   // The whole answer, not just the workflow: which pull requests are busy changes
   // on its own.
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],

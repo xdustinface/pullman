@@ -3,7 +3,8 @@
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
-// The view restore waits for the first snapshot, which the views render from.
+// The view restore waits for the first snapshot, which the views render from, and for the
+// first workflow answer, which says which sessions open in the agent view.
 // The fixture honours the hash too, so `?fixture=1#pr=<n>` opens that pull request.
 if (FIXTURE) {
   const fixture = document.createElement("script");
@@ -12,12 +13,12 @@ if (FIXTURE) {
     FIXTURE_STATE = makeFixture(SCENARIO === "calm");
     // Ages are frozen so two screenshots of the fixture are comparable.
     FETCHED_AT = Date.now() / 1000;
-    poll().then(bootViews);
+    poll().then(() => FIRST_WORKFLOW).then(bootViews);
   });
   fixture.addEventListener("error", () => showBootError("the fixture script did not load"));
   document.head.append(fixture);
 } else {
-  poll().then(bootViews);
+  poll().then(() => FIRST_WORKFLOW).then(bootViews);
   setInterval(poll, 2000);
 }
 setInterval(tickAges, 1000);
