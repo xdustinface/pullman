@@ -2508,10 +2508,14 @@ a.pvsha:hover { color: var(--accent); }
 .pvtreelist { overflow: auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1px; }
 .pvtr { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px 5px calc(8px + var(--d) * 12px); border: 0;
   background: none; border-radius: var(--r-sm); color: var(--ink2); font: 13px var(--ui); text-align: left; }
-.pvtr.file { cursor: pointer; }
-.pvtr.file:hover { background: var(--surf3); }
+.pvtr.file, .pvtr.dir { cursor: pointer; }
+.pvtr.file:hover, .pvtr.dir:hover { background: var(--surf3); }
 .pvtr.on { background: var(--accent-wash); color: var(--ink); box-shadow: inset 2px 0 var(--accent); }
 .pvtr.dir { color: var(--mut); }
+.pvtr.dir > .pvicon:first-child { width: 12px; height: 12px; transition: transform .12s; }
+/* A file row leaves the width of a folder's chevron, so its icon lines up with the folder icons beside it. */
+.pvtr.file { padding-left: calc(27px + var(--d) * 12px); }
+.pvtr.dir.open > .pvicon:first-child { transform: rotate(90deg); }
 .pvtr.viewed .nm { color: var(--faint); }
 .pvtr.viewed .pvicon { color: var(--ok); }
 .pvtr .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

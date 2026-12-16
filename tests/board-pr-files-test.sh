@@ -163,7 +163,18 @@ console.log("tree", treeRows("android/app/src/A.kt", "android/app/src/ui/B.kt", 
 FILES_UI.filter = "b.kt";
 console.log("filtered", treeRows("android/app/src/A.kt", "android/app/src/ui/B.kt"));
 FILES_UI.filter = "";
-console.log("tips", [...fileTreeHTML([{ path: 'a/<b>/"c"/x.md' }, { path: "a/d/y.md" }]).matchAll(/class="pvtr dir"[^>]*? title="([^"]*)"/g)].map(m => m[1]).join(" "));
+const closedTree = ["android/app/src/A.kt", "android/app/src/ui/B.kt", "docs/a/x.md", "docs/b/y.md", "top.txt"];
+FILES_UI.closed = new Set(["android/app/src", "docs/a"]);
+console.log("shut", treeRows(...closedTree));
+console.log("expanded", [...fileTreeHTML(closedTree.slice(0, 3).map(path => ({ path })))
+  .matchAll(/data-path=\x22([^\x22]*)[^>]*aria-expanded=\x22(\w+)/g)].map(m => `${m[1]}=${m[2]}`).join(" "));
+FILES_UI.filter = "x.md";
+console.log("closedfiltered", treeRows(...closedTree));
+FILES_UI.filter = "";
+resetFilesUI("1");
+console.log("reopened", FILES_UI.closed.size);
+PR_FILES = { number: "1" };
+console.log("tips", [...fileTreeHTML([{ path: 'a/<b>/"c"/x.md' }, { path: "a/d/y.md" }]).matchAll(/class="pvtr dir open"[^>]*? title="([^"]*)"/g)].map(m => m[1]).join(" "));
 
 STATE = makeFixture(false);
 for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
@@ -303,6 +314,13 @@ fetch = async (url, opts) => {
   boxes[".pvtreelist"].scrollTop = 70;
   renderPRFiles(true);
   console.log("scroll", boxes[".pvdiffs"].scrollTop, boxes[".pvtreelist"].scrollTop);
+  // A folder click redraws the tree alone, so the diffs keep their scroll.
+  const clickDir = path => pane.dispatchEvent({ type: "click", target: { closest: () => ({ dataset: { pvf: "dir", path } }) } });
+  const diffsBox = boxes[".pvdiffs"];
+  clickDir("docs");
+  const shut = boxes[".pvtreelist"].innerHTML;
+  clickDir("docs");
+  console.log("dirclick", !shut.includes("a.md"), boxes[".pvtreelist"].innerHTML.includes("a.md"), boxes[".pvdiffs"] === diffsBox, diffsBox.scrollTop);
   // src/x.rs starts at 40px, below the folded docs/a.md.
   const toggleFold = path => pane.dispatchEvent({ type: "click", target: { closest: () => ({ dataset: { pvf: "fold", path } }) } });
   const foldedFrom = async (scrollTop, fold) => {
@@ -368,6 +386,10 @@ JS
 	expect "cased foo/a foo/c Foo/b" "folders that differ only in case keep their files together"
 	expect "tree 0:.github/workflows 1:ci.yml 0:android/app/src 1:ui 2:B.kt 1:A.kt 0:docs 1:a 2:x.md 1:b 2:y.md 0:top.txt" "folders that hold only one other folder share a row"
 	expect "filtered 0:android/app/src/ui 1:B.kt" "folder rows join again for the files a filter leaves"
+	expect "shut 0:android/app/src 0:docs 1:a 1:b 2:y.md 0:top.txt" "a closed folder hides what it holds, a joined row closes as one"
+	expect "expanded android/app/src=false docs/a=false" "a folder row says whether it is open"
+	expect "closedfiltered 0:docs/a 1:x.md" "a filter opens the closed folders, so no match is hidden"
+	expect "reopened 0" "another pull request opens with every folder open"
 	expect "tips a a/&lt;b&gt;/&quot;c&quot; a/d" "a folder row's tooltip is its full path, escaped"
 	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, and the tab counts the files"
 	expect "drawn true true 1" "the tab shows the viewed count, folds the viewed file and says when GitHub has no diff"
@@ -386,6 +408,7 @@ JS
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"
+	expect "dirclick true true true 30" "a folder click closes and opens it and leaves the diffs and their scroll alone"
 	expect "folded 40 40 10 2050" "folding a file while scrolled inside it goes to its header, and any other fold keeps the scroll"
 	expect "closed false 3" "a read that ends after the view closed still settles"
 	expect "ahead true true true" "files GitHub answered for another head are read again after a minute, or at once when the board's head moves"
