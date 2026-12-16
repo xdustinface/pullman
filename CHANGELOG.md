@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- The Files changed tab no longer colours a line that opens with a dereference, such as Rust's `*entry = Entry::new(now);`, as a comment. Only a line opening with `*` and then a space or `/` is read as part of a block comment. A Rust lifetime such as `'a` no longer starts a string that runs to the next quote.
 - The Files changed tab marks the changed words inside a changed line, the way GitHub does. Where a change removes as many lines as it adds, each removed line is paired with its added line and the words that differ are shaded in a stronger red or green.
 - A pull request whose worktree is in the middle of a rebase, such as one stopped on a conflict, keeps its worktree on the board. Its card offers Hand over and its session again. Git reports such a worktree as detached, so the board used to treat the pull request as having no worktree until the rebase finished.
 - Code in the pull request view's Files changed tab is drawn as code again: in the monospace font, with tight lines and the green or red across the whole line. The style of the Conversation tab's new review lines had leaked onto it.
