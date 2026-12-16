@@ -39,6 +39,8 @@ SEARCH_BODY_MAX = 6000
 SEARCH_QUERY_MIN = 3
 SEARCH_QUERY_MAX = 120
 SEARCH_TTL_SECONDS = 120
+# The search cache is emptied at this size, since every query and page is a new key.
+SEARCHES_HELD_MAX = 200
 # The Pull requests tab's page, and the most results GitHub's search answers for a query.
 PULL_LIST_PAGE = 25
 SEARCH_CAP = 1000
@@ -412,8 +414,14 @@ class GitHubPRProvider:
         found = balance_search(issues or [], pulls or [])
         # Cached only when both kinds answered, or a failed kind would stay missing.
         if issues is not None and pulls is not None:
-            self._searches[wanted] = (now, found)
+            self._hold_search(wanted, now, found)
         return found
+
+    def _hold_search(self, key: str, now: float, found: list | dict) -> None:
+        """Caches one search's answer, emptying the cache first once it is full."""
+        if len(self._searches) >= SEARCHES_HELD_MAX:
+            self._searches = {}
+        self._searches[key] = (now, found)
 
     def _search_kind(self, kind: str, wanted: str) -> list[dict] | None:
         """Returns one kind's matches, newest first, or None if GitHub did not answer."""
@@ -641,7 +649,7 @@ class GitHubPRProvider:
                 self._pull_list_row(i, facts.get(k) or {}) for i, k in zip(items, keys, strict=True)
             ],
         }
-        self._searches[key] = (now, listing)
+        self._hold_search(key, now, listing)
         return listing
 
     @classmethod

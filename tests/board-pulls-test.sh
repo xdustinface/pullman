@@ -92,6 +92,9 @@ print("merged", r2["state"], r2["closed"], r2["draft"], r2["bot"])
 print("one read", len(calls))
 g.pull_list({"state": "open"}, 3)
 print("cached", len(calls))
+for n in range(gh.SEARCHES_HELD_MAX):
+    g.pull_list({"q": f"text {n}"}, 1)
+print("bounded", 0 < len(g._searches) <= gh.SEARCHES_HELD_MAX)
 FAIL = True
 g = gh.GitHubPRProvider(Cfg())
 print("failed", g.pull_list({}, 1), len(g._searches))
@@ -104,6 +107,7 @@ expect "facts APPROVED failure 5 2  None" "the review state, checks and size com
 expect "merged merged 2026-12-05T08:00:00Z True True" "a merged pull request is dated by its merge, and a bot is marked"
 expect "one read 2" "a page costs one search and one read for its facts"
 expect "cached 2" "the same page asked again comes from the cache"
+expect "bounded True" "the cache is emptied once it holds its most searches"
 expect "failed None 0" "a failed read answers nothing and caches nothing"
 
 echo
