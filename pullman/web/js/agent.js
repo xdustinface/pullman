@@ -1260,7 +1260,8 @@ function mountAgentView(host, opts) {
 /* Sizes the composer to its text, up to half the view's height. Past that it scrolls. */
 function agentFitComposer() {
   const v = AGENT_VIEW;
-  if (!v) return;
+  // A hidden box reports no height, so it is sized when it shows again.
+  if (!v || el("agv-cp").hidden) return;
   const box = el("agv-in");
   agentPinned(el("agv-tx"), () => {
     // A box at its old height reports at least that height, so it could never shrink.
@@ -1398,7 +1399,10 @@ function agentDraw(v) {
   // While the agent asks, the composer gives way, so the answers are the only way on.
   // It stays while the reader types in it, so their next keys never pick an answer.
   const asking = busy && reqs.length > 0 && document.activeElement !== el("agv-in");
-  el("agv-cp").hidden = asking;
+  const cp = el("agv-cp");
+  const shown = cp.hidden && !asking;
+  cp.hidden = asking;
+  if (shown) agentFitComposer();
   el("agv-note").innerHTML = asking
     ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
     : reqs.length
