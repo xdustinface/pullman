@@ -233,7 +233,8 @@ check_noise_seconds = 5.0
 # command = "/pr-audit {pr}"
 # hint    = "Read-only audit: mixed concerns and test quality"
 #
-# A button with `run` instead of `command` opens no session: the board runs the
+# A button with `run` instead of `command` sits beside Self-reviewed and Merge
+# and opens no session: the board runs the
 # shell command itself in the main checkout and says whether it worked. It may
 # also name `{head}`, the head commit, and `gh` acts on [github] repo. `when`
 # draws it only on a "draft" or a "ready" pull request, and `confirm` asks first.
