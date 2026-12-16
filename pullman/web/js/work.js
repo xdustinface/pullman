@@ -10,6 +10,8 @@ let WORK_ON = false;
 let WORK_CARDS = {};
 // The cards whose finished pull requests are listed rather than counted.
 const WORK_UNFOLDED = new Set();
+// The cards whose prompt shows whole rather than in two lines.
+const WORK_PROMPTS_OPEN = new Set();
 
 /* Each stage's name and its step on the bar, 0 for one that has no bar. */
 const WORK_STAGES = {
@@ -86,6 +88,7 @@ function workPRList(t) {
 const WORK_BYS = { category: "Category", stage: "Stage", time: "Last opened", created: "Created" };
 /* What "Cards show" offers: its words, and whether it is on until the reader says otherwise. */
 const WORK_PARTS = {
+  prompt: ["Your prompt, under its title", true],
   stage: ["Stage", true],
   prs: ["Pull requests", true],
   said: ["What the agent said last", true],
@@ -132,6 +135,24 @@ function workModel(t) {
   return t.model ? `<span title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">${esc(modelName(t.model))}</span>` : "";
 }
 
+/* The card's prompt under its title, in two lines until clicked, or "" when the title is the
+   prompt or only repeats it. */
+function workPrompt(t) {
+  const name = t.title || t.auto_title, words = promptWords(t.prompt || "");
+  if (!workShows("prompt") || !name || words.toLowerCase().includes(name.toLowerCase())) return "";
+  const open = WORK_PROMPTS_OPEN.has(t.id);
+  return `<button class="wq" data-todo="workprompt" data-id="${esc(t.id)}" aria-expanded="${open}"`
+    + ` title="${open ? "Fold your prompt" : "Your prompt. Click to read it all"}"><span class="tx">${esc(words)}</span>`
+    + `<span class="more">${open ? "Show less" : "Show all"}</span></button>`;
+}
+
+/* Marks each prompt longer than its two lines, so only those offer to show it all. */
+function markLongPrompts(host) {
+  host.querySelectorAll(".wq .tx").forEach(tx => {
+    tx.parentElement.classList.toggle("long", tx.scrollHeight > 2 * parseFloat(getComputedStyle(tx).lineHeight) + 1);
+  });
+}
+
 function workFactLine(t) {
   const facts = workFacts(t), branch = (WORK_CARDS[t.id] || {}).branch;
   return [
@@ -154,7 +175,7 @@ function workCard(t) {
       <button class="wname" data-todo="${open}" data-id="${id}">${esc(cardName(t))}</button>
       <span class="age">${ageSpan(workAt(t), "", true)}</span>
       <button class="wmore" data-work-menu="card" data-id="${id}" aria-label="Pin, name, edit or remove this card" title="Pin, name, edit or remove">⋯</button></div>
-    ${workShows("stage") && workBy() !== "stage" ? stageBar(t) : ""}
+    ${workPrompt(t)}${workShows("stage") && workBy() !== "stage" ? stageBar(t) : ""}
     ${says ? `<div class="ws">${says}</div>` : ""}${failed ? `<div class="ws">${failed}</div>` : ""}
     ${workShows("prs") ? workPRList(t) : ""}${facts ? `<div class="wf">${facts}</div>` : ""}
     ${!t.session ? `<div><button class="rbtn tiny" data-todo="start" data-id="${id}">Start</button></div>`
@@ -257,6 +278,7 @@ function renderWork() {
       open ? `<span class="o" title="${open} open pull request${open === 1 ? "" : "s"}">${refIcon("open")}${open}</span>` : ""
     }<span class="c">${cards.length}</span></h3><div class="list">${cards.map(workCard).join("")}</div></section>`;
   }).join("") || workEmpty(all));
+  markLongPrompts(host);
   host.scrollLeft = at;
   host.querySelectorAll(".wcol").forEach(c => { c.lastElementChild.scrollTop = tops.get(c.dataset.col) || 0; });
   tickAges();
@@ -525,7 +547,8 @@ function workKey(ev) {
   return true;
 }
 
-function toggleWorkPRs(id) {
-  if (!WORK_UNFOLDED.delete(id)) WORK_UNFOLDED.add(id);
+/* Opens or folds what `folds` holds for card `id`. */
+function toggleWorkFold(folds, id) {
+  if (!folds.delete(id)) folds.add(id);
   renderWork();
 }

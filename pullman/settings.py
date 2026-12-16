@@ -343,7 +343,7 @@ def set_keys(value: object) -> dict[str, str]:
 WORK_COLUMNS = ("stage", "category", "time", "created")
 # The parts of a work card that can be turned on and off.
 WORK_PARTS = frozenset(
-    ("stage", "prs", "said", "branch", "gone", "context", "turns", "subagents", "files")
+    ("prompt", "stage", "prs", "said", "branch", "gone", "context", "turns", "subagents", "files")
 )
 
 
