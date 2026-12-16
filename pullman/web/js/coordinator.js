@@ -14,6 +14,10 @@ let COORD_LOG_KEY = null;
 const COORD_FOLD = new Map();
 // Answers sent, by `coordKey`, until the coordinator's report drops the question.
 const COORD_ANSWERED = new Map();
+// Sends still waiting on the board, by `coordKey`, or `COORD_MSG` for the message box.
+// The board answers only once the paste shows on screen, so a second click would send twice.
+const COORD_SENDING = new Set();
+const COORD_MSG = "message";
 // What the reader typed or ticked on a question card, by `coordKey`. Kept out of the
 // drawn markup, so typing never causes a redraw. A redraw still replaces the inputs,
 // so `restoreCoordInputs` puts this back, with the focus and caret.
@@ -277,7 +281,13 @@ async function answerCoordinator(index, answer) {
   const need = (((coordState() || {}).report || {}).needs_you || [])[index];
   if (!need || !answer.trim()) return;
   const key = coordKey(need);
-  if (!await tellCoordinator(coordAnswerText(need, answer.trim(), COORD_KEEP.has(key)))) return;
+  if (COORD_SENDING.has(key)) return;
+  COORD_SENDING.add(key);
+  try {
+    if (!await tellCoordinator(coordAnswerText(need, answer.trim(), COORD_KEEP.has(key)))) return;
+  } finally {
+    COORD_SENDING.delete(key);
+  }
   COORD_ANSWERED.set(key, answer.trim());
   COORD_OWN.delete(key);
   COORD_KEEP.delete(key);
@@ -286,8 +296,14 @@ async function answerCoordinator(index, answer) {
 
 async function sendCoordMessage() {
   const box = el("cv-msg");
-  if (!box || !box.value.trim()) return;
-  if (await tellCoordinator(box.value.trim())) box.value = "";
+  if (!box || !box.value.trim() || COORD_SENDING.has(COORD_MSG)) return;
+  const text = box.value.trim();
+  COORD_SENDING.add(COORD_MSG);
+  try {
+    if (await tellCoordinator(text) && box.value.trim() === text) box.value = "";
+  } finally {
+    COORD_SENDING.delete(COORD_MSG);
+  }
 }
 
 async function toggleCoordMerging() {
