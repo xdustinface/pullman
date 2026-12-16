@@ -1184,6 +1184,13 @@ function mountAgentView(host, opts) {
   mountPathTarget(el("agv-in"), text => {
     if (AGENT_VIEW && AGENT_VIEW.session === opts.session) { insertAtCaret(el("agv-in"), text); agentKeepDraft(); }
   });
+  // A question's own answer is drawn again on every event, so the path goes to its latest copy.
+  mountPathTarget(el("agv-tx"), (text, box) => {
+    if (!AGENT_VIEW || AGENT_VIEW.session !== opts.session) return;
+    const now = box.isConnected ? box
+      : AGENT_VIEW.host.querySelector(`[data-agown="${box.dataset.agown}"][data-q="${box.dataset.q}"]`);
+    if (now) insertAtCaret(now, text);
+  }, "[data-agown]");
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
   agentEvents(opts.events || []);
