@@ -1068,7 +1068,7 @@ const pvSha = (sha, pr) => extLink(sha && pr && pr.url ? `${pr.url.replace(/\/pu
 // Text as GitHub rendered it, made safe by the server. The sample data and text that is
 // not on GitHub yet hold markdown instead.
 const pvBody = c => `<div class="md gh"${c.id ? ` data-body="${esc(c.id)}"` : ""}>${c.html == null ? prMarkdown(c.body) : markLinks(c.html)}</div>`;
-const pvSaid = c => !!(c.html || c.body);
+const pvSaid = c => !!(c.html == null ? c.body : c.html);
 
 /* The comments the Conversation tab's pill counts: plain comments, review bodies
    and every comment in a thread. */
@@ -1237,12 +1237,14 @@ function prTaskHome() {
   return {
     route: "/api/pr/task",
     name: { pr: number },
+    texts: "/api/pr/text",
     data() {
       const { data, opening } = PR_CONV.get(number) || {};
       return data || opening;
     },
+    draw: () => redrawReview(number),
     done(failed) {
-      redrawReview(number);
+      this.draw();
       const entry = PR_CONV.get(number);
       if (failed || (entry && entry.busy)) refreshConversation(number, prByNumber(number), true);
     },
@@ -1257,7 +1259,7 @@ function taskChange(ev, home) {
 
 function pvCard(e, head) {
   return `<div class="pvit">${pvAvatar(e.author, e.bot)}<div class="pvcard">
-    <div class="pvcard-h">${head}</div><div class="pvcard-b">${pvBody(e)}</div></div></div>`;
+    <div class="pvcard-h">${head}${pvMore(e)}</div><div class="pvcard-b">${pvText(e)}</div></div></div>`;
 }
 
 const pvEvent = (glyph, html, tone = "") =>
@@ -1294,7 +1296,7 @@ function pvThread(t, inFiles = false) {
       + (t.resolved ? `<span class="pvth-who">${said}</span>${fold}` : "") + `</div>`;
   const chip = t.pending ? `<span class="chip warn">Pending</span>` : "";
   const list = open ? (inFiles ? "" : pvExcerpt(t.excerpt)) + `<div class="pvth-list">${t.comments.map(c => `<div class="pvcm">${pvAvatar(c.author, c.bot, "sm")}
-    <div class="pvcm-b"><div class="pvcm-h">${pvWho(c)}${pvAgo(c.at)}${chip}</div>${pvBody(c)}</div></div>`).join("")}</div>`
+    <div class="pvcm-b"><div class="pvcm-h">${pvWho(c)}${pvAgo(c.at)}${chip}${pvMore(c)}</div>${pvText(c)}</div></div>`).join("")}</div>`
     + reviewFoot(t) : "";
   const card = `<div class="pvthread${open ? "" : " folded"}" data-thread="${esc(t.id)}">${head}${list}</div>`;
   return inFiles ? card : `<div class="pvit">${pvAvatar(first.author, first.bot)}${card}</div>`;
@@ -1341,11 +1343,11 @@ function drawConversation(number) {
   av.innerHTML = pvFace(author, !!(opening && opening.bot));
   av.title = author;
   av.classList.toggle("bot", !!(opening && opening.bot));
-  el("pv-desc-h").innerHTML = author
-    ? `${pvWho({ author, bot: opening && opening.bot })} opened this pull request ${pvAgo(created)}<span class="sp"></span><span class="chip">Author</span>`
-    : "<b>Description</b>";
   const description = opening && opening.description;
-  writeTexts(el("pv-desc-body"), description && pvSaid(description) ? pvBody(description)
+  el("pv-desc-h").innerHTML = (author
+    ? `${pvWho({ author, bot: opening && opening.bot })} opened this pull request ${pvAgo(created)}<span class="sp"></span><span class="chip">Author</span>`
+    : "<b>Description</b>") + pvMore(description);
+  writeTexts(el("pv-desc-body"), description && (pvSaid(description) || TEXT_EDITING.has(description.id)) ? pvText(description)
     : `<div class="empty">${description ? "This pull request has no description."
       // The page is read from disk, so it can be newer than the board process behind it.
       : conv ? "The running board is older than this page and sent no description. Restart the board to read it."

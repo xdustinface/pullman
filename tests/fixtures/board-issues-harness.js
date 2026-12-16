@@ -265,7 +265,7 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
     children: [], pulls: [ROWS[1].pull], timeline: [
       { kind: "labels", author: "ana", at, added: [{ name: "web", color: "ff0000" }], removed: [] },
       { kind: "closed", author: "ana", at, reason: "not_planned", ref: null },
-      { kind: "comment", author: "ben", at, id: "C", html: "<p>Said</p>", digest: "d" }] };
+      { kind: "comment", author: "ben", at, id: "C", html: "<p>Said</p>", digest: "d", url: "u", can: ["hide"] }] };
   reply = () => full;
   press("Enter");
   check("Enter opens the issue over the list", !el("issueview").hidden && ISSUE_OPEN === "12" && location.hash === "#issue=12", location.hash);
@@ -274,6 +274,19 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("the view draws the description and the timeline",
     ["Body", "Said", "closed this as not planned", "added"].every(t => body.includes(t)), body);
   check("the bar offers the pull request", el("iv-acts").innerHTML.includes("Open #90"));
+  // A comment's menu writes through the issue's own route.
+  const inIssue = data => ({ target: { closest: sel => (sel === "#issueview" ? {} : sel === "#text-menu" ? (data.textAct ? {} : null)
+    : sel === (data.textMenu ? "[data-text-menu]" : "[data-text-act]") ? { dataset: data, closest: () => ({}), getBoundingClientRect: () => ({}) } : null) } });
+  const reading = fetch, sent = [];
+  fetch = async (url, opts = {}) => (opts.method === "POST" ? (sent.push([url, JSON.parse(opts.body)]), { ok: true, status: 200, json: async () => ({ ok: true, text: {} }) }) : reading(url));
+  textClick(inIssue({ textMenu: "C" }));
+  textClick(inIssue({ textAct: "reasons", id: "C" }));
+  textClick(inIssue({ textAct: "hide", id: "C", reason: "SPAM" }));
+  await settle();
+  fetch = reading;
+  check("a comment's menu hides it through the issue's route",
+    el("iv-tl").innerHTML.includes('data-text-menu="C"') && JSON.stringify(sent) === '[["/api/issue/text",{"number":"12","id":"C","act":"hide","digest":"d","reason":"SPAM"}]]'
+    && el("iv-tl").innerHTML.includes("This comment was marked as spam."), JSON.stringify(sent));
   check("other issues of the same type and area are named", body.includes("Looks related") && body.includes("date picker"));
   const menuButton = (isConnected, left) => ({ isConnected, dataset: { issueMenu: "setlabel", issueOne: "12" },
     getBoundingClientRect() { return this.isConnected ? { bottom: 300, left } : { bottom: 0, left: 0 }; } });

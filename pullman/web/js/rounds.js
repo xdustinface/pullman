@@ -48,8 +48,9 @@ function convRounds(timeline) {
 }
 
 /* The paragraphs and list items of a text as plain words, without what it folds away, its
-   alerts and its task boxes. `bold` says the whole of one is bold. */
+   alerts and its task boxes. `bold` says the whole of one is bold. A hidden text has none. */
 function plainLines(c) {
+  if (c.hidden) return [];
   let html = c.html == null ? prMarkdown(c.body || "") : c.html;
   for (let was = ""; was !== html;) {
     was = html;

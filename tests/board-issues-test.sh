@@ -282,6 +282,12 @@ check("and one in the description",
       "may not" in (refused(lambda: p.set_task("1", "N1", 0, True, digest)) or "") and "updateIssue(" in calls[-1], calls[-1])
 check("a text of another issue is refused", "not part of #2" in (refused(lambda: p.set_task("2", "N1", 0, True, digest)) or ""))
 check("a text that changed is left alone", p.set_task("1", "N1", 0, True, "0" * 16) is None)
+text.update(__typename="IssueComment")
+refuse = ""
+p._issues["1"] = (0.0, {})
+check("a comment is hidden through the issue's provider, and the next read is fresh",
+      p.set_text("1", "N1", "hide", "", "", "OUTDATED") == {} and "minimizeComment" in calls[-1] and "1" not in p._issues, calls[-1])
+check("and one of another issue is refused", "not part of #2" in (refused(lambda: p.set_text("2", "N1", "delete", "", "", "")) or ""))
 
 refuse = "closeIssue"
 check("a refused close says why and keeps the row",
