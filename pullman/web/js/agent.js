@@ -1553,10 +1553,37 @@ function agentSentTexts(v) {
   return typed.concat(v.queued).filter((t, i, all) => t !== all[i - 1]);
 }
 
+const ROW_MIRROR_STYLES = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "wordSpacing",
+  "lineHeight", "tabSize", "textTransform", "textIndent", "overflowWrap", "wordBreak", "paddingLeft", "paddingRight"];
+
+/* Returns the top of the row on screen that each of the ascending caret positions `points`
+   in the text field `box` sits on, counting the rows a long line wraps into. A hidden copy
+   of the field lays out the same text at the same width to find them. */
+function textRowTops(box, points) {
+  const css = getComputedStyle(box);
+  const mirror = document.createElement("div");
+  ROW_MIRROR_STYLES.forEach(k => { mirror.style[k] = css[k]; });
+  Object.assign(mirror.style, { position: "absolute", visibility: "hidden", top: "0", left: "-9999px",
+    boxSizing: "border-box", width: `${box.clientWidth}px`, whiteSpace: "pre-wrap" });
+  // Each mark holds the text after its point, so a point where a line wraps reads as the
+  // lower row, where the browser draws the caret. An empty mark could sit on either.
+  const marks = points.map((p, i) => {
+    const mark = document.createElement("span");
+    mark.textContent = box.value.slice(p, points[i + 1]) || "​";
+    return mark;
+  });
+  mirror.append(box.value.slice(0, points[0]), ...marks);
+  document.body.appendChild(mirror);
+  const tops = marks.map(mark => mark.offsetTop);
+  mirror.remove();
+  return tops;
+}
+
 /* Steps the composer to the previous (`-1`) or next (`1`) message sent in this session,
-   as Claude's terminal does on Up and Down. It moves only from the first line up or the
-   last line down, so the arrows still move the caret inside a longer message. Past the
-   newest message the composer gets back what was typed before. Returns whether it moved. */
+   as Claude's terminal does on Up and Down. It moves only from the first row up or the
+   last row down, wrapped rows included, so the arrows still move the caret inside a longer
+   message. Past the newest message the composer gets back what was typed before. Returns
+   whether it moved. */
 function agentRecall(step) {
   const v = AGENT_VIEW;
   const box = el("agv-in");
@@ -1564,6 +1591,11 @@ function agentRecall(step) {
   if (caret !== box.selectionEnd) return false;
   const edge = step < 0 ? box.value.slice(0, caret) : box.value.slice(caret);
   if (edge.includes("\n")) return false;
+  const ends = step < 0 ? [0, caret] : [caret, box.value.length];
+  if (ends[0] !== ends[1]) {
+    const [from, to] = textRowTops(box, ends);
+    if (from !== to) return false;
+  }
   const sent = agentSentTexts(v);
   const at = (v.recall ? v.recall.at : sent.length) + step;
   if (at < 0 || at > sent.length || (at === sent.length && !v.recall)) return false;
