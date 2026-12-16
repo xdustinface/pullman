@@ -350,10 +350,11 @@ function fileTreeHTML(files) {
       [[name, sub]] = sub.dirs;
     }
     const path = parent + up + name;
-    // A filter shows every match, so it opens the folders the reader closed.
-    const open = FILES_UI.filter.trim() || !FILES_UI.closed.has(path);
+    // A filter shows every match, so every folder stays open and its button is disabled.
+    const filtered = !!FILES_UI.filter.trim();
+    const open = filtered || !FILES_UI.closed.has(path);
     return `<button class="pvtr dir${open ? " open" : ""}" style="--d:${depth}" data-pvf="dir" data-path="${esc(path)}" title="${esc(path)}"
-      aria-expanded="${!!open}">${pvIcon(FILE_ICONS.chev)}${pvIcon(FILE_ICONS.folder)}<span class="nm">${
+      aria-expanded="${open}"${filtered ? " disabled" : ""}>${pvIcon(FILE_ICONS.chev)}${pvIcon(FILE_ICONS.folder)}<span class="nm">${
       up ? `<span class="up">${esc(up.slice(0, -1))}</span><span class="leaf">/${esc(name)}</span>` : `<span class="leaf">${esc(name)}</span>`
     }</span></button>${open ? walk(sub, depth + 1, `${path}/`) : ""}`;
   };
@@ -553,6 +554,7 @@ function wireFilesPane(pane) {
       FILES_UI.tree = !FILES_UI.tree;
       renderPRFiles(true);
     } else if (act === "dir") {
+      if (FILES_UI.filter.trim()) return;
       if (FILES_UI.closed.has(path)) FILES_UI.closed.delete(path);
       else FILES_UI.closed.add(path);
       redrawTree(pane);

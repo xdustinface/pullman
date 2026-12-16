@@ -320,7 +320,14 @@ fetch = async (url, opts) => {
   clickDir("docs");
   const shut = boxes[".pvtreelist"].innerHTML;
   clickDir("docs");
-  console.log("dirclick", !shut.includes("a.md"), boxes[".pvtreelist"].innerHTML.includes("a.md"), boxes[".pvdiffs"] === diffsBox, diffsBox.scrollTop);
+  // Under a filter every folder is open, so a click must not close one for later.
+  FILES_UI.filter = "a";
+  redrawTree(pane);
+  clickDir("docs");
+  const filtered = FILES_UI.closed.size === 0 && /data-path="docs"[^>]*disabled/.test(boxes[".pvtreelist"].innerHTML);
+  FILES_UI.filter = "";
+  redrawTree(pane);
+  console.log("dirclick", !shut.includes("a.md"), boxes[".pvtreelist"].innerHTML.includes("a.md"), boxes[".pvdiffs"] === diffsBox, diffsBox.scrollTop, filtered);
   // src/x.rs starts at 40px, below the folded docs/a.md.
   const toggleFold = path => pane.dispatchEvent({ type: "click", target: { closest: () => ({ dataset: { pvf: "fold", path } }) } });
   const foldedFrom = async (scrollTop, fold) => {
@@ -408,7 +415,7 @@ JS
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
 	expect "scroll 30 70" "a full redraw keeps the scroll of the diffs and of the tree"
-	expect "dirclick true true true 30" "a folder click closes and opens it and leaves the diffs and their scroll alone"
+	expect "dirclick true true true 30 true" "a folder click closes and opens it, leaves the diffs and their scroll alone, and does nothing under a filter"
 	expect "folded 40 40 10 2050" "folding a file while scrolled inside it goes to its header, and any other fold keeps the scroll"
 	expect "closed false 3" "a read that ends after the view closed still settles"
 	expect "ahead true true true" "files GitHub answered for another head are read again after a minute, or at once when the board's head moves"
