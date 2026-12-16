@@ -50,24 +50,33 @@
   <div class="composedim" id="compose" hidden>
     <div class="composecard" role="dialog" aria-modal="true" aria-label="New work prompt">
       <div class="composehead" id="compose-head">New work prompt<span class="mono" data-keycap="new">⌘N</span></div>
-      <textarea id="todo-prompt" placeholder="Describe the work."></textarea>
+      <div class="composefield" id="compose-field">
+        <!-- The command the prompt is typed after: the work prefix until another is picked. -->
+        <span class="composecmd" id="todo-cmd" hidden><button class="mono" id="todo-cmd-name" data-todo="cmdpick"
+          title="Pick the command this prompt is typed after"></button><button class="composecmd-x" data-todo="cmdclear"
+          title="Send the prompt as written" aria-label="Remove the command"><svg viewBox="0 0 16 16" fill="none"
+          stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></span>
+        <textarea id="todo-prompt" placeholder="Describe the work."></textarea>
+        <button class="composecmd-add mono" id="todo-cmd-add" data-todo="cmdadd" hidden></button>
+        <div class="sk" id="todo-skills" hidden></div>
+      </div>
       <!-- Only while editing a card whose session already exists. -->
       <div class="composenote" id="compose-note" hidden></div>
-      <div class="composeacts">
-        <button class="rbtn" data-todo="close">Cancel</button>
-        <!-- Ticked, the prompt is typed after `[work] prefix`. Unticked, it goes
-             into a plain session verbatim. -->
-        <label class="composeplain" id="todo-pr-label" hidden>
-          <input type="checkbox" id="todo-pr" checked> <span class="mono" id="todo-pr-prefix"></span>
-        </label>
+      <div class="composeprops">
         <!-- Opens on the board default every time, so a pick never outlives its prompt. -->
-        <select class="rbtn tiny" id="todo-model"
-          title="Which model this prompt's session runs on. Board default follows the default model in Settings."></select>
+        <label class="composechip" title="Which model this prompt's session runs on. Board default follows the default model in Settings.">
+          <span id="todo-model-logo"></span><select id="todo-model" aria-label="Model"></select></label>
         <!-- Only for a new prompt on a board with categories. -->
-        <select class="rbtn tiny" id="todo-category" title="Which Work category this card goes in" hidden></select>
+        <label class="composechip" id="todo-category-chip" title="Which Work category this card goes in" hidden><svg
+          viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path
+          d="M2 4.5c0-.6.4-1 1-1h3.2l1.4 1.5H13c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z"/></svg><select
+          id="todo-category" aria-label="Category"></select></label>
+      </div>
+      <div class="composeacts composefoot">
+        <span class="composehint">Esc to close</span>
         <span class="sp"></span>
         <button class="rbtn" id="todo-save" data-todo="add">Save</button>
-        <button class="rbtn go" data-todo="addstart">Start</button>
+        <button class="rbtn go" data-todo="addstart">Start <span class="mono" data-keycap="start"></span></button>
       </div>
     </div>
   </div>

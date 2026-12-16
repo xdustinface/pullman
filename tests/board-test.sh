@@ -2750,8 +2750,7 @@ print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
 echo "== the new prompt dialog's model is a one-prompt override =="
 # A model picked for one prompt is never remembered for later ones.
 ! grep -q 'board.workmodel' "$PAGE" && ! grep -q 'WORK_MODEL' "$PAGE" &&
-    grep -q 'if (el("todo-model")) el("todo-model").value = "";' "$PAGE" &&
-    grep -q 'const wanted = modelOptions(cardSel.value, "Board default");' "$PAGE" \
+    grep -q 'if (el("todo-model")) el("todo-model").value = "";' "$PAGE" \
     && pass "a new prompt opens on the board default and nothing stores the pick" \
     || fail "the new prompt dialog still remembers its model"
 
@@ -2775,6 +2774,103 @@ JS
         && [ "$(echo "$MENU" | sed -n 3p)" = '""' ] \
         && pass "the agent view lists its own agent's models, names the agent's default once and opens a session on that default there" \
         || fail "agent view models (got: $MENU)"
+fi
+
+echo
+echo "== the new prompt dialog types the prompt after a command =="
+
+# Whether one line of the last check's output is `$1`.
+expect() {
+    if printf '%s\n' "$OUT" | contains -xF "$1"; then pass "$2"; else fail "$2 (got: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+
+if command -v node >/dev/null 2>&1; then
+    OUT=$(page_js - 2>&1 <<'JS'
+const posted = [], toasts = [];
+fetch = async (url, opts) => { posted.push(JSON.parse(opts.body)); return { ok: true, json: async () => ({ ok: true }) }; };
+toast = msg => toasts.push(msg);
+poll = async () => {};
+STATE = { project: { work_prefix: "/pr " }, todos: [],
+  settings: { model: "", models: [{ id: "opus", label: "Opus", agent: "claude" }, { id: "codex", label: "Codex default", agent: "codex" }] },
+  skills: { claude: [{ name: "compact", description: "Compact", kind: "command" }, { name: "pr", description: "Open a PR", kind: "skill" },
+    { name: "converge", description: "Converge", kind: "skill" }] } };
+const box = el("todo-prompt");
+const halted = [];
+const key = (k, extra = {}) => composeKey({ key: k, target: box, preventDefault() {}, stopPropagation() { halted.push(k); }, ...extra });
+const type = v => { box.value = v; box.selectionStart = box.selectionEnd = v.length; box.dispatchEvent({ type: "input" }); };
+const cmd = () => el("todo-cmd").hidden ? "none" : el("todo-cmd-name").textContent;
+const rows = () => el("todo-skills").hidden ? "shut" : (el("todo-skills").innerHTML.match(/<span class="n">[^<]*/g) || []).map(n => n.slice(16)).join(" ");
+const save = async (text, how = "add") => { type(text); posted.length = 0; await todoAction(how); const p = posted[0]; return p ? `${JSON.stringify(p.prompt)} plain=${p.plain}` : "refused"; };
+(async () => {
+  await todoAction("open");
+  console.log("opens", cmd(), el("todo-cmd-add").hidden, rows());
+  const firstOption = () => el("todo-model").innerHTML.match(/<option value=""[^>]*>([^<]*)/)[1];
+  STATE.settings.model = "opus"; renderModels();
+  console.log("default", firstOption(), /plogo claude/.test(el("todo-model-logo").innerHTML));
+  STATE.settings.model = ""; renderModels();
+  console.log("default", firstOption());
+  console.log("prefix", await save("fix the bug"));
+  await todoAction("open");
+  console.log("prefix alone", await save(""));
+  await todoAction("open"); box.selectionStart = box.selectionEnd = 0; key("Backspace");
+  console.log("removed", cmd(), el("todo-cmd-add").textContent, await save("why is it slow?"));
+  await todoAction("open"); await todoAction("cmdclear");
+  type("/c");
+  console.log("typed", rows());
+  key("ArrowDown"); key("Enter");
+  console.log("picked", cmd(), JSON.stringify(box.value), await save("7"));
+  await todoAction("open"); await todoAction("cmdclear");
+  console.log("command alone", await save("/conv"), rows());
+  await todoAction("open"); await todoAction("cmdclear"); type("/Users/me/a.png");
+  console.log("a path", rows(), await save("/Users/me/a.png why"));
+  await todoAction("open"); type("keep this"); await todoAction("cmdpick");
+  console.log("all", rows(), /data-on="1"><span class="n">\/pr</.test(el("todo-skills").innerHTML));
+  key("Escape");
+  console.log("escape", rows(), halted.includes("Escape"), el("compose").hidden);
+  await todoAction("cmdpick"); key("ArrowDown"); key("Tab");
+  console.log("swapped", cmd(), JSON.stringify(box.value), await save("keep this"));
+  await todoAction("open"); el("todo-model").value = "codex"; el("todo-model").dispatchEvent({ type: "change" });
+  console.log("codex", cmd(), await save("x"));
+  await todoAction("open"); el("todo-model").value = "codex"; el("todo-model").dispatchEvent({ type: "change" }); await todoAction("cmdpick");
+  console.log("codex lists", rows(), /No commands to pick yet/.test(toasts.at(-1)));
+  await todoAction("open"); await todoAction("cmdset", "converge");
+  el("todo-model").value = "codex"; el("todo-model").dispatchEvent({ type: "change" });
+  console.log("codex call", cmd(), await save("x"));
+  STATE.todos = [{ id: "a", plain: true, prompt: "/converge 12" }, { id: "b", plain: true, prompt: "/Users/me/a.png why" },
+    { id: "c", plain: false, prompt: "do it" }, { id: "d", plain: true, prompt: "/pr\nsplit lines" }];
+  for (const id of ["a", "b", "c", "d"]) { await todoAction("edit", id); console.log("edit", id, cmd(), JSON.stringify(box.value)); }
+  await todoAction("close");
+  STATE.project.work_prefix = null;
+  await todoAction("open");
+  console.log("no prefix", cmd(), el("todo-cmd-add").hidden, await save("ship it"));
+  STATE.skills = {};
+  await todoAction("open"); await todoAction("cmdpick");
+  console.log("no skills", rows(), /No commands to pick yet/.test(toasts.at(-1)));
+})();
+JS
+)
+    expect 'opens /pr true shut' "a new prompt opens typed after the work prefix, with the command list shut"
+    expect 'default Board default · Opus true' "the board default names the model it stands for, beside its agent's logo"
+    expect 'default Board default' "and only Board default when the board sets no model"
+    expect 'prefix "fix the bug" plain=false' "and saves as a work-prefix prompt, as before"
+    expect 'prefix alone refused' "the work prefix alone is not a prompt"
+    expect 'removed none + /pr "why is it slow?" plain=true' "Backspace at the start removes the command, offers it back, and the prompt is sent as written"
+    expect 'typed /converge /compact' "a command typed at the start lists the matching skills, then the commands"
+    expect 'picked /compact "" "/compact 7" plain=true' "a row picked with the keys becomes the command and replaces what was typed to find it"
+    expect 'command alone "/conv" plain=true shut' "a command name typed but not picked is sent as written"
+    expect 'a path shut "/Users/me/a.png why" plain=true' "a path at the start lists nothing"
+    expect 'all /pr /converge /compact true' "a click on the command lists every row, the current command marked"
+    expect 'escape shut true false' "Escape shuts the list and leaves the dialog open"
+    expect 'swapped /converge "keep this" "/converge keep this" plain=true' "a command picked from the full list swaps the command and keeps the text"
+    expect 'codex $pr "x" plain=false' "on a Codex model the work prefix reads the way Codex calls a skill"
+    expect 'codex lists shut true' "and the list is Codex's own, which says when it has nothing yet"
+    expect 'codex call $converge "$converge x" plain=true' "a picked command is sent the way the prompt's agent calls it"
+    expect 'edit a /converge "12"' "a saved card's command shows as the command"
+    expect 'edit b none "/Users/me/a.png why"' "a path in a saved card is never read as a command"
+    expect 'edit c /pr "do it"' "a work-prefix card opens on the work prefix"
+    expect 'edit d /pr "split lines"' "a card that typed the work prefix itself opens on it too"
+    expect 'no prefix none true "ship it" plain=false' "a board with no work prefix opens with no command and never marks a prompt plain"
+    expect 'no skills shut true' "with no list yet, a click on the command says why nothing opens"
 fi
 
 echo
@@ -3798,9 +3894,6 @@ for name, tree_hash in (("same", "aaaa"), ("dirty", None), ("moved", "bbbb")):
     print(name, run["stale"], run["moved"])
 PROBE
 )
-expect() {
-    if printf '%s\n' "$OUT" | contains -xF "$1"; then pass "$2"; else fail "$2 (got: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
-}
 expect "same False False" "a stopped run on its own tree is neither stale nor moved"
 expect "dirty True False" "a dirty tree makes it stale, but not moved"
 expect "moved True True" "a commit past it makes it both"

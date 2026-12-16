@@ -625,7 +625,7 @@ function openViewForHash(h) {
   // Never `#work`, which is the id of the cards' element and would scroll to it.
   else if (h === "worktab") showDeck("work");
   else if (/^issue=\d+$/.test(h)) { showDeck("issues"); openIssue(h.slice(6)); }
-  else if (h === "todo") { composeReset(); el("compose").hidden = false; setViewHash("todo"); el("todo-prompt").focus(); }
+  else if (h === "todo") todoAction("open");
   else setViewHash("");
 }
 

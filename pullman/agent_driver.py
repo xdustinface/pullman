@@ -250,6 +250,26 @@ def code_changed(stamps: object) -> bool:
     return any(file_stamp(Path(path)) != stamp for path, stamp in stamps.items())
 
 
+def skills_path(agent: str) -> Path:
+    return todos.state_dir() / f"skills-{agent}.json"
+
+
+def offered_skills() -> dict[str, list[dict]]:
+    """Returns the commands and skills each agent last listed on this board, by agent.
+
+    Any session's list will do, so a new prompt can offer them before its own session runs.
+    """
+    found = {}
+    for path in sorted(todos.state_dir().glob("skills-*.json")):
+        try:
+            skills = read_state(path, list)
+        except UnreadableState:
+            continue
+        if skills:
+            found[path.stem.removeprefix("skills-")] = skills
+    return found
+
+
 def log_path(session: str) -> Path:
     return agents_dir() / f"{checked_session(session)}.ndjson"
 
@@ -517,6 +537,7 @@ class Emitter:
     """Logs a session's events, hands each to `listener` and tracks the state they report."""
 
     session: str
+    agent: str
     log: EventLog
     listener: Listener | None
     _state: str
@@ -540,6 +561,9 @@ class Emitter:
         if skills != self._skills:
             self._skills = skills
             self._emit("skills", skills=skills)
+            # A list the board cannot keep only leaves the new prompt dialog without it.
+            with contextlib.suppress(OSError):
+                write_json(skills_path(self.agent), skills)
 
 
 class Replies:

@@ -49,8 +49,10 @@ function renderModels() {
   const cardSel = el("todo-model");
   if (cardSel) {
     // Built around the current pick, so a poll mid-edit keeps it.
-    const wanted = modelOptions(cardSel.value, "Board default");
+    const board = boardSetting("model");
+    const wanted = modelOptions(cardSel.value, board ? `Board default · ${modelName(board)}` : "Board default");
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
+    renderComposeModel();
   }
 }
 
@@ -248,7 +250,168 @@ function composeReset() {
   if (note) note.hidden = true;
   const save = el("todo-save");
   if (save) save.textContent = "Save";
+  TODO_SKILLS_ALL = false;
+  if (el("todo-skills")) el("todo-skills").hidden = true;
 }
+
+/* --- the command a prompt is typed after ------------------------------------ */
+
+// The command the compose sheet's prompt is typed after, such as "/pr", or "" for none.
+let TODO_CMD = "";
+// The row the command list marks, and whether a click on the command opened it with every row.
+let TODO_SKILL = 0;
+let TODO_SKILLS_ALL = false;
+
+function workPrefixCommand() {
+  return (((STATE && STATE.project) || {}).work_prefix || "").trim();
+}
+
+/* The agent the sheet's model runs on. No model is Claude, as on the board. */
+function composeAgent() {
+  const id = (el("todo-model") || { value: "" }).value || boardSetting("model") || "";
+  const found = boardModels().find(m => m.id === id);
+  return found ? found.agent : "claude";
+}
+
+function composeSigil() {
+  return (AGENT_SPECS[composeAgent()] || AGENT_SPECS.claude).sigil;
+}
+
+/* `cmd` written the way the sheet's agent calls a skill, as the board writes the work prefix. */
+function composeCall(cmd) {
+  return /^[/$][A-Za-z0-9]/.test(cmd) ? composeSigil() + cmd.slice(1) : cmd;
+}
+
+/* The commands and skills the sheet's agent last listed on this board. */
+function composeSkills() {
+  return ((STATE && STATE.skills) || {})[composeAgent()] || [];
+}
+
+/* A saved card's command and the text after it. A plain card starts with a command only
+   when its first word is one the agent listed, so a path is never read as one. */
+function composeSplit(item) {
+  const prefix = workPrefixCommand();
+  if (!item.plain) return [prefix, item.prompt];
+  const m = /^[/$]([\w:-]+)(?:\s+|$)/.exec(item.prompt);
+  const known = m && (composeSkills().some(s => s.name === m[1]) || composeCall(m[0].trim()) === composeCall(prefix));
+  return known ? [`/${m[1]}`, item.prompt.slice(m[0].length)] : ["", item.prompt];
+}
+
+/* The prompt to store for `text` under the sheet's command, and whether it skips the work
+   prefix. A command alone is a prompt, the work prefix alone is not. */
+function composePrompt(text) {
+  const prefix = workPrefixCommand(), cmd = composeCall(TODO_CMD), body = text.trim();
+  const asPrefix = !!prefix && cmd === composeCall(prefix);
+  if (asPrefix || !cmd) return { prompt: body, plain: !!prefix && !asPrefix };
+  return { prompt: `${cmd} ${body}`.trim(), plain: !!prefix };
+}
+
+/* The rows the command list shows, or null while it is shut. */
+function composeSkillMatches() {
+  const skills = composeSkills(), sigil = composeSigil();
+  if (TODO_SKILLS_ALL) return skillMatches(skills, sigil, sigil);
+  return TODO_CMD ? null : skillMatches(skills, sigil, el("todo-prompt").value);
+}
+
+function renderComposeSkills() {
+  const box = el("todo-skills"), list = composeSkillMatches();
+  box.hidden = !list || !list.length;
+  if (box.hidden) return;
+  TODO_SKILL = Math.min(TODO_SKILL, list.length - 1);
+  renderSkillList(box, list, composeSigil(), TODO_SKILL, s => `data-todo="cmdset" data-id="${esc(s.name)}"`);
+}
+
+function renderComposeModel() {
+  const logo = el("todo-model-logo");
+  if (!logo) return;
+  const agent = composeAgent();
+  const wanted = providerLogo(agent, (AGENT_SPECS[agent] || {}).name);
+  if (logo.innerHTML !== wanted) logo.innerHTML = wanted;
+}
+
+/* Draws the command in front of the prompt, the way back to the work prefix once it is
+   removed, and the command list. */
+function renderCompose() {
+  const cmd = composeCall(TODO_CMD), prefix = workPrefixCommand();
+  el("todo-cmd").hidden = !cmd;
+  el("todo-cmd-name").textContent = cmd;
+  el("todo-cmd-add").hidden = !!cmd || !prefix;
+  el("todo-cmd-add").textContent = `+ ${composeCall(prefix)}`;
+  // The command sits over the first line, so that line starts after it.
+  el("todo-prompt").style.textIndent = cmd ? `${(el("todo-cmd").offsetWidth || 0) + 6}px` : "";
+  renderComposeModel();
+  renderComposeSkills();
+}
+
+const COMPOSE_CMD_ACTS = {
+  cmdpick() {
+    TODO_SKILLS_ALL = !TODO_SKILLS_ALL;
+    const list = composeSkillMatches() || [];
+    if (TODO_SKILLS_ALL && !list.length) {
+      TODO_SKILLS_ALL = false;
+      toast("No commands to pick yet. They show once a session on this board has started.");
+    }
+    TODO_SKILL = Math.max(0, list.findIndex(s => composeCall(`/${s.name}`) === composeCall(TODO_CMD)));
+    renderComposeSkills();
+    el("todo-prompt").focus();
+  },
+  cmdset(name) {
+    // A command picked while typing replaces what was typed to find it.
+    if (!TODO_SKILLS_ALL) el("todo-prompt").value = "";
+    TODO_CMD = `/${name}`;
+    TODO_SKILLS_ALL = false;
+    renderCompose();
+    el("todo-prompt").focus();
+  },
+  cmdclear() {
+    TODO_CMD = "";
+    TODO_SKILLS_ALL = false;
+    renderCompose();
+    el("todo-prompt").focus();
+  },
+  cmdadd() {
+    TODO_CMD = workPrefixCommand();
+    renderCompose();
+    el("todo-prompt").focus();
+  },
+};
+
+/* Handles a key in the prompt box while the command list is open, and Backspace at the
+   start, which removes the command. */
+function composeKey(ev) {
+  const list = el("todo-skills").hidden ? null : composeSkillMatches();
+  if (list && list.length && !ev.isComposing) {
+    const step = { ArrowDown: 1, ArrowUp: list.length - 1 }[ev.key];
+    if (step) { TODO_SKILL = (TODO_SKILL + step) % list.length; renderComposeSkills(); ev.preventDefault(); return; }
+    if ((ev.key === "Enter" && !ev.metaKey && !ev.ctrlKey) || ev.key === "Tab") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      COMPOSE_CMD_ACTS.cmdset(list[TODO_SKILL].name);
+      return;
+    }
+    // Shuts the list, not the sheet.
+    if (ev.key === "Escape") { TODO_SKILLS_ALL = false; el("todo-skills").hidden = true; ev.stopPropagation(); return; }
+  }
+  const box = ev.target;
+  if (ev.key === "Backspace" && TODO_CMD && box.selectionStart === 0 && box.selectionEnd === 0) {
+    ev.preventDefault();
+    COMPOSE_CMD_ACTS.cmdclear();
+  }
+}
+
+el("todo-prompt").addEventListener("keydown", composeKey);
+el("todo-prompt").addEventListener("input", () => {
+  TODO_SKILL = 0;
+  TODO_SKILLS_ALL = false;
+  renderComposeSkills();
+});
+el("todo-model").addEventListener("change", renderCompose);
+// A click anywhere else in the sheet shuts the full list.
+el("compose").addEventListener("click", ev => {
+  if (!TODO_SKILLS_ALL || ev.target.closest("#todo-skills, #todo-cmd-name")) return;
+  TODO_SKILLS_ALL = false;
+  renderComposeSkills();
+});
 
 async function postTodo(payload) {
   const res = await fetch("/api/todo", {
@@ -267,12 +430,13 @@ async function todoAction(kind, id, confirmed = null) {
     composeReset();
     el("compose").hidden = false;
     setViewHash("todo");
-    // The work-prefix opt-out is per prompt, so it resets on every open.
-    if (el("todo-pr")) el("todo-pr").checked = true;
+    // The command is per prompt, so it goes back to the work prefix on every open.
+    TODO_CMD = workPrefixCommand();
     // Rebuilt here too, for a dialog opened before the first snapshot.
     if (el("todo-category")) el("todo-category").value = "";
     renderModels();
     if (el("todo-model")) el("todo-model").value = "";
+    renderCompose();
     el("todo-prompt").focus();
     return;
   }
@@ -282,10 +446,9 @@ async function todoAction(kind, id, confirmed = null) {
     TODO_EDITING = id;
     el("compose-head").textContent = "Edit work prompt";
     el("todo-save").textContent = "Save";
-    el("todo-prompt").value = item.prompt;
-    if (el("todo-pr")) el("todo-pr").checked = !item.plain;
     renderModels();
     if (el("todo-model")) el("todo-model").value = item.model || "";
+    [TODO_CMD, el("todo-prompt").value] = composeSplit(item);
     const note = el("compose-note");
     if (note) {
       note.hidden = !item.session;
@@ -294,12 +457,14 @@ async function todoAction(kind, id, confirmed = null) {
     }
     el("compose").hidden = false;
     setViewHash("todo");
+    renderCompose();
     const box = el("todo-prompt");
     box.focus();
     box.setSelectionRange(box.value.length, box.value.length);
     return;
   }
   if (kind === "close") { el("compose").hidden = true; composeReset(); setViewHash(""); return; }
+  if (kind in COMPOSE_CMD_ACTS) { COMPOSE_CMD_ACTS[kind](id); return; }
   if (kind === "trash") { renderTrash(); el("trashdim").hidden = false; return; }
   if (kind === "trashclose") { el("trashdim").hidden = true; return; }
   if (kind === "unremove") {
@@ -321,10 +486,8 @@ async function todoAction(kind, id, confirmed = null) {
   let editedId = null;
   if (kind === "add" || kind === "addstart") {
     const box = el("todo-prompt");
-    const prompt = (box.value || "").trim();
+    const { prompt, plain } = composePrompt(box.value || "");
     if (!prompt) { toast("write the prompt first", null, true); return; }
-    // `plain` rather than `pr`, so only the opt-out travels and absent means the default.
-    const plain = !(el("todo-pr") || { checked: true }).checked;
     const model = (el("todo-model") || { value: "" }).value || null;
     if (TODO_EDITING) {
       payload = { action: "edit", id: TODO_EDITING, prompt, plain, model };
