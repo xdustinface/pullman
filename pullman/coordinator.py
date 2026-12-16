@@ -63,6 +63,9 @@ MAX_OPTIONS = 4
 # Held around every paste into the coordinator's input box. Two pastes at once land in one
 # prompt, and the second then waits for text the first Enter already sent.
 _send_lock = threading.Lock()
+# Held around every read-modify-write of `RECORD`, so the supervisor and a start from the
+# board never overwrite each other's changes.
+_record_lock = threading.Lock()
 # Said on every pass while `[coordinator] merge` is on, so switching it off holds
 # the next pass back even in a conversation that was told it was on.
 MERGING = "Merging is on for this pass (see Merging in your brief)."
@@ -425,6 +428,18 @@ def start(repo_root: Path, prompt: str, **options: object) -> common.ActionResul
         return work.start_coordinator(repo_root, prompt, **options)
 
 
+def open_session(repo_root: Path, prompt: str, **options: object) -> common.ActionResult:
+    """Opens the coordinator for the operator, recording a `start` pass when that started it."""
+    now = time.time()
+    result = start(repo_root, prompt, **options)
+    if result.message != "coordinator open":
+        with _record_lock:
+            memory = load()
+            remember_pass(memory, now, "start")
+            store(memory)
+    return result
+
+
 def tell(text: str, engine: object | None = None, now: float | None = None) -> common.ActionResult:
     """Types the operator's message into the coordinator, and records it for the board's view."""
     text = text.strip()
@@ -574,6 +589,11 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     not every pull request merging at once, and telling the session so would
     have it forget the lot.
     """
+    with _record_lock:
+        return _supervise(board, engine, now)
+
+
+def _supervise(board: object, engine: object | None, now: float | None) -> dict:
     now = time.time() if now is None else now
     cfg = board.cfg.coordinator
     memory = load()

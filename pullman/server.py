@@ -705,7 +705,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         prompt = coordinator.launch_message(
             lines, todos.main_checkout(board.cfg.repo_root), merge=coordinator.merging(cfg)
         )
-        result = coordinator.start(
+        result = coordinator.open_session(
             board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
         )
         board.forget_sessions()
