@@ -989,7 +989,8 @@ const pvIcon = path => `<svg class="pvicon" viewBox="0 0 16 16" aria-hidden="tru
 function showPRTab(tab) {
   if (!PR_TABS.some(t => t[0] === tab)) return;
   PR_TAB = tab;
-  setViewHash(prViewHash());
+  // Settings or an issue can be open over the view when a launch switches its tab. Their hash stays.
+  if (frontView() === "prview") setViewHash(prViewHash());
   REVIEW_POP.open = false;
   document.querySelectorAll("#prviewbody [data-pv-pane]").forEach(pane => {
     pane.hidden = pane.dataset.pvPane !== tab;
