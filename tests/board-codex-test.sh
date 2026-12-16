@@ -726,7 +726,13 @@ print("ok")'
 probe "the accounts panel carries Codex only when it is installed" '
 from pullman.providers.accounts import AccountsProvider
 agents.adopt("python3", "no-such-codex-here")
-shown = lambda: [p["id"] for p in AccountsProvider().read()["providers"]]
+def shown():
+    provider = AccountsProvider()
+    found = [p["id"] for p in provider.read()["providers"]]
+    # The read starts a check thread. Exiting under it prints its exception into the answer.
+    if provider.checker.running():
+        provider.checker._thread.join()
+    return found
 if shown() != ["claude"]:
     raise SystemExit("without Codex: " + repr(shown()))
 agents.adopt("python3", str(pathlib.Path.home() / "fake-codex") + " --some-flag")
