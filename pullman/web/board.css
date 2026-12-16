@@ -772,8 +772,8 @@ button { font: inherit; color: inherit; }
 .composecmd-x { display: grid; place-items: center; width: 20px; opacity: .65; border-radius: 0 var(--r-sm) var(--r-sm) 0; }
 .composecmd-x:hover { opacity: 1; background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .composecmd-x svg { width: 10px; height: 10px; }
-.composecmd-add { position: absolute; right: 22px; bottom: 8px; font-size: 12px; color: var(--faint); cursor: pointer;
-  border: 1px dashed var(--line2); background: transparent; border-radius: var(--r-sm); padding: 2px 8px; }
+.composecmd-add { height: 28px; font-size: 12px; color: var(--faint); cursor: pointer;
+  border: 1px dashed var(--line2); background: transparent; border-radius: var(--r-sm); padding: 0 10px; }
 .composecmd-add:hover { color: var(--accent); border-color: var(--accent); }
 .composecmd[hidden], .composecmd-add[hidden] { display: none; }
 /* Under the box, where it covers nothing being typed. */

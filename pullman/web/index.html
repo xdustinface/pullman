@@ -57,12 +57,12 @@
           title="Send the prompt as written" aria-label="Remove the command"><svg viewBox="0 0 16 16" fill="none"
           stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></span>
         <textarea id="todo-prompt" placeholder="Describe the work."></textarea>
-        <button class="composecmd-add mono" id="todo-cmd-add" data-todo="cmdadd" hidden></button>
         <div class="sk" id="todo-skills" hidden></div>
       </div>
       <!-- Only while editing a card whose session already exists. -->
       <div class="composenote" id="compose-note" hidden></div>
       <div class="composeprops">
+        <button class="composecmd-add mono" id="todo-cmd-add" data-todo="cmdadd" hidden></button>
         <!-- Opens on the board default every time, so a pick never outlives its prompt. -->
         <label class="composechip" title="Which model this prompt's session runs on. Board default follows the default model in Settings.">
           <span id="todo-model-logo"></span><select id="todo-model" aria-label="Model"></select></label>

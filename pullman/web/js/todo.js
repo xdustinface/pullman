@@ -330,6 +330,14 @@ function renderComposeModel() {
   if (logo.innerHTML !== wanted) logo.innerHTML = wanted;
 }
 
+/* Moves the command with the prompt's first line as the box scrolls, and cuts off the part
+   that has scrolled past the box's top edge. */
+function placeComposeCmd() {
+  const tag = el("todo-cmd"), top = el("todo-prompt").scrollTop;
+  tag.style.transform = top ? `translateY(${-top}px)` : "";
+  tag.style.clipPath = top > tag.offsetTop ? `inset(${top - tag.offsetTop}px 0 0)` : "";
+}
+
 /* Draws the command in front of the prompt, the way back to the work prefix once it is
    removed, and the command list. */
 function renderCompose() {
@@ -340,6 +348,7 @@ function renderCompose() {
   el("todo-cmd-add").textContent = `+ ${composeCall(prefix)}`;
   // The command sits over the first line, so that line starts after it.
   el("todo-prompt").style.textIndent = cmd ? `${(el("todo-cmd").offsetWidth || 0) + 6}px` : "";
+  placeComposeCmd();
   renderComposeModel();
   renderComposeSkills();
 }
@@ -401,6 +410,7 @@ function composeKey(ev) {
 }
 
 el("todo-prompt").addEventListener("keydown", composeKey);
+el("todo-prompt").addEventListener("scroll", placeComposeCmd);
 el("todo-prompt").addEventListener("input", () => {
   TODO_SKILL = 0;
   TODO_SKILLS_ALL = false;
