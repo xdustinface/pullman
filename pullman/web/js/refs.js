@@ -68,14 +68,17 @@ function refOnBoard(key) {
   return sameName(repo, refBoardRepo()) ? prByNumber(number) : null;
 }
 
+// A pull request the board holds, as a key of `REF_STATES`.
+function pullState(pr) {
+  const state = String(pr.state || "OPEN").toLowerCase();
+  return state === "open" && pr.draft ? "draft" : state;
+}
+
 /* A reference's status: a key of `REF_STATES`, null when there is none to show, or undefined
    until the first answer. */
 function refState(key) {
   const pr = refOnBoard(key);
-  if (pr) {
-    const state = String(pr.state || "OPEN").toLowerCase();
-    return state === "open" && pr.draft ? "draft" : state;
-  }
+  if (pr) return pullState(pr);
   if (!FIXTURE && !feature("github")) return null;
   return (REFS.get(key) || {}).state;
 }
@@ -88,6 +91,16 @@ function refIcon(state) {
   const [title, tone, path] = REF_STATES[state] || ["", "", ""];
   return `<svg class="ghicon ${tone}" viewBox="0 0 16 16" data-state="${refMark(state)}"`
     + (title ? ` role="img" aria-label="${title}"><path d="${path}"/></svg>` : ` aria-hidden="true"></svg>`);
+}
+
+// The chip's colour for each status, GitHub's: green open, purple merged, red closed.
+const REF_TONES = { open: "ok", issue_open: "ok", merged: "merged", issue_completed: "merged", closed: "closedpr" };
+
+/* A status as a chip with its icon and word, such as "Open" or "Merged", or nothing without one. */
+function refChip(state) {
+  if (!REF_STATES[state]) return "";
+  const word = REF_STATES[state][0].replace(/ (pull request|issue)$/, "").replace(/^Issue closed/, "Closed");
+  return `<span class="chip ${REF_TONES[state] || ""}">${refIcon(state)}${word}</span>`;
 }
 
 /* A mention's attributes. `rest` is what its URL holds after the number. Only a plain mention

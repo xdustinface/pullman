@@ -591,6 +591,12 @@ const drawn = (state, busy = []) => {
     .map(i => i.replace(/^pv-(act-)?/, "")).join(" ");
 };
 console.log("states", [drawn("OPEN"), drawn("MERGED"), drawn("CLOSED"), drawn("MERGED", ["412"]), drawn("OPEN")].join(" | "));
+const pill = (state, draft) => {
+  pr.state = state; pr.draft = draft; renderPRView();
+  const m = /^<span class="chip ([a-z]*)"><svg [^]*<\/svg>([A-Za-z]+)<\/span>$/.exec(el("pv-pill").innerHTML);
+  return m ? `${m[1] || "plain"} ${m[2]}` : el("pv-pill").innerHTML || "none";
+};
+console.log("pill", [pill("OPEN", false), pill("OPEN", true), pill("MERGED", false), pill("CLOSED", true), pill("OPEN", false)].join(" | "));
 const tabs = el("pv-tabs");
 console.log("tabs", tabs.hidden, (tabs.innerHTML.match(/data-pv-tab="[a-z]+"/g) || []).join(" "), PR_TAB,
   el("pv-acts").innerHTML.includes('id="pv-park"'), el("pv-acts").innerHTML.includes('id="pv-merge"'),
@@ -619,6 +625,8 @@ JS
 		"a pull request opens on its Session tab, with Merge in that tab's toolbar and Park in the bar"
 	expect "states hand park review fix rebase gate merge | dismiss park review | dismiss park review | park review | hand park review fix rebase gate merge" \
 		"a merged or closed pull request has no Merge, Fix, Rebase or gate button, and has Remove beside Park"
+	expect "pill ok Open | plain Draft | merged Merged | closedpr Closed | ok Open" \
+		"the PR view's bar marks the pull request open, draft, merged or closed in GitHub's colours"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
 	expect "work tabs true session true" "a work session has no tabs and no pull request actions in its bar"
 	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
