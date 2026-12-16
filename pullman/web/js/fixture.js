@@ -704,14 +704,14 @@ function makeFixture(calm) {
             author: "dev", checks: "passed", at: ago(h(5) + m(40)) },
           { kind: "review_requested", author: "dev", bot: false, who: "alice", at: ago(h(5) + m(38)) },
           { kind: "comment", author: "codecov", bot: true, at: ago(h(5) + m(30)),
-            id: "C1", digest: "c1", html: `<p>Patch coverage is <strong>94.2%</strong>. ⚠️ 3 lines are not covered.</p>
+            id: "C1", digest: "c1", url: "https://github.com/acme/rocket/pull/412#issuecomment-1", can: ["hide"], html: `<p>Patch coverage is <strong>94.2%</strong>. ⚠️ 3 lines are not covered.</p>
 <table><thead><tr><th>File</th><th align="right">Patch</th></tr></thead><tbody>
 <tr><td><code>src/api/search.rs</code></td><td align="right">88.0%</td></tr>
 <tr><td><code>src/api/cursor.rs</code></td><td align="right">100.0%</td></tr></tbody></table>
 <details><summary><strong>Coverage diff</strong></summary>
 <div><pre><span class="gh-pl-md">- Coverage   88.52%</span>\n<span class="gh-pl-mi1">+ Coverage   88.91%</span></pre></div></details>` },
           { kind: "comment", author: "github-actions", bot: true, at: ago(h(5) + m(20)),
-            id: "C2", digest: "c2", html: `<p>The slow tests do not run on every push. Start them here:</p>
+            id: "C2", digest: "c2", url: "https://github.com/acme/rocket/pull/412#issuecomment-2", can: ["hide"], html: `<p>The slow tests do not run on every push. Start them here:</p>
 <ul class="gh-contains-task-list">
 <li class="gh-task-list-item"><input type="checkbox" aria-label="Task" data-ghtask="0"> <strong>Run them once</strong> on the current commit</li>
 <li class="gh-task-list-item"><input type="checkbox" aria-label="Task" checked data-ghtask="1"> <strong>Run them on every push</strong>, starting now</li>

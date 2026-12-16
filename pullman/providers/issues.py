@@ -9,15 +9,18 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable
 
 from .github import (
     _ACTOR,
+    _COMMENT,
     _WRITTEN,
     CONVERSATION_TTL_SECONDS,
     _graphql,
     _nodes,
     _who,
     avatars,
+    change_text,
     parse_ts,
     ref_state,
     rewrite_task,
@@ -90,7 +93,7 @@ query($owner: String!, $name: String!, $number: Int!) {{
           RENAMED_TITLE_EVENT, CROSS_REFERENCED_EVENT]) {{
         nodes {{
           __typename
-          ... on IssueComment {{ {_WRITTEN} author {_ACTOR} createdAt }}
+          ... on IssueComment {{ {_COMMENT} author {_ACTOR} createdAt }}
           ... on ClosedEvent {{
             actor {_ACTOR} createdAt stateReason
             closer {{ ... on PullRequest {{ {_REF} isDraft }} }}
@@ -553,14 +556,29 @@ class IssueProvider:
             raise RuntimeError(f"the repo has no milestone {title}")
         self._write(number, MILESTONE_MUTATION, milestone=found[0])
 
+    def _text_write(self, number: str, write: Callable[[str], dict | None]) -> dict | None:
+        """Runs `write` with the page of issue `number`, one text write at a time."""
+        with self._tick_lock:
+            try:
+                return write(self._page(number))
+            finally:
+                with self._lock:
+                    self._wrote(number)
+
     def set_task(
         self, number: str, node_id: str, index: int, checked: bool, digest: str
     ) -> dict | None:
         """Ticks or clears one task box of issue `number` or its comments, as `rewrite_task`."""
-        with self._tick_lock:
-            try:
-                page = self._page(number)
-                return rewrite_task(self.repo, number, page, node_id, index, checked, digest)
-            finally:
-                with self._lock:
-                    self._wrote(number)
+        return self._text_write(
+            number,
+            lambda page: rewrite_task(self.repo, number, page, node_id, index, checked, digest),
+        )
+
+    def set_text(
+        self, number: str, node_id: str, act: str, digest: str, body: str, reason: str
+    ) -> dict | None:
+        """Edits, deletes, hides or unhides issue `number`'s text or a comment, as `change_text`."""
+        return self._text_write(
+            number,
+            lambda page: change_text(self.repo, number, page, node_id, act, digest, body, reason),
+        )

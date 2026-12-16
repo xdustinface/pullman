@@ -463,6 +463,141 @@ JS
     expect "reopened true prview false" "a popover left open when the view closed takes no Escape after it reopens"
 fi
 
+section "the menu on a comment"
+
+if have node "the page cannot be drawn"; then
+    draw_menu() {
+        page_js - 2>&1 <<'JS'
+STATE = makeFixture(false);
+STATE.project.viewer = "me";
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+const toasts = [], posts = [], copied = [], asked = [];
+toast = (text, undo, bad) => toasts.push(`${bad ? "bad: " : ""}${text}`);
+copySelection = (text, name) => copied.push(`${name} ${text}`);
+let confirmed = false;
+askConfirm = async text => { asked.push(text); return confirmed; };
+const mine = { kind: "comment", author: "me", bot: false, at: 1, id: "C1", url: "https://github.com/acme/rocket/pull/412#issuecomment-1",
+  digest: "d1", html: "<p>first try</p>", body: "first try", can: ["edit", "delete", "hide"], hidden: null };
+const spam = { kind: "comment", author: "bot", bot: true, at: 2, id: "C2", url: "u2", digest: "d2", html: "<p>buy now</p>", can: ["hide"], hidden: "spam" };
+const theirs = { author: "ann", bot: false, at: 3, id: "N1", url: "u3", digest: "d3", html: "<p>on a line</p>", can: [], hidden: null };
+const github = { author: "dev", bot: false, reviewers: [], description: { id: "PR1", url: "u0", digest: "d0", html: "<p>desc</p>", can: [] },
+  timeline: [mine, spam, { kind: "thread", id: "T1", path: "a.rs", line: 2, side: "RIGHT", resolved: false, outdated: false, excerpt: [], at: 3, comments: [theirs] },
+    { kind: "comment", author: "dev", bot: false, at: 4, body: "not on GitHub yet" }] };
+let reply = null, rewritten = null;
+fetch = async (url, opts) => {
+  const answer = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  if (url.startsWith("/api/pr-conversation")) return answer(200, structuredClone(github));
+  if (url.startsWith("/api/pr-files")) return answer(200, { head: "aaaaaaa1", files: [] });
+  if (opts && opts.method === "POST") {
+    posts.push([url, JSON.parse(opts.body)]);
+    return reply ? answer(502, { error: reply }) : answer(200, { ok: true, text: rewritten || {} });
+  }
+  return answer(404, {});
+};
+const settle = () => new Promise(done => setTimeout(done, 10));
+const timeline = () => el("pv-timeline").innerHTML;
+const menu = () => el("text-menu").innerHTML;
+const button = data => ({ dataset: data, closest: sel => (sel === "#text-menu" ? (data.inMenu ? {} : null) : null),
+  getBoundingClientRect: () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }) });
+const click = data => {
+  const b = button(data);
+  const hit = data.textMenu ? "[data-text-menu]" : "[data-text-act]";
+  textClick({ target: { closest: sel => (sel === hit ? b : null) } });
+  return settle();
+};
+const open = id => click({ textMenu: id });
+const pick = (act, id, more = {}) => click({ textAct: act, id, inMenu: true, ...more });
+const last = () => JSON.stringify(posts[posts.length - 1]);
+(async () => {
+  PRVIEW = "412";
+  el("pv-device").options = [];
+  renderPRView();
+  showPRTab("conversation");
+  await settle();
+  console.log("buttons", (timeline().match(/data-text-menu=/g) || []).length, el("pv-desc-h").innerHTML.includes('data-text-menu="PR1"'));
+  await open("C1");
+  console.log("mine", !el("text-menu").hidden, [...menu().matchAll(/data-text-act="(\w+)"/g)].map(m => m[1]).join(), menu().includes('class="bad"'));
+  await open("C1");
+  console.log("toggle", el("text-menu").hidden);
+  await open("N1");
+  console.log("theirs", [...menu().matchAll(/data-text-act="(\w+)"/g)].map(m => m[1]).join());
+  await pick("copy", "N1");
+  console.log("copied", copied.pop(), el("text-menu").hidden);
+
+  console.log("folded", timeline().includes("This comment was marked as spam."), timeline().includes("buy now"));
+  await click({ textAct: "show", id: "C2" });
+  console.log("shown", timeline().includes("buy now"), timeline().includes(">Hide comment<"));
+  await open("C2");
+  console.log("spam menu", [...menu().matchAll(/data-text-act="(\w+)"/g)].map(m => m[1]).join());
+  await pick("unhide", "C2");
+  console.log("unhidden", last(), timeline().includes("This comment was marked"), timeline().includes("buy now"));
+
+  await open("C1");
+  await pick("reasons", "C1");
+  console.log("reasons", !el("text-menu").hidden, (menu().match(/data-reason=/g) || []).length, menu().includes("Hide as"));
+  await pick("hide", "C1", { reason: "OUTDATED" });
+  console.log("hidden", last(), timeline().includes("This comment was marked as outdated."), timeline().includes("first try"));
+  await click({ textAct: "show", id: "C1" });
+
+  await open("C1");
+  await pick("edit", "C1");
+  console.log("editing", /<textarea[^>]*data-pvr-draft="edit:C1"[^>]*>first try<\/textarea>/.test(timeline()), timeline().includes("Update comment"));
+  reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value: "" } });
+  await click({ textAct: "save", id: "C1" });
+  console.log("empty", toasts.pop(), posts.length);
+  reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value: "second try" } });
+  reply = "GitHub did not edit it: no";
+  await click({ textAct: "save", id: "C1" });
+  console.log("refused", toasts.pop(), /<textarea[^>]*>second try<\/textarea>/.test(timeline()));
+  reply = null;
+  rewritten = { id: "C1", digest: "d9", html: "<p>second try</p>", body: "second try" };
+  await click({ textAct: "save", id: "C1" });
+  console.log("edited", last(), timeline().includes("edit:C1"), timeline().includes("<p>second try</p>"), reviewDraft("edit:C1") === "");
+  await open("C1");
+  await pick("edit", "C1");
+  reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value: "dropped" } });
+  await click({ textAct: "cancel", id: "C1" });
+  console.log("cancelled", timeline().includes("edit:C1"), reviewDraft("edit:C1") === "", posts.length);
+
+  const before = posts.length;
+  await open("C1");
+  await pick("delete", "C1");
+  console.log("kept", asked.pop(), posts.length === before, timeline().includes("second try"));
+  confirmed = true;
+  await open("C1");
+  await pick("delete", "C1");
+  console.log("deleted", last(), timeline().includes("second try"));
+  await open("N1");
+  textClick({ target: { closest: () => null } });
+  console.log("outside", el("text-menu").hidden);
+  await open("N1");
+  console.log("escape", textKey({ key: "Escape" }), el("text-menu").hidden, textKey({ key: "Escape" }));
+})();
+JS
+    }
+    OUT=$(draw_menu)
+    expect "buttons 3 true" "each text GitHub gave a link has a menu, and one not on GitHub yet has none"
+    expect "mine true copy,edit,reasons,delete true" "your own comment can be copied, edited, hidden and deleted, and Delete is red"
+    expect "toggle true" "a second press closes the menu"
+    expect "theirs copy" "a text you may not change only offers its link"
+    expect "copied link u3 true" "Copy link copies the comment's link and closes the menu"
+    expect "folded true false" "a hidden comment is folded, with its reason"
+    expect "shown true true" "and can be unfolded"
+    expect "spam menu copy,unhide" "a hidden comment offers Unhide"
+    expect 'unhidden ["/api/pr/text",{"pr":"412","id":"C2","act":"unhide","digest":"d2"}] false true' "Unhide shows the comment again"
+    expect "reasons true 7 true" "Hide asks why, with GitHub's reasons"
+    expect 'hidden ["/api/pr/text",{"pr":"412","id":"C1","act":"hide","digest":"d1","reason":"OUTDATED"}] true false' "a hidden comment folds at once"
+    expect "editing true true" "Edit opens the markdown in a box in place of the text"
+    expect "empty bad: Write the comment first. 2" "an empty edit is not sent"
+    expect "refused bad: GitHub did not edit it: no true" "a refused edit says why and keeps the text"
+    expect 'edited ["/api/pr/text",{"pr":"412","id":"C1","act":"edit","digest":"d1","body":"second try"}] false true true' "an edit sends its text, then shows GitHub's and closes the box"
+    expect "cancelled false true 4" "Cancel closes the box and forgets the text"
+    expect "kept Delete this comment? This cannot be undone. true true" "Delete asks first, and a no deletes nothing"
+    expect 'deleted ["/api/pr/text",{"pr":"412","id":"C1","act":"delete","digest":"d9"}] false' "a deleted comment goes at once"
+    expect "outside true" "a click elsewhere closes the menu"
+    expect "escape true true false" "and so does Escape"
+fi
+
 section "who can be mentioned"
 
 OUT=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC' 2>&1

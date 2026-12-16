@@ -79,15 +79,15 @@ from .actions.pr_sessions import (
 )
 from .actions.preferences import settings_action
 from .actions.queue import reprioritize
+from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
-from .actions.review import review_write
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
 from .agent_driver import AgentError, LogTail, log_path
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
-from .providers.github import CLOSED_FILTERS, MENTION_TYPED, REF, REFS_MAX
+from .providers.github import CLOSED_FILTERS, HIDE_REASONS, MENTION_TYPED, REF, REFS_MAX
 from .providers.issues import CLOSE_REASONS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
@@ -271,6 +271,37 @@ def tick_task(provider, number: str, payload: dict) -> dict:
         text = provider.set_task(number, node_id, index, checked, digest)
     except RuntimeError as exc:
         raise ActionError(f"GitHub did not change the task: {exc}", 502) from exc
+    if text is None:
+        raise ActionError("the text changed on GitHub since it was drawn, so try again", 409)
+    return text
+
+
+# Each change a text can take, as the page names it, and the words for GitHub refusing it.
+TEXT_ACTS = {"edit": "edit", "delete": "delete", "hide": "hide", "unhide": "show"}
+
+
+def set_text(provider, number: str, payload: dict) -> dict:
+    """Edits, deletes, hides or unhides the text `payload` names through `provider`.
+
+    Returns the text as edited, or an empty dict for the other changes.
+    """
+    act = payload.get("act")
+    if act not in TEXT_ACTS:
+        raise ActionError("act must be edit, delete, hide or unhide")
+    node_id = str(payload.get("id") or "")
+    if not THREAD_RE.match(node_id):
+        raise ActionError("id must name a text")
+    reason = payload.get("reason") if act == "hide" else ""
+    if reason not in (*HIDE_REASONS, ""):
+        raise ActionError(f"reason must be one of {', '.join(HIDE_REASONS)}")
+    body = comment_body(payload) if act == "edit" else ""
+    if provider is None:
+        raise ActionError("this board reads no GitHub repository", 409)
+    digest = str(payload.get("digest") or "")
+    try:
+        text = provider.set_text(number, node_id, act, digest, body, reason)
+    except RuntimeError as exc:
+        raise ActionError(f"GitHub did not {TEXT_ACTS[act]} it: {exc}", 502) from exc
     if text is None:
         raise ActionError("the text changed on GitHub since it was drawn, so try again", 409)
     return text
@@ -865,6 +896,11 @@ class BoardHandler(BaseHTTPRequestHandler):
         text = tick_task(self.server.board.github, pr_number(payload.get("pr")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
+    def _pr_text(self, payload: dict) -> None:
+        """Edits, deletes, hides or unhides one text of a pull request on GitHub."""
+        text = set_text(self.server.board.github, pr_number(payload.get("pr")), payload)
+        self._json(HTTPStatus.OK, {"ok": True, "text": text})
+
     def _pr_rerun(self, payload: dict) -> None:
         """Runs a pull request's failed Actions job again, or every failed job of one run."""
         number = pr_number(payload.get("pr"))
@@ -1381,6 +1417,11 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _issue_task(self, payload: dict) -> None:
         """Ticks or clears one task box of an issue's text on GitHub, and returns the text."""
         text = tick_task(self.server.board.issues, pr_number(payload.get("number")), payload)
+        self._json(HTTPStatus.OK, {"ok": True, "text": text})
+
+    def _issue_text(self, payload: dict) -> None:
+        """Edits, deletes, hides or unhides an issue's text or one of its comments on GitHub."""
+        text = set_text(self.server.board.issues, pr_number(payload.get("number")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _closed(self, query: dict) -> None:
@@ -1934,11 +1975,13 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/line-comment": _pr_line_comment,
         "/api/pr/review": _pr_review,
         "/api/pr/task": _pr_task,
+        "/api/pr/text": _pr_text,
         "/api/pr/rerun": _pr_rerun,
         "/api/issue/state": _issue_state,
         "/api/issue/edit": _issue_edit,
         "/api/issue/comment": _issue_comment,
         "/api/issue/task": _issue_task,
+        "/api/issue/text": _issue_text,
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/categories": _categories,

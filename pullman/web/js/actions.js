@@ -222,6 +222,7 @@ async function pressPRButton(id) {
 
 document.addEventListener("click", ev => {
   if (openMention(ev)) return;
+  if (textClick(ev)) return;
   const deck = ev.target.closest("[data-deck]");
   if (deck) { showDeck(deck.dataset.deck); return; }
   if (workClick(ev) || issueClick(ev)) return;

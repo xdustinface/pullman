@@ -320,6 +320,160 @@ echo "$out" | contains -x "down refused: gh is down 2 False" \
 echo "$out" | contains -x "overtaken True False" \
     && pass "a read that a tick overtook is not cached" || fail "overtaken: $out"
 
+section "changing a text"
+
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
+import json
+import types
+from pullman import server
+from pullman.actions.common import ActionError
+from pullman.providers import github as gh
+
+def node(kind, **over):
+    out = {"__typename": kind, "id": "N1", "url": "https://github.com/o/r/pull/7#c", "body": "old", "bodyHTML": "<p>old</p>",
+           "viewerCanUpdate": True, "repository": {"nameWithOwner": "O/r"}, "pullRequest": {"number": 7}}
+    if kind == "PullRequest":
+        out["number"] = out.pop("pullRequest")["number"]
+    return {**out, **over}
+
+# What the page is given of each text.
+mine = gh.written(node("IssueComment", viewerCanDelete=True, viewerCanMinimize=True), "")
+print("mine", mine["url"], mine["can"], mine["hidden"], mine["body"])
+theirs = gh.written(node("IssueComment", viewerCanUpdate=False, isMinimized=True, minimizedReason="OFF_TOPIC",
+                         viewerCanUnminimize=True), "")
+print("theirs", theirs["can"], theirs["hidden"], "body" in theirs)
+print("hidden", gh.written(node("IssueComment", isMinimized=True), "")["hidden"])
+print("fields", all(f in q for q in (gh.THREADS_QUERY, gh.TIMELINE_QUERY) for f in ("isMinimized", "viewerCanDelete", "url")))
+
+HELD, sent, FAIL = None, [], ""
+def fake(argv, timeout=None, stdin=None):
+    ask = json.loads(stdin)
+    sent.append(ask)
+    if "mutation" not in ask["query"]:
+        return json.dumps({"data": {"node": HELD}})
+    if FAIL:
+        raise RuntimeError(FAIL)
+    body = ask["variables"].get("body", "")
+    return json.dumps({"data": {"done": {"node": {"id": "N1", "url": "u", "body": body, "bodyHTML": f"<p>{body}</p>", "viewerCanUpdate": True}}}})
+gh.run = fake
+g = gh.GitHubPRProvider(types.SimpleNamespace(repo="o/r"))
+digest = gh.written(node("IssueComment"), "")["digest"]
+
+def change(act, number="7", at=digest, body="", reason=""):
+    sent.clear()
+    g._conversations["7"] = ("h", 0.0, {})
+    try:
+        got = g.set_text(number, "N1", act, at, body, reason)
+    except RuntimeError as exc:
+        return f"refused: {exc}", len(sent)
+    return got, [a["query"].split("(input")[0].split()[-1] for a in sent[1:]], sent[-1]["variables"], "7" in g._conversations
+
+for kind in ("IssueComment", "PullRequestReview", "PullRequestReviewComment"):
+    HELD = node(kind)
+    print("delete", kind, *change("delete"))
+    print("hide", kind, *change("hide", reason="SPAM"))
+    print("unhide", kind, *change("unhide"))
+HELD = node("IssueComment")
+got, names, variables, cached = change("edit", body="new")
+print("edit", got["html"], got["body"], got["can"], names, variables, cached)
+print("edit changed", change("edit", at="0" * 16, body="new"))
+HELD = node("PullRequest")
+print("edit description", change("edit", body="new")[1])
+print("delete description", *change("delete"))
+print("hide description", *change("hide", reason="SPAM"))
+HELD = node("IssueComment", pullRequest={"number": 8})
+print("elsewhere", *change("delete"))
+HELD = None
+print("unknown", *change("hide", reason="SPAM"))
+HELD = node("IssueComment")
+FAIL = "gh is down"
+print("down", *change("delete"))
+FAIL = ""
+
+class Texts:
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+    def set_text(self, *args):
+        self.asked.append(args)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+def post(texts, route=server.BoardHandler._pr_text, **over):
+    got = []
+    board = types.SimpleNamespace(github=texts, issues=texts)
+    h = types.SimpleNamespace(server=types.SimpleNamespace(board=board))
+    h._json = lambda status, body: got.append((int(status), body))
+    try:
+        route(h, {"pr": "5", "number": "6", "id": "N1", "act": "hide", "reason": "OUTDATED", "digest": "d", **over})
+    except ActionError as exc:
+        return exc.status, str(exc)
+    return got[0]
+
+texts = Texts({})
+print("route ok", post(texts), texts.asked[-1])
+print("route edit", post(texts, act="edit", body="new"), texts.asked[-1])
+print("route issue", post(texts, server.BoardHandler._issue_text, act="delete"), texts.asked[-1])
+asked = len(texts.asked)
+for bad in ({"act": "pin"}, {"id": "N1;rm"}, {"id": ""}, {"reason": "RUDE"}, {"reason": None},
+            {"act": "edit", "body": "  "}, {"pr": "x"}):
+    print("route bad", post(texts, **bad))
+print("route asked", len(texts.asked) == asked)
+print("route changed", post(Texts(None), act="edit", body="new"))
+print("route down", post(Texts(RuntimeError("no")), act="unhide"))
+print("route nogh", post(None)[0])
+PYSRC
+)
+echo "$out" | contains -xF "mine https://github.com/o/r/pull/7#c ['edit', 'delete', 'hide'] None old" \
+    && pass "a text comes with its link, what the viewer may do to it, and its markdown when they may edit it" || fail "mine: $out"
+echo "$out" | contains -xF "theirs ['hide'] off-topic False" \
+    && pass "a hidden text says why, and one the viewer may not edit keeps its markdown back" || fail "theirs: $out"
+echo "$out" | contains -xF "hidden hidden" && pass "a hidden text with no reason is still hidden" || fail "hidden: $out"
+echo "$out" | contains -xF "fields True" && pass "both conversation reads ask for them" || fail "fields: $out"
+for kind in IssueComment PullRequestReview PullRequestReviewComment; do
+    del=$(echo "$out" | grep -E "^delete $kind ")
+    case "$kind" in
+        IssueComment) want="deleteIssueComment" ;;
+        PullRequestReview) want="deletePullRequestReview" ;;
+        *) want="deletePullRequestReviewComment" ;;
+    esac
+    [ "$del" = "delete $kind {} ['$want'] {'id': 'N1'} False" ] \
+        && pass "$kind is deleted through $want, and the next read is fresh" || fail "delete $kind: $del"
+    echo "$out" | contains -xF "hide $kind {} ['minimizeComment'] {'id': 'N1', 'reason': 'SPAM'} False" \
+        && pass "$kind is hidden with its reason" || fail "hide $kind: $out"
+    echo "$out" | contains -xF "unhide $kind {} ['unminimizeComment'] {'id': 'N1'} False" \
+        && pass "and shown again" || fail "unhide $kind: $out"
+done
+echo "$out" | contains -xF "edit <p>new</p> new ['edit'] ['updateIssueComment'] {'id': 'N1', 'body': 'new'} False" \
+    && pass "an edit rewrites the text and answers with it" || fail "edit: $out"
+echo "$out" | contains -xF "edit changed (None, [], {'id': 'N1'}, False)" \
+    && pass "a text that changed since it was drawn is not overwritten" || fail "edit changed: $out"
+echo "$out" | contains -xF "edit description ['updatePullRequest']" \
+    && pass "the description can be edited" || fail "edit description: $out"
+echo "$out" | contains -xF "delete description refused: GitHub cannot delete it 1" \
+    && pass "but not deleted" || fail "delete description: $out"
+echo "$out" | contains -xF "hide description refused: GitHub cannot hide it 1" \
+    && pass "nor hidden" || fail "hide description: $out"
+echo "$out" | contains -xF "elsewhere refused: it is not part of #7 1" \
+    && pass "a text of another pull request is refused before anything is written" || fail "elsewhere: $out"
+echo "$out" | contains -xF "unknown refused: GitHub's answer holds no such text 1" \
+    && pass "and so is one GitHub does not know" || fail "unknown: $out"
+echo "$out" | contains -xF "down refused: gh is down 2" \
+    && pass "a failed write says why" || fail "down: $out"
+echo "$out" | contains -xF "route ok (200, {'ok': True, 'text': {}}) ('5', 'N1', 'hide', 'd', '', 'OUTDATED')" \
+    && pass "the route passes a hide on with its reason" || fail "route ok: $out"
+echo "$out" | contains -xF "route edit (200, {'ok': True, 'text': {}}) ('5', 'N1', 'edit', 'd', 'new', '')" \
+    && pass "and an edit with its text" || fail "route edit: $out"
+echo "$out" | contains -xF "route issue (200, {'ok': True, 'text': {}}) ('6', 'N1', 'delete', 'd', '', '')" \
+    && pass "the issue view has its own route, keyed by the issue" || fail "route issue: $out"
+[ "$(echo "$out" | grep -c "^route bad (400, ")" = 7 ] && echo "$out" | contains -xF "route asked True" \
+    && pass "a wrong change, id, reason, empty edit or number is refused before GitHub is asked" || fail "route bad: $out"
+echo "$out" | contains -xF "route changed (409, 'the text changed on GitHub since it was drawn, so try again')" \
+    && pass "a text that changed meanwhile is a conflict" || fail "route changed: $out"
+echo "$out" | contains -xF "route down (502, 'GitHub did not show it: no')" \
+    && pass "GitHub refusing says why" || fail "route down: $out"
+echo "$out" | contains -xF "route nogh 409" && pass "a board reading no repository changes nothing" || fail "route nogh: $out"
+
 section "the route"
 
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'

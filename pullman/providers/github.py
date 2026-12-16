@@ -179,7 +179,12 @@ _REVIEWER = (
     f"... on Mannequin {{ login {_AVATAR} }} ... on Team {{ name {_AVATAR} }} }}"
 )
 # What `written` reads of a description, comment or review.
-_WRITTEN = "id body bodyHTML viewerCanUpdate"
+_WRITTEN = "id url body bodyHTML viewerCanUpdate"
+# The kinds of text that can be hidden, and what `written` reads of them.
+COMMENT_KINDS = ("IssueComment", "PullRequestReview", "PullRequestReviewComment")
+_COMMENT = (
+    f"{_WRITTEN} isMinimized minimizedReason viewerCanDelete viewerCanMinimize viewerCanUnminimize"
+)
 
 
 def _pull_query(fields: str) -> str:
@@ -210,7 +215,7 @@ THREADS_QUERY = _pull_query(f"""
           id isResolved isOutdated path line originalLine diffSide
           comments(first: 100) {{
             nodes {{
-              {_WRITTEN}
+              {_COMMENT}
               author {_ACTOR} createdAt state diffHunk pullRequestReview {{ id }}
             }}
           }}
@@ -231,8 +236,8 @@ TIMELINE_QUERY = _pull_query(f"""{_OPENING}
               statusCheckRollup {{ state }}
             }}
           }}
-          ... on IssueComment {{ {_WRITTEN} author {_ACTOR} createdAt }}
-          ... on PullRequestReview {{ {_WRITTEN} author {_ACTOR} state submittedAt }}
+          ... on IssueComment {{ {_COMMENT} author {_ACTOR} createdAt }}
+          ... on PullRequestReview {{ {_COMMENT} author {_ACTOR} state submittedAt }}
           ... on ReviewRequestedEvent {{
             actor {_ACTOR} createdAt requestedReviewer {_REVIEWER}
           }}
@@ -257,12 +262,12 @@ query($id: ID!) {{
     __typename
     ... on PullRequest {{ {_WRITTEN} number repository {{ nameWithOwner }} }}
     ... on Issue {{ {_WRITTEN} number repository {{ nameWithOwner }} }}
-    ... on IssueComment {{ {_WRITTEN} issue {{ number }} repository {{ nameWithOwner }} }}
+    ... on IssueComment {{ {_COMMENT} issue {{ number }} repository {{ nameWithOwner }} }}
     ... on PullRequestReview {{
-      {_WRITTEN} pullRequest {{ number }} repository {{ nameWithOwner }}
+      {_COMMENT} pullRequest {{ number }} repository {{ nameWithOwner }}
     }}
     ... on PullRequestReviewComment {{
-      {_WRITTEN} pullRequest {{ number }} repository {{ nameWithOwner }}
+      {_COMMENT} pullRequest {{ number }} repository {{ nameWithOwner }}
     }}
   }}
 }}
@@ -282,11 +287,32 @@ _REWRITES = {
 REWRITE_MUTATIONS = {
     kind: f"""
 mutation($id: ID!, $body: String!) {{
-  done: {name}(input: {{{field}: $id, body: $body}}) {{ node: {node} {{ {_WRITTEN} }} }}
+  done: {name}(input: {{{field}: $id, body: $body}}) {{
+    node: {node} {{ {_COMMENT if kind in COMMENT_KINDS else _WRITTEN} }}
+  }}
 }}
 """
     for kind, (name, field, node) in _REWRITES.items()
 }
+# The mutation that deletes each kind of text GitHub lets go. A review goes only while pending.
+DELETE_MUTATIONS = {
+    kind: f"mutation($id: ID!) {{ {name}(input: {{{field}: $id}}) {{ clientMutationId }} }}"
+    for kind, name, field in (
+        ("IssueComment", "deleteIssueComment", "id"),
+        ("PullRequestReview", "deletePullRequestReview", "pullRequestReviewId"),
+        ("PullRequestReviewComment", "deletePullRequestReviewComment", "id"),
+    )
+}
+# Why a comment is hidden, as GitHub's `ReportedContentClassifiers` names it.
+HIDE_REASONS = ("SPAM", "ABUSE", "OFF_TOPIC", "OUTDATED", "DUPLICATE", "RESOLVED", "LOW_QUALITY")
+HIDE_MUTATION = """
+mutation($id: ID!, $reason: ReportedContentClassifiers!) {
+  minimizeComment(input: {subjectId: $id, classifier: $reason}) { clientMutationId }
+}
+"""
+UNHIDE_MUTATION = """
+mutation($id: ID!) { unminimizeComment(input: {subjectId: $id}) { clientMutationId } }
+"""
 # The timeline kind of each event that carries only who and when.
 PLAIN_EVENTS = {
     "ClosedEvent": "closed",
@@ -924,18 +950,35 @@ class GitHubPRProvider:
     def _page(self, number: str) -> str:
         return f"https://github.com/{self.cfg.repo}/pull/{number}"
 
-    def set_task(
-        self, number: str, node_id: str, index: int, checked: bool, digest: str
-    ) -> dict | None:
-        """Ticks or clears one task box of a description, comment or review, as `rewrite_task`."""
+    def _text_write(self, number: str, write: Callable[[str], dict | None]) -> dict | None:
+        """Runs `write` with the page of pull request `number`, one text write at a time."""
         with self._tick_lock:
             try:
-                page = self._page(number)
-                return rewrite_task(self.cfg.repo, number, page, node_id, index, checked, digest)
+                return write(self._page(number))
             finally:
                 # Dropped after a failure too, since a write that timed out may have landed.
                 self._wrote[number] = dt.datetime.now(dt.UTC).timestamp()
                 self._conversations.pop(number, None)
+
+    def set_task(
+        self, number: str, node_id: str, index: int, checked: bool, digest: str
+    ) -> dict | None:
+        """Ticks or clears one task box of a description, comment or review, as `rewrite_task`."""
+        return self._text_write(
+            number,
+            lambda page: rewrite_task(self.cfg.repo, number, page, node_id, index, checked, digest),
+        )
+
+    def set_text(
+        self, number: str, node_id: str, act: str, digest: str, body: str, reason: str
+    ) -> dict | None:
+        """Edits, deletes, hides or unhides a description, comment or review, as `change_text`."""
+        return self._text_write(
+            number,
+            lambda page: change_text(
+                self.cfg.repo, number, page, node_id, act, digest, body, reason
+            ),
+        )
 
     def _viewed_state(self, number: str) -> tuple[str, str, str, dict[str, str]]:
         """Returns the pull request's node id, head, base and each file's `viewerViewedState`."""
@@ -1200,17 +1243,32 @@ def _graphql(query: str, **variables: object) -> dict:
 
 
 def written(node: dict, page: str) -> dict:
-    """Returns what someone wrote on the issue or pull request at `page`: its id, HTML and digest.
+    """Returns what someone wrote on the issue or pull request at `page`, as the page draws it.
 
-    The digest names the markdown the HTML came from. `set_task` compares it before it writes.
+    That is its id, link, HTML and digest, what the viewer `can` do to it, and why it is
+    `hidden`, or None. The digest names the markdown the HTML came from, which the writes
+    compare before they change it. The markdown itself comes along only when the viewer may
+    edit it.
     """
     body = str(node.get("body") or "")
     editable = body if node.get("viewerCanUpdate") else None
-    return {
+    rights = (
+        ("edit", node.get("viewerCanUpdate")),
+        ("delete", node.get("viewerCanDelete")),
+        ("hide", node.get("viewerCanMinimize") or node.get("viewerCanUnminimize")),
+    )
+    reason = str(node.get("minimizedReason") or "hidden").lower().replace("_", "-")
+    out = {
         "id": node.get("id") or "",
+        "url": str(node.get("url") or ""),
         "html": ghbody.clean(str(node.get("bodyHTML") or ""), page, editable).strip(),
         "digest": hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()[:16],
+        "can": [act for act, allowed in rights if allowed],
+        "hidden": reason if node.get("isMinimized") else None,
     }
+    if editable is not None:
+        out["body"] = editable
+    return out
 
 
 def own_text(repo: str, number: str, node_id: str) -> dict:
@@ -1268,6 +1326,34 @@ def rewrite_task(
         return ghbody.tick(body, index, checked)
 
     return rewrite_text(repo, number, page, node_id, digest, tick, "task")
+
+
+def change_text(
+    repo: str, number: str, page: str, node_id: str, act: str, digest: str, body: str, reason: str
+) -> dict | None:
+    """Edits, deletes, hides or unhides a text of issue or pull request `number`, as `act` says.
+
+    An edit replaces the markdown with `body`, and answers as `rewrite_text`. A hide gives
+    `reason`, one of HIDE_REASONS. The others answer with an empty dict. Raises RuntimeError
+    when GitHub refuses, or when the text is not part of `number` or cannot be changed so.
+    """
+    if act == "edit":
+        return rewrite_text(repo, number, page, node_id, digest, lambda _: body, "text")
+    try:
+        kind = own_text(repo, number, node_id)["__typename"]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise RuntimeError("GitHub's answer holds no such text") from exc
+    if act == "delete":
+        if kind not in DELETE_MUTATIONS:
+            raise RuntimeError("GitHub cannot delete it")
+        _graphql(DELETE_MUTATIONS[kind], id=node_id)
+    elif kind not in COMMENT_KINDS:
+        raise RuntimeError("GitHub cannot hide it")
+    elif act == "hide":
+        _graphql(HIDE_MUTATION, id=node_id, reason=reason)
+    else:
+        _graphql(UNHIDE_MUTATION, id=node_id)
+    return {}
 
 
 def avatars(value: object) -> dict[str, str]:

@@ -430,10 +430,14 @@ function issueTaskHome() {
   const number = ISSUE_OPEN;
   return {
     route: "/api/issue/task",
+    texts: "/api/issue/text",
     name: { number },
     data: () => (ISSUE_READS.get(number) || {}).data,
-    done(failed) {
+    draw() {
       if (ISSUE_OPEN === number) drawIssue();
+    },
+    done(failed) {
+      this.draw();
       if (failed || (ISSUE_READS.get(number) || {}).busy) rereadIssue(number);
     },
   };

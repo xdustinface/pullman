@@ -384,11 +384,11 @@ function showIssueMenu(button) {
   placeMenu(pop, button);
 }
 
-// Puts a shown menu under its button, inside the window.
-function placeMenu(pop, button) {
+// Puts a shown menu under its button, inside the window. `right` lines up their right edges.
+function placeMenu(pop, button, right = false) {
   const at = button.getBoundingClientRect(), size = pop.getBoundingClientRect();
   pop.style.top = `${Math.max(8, Math.min(at.bottom + 5, innerHeight - size.height - 8))}px`;
-  pop.style.left = `${Math.max(8, Math.min(at.left, innerWidth - size.width - 8))}px`;
+  pop.style.left = `${Math.max(8, Math.min(right ? at.right - size.width : at.left, innerWidth - size.width - 8))}px`;
 }
 
 /* Applies a menu's pick. A filter's menu stays open, to tick several values. */
@@ -541,12 +541,13 @@ function renderIssueBar() {
 }
 
 function drawIssue() {
+  const caret = heldCaret();
   renderIssueBar();
   const i = issueData();
   const { data, error } = ISSUE_READS.get(ISSUE_OPEN) || {};
   const text = data && data.description;
   const head = i ? `${pvWho(i)} opened this issue ${pvAgo(i.created)}` : "<b>Description</b>";
-  const body = text && pvSaid(text) ? pvBody(text)
+  const body = text && (pvSaid(text) || TEXT_EDITING.has(text.id)) ? pvText(text)
     : `<div class="empty">${text ? "This issue has no description." : error ? "The description could not be read." : "Reading the description…"}</div>`;
   const section = (name, html) => (html ? `<section><h4>${name}</h4>${html}</section>` : "");
   const links = refs => refs.map(ref => `<div class="pvsr">${issueLink(ref)}</div>`).join("");
@@ -554,10 +555,11 @@ function drawIssue() {
   const near = i ? relatedIssues(i) : [];
   const children = (data && data.children) || [];
   const done = children.filter(c => c.state !== "issue_open").length;
-  writeTexts(el("iv-tl"), `<div class="pvit">${pvAvatar((i && i.author) || "?", i && i.bot)}<div class="pvcard desc"><div class="pvcard-h">${head}</div><div class="pvcard-b">${body}</div></div></div>
+  writeTexts(el("iv-tl"), `<div class="pvit">${pvAvatar((i && i.author) || "?", i && i.bot)}<div class="pvcard desc"><div class="pvcard-h">${head}${pvMore(text)}</div><div class="pvcard-b">${body}</div></div></div>
       ${error ? `<div class="pvtlnote">${esc(error)}</div>` : data ? "" : `<div class="pvtlnote">Reading the timeline…</div>`}
       ${((data && data.timeline) || []).map(issueTimelineItem).join("")}`);
   drawIssueSay(i);
+  focusDraft(caret);
   const edit = menu => ` <button class="pvlink" data-issue-menu="${menu}" data-issue-one="${ISSUE_OPEN}" aria-haspopup="true">Edit</button>`;
   issueWrite(el("iv-side"), `${section("Pull requests", links(pulls) || `<div class="t-mut">None yet.</div>`)}
       ${section("Work", i && issueWork(i.number) && `<div class="pvsr">${issueWorkChip(i.number)} ${esc(cardName(issueWork(i.number)))}</div>`)}

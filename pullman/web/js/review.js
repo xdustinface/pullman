@@ -475,3 +475,191 @@ function reviewInput(ev) {
   keepReviewDraft(key, ev.target.value);
   for (const b of reviewBoxes(key)) if (b !== ev.target) b.value = ev.target.value;
 }
+
+/* --- changing a written text: copy its link, edit, hide or delete it ---------
+   The same menu serves the PR view and the issue view. Each write goes through the
+   view's home, as `prTaskHome` and `issueTaskHome` give it. */
+
+// The open "⋯" menu: the text's id, its view's home, and whether it lists the reasons to
+// hide the text.
+let TEXT_MENU = null;
+// Texts with their editor open, hidden texts the reader unfolded, and texts being written.
+const TEXT_EDITING = new Set();
+const TEXT_SHOWN = new Set();
+const TEXT_BUSY = new Set();
+// Why a comment can be hidden, as GitHub's `ReportedContentClassifiers` names it.
+const HIDE_REASONS = [["SPAM", "Spam"], ["ABUSE", "Abuse"], ["OFF_TOPIC", "Off-topic"], ["OUTDATED", "Outdated"],
+  ["DUPLICATE", "Duplicate"], ["RESOLVED", "Resolved"], ["LOW_QUALITY", "Low quality"]];
+
+const textHome = node => (node.closest("#issueview") ? issueTaskHome() : prTaskHome());
+const editKey = id => `edit:${id}`;
+const findText = (home, id) => convTexts(home.data() || {}).find(t => t.id === id);
+
+/* The "⋯" button that opens a text's menu, for a text GitHub gave a link. */
+function pvMore(c) {
+  if (!c || !c.id || !c.url) return "";
+  return `<button class="wmore pvmore" data-text-menu="${esc(c.id)}" aria-haspopup="menu" aria-label="Copy link, edit, hide or delete"
+    title="More"${TEXT_BUSY.has(c.id) ? " disabled" : ""}>⋯</button>`;
+}
+
+/* A text as it is drawn: its editor while it is edited, folded while it is hidden, or as written. */
+function pvText(c) {
+  const id = c.id && esc(c.id);
+  if (c.id && TEXT_EDITING.has(c.id)) {
+    const off = TEXT_BUSY.has(c.id) ? " disabled" : "";
+    return `<div class="pvedit"><textarea class="pvta tall" data-pvr-draft="${esc(editKey(c.id))}"${off}>${esc(reviewDraft(editKey(c.id)))}</textarea>
+      <div class="pvrow"><span class="t-faint">Markdown is supported.</span><span class="sp"></span>
+        <button class="rbtn" data-text-act="cancel" data-id="${id}"${off}>Cancel</button>
+        <button class="rbtn go" data-text-act="save" data-id="${id}"${off}>${off ? "Updating…" : "Update comment"}</button></div></div>`;
+  }
+  if (!c.hidden) return pvBody(c);
+  const open = TEXT_SHOWN.has(c.id);
+  const note = `<div class="pvhidden"><span>${c.hidden === "hidden" ? "This comment was hidden." : `This comment was marked as ${esc(c.hidden)}.`}</span>
+    <button class="pvlink" data-text-act="show" data-id="${id}">${open ? "Hide comment" : "Show comment"}</button></div>`;
+  return open ? note + pvBody(c) : note;
+}
+
+function textMenuHTML() {
+  const c = findText(TEXT_MENU.home, TEXT_MENU.id);
+  if (!c) return "";
+  const item = (act, name, extra = "") => `<button role="menuitem" data-text-act="${act}" data-id="${esc(c.id)}"${extra}>${name}</button>`;
+  if (TEXT_MENU.reasons) {
+    return `<div class="ipop-h">Hide as</div>`
+      + HIDE_REASONS.map(([reason, name]) => item("hide", name, ` data-reason="${reason}"`)).join("");
+  }
+  const can = c.can || [];
+  const writes = [
+    can.includes("edit") && item("edit", "Edit"),
+    can.includes("hide") && (c.hidden ? item("unhide", "Unhide") : item("reasons", "Hide…")),
+    can.includes("delete") && item("delete", "Delete", ` class="bad"`),
+  ].filter(Boolean);
+  return item("copy", "Copy link") + (writes.length ? `<hr>${writes.join("")}` : "");
+}
+
+function closeTextMenu() {
+  if (!TEXT_MENU) return false;
+  TEXT_MENU = null;
+  el("text-menu").hidden = true;
+  return true;
+}
+
+function showTextMenu(button) {
+  const pop = el("text-menu");
+  pop.innerHTML = textMenuHTML();
+  pop.hidden = false;
+  placeMenu(pop, button, true);
+}
+
+/* Puts the caret in the shown text box of `caret.key`, in whichever view shows it, at its
+   end when no place is given. */
+function focusDraft(caret) {
+  const box = caret && [...document.querySelectorAll("[data-pvr-draft]")].find(b => b.dataset.pvrDraft === caret.key && !b.closest("[hidden]"));
+  if (!box || box === document.activeElement) return;
+  box.focus({ preventScroll: caret.from != null });
+  box.setSelectionRange(caret.from ?? box.value.length, caret.to ?? box.value.length);
+}
+
+/* Shows a change GitHub took in `data`, the view's last read, before the next read brings it. */
+function applyText(data, c, act, sent, text) {
+  if (act === "edit") Object.assign(c, text);
+  else if (act === "hide") c.hidden = sent.reason.toLowerCase().replace(/_/g, "-");
+  else if (act === "unhide") c.hidden = null;
+  else if (act === "delete") {
+    const timeline = data.timeline || [];
+    const at = timeline.indexOf(c);
+    if (at >= 0) timeline.splice(at, 1);
+    for (const e of timeline) if (e.kind === "thread") e.comments = e.comments.filter(x => x !== c);
+  }
+}
+
+/* Edits, deletes, hides or unhides text `id` on GitHub. A failure says why and leaves the
+   text as drawn. Whether GitHub took it. */
+async function changeText(home, id, act, sent = {}) {
+  if (FIXTURE || TEXT_BUSY.has(id) || !findText(home, id)) return false;
+  TEXT_BUSY.add(id);
+  home.draw();
+  let failed = null;
+  try {
+    const res = await fetchWithin(home.texts, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...home.name, id, act, digest: findText(home, id).digest, ...sent }),
+    }, PR_TASK_TIMEOUT_MS);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || `GitHub refused this (${res.status})`);
+    // Looked up again, since a read may have replaced the text meanwhile.
+    const data = home.data();
+    const now = findText(home, id);
+    if (now) applyText(data, now, act, sent, body.text);
+    if (act === "edit") {
+      TEXT_EDITING.delete(id);
+      keepReviewDraft(editKey(id), "");
+    }
+  } catch (err) {
+    failed = err.name === "AbortError" ? "GitHub did not answer in time. Check the text before you change it again."
+      : String(err.message || err);
+  }
+  TEXT_BUSY.delete(id);
+  if (failed) toast(failed, null, true);
+  home.done(failed);
+  return !failed;
+}
+
+// What each `data-text-act` button does, given the button, the text and its view's home.
+const TEXT_ACTIONS = {
+  copy: (b, c) => copySelection(c.url, "link"),
+  edit: (b, c, home) => {
+    keepReviewDraft(editKey(c.id), c.body || "");
+    TEXT_EDITING.add(c.id);
+    home.draw();
+    focusDraft({ key: editKey(c.id) });
+  },
+  cancel: (b, c, home) => {
+    TEXT_EDITING.delete(c.id);
+    keepReviewDraft(editKey(c.id), "");
+    home.draw();
+  },
+  save: (b, c, home) => {
+    const body = draftText(editKey(c.id));
+    if (body != null) changeText(home, c.id, "edit", { body });
+  },
+  reasons: () => {
+    if (!TEXT_MENU) return;
+    TEXT_MENU.reasons = true;
+    el("text-menu").innerHTML = textMenuHTML();
+  },
+  hide: (b, c, home) => changeText(home, c.id, "hide", { reason: b.dataset.reason }),
+  unhide: (b, c, home) => changeText(home, c.id, "unhide"),
+  delete: async (b, c, home) => {
+    if (await askConfirm("Delete this comment? This cannot be undone.", { ok: "Delete", danger: true })) changeText(home, c.id, "delete");
+  },
+  show: (b, c, home) => {
+    if (!TEXT_SHOWN.delete(c.id)) TEXT_SHOWN.add(c.id);
+    home.draw();
+  },
+};
+
+/* Handles a click on a text's "⋯" button, its menu or its editor. Any other click closes
+   the menu. Whether it was one. */
+function textClick(ev) {
+  const open = ev.target.closest("[data-text-menu]");
+  if (open) {
+    const id = open.dataset.textMenu;
+    if (TEXT_MENU && TEXT_MENU.id === id) closeTextMenu();
+    else {
+      TEXT_MENU = { id, home: textHome(open) };
+      showTextMenu(open);
+    }
+    return true;
+  }
+  const button = ev.target.closest("[data-text-act]");
+  const menu = TEXT_MENU;
+  if (!(button && button.dataset.textAct === "reasons")) closeTextMenu();
+  if (!button) return false;
+  const home = button.closest("#text-menu") && menu ? menu.home : textHome(button);
+  const c = findText(home, button.dataset.id);
+  if (c) TEXT_ACTIONS[button.dataset.textAct](button, c, home);
+  return true;
+}
+
+const textKey = ev => ev.key === "Escape" && closeTextMenu();
