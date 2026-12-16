@@ -182,8 +182,9 @@ function agentFold(events, sent) {
     } else if (ev.type === "tasks") {
       m.tasks = ev.tasks || [];
     } else if (ev.type === "notice") {
-      const note = { t: "note", id: `note:${ev.seq}`, level: ev.level, text: ev.text };
-      (t && t.status === "running" ? t.items : m.notes).push(note);
+      // A notice between turns follows the turn before it, so a newer turn never reads as its cause.
+      const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
+      (t ? t.items : m.notes).push(note);
     }
   }
   if (sent) {
@@ -664,7 +665,7 @@ function agentTurnBody(t, m, spec, prev) {
       chunks.push([agentRow("rep", spec.name, it.at,
         `<div class="agrep"><div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div></div>`), it.at, it.at]);
     } else if (it.t === "user") chunks.push([agentUserRow(it, t, spec), it.at, it.at]);
-    else if (it.t === "note") chunks.push([agentAside("", agentNotice(it))]);
+    else if (it.t === "note") chunks.push([agentAside("", agentNotice(it)), it.at, it.at]);
   });
   let end = null;
   return chunks.map(c => {
@@ -1357,9 +1358,10 @@ function agentDraw(v) {
   // the reader scrolls back up.
   const cur = agentCurrent(m);
   const past = m.turns.filter(t => t !== cur);
-  el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false) + flowsAfter(t, v)).join("");
-  el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) + flowsAfter(cur, v) : "")
-    + m.notes.map(agentNotice).join("");
+  // The notes from before the first turn come first.
+  el("agv-pastcol").innerHTML = m.notes.map(agentNotice).join("")
+    + past.map(t => agentTurnHTML(t, m, spec, false) + flowsAfter(t, v)).join("");
+  el("agv-col").innerHTML = cur ? agentTurnHTML(cur, m, spec, true) + flowsAfter(cur, v) : "";
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the answers are the only way on.
   // It stays while the reader types in it, so their next keys never pick an answer.
