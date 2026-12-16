@@ -133,6 +133,20 @@ def set_prompts(value: object) -> str:
     return value
 
 
+# Whether the coordinator merges the merge queue itself. Overrides `[coordinator] merge` once set.
+def coordinator_merge() -> bool | None:
+    """Returns the stored choice, or None to use the config's."""
+    value = load().get("coordinator_merge")
+    return value if isinstance(value, bool) else None
+
+
+def set_coordinator_merge(value: object) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError("coordinator_merge must be true or false")
+    store("coordinator_merge", value)
+    return value
+
+
 # How a session shows: its agent's own terminal, or the agent view the board draws from the
 # agent's events. `terminal` is the default, so it is never stored.
 SESSION_VIEWS = ("terminal", "agent")

@@ -360,6 +360,9 @@ s = tick(now + 2000)
 print("waits-on-dev", s["step"], s["pending"])
 s = tick(now + 601 + 7200)
 print("heartbeat", s["step"], "heartbeat" in eng.prompts[-1] or "#7" in eng.prompts[-1])
+kinds = [(p["kind"], p["at"] - now, p["woke"]) for p in coordinator.load()["passes"]]
+print("recorded", kinds[0][:2], kinds[1][0], kinds[1][2] == [moved.splitlines()[1][2:]], kinds[-1][:2])
+print("next-beat", s["heartbeat_at"] - (now + 601 + 7200))
 
 pulls[1]["head_sha"] = "dddddddddd"
 eng.deliver = False
@@ -408,6 +411,8 @@ expect "told wait 0" "and told once"
 expect "converge-progress wait 0" "a converge moving on wakes nobody"
 expect "waits-on-dev wait 0" "nor does one parking on a red dev, which the board restarts itself"
 expect "heartbeat pass True" "with nothing changed it still gets a heartbeat"
+expect "recorded ('start', 0.0) pass True ('heartbeat', 7801.0)" "each pass is recorded with what woke it, so its log lines can be filed under it"
+expect "next-beat 86400.0" "and the next heartbeat is a day off after one that told nothing new"
 expect "undelivered pass 1" "a pass that did not reach it is not counted as told"
 expect "redelivered pass True" "and is told on the next tick"
 expect "asking asking wait" "a coordinator showing a menu is left for a person"
@@ -682,16 +687,20 @@ print("none", coordinator.read_report())
 coordinator.directory().mkdir(parents=True, exist_ok=True)
 (coordinator.directory() / coordinator.REPORT).write_text(json.dumps({
     "at": 5, "merge_ready": [8002, "x", True, 7990], "merge_order": [7990, 8002],
-    "needs_you": [{"pr": 8011, "question": "Widen it?"}, {"question": "Lane cap?"}, {"pr": 1}, "junk"],
+    "needs_you": [{"pr": 8011, "question": "Widen it?", "options": ["Yes", " ", 3, "No", "c", "d", "e"]},
+                  {"question": "Lane cap?", "options": "Yes"}, {"pr": 1}, "junk"],
+    "notes": {"8002": "Goes first.", "x": "junk", "7990": 4, "8011": " "},
     "summary": 3}))
 r = coordinator.read_report()
 print("report", r["at"], r["merge_ready"], r["merge_order"], r["needs_you"], repr(r["summary"]))
+print("notes", r["notes"])
 (coordinator.directory() / coordinator.REPORT).write_text("[1, 2]")
 print("not-a-report", coordinator.read_report())
 PY
 )
 expect "none None" "no report yet reads as none"
-expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?'}, {'pr': None, 'question': 'Lane cap?'}] ''" "a report keeps only fields of the right shape"
+expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?', 'options': ['Yes', 'No', 'c', 'd']}, {'pr': None, 'question': 'Lane cap?', 'options': []}] ''" "a report keeps only fields of the right shape, and at most four answers to a question"
+expect "notes {'8002': 'Goes first.'}" "and a note only for a pull request number that says something"
 expect "not-a-report None" "and a file that is not one is no report"
 
 # The session name depends on the board, so the first message gives it.
@@ -717,5 +726,88 @@ PY
 )
 expect "merging False False False" "a pass is never told merging is on while it is off"
 expect "merging True True True" "and the launch and every pass are told while it is on"
+
+echo "== the merging switch =="
+OUT=$(py <<'PY'
+import pathlib, sys
+from types import SimpleNamespace
+from pullman import coordinator, settings, state
+from pullman.actions import common, preferences
+state.adopt(pathlib.Path(sys.argv[1]) / "state-switch")
+on, off = SimpleNamespace(merge=True), SimpleNamespace(merge=False)
+print("config", coordinator.merging(on), coordinator.merging(off))
+print("off", preferences.settings_action({"coordinator_merge": False}).message, coordinator.merging(on))
+preferences.settings_action({"coordinator_merge": True})
+print("on", coordinator.merging(off))
+try:
+    preferences.settings_action({"coordinator_merge": "yes"})
+except common.ActionError as exc:
+    print("refused", exc, settings.coordinator_merge())
+PY
+)
+expect "config True False" "without a choice the config decides whether the coordinator merges"
+expect "off the coordinator leaves merging to you from its next pass False" "switched off, it stops merging even where the config says to"
+expect "on True" "and switched on, it merges where the config does not"
+expect "refused coordinator_merge must be true or false True" "a switch that is not true or false is refused and keeps the last choice"
+
+echo "== what it did =="
+OUT=$(py <<'PY'
+import json, pathlib, sys
+from datetime import datetime, timezone
+from pullman import coordinator, sessions, state
+from pullman.actions import common
+state.adopt(pathlib.Path(sys.argv[1]) / "state-log")
+print("empty", coordinator.read_log())
+d = coordinator.directory(); d.mkdir(parents=True, exist_ok=True)
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+memory = {}
+coordinator.remember_pass(memory, 2000.0, "pass", ["#7 conflicts with dev: rebase it"])
+coordinator.remember_pass(memory, 3000.0, "heartbeat")
+coordinator.store(memory)
+(d / coordinator.LOG).write_text(
+    f"{iso(1000)} #5 merged, dropped\n"
+    f"{iso(2010)} #7 rebased and pushed\n  backup kept\n"
+    f"{iso(2020)} #7 converge restarted\n"
+    f"{iso(3500)} #8 merge-ready\n")
+for kind, at, woke, lines in [(p["kind"], p["at"], p["woke"], p["lines"]) for p in coordinator.read_log()]:
+    print("pass", kind, int(at), woke, lines)
+
+class Engine:
+    def __init__(self, view, lands=True): self.view, self.lands, self.sent = view, lands, []
+    def exists(self, name): return self.view is not None
+    def exited(self, name): return False
+    def screen(self, name): return self.view
+    def silent_for(self, name): return 600.0
+    def send_prompt(self, name, text, prefix=""): self.sent.append((name, text)); return self.lands
+RESTING = "────\n❯\n────\n  ⏵⏵ bypass permissions on"
+MENU = "  ❯ 1. Yes\n    2. No\nEnter to select · Esc to cancel"
+e = Engine(RESTING)
+print("told", coordinator.tell("  Hold #8.  ", engine=e, now=3600.0).message, e.sent)
+log = coordinator.read_log()
+print("message", log[0]["kind"], log[0]["woke"], log[1]["kind"], log[1]["lines"])
+for label, engine, text in (("blank", Engine(RESTING), " "), ("absent", Engine(None), "hi"),
+                            ("menu", Engine(MENU), "hi"), ("lost", Engine(RESTING, lands=False), "hi")):
+    try:
+        coordinator.tell(text, engine=engine, now=3700.0)
+        print(label, "sent")
+    except common.ActionError as exc:
+        print(label, exc.status, exc, len(coordinator._messages()))
+for n in range(30):
+    coordinator.tell(f"m{n}", engine=Engine(RESTING), now=4000.0 + n)
+kept = coordinator._messages()
+print("kept", len(kept), kept[-1]["woke"])
+PY
+)
+expect "empty []" "with no log and no passes there is nothing to show"
+expect "pass heartbeat 3000 [] ['#8 merge-ready']" "a log line belongs to the latest pass started before it"
+expect "pass pass 2000 ['#7 conflicts with dev: rebase it'] ['#7 rebased and pushed backup kept', '#7 converge restarted']" "a pass keeps what woke it and every line it wrote, a continued line joined to its own"
+expect "pass log 1000 [] ['#5 merged, dropped']" "a line older than every recorded pass stands alone"
+expect "told sent to the coordinator [('rocket-coordinator', 'Hold #8.')]" "the operator's message is typed into the coordinator"
+expect "message message ['Hold #8.'] heartbeat ['#8 merge-ready']" "and shows among its passes, so what it does next is filed under it"
+expect "blank 400 nothing to send 1" "an empty message is refused"
+expect "absent 409 the coordinator is not running. Open it to start it again. 1" "a message to a coordinator that is not running is refused and not recorded"
+expect "menu 409 the coordinator has a menu open. Answer it in the terminal first. 1" "and one that would answer a menu it has open"
+expect "lost 502 the message did not reach the coordinator 1" "a message that never landed is reported, never recorded as sent"
+expect "kept 20 ['m29']" "only the latest messages are kept"
 
 finish

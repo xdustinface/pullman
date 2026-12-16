@@ -36,6 +36,8 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
         return _categories_action(payload)
     if "filing" in payload:
         return _filing_action(payload)
+    if "coordinator_merge" in payload:
+        return _coordinator_merge_action(payload)
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
@@ -55,6 +57,16 @@ def _prompts_action(payload: dict) -> ActionResult:
         raise ActionError(str(exc)) from exc
     said = "ask before acting" if chosen == "on" else "act without asking"
     return ActionResult(True, 0, f"sessions started from now on will {said}", [])
+
+
+def _coordinator_merge_action(payload: dict) -> ActionResult:
+    """Switches whether the coordinator merges the merge queue, from its next pass on."""
+    try:
+        chosen = settings.set_coordinator_merge(payload.get("coordinator_merge"))
+    except ValueError as exc:
+        raise ActionError(str(exc)) from exc
+    said = "merges the merge queue" if chosen else "leaves merging to you"
+    return ActionResult(True, 0, f"the coordinator {said} from its next pass", [])
 
 
 def _session_view_action(payload: dict) -> ActionResult:

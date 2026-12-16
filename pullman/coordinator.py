@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 
 from . import (
@@ -24,6 +26,7 @@ from . import (
     conversations,
     platforms,
     sessions,
+    settings,
     todos,
     trunkred,
     workflow,
@@ -47,6 +50,15 @@ DIR = "coordinator"
 RECORD = "supervisor.json"
 # Written by the session, read by the board for the header.
 REPORT = "report.json"
+# Written by the session, one line per action, each led by its UTC time.
+LOG = "actions.log"
+# What the operator sent the session from the board, one JSON object per line.
+MESSAGES = "messages.jsonl"
+# How many recent passes the board keeps and shows, and how much of the log it reads for them.
+PASS_HISTORY = 20
+LOG_TAIL_BYTES = 64 * 1024
+# A needs-you entry offers at most this many answers before the operator's own words.
+MAX_OPTIONS = 4
 # Said on every pass while `[coordinator] merge` is on, so switching it off holds
 # the next pass back even in a conversation that was told it was on.
 MERGING = "Merging is on for this pass (see Merging in your brief)."
@@ -54,6 +66,12 @@ MERGING = "Merging is on for this pass (see Merging in your brief)."
 
 def directory() -> Path:
     return workflow.directory() / DIR
+
+
+def merging(cfg: object) -> bool:
+    """Whether the coordinator merges the merge queue: the operator's switch, else the config's."""
+    chosen = settings.coordinator_merge()
+    return cfg.merge if chosen is None else chosen
 
 
 # -- what each pull request is doing --------------------------------------------
@@ -276,11 +294,23 @@ def read_report() -> dict | None:
             return []
         return [int(n) for n in value if isinstance(n, int) and not isinstance(n, bool)]
 
+    def words(value: object) -> list[str]:
+        if not isinstance(value, list):
+            return []
+        return [w.strip() for w in value if isinstance(w, str) and w.strip()]
+
     needs = []
     for entry in raw.get("needs_you") or []:
         if isinstance(entry, dict) and isinstance(entry.get("question"), str):
             pr = entry.get("pr")
-            needs.append({"pr": pr if isinstance(pr, int) else None, "question": entry["question"]})
+            needs.append(
+                {
+                    "pr": pr if isinstance(pr, int) and not isinstance(pr, bool) else None,
+                    "question": entry["question"],
+                    "options": words(entry.get("options"))[:MAX_OPTIONS],
+                }
+            )
+    notes = raw.get("notes")
     at = raw.get("at")
     summary = raw.get("summary")
     return {
@@ -288,8 +318,120 @@ def read_report() -> dict | None:
         "merge_ready": numbers("merge_ready"),
         "merge_order": numbers("merge_order"),
         "needs_you": needs,
+        "notes": {
+            str(pr): note
+            for pr, note in (notes.items() if isinstance(notes, dict) else ())
+            if str(pr).isdigit() and isinstance(note, str) and note.strip()
+        },
         "summary": summary if isinstance(summary, str) else "",
     }
+
+
+# -- what it did ----------------------------------------------------------------
+
+
+STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\s+(.*)$")
+
+
+def remember_pass(memory: dict, now: float, kind: str, woke: list[str] = ()) -> None:
+    """Records a pass the board started (`start`, `pass` or `heartbeat`) and what woke it."""
+    entry = {"at": now, "kind": kind, "woke": list(woke)}
+    memory["passes"] = [*(memory.get("passes") or []), entry][-PASS_HISTORY:]
+
+
+def _log_lines() -> list[tuple[float, str]]:
+    """The end of the session's log as (time, text), oldest first.
+
+    A line without a time continues the one before it. The first line of the read
+    is dropped when the read starts mid-file, since it is likely cut.
+    """
+    path = directory() / LOG
+    try:
+        with path.open("rb") as handle:
+            size = handle.seek(0, 2)
+            handle.seek(max(size - LOG_TAIL_BYTES, 0))
+            text = handle.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    rows = text.splitlines()
+    if size > LOG_TAIL_BYTES:
+        rows = rows[1:]
+    out: list[tuple[float, str]] = []
+    for row in rows:
+        found = STAMP.match(row)
+        if found:
+            at = datetime.strptime(found[1], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+            out.append((at, found[2].strip()))
+        elif out and row.strip():
+            out[-1] = (out[-1][0], f"{out[-1][1]} {row.strip()}")
+    return out
+
+
+def _messages() -> list[dict]:
+    """What the operator sent from the board, oldest first."""
+    try:
+        rows = (directory() / MESSAGES).read_text("utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for row in rows[-PASS_HISTORY:]:
+        with contextlib.suppress(ValueError):
+            entry = json.loads(row)
+            if isinstance(entry, dict) and isinstance(entry.get("at"), (int, float)):
+                text = str(entry.get("text") or "")
+                out.append({"at": float(entry["at"]), "kind": "message", "woke": [text]})
+    return out
+
+
+def read_log() -> list[dict]:
+    """The latest passes, newest first, each with what started it and the log lines it wrote.
+
+    A log line belongs to the latest pass or message that started before it. A line
+    older than every one the board recorded stands alone, with what started it unknown.
+    """
+    starts = sorted([*(load().get("passes") or []), *_messages()], key=lambda p: p["at"])
+    passes = [{**p, "lines": []} for p in starts]
+    loose: list[dict] = []
+    for at, text in _log_lines():
+        owner = None
+        for entry in passes:
+            if entry["at"] <= at:
+                owner = entry
+            else:
+                break
+        if owner is None:
+            loose.append({"at": at, "kind": "log", "woke": [], "lines": [text]})
+        else:
+            owner["lines"].append(text)
+    merged = sorted([*loose, *passes], key=lambda p: p["at"], reverse=True)
+    return merged[:PASS_HISTORY]
+
+
+def tell(text: str, engine: object | None = None, now: float | None = None) -> common.ActionResult:
+    """Types the operator's message into the coordinator, and records it for the board's view."""
+    text = text.strip()
+    if not text:
+        raise common.ActionError("nothing to send")
+    engine = engine if engine is not None else backends.current()
+    name = sessions.fixed_name(sessions.COORD_KIND)
+    state = trunkred.observe_lead(engine, name)
+    if state in ("absent", "ended"):
+        raise common.ActionError("the coordinator is not running. Open it to start it again.", 409)
+    if state == "asking":
+        raise common.ActionError(
+            "the coordinator has a menu open. Answer it in the terminal first.", 409
+        )
+    if not engine.send_prompt(name, text):
+        raise common.ActionError("the message did not reach the coordinator", 502)
+    path = directory() / MESSAGES
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        kept = path.read_text("utf-8").splitlines()[1 - PASS_HISTORY :]
+    except OSError:
+        kept = []
+    entry = {"at": time.time() if now is None else now, "text": text}
+    path.write_text("".join(f"{row}\n" for row in [*kept, json.dumps(entry)]), "utf-8")
+    return common.ActionResult(True, 0, "sent to the coordinator", [])
 
 
 # -- the session ----------------------------------------------------------------
@@ -310,6 +452,18 @@ def step(state: str, memory: dict, now: float, every: float, heartbeat: float, m
     if gap >= heartbeat or (moved and gap >= every):
         return "pass"
     return "wait"
+
+
+def heartbeat_seconds(cfg: object, memory: dict, mergeable: bool) -> float:
+    """How long after its last pass the session is woken with nothing changed.
+
+    A day after a pass that told nothing new, unless a merge-ready pull request
+    may be merged, which only a heartbeat notices.
+    """
+    heartbeat = cfg.heartbeat_minutes * 60
+    if memory.get("quiet") and not mergeable:
+        heartbeat = max(heartbeat, DAY_SECONDS)
+    return heartbeat
 
 
 def _lines(lines: dict[str, str]) -> str:
@@ -436,12 +590,11 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
     actionable = [m for m in moved if not passive(m)]
     name = sessions.fixed_name(sessions.COORD_KIND)
     state = "moving" if account_moves.is_moving(name) else trunkred.observe_lead(engine, name)
-    heartbeat = cfg.heartbeat_minutes * 60
+    merge = merging(cfg)
     # A pull request can enter the merge queue with its line unchanged, so while the
     # session may merge one, only a heartbeat notices.
-    mergeable = cfg.merge and any(line.endswith(MERGE_READY) for line in lines.values())
-    if memory.get("quiet") and not mergeable:
-        heartbeat = max(heartbeat, DAY_SECONDS)
+    mergeable = merge and any(line.endswith(MERGE_READY) for line in lines.values())
+    heartbeat = heartbeat_seconds(cfg, memory, mergeable)
     action = step(state, memory, now, cfg.every_minutes * 60, heartbeat, bool(actionable or fresh))
     # A pass that tells nothing new is a heartbeat, and the next one waits a day.
     quiet = not (actionable or fresh)
@@ -463,12 +616,13 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             work.start_coordinator(
                 board.cfg.repo_root,
                 launch_message(
-                    lines, checkout, fresh if full else [p["text"] for p in problems], cfg.merge
+                    lines, checkout, fresh if full else [p["text"] for p in problems], merge
                 ),
                 fresh=full,
                 model=cfg.model,
                 engine=engine,
             )
+            remember_pass(memory, now, "start")
             memory.pop("error", None)
             state = "working"
             where = " in a fresh conversation" if full else ""
@@ -482,11 +636,12 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         try:
             work.start_coordinator(
                 board.cfg.repo_root,
-                launch_message(lines, checkout, fresh, cfg.merge),
+                launch_message(lines, checkout, fresh, merge),
                 fresh=True,
                 model=cfg.model,
                 engine=engine,
             )
+            remember_pass(memory, now, "start")
             memory.pop("error", None)
             state = "working"
             print("board: started the coordinator in a fresh conversation", flush=True)
@@ -494,8 +649,10 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
             memory["error"] = str(exc)
     elif action == "pass":
         with contextlib.suppress(sessions.SessionError):
-            if engine.send_prompt(name, pass_message(moved, len(lines), fresh, cfg.merge)):
+            if engine.send_prompt(name, pass_message(moved, len(lines), fresh, merge)):
                 memory.update(passed)
+                woke = [*actionable, *fresh]
+                remember_pass(memory, now, "pass" if woke else "heartbeat", woke)
     store(memory)
     status = {
         "checked_at": now,
@@ -504,9 +661,11 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         "in_scope": len(lines),
         "left_alone": left_alone(pulls, trunk, now, patterns),
         # Only while the session may merge: otherwise the operator merges, and reads the queue.
-        "held": held_back(pulls, lines) if cfg.merge else [],
+        "held": held_back(pulls, lines) if merge else [],
         "pending": len(actionable),
         "passed_at": memory.get("passed_at"),
+        "heartbeat_at": max([memory.get("passed_at") or 0.0, *(memory.get("spawns") or [])])
+        + heartbeat_seconds(cfg, memory, mergeable),
         "next_spawn_at": trunkred.next_spawn_at(memory.get("spawns") or [], now),
         "error": memory.get("error"),
         "machine": live,
