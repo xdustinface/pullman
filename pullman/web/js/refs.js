@@ -93,14 +93,14 @@ function refIcon(state) {
     + (title ? ` role="img" aria-label="${title}"><path d="${path}"/></svg>` : ` aria-hidden="true"></svg>`);
 }
 
-// The chip's colour for each status, GitHub's: green open, purple merged, red closed.
-const REF_TONES = { open: "ok", issue_open: "ok", merged: "merged", issue_completed: "merged", closed: "closedpr" };
+// The block's colour for each status, GitHub's: green open, purple merged, red closed.
+const REF_TONES = { open: "ok", issue_open: "ok", merged: "merged", issue_completed: "merged", closed: "bad" };
 
-/* A status as a chip with its icon and word, such as "Open" or "Merged", or nothing without one. */
+/* A status as a solid block with its icon and word, such as "Open" or "Merged", or nothing without one. */
 function refChip(state) {
   if (!REF_STATES[state]) return "";
   const word = REF_STATES[state][0].replace(/ (pull request|issue)$/, "").replace(/^Issue closed/, "Closed");
-  return `<span class="chip ${REF_TONES[state] || ""}">${refIcon(state)}${word}</span>`;
+  return `<span class="stblock ${REF_TONES[state] || ""}">${refIcon(state)}${word}</span>`;
 }
 
 /* A mention's attributes. `rest` is what its URL holds after the number. Only a plain mention

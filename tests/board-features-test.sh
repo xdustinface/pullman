@@ -683,9 +683,10 @@ const drawn = (state, busy = []) => {
 console.log("states", [drawn("OPEN"), drawn("MERGED"), drawn("CLOSED"), drawn("MERGED", ["412"]), drawn("OPEN")].join(" | "));
 const pill = (state, draft) => {
   pr.state = state; pr.draft = draft; renderPRView();
-  const m = /^<span class="chip ([a-z]*)"><svg [^]*<\/svg>([A-Za-z]+)<\/span>$/.exec(el("pv-pill").innerHTML);
+  const m = /^<span class="stblock ([a-z]*)"><svg [^]*<\/svg>([A-Za-z]+)<\/span>$/.exec(el("pv-pill").innerHTML);
   return m ? `${m[1] || "plain"} ${m[2]}` : el("pv-pill").innerHTML || "none";
 };
+console.log("number", el("pv-num").textContent, el("pv-num").classList.contains("ref"));
 console.log("pill", [pill("OPEN", false), pill("OPEN", true), pill("MERGED", false), pill("CLOSED", true), pill("OPEN", false)].join(" | "));
 const tabs = el("pv-tabs");
 console.log("tabs", tabs.hidden, (tabs.innerHTML.match(/data-pv-tab="[a-z]+"/g) || []).join(" "), PR_TAB,
@@ -694,7 +695,7 @@ console.log("tabs", tabs.hidden, (tabs.innerHTML.match(/data-pv-tab="[a-z]+"/g) 
 showPRTab("checks");
 console.log("checks tab", PR_TAB, /All checks have passed|Some checks/.test(el("pv-checks-list").innerHTML), /\d+ of \d+ done/.test(el("pv-checks-list").innerHTML));
 PRVIEW = "work:rocket-work-1"; renderPRView();
-console.log("work tabs", el("pv-tabs").hidden, PR_TAB, el("pv-acts").innerHTML === "");
+console.log("work tabs", el("pv-tabs").hidden, PR_TAB, el("pv-acts").innerHTML === "", el("pv-num").classList.contains("ref"));
 PRVIEW = 412; PRVIEW_BUILT = null;
 WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"] } };
 el("pv-past").hidden = false; renderPastSessions();
@@ -715,10 +716,11 @@ JS
 		"a pull request opens on its Session tab, with Merge in that tab's toolbar and Park in the bar"
 	expect "states hand park review fix rebase gate merge | dismiss park review | dismiss park review | park review | hand park review fix rebase gate merge" \
 		"a merged or closed pull request has no Merge, Fix, Rebase or gate button, and has Remove beside Park"
-	expect "pill ok Open | plain Draft | merged Merged | closedpr Closed | ok Open" \
+	expect "pill ok Open | plain Draft | merged Merged | bad Closed | ok Open" \
 		"the PR view's bar marks the pull request open, draft, merged or closed in GitHub's colours"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
-	expect "work tabs true session true" "a work session has no tabs and no pull request actions in its bar"
+	expect "number #412 true" "a pull request's number is drawn as a reference, after its title"
+	expect "work tabs true session true false" "a work session has no tabs and no pull request actions in its bar, and its label stays a label"
 	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
 	expect "deck false false true false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"
