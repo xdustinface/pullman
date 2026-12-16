@@ -417,6 +417,7 @@ el("pq").addEventListener("input", () => { PAL_ACTIVE = 0; renderPalette(); });
 // Delegated, because the filter box is rebuilt with the panel.
 document.addEventListener("input", ev => {
   if (ev.target && ev.target.id === "mqq") { renderMergeQueue(); return; }
+  if (ev.target && ev.target.id === "rq") { renderReviewTab(); return; }
   if (ev.target && ev.target.id === "iq") { renderIssues(); return; }
   if (ev.target && ev.target.id === "wq") { renderWork(); return; }
   if (ev.target && ev.target.id === "rundevice") {
@@ -480,7 +481,7 @@ function closeInnermostView(escape) {
 }
 
 document.addEventListener("keydown", ev => {
-  if (ev.key === "Escape" && ev.target && ev.target.id === "mqq" && ev.target.value) {
+  if (ev.key === "Escape" && ev.target && (ev.target.id === "mqq" || ev.target.id === "rq") && ev.target.value) {
     ev.target.value = "";
     renderMergeQueue();
     return;

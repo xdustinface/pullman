@@ -391,10 +391,12 @@ function layoutDeck() {
   const machine = feature("machine"), queue = feature("github");
   el("machinesum").hidden = !machine;
   if (!machine) showMachine(false);
-  el("panel-mq").hidden = !queue || ISSUES_ON || WORK_ON;
+  el("panel-mq").hidden = !queue || REVIEW_ON || ISSUES_ON || WORK_ON;
+  el("panel-review").hidden = !queue || !REVIEW_ON;
   el("panel-issues").hidden = !queue || !ISSUES_ON;
   el("panel-work").hidden = !workShown();
   document.querySelectorAll('[data-deck="queue"], [data-deck="issues"]').forEach(b => { b.hidden = !queue; });
+  document.querySelectorAll('[data-deck="review"]').forEach(b => { b.hidden = !queue || !feature("to_review"); });
 }
 
 // Opens or folds the machine drawer.

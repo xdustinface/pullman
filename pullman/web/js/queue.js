@@ -195,9 +195,8 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
     .filter(Boolean).join(" · ");
   const wf = wfDisplay(pr.number);
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
-  // A card under Needs you stays there whoever has it, so only its button moves it. The review
-  // list replaces the columns, so a card in it has nowhere to be dragged.
-  const drags = !lead && needsDrawn() && canHand(pr);
+  // A card under Needs you stays there whoever has it, so only its button moves it.
+  const drags = !lead && panel("github").present && canHand(pr);
   return `<div class="card ${extraClass || ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"${drags ? ` draggable="true"` : ""}
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     ${lead}
@@ -272,9 +271,8 @@ let STALE_HIDDEN = true;
 // Shown by default: a stacked pull request is live work.
 let STACKED_HIDDEN = false;
 
-// Whether the queue shows only the pull requests waiting on the reader's review.
-// A per-reader choice that, like the stale column, is not remembered across loads.
-let REVIEW_ONLY = false;
+// Whether the To review tab is the one shown. `showDeck` sets it.
+let REVIEW_ON = false;
 
 // Whether the cards name their author. Set on every draw of the columns.
 let SHOW_AUTHORS = false;
@@ -452,14 +450,10 @@ function toggleStacked() {
 }
 
 function renderStackedToggle(count) {
-  const btn = el("stacked-toggle");
-  if (!btn) return;
-  btn.hidden = count === 0;
-  btn.textContent = STACKED_HIDDEN ? `Stacked ${count}` : "Hide stacked";
-  btn.title = STACKED_HIDDEN
-    ? `Show the ${count} stacked pull request${count === 1 ? "" : "s"} again`
-    : "Hide pull requests aimed at another branch rather than at the trunk";
-  btn.setAttribute("aria-pressed", STACKED_HIDDEN ? "true" : "false");
+  el("stacked-toggle").hidden = count === 0;
+  renderShowToggle("stacked-toggle", !STACKED_HIDDEN, "Stacked", count, STACKED_HIDDEN
+    ? `Show the ${count} pull request${count === 1 ? "" : "s"} aimed at another branch, in In progress`
+    : "Hide pull requests aimed at another branch rather than at the trunk");
 }
 
 function toggleStale() {
@@ -468,60 +462,67 @@ function toggleStale() {
 }
 
 function renderStaleToggle(count) {
-  const btn = el("stale-toggle");
-  if (!btn) return;
   el("buckets").classList.toggle("nostale", STALE_HIDDEN);
-  // The count rides on the button while the column is hidden.
-  btn.textContent = STALE_HIDDEN ? `Stale ${count}` : "Hide stale";
-  btn.title = STALE_HIDDEN
-    ? `Show the stale column again — ${count} pull request${count === 1 ? "" : "s"} in it`
-    : "Hide the stale column and give its width to the other two";
-  btn.setAttribute("aria-pressed", STALE_HIDDEN ? "true" : "false");
+  renderShowToggle("stale-toggle", !STALE_HIDDEN, "Stale", count, STALE_HIDDEN
+    ? `Show the stale column, ${count} pull request${count === 1 ? "" : "s"} in it`
+    : "Hide the stale column and give its width to the other columns");
 }
 
-function toggleReview() {
-  REVIEW_ONLY = !REVIEW_ONLY;
-  renderMergeQueue();
+/* A toggle drawn as a checkbox, ticked while what it names shows, so its state reads
+   without pressing it. */
+function renderShowToggle(id, shown, label, count, title) {
+  const btn = el(id);
+  btn.innerHTML = `<span class="cbox" aria-hidden="true"></span>${label} <span class="mono">${count}</span>`;
+  btn.title = title;
+  btn.setAttribute("aria-checked", String(shown));
 }
 
-function renderReviewToggle(count) {
-  const btn = el("review-toggle");
-  if (!btn) return;
-  btn.hidden = !feature("to_review");
-  btn.textContent = REVIEW_ONLY ? "Show queue" : `To review ${count}`;
-  btn.title = REVIEW_ONLY
-    ? "Show the merge queue's columns again"
-    : `Show only the ${count} pull request${count === 1 ? "" : "s"} waiting on your review`;
-  btn.setAttribute("aria-pressed", REVIEW_ONLY ? "true" : "false");
-}
-
-/* The review list in place of the columns: what `[review] command` names, each
-   card saying whose it is and why it waits on the reader. */
-function renderReviewList() {
+/* The To review tab: what `[review] command` names, a row each saying whose it is and
+   why it waits on the reader. */
+function renderReviewTab() {
+  const all = (STATE && STATE.review_pulls) || [];
+  document.querySelectorAll("[data-review-count]").forEach(n => { n.textContent = all.length || ""; });
+  if (!REVIEW_ON) return;
   const rv = panel("review");
   const data = rv.data || {};
   const why = data.why || {};
-  const all = STATE.review_pulls || [];
-  const scores = searchScores((el("mqq") || {}).value || "", all);
+  const scores = searchScores(el("rq").value || "", all);
   const pulls = !scores ? all
     : all.filter(p => scores.has(p.number)).sort((a, b) => scores.get(b.number) - scores.get(a.number));
-  el("c-ready").textContent = pulls.length;
-  el("mq-sum").textContent = data.loading
-    ? "asking which pull requests need your review…"
-    : `${all.length} waiting on your review`;
+  el("review-sum").textContent = data.loading
+    ? "Asking which pull requests need your review…"
+    : `${all.length} pull request${all.length === 1 ? "" : "s"} by other people ${all.length === 1 ? "waits" : "wait"} on your review`;
   let html = panelNotes(rv);
   if (data.loading) {
     html += `<div class="note"><b>Running the review command.</b> `
       + `It reads every open pull request, so it can take a while.</div>`;
   }
-  const note = p => [p.author ? `by ${p.author}` : "", why[String(p.number)] || ""]
-    .filter(Boolean).join(" · ");
   html += pulls.length
-    ? stableOrder("toreview", pulls).map(p => prCard(p, "", note(p))).join("")
+    ? stableOrder("toreview", pulls).map(p => reviewRowHTML(p, why[String(p.number)] || "")).join("")
     : scores
-      ? `<div class="empty">nothing waiting on your review matches that</div>`
-      : `<div class="empty">nothing is waiting on your review</div>`;
-  el("b-ready").innerHTML = html;
+      ? `<div class="empty">Nothing waiting on your review matches that.</div>`
+      : `<div class="empty">Nothing is waiting on your review.</div>`;
+  issueWrite(el("review-list"), html);
+}
+
+/* One pull request waiting on review. The row, and its Review button, open it on Files changed. */
+function reviewRowHTML(p, why) {
+  const behind = p.behind_trunk ? ` · ${p.behind_trunk} behind` : "";
+  return `<div class="irow rrow" data-review-open="${p.number}" title="Open #${p.number} on Files changed">
+    ${refIcon(pullState(p))}<span class="mono inum">#${p.number}</span>
+    <span class="rmain"><span class="ittl">${esc(p.title)}</span>
+      <span class="rwhy"><b>${esc(p.author || "")}</b>${why ? ` · ${esc(why)}` : ""}</span></span>
+    <span class="ilabs">${(p.labels || []).map(name => issueLabel({ name })).join("")}</span>
+    <span class="mono rbranch">${esc(p.branch || "")} → ${esc(p.base || "")}${behind}</span>
+    <span class="mono rdiff"><span class="t-ok">+${p.additions || 0}</span> <span class="t-bad">−${p.deletions || 0}</span></span>
+    <span class="iago mono" title="Last changed">${issueAge(p.updated_ts)}</span>
+    <button class="rbtn tiny go" data-review-open="${p.number}">Review</button></div>`;
+}
+
+/* Opens a pull request waiting on review where its review happens, on Files changed. */
+function openReview(number) {
+  openPRView(number);
+  showPRTab("files");
 }
 
 // Split the open pull requests into the columns, each exactly once. Pure, so the
@@ -545,19 +546,18 @@ function renderMergeQueue() {
   // Cleared first: the absent-provider path below returns without drawing a card.
   FOLD_HOSTS = new Set();
   renderQueueColumns();
+  renderReviewTab();
   renderWork();
 }
 
 function renderQueueColumns() {
   const gh = panel("github");
-  const gated = feature("gate_verdicts");
-  const checked = feature("check_verdicts");
   el("mq-caveat").textContent = gh.present ? verdictCaveat() : "";
-  el("mq-caveat").hidden = !el("mq-caveat").textContent;
+  el("mq-why").hidden = !el("mq-caveat").textContent;
+  if (el("mq-why").hidden) el("mq-caveat").hidden = true;
   el("closed-btn").hidden = !gh.present;
+  el("mq-fresh").innerHTML = panelChip(gh);
   if (!gh.present) {
-    el("mq-sum").textContent = "";
-    el("mq-total").textContent = "";
     el("b-ready").innerHTML = "";
     el("b-active").innerHTML = "";
     el("b-stale").innerHTML = "";
@@ -568,26 +568,15 @@ function renderQueueColumns() {
     return;
   }
   const data = gh.data || {};
-  const reviewing = REVIEW_ONLY && feature("to_review");
-  // The review list's note already says whose each card is.
-  SHOW_AUTHORS = !reviewing && new Set((STATE.pulls || [])
+  SHOW_AUTHORS = new Set((STATE.pulls || [])
     .filter(p => (!p.state || p.state === "OPEN") && p.author).map(p => p.author)).size > 1;
-  el("buckets").classList.toggle("reviewonly", reviewing);
   // With a coordinator, the two middle columns say who has each pull request.
-  const coordinating = feature("coordinator") && !reviewing;
+  const coordinating = feature("coordinator");
   el("buckets").classList.toggle("coordinated", coordinating);
-  el("h-ready").textContent = reviewing ? "To review" : coordinating ? "Coordinated" : "Review";
+  el("h-ready").textContent = coordinating ? "Coordinated" : "Review";
   el("h-ready").title = coordinating ? "The coordinator rebases and converges these. Drag a card here to hand it over." : "";
   el("h-active").textContent = coordinating ? "WIP" : "In progress";
   el("h-active").title = coordinating ? "The coordinator leaves these alone. Drag a card here to take it back." : "";
-  el("stale-toggle").hidden = reviewing;
-  renderReviewToggle((STATE.review_pulls || []).length);
-  if (reviewing) {
-    el("stacked-toggle").hidden = true;
-    holdDeckWhileReading();
-    renderReviewList();
-    return;
-  }
   // A removal waiting out its grace is drawn as already gone.
   const all = (STATE.pulls || []).filter(p => !PENDING_DISMISS.has(String(p.number))
     && !REMOVING.has(String(p.number)));
@@ -663,23 +652,7 @@ function renderQueueColumns() {
 
   // Bound here rather than at boot, and guarded, since this runs on every poll.
   holdDeckWhileReading();
-  el("mq-total").innerHTML = `${open.length} open ${panelChip(gh)}`;
-  const cleared = flow.filter(p => (wfDisplay(p.number) || {}).rank === 0).length;
-  const passed = gated ? "gated" : checked ? "passing" : "";
-  const landing = needs.filter(i => NEED_KINDS[i.need.kind].tier === "ready").length;
-  el("mq-sum").textContent = data.loading
-    ? "asking GitHub…"
-    : needs.length
-      ? `${needs.length} need${needs.length === 1 ? "s" : ""} you, ${needs.length - landing} stopped and ${landing} ready to merge`
-    : cleared
-      ? `${cleared} reviewed${gated ? " and gated" : checked ? " with checks passing" : ""} — ready to merge`
-      : flowActive.length
-        ? `${flowActive.length} being worked on${passed ? ` · ${ready.length} ${passed} awaiting review` : ""}`
-        : !passed
-          ? ""
-          : green.length
-            ? `${ready.length} ${passed} — none reviewed yet`
-            : gated ? "nothing has a matching gate artifact" : "nothing has its checks passing";
+  document.querySelectorAll("[data-queue-count]").forEach(n => { n.textContent = open.length || ""; });
   // The column holds the workflow cards too, so they count.
   el("c-ready").textContent = shown.settled.length + shown.green.length + merged.length + shown.rest.length;
   el("c-active").textContent = shown.active.length;

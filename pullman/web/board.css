@@ -1622,25 +1622,40 @@ div.agworkh:hover { background: none; }
   background: var(--surf); box-shadow: var(--shadow); overflow: hidden;
 }
 .mq > header {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 10px 16px 9px;
-  border-bottom: 1px solid var(--line);
-  background: linear-gradient(180deg, var(--accent-wash), transparent);
+  display: flex; align-items: stretch; flex-wrap: wrap; gap: 0 10px; padding: 0 16px 0 6px;
+  border-bottom: 1px solid var(--line2); background: var(--surf);
 }
-/* The main panel's two views, as its titles. */
-.mtabs { display: flex; align-items: baseline; gap: 22px; }
-.mtabs button { padding: 0; border: 0; background: none; font: inherit; color: var(--faint); cursor: pointer; }
-.mtabs button:hover { color: var(--ink2); }
-.mtabs button[aria-selected="true"] { color: var(--ink); cursor: default; }
-.mtabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
-.mtabs .mono { margin-left: 8px; font-size: 13px; font-weight: 500; color: var(--faint); vertical-align: middle; }
+.mq > header > :not(.mtabs) { align-self: center; }
+/* The main panel's views, as tabs with the open one underlined. */
+.mtabs { display: flex; align-items: stretch; gap: 2px; }
+.mtabs button { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; margin-bottom: -1px;
+  border: 0; border-bottom: 2px solid transparent; background: none; font: 600 14.5px var(--ui); color: var(--mut); cursor: pointer; }
+.mtabs button:hover { color: var(--ink); border-bottom-color: var(--line2); }
+.mtabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); cursor: default; }
+.mtabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 4px; }
+.mtabs .mono { min-width: 20px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink2); font: 600 11.5px/19px var(--ui); text-align: center; }
 .mtabs .mono:empty { display: none; }
-.mq > header h2 { margin: 0; font-family: var(--disp); font-size: 26px; font-weight: 700; line-height: 1; white-space: nowrap; }
-.mq > header .sum { font-family: var(--mono); font-size: 12px; color: var(--mut); min-width: 0; }
+.mq > header h2 { display: flex; margin: 0; font: inherit; line-height: inherit; white-space: nowrap; }
+.mq > header .sum { font-size: 12.5px; color: var(--mut); min-width: 0; }
 .mq > header .sp { flex: 1; }
-.mq .caveat {
-  padding: 5px 16px; border-bottom: 1px solid var(--line);
-  background: var(--surf2); font-size: 10.5px; color: var(--mut);
-}
+.mq .caveat { padding: 7px 16px 9px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mut); }
+.mq .caveat[hidden] { display: none; }
+#mqq, #rq { width: 230px; padding: 5px 10px; font-family: var(--ui); font-size: 12.5px; }
+/* A toggle drawn as a checkbox, ticked while what it names shows. */
+.ibar .rbtn.tiny.cbtn { display: inline-flex; align-items: center; gap: 7px; color: var(--mut); }
+.ibar .rbtn.tiny.cbtn[aria-checked="true"] { color: var(--ink); }
+.ibar .rbtn.tiny.cbtn[hidden] { display: none; }
+.cbtn .mono { font-size: 11px; color: var(--faint); }
+.cbox { width: 14px; height: 14px; flex: none; border: 1.5px solid var(--faint); border-radius: 3px; background: var(--surf); }
+.cbtn[aria-checked="true"] .cbox { border-color: var(--accent);
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6 9.6 3.6' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat; }
+.infobtn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
+  background: none; color: var(--faint); font: 600 13px var(--ui); cursor: pointer; }
+.infobtn:hover, .infobtn[aria-expanded="true"] { color: var(--accent); background: var(--accent-wash); }
+.infobtn[hidden] { display: none; }
+.ibar .rbtn.tiny.iconbtn { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; }
+.iconbtn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 /* Every track bottoms out at zero, because a bare `fr` honours its content's
    minimum and one unwrappable line would widen its whole column. */
 .buckets { display: grid;
@@ -1655,10 +1670,15 @@ div.agworkh:hover { background: none; }
 .buckets.coordinated .bucket.ready > h3 { color: var(--accent); background: var(--accent-wash); }
 .buckets.coordinated .bucket.ready .card h5 { font-size: 12.5px; }
 .dropto > .list { outline: 2px dashed var(--accent); outline-offset: -5px; border-radius: var(--r-sm); }
-/* Only the pull requests waiting on the reader's review, in one list. */
-.buckets.reviewonly { grid-template-columns: minmax(0, 1fr); }
-.buckets.reviewonly .bucket.needs, .buckets.reviewonly .bucket.active,
-.buckets.reviewonly .bucket.stale { display: none; }
+/* The To review tab: a row per pull request, its author and why it waits under the title. */
+.irow.rrow { min-height: 58px; padding-top: 8px; padding-bottom: 8px; contain-intrinsic-height: 58px; }
+.irow.rrow > .ghicon.t-ok { color: var(--ok); }
+.irow > .rmain { display: flex; flex-direction: column; gap: 3px; flex: 0 1 auto; min-width: 200px; }
+.rmain .ittl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.rwhy { font-size: 12px; color: var(--mut); }
+.rwhy b { color: var(--ink2); font-weight: 600; }
+.rbranch { font-size: 11.5px; color: var(--faint); }
+.rdiff { width: 92px; font-size: 11.5px; text-align: right; }
 
 /* --- Needs you ---------------------------------------------------------
    The same cards, led by what they ask. Blocked asks carry the warn edge, a pull
@@ -2485,7 +2505,7 @@ a.pvsha:hover { color: var(--accent); }
 a.rbtn { text-decoration: none; }
 
 /* --- issues --------------------------------------------------------------- */
-.issues .itop { border-bottom: 1px solid var(--line); background: var(--surf2); }
+.mq .itop { border-bottom: 1px solid var(--line); background: var(--surf2); }
 .ibar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 48px; padding: 8px 16px; }
 .ibar .sp { flex: 1; }
 .ibtns { display: flex; flex-wrap: wrap; gap: 8px; }

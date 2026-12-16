@@ -290,7 +290,14 @@ document.addEventListener("click", ev => {
   }
   if (ev.target.closest("[data-stacked]")) { toggleStacked(); return; }
   if (ev.target.closest("[data-stale]")) { toggleStale(); return; }
-  if (ev.target.closest("[data-review-only]")) { toggleReview(); return; }
+  const review = ev.target.closest("[data-review-open]");
+  if (review) { openReview(review.dataset.reviewOpen); return; }
+  if (ev.target.closest("#mq-why")) {
+    const open = el("mq-caveat").hidden;
+    el("mq-caveat").hidden = !open;
+    el("mq-why").setAttribute("aria-expanded", String(open));
+    return;
+  }
   const closed = ev.target.closest("[data-closed]");
   if (closed) { closedAction(closed.dataset.closed); return; }
   if (ev.target.closest("#askbtn")) { openAsk(false); return; }

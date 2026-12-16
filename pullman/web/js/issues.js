@@ -326,8 +326,9 @@ function refreshIssues() {
   if (!ISSUES.busy && Date.now() - ISSUES.at >= every) loadIssues();
 }
 
-/* Shows one of the main panel's tabs: "queue", "issues" or "work". */
+/* Shows one of the main panel's tabs: "queue", "review", "issues" or "work". */
 function showDeck(tab) {
+  REVIEW_ON = tab === "review" && feature("to_review");
   ISSUES_ON = tab === "issues";
   WORK_ON = tab === "work";
   closeIssueMenu();
@@ -335,6 +336,7 @@ function showDeck(tab) {
   setViewHash("");
   layoutDeck();
   renderIssues();
+  renderReviewTab();
   renderWork();
   if (ISSUES_ON && (!ISSUES.at || Date.now() - ISSUES.at >= ISSUES_EVERY_MS)) loadIssues();
 }

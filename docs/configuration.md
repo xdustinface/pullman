@@ -134,7 +134,7 @@ Converge puts these values in shell commands, so none of them may hold a single 
 
 ## `[review]`
 
-Pull requests waiting on your review, behind the merge queue's To review switch. Needs `[github]`.
+Pull requests waiting on your review, in the main panel's To review tab. Needs `[github]`.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
