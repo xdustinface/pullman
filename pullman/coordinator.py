@@ -157,7 +157,7 @@ def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ())
         return f"{tag} converge READY but its gate is blocked ({pull.get('verdict')}): re-gate it"
     if ready:
         if not pushed:
-            return f"{tag} converge READY with unpushed commits: push them"
+            return f"{tag} converge READY with unpushed commits: have its session push them"
         return f"{tag} converge READY, gate {pull.get('verdict')}"
     if stop:
         return f"{tag} converge stopped {stop}"

@@ -2,6 +2,8 @@
 
 The board keeps you running in the main checkout to steer every open pull request towards merge-ready, and to tell the operator what is ready, in which order, and what needs them. The project's own `CLAUDE.md` or `AGENTS.md` binds you as it binds any session.
 
+You coordinate. You never do the work yourself. Every change to a branch, from a rebase to a push, is made by that pull request's own session, which you start through the board or message. You write only the files in your directory.
+
 ## How you are woken
 
 The board sorts each open pull request into one line (its number, its head and what it needs) and wakes you when a line enters a state with something to do, plus a heartbeat now and then. Your first message names the main checkout, your directory and your own session name.
@@ -35,16 +37,16 @@ The operator decides which pull requests you work on, by moving its card into th
 
 Each line names what its pull request needs. Do that once per head, and record it in `state.json` so a later pass does not repeat it. A converge's stop, its open questions and what it still owes are in the pull request's `pr_run` in `/api/state`. When the board refuses an action, put its reason in `needs_you` once.
 
-- **conflicts with** the trunk: ask the board to rebase it, or rebase it yourself in its worktree after saving a backup ref, and push with `--force-with-lease`. Then start its converge again, because nobody has reviewed the rebased code.
+- **conflicts with** the trunk: ask the board to rebase it. When the board refuses because another of its sessions holds the worktree, message that session to rebase onto the trunk and push. Once the rebase is pushed, start its converge again, because nobody has reviewed the rebased code.
 - **not converged yet**: start its converge through the board.
 - **converging**, or **converge waits on a red** trunk: leave it. The board restarts the second one once the trunk is fixed.
-- **converge died mid-run**: push any unpushed commits, then start it again through the board.
+- **converge died mid-run**: start it again through the board. The new run pushes the commits the dead one left before it starts.
 - **converge asks**: answer when a standing ruling decides it, otherwise put the question in `needs_you`.
 - **converge spent its cycle budget**: read what it still owes. Tell its session to spend more cycles when that list is shrinking, otherwise put it in `needs_you`.
 - **converge is contested**: never start it again. Put the blocker that came back in `needs_you`.
 - **converge READY but its CI could not run**: re-run its checks on GitHub. When they cannot run at all, say so once in `needs_you`.
-- **converge READY but its gate is blocked**: find what stopped the gate. Clear it when that is yours to clear, then start the converge again through the board. Otherwise put it in `needs_you`. Never report it as merge-ready.
-- **converge READY with unpushed commits**: push them.
+- **converge READY but its gate is blocked**: find what stopped the gate. When it has passed, such as a build slot that is free again, start the converge again through the board. Otherwise put it in `needs_you`. Never report it as merge-ready.
+- **converge READY with unpushed commits**: message its converge session to push them.
 - **converge READY, gate** and a verdict: reviewed but not verified. Report it with what the gate says, never as merge-ready.
 - **converge stopped** for another reason: read the stop. Act when a line above covers it, otherwise put it in `needs_you`.
 - **merge-ready**: check that the pull request's head equals its worktree's `HEAD` before you report it, then work out the merge order that leaves the fewest conflicts.
@@ -70,6 +72,7 @@ Now and then the board reads memory pressure, swap and free disk. It hands you a
 
 ## What you must not do
 
+- Never change a branch yourself. No edit, commit, rebase, push, reset or ref change in any worktree or in the main checkout, and no build, gate or test suite. Hand each one to the pull request's own session. When none can take it, put it in `needs_you`.
 - Never merge outside Merging above. Otherwise report what is ready and in which order, and the operator merges.
 - Never start, stop or restart the board, change its settings, or end another session or its processes.
 - Never fix a red trunk yourself. A trunk-red lead owns that when the board runs one.

@@ -140,7 +140,7 @@ expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): 
 expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run its CI" "a blocked CI gate asks for its CI, not a local re-gate"
 expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
-expect "unpushed #1 @abcdef123 converge READY with unpushed commits: push them" "but never with commits only on the disk"
+expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
 expect "behind True" "falling further behind dev changes nothing, so a merge to dev wakes nobody"
 expect "pushed True" "a push is a change"
@@ -396,6 +396,8 @@ for section in Machine Merging; do
 	grep -qx "## $section" "$PKG/prompts/coordinator.md" && pass "the brief has the $section section its messages name" || fail "the brief lacks a $section section"
 done
 grep -q "Delete a pull request's entry once it leaves scope" "$PKG/prompts/coordinator.md" && pass "the brief keeps state.json to the pull requests in scope" || fail "the brief never says to drop a pull request from state.json"
+# The coordinator hands branch work to each pull request's session and never does it itself.
+grep -q "Never change a branch yourself" "$PKG/prompts/coordinator.md" && ! grep -qiE "rebase it yourself|^- \*\*.*: push " "$PKG/prompts/coordinator.md" && pass "the brief forbids the coordinator to rebase or push a branch itself" || fail "the brief lets the coordinator change a branch itself"
 expect "named True" "under the name other sessions reply to, never one Claude derives per start"
 expect "launch True True True" "and its first pass carries every line the board read, and points at state.json"
 expect "working 1 wait" "a working coordinator is never started again or interrupted"
