@@ -343,7 +343,8 @@ def move_in_background(
     A `driven` session resumes through a new driver, which starts a new agent. The session
     stays claimed until the prompt is sent, so nothing else types into it first. A session
     `asking` the user something loses the question in the restart, so it is told to ask again.
-    `stop_at` stamps the `needs-input` stop a converge run rests on, see `open_stop`.
+    `stop_at` stamps the `needs-input` stop a converge run rests on, see `open_stop`. It is
+    recorded as asked again on every restart, so the poll never presses that question.
     """
     if not account_moves.claim(sess.name):
         return
@@ -381,8 +382,9 @@ def move_in_background(
                 was_asking = asking
             account_moves.settle(moved=[sess.name])
             prompt = REASK_PROMPT if was_asking else CARRY_ON_PROMPT if carry_on else None
-            if was_asking and stop_at is not None:
-                # The poll reads the same record, so it does not ask this stop's question again.
+            if stop_at is not None:
+                # The poll skips a recorded stop. This restart either asks the question again or
+                # caught the session at rest, with the question dismissed or answered.
                 with contextlib.suppress(UnreadableState):
                     workflow.set_reasked(sess.pr, stop_at)
             if prompt and not prompt_to_carry_on(server, engine, sess.name, driven, prompt):

@@ -140,8 +140,9 @@ def reask_lost_questions(
     """Has a converge session at rest ask again the question its run stopped on.
 
     A restart closes an open question unanswered, while the run still says it waits on the
-    user. Only a session whose agent started after the stop lost it that way: one the user
-    dismissed or answered is never pressed. Each stop is asked again once.
+    user. Only a session whose agent started after the stop can have lost it that way. The
+    account mover records each converge it restarts, so this covers restarts by other means.
+    Those cannot tell a closed question from a dismissed one, so both are asked again, once.
     """
     rows = None
     for sess in live_sessions:
