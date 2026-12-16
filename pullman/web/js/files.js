@@ -219,7 +219,8 @@ function highlightLine(text, path, marks = []) {
     html += piece(from, text.length);
     return /^#+ /.test(text) ? `<span class="hl-kw">${html}</span>` : html;
   }
-  const comment = HL_HASH.test(path) ? "#.*$" : "\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*.*$";
+  // A line opening with `*` and then a space or `/` continues a block comment. `*x = y` is code.
+  const comment = HL_HASH.test(path) ? "#.*$" : "\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*(?=\\s|\\/|$).*$";
   const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b`, "g");
   let out = "", last = 0, m;
   while ((m = re.exec(text))) {
