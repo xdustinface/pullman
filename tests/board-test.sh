@@ -3348,6 +3348,84 @@ PAGE_JS="$PAGE_SRC"
     && pass "opening the runner and switching its tab both record the tab" \
     || fail "the runner does not record its tab on open and on every switch"
 
+section "a reload keeps the pull request's tab and the panel tab under it"
+
+# Conversation, Commits, Checks and Files changed reopen on a reload, and closing the
+# view lands on the panel tab it was opened from.
+if ! command -v node >/dev/null 2>&1; then
+    skip "node is not installed, so the page's JS cannot be driven"
+else
+    if OUT=$(page_js - 2>&1 <<'JS'
+let opened = [], hash = null, decks = [];
+STATE = { project: { sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } } };
+openPRView = n => { PRVIEW = String(n); PR_TAB = "session"; opened.push("pr " + n); };
+openWorkSession = id => opened.push("work " + id);
+renderPRView = () => {};
+renderConversation = () => {};
+renderPRFiles = () => {};
+refreshPRFiles = () => {};
+setViewHash = h => { hash = h; };
+frontView = () => "prview";
+const realShowDeck = showDeck;
+showDeck = tab => { decks.push(tab); realShowDeck(tab); };
+let fails = 0;
+const check = (name, got, want) => {
+  if (got === want) console.log("  ok  " + name);
+  else { fails++; console.log("  FAIL " + name + " - got " + got + ", want " + want); }
+};
+openViewForHash("pr=6812/conversation");
+check("a reload on Conversation reopens that pull request on Conversation", opened.pop() + " " + PR_TAB, "pr 6812 conversation");
+showPRTab("files");
+check("switching tabs records the tab", hash, "pr=6812/files");
+showPRTab("session");
+check("Session, the tab a pull request opens on, keeps the plain hash", hash, "pr=6812");
+frontView = () => "settings";
+showPRTab("checks");
+check("a tab switch under Settings leaves the hash alone", hash, "pr=6812");
+frontView = () => "prview";
+openViewForHash("pr=6812");
+check("a plain pull request hash still opens on Session", opened.pop() + " " + PR_TAB, "pr 6812 session");
+openViewForHash("pr=6812/nope");
+check("a tab the view does not have leaves it on Session", opened.pop() + " " + PR_TAB, "pr 6812 session");
+PRVIEW = "work:rocket-work-a26aeb60a56e";
+check("a work session in the same view keeps its own hash", prViewHash(), "work=rocket-work-a26aeb60a56e");
+
+showDeck("work");
+check("the panel tab is kept for a reload", sessionStorage.getItem(DECK_KEY), "work");
+decks = [];
+location.hash = "#pr=6812/checks";
+restoreView();
+check("a reload over a pull request brings back the panel tab under it first", decks.join(",") + " " + WORK_ON, "work true");
+check("and then the pull request on its tab", opened.pop() + " " + PR_TAB, "pr 6812 checks");
+decks = [];
+location.hash = "#issues";
+restoreView();
+check("a hash naming a panel tab wins over the kept one", decks.join(",") + " " + ISSUES_ON, "issues true");
+sessionStorage.setItem(DECK_KEY, "work");
+decks = [];
+location.hash = "#review";
+restoreView();
+check("the To review tab's hash wins over the kept one too", decks.join(","), "review");
+sessionStorage.setItem(DECK_KEY, "work");
+decks = [];
+location.hash = "";
+restoreView();
+check("and so does a hash naming none, which is the merge queue", decks.join(",") + " " + WORK_ON, " false");
+sessionStorage.setItem(DECK_KEY, "work");
+decks = [];
+location.hash = "#todo";
+restoreView();
+check("a reload with the compose sheet open keeps its hash over the kept panel tab", decks.join(",") + " " + hash, "work todo");
+process.exit(fails ? 1 : 0);
+JS
+    ); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "the pull request's hash names its tab, and a reload keeps it and the panel tab"
+    else
+        fail "pull request tab hash: $(echo "$OUT" | grep -E 'FAIL|Error' | head -4 | tr '\n' ' ')"
+    fi
+fi
+
 section "the board app may reach the phones on the local network"
 
 # Without the usage string macOS silently refuses Local Network access, and the adb

@@ -198,7 +198,7 @@ function closeRunner() {
   // a pull request, where the runner itself never opened.
   if (RUNNER_RETURN) { const h = RUNNER_RETURN; RUNNER_RETURN = null; openViewForHash(h); }
   else if (RUNNER_FROM_PR) { const pr = RUNNER_FROM_PR; RUNNER_FROM_PR = null; openPRView(pr); }
-  else setViewHash(!el("prview").hidden && PRVIEW ? `pr=${PRVIEW}` : "");
+  else setViewHash(!el("prview").hidden && PRVIEW ? prViewHash() : "");
 }
 
 /* A redraw destroys any selection in the runner, so nothing is redrawn while one
