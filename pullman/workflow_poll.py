@@ -170,7 +170,11 @@ def reask_lost_questions(
             workflow.set_reasked(sess.pr, run.get("at"))
         except UnreadableState:
             continue
-        if not prompt_to_carry_on(server, engine, sess.name, sess in driven, REASK_PROMPT):
+        try:
+            sent = prompt_to_carry_on(server, engine, sess.name, sess in driven, REASK_PROMPT)
+        except sessions.SessionError:
+            sent = False
+        if not sent:
             print(f"board: could not ask {sess.name} its question again", flush=True)
 
 
