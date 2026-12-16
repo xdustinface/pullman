@@ -419,6 +419,10 @@ def tell(text: str, engine: object | None = None, now: float | None = None) -> c
         raise common.ActionError("nothing to send")
     engine = engine if engine is not None else backends.current()
     name = sessions.fixed_name(sessions.COORD_KIND)
+    if account_moves.is_moving(name):
+        raise common.ActionError(
+            "the coordinator is restarting on the new account, try again shortly", 409
+        )
     state = trunkred.observe_lead(engine, name)
     if state in ("absent", "ended"):
         raise common.ActionError("the coordinator is not running. Open it to start it again.", 409)
