@@ -93,6 +93,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `drops/` | Files dropped or pasted into a session's terminal, removed again after a while |
 | `settings.json` | Settings changed on the page, such as permission prompts, the default model, the session view, the editor, the mode, the theme, the shortcuts, what the Work tab shows and its categories |
 | `account-*.json` | Account switches in progress |
+| `skills-*.json` | The commands and skills each agent last listed, offered by the New work prompt dialog. Kept here rather than in the temp directory so the list survives a reboot |
 | `zmx-size.json` | The terminal size the browser last reported |
 
 Settings live on the server, not in the browser, so the page, the app and every tab see one value.

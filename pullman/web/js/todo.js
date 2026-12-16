@@ -475,7 +475,7 @@ async function todoAction(kind, id, confirmed = null) {
     return;
   }
   if (kind === "close") { el("compose").hidden = true; composeReset(); setViewHash(""); return; }
-  if (kind in COMPOSE_CMD_ACTS) { COMPOSE_CMD_ACTS[kind](id); return; }
+  if (Object.hasOwn(COMPOSE_CMD_ACTS, kind)) { COMPOSE_CMD_ACTS[kind](id); return; }
   if (kind === "trash") { renderTrash(); el("trashdim").hidden = false; return; }
   if (kind === "trashclose") { el("trashdim").hidden = true; return; }
   if (kind === "unremove") {
