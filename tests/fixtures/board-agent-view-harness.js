@@ -73,7 +73,9 @@ agentEvents([E("notice", { level: "error", text: "lost the connection to /a/agen
 check("a notice between turns shows under the last one, in one wrapper too",
   open().includes(pathNotice("error", "lost the connection to ", "/a/agent.sock", " early")), open());
 check("a notice that came long after the turn says how much later", text(open()).includes("2h later lost the connection"), text(open()));
-agentEvents([E("state", { state: "exited" }), E("state", { state: "starting" }),
+agentEvents([E("state", { state: "starting" }),
+  E("notice", { level: "error", text: "the session could not be started", at: 1000 + SEQ + 7300 }),
+  E("state", { state: "exited" }), E("state", { state: "starting" }),
   E("notice", { level: "warning", text: "Codex's shared server could not be reached" })]);
 check("a notice from starting the session again shows below the last turn",
   /agent\.sock[^]*shared server could not/.test(open()), open());
@@ -84,6 +86,8 @@ check("a notice from starting the session again shows in the turn that start ser
 agentAct("fold", { key: "t1", open: "0" });
 check("a notice between turns stays with the turn before it once the next one starts",
   past().includes("agent.sock") && !open().includes("agent.sock"), [past(), open()]);
+check("a notice from a start that failed stays with the turn before it, not the turn a later start serves",
+  past().includes("could not be started") && !open().includes("could not be started"), [past(), open()]);
 agentEvents(base);
 check("events already held are skipped by seq", v.events.length === SEQ, [v.events.length, SEQ]);
 SEQ = 0;
