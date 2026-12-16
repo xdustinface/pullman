@@ -324,17 +324,19 @@ function agentStoppedShort(t) {
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
-/* Whether the reader opened (`key`) or closed (`-key`) a fold, else `dflt`. */
-function agentOpen(key, dflt) {
+/* Whether the reader opened (`key`) or closed (`-key`) a fold, else `dflt`. A fold whose
+   `items` hold the tool call picked in the list of background tasks is marked open, even
+   over the reader's fold, so every fold on the way to the call opens and stays open. */
+function agentOpen(key, dflt, items) {
   const open = AGENT_VIEW ? AGENT_VIEW.open : new Set();
+  if (items && AGENT_VIEW && AGENT_VIEW.reveal != null && items.some(i => i.id === AGENT_VIEW.reveal)) {
+    open.delete(`-${key}`);
+    open.add(key);
+  }
   if (open.has(key)) return true;
   if (open.has(`-${key}`)) return false;
   return !!dflt;
 }
-
-/* Whether `items` hold the tool call the reader picked in the list of background tasks,
-   so every fold on the way to it starts open. */
-const agentRevealIn = items => !!AGENT_VIEW && AGENT_VIEW.reveal != null && items.some(i => i.id === AGENT_VIEW.reveal);
 
 function agentToolMeta(tl, m) {
   if (agentToolWaiting(tl, m)) return "needs approval";
@@ -449,7 +451,7 @@ function agentToolRow(tl, m, dflt) {
 /* A run of steps, folded into one line. A `live` one also shows its subagents and the step
    it is on. `dflt` is whether it starts open, which a live run of subagents alone does. */
 function agentGroup(tools, key, m, live, dflt = live && tools.every(tl => tl.kind === "agent")) {
-  const open = agentOpen(key, dflt || agentRevealIn(tools));
+  const open = agentOpen(key, dflt, tools);
   const running = tools.some(tl => agentToolRunning(tl, m) || agentInBackground(tl, m));
   const failed = tools.some(tl => tl.status === "failed");
   const row = tl => agentToolRow(tl, m, tl.status === "failed");
@@ -565,7 +567,7 @@ function agentWorkHTML(parts, t, m, last) {
   // Hiding a single note behind a row of its own would save nothing.
   const trims = notes.length > 2 * AGENT_WORK_EDGE + 1;
   const foldable = !notes.length || trims;
-  const open = foldable && agentOpen(key, working || agentRevealIn(parts));
+  const open = foldable && agentOpen(key, working, parts);
   const [from, to] = agentSpan(parts);
   const took = working ? (from != null ? ageSpan(from, "", true) : "") : to > from ? esc(fmtShort(to - from)) : "";
   const ended = from == null ? "" : `${sameDay(from, to) ? "" : `${fmtDay(to)} `}${fmtClock(to)}`;
@@ -717,7 +719,7 @@ function agentTurnAsk(t, spec, open) {
 function agentTurnHTML(t, m, spec, current) {
   const bare = !agentTurnItems(t, m).length && !(t.prompt && agentLong(t.prompt.text));
   const last = agentApprovals(m).at(-1);
-  const open = bare || agentOpen(t.id, current || (last && last.turn === t.id) || agentRevealIn(t.items));
+  const open = bare || agentOpen(t.id, current || (last && last.turn === t.id), t.items);
   const tag = open ? "div" : "button";
   const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
@@ -1705,6 +1707,7 @@ function agentAct(act, data = {}) {
     v.reveal = data.item;
     v.tasksOpen = false;
     agentRender(true);
+    v.reveal = null;
     const row = [...v.host.querySelectorAll("button[data-key]")].find(b => b.dataset.key === data.item);
     if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
   } else if (act === "task-stop") {
