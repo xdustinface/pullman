@@ -132,6 +132,29 @@ A bot that reviews every pull request on GitHub, such as Manki. Converge follows
 
 Converge puts these values in shell commands, so none of them may hold a single quote or a newline.
 
+### `[[github.steps]]`
+
+A step of the repo's own on every pull request card, next to the built-in Review, Checks and Merge steps, and Gate on a board whose `verdict` is `"artifacts"`. A step reads one GitHub check and, optionally, two labels. A card has room for three such steps.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `name` | required | The step's caption on the card, at most 16 characters. It cannot be `Review`, `Gate`, `Checks` or `Merge` |
+| `check` | required | The check the step reads. A failed check reads failed, a passed one done |
+| `waiting_label` | none | A label that says the step waits on the author. The card reads "your turn" while it is on the pull request |
+| `done_label` | none | A label that says the step is done, whatever the check says |
+| `buttons` | `[]` | Ids of `[[actions.buttons]]` buttons with `run`. While the step is not done, the card offers the first one that fits the pull request (see `when`) as a press on the step |
+
+The card no longer shows the labels a step reads, since the step says the same.
+
+```toml
+[[github.steps]]
+name          = "Self-review"
+check         = "PR Hygiene"
+waiting_label = "waiting-self-review"
+done_label    = "ready-for-human"
+buttons       = ["selfreview"]
+```
+
 ## `[review]`
 
 Pull requests waiting on your review, in the main panel's To review tab. Needs `[github]`.

@@ -481,6 +481,16 @@ class Board:
                         }
                         for b in self.cfg.actions.buttons
                     ],
+                    "steps": [
+                        {
+                            "name": st.name,
+                            "check": st.check,
+                            "waiting_label": st.waiting_label,
+                            "done_label": st.done_label,
+                            "buttons": list(st.buttons),
+                        }
+                        for st in (self.cfg.github.steps if self.cfg.github else ())
+                    ],
                     "work_prefix": self.cfg.work.prefix,
                     "self_review_comment": self.cfg.github.self_review.comment
                     if self.cfg.github and self.cfg.github.self_review
