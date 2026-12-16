@@ -365,10 +365,10 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   fetch = quick;
   land(); await drain();
   const listed = reply;
-  reply = url => (url.startsWith("/api/issue?") ? full : reading(url));
+  reply = url => (url.startsWith("/api/issue?") ? full : listed(url));
   refreshIssues(); await drain();
   check("an issue reopened while it is being read is read again", !el("iv-acts").innerHTML.includes("Reopen"), el("iv-acts").innerHTML);
-  reply = url => (url.startsWith("/api/issue?") ? { ...full, timeline: [] } : reading(url));
+  reply = url => (url.startsWith("/api/issue?") ? { ...full, timeline: [] } : listed(url));
   ISSUE_READS.get("12").at = 0;
   fetch = slow; readIssue("12"); fetch = quick;
   say("Meanwhile"); await postIssueComment("12");
