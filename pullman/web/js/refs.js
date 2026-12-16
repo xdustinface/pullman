@@ -252,6 +252,7 @@ function refCardHTML(key, card, failed) {
   const checks = state === "open" || state === "draft" ? (pr && pr.check_list) || card.check_list || [] : [];
   const counts = checkCounts(checks);
   const foot = [
+    card.author ? `${pvAvatar(card.author, card.bot, "xs")}${pvWho(card)}` : "",
     card.at == null ? "" : `${esc(card.event)} ${ageSpan(card.at, "", true)} ago`,
     card.additions == null ? "" : diffStat(card),
     counts.failed ? `<span class="t-bad">${counts.failed} failing</span>`
@@ -292,6 +293,7 @@ async function readRefCard(key) {
       if (res.ok) card = (await res.json()).card;
     }
   } catch (err) { /* the popup says so, and the next hover asks again */ }
+  keepAvatars(card);
   REF_CARDS.set(key, card ? { card, at: Date.now() } : { card: held.card, at: 0, failed: card === undefined });
   // A null card is one GitHub hides. The icon follows either answer.
   if (card !== undefined) REFS.set(key, { state: card && card.state, at: Date.now() });
