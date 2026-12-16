@@ -330,6 +330,24 @@ function refreshIssues() {
 // while a view such as a pull request is open over the panel.
 const DECK_KEY = "board.deck";
 
+// The main panel's tabs: the deck each shows, its name, the attribute its count is
+// written into, and what it holds when the name does not say.
+const DECK_TABS = [
+  ["queue", "Merge queue", "data-queue-count", ""],
+  ["review", "To review", "data-review-count", "Other people's pull requests that wait on your review"],
+  ["issues", "Issues", "data-issue-count", ""],
+  ["work", "Work", "data-work-count", ""],
+];
+
+/* Draws the tab row into every panel's header, each marking its own panel's tab. */
+function drawDeckTabs() {
+  document.querySelectorAll(".mtabs[data-at]").forEach(row => {
+    row.innerHTML = DECK_TABS.map(([deck, name, count, title]) => `<h2><button role="tab"`
+      + ` aria-selected="${deck === row.dataset.at}" data-deck="${deck}"${title ? ` title="${esc(title)}"` : ""}>`
+      + `${name}<span class="mono" ${count}></span></button></h2>`).join("");
+  });
+}
+
 /* Shows one of the main panel's tabs: "queue", "review", "issues" or "work". */
 function showDeck(tab) {
   REVIEW_ON = tab === "review" && feature("to_review");

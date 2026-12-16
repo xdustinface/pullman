@@ -254,12 +254,7 @@
 
     <section class="mq" id="panel-mq">
       <header>
-        <div class="mtabs" role="tablist">
-          <h2><button role="tab" aria-selected="true" data-deck="queue">Merge queue<span class="mono" data-queue-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="review" title="Other people's pull requests that wait on your review">To review<span class="mono" data-review-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="issues">Issues<span class="mono" data-issue-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="work">Work<span class="mono" data-work-count></span></button></h2>
-        </div>
+        <div class="mtabs" role="tablist" data-at="queue"></div>
       </header>
       <div class="itop">
         <div class="ibar">
@@ -292,12 +287,7 @@
     <!-- Other people's pull requests that wait on the reader's review, as `[review] command` names them. -->
     <section class="mq review" id="panel-review" hidden>
       <header>
-        <div class="mtabs" role="tablist">
-          <h2><button role="tab" aria-selected="false" data-deck="queue">Merge queue<span class="mono" data-queue-count></span></button></h2>
-          <h2><button role="tab" aria-selected="true" data-deck="review" title="Other people's pull requests that wait on your review">To review<span class="mono" data-review-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="issues">Issues<span class="mono" data-issue-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="work">Work<span class="mono" data-work-count></span></button></h2>
-        </div>
+        <div class="mtabs" role="tablist" data-at="review"></div>
       </header>
       <div class="itop">
         <div class="ibar">
@@ -311,12 +301,7 @@
     <!-- The repo's issues, in the merge queue's place. -->
     <section class="mq issues" id="panel-issues" hidden>
       <header>
-        <div class="mtabs" role="tablist">
-          <h2><button role="tab" aria-selected="false" data-deck="queue">Merge queue<span class="mono" data-queue-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="review" title="Other people's pull requests that wait on your review">To review<span class="mono" data-review-count></span></button></h2>
-          <h2><button role="tab" aria-selected="true" data-deck="issues">Issues<span class="mono" data-issue-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="work">Work<span class="mono" data-work-count></span></button></h2>
-        </div>
+        <div class="mtabs" role="tablist" data-at="issues"></div>
         <span class="sum" id="issue-sum"></span>
         <span class="sp"></span>
         <a class="rbtn tiny" id="issue-new" target="_blank" rel="noreferrer">New issue&nbsp;↗</a>
@@ -339,12 +324,7 @@
     <!-- Every work prompt and the session it started, in columns. -->
     <section class="mq work" id="panel-work" hidden>
       <header>
-        <div class="mtabs" role="tablist">
-          <h2><button role="tab" aria-selected="false" data-deck="queue">Merge queue<span class="mono" data-queue-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="review" title="Other people's pull requests that wait on your review">To review<span class="mono" data-review-count></span></button></h2>
-          <h2><button role="tab" aria-selected="false" data-deck="issues">Issues<span class="mono" data-issue-count></span></button></h2>
-          <h2><button role="tab" aria-selected="true" data-deck="work">Work<span class="mono" data-work-count></span></button></h2>
-        </div>
+        <div class="mtabs" role="tablist" data-at="work"></div>
         <span class="sp"></span>
         <!-- Undo without the toast's deadline. -->
         <button class="rbtn tiny" data-todo="trash" id="trashbtn" hidden
