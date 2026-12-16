@@ -87,6 +87,7 @@ function makeFixture(calm) {
         confirm: "Mark #{pr} ready and post /self-reviewed for {head}?" }]);
       project.steps = [{ name: "Self-review", check: "PR Hygiene", waiting_label: "waiting-self-review",
         done_label: "ready-for-human", buttons: ["selfreview"] }];
+      project.self_review_check = "PR Hygiene";
       const hygiene = { 412: ["passed", "ready-for-human"], 409: ["pending", "waiting-self-review"],
         403: ["pending", "waiting-self-review"], 407: ["pending", null] };
       snap.pulls = snap.pulls.map(p => {

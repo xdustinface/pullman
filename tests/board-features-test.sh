@@ -500,6 +500,12 @@ console.log("failed", own(409, { step_checks: { "PR Hygiene": "failed" } }).word
 console.log("passed", own(409, { step_checks: { "PR Hygiene": "passed" }, labels: [] }).word);
 console.log("unreported", own(409, { step_checks: {} }).word);
 console.log("labelled done", own(407, { labels: ["ready-for-human"] }).run);
+const checksWord = p => cardSteps(p).find(s => s.key === "checks").word;
+const waits = Object.assign({}, pull(412), { verdict: "checks_self_review" }), steps = STATE.project.steps;
+console.log("held", checksWord(waits));
+STATE.project.steps = [];
+console.log("unread", checksWord(waits));
+STATE.project.steps = steps;
 const card = prCard(pull(403));
 console.log("labels", card.includes(">waiting-self-review<"), card.includes(">backend<"));
 console.log("press", prCard(pull(412)).includes("data-step-run"), prCard(Object.assign(pull(407), { labels: [] })).includes('data-step-run="selfreview" data-pr="407"'));
@@ -522,6 +528,8 @@ JS
 	expect "passed done" "a passed check is done"
 	expect "unreported not yet" "a check not reported yet is not yet"
 	expect "labelled done null" "a step that is done offers no press"
+	expect "held 12/12" "a step that reads the self-review check shows its wait, so Checks counts the rest"
+	expect "unread self-review" "with no step reading that check, Checks shows the wait itself"
 	expect "labels false true" "the card's labels leave out the ones a step reads"
 	expect "press false true" "only a step with a fitting button is drawn as a press, naming the button and the pull request"
 	expect "click selfreview 407 true" "and pressing it runs that button without opening the card"
@@ -1222,7 +1230,7 @@ data = snap["panels"]["github"]["data"]
 print("panel", data["verdict"], data["required_checks"], snap["project"]["trunk_patterns"])
 print("features", snap["features"]["gate_verdicts"], snap["features"]["check_verdicts"])
 print("self_review why", next((p["verdict_detail"] for p in snap["pulls"] if p["number"] == 31), None))
-print("self_review comment", snap["project"]["self_review_comment"], snap["project"]["viewer"])
+print("self_review comment", snap["project"]["self_review_comment"], snap["project"]["viewer"], snap["project"]["self_review_check"])
 board.close()
 '
 }
@@ -1250,7 +1258,7 @@ expect "panel checks ['lint', 'ci/legacy'] ['v*-dev']" "and the panel names them
 if grep -q -- "--author" "$WORK/gh-args"; then fail "gh got --author with no author configured"; else pass "with no author, gh lists every author's pull requests"; fi
 
 expect "31 checks_running active - False" "without a self-review table, a pending self-review check is a check still running"
-expect "self_review comment None dev" "and the page is given no self-review comment, but still the login gh posts as"
+expect "self_review comment None dev None" "and the page is given no self-review comment, but still the login gh posts as"
 
 OUT=$(board_of $'[github.self_review]\ncheck = "PR Hygiene"\ncomment = "/self-reviewed"\nwaiting_label = "waiting-self-review"')
 expect "31 checks_self_review green - False" "self_review: with every other check passed, a pending self-review check waits on the author, in the review column but never ready"
@@ -1261,7 +1269,7 @@ expect "34 checks_passed active - False" "changes requested mean work is left, s
 expect "35 checks_failed active PR Hygiene False" "a self-review check that failed still shows as a failure"
 expect "36 checks_passed green - False" "a draft does not wait on a self-review"
 expect "37 checks_self_review green - False" "another author's pull request waits on its self-review too"
-expect "self_review comment /self-reviewed dev" "and the page is given the comment its button posts and the login gh posts as"
+expect "self_review comment /self-reviewed dev PR Hygiene" "and the page is given the comment its button posts, the check it holds out and the login gh posts as"
 expect "self_review why every check passed on the head commit, and PR Hygiene waits on the author's self-review" \
 	"its card says what passed and what it waits on"
 

@@ -166,6 +166,12 @@ ok(html.includes(">fmt<") && !html.includes("passed or skipped"), "with nothing 
 ok(checksStep(green).word === "2/2" && checksStep(green).tone === "ok", "and the step counts them finished");
 ok(checksStep({ number: 12, check_list: [c("unit", "running")] }).tone === "run", "a check still going keeps the step running");
 ok(checksStep({ number: 13 }).word === "none" && !stepsRow({ number: 13 }).includes(`data-checks="13"`), "with no checks the step is no toggle");
+const waiting = { number: 14, verdict: "checks_self_review", verdict_detail: "PR Hygiene waits on the author's self-review",
+  check_list: [c("unit", "passed")] };
+ok(checksStep(waiting).word === "self-review" && checksStep(waiting).tone === "warn"
+  && checksStep(waiting).detail === waiting.verdict_detail, "a pull request waiting on its held-out self-review check says so");
+ok(checksStep(waiting, true).word === "1/1", "unless a step of the repo's own already reads that check");
+ok(checksStep({ number: 15, verdict: "checks_running" }).tone === "run", "a held-out check still to come keeps an empty step running");
 
 const hostile = { number: 11, check_list: [c("<img src=x>", "failed", { workflow: "<b>" })] };
 CHECKS_OPEN.add(checksKey(11, false));

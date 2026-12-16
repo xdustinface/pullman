@@ -495,6 +495,9 @@ class Board:
                     "self_review_comment": self.cfg.github.self_review.comment
                     if self.cfg.github and self.cfg.github.self_review
                     else None,
+                    "self_review_check": self.cfg.github.self_review.check
+                    if self.cfg.github and self.cfg.github.self_review
+                    else None,
                     "viewer": self.github.viewer if self.github else None,
                     "gate_run": self.cfg.gate.run if self.cfg.gate else None,
                     "sessions": {
