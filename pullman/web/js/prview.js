@@ -590,7 +590,7 @@ function prByNumber(number) {
    keeps it out of the back button's history. */
 function setViewHash(hash) {
   const url = new URL(location.href);
-  url.hash = hash || (REVIEW_ON ? "review" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
+  url.hash = hash || (REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
   history.replaceState(null, "", url);
 }
 
@@ -621,7 +621,7 @@ function openViewForHash(h) {
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (settings) openSettings(settings[1]);
-  else if (h === "issues" || h === "review") showDeck(h);
+  else if (h === "issues" || h === "review" || h === "pulls") showDeck(h);
   // Never `#work`, which is the id of the cards' element and would scroll to it.
   else if (h === "worktab") showDeck("work");
   else if (/^issue=\d+$/.test(h)) { showDeck("issues"); openIssue(h.slice(6)); }
@@ -883,8 +883,6 @@ function openMention(ev) {
   const pull = !!prByNumber(number);
   if (!pull && !isIssue(number)) return false;
   ev.preventDefault();
-  // The Closed pull requests dialog would cover the view.
-  closedAction("close");
   if (!pull) { openIssue(number); return true; }
   closeIssue();
   if (el("prview").hidden || PRVIEW !== number) openPRView(number);

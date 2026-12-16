@@ -234,7 +234,7 @@ document.addEventListener("click", ev => {
   if (textClick(ev)) return;
   const deck = ev.target.closest("[data-deck]");
   if (deck) { showDeck(deck.dataset.deck); return; }
-  if (workClick(ev) || issueClick(ev)) return;
+  if (workClick(ev) || issueClick(ev) || pullsClick(ev)) return;
   // A link in a work card's ask opens that link, not the session.
   const td = ev.target.closest("[data-todo]");
   if (td && !ev.target.closest("a[href]")) {
@@ -285,12 +285,6 @@ document.addEventListener("click", ev => {
     return;
   }
   const ghRow = ev.target.closest("[data-gh-open]");
-  if (ghRow && ghRow.closest("#closed-list")) {
-    const n = Number(ghRow.dataset.ghOpen);
-    CLOSED.open = CLOSED.open === n ? null : n;
-    renderClosed();
-    return;
-  }
   if (ghRow) {
     const n = Number(ghRow.dataset.ghOpen);
     GH_SEARCH.open = GH_SEARCH.open === n ? null : n;
@@ -313,8 +307,6 @@ document.addEventListener("click", ev => {
     el("mq-why").setAttribute("aria-expanded", String(open));
     return;
   }
-  const closed = ev.target.closest("[data-closed]");
-  if (closed) { closedAction(closed.dataset.closed); return; }
   if (ev.target.closest("#askbtn")) { openAsk(false); return; }
   if (ev.target.closest("#coordbtn")) { openCoordinator(false); return; }
   if (ev.target.closest("#pv-fresh")) {

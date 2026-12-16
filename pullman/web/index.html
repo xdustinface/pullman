@@ -111,23 +111,6 @@
     </div>
   </div>
 
-  <!-- Merged and closed pull requests, read from GitHub a page at a time. -->
-  <div class="composedim" id="closeddim" hidden>
-    <div class="composecard wide" role="dialog" aria-modal="true" aria-label="Closed pull requests">
-      <div class="composehead">Closed pull requests<span class="mono" id="closed-count"></span></div>
-      <div class="trashlist ghlist" id="closed-list"></div>
-      <div class="composeacts">
-        <select class="rbtn tiny" id="closed-state" title="Which closed pull requests to list">
-          <option value="all">Merged and closed</option>
-          <option value="merged">Merged</option>
-          <option value="closed">Closed without merging</option>
-        </select>
-        <span class="sp"></span>
-        <button class="rbtn" data-closed="close">Close</button>
-      </div>
-    </div>
-  </div>
-
   <!-- The app runner, full-cover so its log has room. -->
   <div class="runner" id="runner" hidden>
     <div class="runnerbar">
@@ -265,8 +248,6 @@
           <button class="rbtn tiny cbtn" id="stale-toggle" data-stale="toggle" role="checkbox"></button>
           <button class="rbtn tiny cbtn" id="stacked-toggle" data-stacked="toggle" role="checkbox"></button>
           <span class="sp"></span>
-          <button class="rbtn tiny" id="closed-btn" data-closed="open" hidden
-            title="Recently merged and closed pull requests">Closed</button>
           <span id="mq-fresh"></span>
           <button class="infobtn" id="mq-why" aria-expanded="false" aria-controls="mq-caveat"
             title="What green means on this board">ⓘ</button>
@@ -297,6 +278,25 @@
       </div>
       <div class="ilist" id="review-list"></div>
     </section>
+
+    <!-- Every author's pull requests, a numbered page at a time from GitHub's search. -->
+    <section class="mq pulls" id="panel-pulls" hidden>
+      <header>
+        <div class="mtabs" role="tablist" data-at="pulls"></div>
+      </header>
+      <div class="itop">
+        <div class="ibar">
+          <span class="iseg" id="pull-state"></span>
+          <input class="logfilter" id="prq" placeholder="Search pull requests…" autocomplete="off"
+            title="Search by number or words. GitHub's qualifiers work too, such as author:name or label:bug">
+          <span class="ibtns" id="pull-filters"></span>
+          <span class="sp"></span>
+          <span class="ibtns" id="pull-order"></span>
+        </div>
+      </div>
+      <div class="ilist" id="pull-list"></div>
+    </section>
+    <div class="ipop" id="pull-menu" role="menu" hidden></div>
 
     <!-- The repo's issues, in the merge queue's place. -->
     <section class="mq issues" id="panel-issues" hidden>
@@ -411,6 +411,7 @@
 <script src="js/agent.js"></script>
 <script src="js/agentflow.js"></script>
 <script src="js/palette.js"></script>
+<script src="js/pulls.js"></script>
 <script src="js/render.js"></script>
 <script src="js/boot.js"></script>
 </body>

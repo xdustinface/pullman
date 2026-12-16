@@ -418,6 +418,7 @@ el("pq").addEventListener("input", () => { PAL_ACTIVE = 0; renderPalette(); });
 document.addEventListener("input", ev => {
   if (ev.target && ev.target.id === "mqq") { renderMergeQueue(); return; }
   if (ev.target && ev.target.id === "rq") { renderReviewTab(); return; }
+  if (ev.target && ev.target.id === "prq") { PULL_SHOW.q = ev.target.value; refilterPulls(true); return; }
   if (ev.target && ev.target.id === "iq") { renderIssues(); return; }
   if (ev.target && ev.target.id === "wq") { renderWork(); return; }
   if (ev.target && ev.target.id === "rundevice") {
@@ -431,10 +432,6 @@ document.addEventListener("input", ev => {
     paintPRViewRun();
     return;
   }
-  if (ev.target && ev.target.id === "closed-state") {
-    closedAction("filter");
-    return;
-  }
   if (ev.target && ev.target.id === "logfilter") {
     LOG_FILTER = ev.target.value;
     renderRunner(true);
@@ -445,7 +442,7 @@ document.addEventListener("input", ev => {
 });
 // The views that cover the board, innermost first, each with the element that shows it.
 // The machine drawer sits inside the deck, under every other view.
-const FRONT_VIEWS = [["issueask", "issuedlg"], ["compose", "compose"], ["category", "catdim"], ["trash", "trashdim"], ["closed", "closeddim"],
+const FRONT_VIEWS = [["issueask", "issuedlg"], ["compose", "compose"], ["category", "catdim"], ["trash", "trashdim"],
   ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["issue", "issueview"], ["prview", "prview"], ["machine", "panel-machine"]];
 
 /* The name of the view in front, or null when only the board shows. */
@@ -472,7 +469,7 @@ function focusSession() {
 function closeInnermostView(escape) {
   const close = {
     issueask: closeIssueAsk, compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
-    category: closeCategory, closed: () => closedAction("close"), palette: closePalette, settings: closeSettings,
+    category: closeCategory, palette: closePalette, settings: closeSettings,
     runner: closeRunner, issue: closeIssue, prview: escape ? null : closePRView, machine: () => showMachine(false),
   }[frontView()];
   if (close) close();
@@ -486,7 +483,7 @@ document.addEventListener("keydown", ev => {
     renderMergeQueue();
     return;
   }
-  if (workKey(ev) || textKey(ev) || issueKey(ev) || threadKey(ev)) {
+  if (workKey(ev) || textKey(ev) || issueKey(ev) || pullsKey(ev) || threadKey(ev)) {
     ev.preventDefault();
     return;
   }

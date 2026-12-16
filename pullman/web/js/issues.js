@@ -335,6 +335,7 @@ const DECK_KEY = "board.deck";
 const DECK_TABS = [
   ["queue", "Merge queue", "data-queue-count", ""],
   ["review", "To review", "data-review-count", "Other people's pull requests that wait on your review"],
+  ["pulls", "Pull requests", "data-pull-count", "Every author's pull requests, open, merged or closed"],
   ["issues", "Issues", "data-issue-count", ""],
   ["work", "Work", "data-work-count", ""],
 ];
@@ -348,18 +349,21 @@ function drawDeckTabs() {
   });
 }
 
-/* Shows one of the main panel's tabs: "queue", "review", "issues" or "work". */
+/* Shows one of the main panel's tabs: "queue", "review", "pulls", "issues" or "work". */
 function showDeck(tab) {
   REVIEW_ON = tab === "review" && feature("to_review");
+  PULLS_ON = tab === "pulls" && feature("github");
   ISSUES_ON = tab === "issues";
   WORK_ON = tab === "work";
   try { sessionStorage.setItem(DECK_KEY, tab); } catch { /* storage may be blocked */ }
   closeIssueMenu();
+  closePullMenu();
   closeWorkMenu();
   setViewHash("");
   layoutDeck();
   renderIssues();
   renderReviewTab();
+  if (PULLS_ON) showPulls();
   renderWork();
   if (ISSUES_ON && (!ISSUES.at || Date.now() - ISSUES.at >= ISSUES_EVERY_MS)) loadIssues();
 }
