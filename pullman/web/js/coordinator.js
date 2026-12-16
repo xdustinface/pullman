@@ -94,14 +94,17 @@ function coordStatus(c, t) {
     ended: ["bad", "<b>Not running</b>"],
     absent: ["bad", "<b>Not running</b>"],
   };
-  let [dot, words] = STATES[sup.state] || ["idle", "<b>Starting</b>"];
+  // A status with an error and no state is a GitHub read that failed, not a failed start.
+  const unread = !sup.state && sup.error;
+  let [dot, words] = unread ? ["bad", `<b>Cannot read pull requests</b>: ${esc(sup.error)}`]
+    : STATES[sup.state] || ["idle", "<b>Starting</b>"];
   if (dot === "bad" && sup.next_spawn_at > t) words += `, starts again in ${fmtShort(sup.next_spawn_at - t)}`;
   const bits = [`<span class="cvdot ${dot}"></span><span>${words}</span>`];
   if (sup.state === "resting" && sup.heartbeat_at > t) bits.push(`<span>next heartbeat in ${fmtShort(sup.heartbeat_at - t)}</span>`);
   bits.push(`<span>merging is <b>${c.merge ? "on" : "off"}</b></span>`
     + `<button class="rbtn tiny" data-coact="merging">${c.merge ? "Turn off" : "Turn on"}</button>`);
   const chips = ((sup.machine || {}).problems || []).map(p => `<span class="chip warn">${esc(capFirst(p.text))}</span>`);
-  if (sup.error) chips.push(`<span class="chip bad">Last start failed: ${esc(sup.error)}</span>`);
+  if (sup.error && !unread) chips.push(`<span class="chip bad">Last start failed: ${esc(sup.error)}</span>`);
   return `<div class="cvline">${bits.join(`<span class="sep">·</span>`)}</div>`
     + (chips.length ? `<div class="cvline">${chips.join("")}</div>` : "");
 }
