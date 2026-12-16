@@ -44,10 +44,13 @@ let watch = accountWatchText({ offers: [offer], cut_off: {} }, views);
 check("an offer says which account, why, and what to use instead",
   watch.lines[0] === "one@example.com used 93% of its weekly Fable limit." && watch.offers[0].to.id === "claude-1"
     && watch.offers[0].to.name === "two@example.com", JSON.stringify(watch));
-check("and how much the other one has left, of the model that ran out too",
-  accountWatchText({ offers: [offer] }, [views[0], view("claude-1", "two@example.com", [limit("Weekly", 10), limit("Weekly, Fable", 30, "Fable")],
-    { state: "expiring", expires_at: new Date(2026, 9, 15, 12).getTime() / 1000 })]).offers[0].detail
-    === "two@example.com has 70% of Fable left, and its sign-in ends Thu 12:00.");
+check("and how much the other one has left, of the model that ran out too, until it resets",
+  accountWatchText({ offers: [{ ...offer, resets_at: new Date(2026, 9, 13, 9, 5).getTime() / 1000 }] },
+    [views[0], view("claude-1", "two@example.com", [limit("Weekly", 10), limit("Weekly, Fable", 30, "Fable")],
+      { state: "expiring", expires_at: new Date(2026, 9, 15, 12).getTime() / 1000 })]).offers[0].detail
+    === "two@example.com has 70% of Fable left until it resets Tue 09:05, and its sign-in ends Thu 12:00.");
+check("with no reset known it says only what is left",
+  accountWatchText({ offers: [offer] }, views).offers[0].detail === "two@example.com has 90% of Fable left.");
 watch = accountWatchText({ offers: [{ ...offer, account: null }], cut_off: {} }, views);
 check("with nobody to switch to it says so and offers nothing",
   !watch.offers[0].to && watch.lines[0].endsWith("No other account has room for Fable."), JSON.stringify(watch));

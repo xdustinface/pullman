@@ -384,6 +384,7 @@ function accountWatchText(watch, views) {
       title: o.why.startsWith("it ") ? `${from.name} ${o.why.slice(3)}` : `${from.name}: ${o.why}`,
       detail: !to ? `No other account has room${o.model ? ` for ${o.model}` : ""}.`
         : most === null ? "" : `${to.name} has ${100 - most}%${o.model ? ` of ${o.model}` : ""} left`
+          + `${o.resets_at ? ` until it resets ${accountDay(o.resets_at)}` : ""}`
           + `${to.state === "expiring" ? `, and its sign-in ends ${accountDay(to.expires)}` : ""}.`,
       to: to && { id: o.account, name: to.name },
     };

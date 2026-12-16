@@ -571,10 +571,12 @@ section "offering another account"
 probe "another account is offered near a limit, cut off or signed out, and only one with room" '
 from pullman.accounts.offer import offer
 now = 1000.0
-def row(name, state="ok", week=0, fable=None, resets=None):
+def row(name, state="ok", week=0, fable=None, resets=None, hours=None, fable_resets=None):
     limits = [{"id": "seven_day", "label": "Weekly", "used_percentage": week, "resets_at": resets, "model": None}]
+    if hours is not None:
+        limits.append({"id": "five_hour", "label": "5 hours", "used_percentage": 0, "resets_at": hours, "model": None})
     if fable is not None:
-        limits.append({"id": "f", "label": "Weekly, Fable", "used_percentage": fable, "resets_at": None, "model": "Fable"})
+        limits.append({"id": "f", "label": "Weekly, Fable", "used_percentage": fable, "resets_at": fable_resets, "model": "Fable"})
     return {"id": name, "state": state, "usage": None if week is None else {"limits": limits}}
 def says(rows, cut_off=False):
     found = offer(rows, "a", cut_off, now)
@@ -592,6 +594,21 @@ same(says([row("a", week=40), row("b")], cut_off=True), ("a session ran into its
 same(says([row("a", "signed_out", week=10), row("b")]), ("it is signed out", "b"), "signed out")
 same(says([row("a", "unchecked", week=None), row("b")]), None, "not checked yet")
 same(offer([row("b")], "a", False, now), None, "the account in use is not listed")
+# The room of the account whose weekly limit resets first is lost unused first, so it is used first.
+def picks(*rows, model=None):
+    found = offer([row("a", week=10 if model else 95, fable=95 if model else None), *rows], "a", False, now)
+    return found["account"], found["resets_at"]
+same(picks(row("b", week=10, resets=9000), row("c", week=13, resets=5000)), ("c", 5000), "the sooner reset")
+same(picks(row("b", week=10, resets=9000), row("c", week=95, resets=2000)), ("b", 9000), "but never a full one")
+same(picks(row("b", week=30, resets=5000), row("c", week=20, resets=5000)), ("c", 5000), "of two together, more room")
+same(picks(row("b", week=60), row("c", week=5)), ("c", None), "with no reset known, more room")
+same(picks(row("b", week=10), row("c", week=60, resets=9000)), ("c", 9000), "a known reset before none")
+same(picks(row("b", week=10, resets=9000), row("c", week=10, resets=500, hours=1200)), ("b", 9000),
+    "a weekly reset that has passed starts a fresh week, never the five-hour one")
+same(picks(row("b", week=10, resets=9000, hours=1200), row("c", week=10, resets=5000, hours=4000)), ("c", 5000),
+    "the weekly reset, not the five-hour one")
+same(picks(row("b", week=10, fable=10, fable_resets=9000), row("c", week=10, fable=10, fable_resets=5000), model="Fable"),
+    ("c", 5000), "the reset of the model that ran out")
 print("ok")'
 
 section "removing"
