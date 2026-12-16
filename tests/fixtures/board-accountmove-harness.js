@@ -44,11 +44,16 @@ let watch = accountWatchText({ offers: [offer], cut_off: {} }, views);
 check("an offer says which account, why, and what to use instead",
   watch.lines[0] === "one@example.com used 93% of its weekly Fable limit." && watch.offers[0].to.id === "claude-1"
     && watch.offers[0].to.name === "two@example.com", JSON.stringify(watch));
-check("and how much the other one has left, of the model that ran out too, until it resets",
-  accountWatchText({ offers: [{ ...offer, resets_at: new Date(2026, 9, 13, 9, 5).getTime() / 1000 }] },
+const weeklyReset = { ...offer, resets_at: new Date(2026, 9, 13, 9, 5).getTime() / 1000 };
+check("and how much the other one has left, of the model that ran out too, and when its weekly limit resets",
+  accountWatchText({ offers: [weeklyReset] },
     [views[0], view("claude-1", "two@example.com", [limit("Weekly", 10), limit("Weekly, Fable", 30, "Fable")],
       { state: "expiring", expires_at: new Date(2026, 9, 15, 12).getTime() / 1000 })]).offers[0].detail
-    === "two@example.com has 70% of Fable left until it resets Tue 09:05, and its sign-in ends Thu 12:00.");
+    === "two@example.com has 70% of Fable left, its weekly limit resets Tue 09:05, and its sign-in ends Thu 12:00.");
+check("a fuller shorter limit is what is left, apart from the weekly reset",
+  accountWatchText({ offers: [weeklyReset] },
+    [views[0], view("claude-1", "two@example.com", [limit("5 hours", 60), limit("Weekly", 10)])]).offers[0].detail
+    === "two@example.com has 40% of Fable left, and its weekly limit resets Tue 09:05.");
 check("with no reset known it says only what is left",
   accountWatchText({ offers: [offer] }, views).offers[0].detail === "two@example.com has 90% of Fable left.");
 watch = accountWatchText({ offers: [{ ...offer, account: null }], cut_off: {} }, views);

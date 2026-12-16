@@ -379,13 +379,15 @@ function accountWatchText(watch, views) {
     const from = viewOf(o.in_use), to = o.account ? viewOf(o.account) : null;
     // A model's own limit counts beside the ones on everything.
     const most = to && to.limits ? Math.max(...to.limits.filter(l => !l.model || l.model === o.model).map(l => l.pct), 0) : null;
+    // The fullest limit can be a shorter one, so the weekly reset is its own clause.
+    const also = to ? [o.resets_at && `its weekly limit resets ${accountDay(o.resets_at)}`,
+      to.state === "expiring" && `its sign-in ends ${accountDay(to.expires)}`].filter(Boolean) : [];
     return {
       provider: o.provider, vendor: from.vendor,
       title: o.why.startsWith("it ") ? `${from.name} ${o.why.slice(3)}` : `${from.name}: ${o.why}`,
       detail: !to ? `No other account has room${o.model ? ` for ${o.model}` : ""}.`
         : most === null ? "" : `${to.name} has ${100 - most}%${o.model ? ` of ${o.model}` : ""} left`
-          + `${o.resets_at ? ` until it resets ${accountDay(o.resets_at)}` : ""}`
-          + `${to.state === "expiring" ? `, and its sign-in ends ${accountDay(to.expires)}` : ""}.`,
+          + also.map((c, i) => `${i === also.length - 1 ? ", and" : ","} ${c}`).join("") + ".",
       to: to && { id: o.account, name: to.name },
     };
   });
