@@ -479,7 +479,7 @@ function wfDisplay(number) {
   if (wf.review === "address" && !wf.review_stale)
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2 };
   if (wf.gate === "failed" && !wf.gate_stale)
-    return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2 };
+    return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2, fromGate: true };
   // The gate never got a device, so the branch was never judged. Re-run it once
   // the machine is free.
   if (wf.gate === "blocked" && !wf.gate_stale)

@@ -236,7 +236,8 @@ function reviewStep(pr) {
   if (cv.running || flow.converge_session === "running" || flow.review === "running")
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
   if (cv.stop === "needs-input" && !cv.stale) return step("warn", "asks you");
-  if (wf && wf.rank === 2) return step(wf.tone, wf.tone === "bad" ? "stopped" : "needs you");
+  // A failed gate is the Gate step's and the strip's to show, not a stopped review.
+  if (wf && wf.rank === 2 && !wf.fromGate) return step(wf.tone, wf.tone === "bad" ? "stopped" : "needs you");
   if ((said === "READY" && !cv.stale) || (flow.review === "ready" && !flow.review_stale)) return step("ok", "ready");
   if (pr.review === "APPROVED") return step("ok", "approved");
   if (pr.review === "CHANGES_REQUESTED") return step("bad", "changes");
