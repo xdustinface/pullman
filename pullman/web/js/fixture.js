@@ -1020,7 +1020,7 @@ function makeAgentFixture(agent) {
   ev("tool.start", ask);
   ev("approval.request", Object.assign({ request: "r1" }, ask, codex
     ? { reason: "Push the test fix to the PR branch so CI reruns.", choices: ["accept", "accept_session", "decline", "cancel"] }
-    : { choices: ["accept", "accept_session", "decline"] }));
+    : { choices: ["accept", "accept_session", "decline"], description: "Push the test fix so CI runs again", scope: "git push" }));
   ev("approval.request", { request: "r2", kind: "question", turn, item: next(), title: "Stall timeout", choices: ["accept", "decline"],
     questions: [{ id: "q1", header: "Stall timeout", other: true, secret: false,
       question: "The code drops a stalled peer after 30s. The PR description and docs/sync.md say 20s. Which is right?",
