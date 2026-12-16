@@ -812,9 +812,8 @@ button { font: inherit; color: inherit; }
 .runnerbtn.gear { display: inline-grid; place-items: center; padding: 7px 8px; }
 .runnerbtn.gear svg { display: block; width: 16px; height: 16px; }
 
-/* `hidden` must beat the `display: flex` below, which outranks the UA `[hidden]` rule. */
-.runner[hidden], .palette[hidden], .composedim[hidden] { display: none !important; }
-.panel[hidden], .mq[hidden], .mq .caveat[hidden], .chrome[hidden], .chrome button[hidden], .composeplain[hidden], .asklist[hidden] { display: none !important; }
+/* Author rules such as `display: flex` outrank the UA's `[hidden]` rule, so this puts it back for every element. */
+[hidden] { display: none !important; }
 /* `inset: 0` alone sizes this to the layout viewport, which can be taller than the
    visible one and push the prompt off screen. `100dvh` tracks the visible one. */
 .runner { position: fixed; inset: 0; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
@@ -898,13 +897,11 @@ button { font: inherit; color: inherit; }
 .agdock { flex: none; padding: 10px 0 12px; border-top: 1px solid var(--line); }
 
 .agview .block { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: var(--warn-wash); }
-.agview .block[hidden] { display: none; }
 .agview .blockh { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink2); }
 .agview .blockh b { color: var(--warn); font-weight: 600; }
 .agview .blockh .rbtn.stop { display: inline-flex; align-items: center; gap: 6px; }
 .agview .kbd { padding: 0 5px; font-size: 10px; line-height: 1.45; }
 .agview .blockh .rbtn.show { margin-left: auto; }
-.agview .cp[hidden] { display: none; }
 
 /* The agent's questions, as a card on the rail where it asked them. */
 .agrow.ask { --y: 17px; --lh: 18px; --seg: color-mix(in srgb, var(--warn) 70%, var(--surf)); }
@@ -1247,14 +1244,11 @@ div.agworkh:hover { background: none; }
 .agview .cpbar .hint { font-size: 11px; color: var(--faint); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
 .agview .cpbar > :not(.hint):not(.sp) { flex-shrink: 0; }
 .agview .cpbar .rbtn.stop { display: inline-flex; align-items: center; gap: 6px; }
-.agview .cpbar .rbtn[hidden] { display: none; }
 .agview .cpq { padding: 6px 12px 0; display: grid; gap: 3px; }
-.agview .cpq[hidden] { display: none; }
 .agus { display: inline-flex; align-items: center; gap: 9px; }
 .agus .met { font-size: 11px; }
 .agview .sk { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 30; padding: 5px; border: 1px solid var(--line2);
   border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); max-height: 50vh; overflow-y: auto; }
-.agview .sk[hidden] { display: none; }
 .agview .sk button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--r-sm);
   background: none; text-align: left; cursor: pointer; font: inherit; font-size: 12.5px; color: var(--ink2); }
 .agview .sk button[data-on="1"], .agview .sk button:hover { background: var(--accent-wash); }
@@ -1262,7 +1256,6 @@ div.agworkh:hover { background: none; }
 .agview .sk button .d { color: var(--mut); font-size: 11.5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .agview .sk .skh { padding: 3px 8px 5px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .pvagent { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); }
-.pvagent[hidden] { display: none; }
 .wfstrip { font-size: 11.5px; font-weight: 600; margin: 3px 0 1px; }
 .foldwork { margin: 5px 0 1px; padding: 4px 8px; border: 1px solid var(--line);
   border-left: 2px solid var(--warn); border-radius: var(--r-sm); background: var(--surf2);
@@ -1464,7 +1457,6 @@ div.agworkh:hover { background: none; }
 .machinesum { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: max-content;
   flex: 1 1 240px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-sm);
   background: var(--surf2); color: var(--ink2); font: inherit; font-size: 12.5px; cursor: pointer; }
-.machinesum[hidden] { display: none; }
 .machinesum:hover { border-color: var(--line2); color: var(--ink); }
 .machinesum.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-wash);
   color: var(--bad); font-weight: 600; }
@@ -1480,7 +1472,6 @@ div.agworkh:hover { background: none; }
 .machinesum .meter i.reserved { border-style: dashed; }
 .mscrim { position: absolute; inset: 0; z-index: 30; background: color-mix(in srgb, var(--ink) 16%, transparent); }
 .mdrawer { position: absolute; z-index: 31; top: 0; bottom: 0; left: 0; width: 400px; max-width: 100%; }
-.mscrim[hidden], .mdrawer[hidden] { display: none; }
 .mdrawer > header .hint { font-size: 11px; color: var(--mut); white-space: nowrap; }
 .panel {
   display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0;
@@ -1647,12 +1638,10 @@ div.agworkh:hover { background: none; }
 .mq > header .sum { font-size: 12.5px; color: var(--mut); min-width: 0; }
 .mq > header .sp { flex: 1; }
 .mq .caveat { padding: 7px 16px 9px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mut); }
-.mq .caveat[hidden] { display: none; }
 #mqq, #rq { width: 230px; padding: 5px 10px; font-family: var(--ui); font-size: 12.5px; }
 /* A toggle drawn as a checkbox, ticked while what it names shows. */
 .ibar .rbtn.tiny.cbtn { display: inline-flex; align-items: center; gap: 7px; color: var(--mut); }
 .ibar .rbtn.tiny.cbtn[aria-checked="true"] { color: var(--ink); }
-.ibar .rbtn.tiny.cbtn[hidden] { display: none; }
 .cbtn .mono { font-size: 11px; color: var(--faint); }
 .cbox { display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none;
   border: 1.5px solid var(--faint); border-radius: 3px; background: var(--surf); }
@@ -1663,7 +1652,6 @@ div.agworkh:hover { background: none; }
 .infobtn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--faint); font: 600 13px var(--ui); cursor: pointer; }
 .infobtn:hover, .infobtn[aria-expanded="true"] { color: var(--accent); background: var(--accent-wash); }
-.infobtn[hidden] { display: none; }
 .ibar .rbtn.tiny.iconbtn { display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; }
 .iconbtn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 /* Every track bottoms out at zero, because a bare `fr` honours its content's
@@ -1903,7 +1891,6 @@ div.agworkh:hover { background: none; }
   padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line2);
   background: var(--surf); box-shadow: var(--shadow-lg); font-size: 12.5px; z-index: 300;
 }
-.toast[hidden] { display: none; }
 .toast.bad { border-color: var(--bad); color: var(--bad); }
 .empty { padding: 16px 8px; text-align: center; color: var(--faint); font-size: 11.5px; line-height: 1.5; }
 .boot { display: grid; place-items: center; height: 100vh; color: var(--mut); font-size: 13px; text-align: center; }
@@ -2126,7 +2113,6 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvbar:has(+ .pvtabs:not([hidden])) { padding-bottom: 8px; border-bottom: 0; }
 .pvtabs { display: flex; align-items: flex-end; gap: 2px; padding: 0 18px 0 6px; background: var(--surf);
   border-bottom: 1px solid var(--line2); flex: none; }
-.pvtabs[hidden] { display: none; }
 .pvtab { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; margin-bottom: -1px;
   border: 0; border-bottom: 2px solid transparent; background: none; color: var(--mut);
   font: 500 13.5px var(--ui); cursor: pointer; white-space: nowrap; }
@@ -2147,10 +2133,8 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 /* The session's own drawers, at the end of its toolbar. */
 .pvquiet { display: inline-flex; gap: 6px; padding-left: 10px; border-left: 1px solid var(--line); }
 .pvquiet:not(:has(> :not([hidden]))) { display: none; }
-.pvquiet > [hidden] { display: none; }
 /* The panes other than the session, each in the session's place. */
 .pvpane { flex: 1; min-height: 0; overflow: auto; }
-.pvpane[hidden], #prviewbody .rmain > [hidden] { display: none; }
 .pvnarrow { max-width: 1060px; margin: 0 auto; padding: 6px 12px 48px; }
 .pvbox { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; overflow: clip; margin-bottom: 22px; }
 .pvboxh { display: flex; align-items: center; gap: 9px; padding: 10px 16px; background: var(--surf2);
@@ -2400,7 +2384,6 @@ a.pvsha:hover { color: var(--accent); }
 .pvtstat { font: 600 11px var(--mono); white-space: nowrap; }
 .pvdiffs { overflow: auto; min-height: 0; padding-right: 2px; }
 .pvfile { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; margin-bottom: 16px; overflow: clip; }
-.pvfile[hidden] { display: none; }
 .pvfh { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 7px 12px 7px 8px;
   background: var(--surf2); border-bottom: 1px solid var(--line); font-size: 12.5px; }
 .pvfh .sp { flex: 1; }
@@ -2464,7 +2447,6 @@ a.pvsha:hover { color: var(--accent); }
 /* Over the PR view, which is at 40, and under the palette at 50. */
 .people { position: fixed; z-index: 45; min-width: 220px; max-width: 380px; padding: 5px; border: 1px solid var(--line2);
   border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); font-size: 13px; }
-.people[hidden] { display: none; }
 .person { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: var(--r-sm); color: var(--ink); cursor: pointer; }
 .person[aria-selected="true"], .person:hover { background: var(--accent-wash); }
 .person > b { flex: none; font-weight: 600; }
@@ -2508,7 +2490,6 @@ a.pvsha:hover { color: var(--accent); }
 .pvseg { display: inline-flex; flex: none; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: hidden; }
 .pvseg:not(:has(> :not([hidden]))) { display: none; }
 .pvseg > .rbtn { border: 0; border-radius: 0; align-self: stretch; }
-.pvseg > [hidden] { display: none; }
 .pvseg > :not([hidden]) ~ :not([hidden]) { border-left: 1px solid var(--line2); }
 .pvseg > select.rbtn { max-width: 170px; }
 
@@ -2525,7 +2506,6 @@ a.rbtn { text-decoration: none; }
 #iq { width: 210px; padding: 5px 10px; font-family: var(--ui); font-size: 12.5px; }
 .icar { font-size: 11px; line-height: 1; color: var(--faint); }
 .iseg { display: inline-flex; flex: none; border: 1px solid var(--line2); border-radius: var(--r-sm); overflow: hidden; }
-.iseg[hidden] { display: none; }
 .iseg button { padding: 5px 11px; border: 0; border-right: 1px solid var(--line2); background: var(--surf2); color: var(--mut);
   font: 500 12px var(--ui); cursor: pointer; }
 .iseg button:last-child { border-right: 0; }
@@ -2533,7 +2513,6 @@ a.rbtn { text-decoration: none; }
 .iseg button[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent); font-weight: 600; }
 .iseg .mono { font-size: 11px; opacity: .8; }
 .iact { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 0 16px 9px; font-size: 12px; }
-.iact[hidden] { display: none; }
 .iact .chip { cursor: pointer; }
 .ilist { overflow: auto; min-height: 0; padding-bottom: 24px; }
 .ilist .note { margin: 12px 16px; }
@@ -2550,7 +2529,6 @@ a.rbtn { text-decoration: none; }
 .irow.pull > .ghicon.t-ok { color: var(--warn); }
 .irow.work > .ghicon.t-ok { color: var(--accent); }
 .iwork { font: inherit; font-size: 11px; cursor: pointer; }
-.ibar[hidden] { display: none; }
 .ibulk { background: var(--accent-wash); }
 .ibulk b { margin-right: 8px; font-size: 13px; }
 .pvside h4 .pvlink { margin-left: 6px; font-weight: 400; }
@@ -2571,7 +2549,6 @@ a.rbtn { text-decoration: none; }
 .ireason input { margin-right: 6px; }
 #issue-form .composenote.t-warn { color: var(--warn); border-left-color: var(--warn); }
 #issue-form textarea { min-height: 84px; }
-#issue-form textarea[hidden] { display: none; }
 #issue-form .composeacts .t-faint { font-size: 12px; }
 .inum { min-width: 40px; font-size: 12px; color: var(--faint); }
 .irow > .ittl { flex: 0 1 auto; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
@@ -2596,7 +2573,6 @@ a.rbtn { text-decoration: none; }
 .igrp .mono { font-size: 11px; font-weight: 400; color: var(--faint); }
 .ipop { position: fixed; z-index: 55; min-width: 210px; max-width: 420px; max-height: 420px; padding: 5px; overflow: auto;
   border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); }
-.ipop[hidden] { display: none; }
 .ipop button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 9px; border: 0; border-radius: var(--r-sm);
   background: none; color: var(--ink2); font-size: 13px; text-align: left; cursor: pointer; }
 .ipop button:hover, .ipop button:focus-visible { background: var(--surf3); outline: none; }

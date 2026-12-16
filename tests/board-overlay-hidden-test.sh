@@ -1,42 +1,21 @@
 #!/usr/bin/env bash
-# Guard that every full-cover board overlay can be hidden. A class rule with its
-# own `display:` outranks the UA's `[hidden] { display: none }`, so each fixed,
-# viewport-inset overlay needs a `[hidden]` override that turns it off.
+# Guard that `hidden` hides every element. A class rule with its own `display:`
+# outranks the UA's `[hidden] { display: none }`, so without a rule that puts it
+# back, a full-cover overlay covers the board for good and a hidden tab still shows.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-HTML="$PAGE_SRC"
+CSS="$PKG/web/board.css"
 
-[[ -f $HTML ]] || { fail "$HTML is missing"; finish; }
+[[ -f $CSS ]] || { fail "$CSS is missing"; finish; }
 
-# Every `[hidden]` line that switches something off. Plain matching only, since
-# BSD grep silently mismatches escaped bracket expressions.
-hidden_rules=$(grep 'hidden]' "$HTML" | grep 'display: none' || true)
+grep -qxF '[hidden] { display: none !important; }' "$CSS" \
+  || fail "$CSS has no '[hidden] { display: none !important; }' rule, so an element with a display of its own (an overlay, a tab, a button) stays on screen when the page hides it."
 
-# Candidate overlays: a class rule fixed to the viewport with a display of its own.
-while IFS= read -r line; do
-  [[ $line == *"position: fixed"* ]] || continue
-  [[ $line == *"inset: 0"* || $line == *"top: 0"* ]] || continue
-  [[ $line == *"display:"* ]] || continue
+# Any other `display: ... !important` would beat the global rule on the element it styles.
+others=$(grep 'display:[^;]*!important' "$CSS" | grep -vxF '[hidden] { display: none !important; }' || true)
+[[ -z $others ]] || fail "these rules set display with !important, which beats [hidden] on the elements they style: $others"
 
-  [[ $line == *"{"* ]] || continue
-  # The rule's leading `.name`, taken by trimming rather than by a pattern.
-  cls=${line%%\{*}
-  cls=${cls%%[![:alnum:]._-]*}
-  cls=${cls%%,*}
-  [[ $cls == .?* ]] || continue
-
-  if ! printf '%s' "$hidden_rules" | contains -F -- "${cls}[hidden]"; then
-    fail "${cls} is a full-cover fixed overlay with its own display, but no ${cls}[hidden] rule turns it off. Without one it covers the whole board permanently and every control under it is dead. Add it to the shared [hidden] line in $HTML."
-  fi
-done < <(grep '^\.' "$HTML")
-
-# Named, so a loop that finds nothing cannot pass silently.
-for cls in .runner .palette .composedim; do
-  grep -qF "$cls {" "$HTML" \
-    || fail "$cls is gone from $HTML. If the overlay was renamed, rename it here too so it stays guarded."
-done
-
-[ "$FAILURES" -eq 0 ] && pass "every full-cover board overlay has a [hidden] override"
+[ "$FAILURES" -eq 0 ] && pass "every element the page hides stays hidden"
 finish
