@@ -119,8 +119,12 @@ function agentFold(events, sent) {
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
       // A Claude resumed after losing a background agent opens and ends a turn without doing anything.
-      // Older logs lack the notice that names the agent, so the turn has no prompt either.
-      if (t.status === "completed" && !t.prompt && !t.items.length) m.turns.splice(m.turns.indexOf(t), 1);
+      // Older logs lack the notice that names the agent, so the turn has no prompt either. The
+      // notices it claimed go back to `held` for the next live turn.
+      if (t.status === "completed" && !t.prompt && !t.items.length) {
+        m.turns.splice(m.turns.indexOf(t), 1);
+        m.held.unshift(...t.notes);
+      }
     } else if (ev.type === "message.delta" && t) {
       let it = msgs[ev.item];
       if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, text: "", at: ev.at }; t.items.push(it); }
