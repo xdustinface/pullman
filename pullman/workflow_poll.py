@@ -32,6 +32,7 @@ from .account_mover import (
     advance_account_move,
     agent_started,
     left_running,
+    open_stop,
     prompt_to_carry_on,
 )
 from .actions.accounts import running_agent
@@ -144,12 +145,9 @@ def reask_lost_questions(
     """
     rows = None
     for sess in live_sessions:
-        run = (by_pr.get(sess.pr) or {}).get("pr_run") or {}
+        at = open_stop(sess, by_pr)
         if (
-            sess.kind != "converge"
-            or run.get("stop") != "needs-input"
-            or run.get("running")
-            or run.get("stale")
+            at is None
             or ended[sess.name]
             or waiting[sess.name] is None
             or sess.name in choosing
@@ -157,7 +155,7 @@ def reask_lost_questions(
         ):
             continue
         try:
-            if workflow.reasked(sess.pr) == run.get("at"):
+            if workflow.reasked(sess.pr) == at:
                 continue
             agent = running_agent(sess, server.drivers)
             if agent is None:
@@ -165,9 +163,9 @@ def reask_lost_questions(
             driver = server.drivers.running(sess.name) if sess in driven else None
             rows = rows or account_moves.process_table()
             started, _ = agent_started(server, engine, sess.name, driver, agent, rows)
-            if started is None or started <= (run.get("at") or float("inf")):
+            if started is None or started <= at:
                 continue
-            workflow.set_reasked(sess.pr, run.get("at"))
+            workflow.set_reasked(sess.pr, at)
         except UnreadableState:
             continue
         try:
@@ -219,7 +217,7 @@ def poll(server) -> dict:
         ended[sess.name], quiet_for[sess.name] = False, quiet
     watch.forget({s.name for s in live_sessions + driven})
     live_sessions = live_sessions + driven
-    account_move = advance_account_move(server, engine, live_sessions, facts, waiting)
+    account_move = advance_account_move(server, engine, live_sessions, facts, waiting, by_pr)
     gone = set(
         merged_cards.end_finished(
             server, engine, live_sessions, facts, waiting, by_pr, driver_facts

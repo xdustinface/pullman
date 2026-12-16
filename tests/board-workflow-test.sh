@@ -2827,7 +2827,7 @@ echo "== a stuck session restarted at a question is told to ask it again =="
 out=$(py "
 import os, time, types
 from pathlib import Path
-from pullman import account_mover, account_watch, backends, sessions, account_moves as m
+from pullman import account_mover, account_watch, backends, sessions, workflow, account_moves as m
 from pullman.drivers import Drivers
 d = Path('$WORK/asking'); d.mkdir(exist_ok=True)
 names = ['rocket-pr-1', 'rocket-pr-2']
@@ -2854,21 +2854,25 @@ class Terms:
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=d), forget_sessions=lambda: None)
 server = types.SimpleNamespace(terminals=Terms(), board=board, move_waiting={}, drivers=Drivers(),
                                account_watch=account_watch.Watch(), login_checked_at=time.time())
-live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='main', touched=0.0) for n in names]
+kinds = {'rocket-pr-1': 'converge'}
+live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind=kinds.get(n, 'main'), touched=0.0) for n in names]
+by_pr = {'1': {'pr_run': {'stop': 'needs-input', 'at': 100.0}}}
 menu = '  ❯ 1. Yes' + chr(10) + '    2. No' + chr(10) + 'Enter to select · Esc to cancel'
 working = '✻ Thinking… (esc to interrupt)'
 facts = {'rocket-pr-1': (False, 0.0, menu), 'rocket-pr-2': (False, 0.0, working)}
 m._path().unlink(missing_ok=True)
 m.owe_restart(names, login_at=5000.0)
 for _ in names:
-    account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names})
+    account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names}, by_pr)
     deadline = time.time() + 5
     while time.time() < deadline and any(m.is_moving(n) for n in names): time.sleep(0.02)
 print('moved', moved)
 print('typed', typed == [('rocket-pr-1', account_mover.REASK_PROMPT)])
+print('reasked', workflow.reasked('1'))
 ")
 expect "moved ['rocket-pr-1', 'rocket-pr-2']" "both stuck terminal sessions are restarted"
 expect "typed True" "only the one at a question is told to ask it again"
+expect "reasked 100.0" "a converge one's stop is recorded as asked again, so the poll does not ask it twice"
 
 echo "== a converge stopped on a question a restart closed asks it again, once =="
 out=$(py "

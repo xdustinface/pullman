@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from pathlib import Path
@@ -51,11 +52,12 @@ REASK_PROMPT = (
 
 
 def advance_account_move(
-    server, engine, live_sessions: list, facts: dict, waiting: dict
+    server, engine, live_sessions: list, facts: dict, waiting: dict, by_pr: dict | None = None
 ) -> dict | None:
     """Restarts the next session at rest onto the new account and returns the move's status.
 
     `live_sessions` holds terminal and driver sessions, and `facts` covers the terminal ones.
+    `by_pr` holds the snapshot's pull requests by number, read for a converge run's stop.
     At most one restart starts per poll. Each one boots an agent and replays its whole
     conversation, so many at once would load the machine.
     """
@@ -161,6 +163,7 @@ def advance_account_move(
                 driven=ready[6] is not None,
                 agent=ready[7],
                 asking=ready[8],
+                stop_at=open_stop(ready[0], by_pr or {}),
             )
             held[ready[0].name] = "restarting now"
         server.move_waiting = held
@@ -333,12 +336,14 @@ def move_in_background(
     driven: bool = False,
     agent: str = agents.CLAUDE,
     asking: bool = False,
+    stop_at: float | None = None,
 ) -> None:
     """Restarts one session onto the new account, and with `carry_on` tells it to carry on.
 
     A `driven` session resumes through a new driver, which starts a new agent. The session
     stays claimed until the prompt is sent, so nothing else types into it first. A session
     `asking` the user something loses the question in the restart, so it is told to ask again.
+    `stop_at` stamps the `needs-input` stop a converge run rests on, see `open_stop`.
     """
     if not account_moves.claim(sess.name):
         return
@@ -376,6 +381,10 @@ def move_in_background(
                 was_asking = asking
             account_moves.settle(moved=[sess.name])
             prompt = REASK_PROMPT if was_asking else CARRY_ON_PROMPT if carry_on else None
+            if was_asking and stop_at is not None:
+                # The poll reads the same record, so it does not ask this stop's question again.
+                with contextlib.suppress(UnreadableState):
+                    workflow.set_reasked(sess.pr, stop_at)
             if prompt and not prompt_to_carry_on(server, engine, sess.name, driven, prompt):
                 account_moves.note_unprompted(sess.name)
         except (ActionError, AgentError, sessions.SessionError, OSError) as exc:
@@ -385,6 +394,19 @@ def move_in_background(
             board.forget_sessions()
 
     threading.Thread(target=run, name="board-account-move", daemon=True).start()
+
+
+def open_stop(sess, by_pr: dict) -> float | None:
+    """Returns the stamp of the `needs-input` stop a converge session's run rests on, or None."""
+    run = (by_pr.get(sess.pr) or {}).get("pr_run") or {}
+    if (
+        sess.kind != "converge"
+        or run.get("stop") != "needs-input"
+        or run.get("running")
+        or run.get("stale")
+    ):
+        return None
+    return run.get("at")
 
 
 def prompt_to_carry_on(
