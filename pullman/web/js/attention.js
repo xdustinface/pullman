@@ -94,8 +94,13 @@ function prNeed(pr) {
     return { kind: "approval", since, session: "converge", ask: "Approve more cycles, or take the branch over." };
   if (cv.stop === "not-converging")
     return { kind: "contested", since, session: "converge", ask: "Its fixes keep being undone. Decide it yourself rather than re-run it." };
-  if (wf.choosing)
-    return { kind: "menu", since: wf.attention || null, session: wf.choosing, ask: "A session stopped on a menu, an approval or a question." };
+  if (wf.choosing) {
+    // A work session folded into this card is not one of the pull request's own sessions, so
+    // its card is what opens it.
+    const work = foldedTodos(pr.number).find(t => WORK_CHOOSING.has(t.id));
+    return { kind: "menu", since: wf.attention || null, session: wf.choosing, todo: work ? work.id : "",
+      ask: "A session stopped on a menu, an approval or a question." };
+  }
   const shown = wfDisplay(pr.number);
   if (shown && shown.rank === 0 && !isStacked(pr))
     return { kind: "merge", since: null, session: "", ask: "Reviewed and gated on the current head." };
@@ -151,7 +156,8 @@ function needsColumn(items) {
     const tier = NEED_KINDS[need.kind].tier === "ready" ? "nyr" : "nyb";
     if (pr) {
       return prCard(pr, `needcard ${tier}`, "", { lead: needAsk(need),
-        act: needAct(need, `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`) });
+        act: needAct(need, need.todo ? `data-todo="opensession" data-id="${esc(need.todo)}"`
+          : `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`) });
     }
     return `<div class="card needcard ${tier}" data-todo="opensession" data-id="${esc(todo.id)}" style="cursor:pointer">
       ${needAsk(need)}
