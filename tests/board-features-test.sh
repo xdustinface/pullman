@@ -1279,7 +1279,7 @@ const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?
   .map(m => `#${m[1]} ${m[2] || "-"} ${(m[3] || "").split(" · ").filter(w => !/behind|computing/.test(w)).join(" · ") || "-"}`);
 console.log("review|" + cards("b-ready").join("|"));
 console.log("active|" + cards("b-active").join("|"));
-console.log("sum", JSON.stringify(el("mq-sum").textContent), el("mq-caveat").hidden, el("mq-caveat").textContent);
+console.log("caveat", el("mq-why").hidden, el("mq-caveat").textContent);
 JS
 	}
 	OUT=$(draw_verdict '?fixture=1&verdict=checks')
@@ -1287,18 +1287,18 @@ JS
 		"checks: passing pull requests wait in Review, worded with their checks and review"
 	expect "active|#405 bad checks failing (unit (node 20)) · changes requested|#415 warn checks running|#407 idle no checks" \
 		"failing, running and missing checks sit in progress, a failure naming its check"
-	expect 'sum "3 passing — none reviewed yet" false Green here means every GitHub check passed on the head commit. A pull request with no checks is never green.' \
-		"and the banner says the checks decide"
+	expect 'caveat false Green here means every GitHub check passed on the head commit. A pull request with no checks is never green.' \
+		"and the note behind the info button says the checks decide, folded until asked for"
 	OUT=$(draw_verdict '?fixture=1&verdict=none')
 	expect "review|#412 idle approved|#409 idle -|#403 idle -|#401 idle -|#415 idle -|#410 idle review required|#407 - -" \
 		"none: every pull request up for review waits in Review"
 	expect "active|#405 idle changes requested" "and one with changes requested stays in progress"
-	expect 'sum "" false Nothing verifies a pull request on this board: green means it is up for review, and a draft or one with changes requested is not.' \
-		"and the banner says nothing verifies one"
+	expect 'caveat false Nothing verifies a pull request on this board: green means it is up for review, and a draft or one with changes requested is not.' \
+		"and the note says nothing verifies one"
 	OUT=$(draw_verdict '?fixture=1')
 	expect "review|#412 ok gated|#409 ok gated|#403 ok gated" "artifacts: only gated pull requests wait in Review, as before"
-	expect 'sum "2 gated — none reviewed yet" false Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth.' \
-		"and the banner speaks of the gate"
+	expect 'caveat false Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth.' \
+		"and the note speaks of the gate"
 	OUT=$(page_js - 2>&1 <<'JS'
 STATE = { project: { trunk: "dev", trunk_patterns: ["v*-dev", "release-?"] } };
 console.log("trunk", ["dev", "v2-dev", "release-3", "release-30", "v2.dev", "feat/x"].map(isTrunk).join(" "));
@@ -1457,43 +1457,48 @@ if have node "the review list cannot be drawn"; then
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
 STATE.features.coordinator = false;
-const nums = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)</g)].map(m => m[1]).join(",") || "none";
-const show = tag => console.log(tag, el("review-toggle").hidden, JSON.stringify(el("review-toggle").textContent),
-  String(el("buckets").classList).includes("reviewonly"), el("h-ready").textContent, el("stale-toggle").hidden, nums("b-ready"));
-renderQueueColumns();
-show("off");
-toggleReview();
-show("on");
-console.log("why", el("b-ready").innerHTML.includes('<div class="why">by alice · approved by manki-review, self-reviewed</div>'),
-  JSON.stringify(el("mq-sum").textContent), el("c-ready").textContent);
-el("mqq").value = "address";
-renderQueueColumns();
+const rows = () => [...el("review-list").innerHTML.matchAll(/class="irow rrow" data-review-open="(\d+)"/g)].map(m => m[1]).join(",") || "none";
+const show = tag => console.log(tag, el("panel-review").hidden, el("panel-mq").hidden, rows());
+showDeck("queue");
+show("queue");
+showDeck("review");
+show("review");
+console.log("why", el("review-list").innerHTML.includes("<b>alice</b> · approved by manki-review, self-reviewed"),
+  JSON.stringify(el("review-sum").textContent));
+el("rq").value = "address";
+renderReviewTab();
 show("search");
-el("mqq").value = "nothing like it";
-renderQueueColumns();
-console.log("nomatch", /matches that/.test(el("b-ready").innerHTML));
-el("mqq").value = "";
+el("rq").value = "nothing like it";
+renderReviewTab();
+console.log("nomatch", /matches that/.test(el("review-list").innerHTML));
+el("rq").value = "";
 STATE.review_pulls = [Object.assign({}, STATE.review_pulls[0], { author: "<b>x</b>" })];
-renderQueueColumns();
-console.log("escaped", el("b-ready").innerHTML.includes("by &lt;b&gt;x&lt;/b&gt;"));
+renderReviewTab();
+console.log("escaped", el("review-list").innerHTML.includes("<b>&lt;b&gt;x&lt;/b&gt;</b>"));
 STATE.review_pulls = [];
-renderQueueColumns();
-console.log("empty", /nothing is waiting on your review/.test(el("b-ready").innerHTML));
-toggleReview();
+renderReviewTab();
+console.log("empty", /Nothing is waiting on your review/.test(el("review-list").innerHTML));
+const opened = [];
+openPRView = n => opened.push(`#${n}`);
+showPRTab = tab => opened.push(tab);
+openReview("431");
+console.log("open", opened.join(" "));
+showDeck("queue");
 show("back");
 JS
 	}
 	OUT=$(draw_review '?fixture=1')
-	expect 'off false "To review 2" false Review false 412,409,403' "the switch names how many wait on review, and the queue is drawn as usual"
-	expect 'on false "Show queue" true To review true 431,427' "switched on, the columns become one list of the pull requests waiting on review"
-	expect 'why true "2 waiting on your review" 2' "each card says whose it is and why it waits, and the header counts them"
-	expect 'search false "Show queue" true To review true 427' "search narrows the review list"
-	expect "nomatch true" "and says when nothing in it matches"
-	expect "escaped true" "the note is escaped"
-	expect "empty true" "an empty review list says nothing is waiting"
-	expect 'back false "To review 0" false Review false 412,409,403' "switched off, the columns come back"
+	expect "queue true false none" "the queue shows its columns, and the To review tab is drawn only when open"
+	expect "review false true 431,427" "the To review tab takes the queue's place, a row per pull request waiting on review"
+	expect 'why true "2 pull requests by other people wait on your review"' "each row says whose it is and why it waits, and the bar counts them"
+	expect "search false true 427" "its search narrows the rows"
+	expect "nomatch true" "and says when nothing matches"
+	expect "escaped true" "the author is escaped"
+	expect "empty true" "an empty list says nothing is waiting"
+	expect "open #431 files" "a row opens its pull request on Files changed"
+	expect "back true false none" "and the Merge queue tab brings the columns back"
 	OUT=$(draw_review '?fixture=1&features=github')
-	expect 'off true "To review 0" false Review false 412,409,403' "a board without [review] draws no switch"
+	expect "review true false none" "a board without [review] never opens the tab"
 fi
 
 section "examples/review-self-reviewed.py: approved by the bot and self-reviewed by the author"
@@ -1597,7 +1602,6 @@ console.log("left", /prnum">#40[57]</.test(el("b-ready").innerHTML + el("b-activ
 console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /class="card [^"]*waiting/.test(el("b-ready").innerHTML));
 showDeck("work");
 console.log("work", (el("work").innerHTML.match(/class="wc ask"/g) || []).length, el("panel-mq").hidden, el("panel-work").hidden);
-console.log("sum", el("mq-sum").textContent);
 for (const query of ["slow queries", "changelog into the docs"]) {
   el("mqq").value = query; renderMergeQueue();
   console.log("search", query, /work card under Needs you/.test(el("b-ready").innerHTML), /asking GitHub/.test(el("b-ready").innerHTML));
@@ -1653,7 +1657,6 @@ JS
 	expect "left false" "a pull request in Needs you is not drawn in its own column too"
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
 	expect "work 2 true false" "a work card waiting on the reader is marked in Work too, which shows in the merge queue's place"
-	expect "sum 4 need you, 4 stopped and 0 ready to merge" "the queue's summary counts them"
 	expect "search slow queries true false" "a search that finds only a work card waiting on the reader points at Needs you"
 	expect "search changelog into the docs false true" "and one that finds a card only the Work tab draws asks GitHub"
 	expect "stages Planning, waits for you|Building|Merged|none" "a work card names its stage, and one never started has none"
@@ -1906,10 +1909,6 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   console.log("stacked away", nums("b-ready"), el("b-active").innerHTML);
   toggleStacked();
   STATE.pulls = everyPull;
-  STATE.review_pulls = [STATE.pulls.find(p => p.number === 412)];
-  toggleReview();
-  console.log("reviewing", card("b-ready", 412).includes('data-pr-hand="412"'), card("b-ready", 412).includes("draggable"));
-  toggleReview();
   STATE.features.coordinator = false;
   renderMergeQueue();
   console.log("off", words(), el("b-ready").innerHTML.includes("data-pr-hand"), el("b-ready").innerHTML.includes("draggable"));
@@ -1940,7 +1939,6 @@ JS
 	expect "stale undone b-stale" "and puts a stale one back in Stale"
 	expect "stacked none 401 false false" "a stacked pull request is in WIP and cannot be handed over, though it has a worktree"
 	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and WIP says how many it hides once the stacked ones are hidden"
-	expect "reviewing true false" "a card in the review list has the button only, since a drop inside that list would hand it over"
 	expect "off Review/In progress false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
 fi
 
@@ -2035,7 +2033,7 @@ renderQueueColumns();
 const cards = el("b-ready").innerHTML + el("b-active").innerHTML + el("b-stale").innerHTML;
 const words = ["not gated", "gated ·", "gate stale", "gate skipped", "gated"].filter(w => cards.includes(w));
 console.log("cards", words.join(",") || "none", cards.includes("behind"));
-console.log("header", JSON.stringify(el("mq-sum").textContent), el("mq-caveat").hidden);
+console.log("header", el("mq-why").hidden, /gate artifact/.test(el("mq-caveat").textContent));
 PRVIEW = 412; el("pv-device").options = [];
 renderPRView();
 console.log("prview", JSON.stringify(el("pv-state").textContent || ""));
@@ -2043,10 +2041,10 @@ JS
 	}
 	OUT=$(draw_queue '?fixture=1')
 	expect "cards not gated,gated ·,gate stale,gate skipped,gated true" "with a gate, the cards word their verdicts"
-	expect 'header "2 gated — none reviewed yet" false' "and the header and caveat speak of the gate"
+	expect 'header false true' "and the note behind the info button speaks of the gate"
 	OUT=$(draw_queue '?fixture=1&features=github')
 	expect "cards none true" "without one, a card says how far behind it is and nothing about a gate"
-	expect 'header "" false' "and the header drops its gate clause, the caveat saying nothing verifies a pull request"
+	expect 'header false false' "and without one the note never mentions a gate"
 fi
 
 section "a card names its author only when several people have pull requests open"
@@ -2071,10 +2069,6 @@ console.log("merged", /Opened by/.test(cards()));
 STATE.pulls[1] = Object.assign({}, STATE.pulls[1], { author: "" });
 renderQueueColumns();
 console.log("blank", /Opened by/.test(cards()));
-toggleReview();
-STATE.pulls = STATE.pulls.map(p => Object.assign({}, p, { author: p.number % 2 ? "alice" : "bob", state: "OPEN" }));
-renderQueueColumns();
-console.log("review", /Opened by/.test(el("b-ready").innerHTML), el("b-ready").innerHTML.includes("by alice"));
 JS
 )
 	expect "many true true true" "with several authors, every card says whose it is"
@@ -2082,7 +2076,6 @@ JS
 	expect "one false" "with one author, no card repeats the same login"
 	expect "merged false" "a merged pull request is not an author with one open"
 	expect "blank false" "and a pull request with no login names nobody"
-	expect "review false true" "the review list keeps its own byline rather than naming the author twice"
 fi
 
 finish

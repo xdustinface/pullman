@@ -102,11 +102,6 @@ function prNeed(pr) {
   return null;
 }
 
-/* Whether the Needs you column is on the page. It needs the queue, and review-only mode hides it. */
-function needsDrawn() {
-  return panel("github").present && !(REVIEW_ONLY && feature("to_review"));
-}
-
 /* What a work card's session waits on the reader for, or null. */
 function workAsk(t) {
   if (ENDING_WORK.has(t.id)) return null;

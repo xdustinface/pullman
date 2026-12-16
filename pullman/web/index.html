@@ -246,24 +246,32 @@
     <section class="mq" id="panel-mq">
       <header>
         <div class="mtabs" role="tablist">
-          <h2><button role="tab" aria-selected="true" data-deck="queue">Merge queue</button></h2>
+          <h2><button role="tab" aria-selected="true" data-deck="queue">Merge queue<span class="mono" data-queue-count></span></button></h2>
+          <h2><button role="tab" aria-selected="false" data-deck="review" title="Other people's pull requests that wait on your review">To review<span class="mono" data-review-count></span></button></h2>
           <h2><button role="tab" aria-selected="false" data-deck="issues">Issues<span class="mono" data-issue-count></span></button></h2>
           <h2><button role="tab" aria-selected="false" data-deck="work">Work<span class="mono" data-work-count></span></button></h2>
         </div>
-        <span class="sum" id="mq-sum"></span>
-        <span class="sp"></span>
-        <input class="logfilter" id="mqq" placeholder="Search…" autocomplete="off">
-        <!-- In the header, so it stays once the column it hides is gone. -->
-        <button class="rbtn tiny" id="review-toggle" data-review-only="toggle" hidden></button>
-        <button class="rbtn tiny" id="stacked-toggle" data-stacked="toggle"></button>
-        <button class="rbtn tiny" id="stale-toggle" data-stale="toggle"></button>
-        <!-- The merge queue is cached for tens of seconds, so it can be refreshed by hand. -->
-        <button class="rbtn tiny" id="mq-refresh" title="Re-read the merge queue from GitHub now">Refresh</button>
-        <button class="rbtn tiny" id="closed-btn" data-closed="open" hidden
-          title="Recently merged and closed pull requests">Closed</button>
-        <span class="chip mono" id="mq-total"></span>
       </header>
-      <div class="caveat" id="mq-caveat"></div>
+      <div class="itop">
+        <div class="ibar">
+          <input class="logfilter" id="mqq" placeholder="Search the queue…" title="Search by number, title or branch"
+            autocomplete="off">
+          <!-- Here rather than on the columns, so they stay once the column they hide is gone. -->
+          <span class="wlab">Show</span>
+          <button class="rbtn tiny cbtn" id="stale-toggle" data-stale="toggle" role="checkbox"></button>
+          <button class="rbtn tiny cbtn" id="stacked-toggle" data-stacked="toggle" role="checkbox"></button>
+          <span class="sp"></span>
+          <button class="rbtn tiny" id="closed-btn" data-closed="open" hidden
+            title="Recently merged and closed pull requests">Closed</button>
+          <span id="mq-fresh"></span>
+          <button class="infobtn" id="mq-why" aria-expanded="false" aria-controls="mq-caveat"
+            title="What green means on this board">ⓘ</button>
+          <!-- The merge queue is cached for tens of seconds, so it can be refreshed by hand. -->
+          <button class="rbtn tiny iconbtn" id="mq-refresh" title="Re-read the merge queue from GitHub now" aria-label="Refresh">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 6.4A5.4 5.4 0 0 0 3.3 4.6M2.8 9.6a5.4 5.4 0 0 0 9.9 1.8M3 1.8v3.1h3.1M13 14.2v-3.1H9.9"/></svg></button>
+        </div>
+        <div class="caveat" id="mq-caveat" hidden></div>
+      </div>
       <div class="buckets" id="buckets">
         <div class="bucket needs"><h3><span>Needs you</span><span class="c" id="c-needs"></span></h3><div class="list" id="b-needs"></div></div>
         <div class="bucket ready"><h3><span id="h-ready">Review</span><span class="c" id="c-ready"></span></h3><div class="list" id="b-ready"></div></div>
@@ -272,11 +280,31 @@
       </div>
     </section>
 
+    <!-- Other people's pull requests that wait on the reader's review, as `[review] command` names them. -->
+    <section class="mq review" id="panel-review" hidden>
+      <header>
+        <div class="mtabs" role="tablist">
+          <h2><button role="tab" aria-selected="false" data-deck="queue">Merge queue<span class="mono" data-queue-count></span></button></h2>
+          <h2><button role="tab" aria-selected="true" data-deck="review" title="Other people's pull requests that wait on your review">To review<span class="mono" data-review-count></span></button></h2>
+          <h2><button role="tab" aria-selected="false" data-deck="issues">Issues<span class="mono" data-issue-count></span></button></h2>
+          <h2><button role="tab" aria-selected="false" data-deck="work">Work<span class="mono" data-work-count></span></button></h2>
+        </div>
+      </header>
+      <div class="itop">
+        <div class="ibar">
+          <input class="logfilter" id="rq" placeholder="Search to review…" title="Search by number, title or branch" autocomplete="off">
+          <span class="wlab" id="review-sum"></span>
+        </div>
+      </div>
+      <div class="ilist" id="review-list"></div>
+    </section>
+
     <!-- The repo's issues, in the merge queue's place. -->
     <section class="mq issues" id="panel-issues" hidden>
       <header>
         <div class="mtabs" role="tablist">
-          <h2><button role="tab" aria-selected="false" data-deck="queue">Merge queue</button></h2>
+          <h2><button role="tab" aria-selected="false" data-deck="queue">Merge queue<span class="mono" data-queue-count></span></button></h2>
+          <h2><button role="tab" aria-selected="false" data-deck="review" title="Other people's pull requests that wait on your review">To review<span class="mono" data-review-count></span></button></h2>
           <h2><button role="tab" aria-selected="true" data-deck="issues">Issues<span class="mono" data-issue-count></span></button></h2>
           <h2><button role="tab" aria-selected="false" data-deck="work">Work<span class="mono" data-work-count></span></button></h2>
         </div>
@@ -303,7 +331,8 @@
     <section class="mq work" id="panel-work" hidden>
       <header>
         <div class="mtabs" role="tablist">
-          <h2><button role="tab" aria-selected="false" data-deck="queue">Merge queue</button></h2>
+          <h2><button role="tab" aria-selected="false" data-deck="queue">Merge queue<span class="mono" data-queue-count></span></button></h2>
+          <h2><button role="tab" aria-selected="false" data-deck="review" title="Other people's pull requests that wait on your review">To review<span class="mono" data-review-count></span></button></h2>
           <h2><button role="tab" aria-selected="false" data-deck="issues">Issues<span class="mono" data-issue-count></span></button></h2>
           <h2><button role="tab" aria-selected="true" data-deck="work">Work<span class="mono" data-work-count></span></button></h2>
         </div>
