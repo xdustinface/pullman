@@ -282,7 +282,7 @@ async function toggleCoordMerging() {
   const result = await postSetting({ coordinator_merge: !c.merge });
   toast(result.message, null, !result.ok);
   if (!result.ok) return;
-  if (FIXTURE) c.merge = !c.merge;
+  c.merge = !c.merge;
   renderCoordView();
 }
 
@@ -299,7 +299,8 @@ function toggleCoordTerm() {
 async function mergeFromCoordinator(pr) {
   // The merge runs in the pull request's own session, which comes to the front.
   await openPRView(pr);
-  startMerge();
+  // The reader may have opened another pull request while this one loaded.
+  if (String(PRVIEW) === String(pr)) startMerge();
 }
 
 document.addEventListener("click", ev => {
@@ -336,6 +337,7 @@ document.addEventListener("input", ev => {
 document.addEventListener("keydown", ev => {
   const host = el("pv-coord"), t = ev.target;
   if (!host || !t || host.hidden || el("prview").hidden) return;
+  if (ev.isComposing) return;
   if (t.dataset && t.dataset.coown != null && ev.key === "Enter") {
     ev.preventDefault();
     answerCoordinator(+t.dataset.coown, t.value);

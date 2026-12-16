@@ -265,6 +265,33 @@ expect "passes 1 true true" "only the newest pass starts open, and a quiet one s
 expect "folded 1 false" "the reader can fold the newest and open an older one"
 expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch." "the footer says what it watches and what it leaves alone"
 
+JS="$WORK/coord-act.js"
+cat >"$JS" <<'PAGEJS'
+const merged = [];
+startMerge = () => merged.push(String(PRVIEW));
+openPRView = async pr => { PRVIEW = String(pr); };
+const c = { merge: true };
+STATE = { coordinator: c };
+renderCoordView = () => {};
+toast = () => {};
+postSetting = async () => ({ ok: true, message: "ok" });
+(async () => {
+  await mergeFromCoordinator("7");
+  openPRView = async () => { PRVIEW = "9"; };
+  await mergeFromCoordinator("8");
+  console.log("merged", merged.join(","));
+  await toggleCoordMerging();
+  console.log("switched", c.merge);
+  postSetting = async () => ({ ok: false, message: "no" });
+  await toggleCoordMerging();
+  console.log("refused", c.merge);
+})();
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect "merged 7" "Merge merges the pull request it was pressed for, never one the reader opened meanwhile"
+expect "switched false" "the merging switch shows the new state as soon as the board takes it"
+expect "refused false" "and keeps the old one when the board refuses"
+
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'
 import pathlib, sys, time, types
