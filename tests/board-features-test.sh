@@ -706,6 +706,9 @@ print("kept", settings.keys())
 first = settings.work_view()
 settings_action({"work_view": {"by": "time", "show": {"prs": 0}}})
 print("view", first, settings.work_view(), settings.load().get("work_view") == settings.work_view())
+import os, re
+page = re.search(r"const WORK_PARTS = \{(.*?)\};", open(os.environ["PKG"] + "/web/js/work.js").read(), re.S).group(1)
+print("page parts", set(re.findall(r"^  (\w+): \[", page, re.M)) == settings.WORK_PARTS)
 settings.store("work_view", None)
 settings.set_model("haiku")
 settings_action({"keys": {}})
@@ -726,6 +729,7 @@ expect "night the board stays night night" "a mode is stored with the board"
 expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
 expect "palette theme saved False" "and so is the default palette"
 expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Work tab shows is stored, its stages by default"
+expect "page parts True" "the board accepts every card part the Work tab offers"
 expect "keys ['mod+shift+enter', 'meta+w', 'f5', 'alt+,']" "a shortcut is stored in one spelling, its modifiers in order"
 expect "bad keys [None, None, None, None, None, None, None]" "a bare key, a Ctrl letter the terminal needs and a malformed key are refused"
 expect "stored {'ask': 'meta+j'}" "a moved shortcut is stored"
