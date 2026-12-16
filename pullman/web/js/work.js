@@ -90,6 +90,7 @@ const WORK_PARTS = {
   prs: ["Pull requests", true],
   said: ["What the agent said last", true],
   branch: ["Its branch, while no pull request is open", true],
+  model: ["Provider and model", true],
   gone: ["Conversation not found", true],
   context: ["Conversation size", false],
   turns: ["Your messages", false],
@@ -120,13 +121,23 @@ function workSays(t) {
   return said && workShows("said") ? mdInline(said) : "";
 }
 
+/* The model the card's conversation last answered with, after its provider's mark. Before the
+   first reply, only a card that overrides the board's model names one. */
+function workModel(t) {
+  const { agent, model } = workFacts(t);
+  if (model) {
+    return `<span class="wm" title="${esc(`It last answered with ${model}.`)}">`
+      + `${providerLogo(agent || "claude", agent)}${esc(sessionModelName(agent, model))}</span>`;
+  }
+  return t.model ? `<span title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">${esc(modelName(t.model))}</span>` : "";
+}
+
 function workFactLine(t) {
   const facts = workFacts(t), branch = (WORK_CARDS[t.id] || {}).branch;
   return [
     t.session_unknown && `<span title="The board has not been able to read the session list yet, so it cannot say whether this one is running.">checking…</span>`,
     workShows("branch") && branch && !workOpenPRs(t).length && `<span class="mono br" title="The branch it worked on last">⎇ ${esc(branch)}</span>`,
-    // Only when the card overrides the board's model.
-    t.model && `<span title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">${esc(modelName(t.model))}</span>`,
+    workShows("model") && workModel(t),
     workShows("context") && facts.context && `<span title="How much the conversation holds. Every new message reads it again.">${Math.round(facts.context / 1000)}k tokens</span>`,
     workShows("turns") && workCount(facts.turns, "message"),
     workShows("subagents") && workCount(facts.subagents, "subagent"),
