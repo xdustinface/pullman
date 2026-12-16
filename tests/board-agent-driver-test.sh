@@ -539,16 +539,22 @@ if transport != "stdio" or len(notices) != 1 or "too long" not in notices[0]:
 print("ok")'
 
 probe "a Codex that exits mid-conversation reads as exited, with its last words as a notice" '
-driver = CodexDriver("rocket-pr-8", **argvs("turn", refuse=True, then_exit=True))
-driver.open(pathlib.Path("/work/rocket"), model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"})
-driver.send("$check 7")
-ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
-driver.approve(ask["request"], "accept")
-wait_for(driver, "the exit", lambda e: e["type"] == "state" and e["state"] == "exited")
-if driver.state() != "exited" or not any(e["level"] == "error" for e in of(driver, "notice")):
-    raise SystemExit("after the exit " + driver.state() + " " + repr(of(driver, "notice")))
-if [e["status"] for e in of(driver, "turn.end")] != ["completed"]:
-    raise SystemExit("the turn before the exit was lost")
+said = "the proxy stopped: could not write to it: Broken pipe (os error 32)"
+for session, refuse, want in (
+    ("rocket-pr-8", True, said),
+    ("rocket-pr-8-proxy", False, "Lost the connection to Codex\x27s shared server (" + said + "). Codex restarts"),
+):
+    driver = CodexDriver(session, **argvs("turn", refuse=refuse, then_exit=True))
+    driver.open(pathlib.Path("/work/rocket"), model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"})
+    driver.send("$check 7")
+    ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+    driver.approve(ask["request"], "accept")
+    wait_for(driver, "the exit", lambda e: e["type"] == "state" and e["state"] == "exited")
+    errors = [e["text"] for e in of(driver, "notice") if e["level"] == "error"]
+    if driver.state() != "exited" or len(errors) != 1 or not errors[0].startswith(want):
+        raise SystemExit("after the exit over " + driver.transport + " " + driver.state() + " " + repr(errors))
+    if [e["status"] for e in of(driver, "turn.end")] != ["completed"]:
+        raise SystemExit("the turn before the exit was lost")
 print("ok")'
 
 probe "a closed connection resolves its open approvals, and the next connection never reuses their keys" '

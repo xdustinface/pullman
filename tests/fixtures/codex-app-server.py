@@ -13,7 +13,8 @@ scripts were recorded before the client asked for skills.
 --ws speaks WebSocket, as the daemon's socket does through `codex app-server proxy`. It pings
 once after the handshake and splits long messages into two frames. --refuse fails at once, like
 a proxy with no daemon to reach, and --needs does so only while FILE is missing. --then-exit
-exits when the script ends instead of answering every later request with an error. --record
+exits when the script ends, with an error and its causes on stderr as Codex prints them, instead
+of answering every later request with an error. --record
 appends every client message to FILE.
 """
 
@@ -166,7 +167,9 @@ def main() -> None:
         elif got.get("id") != want["id"] or ("error" in want) != ("error" in got):
             die(f"expected an answer to request {want['id']}, got {json.dumps(got)[:200]}")
     if args.then_exit:
-        sys.exit(0)
+        error = ["Error: the proxy stopped", "", "Caused by:", "    0: could not write to it"]
+        print(*error, "    1: Broken pipe (os error 32)", sep="\n", file=sys.stderr, flush=True)
+        sys.exit(1)
     while True:
         got = conn.recv()
         if "method" in got and "id" in got:

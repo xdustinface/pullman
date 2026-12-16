@@ -713,15 +713,22 @@ def drain(proc: subprocess.Popen, lines: collections.deque) -> None:
 
 
 def last_words(proc: subprocess.Popen, lines: collections.deque, fallback: str) -> str:
-    """Returns the last line `proc` wrote to stderr before it exited, or `fallback`."""
+    """Returns the last line `proc` wrote to stderr before it exited, or `fallback`.
+
+    A Rust error ends with its causes on lines of their own, so those join the error into one line.
+    """
     with contextlib.suppress(subprocess.TimeoutExpired):
         proc.wait(timeout=1)
     # `drain` runs on its own thread, so its last lines can land after the exit.
     deadline = time.monotonic() + LAST_WORDS_WAIT
     while not proc.stderr.closed and time.monotonic() < deadline:
         time.sleep(0.01)
-    said = next((line for line in reversed(lines) if line.strip()), "")
-    return said.strip() or fallback
+    said = [line.strip() for line in lines if line.strip()]
+    if "Caused by:" in said[1:-1]:
+        at = len(said) - 1 - said[::-1].index("Caused by:")
+        causes = [re.sub(r"^\d+: ", "", line) for line in said[at + 1 :]]
+        return ": ".join([said[at - 1].removeprefix("Error: "), *causes])
+    return said[-1] if said else fallback
 
 
 def end_child(proc: subprocess.Popen, grace: float = 0.0) -> None:
