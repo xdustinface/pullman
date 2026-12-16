@@ -533,8 +533,7 @@ function renderIssueBar() {
   el("iv-title").textContent = i ? i.title : "";
   el("iv-title").title = i ? i.title : "";
   el("iv-gh").href = `https://github.com/${refBoardRepo()}/issues/${ISSUE_OPEN}`;
-  const [word] = i ? REF_STATES[i.state] : [""];
-  issueWrite(el("iv-meta"), i ? `<span class="chip ${issueOpenState(i) ? "ok" : i.state === "issue_completed" ? "merged" : ""}">${refIcon(i.state)}${word.replace("Issue closed", "Closed").replace(" issue", "")}</span>`
+  issueWrite(el("iv-meta"), i ? refChip(i.state)
     + `<span>opened ${issueAge(i.created)} ago by ${esc(i.author)}, ${i.comments} comment${i.comments === 1 ? "" : "s"}</span>` : "");
   issueWrite(el("iv-acts"), i ? issueActsHTML(i) : "");
   // An issue opened from a mention may not be in the list.
