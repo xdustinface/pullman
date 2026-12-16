@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import ghbody
@@ -1212,36 +1213,61 @@ def written(node: dict, page: str) -> dict:
     }
 
 
-def rewrite_task(
-    repo: str, number: str, page: str, node_id: str, index: int, checked: bool, digest: str
+def own_text(repo: str, number: str, node_id: str) -> dict:
+    """Returns the text `node_id` as WRITTEN_QUERY reads it.
+
+    Raises RuntimeError when it is not part of issue or pull request `number` in `repo`, and
+    KeyError or TypeError when GitHub knows no such text.
+    """
+    node = _graphql(WRITTEN_QUERY, id=node_id)["node"] or {}
+    kind = node.get("__typename")
+    where = node if kind in ("Issue", "PullRequest") else node.get("issue") or node["pullRequest"]
+    if (
+        str(where["number"]) != number
+        or node["repository"]["nameWithOwner"].lower() != repo.lower()
+    ):
+        raise RuntimeError(f"it is not part of #{number}")
+    return node
+
+
+def rewrite_text(
+    repo: str,
+    number: str,
+    page: str,
+    node_id: str,
+    digest: str,
+    change: Callable[[str], str],
+    what: str,
 ) -> dict | None:
-    """Ticks or clears one task box in a text of issue or pull request `number` on GitHub.
+    """Replaces a text of issue or pull request `number` on GitHub with `change` of its markdown.
 
     `digest` names the text the page drew, as `written` gave it. Returns the text as rewritten,
     or None when GitHub holds another one by now. Raises RuntimeError when GitHub refuses, or
-    when the text is not part of `number` or not the viewer's to edit.
+    when the text is not part of `number` or not the viewer's to edit. `what` names the thing
+    changed when GitHub's answer does not hold it.
     """
     try:
-        node = _graphql(WRITTEN_QUERY, id=node_id)["node"] or {}
-        kind = node.get("__typename")
-        where = (
-            node if kind in ("Issue", "PullRequest") else node.get("issue") or node["pullRequest"]
-        )
-        body = node["body"]
-        if (
-            str(where["number"]) != number
-            or node["repository"]["nameWithOwner"].lower() != repo.lower()
-        ):
-            raise RuntimeError(f"it is not part of #{number}")
+        node = own_text(repo, number, node_id)
         if not node["viewerCanUpdate"]:
             raise RuntimeError("you may not edit it")
         if written(node, page)["digest"] != digest:
             return None
-        body = ghbody.tick(body, index, checked)
-        done = _graphql(REWRITE_MUTATIONS[kind], id=node_id, body=body)
+        body = change(node["body"])
+        done = _graphql(REWRITE_MUTATIONS[node["__typename"]], id=node_id, body=body)
         return written(done["done"]["node"], page)
     except (ValueError, KeyError, TypeError, IndexError) as exc:
-        raise RuntimeError("GitHub's answer holds no such task") from exc
+        raise RuntimeError(f"GitHub's answer holds no such {what}") from exc
+
+
+def rewrite_task(
+    repo: str, number: str, page: str, node_id: str, index: int, checked: bool, digest: str
+) -> dict | None:
+    """Ticks or clears one task box in a text of issue or pull request `number`."""
+
+    def tick(body: str) -> str:
+        return ghbody.tick(body, index, checked)
+
+    return rewrite_text(repo, number, page, node_id, digest, tick, "task")
 
 
 def avatars(value: object) -> dict[str, str]:
