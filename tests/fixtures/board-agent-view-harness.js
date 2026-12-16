@@ -1060,6 +1060,25 @@ box.value = "/";
 agentRenderSkills();
 composerKey("ArrowUp");
 check("an open skill list keeps the arrows", box.value === "/" && v.skill === 1, box.value);
+// Rows wrap every ten characters here, as in a narrow composer.
+const realRowTops = textRowTops;
+textRowTops = (_, points) => points.map(p => Math.floor(p / 10));
+agentSubmit("a sent message that wraps");
+box.value = "a draft that wraps";
+agentRenderSkills();
+caretAt(15);
+composerKey("ArrowUp");
+check("Up below the first row of a wrapped line moves the caret instead", box.value === "a draft that wraps", box.value);
+caretAt(4);
+composerKey("ArrowUp");
+check("Up on the first row of a wrapped line brings back a message", box.value === "a sent message that wraps", box.value);
+caretAt(5);
+composerKey("ArrowDown");
+check("Down above the last row of a wrapped line moves the caret instead", box.value === "a sent message that wraps", box.value);
+caretAt(22);
+composerKey("ArrowDown");
+check("Down on the last row of a wrapped line gives back the draft", box.value === "a draft that wraps", box.value);
+textRowTops = realRowTops;
 
 // --- a path in a message ----------------------------------------------------------
 SEQ = 0;
