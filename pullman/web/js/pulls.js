@@ -216,6 +216,7 @@ function pullsClick(ev) {
   if (menu) { openPullMenu(menu); return true; }
   const pick = t.closest("[data-pull-pick]");
   if (pick) { pickPull(pick.dataset.pullPick); return true; }
+  closePullMenu();
   const state = t.closest("[data-pull-state]");
   if (state) {
     if (PULL_SHOW.state !== state.dataset.pullState) { PULL_SHOW.state = state.dataset.pullState; refilterPulls(false); }
@@ -235,7 +236,6 @@ function pullsClick(ev) {
     else { PULLS.open = PULLS.open === n ? null : n; renderPulls(); }
     return true;
   }
-  if (PULL_MENU && !t.closest("#pull-menu")) closePullMenu();
   return false;
 }
 
