@@ -87,7 +87,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], skills: [], runs: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], skills: [], runs: [], tasks: [] };
   const tools = {}, msgs = {};
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
@@ -109,6 +109,8 @@ function agentFold(events, sent) {
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
         flowsLost(m, ev.at);
+        // Claude's background tasks end with its process.
+        m.tasks = [];
       }
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
@@ -177,6 +179,8 @@ function agentFold(events, sent) {
       if (run) run.doing = ev.text;
     } else if (ev.type === "skills") {
       m.skills = ev.skills || [];
+    } else if (ev.type === "tasks") {
+      m.tasks = ev.tasks || [];
     } else if (ev.type === "notice") {
       const note = { t: "note", id: `note:${ev.seq}`, level: ev.level, text: ev.text };
       (t && t.status === "running" ? t.items : m.notes).push(note);
@@ -273,6 +277,28 @@ function agentStateChip(m) {
 const agentToolWaiting = (tl, m) => !!tl.asked && !!m.reqs[tl.asked] && m.reqs[tl.asked].decision === undefined;
 /* Whether a tool call runs, which one approved and still going does too. */
 const agentToolRunning = (tl, m) => tl.status === "running" && !agentToolWaiting(tl, m);
+/* Whether a tool call started a task that still runs in the background. */
+const agentInBackground = (tl, m) => m.tasks.some(task => task.item === tl.id);
+
+/* The tool call `item` of the conversation itself, not of a subagent, or null. */
+function agentCall(m, item) {
+  for (const t of m.turns) {
+    const tl = t.items.find(i => i.t === "tool" && i.id === item);
+    if (tl) return tl;
+  }
+  return null;
+}
+
+/* The background tasks started by a call of turn `t`. */
+const agentTurnTasks = (t, m) => m.tasks.filter(task => t.items.some(i => i.t === "tool" && i.id === task.item));
+
+/* Background tasks counted by kind: "2 agents and 1 command". */
+function agentTaskWords(tasks) {
+  const kind = task => (task.kind === "agent" || task.kind === "command" ? task.kind : "task");
+  const words = ["agent", "command", "task"].map(k => [tasks.filter(task => kind(task) === k).length, k])
+    .filter(([n]) => n).map(([n, k]) => agentCount(n, `1 ${k}`, `# ${k}s`));
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join("");
+}
 
 /* What the agent is doing right now, in a few words. */
 function agentNowDoing(m) {
@@ -305,6 +331,10 @@ function agentOpen(key, dflt) {
   if (open.has(`-${key}`)) return false;
   return !!dflt;
 }
+
+/* Whether `items` hold the tool call the reader picked in the list of background tasks,
+   so every fold on the way to it starts open. */
+const agentRevealIn = items => !!AGENT_VIEW && AGENT_VIEW.reveal != null && items.some(i => i.id === AGENT_VIEW.reveal);
 
 function agentToolMeta(tl, m) {
   if (agentToolWaiting(tl, m)) return "needs approval";
@@ -374,7 +404,7 @@ function agentSubRow(tl, m, dflt) {
   // and Claude one it moves to the background. `background` marks those, and their end says
   // nothing about the subagent's. A call that failed ended the subagent too, so a step whose
   // end was never logged does not count.
-  const running = agentToolRunning(tl, m) || (tl.status === "completed" && tl.sub.some(s => s.status === "running"));
+  const running = agentToolRunning(tl, m) || agentInBackground(tl, m) || (tl.status === "completed" && tl.sub.some(s => s.status === "running"));
   const took = running ? (tl.at != null ? ageSpan(tl.at, "", true) : "") : tl.background ? "" : esc(agentToolMeta(tl, m));
   const meta = [agentCount(tl.sub.length, "1 step", "# steps"), took].filter(Boolean).join(" · ");
   const state = running ? "running" : agentToolWaiting(tl, m) ? "pending"
@@ -405,9 +435,10 @@ function agentToolRow(tl, m, dflt) {
   if (tl.kind === "agent") return agentSubRow(tl, m, dflt);
   const open = agentOpen(tl.id, dflt);
   const [verb, subject] = agentVerb(tl);
-  const glyph = agentToolRunning(tl, m) ? checkGlyph("running")
+  const behind = agentInBackground(tl, m);
+  const glyph = agentToolRunning(tl, m) || behind ? checkGlyph("running")
     : tl.status === "failed" ? checkGlyph("failed") : tl.status === "declined" ? checkGlyph("skipped") : "";
-  const meta = agentToolMeta(tl, m);
+  const meta = behind ? "in the background" : agentToolMeta(tl, m);
   return `<div class="tl k-${esc(tl.kind)}${open ? " open" : ""}">`
     + `<button class="tlh" data-agact="fold" data-key="${esc(tl.id)}" data-open="${open ? 1 : 0}">`
     + `<span class="v">${esc(verb)}</span>${glyph}<span class="t">${esc(subject)}</span>`
@@ -418,8 +449,8 @@ function agentToolRow(tl, m, dflt) {
 /* A run of steps, folded into one line. A `live` one also shows its subagents and the step
    it is on. `dflt` is whether it starts open, which a live run of subagents alone does. */
 function agentGroup(tools, key, m, live, dflt = live && tools.every(tl => tl.kind === "agent")) {
-  const open = agentOpen(key, dflt);
-  const running = tools.some(tl => agentToolRunning(tl, m));
+  const open = agentOpen(key, dflt || agentRevealIn(tools));
+  const running = tools.some(tl => agentToolRunning(tl, m) || agentInBackground(tl, m));
   const failed = tools.some(tl => tl.status === "failed");
   const row = tl => agentToolRow(tl, m, tl.status === "failed");
   const agents = tools.filter(tl => tl.kind === "agent"), steps = tools.filter(tl => tl.kind !== "agent");
@@ -534,7 +565,7 @@ function agentWorkHTML(parts, t, m, last) {
   // Hiding a single note behind a row of its own would save nothing.
   const trims = notes.length > 2 * AGENT_WORK_EDGE + 1;
   const foldable = !notes.length || trims;
-  const open = foldable && agentOpen(key, working);
+  const open = foldable && agentOpen(key, working || agentRevealIn(parts));
   const [from, to] = agentSpan(parts);
   const took = working ? (from != null ? ageSpan(from, "", true) : "") : to > from ? esc(fmtShort(to - from)) : "";
   const ended = from == null ? "" : `${sameDay(from, to) ? "" : `${fmtDay(to)} `}${fmtClock(to)}`;
@@ -686,12 +717,15 @@ function agentTurnAsk(t, spec, open) {
 function agentTurnHTML(t, m, spec, current) {
   const bare = !agentTurnItems(t, m).length && !(t.prompt && agentLong(t.prompt.text));
   const last = agentApprovals(m).at(-1);
-  const open = bare || agentOpen(t.id, current || (last && last.turn === t.id));
+  const open = bare || agentOpen(t.id, current || (last && last.turn === t.id) || agentRevealIn(t.items));
   const tag = open ? "div" : "button";
   const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
   const body = open ? agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1]) : "";
-  const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}` : esc(agentStoppedShort(t));
+  const behind = t.status === "running" ? [] : agentTurnTasks(t, m);
+  const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}`
+    : behind.length ? `<span class="agbehind">${checkGlyph("running")}${esc(agentTaskWords(behind))} still working</span>`
+    : esc(agentStoppedShort(t));
   const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
   return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}${bare ? " bare" : ""}">`
@@ -1136,12 +1170,13 @@ function mountAgentView(host, opts) {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
-    recall: null, caretAuto: false, stopping: null,
+    recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
     <div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
     <div class="agdock"><div class="agcol">
+      <div class="agtasks" id="agv-tasks" hidden></div>
       <div class="cpnote" id="agv-note"></div>
       <div class="cp" id="agv-cp">
         <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing.
@@ -1333,6 +1368,8 @@ function agentDraw(v) {
     : reqs.length
     ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
     : flowNote(m, spec) || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
+  el("agv-note").innerHTML += agentTasksPill(v);
+  agentDrawTasks(v);
   el("agv-stop").hidden = !busy;
   agentRenderHost(v);
   el("agv-send").textContent = busy ? spec.busySend : "Send";
@@ -1340,6 +1377,48 @@ function agentDraw(v) {
   el("agv-usage").innerHTML = agentUsageHTML(m);
   el("agv-queued").hidden = !v.queued.length;
   el("agv-queued").innerHTML = v.queued.map(t => `<div class="agquiet">Queued: <b>${esc(t)}</b></div>`).join("");
+}
+
+/* The status line's count of what runs in the background, which opens their list. */
+function agentTasksPill(v) {
+  if (!v.m.tasks.length) return "";
+  return `<button class="agtaskpill${v.tasksOpen ? " open" : ""}" data-agact="tasks">${checkGlyph("running")}`
+    + `<span>${esc(agentTaskWords(v.m.tasks))} in the background</span><span class="chev">›</span></button>`;
+}
+
+/* One background task: what it is, where it started, how long it has run, and the step it is on. */
+function agentTaskRow(task, v) {
+  const m = v.m;
+  const call = task.item != null ? agentCall(m, task.item) : null;
+  const t = call && m.turns.find(x => x.items.includes(call));
+  const steps = call && task.kind === "agent" ? call.sub : [];
+  const facts = [task.kind, t ? `Turn ${t.n}` : "", steps.length ? agentCount(steps.length, "1 step", "# steps") : ""].filter(Boolean).map(esc)
+    .concat(task.started != null ? [ageSpan(task.started, "", true)] : []).join(" · ");
+  const now = task.kind === "agent" ? agentStepNow(steps, m) || `<span class="t-faint">Starting</span>`
+    : call ? `<code>${esc(call.title)}</code>` : "";
+  const title = esc(task.title || (call ? call.title : ""));
+  const name = call ? `<button class="name" data-agact="task-show" data-item="${esc(task.item)}" title="Show it in its turn">${title}</button>`
+    : `<span class="name">${title}</span>`;
+  const sure = v.taskStop === task.item;
+  const stop = task.item != null && agentHostTakes(v, "stop_task")
+    ? `<button class="rbtn tiny${sure ? " stop" : ""}" data-agact="task-stop" data-item="${esc(task.item)}">${sure ? "Stop it" : "Stop"}</button>` : "";
+  return `<div class="agtask">${checkGlyph("running")}${name}<span class="m">${facts}</span><span class="now">${now}</span>${stop}</div>`;
+}
+
+/* The list of background tasks, opened upwards from the status line. */
+function agentDrawTasks(v) {
+  const box = el("agv-tasks");
+  const tasks = v.m.tasks;
+  if (!tasks.length) v.tasksOpen = false;
+  box.hidden = !v.tasksOpen;
+  if (!v.tasksOpen) return;
+  const stoppable = tasks.filter(task => task.item != null).length > 1 && agentHostTakes(v, "stop_task");
+  const all = v.taskStop === "*";
+  box.innerHTML = `<div class="agtaskh"><b>In the background</b><span class="sp"></span>`
+    + `${stoppable ? `<button class="rbtn tiny${all ? " stop" : ""}" data-agact="task-stop" data-item="*">${all ? "Stop all of them" : "Stop all"}</button>` : ""}`
+    + `<button class="agtaskx" data-agact="tasks" title="Close" aria-label="Close">×</button></div>`
+    + `<div class="agtaskl">${tasks.map(task => agentTaskRow(task, v)).join("")}</div>`
+    + `<div class="agtaskf">${esc(v.spec.name)} reports on each one when it is back. A message reaches ${esc(v.spec.name)} meanwhile.</div>`;
 }
 
 /* Shows the notice of a host on older code, and Background when the host can take it. */
@@ -1618,6 +1697,25 @@ function agentAct(act, data = {}) {
     agentCommand({ command: "interrupt" });
   } else if (act === "background" && agentCanBackground(v)) {
     agentCommand({ command: "background" });
+  } else if (act === "tasks") {
+    v.tasksOpen = !v.tasksOpen && v.m.tasks.length > 0;
+    v.taskStop = null;
+    agentRender(true);
+  } else if (act === "task-show") {
+    v.reveal = data.item;
+    v.tasksOpen = false;
+    agentRender(true);
+    const row = [...v.host.querySelectorAll("button[data-key]")].find(b => b.dataset.key === data.item);
+    if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
+  } else if (act === "task-stop") {
+    // The first press asks, since what the task has done so far is lost.
+    if (v.taskStop !== data.item) v.taskStop = data.item;
+    else {
+      v.taskStop = null;
+      const items = data.item === "*" ? v.m.tasks.map(task => task.item).filter(item => item != null) : [data.item];
+      for (const item of items) agentCommand({ command: "stop_task", item });
+    }
+    agentRender(true);
   } else if (act === "restart" && agentOutdated(v)) {
     switchView(v.session, "agent", true);
   } else if (act === "reveal") {
