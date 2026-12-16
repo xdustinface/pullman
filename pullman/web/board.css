@@ -989,7 +989,6 @@ button { font: inherit; color: inherit; }
 .apcard .apfoot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--faint); }
 /* The coordinator's briefing: one reading column in place of its terminal. */
 .coordview { flex: 1; min-height: 0; overflow-y: auto; }
-.coordview[hidden], .rlogwrap.term[hidden], .coordview section[hidden] { display: none; }
 .cvcol { display: grid; gap: 26px; max-width: 880px; margin: 0 auto; padding: 4px 12px 48px; }
 .cvstatus { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); }
 .cvline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--mut); }
