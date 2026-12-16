@@ -267,7 +267,7 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
     rows = rows or account_moves.process_table()
     for name, (agent, hit_at) in hits.items():
         driver = driver_of(server, name, facts)
-        started, previous = _started(server, engine, name, driver, agent, rows)
+        started, previous = agent_started(server, engine, name, driver, agent, rows)
         if started is None:
             cut[name] = account_watch.CUT_UNKNOWN
         elif hit_at >= started:
@@ -283,7 +283,7 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
     return rows
 
 
-def _started(
+def agent_started(
     server, engine, name: str, driver, agent: str, rows: list[dict] | None
 ) -> tuple[float | None, bool]:
     """Returns when a session's agent started, and whether it runs on the account before the last

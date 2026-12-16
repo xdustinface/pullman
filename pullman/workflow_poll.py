@@ -27,7 +27,13 @@ from . import (
     work_stage,
     workflow,
 )
-from .account_mover import REASK_PROMPT, advance_account_move, left_running, prompt_to_carry_on
+from .account_mover import (
+    REASK_PROMPT,
+    advance_account_move,
+    agent_started,
+    left_running,
+    prompt_to_carry_on,
+)
 from .actions.accounts import running_agent
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
@@ -133,8 +139,10 @@ def reask_lost_questions(
     """Has a converge session at rest ask again the question its run stopped on.
 
     A restart closes an open question unanswered, while the run still says it waits on the
-    user. Each stop is asked again once, so a question the user dismissed is not pressed.
+    user. Only a session whose agent started after the stop lost it that way: one the user
+    dismissed or answered is never pressed. Each stop is asked again once.
     """
+    rows = None
     for sess in live_sessions:
         run = (by_pr.get(sess.pr) or {}).get("pr_run") or {}
         if (
@@ -150,6 +158,14 @@ def reask_lost_questions(
             continue
         try:
             if workflow.reasked(sess.pr) == run.get("at"):
+                continue
+            agent = running_agent(sess, server.drivers)
+            if agent is None:
+                continue
+            driver = server.drivers.running(sess.name) if sess in driven else None
+            rows = rows or account_moves.process_table()
+            started, _ = agent_started(server, engine, sess.name, driver, agent, rows)
+            if started is None or started <= (run.get("at") or float("inf")):
                 continue
             workflow.set_reasked(sess.pr, run.get("at"))
         except UnreadableState:

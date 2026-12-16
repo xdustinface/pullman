@@ -2870,10 +2870,11 @@ print('typed', typed == [('rocket-pr-1', account_mover.REASK_PROMPT)])
 expect "moved ['rocket-pr-1', 'rocket-pr-2']" "both stuck terminal sessions are restarted"
 expect "typed True" "only the one at a question is told to ask it again"
 
-echo "== a converge stopped on a question its session no longer shows asks it again, once =="
+echo "== a converge stopped on a question a restart closed asks it again, once =="
 out=$(py "
 import types
-from pullman import account_mover, sessions, workflow_poll
+from pullman import account_mover, account_moves, sessions, workflow_poll
+from pullman.drivers import Drivers
 typed = []
 class Engine:
     def wait_until_ready(self, name, timeout): return True
@@ -2881,24 +2882,32 @@ class Engine:
 def run(pr, **over):
     return {'pr_run': {'stop': 'needs-input', 'running': False, 'stale': False, 'at': 100.0, **over}}
 by_pr = {'1': run('1'), '2': run('2'), '3': run('3', running=True), '4': run('4', stale=True),
-         '5': run('5', stop='needs-approval'), '6': run('6'), '7': run('7'), '8': run('8')}
+         '5': run('5', stop='needs-approval'), '6': run('6'), '7': run('7'), '8': run('8'), '9': run('9')}
 kinds = {'8': 'main'}
 live = [sessions.Session(name='rocket-pr-' + n, pr=n, kind=kinds.get(n, 'converge'), touched=0.0) for n in by_pr]
 ended = {s.name: s.pr == '7' for s in live}
 waiting = {s.name: None if s.pr == '6' else 50.0 for s in live}
 choosing = {'rocket-pr-2'}
+started = {s.name: 50.0 if s.pr == '9' else 150.0 for s in live}
+account_moves.process_table = lambda: []
+workflow_poll.running_agent = lambda sess, drivers: 'claude'
+workflow_poll.agent_started = lambda server, engine, name, driver, agent, rows: (started[name], False)
+server = types.SimpleNamespace(drivers=Drivers())
 def poll():
     typed.clear()
-    workflow_poll.reask_lost_questions(None, Engine(), live, by_pr, ended, waiting, choosing, [])
+    workflow_poll.reask_lost_questions(server, Engine(), live, by_pr, ended, waiting, choosing, [])
     return list(typed)
 print('first', poll())
 print('again', poll())
-by_pr['1']['pr_run']['at'] = 200.0
+by_pr['1']['pr_run']['at'] = 120.0
 print('next', poll())
+by_pr['1']['pr_run']['at'] = 200.0
+print('unrestarted', poll())
 ")
-expect "first ['rocket-pr-1']" "only an idle converge session stopped on a question, showing none, is asked again"
+expect "first ['rocket-pr-1']" "only an idle converge session restarted since its stop on a question, showing none, is asked again"
 expect "again []" "each stop is asked again only once"
 expect "next ['rocket-pr-1']" "a later stop on a question is asked again"
+expect "unrestarted []" "a stop the session's agent outlived was dismissed or answered, so it is not pressed"
 
 echo "== a launch line replayed in the leftover shell resumes, never refuses =="
 # A replayed launch line resumes, since Claude refuses a `--session-id` it already holds.
