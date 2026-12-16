@@ -252,7 +252,7 @@ function openWorkSession(session) {
   el("prview").hidden = false;
   renderPRView();
   // The coordinator shows its briefing, and its terminal only once asked for.
-  if (isCoordSession(session) && !COORD_TERM) return;
+  if (isCoordSession(session) && !COORD_TERM) { closeTerminal(); return; }
   mountTerminal(session, true);
 }
 
