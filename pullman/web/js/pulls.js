@@ -109,11 +109,23 @@ function openPullMenu(button) {
   const menu = button.dataset.pullMenu;
   if (PULL_MENU === menu) { closePullMenu(); return; }
   PULL_MENU = menu;
+  showPullMenu(button);
+  renderPullBar();
+  // The repo's labels, so a label missing from this page can be picked too.
+  if (menu === "label") {
+    loadIssueOptions().then(read => {
+      const now = document.querySelector(`[data-pull-menu="${menu}"]`);
+      if (read && PULL_MENU === menu && now) showPullMenu(now);
+    });
+  }
+}
+
+/* Draws the open menu under `button`. */
+function showPullMenu(button) {
   const pop = el("pull-menu");
-  pop.innerHTML = pullMenuHTML(menu);
+  pop.innerHTML = pullMenuHTML(PULL_MENU);
   pop.hidden = false;
   placeMenu(pop, button);
-  renderPullBar();
 }
 
 function closePullMenu() {
