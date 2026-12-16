@@ -337,7 +337,8 @@ document.addEventListener("input", ev => {
 document.addEventListener("keydown", ev => {
   const host = el("pv-coord"), t = ev.target;
   if (!host || !t || host.hidden || frontView() !== "prview" || !el("askdim").hidden || !el("pairdim").hidden) return;
-  if (ev.isComposing) return;
+  // Safari gives the Enter that ends an IME composition only by its key code, 229.
+  if (ev.isComposing || ev.keyCode === 229) return;
   if (t.dataset && t.dataset.coown != null && ev.key === "Enter") {
     ev.preventDefault();
     answerCoordinator(+t.dataset.coown, t.value);
