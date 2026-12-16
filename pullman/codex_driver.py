@@ -922,8 +922,16 @@ class CodexDriver(Emitter):
             self.turn = None
             # Before a conversation opens, the failed request reports the exit itself.
             if self.thread is not None:
-                self._emit("notice", level="error", text=reason)
+                self._emit("notice", level="error", text=self._exit_notice(reason))
                 self._settle("exited")
+
+    def _exit_notice(self, reason: str) -> str:
+        if self.transport != "proxy":
+            return reason
+        return (
+            f"Lost the connection to Codex's shared server ({reason}). Codex restarts that server "
+            "when it updates itself. Your next message resumes this conversation."
+        )
 
     def _adopt_thread(self, reply: dict) -> None:
         result = reply.get("result")

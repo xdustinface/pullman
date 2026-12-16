@@ -87,21 +87,27 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], skills: [], runs: [], tasks: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
   const tools = {}, msgs = {};
+  // The next live turn takes the notices logged while the process was down or starting. A turn
+  // read back from history never does, since nobody started it from here.
+  const claim = t => { t.notes.push(...m.held); m.held = []; };
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
       // `before` is the plan's limits as the turn started, so its line can say what it used.
       t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
-        cost: null, before: m.limits, limits: null, error: null };
+        notes: [], cost: null, before: m.limits, limits: null, error: null };
       m.turns.push(t);
     }
     return t;
   };
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
+    if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
     if (ev.type === "state") {
+      // Notices still held when another start begins came from a start that served no turn.
+      if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
       m.state = ev.state;
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
@@ -115,8 +121,12 @@ function agentFold(events, sent) {
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
       // A Claude resumed after losing a background agent opens and ends a turn without doing anything.
-      // Older logs lack the notice that names the agent, so the turn has no prompt either.
-      if (t.status === "completed" && !t.prompt && !t.items.length) m.turns.splice(m.turns.indexOf(t), 1);
+      // Older logs lack the notice that names the agent, so the turn has no prompt either. The
+      // notices it claimed go back to `held` for the next live turn.
+      if (t.status === "completed" && !t.prompt && !t.items.length) {
+        m.turns.splice(m.turns.indexOf(t), 1);
+        m.held.unshift(...t.notes);
+      }
     } else if (ev.type === "message.delta" && t) {
       let it = msgs[ev.item];
       if (!it) { it = msgs[ev.item] = { t: "msg", id: ev.item, text: "", at: ev.at }; t.items.push(it); }
@@ -182,8 +192,11 @@ function agentFold(events, sent) {
     } else if (ev.type === "tasks") {
       m.tasks = ev.tasks || [];
     } else if (ev.type === "notice") {
-      const note = { t: "note", id: `note:${ev.seq}`, level: ev.level, text: ev.text };
-      (t && t.status === "running" ? t.items : m.notes).push(note);
+      // A notice between turns follows the turn before it, so a newer turn never reads as its cause.
+      // One logged while the process is down or starting comes from starting it again, so `held`
+      // keeps it for the turn that start serves.
+      const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
+      (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }
   if (sent) {
@@ -192,6 +205,7 @@ function agentFold(events, sent) {
     // there were when it was sent, so an older turn never takes it.
     const last = m.turns[m.turns.length - 1];
     const t = m.turns.length > sent.after && last.status === "running" ? last : turnOf(`sent:${sent.at}`, sent.at);
+    if (m.held.length) claim(t);
     if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: sent.text };
   }
   return m;
@@ -642,6 +656,8 @@ function agentTurnBody(t, m, spec, prev) {
     const rest = prev && prev.end != null && t.prompt.at != null ? t.prompt.at - prev.end : 0;
     chunks.push([agentPause(rest, t.prompt), t.prompt.at, t.prompt.at]);
   }
+  // The notices from starting the session for this turn came before its prompt, so they mark no pause.
+  for (const it of t.notes) chunks.push([agentAside("", agentNotice(it))]);
   // `tail` is the stretch of work no report has ended yet.
   let work = null, tail = null;
   const last = agentApprovals(m).at(-1);
@@ -664,7 +680,7 @@ function agentTurnBody(t, m, spec, prev) {
       chunks.push([agentRow("rep", spec.name, it.at,
         `<div class="agrep"><div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(it.text))}</div></div>`), it.at, it.at]);
     } else if (it.t === "user") chunks.push([agentUserRow(it, t, spec), it.at, it.at]);
-    else if (it.t === "note") chunks.push([agentAside("", agentNotice(it))]);
+    else if (it.t === "note") chunks.push([agentAside("", agentNotice(it)), it.at, it.at]);
   });
   let end = null;
   return chunks.map(c => {
@@ -717,7 +733,7 @@ function agentTurnAsk(t, spec, open) {
    subagent can ask in a turn that has ended. An open turn's line is no `<button>`, since its
    prompt holds links and text to select. A turn with nothing more to show than its line has no fold. */
 function agentTurnHTML(t, m, spec, current) {
-  const bare = !agentTurnItems(t, m).length && !(t.prompt && agentLong(t.prompt.text));
+  const bare = !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
   const last = agentApprovals(m).at(-1);
   const open = bare || agentOpen(t.id, current || (last && last.turn === t.id), t.items);
   const tag = open ? "div" : "button";
@@ -1357,9 +1373,11 @@ function agentDraw(v) {
   // the reader scrolls back up.
   const cur = agentCurrent(m);
   const past = m.turns.filter(t => t !== cur);
-  el("agv-pastcol").innerHTML = past.map(t => agentTurnHTML(t, m, spec, false) + flowsAfter(t, v)).join("");
+  // The notes from before the first turn come first.
+  el("agv-pastcol").innerHTML = m.notes.map(agentNotice).join("")
+    + past.map(t => agentTurnHTML(t, m, spec, false) + flowsAfter(t, v)).join("");
   el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) + flowsAfter(cur, v) : "")
-    + m.notes.map(agentNotice).join("");
+    + m.held.map(agentNotice).join("");
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the answers are the only way on.
   // It stays while the reader types in it, so their next keys never pick an answer.

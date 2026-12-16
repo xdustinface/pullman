@@ -69,11 +69,32 @@ check("a notice shows in the turn, its text and path link in one wrapper",
 check("Claude's usage is the context of its last request, the cost and its limits, the turn's total left out",
   text(el("agv-usage").innerHTML) === "ctx 25% cost $1.50 wk 72%" && /pct warn/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
 check("an idle agent says it is ready", text(el("agv-note").innerHTML) === "idle Ready for a message", text(el("agv-note").innerHTML));
-agentEvents([E("notice", { level: "error", text: "lost the connection to /a/agent.sock early" })]);
+agentEvents([E("notice", { level: "error", text: "lost the connection to /a/agent.sock early", at: 1000 + SEQ + 7200 })]);
 check("a notice between turns shows under the last one, in one wrapper too",
   open().includes(pathNotice("error", "lost the connection to ", "/a/agent.sock", " early")), open());
+check("a notice that came long after the turn says how much later", text(open()).includes("2h later lost the connection"), text(open()));
+agentEvents([E("state", { state: "starting" }),
+  E("notice", { level: "error", text: "the session could not be started", at: 1000 + SEQ + 7300 }),
+  E("state", { state: "exited" }), E("state", { state: "starting" }),
+  E("notice", { level: "warning", text: "Codex's shared server could not be reached" })]);
+check("a notice from starting the session again shows below the last turn",
+  /agent\.sock[^]*shared server could not/.test(open()), open());
+agentEvents([E("turn.start", { turn: "t2" }), E("message", { turn: "t2", item: "u2", role: "user", text: "Again" })]);
+check("a notice from starting the session again shows in the turn that start serves, after its prompt",
+  open().includes("shared server could not") && !past().includes("shared server could not")
+  && open().includes('<span class="ask">Again</span>'), [past(), open()]);
+agentAct("fold", { key: "t1", open: "0" });
+check("a notice between turns stays with the turn before it once the next one starts",
+  past().includes("agent.sock") && !open().includes("agent.sock"), [past(), open()]);
+check("a notice from a start that failed stays with the turn before it, not the turn a later start serves",
+  past().includes("could not be started") && !open().includes("could not be started"), [past(), open()]);
 agentEvents(base);
 check("events already held are skipped by seq", v.events.length === SEQ, [v.events.length, SEQ]);
+SEQ = 0;
+mount("codex", [E("notice", { level: "error", text: "could not reach the shared server" }),
+  E("turn.start", { turn: "n1" }), E("message", { turn: "n1", item: "un1", role: "user", text: "Hello" })]);
+check("a notice from before the first turn shows above it",
+  past().includes("could not reach the shared server") && !open().includes("could not reach"), [past(), open()]);
 
 // --- folding turns and steps -----------------------------------------------------
 SEQ = 0;
