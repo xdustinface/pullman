@@ -331,9 +331,8 @@ document.addEventListener("input", ev => {
 /* Number keys pick an answer on the first waiting question, `o` goes to its own words,
    Enter sends own words, and Cmd or Ctrl with Enter sends the message box. */
 document.addEventListener("keydown", ev => {
-  const host = el("pv-coord");
-  if (!host || host.hidden || el("prview").hidden) return;
-  const t = ev.target;
+  const host = el("pv-coord"), t = ev.target;
+  if (!host || !t || host.hidden || el("prview").hidden) return;
   if (t.dataset && t.dataset.coown != null && ev.key === "Enter") {
     ev.preventDefault();
     answerCoordinator(+t.dataset.coown, t.value);
