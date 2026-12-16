@@ -4514,9 +4514,9 @@ expect(found[lost], {}, "a conversation with no transcript")
 # What a card says about its conversation: its last words and how much it did itself.
 from pullman import work_facts
 
-def said(text, at, **more):
+def said(text, at, model="claude-opus-5-5", **more):
     return {"type": "assistant", "timestamp": stamp(at), "message": {"content": [{"type": "text", "text": text}],
-            "usage": {"input_tokens": 1000, "cache_read_input_tokens": 500}}, **more}
+            "model": model, "usage": {"input_tokens": 1000, "cache_read_input_tokens": 500}}, **more}
 def edits(path, at, **more):
     return {"type": "assistant", "timestamp": stamp(at), "message": {"content": [
         {"type": "tool_use", "id": path, "name": "Edit", "input": {"file_path": path}}]}, **more}
@@ -4527,11 +4527,12 @@ write(claude(main), typed("do it", 100), typed("bookkeeping", 100, isMeta=True),
       typed('Another Claude session sent a message:\n<teammate-message teammate_id="a">hi</teammate-message>', 100),
       typed([{"type": "text", "text": "[Request interrupted by user for tool use]"}], 100), edits("/a", 101), edits("/a", 102),
       edits("/b", 103), edits("/c", 104, isSidechain=True), typed("and now?", 105),
-      said("## Done\n\nIt is\nfixed. " + "x" * 400 + "\n\nMore.", 106), said("a subagent", 107, isSidechain=True),
-      said("API Error: no network", 108, isApiErrorMessage=True))
+      said("## Done\n\nIt is\nfixed. " + "x" * 400 + "\n\nMore.", 106), said("a subagent", 107, "claude-haiku-4-5", isSidechain=True),
+      said("API Error: no network", 108, "<synthetic>", isApiErrorMessage=True))
 def message(role, text):
     return {"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": "text", "text": text}]}}
-write(codex(threads[0]), message("user", "hello"), message("assistant", "Hi from Codex."),
+write(codex(threads[0]), {"type": "turn_context", "payload": {"model": "gpt-6-luna"}},
+      message("user", "hello"), message("assistant", "Hi from Codex."),
       {"payload": {"item": {"type": "FileChange", "changes": {"/x": {}, "/y": {}}}}})
 write(codex(threads[1]), message("user", "a subagent's task"))
 found = scan()
@@ -4540,8 +4541,11 @@ facts = work_facts.read(cards)
 mine = facts[worker]
 expect((mine["said"][:15], len(mine["said"]), mine["context"], mine["turns"], mine["files"], mine["subagents"]),
        ("It is fixed. xx", work_facts.SAID_MAX + 1, 1500, 2, 2, 1), "the facts of a Claude session")
+expect((mine["agent"], mine["model"]), ("claude", "claude-opus-5-5"),
+       "the model of its own last reply, not a subagent's or a failed request's")
 expect(mine["at"] % 60 == 0 and mine["at"] > 0, True, "when it was last used, to the minute")
-expect({k: facts[lead][k] for k in ("said", "turns", "files")}, {"said": "Hi from Codex.", "turns": 1, "files": 2},
+expect({k: facts[lead][k] for k in ("said", "turns", "files", "agent", "model")},
+       {"said": "Hi from Codex.", "turns": 1, "files": 2, "agent": "codex", "model": "gpt-6-luna"},
        "the facts of a Codex session")
 expect((facts[lost], "unstarted" in facts), ({"gone": True}, False), "a lost conversation and a card with none")
 for reply, want in [("#415 is open.\n\nMerge it?", "#415 is open."), ("## Done\nThe export works.", "The export works."),

@@ -1714,6 +1714,9 @@ console.log("says", card("1").includes("Plan to approve.</b> The plan has <stron
   card("3").includes("Now:</b> Columns are in."), /Now:|Running/.test(card("2")), card("4").includes("gate failed</span>, the `lint` gate"));
 console.log("facts", card("2").includes("feat/health-check"), card("3").includes("feat/web-invoice-export"),
   card("6").includes("conversation not found"), html().includes("k tokens"));
+console.log("model", /class="plogo claude[^]*?<\/svg><\/span>Opus 5\.5<\/span>/.test(card("1")),
+  /class="plogo codex[^]*?<\/svg><\/span>gpt-6-luna</.test(card("2")), card("3").includes("Sonnet 5.5"),
+  card("5").includes(">Opus</span>"), card("6").includes("plogo"), sessionModelName("claude", "claude-haiku-4-5-20251001"));
 console.log("act", card("1").includes('data-todo="park"'), card("4").includes('data-todo="park"'), card("5").includes('data-todo="start"'),
   card("5").startsWith('" data-todo="edit"'));
 for (const query of ["415", "#371", "CSV rows", "database that is down", "invoice", "nothing like it"]) {
@@ -1730,9 +1733,9 @@ STATE.todos[3].started_at = now(); renderWork();
 console.log("reopened", cols());
 press("menu", { workMenu: "show" });
 console.log("menu", el("work-menu").hidden, (el("work-menu").innerHTML.match(/aria-checked="true"/g) || []).length);
-for (const part of ["context", "subagents", "files", "turns", "prs", "stage", "said", "branch"]) press("show", { workShow: part });
+for (const part of ["context", "subagents", "files", "turns", "prs", "stage", "said", "branch", "model"]) press("show", { workShow: part });
 console.log("parts", /152k tokens<\/span><span>6 messages<\/span><span>5 subagents<\/span><span>11 files</.test(card("3")),
-  html().includes('class="wpr'), html().includes('class="stg'), card("4").includes("Two queries"), card("4").includes("fix/slow-search"));
+  html().includes('class="wpr'), html().includes('class="stg'), card("4").includes("Two queries"), card("4").includes("fix/slow-search"), html().includes("plogo"));
 const kept = workView();
 console.log("kept", kept.by, kept.show.prs, kept.show.context);
 const todo = c => STATE.todos.find(t => t.id[0] === c);
@@ -1801,6 +1804,7 @@ JS
 	expect "bar false" "where no card repeats its stage"
 	expect "says true true false true" "a card says what it asks, what a busy session does, and a failed gate, and an idle one is not called busy"
 	expect "facts true false true false" "it names its branch until a pull request is open, and a lost conversation, and no size until asked to"
+	expect "model true true true true false Haiku 4.5" "a card names the provider and model that last answered, or the model it overrides before that"
 	expect "act true false true true" "a running card can be parked, and one not started can be started or opens its prompt"
 	expect "find 415 In review:3" "a card is found by a pull request's number"
 	expect "find #371 In review:3" "a merged one's too"
@@ -1813,8 +1817,8 @@ JS
 	expect "all 5" "and all of them again"
 	expect "time Now:123|This week:456 true" "by when they were last opened, running ones under Now, each with its stage"
 	expect "reopened Now:123|Today:4|This week:56" "a parked card opened today is in Today, however old its last message"
-	expect "menu false 5" "a menu lists what cards show"
-	expect "parts true false false false false" "and each part can be turned on and off"
+	expect "menu false 6" "a menu lists what cards show"
+	expect "parts true false false false false false" "and each part can be turned on and off"
 	expect "kept time false true" "which the board remembers"
 	expect "created Today:5|This week:421|This month:6|Older:3 true true created" \
 		"by when they were made, newest first even before a running or asking card, each aged from its making"

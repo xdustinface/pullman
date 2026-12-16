@@ -16,6 +16,16 @@ function modelName(id) {
   return found ? found.label : id;
 }
 
+/* The words for a model as a session's transcript names it: the pickers' label for it, else
+   `Opus 5.5` for `claude-opus-5-5`, else the id itself. */
+function sessionModelName(agent, id) {
+  const found = boardModels().find(m => m.id === (agent === "codex" ? `codex:${id}` : id));
+  if (found) return found.label;
+  // A release date can follow the version, as in `claude-haiku-4-5-20251001`.
+  const claude = /^claude-([a-z]+)((?:-\d{1,2})+)(?:-\d{8})?$/.exec(id);
+  return claude ? `${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2].slice(1).replace(/-/g, ".")}` : id;
+}
+
 // The empty value means the installed agent's default on the board and "the board's default"
 // on a card. It is the first option in both, ahead of each agent's models under its name.
 function modelOptions(selected, emptyLabel) {

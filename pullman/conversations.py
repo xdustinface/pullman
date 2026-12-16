@@ -195,6 +195,22 @@ def entry_model(obj: object) -> str | None:
     return model if isinstance(model, str) and model and model != "<synthetic>" else None
 
 
+def last_model(cid: str | None) -> str | None:
+    """Returns the model the conversation itself last answered with, or None."""
+    for line in reversed(_tail(cid).splitlines()):
+        if '"model"' not in line:
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and not entry.get("isSidechain"):
+            model = entry_model(entry)
+            if model:
+                return model
+    return None
+
+
 def context_tokens(cid: str | None) -> int | None:
     """Returns the context the last reply was sent (input plus cache reads and writes), or None."""
     tail = _tail(cid)

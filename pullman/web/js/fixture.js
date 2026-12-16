@@ -862,15 +862,15 @@ function makeFixture(calm) {
       },
       work_cards: {
         "1a2b3c4d5e6f": { stage: "plan", branch: "", prs: [],
-          facts: { said: "The plan has **two steps**: a counter per key in Redis, then the three headers.", at: ago(m(4)), context: 48000, subagents: 3, turns: 2, files: 0 } },
+          facts: { said: "The plan has **two steps**: a counter per key in Redis, then the three headers.", at: ago(m(4)), agent: "claude", model: "claude-opus-5-5", context: 48000, subagents: 3, turns: 2, files: 0 } },
         "2b3c4d5e6f70": { stage: "build", branch: "feat/health-check", prs: [],
-          facts: { said: "The endpoint answers. Writing the test for a database that is down.", at: ago(m(1)), context: 96000, subagents: 0, turns: 1, files: 4 } },
+          facts: { said: "The endpoint answers. Writing the test for a database that is down.", at: ago(m(1)), agent: "codex", model: "gpt-6-luna", context: 96000, subagents: 0, turns: 1, files: 4 } },
         "3c4d5e6f7081": { stage: "review", branch: "feat/web-invoice-export", prs: [
           { number: 415, title: "feat(web): invoice export — part 2, CSV rows", state: "open" },
           { number: 371, title: "refactor(billing): split the invoice query", state: "merged" },
-        ], facts: { said: "Columns are in. `npm test` passes.", at: ago(m(9)), context: 152000, subagents: 5, turns: 6, files: 11 } },
+        ], facts: { said: "Columns are in. `npm test` passes.", at: ago(m(9)), agent: "claude", model: "claude-sonnet-5-5", context: 152000, subagents: 5, turns: 6, files: 11 } },
         "4d5e6f708192": { stage: "build", branch: "fix/slow-search", prs: [],
-          facts: { said: "Two queries have no index. I added both and the page loads in 80 ms.", at: ago(h(25)), context: 61000, subagents: 1, turns: 4, files: 2 } },
+          facts: { said: "Two queries have no index. I added both and the page loads in 80 ms.", at: ago(h(25)), agent: "claude", model: "claude-opus-5-5", context: 61000, subagents: 1, turns: 4, files: 2 } },
         "6f708192a3b4": { stage: "merged", branch: "docs/changelog-page", prs: [
           { number: 366, title: "docs: publish the changelog as a page", state: "merged" },
           { number: 362, title: "docs: one changelog entry per line", state: "merged" },
