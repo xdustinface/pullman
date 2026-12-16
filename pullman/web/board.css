@@ -871,13 +871,14 @@ button { font: inherit; color: inherit; }
 .logdone { padding: 7px 16px; font-size: 11.5px; color: var(--mut); background: var(--surf2); border-bottom: 1px solid var(--line); }
 .rbtn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
 .rbtn.tiny.on { border-color: var(--accent); }
-/* A bare glyph: the card around it is already the click target. */
-.pinbtn { background: none; border: 0; padding: 0 5px 0 0; cursor: pointer; font-size: 11px;
-  opacity: 0.28; filter: grayscale(1); line-height: 1; }
-/* The grey emoji is dark, so night lightens it. */
-[data-theme="night"] .pinbtn:not(.on, :hover) { filter: grayscale(1) brightness(2.6); }
-.pinbtn:hover { opacity: 0.75; filter: none; }
-.pinbtn.on { opacity: 1; filter: none; }
+/* A bare glyph: the card around it is already the click target. It shows on hover, and
+   stays lit while the card is pinned. */
+.pinbtn { display: inline-flex; padding: 3px; margin: -3px -4px -3px 0; border: 0; border-radius: 6px;
+  background: none; color: var(--faint); cursor: pointer; opacity: 0; }
+.pinbtn svg, .pinmark svg { width: 13px; height: 13px; }
+.card:hover .pinbtn, .pinbtn.on, .pinbtn:focus-visible { opacity: 1; }
+.pinbtn:hover { color: var(--ink); background: var(--surf3); }
+.pinbtn.on, .pinmark { color: var(--accent); }
 .readybtn { background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
   margin-left: 4px; cursor: pointer; font: inherit; color: var(--mut); }
 .readybtn:hover { color: var(--ink); border-color: var(--mut); }
@@ -1311,15 +1312,19 @@ div.agworkh:hover { background: none; }
 .sk .skh { padding: 3px 8px 5px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .pvagent { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); }
 .wfstrip { font-size: 11.5px; font-weight: 600; margin: 3px 0 1px; }
-.foldwork { margin: 5px 0 1px; padding: 4px 8px; border: 1px solid var(--line);
-  border-left: 2px solid var(--warn); border-radius: var(--r-sm); background: var(--surf2);
-  font-size: 11px; }
+/* An outline on the card's own surface, so a session reads as its own object inside the card. */
+.foldwork { margin: 8px 0 1px; padding: 7px 8px 7px 10px; border-radius: 8px; background: var(--surf);
+  border: 1px solid var(--line2); font-size: 11.5px; }
 .foldwork .fwtop { display: flex; align-items: center; gap: 8px; }
 .foldwork .fwmeta { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
 /* The name gets its own line and wraps, so a narrow column never cuts it short. */
 .foldwork b { flex: 1 1 auto; min-width: 0; font-size: 11.5px; line-height: 1.3; overflow-wrap: anywhere; }
-.foldwork .fwtop .rbtn { flex: 0 0 auto; }
-.foldwork .fwtop .bin { align-self: stretch; display: inline-flex; align-items: center; padding: 0 6px; }
+.foldwork .fwtop .rbtn { flex: 0 0 auto; height: 24px; display: inline-flex; align-items: center; gap: 4px;
+  align-self: flex-start; font-weight: 600; }
+.foldwork .fwtop .fwopen { color: var(--accent); background: var(--accent-wash);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.foldwork .fwtop .fwopen:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.foldwork .fwtop .bin { padding: 0 7px; }
 .foldwork .fwtop .bin svg { width: 13px; height: 13px; }
 .foldwork .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 .basechip { font-family: var(--mono); font-size: 10.5px; color: var(--faint); font-weight: 500; }
@@ -1345,10 +1350,6 @@ div.agworkh:hover { background: none; }
 .savedreview { margin: 0; padding: 6px 4px 10px; overflow: auto; max-height: calc(100% - 40px);
   font-family: var(--mono);
   font-size: 12px; line-height: 1.5; white-space: pre-wrap; color: var(--ink2); }
-.card.wf-warn { border-left: 3px solid var(--warn); }
-.card.wf-bad { border-left: 3px solid var(--bad); }
-.card.wf-ok { border-left: 3px solid var(--ok); }
-.card.wf-idle { border-left: 3px solid var(--line2); }
 /* GitHub's merged purple. The wash covers the whole cell so it never reads as one
    of the green workflow states. */
 .card.merged {
@@ -1792,12 +1793,14 @@ div.agworkh:hover { background: none; }
 }
 .card .n { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 .card .n .prnum { font-size: 13px; font-weight: 600; color: var(--ink); }
-.copybtn { background: none; border: 0; padding: 0 2px; margin: 0 4px 0 2px; cursor: pointer;
-  color: var(--faint); vertical-align: -2px; line-height: 0; }
-.copybtn:hover { color: var(--ink); }
-.copybtn svg { width: 12px; height: 12px; }
-/* A machine the board cannot copy on gets no copy button, rather than one that errors. */
-.no-copy [data-copy] { display: none; }
+/* The number copies itself. */
+.card .n button.prnum { margin: -1px -4px; padding: 1px 4px; border: 0; border-radius: 5px; background: none;
+  font-family: var(--ui); color: var(--mut); cursor: copy; font-variant-numeric: tabular-nums; }
+.card .n button.prnum:hover { background: var(--surf3); color: var(--ink); }
+/* A machine the board cannot copy on gets no copy button, rather than one that errors.
+   A card's number stays, as plain text. */
+.no-copy [data-copy]:not(.prnum) { display: none; }
+.no-copy .prnum[data-copy] { pointer-events: none; }
 .card h5 { margin: 2px 0 0; font-weight: 600; line-height: 1.25; font-size: 12.5px; }
 .card .why { margin-top: 3px; font-size: 11px; color: var(--ink2); }
 .bucket.ready .card h5 { font-size: 13.5px; }
@@ -1811,11 +1814,9 @@ div.agworkh:hover { background: none; }
 /* The head commit never truncates, so a long branch name gives way to it. */
 .prbranch .prsha { flex: none; color: var(--faint); }
 /* In many palettes `--faint` misses AA on a status wash, so tinted cards and lanes use `--mut`. */
-.bucket.ready .card :is(.prsha, .basechip:not(.stacked), .copybtn:not(:hover)),
+.bucket.ready .card :is(.prsha, .basechip:not(.stacked)),
 .lane:is(.dead, .wedged, .human) :is(.br, .bud, .t-faint) { color: var(--mut); }
 .bucket.stale .card .prbranch { font-size: 9.5px; color: var(--faint); }
-.card .st { margin-top: 6px; font-family: var(--mono); font-size: 11px; font-weight: 600; }
-.bucket.stale .card .st { font-size: 10px; font-weight: 400; color: var(--mut); }
 .handbtn { margin-left: auto; }
 .card .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; }
 /* A pull request's checks: a tick per check, and the list folded behind it. */
@@ -1849,11 +1850,9 @@ div.agworkh:hover { background: none; }
 .bucket.stale .card .checks { display: none; }
 #pv-checks-list .cklist { margin: 0; }
 #pv-checks-list .ckrow { font-size: 12.5px; padding: 6px 10px; }
-.card .foot .chip { font-size: 9.5px; }
 /* A stale card's footer holds only its Hand over button. */
 .bucket.stale .card .foot:not(:has(.handbtn)),
 .bucket.stale .card .foot > :not(.handbtn) { display: none; }
-.card a.open { text-decoration: none; }
 
 /* ---- the Work tab ---- */
 /* A session at rest with nothing asked. Quiet, since an ask moves its card to Needs you. */
@@ -2647,3 +2646,54 @@ a.rbtn { text-decoration: none; }
 #issueview .iseg button { padding: 6px 11px; }
 #iv-body { padding: 20px 18px 0; }
 @media (max-width: 1100px) { .irow > .ilabs, .ims { display: none; } .irow > .ittl, .irow > .rmain { flex: 1; } }
+
+/* --- a pull request card ------------------------------------------------
+   One type scale and quiet facts: what it is, then its steps, then its sessions. The column
+   says the state, so a card keeps only a soft tint of it. */
+.prcard, .gonecard { padding: 11px 13px 10px; margin-bottom: 9px; border-radius: var(--r);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .08); transition: border-color .12s, box-shadow .12s; }
+.prcard:hover, .gonecard:hover { border-color: var(--line2); box-shadow: 0 4px 14px rgb(0 0 0 / .16); }
+.bucket.ready .prcard:not(.plain) { background: color-mix(in srgb, var(--ok) 5%, var(--surf2)); border-color: color-mix(in srgb, var(--ok) 22%, var(--line)); }
+.bucket.ready .prcard.blocked { background: color-mix(in srgb, var(--bad) 6%, var(--surf2)); border-color: color-mix(in srgb, var(--bad) 32%, var(--line)); }
+.bucket.ready .prcard.regate { background: color-mix(in srgb, var(--warn) 6%, var(--surf2)); border-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
+/* The Needs you edge, drawn inside the rounded corner. */
+.card.prcard.needcard { position: relative; border-left: 1px solid var(--line); }
+.card.prcard.needcard::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px;
+  border-radius: 0 3px 3px 0; background: var(--warn); }
+.card.prcard.needcard.nyr::before { background: var(--ok); }
+.prcard .n { display: flex; align-items: center; gap: 6px; min-width: 0; font: 12px var(--ui); color: var(--faint); white-space: nowrap; }
+.prcard .n .sp, .prcard .foot .sp { flex: 1; }
+.prcard .n .diffstat { font-size: 11.5px; margin-right: 4px; }
+.prcard .n .basechip { font: 12px var(--ui); }
+.prcard h5, .bucket.ready .prcard h5, .buckets.coordinated .bucket.ready .prcard h5 { margin: 5px 0 0; font-size: 14px; line-height: 1.35; text-wrap: pretty; }
+.bucket.stale .prcard h5 { font-size: 13px; }
+.prcard .why { font-size: 12px; margin-top: 4px; }
+.prcard .prbranch { margin-top: 4px; font-size: 11px; color: var(--faint); }
+.prcard .wfstrip { margin: 8px 0 0; font-size: 12px; }
+.prcard .cklist { margin: 6px 0 2px; }
+.prcard .foot { gap: 6px 12px; margin-top: 10px; font-size: 12px; color: var(--mut); }
+.prcard .foot .age { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.prcard .foot .age svg { width: 13px; height: 13px; }
+.prcard .foot .chip.idle { border: 0; background: none; padding: 0; color: var(--faint); font: 12px var(--ui); }
+.prcard .foot .label { font-size: 11px; padding: 1px 7px; border-radius: 5px; background: var(--surf3); color: var(--ink2); }
+.ghlink { display: inline-flex; padding: 4px; margin: -4px 0; border-radius: 6px; color: var(--faint); }
+.ghlink:hover { color: var(--ink); background: var(--surf3); }
+.ghlink svg { width: 14px; height: 14px; }
+.prcard .handbtn { padding: 4px 11px; border-radius: 7px; font-size: 12px; }
+.bucket.stale .prcard .steps { display: none; }
+
+/* The steps: fixed cells, so each fact sits in the same place down a column. */
+.steps { display: grid; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surf); }
+.step { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 9px 7px; border: 0;
+  border-left: 1px solid var(--line); background: none; color: inherit; text-align: left; font: inherit; }
+.step:first-child { border-left: 0; }
+button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
+.step .cap { font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step .val { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.step .val > span { overflow: hidden; text-overflow: ellipsis; }
+.step .val svg { flex: none; width: 13px; height: 13px; }
+.step.t-ok .val { color: var(--ok); } .step.t-bad .val { color: var(--bad); }
+.step.t-warn .val, .step.t-run .val { color: var(--warn); } .step.t-idle .val { color: var(--mut); font-weight: 500; }
+.step.t-run .val svg { animation: ckpulse 1.4s ease-in-out infinite; }
+.step.press .val::after { content: "\2192"; margin-left: 1px; font-weight: 500; }

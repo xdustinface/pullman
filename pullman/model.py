@@ -195,6 +195,9 @@ class PullRequest:
     checks_failing: tuple[str, ...] = ()
     # Every check on the head commit, each `{name, workflow, state, started, completed, url}`.
     check_list: tuple[dict, ...] = ()
+    # The state of each check a `[[github.steps]]` step reads, by check name, as `check_list`
+    # words it. Read before the self-review check is held out, so a step can show that one too.
+    step_checks: dict[str, str] | None = None
     # APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or None when no review is required.
     review: str | None = None
     # A fork's head branch is not the local branch of the same name.

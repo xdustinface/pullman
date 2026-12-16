@@ -417,7 +417,8 @@ section "the page hides what the machine cannot do"
 # button only where it can copy. Elsewhere the control is absent, not an error.
 grep -q 'if (!TERM || !desktopCan("reveal")) return undefined;' "$PAGE_SRC" &&
     grep -q 'classList.toggle("no-copy", !desktopCan("clipboard"))' "$PAGE_SRC" &&
-    grep -q '^\.no-copy \[data-copy\] { display: none; }' "$PAGE_SRC" \
+    grep -q '^\.no-copy \[data-copy\]:not(\.prnum) { display: none; }' "$PAGE_SRC" &&
+    grep -q '^\.no-copy \.prnum\[data-copy\] { pointer-events: none; }' "$PAGE_SRC" \
     && pass "path links and copy buttons follow the board's desktop capabilities" \
     || fail "a desktop control is drawn whether or not the machine can serve it"
 

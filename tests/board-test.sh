@@ -3162,11 +3162,19 @@ const on = branchLine({ branch: "fix/a-long-branch", head_sha: sha });
 const off = branchLine({ branch: "fix/a-long-branch", head_sha: null });
 console.log(on.includes(">0123456789<") && on.includes(sha) && on.includes(">fix/a-long-branch<")
   && !off.includes("prsha") && off.includes(">fix/a-long-branch<") ? "ok" : on + " | " + off);
+const gone = state => {
+  const card = prCard({ number: 7, title: "a", state, branch: "fix/a-long-branch", head_sha: sha });
+  return /<h5>a<\/h5>\s*<div class="prbranch"><span class="prname"[^>]*>fix\/a-long-branch<\/span><span class="prsha"/.test(card) ? state : card;
+};
+console.log("gone", gone("MERGED"), gone("CLOSED"));
 JS
 )
-    [ "$OUT" = "ok" ] \
+    [ "$(echo "$OUT" | head -1)" = "ok" ] \
         && pass "the card shows the branch's last commit, and only when GitHub named one" \
         || fail "branch line: $OUT"
+    echo "$OUT" | grep -qx "gone MERGED CLOSED" \
+        && pass "a merged or closed card shows its branch and commit under the title, as an open one does" \
+        || fail "gone card branch line: $OUT"
 fi
 grep -A 2 -F '.prbranch .prsha' "$PAGE_SRC" | contains -F 'flex: none' \
     && pass "and a long branch name truncates before the commit does" \
@@ -3788,18 +3796,18 @@ JS
         fail "pins: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
     fi
 fi
-grep -q '<div class="n"><button' "$PAGE_JS" \
+grep -q 'class="pinbtn${pinned ? " on" : ""}" data-pr-pin' "$PAGE_JS" \
     && pass "a pinned card shows one pin, the lit button, not a mark beside it as well" \
     || fail "a pinned card draws its pin twice again"
 
 section "a card's number is easy to read and to copy"
 
 # Every copy button goes through the board's clipboard tool, which says whether the copy landed.
-grep -q 'return `<span class="prnum">#${number}</span><button class="copybtn" data-copy="#${number}"`' "$PAGE_JS" &&
+grep -q 'return `<button data-copy="#${number}" title="Copy #${number}" class="prnum">#${number}</button>`;' "$PAGE_JS" &&
     [ "$(grep -c '${prNumber(pr.number)}' "$PAGE_JS")" = 2 ] &&
     grep -q '    copySelection(copy.getAttribute("data-copy"));' "$PAGE_JS" &&
     ! grep -q 'navigator.clipboard.writeText' "$PAGE_JS" \
-    && pass "both kinds of card show their number with a copy button, and every copy goes through the board" \
+    && pass "both kinds of card show their number as its own copy button, and every copy goes through the board" \
     || fail "a card's number lost its copy button, or a copy goes around the board again"
 
 section "the runner pairs an Android phone by QR code"

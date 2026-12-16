@@ -84,6 +84,26 @@ class SelfReviewConfig:
 
 
 @dataclass(frozen=True)
+class StepConfig:
+    """A step of the repo's own on every pull request card, shown beside Review and Checks.
+
+    It reads the GitHub check `check`. `waiting_label` on a pull request means the step waits on
+    its author, and `done_label` means it is done whatever the check says. `buttons` names
+    `[[actions.buttons]]` run buttons, and the card offers the first whose `when` fits.
+    """
+
+    name: str
+    check: str
+    waiting_label: str = ""
+    done_label: str = ""
+    buttons: tuple[str, ...] = ()
+
+
+# A card has room for this many steps of the repo's own beside the board's four.
+MAX_STEPS = 3
+
+
+@dataclass(frozen=True)
 class ReviewBotConfig:
     """A bot on GitHub that reviews every pull request, which converge follows instead of reviewing.
 
@@ -126,6 +146,7 @@ class GitHubConfig:
     check_noise_seconds: float = 5.0
     self_review: SelfReviewConfig | None = None
     review_bot: ReviewBotConfig | None = None
+    steps: tuple[StepConfig, ...] = ()
 
     def is_trunk(self, branch: str | None) -> bool:
         """Whether `branch` is the trunk or matches one of `trunk_patterns`."""
@@ -773,6 +794,16 @@ def _build(
         if _switched(entry, f"[[providers]] #{i + 1}", source) is not None
     )
 
+    actions = _actions(table.get("actions"), source)
+    for step in github.steps if github else ():
+        for bid in step.buttons:
+            button = actions.button(bid)
+            if button is None or not button.run:
+                raise ConfigError(
+                    f"{source or '<config>'} [github] steps: {step.name} names {bid!r}, "
+                    "which is not an [[actions.buttons]] button with run"
+                )
+
     seen: set[str] = set()
     for pool in pools:
         if pool.name in seen:
@@ -801,7 +832,7 @@ def _build(
         coordinator=coordinator,
         providers=providers,
         review=review,
-        actions=_actions(table.get("actions"), source),
+        actions=actions,
         work=_work(table.get("work"), source),
         claude=_claude(table.get("claude"), repo_root, source),
         codex=_codex(table.get("codex"), source),
@@ -1089,7 +1120,40 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
         check_noise_seconds=float(table.get("check_noise_seconds", 5.0)),
         self_review=self_review,
         review_bot=_review_bot(table.get("review_bot"), where),
+        steps=_steps(table.get("steps", []), where),
     )
+
+
+def _steps(entries: object, where: str) -> tuple[StepConfig, ...]:
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise ConfigError(f"{where}: steps must be a list of [[github.steps]] tables")
+    if len(entries) > MAX_STEPS:
+        raise ConfigError(f"{where}: a card has room for {MAX_STEPS} steps, not {len(entries)}")
+    steps: list[StepConfig] = []
+    for entry in entries:
+        values = {}
+        for key in ("name", "check", "waiting_label", "done_label"):
+            required = key in ("name", "check")
+            value = entry.get(key, None if required else "")
+            if not isinstance(value, str) or (required and not value.strip()) or "\n" in value:
+                wanted = "one line of text" if required else "a label name"
+                raise ConfigError(f"{where} steps: {key} must be {wanted}")
+            values[key] = value.strip()
+        if len(values["name"]) > 16:
+            raise ConfigError(
+                f"{where} steps: name {values['name']!r} is longer than 16 characters"
+            )
+        if any(s.name.lower() == values["name"].lower() for s in steps) or values[
+            "name"
+        ].lower() in ("review", "gate", "checks", "merge"):
+            raise ConfigError(f"{where} steps: {values['name']!r} names another step already")
+        buttons = entry.get("buttons", [])
+        if not isinstance(buttons, list) or not all(isinstance(b, str) and b for b in buttons):
+            raise ConfigError(
+                f"{where} steps: {values['name']}'s buttons must be a list of button ids"
+            )
+        steps.append(StepConfig(**values, buttons=tuple(buttons)))
+    return tuple(steps)
 
 
 def _self_review(table: object, where: str) -> SelfReviewConfig | None:

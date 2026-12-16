@@ -79,6 +79,23 @@ function makeFixture(calm) {
       if (!features[key] && !buttonIds.includes(key)) delete project.actions[key];
     if (!features.work_prefix) project.work_prefix = null;
     if (!features.gate) project.gate_run = null;
+    // A board judged by its checks has a self-review step of its own, as rust-dashcore does.
+    project.steps = [];
+    if (verdict === "checks") {
+      project.buttons = project.buttons.concat([{ id: "selfreview", label: "Ready + self-reviewed", hint: "",
+        run: "gh pr ready {pr} && gh pr comment {pr} --body \"/self-reviewed {head}\"", when: "draft",
+        confirm: "Mark #{pr} ready and post /self-reviewed for {head}?" }]);
+      project.steps = [{ name: "Self-review", check: "PR Hygiene", waiting_label: "waiting-self-review",
+        done_label: "ready-for-human", buttons: ["selfreview"] }];
+      project.self_review_check = "PR Hygiene";
+      const hygiene = { 412: ["passed", "ready-for-human"], 409: ["pending", "waiting-self-review"],
+        403: ["pending", "waiting-self-review"], 407: ["pending", null] };
+      snap.pulls = snap.pulls.map(p => {
+        const h = hygiene[p.number];
+        return !h ? p : Object.assign({}, p, { step_checks: { "PR Hygiene": h[0] },
+          labels: (p.labels || []).concat(h[1] || []), draft: p.number === 407 ? true : p.draft });
+      });
+    }
     return snap;
   };
   // A work card as `todos.load` returns it, with the snapshot's session stamps.

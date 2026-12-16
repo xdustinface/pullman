@@ -479,7 +479,7 @@ function wfDisplay(number) {
   if (wf.review === "address" && !wf.review_stale)
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2 };
   if (wf.gate === "failed" && !wf.gate_stale)
-    return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2 };
+    return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2, fromGate: true };
   // The gate never got a device, so the branch was never judged. Re-run it once
   // the machine is free.
   if (wf.gate === "blocked" && !wf.gate_stale)
@@ -536,8 +536,8 @@ function foldedRows(number, cardShowsWait = true) {
     // Two lines, since on one the name is what gets squeezed out at column width.
     return `<div class="foldwork">
       <div class="fwtop"><b>${esc(cardName(t))}</b>
-        <button class="rbtn tiny" data-todo="opensession" data-id="${esc(t.id)}"
-          title="Open the work session that opened this pull request">Open</button>
+        <button class="rbtn tiny fwopen" data-todo="opensession" data-id="${esc(t.id)}"
+          title="Open the work session that opened this pull request">Open<span aria-hidden="true">→</span></button>
         <button class="rbtn tiny stop bin" data-todo="delete" data-id="${esc(t.id)}"
           title="Delete this work session" aria-label="Delete this work session">${BIN_GLYPH}</button></div>
       <div class="fwmeta"><span class="t-${st.tone}">${esc(st.word)}</span>
@@ -1967,7 +1967,7 @@ function renderPRView() {
   // A configured button with `when` shows only while the pull request is open in that state.
   for (const a of prActions()) {
     const b = el(`pv-act-${a.id}`);
-    if (b && a.custom) b.hidden = !!a.when && !(pr && !gone && (a.when === "draft") === !!pr.draft);
+    if (b && a.custom) b.hidden = !buttonFits(a, pr);
     else if (b && a.id !== "open")
       b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
         || (gone && ["fix", "rebase"].includes(a.id));

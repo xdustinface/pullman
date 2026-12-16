@@ -136,6 +136,18 @@ check_noise_seconds = 5.0
 # comment       = "/self-reviewed"
 # waiting_label = "waiting-self-review"
 
+# A step of the repo's own on every pull request card, next to Review, Checks
+# and Merge. It reads `check`, says "your turn" while `waiting_label` is on the
+# pull request and "done" once `done_label` is. `buttons` names action buttons
+# that have `run`, and the card offers the first that fits as a press on the
+# step. A card has room for three such steps.
+# [[github.steps]]
+# name          = "Self-review"
+# check         = "PR Hygiene"
+# waiting_label = "waiting-self-review"
+# done_label    = "ready-for-human"
+# buttons       = ["selfreview"]
+
 # A bot that reviews every pull request on GitHub. Converge then follows its
 # review instead of running its own: it waits for the bot's `check` on the pushed
 # head, fixes what holds up, and gates on CI. `also` names bots read whenever

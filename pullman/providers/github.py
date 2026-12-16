@@ -16,7 +16,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import ghbody
-from ..config import GitHubConfig, SelfReviewConfig
+from ..config import GitHubConfig, SelfReviewConfig, StepConfig
 from ..model import PullRequest
 from . import CommandFailed, run
 
@@ -1801,6 +1801,20 @@ def without_self_review(
     return rest, any(check_state(c) != "passed" for c in held)
 
 
+def step_checks(rollup: object, steps: tuple[StepConfig, ...]) -> dict[str, str] | None:
+    """Returns the state of each check a step reads, by name, leaving out one not reported."""
+    if not steps:
+        return None
+    wanted = {step.check for step in steps}
+    found = {}
+    for check in rollup if isinstance(rollup, list) else []:
+        name = check_name(check) if isinstance(check, dict) else ""
+        state = run_state(check) if name in wanted else None
+        if state is not None:
+            found[name] = state
+    return found
+
+
 def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     number = raw.get("number")
     if not isinstance(number, int):
@@ -1809,9 +1823,8 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     updated = parse_ts(raw.get("updatedAt"))
     author = raw.get("author")
     labels = raw.get("labels")
-    rollup, unreviewed = without_self_review(
-        latest_checks(raw.get("statusCheckRollup")), cfg.self_review
-    )
+    latest = latest_checks(raw.get("statusCheckRollup"))
+    rollup, unreviewed = without_self_review(latest, cfg.self_review)
     checks, checks_detail, failing = summarise_checks(
         rollup, cfg.check_noise_seconds, cfg.required_checks
     )
@@ -1860,6 +1873,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks_detail=checks_detail,
         checks_failing=failing,
         check_list=list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks),
+        step_checks=step_checks(latest, cfg.steps),
         review=review,
         fork=bool(raw.get("isCrossRepository")),
     )
