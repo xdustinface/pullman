@@ -561,11 +561,8 @@ def conversation_model(path: Path) -> str | None:
     """
     try:
         for entry in entries_from_end(path):
-            if entry.get("type") != "assistant":
-                continue
-            model = (entry.get("message") or {}).get("model")
-            # Claude's own stand-in for a turn it closed itself carries no model.
-            if model and model != "<synthetic>":
+            model = conversations.entry_model(entry)
+            if model:
                 return model
     except OSError:
         return None

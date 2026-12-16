@@ -178,6 +178,23 @@ def last_reply(cid: str | None) -> str:
     return ""
 
 
+def entry_model(obj: object) -> str | None:
+    """Returns the model a transcript entry names as answering, or None.
+
+    Claude names it on each reply, and Codex on the context it records for each turn.
+    """
+    if not isinstance(obj, dict):
+        return None
+    if obj.get("type") == "turn_context":
+        model = (obj.get("payload") or {}).get("model")
+    elif obj.get("type") == "assistant":
+        model = (obj.get("message") or {}).get("model")
+    else:
+        return None
+    # Claude's own stand-in for a turn it closed itself carries no model.
+    return model if isinstance(model, str) and model and model != "<synthetic>" else None
+
+
 def context_tokens(cid: str | None) -> int | None:
     """Returns the context the last reply was sent (input plus cache reads and writes), or None."""
     tail = _tail(cid)
