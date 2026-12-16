@@ -2066,7 +2066,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pvmeta { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap;
   font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
-.pvmeta > :first-child { color: var(--accent); font-weight: 600; }
+.pvmeta > :first-child:not(.chip), #pv-branch { color: var(--accent); font-weight: 600; }
 .pvmeta > :empty { display: none; }
 #pv-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pvextra { display: flex; align-items: center; gap: 8px; }

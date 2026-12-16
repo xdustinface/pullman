@@ -1825,6 +1825,7 @@ function renderPRView() {
   // destroy the terminal mounted inside.
   if (PRVIEW_BUILT !== PRVIEW) {
     el("pv-meta").innerHTML = `
+      <span id="pv-pill"></span>
       <span id="pv-branch"></span>
       <span id="pv-state"></span>
       <span id="pv-conflict"></span>`;
@@ -1901,6 +1902,7 @@ function renderPRView() {
       pastToggle.onclick = () => { past.hidden = !past.hidden; renderPastSessions(); };
     }
   }
+  el("pv-pill").innerHTML = pr ? refChip(pullState(pr)) : "";
   el("pv-branch").textContent = pr
     ? `${pr.branch || ""}${pr.base ? "  →  " + pr.base : ""}`
     : "";

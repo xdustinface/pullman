@@ -68,14 +68,17 @@ function refOnBoard(key) {
   return sameName(repo, refBoardRepo()) ? prByNumber(number) : null;
 }
 
+// A pull request the board holds, as a key of `REF_STATES`.
+function pullState(pr) {
+  const state = String(pr.state || "OPEN").toLowerCase();
+  return state === "open" && pr.draft ? "draft" : state;
+}
+
 /* A reference's status: a key of `REF_STATES`, null when there is none to show, or undefined
    until the first answer. */
 function refState(key) {
   const pr = refOnBoard(key);
-  if (pr) {
-    const state = String(pr.state || "OPEN").toLowerCase();
-    return state === "open" && pr.draft ? "draft" : state;
-  }
+  if (pr) return pullState(pr);
   if (!FIXTURE && !feature("github")) return null;
   return (REFS.get(key) || {}).state;
 }
