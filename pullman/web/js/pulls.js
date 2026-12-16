@@ -43,6 +43,7 @@ function pullsURL(page) {
 
 /* Reads `page` of the pull requests the filters match. */
 async function loadPulls(page) {
+  clearTimeout(PULLS_TYPING);
   const seq = PULLS.seq + 1;
   PULLS = { ...PULLS, page, state: "loading", error: "", open: null, seq };
   renderPulls();
