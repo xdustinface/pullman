@@ -1262,8 +1262,8 @@ function agentFitComposer() {
   const v = AGENT_VIEW;
   const cp = el("agv-cp");
   // The view outlives its markup while another pull request view mounts.
-  // A hidden box reports no height, so it is sized when it shows again.
-  if (!v || !cp || cp.hidden) return;
+  // A hidden box, or one in a hidden tab, reports no height, so it is sized when it shows again.
+  if (!v || !cp || cp.hidden || !v.host.clientHeight) return;
   const box = el("agv-in");
   agentPinned(el("agv-tx"), () => {
     // A box at its old height reports at least that height, so it could never shrink.
