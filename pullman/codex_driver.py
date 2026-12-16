@@ -607,6 +607,9 @@ class CodexDriver(Emitter):
     def stop_workflow(self, item: str) -> None:
         raise AgentError(f"Codex runs no background workflow {item}")
 
+    def stop_task(self, item: str) -> None:
+        raise AgentError(f"Codex runs no background task {item}")
+
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
             raise AgentError(f"unknown decision {decision!r}")

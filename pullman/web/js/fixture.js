@@ -879,7 +879,8 @@ function makeFixture(calm) {
 // ---------------------------------------------------------------------------
 /* Pull request 431's session driven by `agent` (`claude` or `codex`): two finished
    turns, and a third stopped on an approval and a question. With `&flow=1` the third is a
-   `/converge` whose run goes on, and with `&flow=done` the run has ended. */
+   `/converge` whose run goes on, and with `&flow=done` the run has ended. With `&tasks=1`
+   the third starts two agents and a command in the background, and one agent is back. */
 function makeAgentFixture(agent) {
   const codex = agent === "codex";
   const NOW = Date.parse("2026-07-26T14:32:10+10:00") / 1000;
@@ -993,6 +994,36 @@ function makeAgentFixture(agent) {
     if (flow !== "done") ev("workflow.now", { turn, item: call, run: "wf_431", text: `Edit ${headers}` });
     say(5, "Converge is running on `fix/header-retry` against `origin/main`, with up to five cycles. I'll report when it finishes or needs a decision.", "final_answer");
     end(clock + 1, 0.12, 54000);
+    return { session, agent, events, model: "opus", models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"]], mode: { permission_mode: "acceptEdits" } };
+  }
+  if (!codex && new URLSearchParams(location.search).get("tasks")) {
+    start("t3", NOW - 14 * 60, "Check whether the masternode list and filter header syncs can stall the same way, and run the whole suite. Do it in the background.");
+    say(5, "I'll check both sync paths in parallel, with the workspace suite beside them.", "commentary");
+    const launch = (kind, title, details = {}) => {
+      clock += 1;
+      const own = Object.assign({ turn, item: next(), kind, title }, details);
+      ev("tool.start", own);
+      ev("tool.end", Object.assign({}, own, { status: "completed" }, kind === "agent"
+        ? { background: true, output: "Async agent launched successfully." } : { exit_code: 0, output: "Command running in background with ID: bk7q2." }));
+      return { item: own.item, kind, title, started: clock };
+    };
+    const mnlist = launch("agent", "Check the masternode list sync for the same stall");
+    const filters = launch("agent", "Check the filter header sync for the same stall");
+    const suite = launch("command", "cargo test --workspace", { cwd });
+    const listed = [Object.assign({}, mnlist, { title: "Masternode list sync" }), Object.assign({}, filters, { title: "Filter header sync" }),
+      Object.assign({}, suite, { title: "Run the whole workspace suite" })];
+    ev("tasks", { tasks: listed });
+    say(3, "Two agents and the workspace suite are running in the background. I'll report as each one comes back.", "final_answer");
+    end(clock + 1, 0.21, 56000);
+    grep(20, "request_mnlistdiff", mnlist.item); read(30, "crates/sync/src/filters.rs", filters.item);
+    read(40, "crates/sync/src/mnlist.rs", mnlist.item); grep(50, "request_with_backoff", filters.item);
+    ev("tasks", { tasks: [listed[0], listed[2]] });
+    start("t4", NOW - 6 * 60, "Agent \"Check the filter header sync for the same stall\" completed");
+    events[events.length - 1].origin = "task";
+    say(7, "The filter header sync is fine. It already retries through `request_with_backoff`, so a silent peer cannot stall it.", "final_answer");
+    end(clock + 1, 0.04, 57000);
+    clock = NOW - 40;
+    ev("tool.start", { turn: "t3", item: next(), kind: "tool", title: "Read crates/sync/src/qrinfo.rs", parent: mnlist.item });
     return { session, agent, events, model: "opus", models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"]], mode: { permission_mode: "acceptEdits" } };
   }
   start("t3", NOW - 30 * 60, "CI's macOS job fails `header_sync_retries_after_stall`. Fix it, then push.");
@@ -1184,6 +1215,8 @@ function agentFixtureReply(view, cmd) {
     ev("workflow", Object.assign({}, run, { status: "stopped", outcome: "user", ended: now(),
       steps: run.steps.map(s => (s.state === "running" ? Object.assign({}, s, { state: "stopped" }) : s)),
       findings: run.findings.map(f => (f.state === "fixing" ? Object.assign({}, f, { state: "open" }) : f)) }));
+  } else if (cmd.command === "stop_task") {
+    ev("tasks", { tasks: m.tasks.filter(task => task.item !== cmd.item) });
   } else if (cmd.command === "send") {
     const turn = `t${m.turns.length + 1}`;
     ev("state", { state: "working" });
