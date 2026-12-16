@@ -635,7 +635,7 @@ function restoreView() {
   const h = location.hash.replace(/^#/, "");
   let deck = null;
   try { deck = sessionStorage.getItem(DECK_KEY); } catch { /* storage may be blocked */ }
-  if (h && h !== "issues" && h !== "worktab" && deck) showDeck(deck);
+  if (h && !["issues", "review", "worktab"].includes(h) && deck) showDeck(deck);
   openViewForHash(h);
 }
 
