@@ -1797,8 +1797,10 @@ div.agworkh:hover { background: none; }
 .card .n button.prnum { margin: -1px -4px; padding: 1px 4px; border: 0; border-radius: 5px; background: none;
   font-family: var(--ui); color: var(--mut); cursor: copy; font-variant-numeric: tabular-nums; }
 .card .n button.prnum:hover { background: var(--surf3); color: var(--ink); }
-/* A machine the board cannot copy on gets no copy button, rather than one that errors. */
-.no-copy [data-copy] { display: none; }
+/* A machine the board cannot copy on gets no copy button, rather than one that errors.
+   A card's number stays, as plain text. */
+.no-copy [data-copy]:not(.prnum) { display: none; }
+.no-copy .prnum[data-copy] { pointer-events: none; }
 .card h5 { margin: 2px 0 0; font-weight: 600; line-height: 1.25; font-size: 12.5px; }
 .card .why { margin-top: 3px; font-size: 11px; color: var(--ink2); }
 .bucket.ready .card h5 { font-size: 13.5px; }
