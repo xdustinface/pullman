@@ -188,6 +188,36 @@ async function readyPR(number) {
   poll();
 }
 
+// Pull requests with a configured command running, keyed "<pr>:<button id>".
+const RUN_PENDING = new Set();
+
+/* Runs the `[[actions.buttons]]` entry `id` that has a `run`, on pull request `number`,
+   after its confirm. Anything that offers that button calls this with its id. */
+async function runButton(id, number) {
+  const key = `${number}:${id}`;
+  const spec = prActions().find(a => a.id === id);
+  if (!spec || !spec.run || RUN_PENDING.has(key)) return;
+  const pr = prByNumber(number);
+  if (spec.confirm && !await askConfirm(fillTemplate(spec.confirm, pr), { ok: spec.label })) return;
+  RUN_PENDING.add(key);
+  toast(`${spec.label} on #${number}…`);
+  try {
+    await postJson("/api/pr/run", { pr: String(number), id }, `${spec.label} could not run on #${number}`);
+  } finally {
+    RUN_PENDING.delete(key);
+  }
+  ETAG = null;
+  poll();
+}
+
+/* A press on a PR view button: a configured run, or a session action after any confirm. */
+async function pressPRButton(id) {
+  const spec = prActions().find(a => a.id === id) || {};
+  if (spec.run) return runButton(id, PRVIEW);
+  if (spec.confirm && !await askConfirm(fillTemplate(spec.confirm, prByNumber(PRVIEW)), { ok: spec.label })) return;
+  return prAction(id);
+}
+
 document.addEventListener("click", ev => {
   if (openMention(ev)) return;
   const deck = ev.target.closest("[data-deck]");
@@ -334,7 +364,7 @@ document.addEventListener("click", ev => {
     return;
   }
   const pvAct = ev.target.closest("[data-pv-act]");
-  if (pvAct) { prAction(pvAct.dataset.pvAct); return; }
+  if (pvAct) { pressPRButton(pvAct.dataset.pvAct); return; }
   if (ev.target.closest("[data-pv-merge]")) { startMerge(); return; }
   const pvGate = ev.target.closest("[data-pv-gate]");
   if (pvGate) {

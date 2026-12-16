@@ -56,6 +56,7 @@ from . import (
     workflow_poll,
 )
 from .actions.accounts import account_action
+from .actions.buttons import run_button
 from .actions.categories import categories_action
 from .actions.claude import consume_fresh as actions_consume_fresh
 from .actions.claude import conversation_age, conversation_cwd
@@ -908,6 +909,25 @@ class BoardHandler(BaseHTTPRequestHandler):
             raise ActionError(f"marking #{number} ready failed: {exc}", 502) from exc
         board.cache.expire("github")
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is ready for review"})
+
+    def _run_button(self, payload: dict) -> None:
+        """Runs a configured button's shell command for one pull request, in the main checkout."""
+        number = pr_number(payload.get("pr"))
+        board = self.server.board
+        snap = board.snapshot()
+        try:
+            message = run_button(
+                str(payload.get("id") or ""),
+                number,
+                board.cfg.actions,
+                (snap.get("pulls") or []) + (snap.get("review_pulls") or []),
+                cwd=todos.main_checkout(board.cfg.repo_root),
+                repo=board.cfg.github.repo if board.cfg.github else None,
+            )
+        finally:
+            # After a failure too, since a command that failed halfway may have changed GitHub.
+            board.cache.expire("github")
+        self._json(HTTPStatus.OK, {"ok": True, "message": message})
 
     # Session kind to the action that resumes it. `main`'s open already resumes,
     # and a kind absent here is not reopened on restore.
@@ -1905,6 +1925,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/park": _park,
         "/api/pr/self-review": _self_review,
         "/api/pr/ready": _ready,
+        "/api/pr/run": _run_button,
         "/api/pr/viewed": _pr_viewed,
         "/api/pr/comment": _pr_comment,
         "/api/pr/reply": _pr_reply,

@@ -196,8 +196,8 @@ function actionCommand(id, pr) {
 
 // `text` with each `{field}` the pull request knows filled in, and the rest left as written.
 function fillTemplate(text, pr) {
-  const fill = pr ? { pr: pr.number, base: pr.base, branch: pr.branch } : {};
-  return text.replace(/\{(pr|base|branch)\}/g, (m, k) => (fill[k] != null && fill[k] !== "" ? String(fill[k]) : m));
+  const fill = pr ? { pr: pr.number, base: pr.base, branch: pr.branch, head: pr.head_sha } : {};
+  return text.replace(/\{(pr|base|branch|head)\}/g, (m, k) => (fill[k] != null && fill[k] !== "" ? String(fill[k]) : m));
 }
 const sessionNames = () => (STATE && STATE.project && STATE.project.sessions) || {};
 const prSessionName = (pr, kind) => {

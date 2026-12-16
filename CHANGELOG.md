@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- A button in `[[actions.buttons]]` can run a shell command instead of typing into a session, with `run`. It can name the head commit as `{head}`, show only on a draft or only on a ready pull request with `when`, and ask first with `confirm`. One such button can take a draft out of draft and post `/self-reviewed <commit>` in one press, from the pull request view.
 - The Files changed tab no longer colours a line that opens with a dereference, such as Rust's `*entry = Entry::new(now);`, as a comment. Only a line opening with `*` and then a space or `/` is read as part of a block comment. A Rust lifetime such as `'a` no longer starts a string that runs to the next quote.
 - The pull request view's bar says whether the pull request is open, a draft, merged or closed, with GitHub's icon and colour, the way the issue view already did. The issue view's state chip shows in its own green or purple again instead of the accent colour.
 - The Files changed tab marks the changed words inside a changed line, the way GitHub does. Where a change removes as many lines as it adds, each removed line is paired with its added line and the words that differ are shaded in a stronger red or green.

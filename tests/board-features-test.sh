@@ -193,11 +193,16 @@ button = lambda bid="audit", label="PR Audit", command="/pr-audit {pr}", extra="
 custom = load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\n" + button(extra="hint = \"look\"\n") + button("lint", "Lint", "/lint {branch}"))
 print("buttons", custom.actions.buttons, custom.actions.command("audit"), custom.actions.command("lint"))
 print("buttons on", on(custom) == on(load("name = \"rocket\"\n[actions]\npreset = \"claude-toolbox\"\n")))
+ran = load("name = \"rocket\"\n[[actions.buttons]]\nid = \"ship\"\nlabel = \"Ship\"\nrun = \"gh pr ready {pr} && gh pr comment {pr} --body \\\"/self-reviewed {head}\\\"\"\nwhen = \"draft\"\nconfirm = \"Ship #{pr}?\"\n").actions
+print("run", ran.buttons[0].run, "|", ran.buttons[0].when, ran.buttons[0].confirm, "|", ran.commands)
 for bad, what in (
     (button("review"), "built-in id"), (button("open"), "open id"), (button("main"), "main id"),
     (button("coordinator"), "board session id"), (button("Audit"), "uppercase id"), (button("pr-audit"), "hyphen id"),
     (button() + button(), "duplicate id"), (button(label=" "), "blank label"), (button(command="/a {head}"), "unknown field"),
     ("[[actions.buttons]]\nid = \"audit\"\nlabel = \"PR Audit\"\n", "missing command"), ("buttons = \"audit\"\n", "not a list"),
+    (button(extra="run = \"gh pr ready {pr}\"\n"), "command and run"), (button(extra="when = \"merged\"\n"), "unknown when"),
+    ("[[actions.buttons]]\nid = \"ship\"\nlabel = \"Ship\"\nrun = \"ship {sha}\"\n", "unknown run field"),
+    (button(extra="confirm = \"Ship {sha}?\"\n"), "unknown confirm field"),
 ):
     try:
         load("name = \"rocket\"\n[actions]\n" + bad)
@@ -217,10 +222,12 @@ expect "only ['accounts', 'review']" "a single command turns on a single button"
 for what in preset field type; do
 	expect "refused $what" "an [actions] $what that cannot be typed is refused"
 done
-expect "buttons (ActionButton(id='audit', label='PR Audit', hint='look'), ActionButton(id='lint', label='Lint', hint='')) /pr-audit {pr} /lint {branch}" \
+expect "buttons (ActionButton(id='audit', label='PR Audit', hint='look', run='', when='', confirm=''), ActionButton(id='lint', label='Lint', hint='', run='', when='', confirm='')) /pr-audit {pr} /lint {branch}" \
 	"[[actions.buttons]] adds buttons in order, each typing its own command, the hint optional"
 expect "buttons on True" "and a configured button turns on no feature"
-for what in "built-in id" "open id" "main id" "board session id" "uppercase id" "hyphen id" "duplicate id" "blank label" "unknown field" "missing command" "not a list"; do
+expect 'run gh pr ready {pr} && gh pr comment {pr} --body "/self-reviewed {head}" | draft Ship #{pr}? | {}' \
+	"a button can run a command instead, naming the head commit, limited to drafts and asking first, and types nothing"
+for what in "built-in id" "open id" "main id" "board session id" "uppercase id" "hyphen id" "duplicate id" "blank label" "unknown field" "missing command" "not a list" "command and run" "unknown when" "unknown run field" "unknown confirm field"; do
 	expect "refused $what" "a button is refused for: $what"
 done
 
@@ -335,6 +342,83 @@ expect "codex merge \$merge 7 restarted" "and so does Merge"
 expect "codex work '/pr ' \$pr ship the search page | True | started — \$pr is planning" "a work prefix calling a skill is written for Codex"
 expect "codex work None ship the search page | True | started — Codex has the prompt" "and a plain prompt goes to Codex verbatim"
 expect "codex attached /fix None" "a Codex pick never records a launch for a running Claude session it only attaches to"
+
+section "[[actions.buttons]] run: a command the board runs itself"
+
+OUT=$(py '
+from pullman.actions import buttons, common, pr_sessions
+tree = work / "runs"
+tree.mkdir()
+cfg = lambda run, when="": config.ActionsConfig(buttons=(config.ActionButton("ship", "Ship", run=run, when=when),))
+sha = "a" * 40
+pulls = [{"number": 7, "branch": "feat/x; touch pwned", "base": "dev", "draft": True, "head_sha": sha},
+         {"number": 8, "branch": "feat/y", "base": "dev", "draft": False}]
+said = buttons.run_button("ship", "7", cfg("printf %s\\| {pr} \"/self-reviewed {head}\" {branch} \"$GH_REPO\" > out"), pulls, cwd=tree, repo="o/r")
+print("ran", said, "|", (tree / "out").read_text(), "|", (tree / "pwned").exists())
+for label, acts, pr in (
+    ("not draft", cfg("true", "draft"), "8"), ("not ready", cfg("true", "ready"), "7"),
+    ("no head", cfg("echo {head}"), "8"), ("unknown pr", cfg("true"), "9"),
+    ("fails", cfg("echo nope >&2; exit 3"), "7"), ("no button", config.ActionsConfig(), "7"),
+):
+    try:
+        buttons.run_button("ship", pr, acts, pulls, cwd=tree, repo=None)
+        print(label, "ran")
+    except common.ActionError as exc:
+        print(label, exc.status, exc)
+try:
+    pr_sessions.action_spec("ship", cfg("true"))
+    print("session opened")
+except common.ActionError as exc:
+    print("session", exc.status)
+typed = config.ActionsConfig({"audit": "/audit {pr}"}, buttons=(config.ActionButton("audit", "Audit", when="draft"),))
+for pr in ("7", "8"):
+    try:
+        print("typed", pr, pr_sessions.typed_command("audit", pr, typed, pulls))
+    except common.ActionError as exc:
+        print("typed", pr, exc.status)
+')
+expect "ran Ship ran on #7 | 7|/self-reviewed $(printf 'a%.0s' $(seq 40))|feat/x; touch pwned|o/r| | False" \
+	"a run button fills each field in through a variable, so a branch carrying shell code stays text, and gh is pointed at the board's repository"
+expect "not draft 409 Ship is for a draft, and #8 is not one" "a draft-only button refuses a pull request that is ready"
+expect "not ready 409 Ship is for a pull request ready for review, and #7 is a draft" "and a ready-only one refuses a draft"
+expect "no head 409 #8's head is not known yet, so Ship cannot run" "a field the board has not read stops it before anything runs"
+expect "unknown pr 404 #9 is not on the board" "a pull request the board does not show is refused"
+expect "fails 502 Ship on #7 failed: nope" "a failing command says what it printed, without repeating the command"
+expect "no button 404 this board's config has no button ship that runs a command" "an id with no run is refused"
+expect "session 400" "a run button never opens a session"
+expect "typed 7 /audit 7" "a typed button with when still types on a pull request in that state"
+expect "typed 8 409" "and refuses one in the other"
+
+OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+PRVIEW = 412; el("pv-device").options = [];
+const pr = STATE.pulls.find(p => p.number === 412);
+pr.head_sha = "abc123";
+STATE.project.buttons = [{ id: "ship", label: "Ship", hint: "", run: "gh pr ready {pr} --body {head}", when: "draft", confirm: "Ship #{pr} at {head}?" }];
+const shown = () => { renderPRView(); return el("pv-act-ship").hidden ? "hidden" : `shown ${el("prviewbody").innerHTML.includes("Runs gh pr ready 412 --body abc123")}`; };
+pr.draft = false;
+console.log("ready", shown());
+pr.draft = true;
+console.log("draft", shown());
+const asked = [], posted = [];
+let answer = false;
+askConfirm = async m => { asked.push(m); return answer; };
+fetch = async (url, opts) => { posted.push(`${url} ${opts.body}`); return { ok: true, status: 200, json: async () => ({ ok: true, message: "ok" }) }; };
+toast = () => {};
+poll = () => {};
+(async () => {
+  await pressPRButton("ship");
+  console.log("declined", asked.join(" "), posted.length);
+  answer = true;
+  await runButton("ship", 412);
+  console.log("confirmed", posted.join(" "));
+})();
+JS
+)
+expect "ready hidden" "a draft-only run button is not drawn on a pull request that is ready"
+expect "draft shown true" "on a draft it is, saying the command it runs"
+expect "declined Ship #412 at abc123? 0" "a press asks its confirm with the fields filled in, and declining runs nothing"
+expect 'confirmed /api/pr/run {"pr":"412","id":"ship"}' "and confirming runs it by id, the same call any other place can make"
 
 section "[gate]: what Run gate runs and how artifacts are read"
 

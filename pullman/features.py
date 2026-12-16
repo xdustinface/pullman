@@ -76,6 +76,7 @@ ROUTE_FEATURES = {
     "/api/issue/task": "github",
     "/api/pr/self-review": "github",
     "/api/pr/ready": "github",
+    "/api/pr/run": "github",
 }
 
 

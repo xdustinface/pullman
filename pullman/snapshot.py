@@ -470,7 +470,14 @@ class Board:
                     "theme": {"day": dict(self.cfg.theme.day), "night": dict(self.cfg.theme.night)},
                     "actions": dict(self.cfg.actions.commands),
                     "buttons": [
-                        {"id": b.id, "label": b.label, "hint": b.hint}
+                        {
+                            "id": b.id,
+                            "label": b.label,
+                            "hint": b.hint,
+                            "run": b.run,
+                            "when": b.when,
+                            "confirm": b.confirm,
+                        }
                         for b in self.cfg.actions.buttons
                     ],
                     "work_prefix": self.cfg.work.prefix,

@@ -232,6 +232,18 @@ check_noise_seconds = 5.0
 # label   = "PR Audit"
 # command = "/pr-audit {pr}"
 # hint    = "Read-only audit: mixed concerns and test quality"
+#
+# A button with `run` instead of `command` opens no session: the board runs the
+# shell command itself in the main checkout and says whether it worked. It may
+# also name `{head}`, the head commit, and `gh` acts on [github] repo. `when`
+# draws it only on a "draft" or a "ready" pull request, and `confirm` asks first.
+# Write each field bare or in double quotes, never in single quotes.
+# [[actions.buttons]]
+# id      = "selfreview"
+# label   = "Ready + self-reviewed"
+# run     = "gh pr ready {pr} && gh pr comment {pr} --body \"/self-reviewed {head}\""
+# when    = "draft"
+# confirm = "Mark #{pr} ready and post /self-reviewed for {head}?"
 
 # ---------------------------------------------------------------------------
 # New work: what a work prompt is typed after.

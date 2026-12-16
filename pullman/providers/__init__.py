@@ -136,11 +136,13 @@ def run(
     timeout: float = 30.0,
     check: bool = True,
     stdin: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> str:
     """Run a command and return stdout, raising a readable error on failure.
 
     `check` false returns stdout whatever the exit status, for a command that says
-    more there than in its status. `stdin` is written to the command's input.
+    more there than in its status. `stdin` is written to the command's input, and
+    `env` is added to the environment.
     """
     try:
         proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
@@ -151,6 +153,7 @@ def run(
             timeout=timeout,
             check=False,
             input=stdin,
+            env={**os.environ, **env} if env else None,
         )
     except FileNotFoundError as exc:
         raise RuntimeError(f"{argv[0]} is not on PATH") from exc

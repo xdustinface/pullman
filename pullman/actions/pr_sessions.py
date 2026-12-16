@@ -9,6 +9,7 @@ from ..agent_driver import BUSY_STATES, AgentError
 from ..config import ActionsConfig, expand, template_fields
 from ..drivers import Starting
 from ..model import find_pull
+from .buttons import when_refusal
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     Launch,
@@ -182,7 +183,10 @@ def action_spec(action: str, actions: ActionsConfig) -> dict:
     """
     if action in SESSION_ACTIONS:
         return SESSION_ACTIONS[action]
-    if actions.button(action) is not None:
+    button = actions.button(action)
+    if button is not None and button.run:
+        raise ActionError(f"{action} runs a command, so it opens no session", 400)
+    if button is not None:
         return {"kind": action, "typed": True, "fresh": True, "home": "repo", "keeps_review": True}
     known = [*SESSION_ACTIONS, *(b.id for b in actions.buttons)]
     raise ActionError(f"action must be one of {', '.join(known)}")
@@ -200,6 +204,11 @@ def typed_command(action: str, pr: str, actions: ActionsConfig, pulls: list[dict
     if command is None:
         raise ActionError(f"this board's config gives {action} no command", 404)
     pull = find_pull(pulls, pr) or {}
+    button = actions.button(action)
+    # An unread pull request is not refused here, as the branch check below covers it.
+    refusal = when_refusal(button, pr, pull) if button and pull else None
+    if refusal:
+        raise ActionError(refusal, 409)
     values = {
         "pr": pr,
         "base": str(pull.get("base") or ""),
