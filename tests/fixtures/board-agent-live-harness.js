@@ -199,6 +199,18 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("an answer naming the terminal drops the session from the agent view's list", !AGENT_SESSIONS["rocket-pr-7"], AGENT_SESSIONS);
   noteSessionView("rocket-pr-8", { view: "agent", agent: "claude" });
   check("an answer naming the agent view adds the session", AGENT_SESSIONS["rocket-pr-8"].agent === "claude", AGENT_SESSIONS);
+  // A poll asked before those answers is older than them, so it keeps both views.
+  AGENT_SESSIONS = {};
+  const askedBefore = performance.now() - 1;
+  noteSessionView("rocket-pr-9", { view: "agent", agent: "claude" });
+  noteSessionView("rocket-pr-10", { view: "terminal" });
+  setAgentSessions({ "rocket-pr-10": { view: "agent", agent: "codex" } }, askedBefore);
+  check("a poll asked before a launch keeps the views the launch named",
+    (AGENT_SESSIONS["rocket-pr-9"] || {}).agent === "claude" && !AGENT_SESSIONS["rocket-pr-10"], AGENT_SESSIONS);
+  setAgentSessions({ "rocket-pr-10": { view: "agent", agent: "codex" } }, performance.now() + 1);
+  check("a poll asked after them is taken as it is",
+    !AGENT_SESSIONS["rocket-pr-9"] && (AGENT_SESSIONS["rocket-pr-10"] || {}).agent === "codex", AGENT_SESSIONS);
+  AGENT_SESSIONS = { "rocket-pr-8": { view: "agent", agent: "claude" } };
   // --- the ask session follows the board's view, the coordinator stays in a terminal ---------
   const opened = [];
   const openReal = openWorkSession;

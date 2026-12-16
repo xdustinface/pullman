@@ -157,7 +157,7 @@ function loadPage({ search = "" } = {}) {
   const location = new URL(`http://127.0.0.1:8000/${search}`);
   const sandbox = {
     console, process, require, Buffer, URL, URLSearchParams, TextEncoder, TextDecoder,
-    AbortController, structuredClone, queueMicrotask, atob, btoa,
+    AbortController, structuredClone, queueMicrotask, atob, btoa, performance,
     setTimeout: unrefd(setTimeout), setInterval: unrefd(setInterval),
     clearTimeout, clearInterval,
     document,

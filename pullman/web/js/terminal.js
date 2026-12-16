@@ -322,6 +322,12 @@ function mountTerminal(session, force) {
   // copying.
   TERM.onData(data => queueTermInput(session, data));
 
+  // Whether the buffer holds scrollback, which keeps the scrollbar's thumb in sight.
+  const markScrolls = () => { if (TERM) host.classList.toggle("scrolls", TERM.buffer.active.baseY > 0); };
+  TERM.onScroll(markScrolls);
+  TERM.onWriteParsed(markScrolls);
+  TERM.onResize(markScrolls);
+
   // Shift-Enter as a newline rather than a submit. Enter is `\r` with any modifier,
   // so the newline is sent as `ESC CR`, the binding Claude's `/terminal-setup`
   // installs in other terminals.
@@ -969,7 +975,7 @@ function closeTerminal() {
   // Meaningless to the next terminal, which starts empty.
   TERM_CURSOR = null;
   const host = el("pv-term");
-  if (host) host.classList.remove("loading");
+  if (host) host.classList.remove("loading", "scrolls");
 }
 
 window.addEventListener("resize", () => { if (TERM) fitTerminal(); });

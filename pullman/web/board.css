@@ -871,9 +871,16 @@ button { font: inherit; color: inherit; }
 /* Hidden while the opening burst is collected. `visibility`, not `display`, so the
    fit addon still measures a real size rather than settling on 80x24. */
 .pvterm.loading .xterm { visibility: hidden; }
-.pvterm .xterm-viewport { height: 100% !important; }
-.pvterm .xterm-viewport::-webkit-scrollbar { width: 9px; }
-.pvterm .xterm-viewport::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
+/* xterm paints its viewport black under the padding, so the box's own background shows instead. */
+.pvterm .xterm-viewport { background-color: transparent !important; }
+/* A thin rounded thumb that stays in sight while there is scrollback, where xterm's own
+   fades out after scrolling. `scrolls` is set in `mountTerminal`, because xterm also marks
+   a scrollbar it no longer needs `invisible`. Its colour is the theme's `scrollbarSlider…`
+   keys, set in `termTheme`. */
+.pvterm .xterm-scrollable-element > .scrollbar.vertical,
+.pvterm .xterm-scrollable-element > .scrollbar.vertical > .slider { width: 9px !important; }
+.pvterm .xterm-scrollable-element > .scrollbar > .slider { border-radius: 5px; }
+.pvterm.scrolls .xterm-scrollable-element > .scrollbar.vertical.invisible { opacity: 1; pointer-events: auto; }
 /* The agent view, in the session box in place of the terminal. Finished turns are one
    line each, the open turn hangs its messages and reports on a rail with the work between
    them folded, and requests block in a bar at the top. */

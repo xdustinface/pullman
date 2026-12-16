@@ -59,6 +59,7 @@ let onKey = null;
 Terminal = class {
   constructor() { this.options = {}; this.parser = { registerOscHandler() {} }; }
   loadAddon() {} registerLinkProvider() {} open() {} onData() {} dispose() {}
+  onScroll() {} onWriteParsed() {} onResize() {}
   attachCustomKeyEventHandler(fn) { onKey = fn; }
 };
 requestAnimationFrame = () => {};

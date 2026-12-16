@@ -59,6 +59,9 @@ let AGENT_VIEW = null;
 // The board's driver sessions by name, each `{agent, model, mode}`, as the board last
 // reported them.
 let AGENT_SESSIONS = {};
+// When an answer other than the poll last named each session's view, as `performance.now()`.
+// A poll asked before that answer is older than it and keeps the named view.
+const SESSION_VIEW_NOTED = new Map();
 // The mounted view's event stream, and the events it delivered that are not drawn yet.
 let AGENT_STREAM = null;
 let AGENT_INBOX = [];
@@ -1348,10 +1351,17 @@ function agentRenderHost(v) {
 // ---------------------------------------------------------------------------
 // The board's sessions
 // ---------------------------------------------------------------------------
-/* Takes the board's driver sessions. A session the terminal shows moves to the agent
-   view once the board reports it driven. */
-function setAgentSessions(found) {
-  AGENT_SESSIONS = found || {};
+/* Takes the board's driver sessions from a poll asked at `askedAt`. A session the terminal
+   shows moves to the agent view once the board reports it driven. A view named after the
+   poll was asked stays, or a launch would open a terminal only to swap it out. */
+function setAgentSessions(found, askedAt) {
+  const next = Object.assign({}, found);
+  for (const [name, at] of SESSION_VIEW_NOTED) {
+    if (askedAt == null || at < askedAt) { SESSION_VIEW_NOTED.delete(name); continue; }
+    if (AGENT_SESSIONS[name]) next[name] = AGENT_SESSIONS[name];
+    else delete next[name];
+  }
+  AGENT_SESSIONS = next;
   // The view outlives its markup while another pull request view mounts.
   if (AGENT_VIEW && el("agv-old")) agentRenderHost(AGENT_VIEW);
   if (!TERM_SESSION || !AGENT_SESSIONS[TERM_SESSION]) return;
@@ -1365,6 +1375,7 @@ function noteSessionView(name, info) {
   if (!name || !info || !info.view) return;
   if (info.view === "agent") AGENT_SESSIONS[name] = info;
   else delete AGENT_SESSIONS[name];
+  SESSION_VIEW_NOTED.set(name, performance.now());
 }
 
 /* Opens a driver session in the session box and follows its events. */

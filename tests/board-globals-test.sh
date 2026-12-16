@@ -77,4 +77,33 @@ else
     fail "the page reads an undeclared global or swallows script errors"
 fi
 
+# The toast names what went wrong and where. WebKit's stack lists only frames, so the
+# message has to be added, and a stack that already starts with it is not doubled.
+if OUT=$(page_js - 2>&1 <<'JS'
+const toasts = [];
+toast = text => toasts.push(text);
+console.error = () => {};
+const webkit = new TypeError("undefined is not an object (evaluating 'a.b')");
+webkit.stack = "dimensions@http://x/xterm.js:1:10\nsyncScrollArea@http://x/xterm.js:1:20\nanon@http://x/a.js:1:1";
+reportScriptError(webkit);
+const chrome = new TypeError("Cannot read properties of undefined (reading 'b')");
+chrome.stack = "TypeError: Cannot read properties of undefined (reading 'b')\n    at get dimensions (x:1:10)\n    at syncScrollArea (x:1:20)\n    at anon (x:1:1)";
+reportScriptError(chrome);
+reportScriptError("a bare string");
+const want = [
+  "undefined is not an object (evaluating 'a.b') dimensions@http://x/xterm.js:1:10 syncScrollArea@http://x/xterm.js:1:20",
+  "TypeError: Cannot read properties of undefined (reading 'b')     at get dimensions (x:1:10)     at syncScrollArea (x:1:20)",
+  "a bare string",
+];
+want.forEach((text, i) => {
+  const got = toasts[i] || "";
+  console.log(got.endsWith(`stopped working: ${text}`) ? `ok ${i}` : `FAIL ${i}: ${got}`);
+});
+JS
+) && printf '%s\n' "$OUT" | contains '^ok 2' && ! printf '%s\n' "$OUT" | contains 'FAIL\|Error'; then
+    pass "a script error's toast carries its message and its first frames"
+else
+    fail "a script error's toast drops its message or its frames: $OUT"
+fi
+
 finish

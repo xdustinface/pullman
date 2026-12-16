@@ -179,7 +179,8 @@ async function paste(dt, pasted = true) {
   // The session box outlives each terminal mounted in it.
   Terminal = function () {
     return { options: {}, parser: { registerOscHandler() {} }, loadAddon() {}, registerLinkProvider() {},
-      open() {}, onData() {}, attachCustomKeyEventHandler() {}, dispose() {}, focus() {} };
+      open() {}, onData() {}, onScroll() {}, onWriteParsed() {}, onResize() {},
+      attachCustomKeyEventHandler() {}, dispose() {}, focus() {} };
   };
   fillTermHistory = async () => {};
   attachTermStream = () => {};
