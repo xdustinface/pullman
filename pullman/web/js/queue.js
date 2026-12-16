@@ -193,6 +193,10 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
   // A card under Needs you stays there whoever has it, so only its button moves it.
   const drags = !lead && panel("github").present && canHand(pr);
+  // The strip shows what needs the reader, and any work in progress no Review or Gate step shows.
+  const steps = cardSteps(pr);
+  const shown = steps.some(s => s.tone === "run" && (s.key === "review" || s.key === "gate"));
+  const strip = !lead && wf && (wf.rank === 2 || (wf.rank === 3 && !shown));
   return `<div class="card ${extraClass || ""} prcard" data-pr-open="${pr.number}"${drags ? ` draggable="true"` : ""}
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     ${lead}
@@ -202,9 +206,9 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
     <h5>${esc(pr.title)}</h5>
     ${note ? `<div class="why">${esc(note)}</div>` : ""}
     ${branchLine(pr)}
-    ${stepsRow(pr)}
+    ${stepsRow(pr, steps)}
     ${cardChecks(pr)}
-    ${!lead && wf && wf.rank === 2 ? wfStrip(pr.number) : ""}
+    ${strip ? wfStrip(pr.number) : ""}
     ${foldedRows(pr.number)}
     ${act}
     <div class="foot"><span class="age" title="Last updated">${CLOCK_ICON}${ageSpan(pr.updated_ts, "", true)}</span>
@@ -240,6 +244,8 @@ function reviewStep(pr) {
 }
 
 function gateStep(pr) {
+  if ((WFLOW[String(pr.number)] || {}).gate === "running")
+    return { key: "gate", label: "Gate", tone: "run", word: "running", detail: "The local gate is running" };
   return { key: "gate", label: "Gate", tone: VERDICT_TONE[pr.verdict] || "idle",
     word: GATE_WORD[pr.verdict] || pr.verdict, detail: pr.verdict_detail || verdictWord(pr) };
 }
@@ -310,8 +316,7 @@ const stepIcon = tone => `<svg viewBox="0 0 16 16" fill="none" stroke="currentCo
 
 // A Checks cell opens the check list and a step with a run button presses it. Any other cell is
 // a plain cell, so a click on it opens the pull request like the rest of the card.
-function stepsRow(pr) {
-  const steps = cardSteps(pr);
+function stepsRow(pr, steps = cardSteps(pr)) {
   return `<div class="steps" style="grid-template-columns: repeat(${steps.length}, minmax(0, 1fr))">${steps.map(s => {
     const press = s.open ? ` data-checks="${esc(s.open)}" aria-expanded="${CHECKS_OPEN.has(s.open)}"`
       : s.run ? ` data-step-run="${esc(s.run)}" data-pr="${pr.number}"` : "";
