@@ -87,15 +87,19 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], skills: [], runs: [], tasks: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
   const tools = {}, msgs = {};
+  // Whether the process exited or started again since the last turn began.
+  let restart = false;
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
       // `before` is the plan's limits as the turn started, so its line can say what it used.
       t = { id, n: m.turns.length + 1, at, end: null, status: "running", prompt: null, items: [],
-        cost: null, before: m.limits, limits: null, error: null };
+        notes: m.held, cost: null, before: m.limits, limits: null, error: null };
       m.turns.push(t);
+      m.held = [];
+      restart = false;
     }
     return t;
   };
@@ -103,6 +107,7 @@ function agentFold(events, sent) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
     if (ev.type === "state") {
       m.state = ev.state;
+      if (ev.state === "exited" || ev.state === "starting") restart = true;
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
@@ -183,8 +188,10 @@ function agentFold(events, sent) {
       m.tasks = ev.tasks || [];
     } else if (ev.type === "notice") {
       // A notice between turns follows the turn before it, so a newer turn never reads as its cause.
+      // One logged after the process exited comes from starting it again, so `held` keeps it for
+      // the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
-      (t ? t.items : m.notes).push(note);
+      (!t ? m.notes : restart ? m.held : t.items).push(note);
     }
   }
   if (sent) {
@@ -643,6 +650,8 @@ function agentTurnBody(t, m, spec, prev) {
     const rest = prev && prev.end != null && t.prompt.at != null ? t.prompt.at - prev.end : 0;
     chunks.push([agentPause(rest, t.prompt), t.prompt.at, t.prompt.at]);
   }
+  // The notices from starting the session for this turn came before its prompt, so they mark no pause.
+  for (const it of t.notes) chunks.push([agentAside("", agentNotice(it))]);
   // `tail` is the stretch of work no report has ended yet.
   let work = null, tail = null;
   const last = agentApprovals(m).at(-1);
@@ -718,7 +727,7 @@ function agentTurnAsk(t, spec, open) {
    subagent can ask in a turn that has ended. An open turn's line is no `<button>`, since its
    prompt holds links and text to select. A turn with nothing more to show than its line has no fold. */
 function agentTurnHTML(t, m, spec, current) {
-  const bare = !agentTurnItems(t, m).length && !(t.prompt && agentLong(t.prompt.text));
+  const bare = !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
   const last = agentApprovals(m).at(-1);
   const open = bare || agentOpen(t.id, current || (last && last.turn === t.id), t.items);
   const tag = open ? "div" : "button";
@@ -1361,7 +1370,8 @@ function agentDraw(v) {
   // The notes from before the first turn come first.
   el("agv-pastcol").innerHTML = m.notes.map(agentNotice).join("")
     + past.map(t => agentTurnHTML(t, m, spec, false) + flowsAfter(t, v)).join("");
-  el("agv-col").innerHTML = cur ? agentTurnHTML(cur, m, spec, true) + flowsAfter(cur, v) : "";
+  el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) + flowsAfter(cur, v) : "")
+    + m.held.map(agentNotice).join("");
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the answers are the only way on.
   // It stays while the reader types in it, so their next keys never pick an answer.
