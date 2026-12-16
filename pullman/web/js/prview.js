@@ -1967,7 +1967,7 @@ function renderPRView() {
   // A configured button with `when` shows only while the pull request is open in that state.
   for (const a of prActions()) {
     const b = el(`pv-act-${a.id}`);
-    if (b && a.custom) b.hidden = !!a.when && !(pr && !gone && (a.when === "draft") === !!pr.draft);
+    if (b && a.custom) b.hidden = !buttonFits(a, pr);
     else if (b && a.id !== "open")
       b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
         || (gone && ["fix", "rebase"].includes(a.id));

@@ -196,6 +196,12 @@ const RUN_PENDING = new Set();
 
 /* Runs the `[[actions.buttons]]` entry `id` that has a `run`, on pull request `number`,
    after its confirm. Anything that offers that button calls this with its id. */
+/* Whether a configured button applies to `pr`. One with `when` applies only while the pull
+   request is open in that state. */
+function buttonFits(spec, pr) {
+  return !spec.when || (!!pr && (!pr.state || pr.state === "OPEN") && (spec.when === "draft") === !!pr.draft);
+}
+
 async function runButton(id, number) {
   const key = `${number}:${id}`;
   const spec = prActions().find(a => a.id === id);
