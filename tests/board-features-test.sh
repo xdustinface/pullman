@@ -400,7 +400,11 @@ STATE = makeFixture(false);
 PRVIEW = 412; el("pv-device").options = [];
 const pr = STATE.pulls.find(p => p.number === 412);
 pr.head_sha = "abc123";
-STATE.project.buttons = [{ id: "ship", label: "Ship", hint: "", run: "gh pr ready {pr} --body {head}", when: "draft", confirm: "Ship #{pr} at {head}?" }];
+STATE.project.buttons = [{ id: "ship", label: "Ship", hint: "", run: "gh pr ready {pr} --body {head}", when: "draft", confirm: "Ship #{pr} at {head}?" },
+  { id: "audit", label: "Audit", hint: "" }];
+renderPRView();
+const order = [...el("prviewbody").innerHTML.matchAll(/id="pv-(act-[a-z]+|gate|self-review|merge)"/g)].map(m => m[1]).join(" ");
+console.log("order", order);
 const shown = () => { renderPRView(); return el("pv-act-ship").hidden ? "hidden" : `shown ${el("prviewbody").innerHTML.includes("Runs gh pr ready 412 --body abc123")}`; };
 pr.draft = false;
 console.log("ready", shown());
@@ -421,6 +425,8 @@ poll = () => {};
 })();
 JS
 )
+expect "order act-open act-review act-fix act-converge act-rebase act-audit gate act-ship self-review merge" \
+	"a button that starts a session sits after Rebase, and one that runs a command sits beside Self-reviewed and Merge"
 expect "ready hidden" "a draft-only run button is not drawn on a pull request that is ready"
 expect "draft shown true" "on a draft it is, saying the command it runs"
 expect "declined Ship #412 at abc123? 0" "a press asks its confirm with the fields filled in, and declining runs nothing"

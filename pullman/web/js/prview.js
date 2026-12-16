@@ -561,6 +561,12 @@ function prActions() {
   return PR_ACTIONS.concat(custom);
 }
 
+/* A PR button. One that starts a session sits with the others after Rebase. One that runs a
+   command sits beside Self-reviewed and Merge, which also act on GitHub without a session. */
+function prActionButton(a, pr) {
+  return `<button class="rbtn" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>`;
+}
+
 function prActionHint(spec, pr) {
   if (spec.run) return spec.hint ? `${spec.hint}. Runs ${fillTemplate(spec.run, pr)}` : `Runs ${fillTemplate(spec.run, pr)}`;
   const typed = spec.id === "open" ? "" : actionCommand(spec.id, pr);
@@ -1864,15 +1870,14 @@ function renderPRView() {
         <div class="rlogwrap term" data-pv-pane="session">
           <header>
             <span class="chip mono" id="pv-live"></span>
-            <span class="pvseg">${prActions().map(a => `
-              <button class="rbtn" id="pv-act-${a.id}" data-pv-act="${a.id}" title="${esc(prActionHint(a, pr))}">${esc(a.label)}</button>
-            `).join("")}</span>
+            <span class="pvseg">${prActions().filter(a => !a.run).map(a => prActionButton(a, pr)).join("")}</span>
             <span class="sp"></span>
             <span class="pvseg">
               <select class="rbtn" id="pv-device" title="Which device to run this PR on"></select>
               <button class="rbtn" id="pv-devrun" data-pv-devrun>Run</button>
               <button class="rbtn" id="pv-gate" data-pv-gate>Run gate</button>
             </span>
+            ${prActions().filter(a => a.run).map(a => prActionButton(a, pr)).join("")}
             <button class="rbtn" id="pv-self-review" data-pv-self-review hidden>Self-reviewed</button>
             <button class="rbtn" id="pv-merge" data-pv-merge>Merge</button>
             <span class="pvagent" id="pv-agent" hidden>Agent view

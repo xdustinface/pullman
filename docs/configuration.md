@@ -196,7 +196,7 @@ merge  = "/merge {pr}"
 
 ### `[[actions.buttons]]`
 
-Buttons of your own, drawn after Rebase. A button with `command` starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
+Buttons of your own. A button with `command` is drawn after Rebase and starts a fresh session of its own on each press, `<name>-pr-<n>-<id>`, in the main checkout and types the command into it. A button with `run` is drawn beside Self-reviewed and Merge and starts no session. The board runs the shell command itself in the main checkout, in a login shell, and shows whether it worked.
 
 | Key | Meaning |
 |-----|---------|
