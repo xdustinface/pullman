@@ -404,7 +404,7 @@ function workNoCategories() {
 /* The category a new prompt goes in, in its sheet. Editing a card leaves its place alone. */
 function renderTodoCategory() {
   const pick = el("todo-category"), list = workCategories();
-  pick.hidden = !list.length || !!TODO_EDITING;
+  el("todo-category-chip").hidden = !list.length || !!TODO_EDITING;
   const wanted = [["", boardSetting("filing") === "off" ? "Unsorted" : "File it for me"], ...list.map(c => [c.id, c.name])]
     .map(([id, name]) => `<option value="${esc(id)}"${id === pick.value ? " selected" : ""}>${esc(name)}</option>`).join("");
   // Rebuilt only when it changed, so a poll never shuts the open list.

@@ -32,6 +32,7 @@ from . import (
     workflow,
 )
 from .actions import claude
+from .agent_driver import offered_skills
 from .cache import Cache
 from .config import BoardConfig
 from .model import (
@@ -513,6 +514,8 @@ class Board:
                 # Separate from the workflow map, which omits idle pulls that can be pinned.
                 "pins": [str(p.number) for p in pulls if workflow.pinned(str(p.number))],
                 "todos": self._todos_view(),
+                # What the new prompt dialog offers before its own session runs.
+                "skills": offered_skills(),
                 "coordinator": self._coordinator_view(),
                 "coordinated": [
                     p.number

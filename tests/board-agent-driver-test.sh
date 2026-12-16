@@ -332,6 +332,10 @@ if [e["skills"] for e in of(driver, "skills")] != [first, second]:
     raise SystemExit("listed " + repr(of(driver, "skills")))
 if asked("skills/list") != [{"cwds": ["/work/rocket"]}] * 2:
     raise SystemExit("asked " + repr(sent()))
+# The board keeps the last list for the new prompt dialog, and skips one it cannot read.
+agent_driver.skills_path("broken").write_text("{")
+if agent_driver.offered_skills() != {"codex": second}:
+    raise SystemExit("kept " + repr(agent_driver.offered_skills()))
 driver.stop()
 print("ok")'
 
@@ -691,6 +695,8 @@ if asked != ["Reply with the single word: hi", "/check 7"]:
 # The second turn names the same commands and skills again, which is not logged twice.
 if [e["skills"] for e in of(driver, "skills")] != [first, second, third]:
     raise SystemExit("listed " + repr(of(driver, "skills")))
+if agent_driver.offered_skills().get("claude") != third:
+    raise SystemExit("kept " + repr(agent_driver.offered_skills()))
 driver.stop()
 print("ok")'
 

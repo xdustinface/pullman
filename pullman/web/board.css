@@ -760,9 +760,38 @@ button { font: inherit; color: inherit; }
 #pair-status.bad { color: var(--bad); border-left-color: var(--bad); }
 #pair-status.ok { color: var(--ok); border-left-color: var(--ok); }
 .composeacts .sp { flex: 1; }
-.composeplain { display: inline-flex; align-items: center; gap: 5px; font-size: 12px;
-  color: var(--mut); cursor: pointer; user-select: none; }
-.composeplain input { accent-color: var(--accent); }
+/* The prompt box, with the command it is typed after over its first line. */
+.composefield { position: relative; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf2); }
+.composefield:focus-within { border-color: var(--accent); }
+.composecard .composefield textarea { display: block; border: 0; background-color: transparent; }
+.composecmd { position: absolute; left: 11px; top: 11px; z-index: 1; display: inline-flex; align-items: stretch;
+  height: 22px; border-radius: var(--r-sm); background: var(--accent-wash); color: var(--accent); }
+.composecmd button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0; }
+.composecmd .mono { padding: 0 3px 0 8px; font-size: 12.5px; font-weight: 600; border-radius: var(--r-sm) 0 0 var(--r-sm); }
+.composecmd .mono:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.composecmd-x { display: grid; place-items: center; width: 20px; opacity: .65; border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.composecmd-x:hover { opacity: 1; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.composecmd-x svg { width: 10px; height: 10px; }
+.composecmd-add { height: 28px; font-size: 12px; color: var(--faint); cursor: pointer;
+  border: 1px dashed var(--line2); background: transparent; border-radius: var(--r-sm); padding: 0 10px; }
+.composecmd-add:hover { color: var(--accent); border-color: var(--accent); }
+/* Under the box, where it covers nothing being typed. */
+.composefield .sk { top: calc(100% + 6px); bottom: auto; left: 0; right: 0; max-height: min(320px, 40vh); }
+.composeprops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.composechip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 9px; font-size: 12.5px;
+  border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf); color: var(--ink2); cursor: pointer; }
+.composechip:hover { background: var(--surf3); }
+.composechip:focus-within { border-color: var(--accent); }
+.composechip > svg { width: 14px; height: 14px; flex: none; color: var(--mut); }
+.composechip select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: inherit;
+  font: inherit; padding: 0 14px 0 0; cursor: pointer; outline: none; }
+/* The select's own arrow is gone with its look, so the chip draws one that lets clicks through. */
+.composechip::after { content: ""; width: 5px; height: 5px; margin-left: -11px; border: solid currentColor;
+  border-width: 0 1.4px 1.4px 0; transform: translateY(-2px) rotate(45deg); opacity: .7; pointer-events: none; }
+.composefoot { margin: 2px -18px -18px; padding: 12px 18px; border-top: 1px solid var(--line); background: var(--surf2);
+  border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.composehint { font-size: 12px; color: var(--faint); }
+.composefoot .rbtn.go .mono { margin-left: 4px; font-size: 11px; font-weight: 400; opacity: .75; }
 .askcard { width: min(460px, 100%); }
 /* `pre-line`, so a question's blank line before a quoted prompt survives. */
 .asktext { font-size: 13.5px; line-height: 1.5; color: var(--ink); white-space: pre-line;
@@ -1272,14 +1301,14 @@ div.agworkh:hover { background: none; }
 .agview .cpq { padding: 6px 12px 0; display: grid; gap: 3px; }
 .agus { display: inline-flex; align-items: center; gap: 9px; }
 .agus .met { font-size: 11px; }
-.agview .sk { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 30; padding: 5px; border: 1px solid var(--line2);
+.sk { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 30; padding: 5px; border: 1px solid var(--line2);
   border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); max-height: 50vh; overflow-y: auto; }
-.agview .sk button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--r-sm);
+.sk button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--r-sm);
   background: none; text-align: left; cursor: pointer; font: inherit; font-size: 12.5px; color: var(--ink2); }
-.agview .sk button[data-on="1"], .agview .sk button:hover { background: var(--accent-wash); }
-.agview .sk button .n { font-family: var(--mono); font-weight: 600; color: var(--accent); min-width: 92px; flex-shrink: 0; }
-.agview .sk button .d { color: var(--mut); font-size: 11.5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.agview .sk .skh { padding: 3px 8px 5px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.sk button[data-on="1"], .sk button:hover { background: var(--accent-wash); }
+.sk button .n { font-family: var(--mono); font-weight: 600; color: var(--accent); min-width: 92px; flex-shrink: 0; }
+.sk button .d { color: var(--mut); font-size: 11.5px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sk .skh { padding: 3px 8px 5px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .pvagent { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); }
 .wfstrip { font-size: 11.5px; font-weight: 600; margin: 3px 0 1px; }
 .foldwork { margin: 5px 0 1px; padding: 4px 8px; border: 1px solid var(--line);

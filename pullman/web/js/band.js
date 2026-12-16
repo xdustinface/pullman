@@ -22,7 +22,6 @@ function renderBand() {
   renderCoordinator();
 
   renderModels();
-  renderWorkPrefix();
   renderSettings();
   // Drawn here, not in the Work tab, so it never depends on which pass ran.
   renderTrash();
@@ -171,14 +170,6 @@ function renderTrunkRed() {
   node.title = line.title;
 }
 
-function renderWorkPrefix() {
-  const prefix = ((STATE && STATE.project) || {}).work_prefix || "";
-  const label = el("todo-pr-label");
-  label.hidden = !feature("work_prefix");
-  el("todo-pr-prefix").textContent = prefix.trim();
-  label.title = `Ticked: the prompt is typed after ${prefix.trim()}. `
-    + "Unticked: it is typed into a plain Claude session as it is.";
-}
 
 // ---------------------------------------------------------------------------
 // Agent accounts

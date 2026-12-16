@@ -119,6 +119,15 @@ function makeFixture(calm) {
         { id: "avd-Test_Device", name: "Test_Device · emulator", platform: "android", state: "available", virtual: true },
       ],
     },
+    skills: {
+      claude: [
+        { name: "pr", description: "Plan, implement, push, open the PR, then hand it to the board for review.", kind: "skill" },
+        { name: "converge", description: "Review and fix a branch until it is ready to merge.", kind: "skill" },
+        { name: "plan", description: "Plan a change through a short interview, then file it as an issue.", kind: "skill" },
+        { name: "issue-audit", description: "Audit every open issue against the code.", kind: "skill" },
+        { name: "review", description: "Review a pull request.", kind: "command" },
+      ],
+    },
     settings: {
       model: "opus", default_model_label: "Claude default", config_model: "sonnet",
       models: ["Fable", "Opus", "Sonnet", "Haiku"].map(label => ({ id: label.toLowerCase(), label, agent: "claude" })),

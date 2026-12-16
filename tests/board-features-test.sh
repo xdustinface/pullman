@@ -706,9 +706,10 @@ PRVIEW = 412; PRVIEW_BUILT = null;
 WFLOW["412"] = { superseded: { audit: ["a1"], review: ["r1"] } };
 el("pv-past").hidden = false; renderPastSessions();
 console.log("past", el("pv-past-toggle").textContent, (el("pv-past").innerHTML.match(/data-past="[^"]*"/g) || []).join(" "));
-renderMachine(); renderWorkPrefix();
+renderMachine(); todoAction("open");
 console.log("deck", el("machinesum").hidden, el("panel-mq").hidden, el("panel-work").hidden,
-  el("todo-pr-label").hidden, el("todo-pr-prefix").textContent || "none", el("chrome").hidden);
+  el("todo-cmd").hidden, el("todo-cmd-name").textContent || "none", el("chrome").hidden);
+todoAction("close");
 console.log("machine", /not configured/.test(el("machine").innerHTML), el("machine").innerHTML.length > 0);
 const queued = el("machine").innerHTML.split("Waiting for browsers")[1] || "";
 console.log("device queue", /#401/.test(queued), /gives up in 1h\b/.test(queued));
@@ -729,7 +730,7 @@ JS
 	expect "work tabs true session true false" "a work session has no tabs and no pull request actions in its bar, and its label stays a label"
 	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
-	expect "deck false false true false /pr false" "the machine panel, merge queue, prefix switch and demo switch are all drawn"
+	expect "deck false false true false /pr false" "the machine panel, merge queue, work prefix command and demo switch are all drawn"
 	expect "machine false true" "and the machine panel says nothing about what is not configured"
 	expect "device queue true true" "a device pool lists who waits for it, with the PR its worktree carries and when it gives up"
 
@@ -737,7 +738,7 @@ JS
 	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
 	expect "custom false false" "and no button of its own"
 	expect "states park | dismiss park | dismiss park | park | park" "and a finished pull request there still has Remove"
-	expect "deck true false true true none false" "the machine summary and prefix switch are not drawn, and the queue takes the width"
+	expect "deck true false true true none false" "the machine summary and work prefix command are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true false true none false" "a board with no merge queue shows Work in its place"
 
@@ -1781,9 +1782,9 @@ console.log("removed", names(), cols(), bar());
 setBoardSetting("categories", [], renderWork);
 console.log("bare", html().includes("No categories yet"), html().includes('data-cat="suggest"'), bar());
 TODO_EDITING = null; renderTodoCategory();
-console.log("sheet", el("todo-category").hidden);
+console.log("sheet", el("todo-category-chip").hidden);
 setBoardSetting("categories", [{ id: "a1b2c3", name: "Billing", note: "" }], renderWork); renderTodoCategory();
-console.log("sheet", el("todo-category").hidden, el("todo-category").innerHTML.replace(/<[^>]*>/g, "|"));
+console.log("sheet", el("todo-category-chip").hidden, el("todo-category").innerHTML.replace(/<[^>]*>/g, "|"));
 STATE.todos = []; renderWork();
 console.log("none", html().includes("No work in flight"));
 askCategories = async action => {

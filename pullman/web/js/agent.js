@@ -1757,14 +1757,33 @@ function agentClick(ev) {
 // ---------------------------------------------------------------------------
 // The skill list and the keys
 // ---------------------------------------------------------------------------
+/* The skills in `skills` named by what `typed` holds after `sigil`, then the commands,
+   or null when `typed` is not a skill name yet. */
+function skillMatches(skills, sigil, typed) {
+  if (typed[0] !== sigil || !/^.[\w:-]*$/.test(typed)) return null;
+  const found = skills.filter(s => String(s.name).startsWith(typed.slice(1)));
+  return found.filter(s => s.kind !== "command").concat(found.filter(s => s.kind === "command"));
+}
+
+/* Fills the skill list `box` with `list`, marking the row at `on`. `pick` returns the
+   data attributes of a row's button. */
+function renderSkillList(box, list, sigil, on, pick) {
+  const group = s => (s.kind === "command" ? "Commands" : "Skills");
+  box.innerHTML = list.map((s, i) => {
+    const head = !i || group(list[i - 1]) !== group(s) ? `<div class="skh">${group(s)}</div>` : "";
+    return head
+      + `<button ${pick(s)} data-on="${i === on ? 1 : 0}">`
+      + `<span class="n">${esc(sigil + s.name)}</span><span class="d" title="${esc(s.description || "")}">${esc(s.description || "")}</span></button>`;
+  }).join("");
+  const row = box.querySelector('[data-on="1"]');
+  if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+}
+
 /* The skills matching what the composer holds, then the commands, or null when it
    is not a skill yet. */
 function agentSkillMatches() {
   const v = AGENT_VIEW;
-  const typed = el("agv-in").value;
-  if (!v || typed[0] !== v.spec.sigil || !/^.[\w:-]*$/.test(typed)) return null;
-  const found = v.m.skills.filter(s => String(s.name).startsWith(typed.slice(1)));
-  return found.filter(s => s.kind !== "command").concat(found.filter(s => s.kind === "command"));
+  return v ? skillMatches(v.m.skills, v.spec.sigil, el("agv-in").value) : null;
 }
 
 function agentRenderSkills() {
@@ -1774,15 +1793,7 @@ function agentRenderSkills() {
   box.hidden = !list || !list.length;
   if (box.hidden) return;
   v.skill = Math.min(v.skill, list.length - 1);
-  const group = s => (s.kind === "command" ? "Commands" : "Skills");
-  box.innerHTML = list.map((s, i) => {
-    const head = !i || group(list[i - 1]) !== group(s) ? `<div class="skh">${group(s)}</div>` : "";
-    return head
-      + `<button data-agact="skill" data-skill="${esc(s.name)}" data-on="${i === v.skill ? 1 : 0}">`
-      + `<span class="n">${esc(v.spec.sigil + s.name)}</span><span class="d" title="${esc(s.description || "")}">${esc(s.description || "")}</span></button>`;
-  }).join("");
-  const on = box.querySelector('[data-on="1"]');
-  if (on && on.scrollIntoView) on.scrollIntoView({ block: "nearest" });
+  renderSkillList(box, list, v.spec.sigil, v.skill, s => `data-agact="skill" data-skill="${esc(s.name)}"`);
 }
 
 /* The messages typed into this session, oldest first, with the ones still queued last.
