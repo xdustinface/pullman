@@ -3788,18 +3788,18 @@ JS
         fail "pins: $(echo "$OUT" | grep FAIL | head -6 | tr '\n' ' ')"
     fi
 fi
-grep -q '<div class="n"><button' "$PAGE_JS" \
+grep -q 'class="pinbtn${pinned ? " on" : ""}" data-pr-pin' "$PAGE_JS" \
     && pass "a pinned card shows one pin, the lit button, not a mark beside it as well" \
     || fail "a pinned card draws its pin twice again"
 
 section "a card's number is easy to read and to copy"
 
 # Every copy button goes through the board's clipboard tool, which says whether the copy landed.
-grep -q 'return `<span class="prnum">#${number}</span><button class="copybtn" data-copy="#${number}"`' "$PAGE_JS" &&
+grep -q 'return `<button data-copy="#${number}" title="Copy #${number}" class="prnum">#${number}</button>`;' "$PAGE_JS" &&
     [ "$(grep -c '${prNumber(pr.number)}' "$PAGE_JS")" = 2 ] &&
     grep -q '    copySelection(copy.getAttribute("data-copy"));' "$PAGE_JS" &&
     ! grep -q 'navigator.clipboard.writeText' "$PAGE_JS" \
-    && pass "both kinds of card show their number with a copy button, and every copy goes through the board" \
+    && pass "both kinds of card show their number as its own copy button, and every copy goes through the board" \
     || fail "a card's number lost its copy button, or a copy goes around the board again"
 
 section "the runner pairs an Android phone by QR code"

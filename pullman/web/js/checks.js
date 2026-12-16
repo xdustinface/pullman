@@ -140,12 +140,11 @@ function checksList(list, key, busy) {
     : quiet.map(row).join("")}</div>`;
 }
 
-// The strip on a card, with its list under it while open.
+// The list under a card's Checks step while it is open. The step is the card's toggle.
 function cardChecks(pr) {
   const list = pr.check_list || [];
   const key = checksKey(pr.number, false);
-  if (!list.length) return "";
-  return `<div class="checks">${checksStrip(list, key)}${CHECKS_OPEN.has(key) ? checksList(list, key) : ""}</div>`;
+  return list.length && CHECKS_OPEN.has(key) ? `<div class="checks">${checksList(list, key)}</div>` : "";
 }
 
 function toggleChecks(set, key) {

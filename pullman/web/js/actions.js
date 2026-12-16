@@ -248,6 +248,12 @@ document.addEventListener("click", ev => {
     pinPR(pin.dataset.prPin);
     return;
   }
+  const stepRun = ev.target.closest("[data-step-run]");
+  if (stepRun) {
+    ev.stopPropagation();
+    runButton(stepRun.dataset.stepRun, stepRun.dataset.pr);
+    return;
+  }
   const hand = ev.target.closest("[data-pr-hand]");
   if (hand) {
     ev.stopPropagation();

@@ -136,16 +136,19 @@ const pr = { number: 7, check_list: [
 ok(cardChecks({ number: 8, check_list: [] }) === "", "a pull request with no checks draws no strip");
 ok(cardChecks({ number: 8 }) === "", "nor does one whose check list is missing");
 
-let html = cardChecks(pr);
+let html = checksStrip(pr.check_list, checksKey(7, false));
 ok(html.includes("1 failing") && html.includes("4/5"), "the strip says how many fail and how many have finished");
 ok(html.includes('title="1 failing, 1 in progress, 2 passed, 1 skipped"'), "and its title sums the states as GitHub words them");
 ok(html.indexOf('<i class="failed"') < html.indexOf('<i class="running"')
   && html.indexOf('<i class="running"') < html.indexOf('<i class="passed"'), "the ticks put failures first and passes last");
-ok(!html.includes("cklist"), "the list starts folded");
+ok(cardChecks(pr) === "", "a card's list starts folded");
+ok(checksStep(pr).word === "1 failing" && checksStep(pr).tone === "bad", "the card's Checks step says how many fail");
+ok(checksStep(pr).detail.endsWith("Failing: CI / unit"), "and names the failing check on hover");
+ok(stepsRow(pr).includes(`data-checks="${checksKey(7, false)}" aria-expanded="false"`), "and is the toggle for the card's list");
 
 CHECKS_OPEN.add(checksKey(7, false));
 html = cardChecks(pr);
-ok(html.includes("cklist") && html.includes('aria-expanded="true"'), "an open strip shows its list");
+ok(html.includes("cklist") && stepsRow(pr).includes('aria-expanded="true"'), "an open Checks step shows its list");
 ok(html.includes("3 passed or skipped") && !html.includes(">fmt<"), "passes fold into one row while a problem is listed");
 ok(html.includes('href="https://example.invalid/unit"'), "a check links to its log");
 ok(!html.includes("javascript:"), "a log link the page refuses is never drawn");
@@ -160,6 +163,9 @@ const green = { number: 10, check_list: [c("fmt", "passed"), c("unit", "passed")
 CHECKS_OPEN.add(checksKey(10, false));
 html = cardChecks(green);
 ok(html.includes(">fmt<") && !html.includes("passed or skipped"), "with nothing else to list, the passes are listed");
+ok(checksStep(green).word === "2/2" && checksStep(green).tone === "ok", "and the step counts them finished");
+ok(checksStep({ number: 12, check_list: [c("unit", "running")] }).tone === "run", "a check still going keeps the step running");
+ok(checksStep({ number: 13 }).word === "none" && !stepsRow({ number: 13 }).includes(`data-checks="13"`), "with no checks the step is no toggle");
 
 const hostile = { number: 11, check_list: [c("<img src=x>", "failed", { workflow: "<b>" })] };
 CHECKS_OPEN.add(checksKey(11, false));
@@ -234,7 +240,7 @@ else
     fail "the page does not draw the check strip as specified"
 fi
 
-grep -qF '${cardChecks(pr)}' "$PKG/web/js/queue.js" || fail "the deck card draws no check strip"
+grep -qF '${cardChecks(pr)}' "$PKG/web/js/queue.js" || fail "the deck card draws no check list"
 grep -qF 'renderPRChecks(' "$PKG/web/js/prview.js" || fail "the PR view draws no check strip"
 
 finish

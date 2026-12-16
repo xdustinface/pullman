@@ -432,6 +432,108 @@ expect "draft shown true" "on a draft it is, saying the command it runs"
 expect "declined Ship #412 at abc123? 0" "a press asks its confirm with the fields filled in, and declining runs nothing"
 expect 'confirmed /api/pr/run {"pr":"412","id":"ship","head":"abc123"}' "and confirming runs it by id with the head the confirm showed, the same call any other place can make"
 
+section "[[github.steps]]: a repo's own steps on every card"
+
+OUT=$(py '
+from pullman import snapshot
+from pullman.providers.github import to_pull_request
+gh = "name = \"rocket\"\n[github]\nrepo = \"a/b\"\n"
+step = "[[github.steps]]\nname = \"Self-review\"\ncheck = \"PR Hygiene\"\nwaiting_label = \"waiting-self-review\"\ndone_label = \"ready-for-human\"\nbuttons = [\"selfreview\"]\n"
+run = "[[actions.buttons]]\nid = \"selfreview\"\nlabel = \"Ready + self-reviewed\"\nrun = \"gh pr ready {pr}\"\nwhen = \"draft\"\n"
+def refused(text):
+    try:
+        load(text)
+        return "loaded"
+    except config.ConfigError as exc:
+        return "refused: " + str(exc).split(": ", 1)[1]
+cfg = load(gh + step + run)
+print("step", cfg.github.steps)
+print("bare", load(gh + "[[github.steps]]\nname = \"Lint\"\ncheck = \"lint\"\n").github.steps)
+print("none", load(gh).github.steps)
+print("typed", refused(gh + step + "[[actions.buttons]]\nid = \"selfreview\"\nlabel = \"x\"\ncommand = \"/x\"\n"))
+print("missing", refused(gh + step))
+print("no check", refused(gh + "[[github.steps]]\nname = \"Lint\"\n"))
+print("builtin", refused(gh + "[[github.steps]]\nname = \"checks\"\ncheck = \"x\"\n"))
+print("twice", refused(gh + "[[github.steps]]\nname = \"A\"\ncheck = \"x\"\n" * 2))
+print("many", refused(gh + "".join(f"[[github.steps]]\nname = \"S{i}\"\ncheck = \"x\"\n" for i in range(4))))
+print("long", refused(gh + "[[github.steps]]\nname = \"A very long step name\"\ncheck = \"x\"\n"))
+print("buttons", refused(gh + "[[github.steps]]\nname = \"A\"\ncheck = \"x\"\nbuttons = \"selfreview\"\n"))
+rollup = [{"name": "PR Hygiene", "status": "IN_PROGRESS"}, {"name": "unit", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+held = config.GitHubConfig(repo="a/b", self_review=config.SelfReviewConfig("PR Hygiene", "/self-reviewed", "waiting-self-review"), steps=cfg.github.steps)
+pr = to_pull_request({"number": 1, "statusCheckRollup": rollup}, held)
+print("held", [c["name"] for c in pr.check_list], pr.step_checks)
+print("unreported", to_pull_request({"number": 1, "statusCheckRollup": rollup[1:]}, held).step_checks)
+print("no steps", to_pull_request({"number": 1, "statusCheckRollup": rollup}, config.GitHubConfig(repo="a/b")).step_checks)
+board = snapshot.Board(cfg)
+print("snapshot", board.snapshot(blocking=True)["project"]["steps"])
+board.close()
+')
+expect "step (StepConfig(name='Self-review', check='PR Hygiene', waiting_label='waiting-self-review', done_label='ready-for-human', buttons=('selfreview',)),)" \
+	"a step names its check, the labels that overrule it and the run buttons it offers"
+expect "bare (StepConfig(name='Lint', check='lint', waiting_label='', done_label='', buttons=()),)" "only its name and check are required"
+expect "none ()" "and a board without steps has none"
+expect "typed refused: Self-review names 'selfreview', which is not an [[actions.buttons]] button with run" \
+	"a step offers only buttons the board runs itself, since a card has no session to type into"
+expect "missing refused: Self-review names 'selfreview', which is not an [[actions.buttons]] button with run" "and never a button that does not exist"
+expect "no check refused: check must be one line of text" "a step without a check is refused"
+expect "builtin refused: 'checks' names another step already" "as is one named like a step the board draws"
+expect "twice refused: 'A' names another step already" "or like another of its own"
+expect "many refused: a card has room for 3 steps, not 4" "a card takes three steps of the repo's own"
+expect "long refused: name 'A very long step name' is longer than 16 characters" "and a name has to fit its cell"
+expect "buttons refused: A's buttons must be a list of button ids" "buttons is a list"
+expect "held ['unit'] {'PR Hygiene': 'running'}" "a step reads its check even when the self-review holds that check out of the list"
+expect "unreported {}" "a check not reported yet has no state"
+expect "no steps None" "and a board without steps reads none"
+expect "snapshot [{'name': 'Self-review', 'check': 'PR Hygiene', 'waiting_label': 'waiting-self-review', 'done_label': 'ready-for-human', 'buttons': ['selfreview']}]" \
+	"the snapshot sends the steps to the page"
+
+if have node "the steps cannot be drawn"; then
+	OUT=$(page_js - --search '?fixture=1&verdict=checks' 2>&1 <<'JS'
+STATE = makeFixture(false);
+const pull = n => STATE.pulls.find(p => p.number === n);
+const show = n => cardSteps(pull(n)).map(s => `${s.label}:${s.tone}:${s.word}${s.run ? `>${s.run}` : ""}`).join(" ");
+console.log("done", show(412));
+console.log("waiting", show(409));
+console.log("draft", show(407));
+const own = (n, extra) => { Object.assign(pull(n), extra); return cardSteps(pull(n)).find(s => s.label === "Self-review"); };
+console.log("failed", own(409, { step_checks: { "PR Hygiene": "failed" } }).word);
+console.log("passed", own(409, { step_checks: { "PR Hygiene": "passed" }, labels: [] }).word);
+console.log("unreported", own(409, { step_checks: {} }).word);
+console.log("labelled done", own(407, { labels: ["ready-for-human"] }).run);
+const card = prCard(pull(403));
+console.log("labels", card.includes(">waiting-self-review<"), card.includes(">backend<"));
+console.log("press", prCard(pull(412)).includes("data-step-run"), prCard(Object.assign(pull(407), { labels: [] })).includes('data-step-run="selfreview" data-pr="407"'));
+const ran = [];
+globalThis.Element = class {};
+runButton = (id, n) => ran.push(`${id} ${n}`);
+const target = { dataset: { stepRun: "selfreview", pr: "407" }, closest: sel => (sel === "[data-step-run]" ? target : null) };
+let stopped = false;
+(document.listeners.click || []).forEach(fn => fn({ target, stopPropagation() { stopped = true; } }));
+console.log("click", ran.join(), stopped);
+JS
+)
+	expect "done Review:ok:approved Checks:ok:12/12 Self-review:ok:done Merge:ok:up to date" \
+		"on a checks board the card has no Gate step, and a step whose done label is on is done"
+	expect "waiting Review:idle:not yet Checks:ok:12/12 Self-review:warn:your turn Merge:ok:6 behind" \
+		"a step whose waiting label is on waits on the author, with no press on a pull request its draft-only button does not fit"
+	expect "draft Review:idle:not yet Checks:idle:none Self-review:idle:pending>selfreview Merge:ok:mergeable" \
+		"a draft offers the step's draft-only button"
+	expect "failed failed" "a failed check outranks the waiting label"
+	expect "passed done" "a passed check is done"
+	expect "unreported not yet" "a check not reported yet is not yet"
+	expect "labelled done null" "a step that is done offers no press"
+	expect "labels false true" "the card's labels leave out the ones a step reads"
+	expect "press false true" "only a step with a fitting button is drawn as a press, naming the button and the pull request"
+	expect "click selfreview 407 true" "and pressing it runs that button without opening the card"
+
+	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = makeFixture(false);
+console.log("gate", cardSteps(STATE.pulls.find(p => p.number === 412)).map(s => s.key).join(" "));
+JS
+)
+	expect "gate review gate checks merge" "a board whose gate decides the verdict has a Gate step and no steps of its own"
+fi
+
 section "[gate]: what Run gate runs and how artifacts are read"
 
 OUT=$(py '
@@ -813,7 +915,7 @@ JS
 	too_old() {
 		page_js - --search "$1" 2>&1 <<'JS'
 STATE = makeFixture(false);
-const warned = n => /<span class="t-warn"[^>]*>\d+ behind<\/span>/.test(prCard(STATE.pulls.find(p => p.number === n)));
+const warned = n => /class="step t-warn" data-step="merge"[\s\S]*?<span>\d+ behind<\/span>/.test(prCard(STATE.pulls.find(p => p.number === n)));
 console.log("old", warned(403));
 console.log("fresh", warned(409));
 JS
@@ -1276,28 +1378,31 @@ if have node "the verdict cannot be drawn"; then
 STATE = makeFixture(false);
 STATE.features.coordinator = false;
 renderQueueColumns();
-const cards = id => [...el(id).innerHTML.matchAll(/prnum">#(\d+)<\/span>[\s\S]*?(?:<div class="st t-(\w+)">([\s\S]*?)<\/div>)?\s*(?:<div class="checks">[\s\S]*?)?<div class="foot"/g)]
-  .map(m => `#${m[1]} ${m[2] || "-"} ${(m[3] || "").split(" · ").filter(w => !/behind|computing/.test(w)).join(" · ") || "-"}`);
+// Each card as its number, then each step's tone and word, the Merge step left out.
+const cards = id => el(id).innerHTML.split('data-pr-open="').slice(1).map(card => `#${parseInt(card, 10)} `
+  + [...card.matchAll(/class="step t-(\w+)[^"]*" data-step="([\w-]+)"[\s\S]*?<\/svg><span>([^<]*)<\/span>/g)]
+    .filter(m => ["review", "gate", "checks"].includes(m[2])).map(m => `${m[2]}:${m[1]}:${m[3]}`).join(" "));
 console.log("review|" + cards("b-ready").join("|"));
 console.log("active|" + cards("b-active").join("|"));
 console.log("caveat", el("mq-why").hidden, el("mq-caveat").textContent);
 JS
 	}
 	OUT=$(draw_verdict '?fixture=1&verdict=checks')
-	expect "review|#412 ok checks passing · approved|#409 ok checks passing|#403 ok checks passing|#401 ok checks passing|#410 ok checks passing · review required" \
-		"checks: passing pull requests wait in Review, worded with their checks and review"
-	expect "active|#405 bad checks failing (unit (node 20)) · changes requested|#415 warn checks running|#407 idle no checks" \
-		"failing, running and missing checks sit in progress, a failure naming its check"
+	expect "review|#412 review:ok:approved checks:ok:12/12|#409 review:idle:not yet checks:ok:12/12|#403 review:idle:not yet checks:ok:12/12|#401 review:idle:not yet checks:ok:12/12|#410 review:idle:not yet checks:ok:12/12" \
+		"checks: passing pull requests wait in Review, with no Gate step, their Checks and Review steps saying how they stand"
+	expect "active|#405 review:bad:changes checks:bad:1 failing|#415 review:idle:not yet checks:run:5/12|#407 review:idle:not yet checks:idle:none" \
+		"failing, running and missing checks sit in progress, each Checks step worded by its state"
 	expect 'caveat false Green here means every GitHub check passed on the head commit. A pull request with no checks is never green.' \
 		"and the note behind the info button says the checks decide, folded until asked for"
 	OUT=$(draw_verdict '?fixture=1&verdict=none')
-	expect "review|#412 idle approved|#409 idle -|#403 idle -|#401 idle -|#415 idle -|#410 idle review required|#407 - -" \
+	expect "review|#412 review:ok:approved checks:ok:12/12|#409 review:idle:not yet checks:ok:12/12|#403 review:idle:not yet checks:ok:12/12|#401 review:idle:not yet checks:ok:12/12|#415 review:idle:not yet checks:run:5/12|#410 review:idle:not yet checks:ok:12/12|#407 review:idle:not yet checks:idle:none" \
 		"none: every pull request up for review waits in Review"
-	expect "active|#405 idle changes requested" "and one with changes requested stays in progress"
+	expect "active|#405 review:bad:changes checks:bad:1 failing" "and one with changes requested stays in progress"
 	expect 'caveat false Nothing verifies a pull request on this board: green means it is up for review, and a draft or one with changes requested is not.' \
 		"and the note says nothing verifies one"
 	OUT=$(draw_verdict '?fixture=1')
-	expect "review|#412 ok gated|#409 ok gated|#403 ok gated" "artifacts: only gated pull requests wait in Review, as before"
+	expect "review|#412 review:ok:approved gate:ok:passed checks:ok:12/12|#409 review:idle:not yet gate:ok:passed checks:ok:12/12|#403 review:idle:not yet gate:ok:passed checks:ok:12/12" \
+		"artifacts: only gated pull requests wait in Review, as before, and each card has a Gate step"
 	expect 'caveat false Green here means a local gate artifact matches this exact tree. GitHub checks are shown but are not the source of truth.' \
 		"and the note speaks of the gate"
 	OUT=$(page_js - 2>&1 <<'JS'
@@ -2052,8 +2157,8 @@ if have node "the queue cannot be drawn"; then
 STATE = makeFixture(false);
 renderQueueColumns();
 const cards = el("b-ready").innerHTML + el("b-active").innerHTML + el("b-stale").innerHTML;
-const words = ["not gated", "gated ·", "gate stale", "gate skipped", "gated"].filter(w => cards.includes(w));
-console.log("cards", words.join(",") || "none", cards.includes("behind"));
+const gates = [...cards.matchAll(/data-step="gate"[\s\S]*?<\/svg><span>([^<]*)</g)].map(m => m[1]);
+console.log("cards", [...new Set(gates)].sort().join(",") || "none", cards.includes("behind"));
 console.log("header", el("mq-why").hidden, /gate artifact/.test(el("mq-caveat").textContent));
 PRVIEW = 412; el("pv-device").options = [];
 renderPRView();
@@ -2061,10 +2166,10 @@ console.log("prview", JSON.stringify(el("pv-state").textContent || ""));
 JS
 	}
 	OUT=$(draw_queue '?fixture=1')
-	expect "cards not gated,gated ·,gate stale,gate skipped,gated true" "with a gate, the cards word their verdicts"
+	expect "cards not run,passed,skipped,stale true" "with a gate, each card has a Gate step worded with its verdict"
 	expect 'header false true' "and the note behind the info button speaks of the gate"
 	OUT=$(draw_queue '?fixture=1&features=github')
-	expect "cards none true" "without one, a card says how far behind it is and nothing about a gate"
+	expect "cards none true" "without one, a card has no Gate step and still says how far behind it is"
 	expect 'header false false' "and without one the note never mentions a gate"
 fi
 

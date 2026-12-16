@@ -142,15 +142,20 @@ function stableOrder(column, list) {
   return list;
 }
 
-const COPY_GLYPH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">`
-  + `<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1.5 1.5 0 0 0-1.5-1.5H4a1.5 1.5 0 0 0-1.5 1.5V9A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>`;
+// The pin, clock and GitHub mark on a pull request card. The GitHub mark is from GitHub's
+// Octicons, MIT licensed: see vendor/LICENSE-octicons.txt.
+const PIN_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`
+  + `<path d="M9.8 2.2l4 4-1.6.6-2.6 2.6.3 2.9-1.1 1.1L2.6 7.2l1.1-1.1 2.9.3 2.6-2.6z"/><path d="M5.2 10.8L2 14"/></svg>`;
+const CLOCK_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">`
+  + `<circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg>`;
+const GITHUB_ICON = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>`;
 
 const BIN_GLYPH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">`
   + `<path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.8 7.2v3.8M9.2 7.2v3.8"/></svg>`;
 
+// The number is its own copy button, so a click copies it rather than opening the card.
 function prNumber(number) {
-  return `<span class="prnum">#${number}</span><button class="copybtn" data-copy="#${number}"`
-    + ` title="Copy #${number}" aria-label="Copy #${number}">${COPY_GLYPH}</button>`;
+  return `<button data-copy="#${number}" title="Copy #${number}" class="prnum">#${number}</button>`;
 }
 
 /* Whether a green gate pass ran too many commits behind the trunk to say anything about
@@ -178,43 +183,142 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
       : `<button class="dismiss" data-pr-dismiss="${pr.number}" title="Remove this card and end its sessions">✕</button>`;
     return `<div class="card gonecard ${goneClass}" data-pr-open="${pr.number}"
         style="cursor:pointer" title="${esc(pr.title)}">
-      <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_GLYPH}</span> ` : ""}${prNumber(pr.number)}<span class="chip ${goneClass}">${goneWord}</span>
+      <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_ICON}</span> ` : ""}${prNumber(pr.number)}<span class="chip ${goneClass}">${goneWord}</span>
         ${leave}</div>
       <h5>${esc(pr.title)}</h5>
       ${/* The work sessions that opened this pull request. */
         foldedRows(pr.number, false)}</div>`;
   }
-  const tone = VERDICT_TONE[pr.verdict] || "idle";
-  const behind = pr.behind_trunk == null ? ""
-    : passTooOld(pr)
-    ? `<span class="t-warn" title="The gate passed this far behind ${esc(pr.base || "the trunk")}, too far to say how the merged result behaves.">${pr.behind_trunk} behind</span>`
-    : `${pr.behind_trunk} behind`;
-  // A conflict has its own badge and is not repeated here. `behind` is markup already.
-  const state = [esc(verdictWord(pr)), behind,
-                 pr.mergeable === "UNKNOWN" ? "merge state computing" : ""]
-    .filter(Boolean).join(" · ");
   const wf = wfDisplay(pr.number);
   const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
   // A card under Needs you stays there whoever has it, so only its button moves it.
   const drags = !lead && panel("github").present && canHand(pr);
-  return `<div class="card ${extraClass || ""} ${wf ? "wf-" + wf.tone : ""}" data-pr-open="${pr.number}"${drags ? ` draggable="true"` : ""}
+  return `<div class="card ${extraClass || ""} prcard" data-pr-open="${pr.number}"${drags ? ` draggable="true"` : ""}
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     ${lead}
-    <div class="n"><button
-      class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
-      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_GLYPH}</button>${prNumber(pr.number)}${authorMark(pr)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}</div>
+    <div class="n">${prNumber(pr.number)}${authorMark(pr)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}
+      <span class="sp"></span>${diffStat(pr)}<button class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
+      title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_ICON}</button></div>
     <h5>${esc(pr.title)}</h5>
     ${note ? `<div class="why">${esc(note)}</div>` : ""}
     ${branchLine(pr)}
-    ${lead ? "" : wfStrip(pr.number)}
-    ${foldedRows(pr.number)}
-    ${state ? `<div class="st t-${tone}">${state}</div>` : ""}
+    ${stepsRow(pr)}
     ${cardChecks(pr)}
+    ${!lead && wf && wf.rank === 2 ? wfStrip(pr.number) : ""}
+    ${foldedRows(pr.number)}
     ${act}
-    <div class="foot">${stalled && !lead ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}${diffStat(pr, "chip mono")}
-      <span class="chip mono">${ageSpan(pr.updated_ts, "", true)}</span>
-      ${(pr.labels || []).slice(0, 3).map(l => `<span class="chip">${esc(l)}</span>`).join("")}
-      ${extLink(pr.url, `class="chip open"`, "GitHub ↗", "")}${handButton(pr)}</div></div>`;
+    <div class="foot"><span class="age" title="Last updated">${CLOCK_ICON}${ageSpan(pr.updated_ts, "", true)}</span>
+      ${stalled && !lead ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}
+      ${cardLabels(pr).slice(0, 3).map(l => `<span class="label">${esc(l)}</span>`).join("")}
+      <span class="sp"></span>${extLink(pr.url, `class="ghlink" title="Open on GitHub"`, GITHUB_ICON, "")}${handButton(pr)}</div></div>`;
+}
+
+/* --- a pull request's steps ---------------------------------------------
+   Review, Gate, Checks and Merge as fixed cells under the title, so each sits in the same place
+   on every card. The repo's own `[[github.steps]]` come before Merge. Gate shows only on a board
+   whose local gate decides the verdict, since on any other the checks do. */
+
+const GATE_WORD = {
+  verified: "passed", failed: "failed", mutated: "mutated", stale: "stale", skipped: "skipped",
+  blocked: "never ran", superseded: "stood down", unverified: "not run", no_worktree: "no worktree",
+};
+
+function reviewStep(pr) {
+  const flow = WFLOW[String(pr.number)] || {}, cv = flow.converge || {};
+  const wf = wfDisplay(pr.number);
+  const said = String(cv.verdict || "").toUpperCase();
+  const step = (tone, word) => ({ key: "review", label: "Review", tone, word,
+    detail: wf ? wf.label : REVIEW_WORD[pr.review] || "Nothing has reviewed it yet" });
+  if (cv.running || flow.converge_session === "running" || flow.review === "running")
+    return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
+  if (cv.stop === "needs-input" && !cv.stale) return step("warn", "asks you");
+  if (wf && wf.rank === 2) return step(wf.tone, wf.tone === "bad" ? "stopped" : "needs you");
+  if ((said === "READY" && !cv.stale) || (flow.review === "ready" && !flow.review_stale)) return step("ok", "ready");
+  if (pr.review === "APPROVED") return step("ok", "approved");
+  if (pr.review === "CHANGES_REQUESTED") return step("bad", "changes");
+  return step("idle", "not yet");
+}
+
+function gateStep(pr) {
+  return { key: "gate", label: "Gate", tone: VERDICT_TONE[pr.verdict] || "idle",
+    word: GATE_WORD[pr.verdict] || pr.verdict, detail: pr.verdict_detail || verdictWord(pr) };
+}
+
+function checksStep(pr) {
+  const list = pr.check_list || [];
+  const failing = list.filter(c => c.state === "failed").map(checkLabel);
+  const step = (tone, word) => ({ key: "checks", label: "Checks", tone, word,
+    detail: !list.length ? "No checks on the head commit"
+      : failing.length ? `${checkSummary(list)}. Failing: ${failing.join(", ")}` : checkSummary(list),
+    open: list.length ? checksKey(pr.number, false) : null });
+  if (!list.length) return step("idle", "none");
+  const n = checkCounts(list), done = `${list.filter(checkDone).length}/${list.length}`;
+  if (n.failed) return step("bad", `${n.failed} failing`);
+  return step(n.running || n.pending || n.queued ? "run" : "ok", done);
+}
+
+function mergeStep(pr) {
+  const base = pr.base || "its base", behind = pr.behind_trunk;
+  const step = (tone, word, detail) => ({ key: "merge", label: "Merge", tone, word, detail });
+  if (pr.mergeable === "CONFLICTING") return step("bad", "rebase", `Conflicts with ${base}. Rebase it, or merge ${base} in.`);
+  if (pr.mergeable === "UNKNOWN") return step("run", "computing", "GitHub has its merge state computing, so whether it merges is not known yet");
+  if (pr.base && !isTrunk(pr.base)) return step("warn", "stacked", `Targets ${base}, so merging it does not land on the trunk`);
+  if (passTooOld(pr))
+    return step("warn", `${behind} behind`, `The gate passed ${behind} commits behind ${base}, too far to say how the merged result behaves.`);
+  if (behind) return step("ok", `${behind} behind`, `${behind} commits behind ${base}`);
+  return step("ok", behind === 0 ? "up to date" : "mergeable", behind === 0 ? `Level with ${base}` : `Merges into ${base}`);
+}
+
+/* A `[[github.steps]]` step: its check's state, which its labels can overrule, and the first of
+   its run buttons that fits the pull request while it is not done. */
+function ownStep(pr, own) {
+  const labels = pr.labels || [];
+  const state = (pr.step_checks || {})[own.check];
+  const [tone, word, detail] = own.done_label && labels.includes(own.done_label) ? ["ok", "done", `Labelled ${own.done_label}`]
+    : state === "failed" ? ["bad", "failed", `${own.check} failed`]
+    : own.waiting_label && labels.includes(own.waiting_label) ? ["warn", "your turn", `${own.check} waits on you`]
+    : state === "passed" || state === "skipped" ? ["ok", "done", `${own.check} passed`]
+    : state ? ["idle", CHECK_WORD[state] || state, `${own.check} is ${CHECK_WORD[state] || state}`]
+    : ["idle", "not yet", `${own.check} has not reported on the head commit`];
+  const press = tone === "ok" ? null : (own.buttons || [])
+    .map(id => prActions().find(a => a.custom && a.id === id)).find(b => b && b.run && buttonFits(b, pr));
+  return { key: `own-${own.name}`, label: own.name, tone, word,
+    detail: press ? `${detail}. Click to run ${press.label}` : detail, run: press ? press.id : null };
+}
+
+// The labels a card lists, less those a step already reads.
+function cardLabels(pr) {
+  const read = new Set((((STATE && STATE.project) || {}).steps || []).flatMap(s => [s.waiting_label, s.done_label]));
+  return (pr.labels || []).filter(l => !read.has(l));
+}
+
+function cardSteps(pr) {
+  const own = ((STATE && STATE.project) || {}).steps || [];
+  return [reviewStep(pr), feature("gate_verdicts") ? gateStep(pr) : null, checksStep(pr),
+    ...own.map(s => ownStep(pr, s)), mergeStep(pr)].filter(Boolean);
+}
+
+const STEP_ICON = {
+  ok: `<path d="M3.5 8.4l3 3 6-6.6"/>`,
+  bad: `<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>`,
+  warn: `<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.6v2.8M8 11.3v.1"/>`,
+  run: `<circle cx="8" cy="8" r="3.2" fill="currentColor" stroke="none"/>`,
+  idle: `<circle cx="8" cy="8" r="4.6" stroke-dasharray="2.2 2"/>`,
+};
+const stepIcon = tone => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"`
+  + ` stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${STEP_ICON[tone] || STEP_ICON.idle}</svg>`;
+
+// A Checks cell opens the check list and a step with a run button presses it. Any other cell is
+// a plain cell, so a click on it opens the pull request like the rest of the card.
+function stepsRow(pr) {
+  const steps = cardSteps(pr);
+  return `<div class="steps" style="grid-template-columns: repeat(${steps.length}, minmax(0, 1fr))">${steps.map(s => {
+    const press = s.open ? ` data-checks="${esc(s.open)}" aria-expanded="${CHECKS_OPEN.has(s.open)}"`
+      : s.run ? ` data-step-run="${esc(s.run)}" data-pr="${pr.number}"` : "";
+    const tag = press ? "button" : "div";
+    return `<${tag} class="step t-${s.tone}${s.run ? " press" : ""}" data-step="${esc(s.key)}"${press} title="${esc(s.detail)}">`
+      + `<span class="cap">${esc(s.label)}</span><span class="val">${stepIcon(s.tone)}<span>${esc(s.word)}</span></span></${tag}>`;
+  }).join("")}</div>`;
 }
 
 // The card being dragged between Coordinated and WIP, by number.
