@@ -58,6 +58,9 @@ async function loadPulls(page) {
     body = { error: `the board did not answer: ${err.message || err}` };
   }
   if (seq !== PULLS.seq) return;
+  // A page past the end, once pull requests have closed, reads the last page instead.
+  const last = body.pages || 1;
+  if (!body.error && page > last && !(body.results || []).length) { loadPulls(last); return; }
   // The tab's count is the total of the unfiltered open ones, so only that read sets or drops it.
   const counted = PULL_SHOW.state === "open" && !pullsFiltered();
   PULLS = body.error

@@ -109,6 +109,15 @@ document.querySelectorAll = sel => sel === "[data-pull-count]" ? [tab] : [];
   check("an author picked from the page shows as the filter's value",
     el("pull-filters").innerHTML.includes("Author: octocat"), el("pull-filters").innerHTML);
 
+  click({ "data-pull-page": "3" });
+  answer(asked.length - 1, { ok: true, total: 30, page: 3, pages: 2, results: [] });
+  await settle();
+  check("a page gone past the end reads the last page instead",
+    asked[asked.length - 1].url.startsWith("/api/pulls?page=2&"), asked[asked.length - 1].url);
+  answer(asked.length - 1, { ok: true, total: 30, page: 2, pages: 2, results: [row(8)] });
+  await settle();
+  check("and draws its rows", list().includes("#8") && /aria-current="page">2</.test(list()), list());
+
   check("a title is drawn as text", !pullRowHTML(row(5, { title: "<img src=x>" }), false).includes("<img"));
   check("an author is drawn as text", !pullRowHTML(row(5, { author: "<b>x</b>" }), false).includes("<b>x"));
   check("the pages around the current one, with gaps to the ends",
