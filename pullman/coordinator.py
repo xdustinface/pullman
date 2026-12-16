@@ -342,7 +342,7 @@ def remember_pass(memory: dict, now: float, kind: str, woke: list[str] = ()) -> 
 def _log_lines() -> list[tuple[float, str]]:
     """The end of the session's log as (time, text), oldest first.
 
-    A line without a time continues the one before it. The first line of the read
+    A line without a valid time continues the one before it. The first line of the read
     is dropped when the read starts mid-file, since it is likely cut.
     """
     path = directory() / LOG
@@ -360,9 +360,14 @@ def _log_lines() -> list[tuple[float, str]]:
     for row in rows:
         found = STAMP.match(row)
         if found:
-            at = datetime.strptime(found[1], "%Y-%m-%dT%H:%M:%S%z").timestamp()
-            out.append((at, found[2].strip()))
-        elif out and row.strip():
+            try:
+                at = datetime.strptime(found[1], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+            except ValueError:
+                at = None
+            if at is not None:
+                out.append((at, found[2].strip()))
+                continue
+        if out and row.strip():
             out[-1] = (out[-1][0], f"{out[-1][1]} {row.strip()}")
     return out
 
