@@ -600,12 +600,22 @@ function setViewHash(hash) {
 // `runner` is still accepted.
 const RUNNER_HASH = /^runner(?:=([A-Za-z0-9_.-]+))?$/;
 
+// The PR view's tab follows a slash. Session, the tab it opens on, is left out.
+const PR_HASH = /^pr=(\d+)(?:\/([a-z]+))?$/;
+
+/* The hash for what the PR view shows. A work session shows there too, without tabs. */
+function prViewHash() {
+  const work = String(PRVIEW).match(/^work:(.+)$/);
+  if (work) return `work=${work[1]}`;
+  return `pr=${PRVIEW}${PR_TAB === "session" ? "" : `/${PR_TAB}`}`;
+}
+
 function openViewForHash(h) {
-  const pr = h.match(/^pr=(\d+)$/);
+  const pr = h.match(PR_HASH);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
   const settings = h.match(/^settings(?:=([a-z]+))?$/);
-  if (pr) openPRView(pr[1]);
+  if (pr) { openPRView(pr[1]); if (pr[2]) showPRTab(pr[2]); }
   else if (work && work[1] === sessionNames().ask) openAsk(false);
   else if (work && work[1] === sessionNames().coordinator) openCoordinator(false);
   else if (work) openWorkSession(work[1]);
@@ -619,8 +629,14 @@ function openViewForHash(h) {
   else setViewHash("");
 }
 
+/* A view open over the main panel hides which panel tab was under it, so that tab
+   comes back first. A hash naming a panel tab, or none, decides it alone. */
 function restoreView() {
-  openViewForHash(location.hash.replace(/^#/, ""));
+  const h = location.hash.replace(/^#/, "");
+  let deck = null;
+  try { deck = sessionStorage.getItem(DECK_KEY); } catch { /* storage may be blocked */ }
+  if (h && h !== "issues" && h !== "worktab" && deck) showDeck(deck);
+  openViewForHash(h);
 }
 
 /* `kind` names the session to attach first, such as the one a Needs you card asks from. */
@@ -973,6 +989,7 @@ const pvIcon = path => `<svg class="pvicon" viewBox="0 0 16 16" aria-hidden="tru
 function showPRTab(tab) {
   if (!PR_TABS.some(t => t[0] === tab)) return;
   PR_TAB = tab;
+  setViewHash(prViewHash());
   REVIEW_POP.open = false;
   document.querySelectorAll("#prviewbody [data-pv-pane]").forEach(pane => {
     pane.hidden = pane.dataset.pvPane !== tab;

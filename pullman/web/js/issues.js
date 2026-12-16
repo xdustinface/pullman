@@ -326,11 +326,16 @@ function refreshIssues() {
   if (!ISSUES.busy && Date.now() - ISSUES.at >= every) loadIssues();
 }
 
+// The main panel's tab, kept for a reload of this browser tab. The hash cannot hold it
+// while a view such as a pull request is open over the panel.
+const DECK_KEY = "board.deck";
+
 /* Shows one of the main panel's tabs: "queue", "review", "issues" or "work". */
 function showDeck(tab) {
   REVIEW_ON = tab === "review" && feature("to_review");
   ISSUES_ON = tab === "issues";
   WORK_ON = tab === "work";
+  try { sessionStorage.setItem(DECK_KEY, tab); } catch { /* storage may be blocked */ }
   closeIssueMenu();
   closeWorkMenu();
   setViewHash("");
