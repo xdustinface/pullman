@@ -472,7 +472,7 @@ function renderStaleToggle(count) {
    without pressing it. */
 function renderShowToggle(id, shown, label, count, title) {
   const btn = el(id);
-  btn.innerHTML = `<span class="cbox" aria-hidden="true"></span>${label} <span class="mono">${count}</span>`;
+  btn.innerHTML = `<span class="cbox" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.6 9.6 3.6"/></svg></span>${label} <span class="mono">${count}</span>`;
   btn.title = title;
   btn.setAttribute("aria-checked", String(shown));
 }

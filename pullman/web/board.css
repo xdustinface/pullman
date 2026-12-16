@@ -1647,9 +1647,12 @@ div.agworkh:hover { background: none; }
 .ibar .rbtn.tiny.cbtn[aria-checked="true"] { color: var(--ink); }
 .ibar .rbtn.tiny.cbtn[hidden] { display: none; }
 .cbtn .mono { font-size: 11px; color: var(--faint); }
-.cbox { width: 14px; height: 14px; flex: none; border: 1.5px solid var(--faint); border-radius: 3px; background: var(--surf); }
-.cbtn[aria-checked="true"] .cbox { border-color: var(--accent);
-  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6 9.6 3.6' fill='none' stroke='white' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat; }
+.cbox { display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none;
+  border: 1.5px solid var(--faint); border-radius: 3px; background: var(--surf); }
+.cbox svg { width: 10px; height: 10px; fill: none; stroke: white; stroke-width: 1.9;
+  stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
+.cbtn[aria-checked="true"] .cbox { border-color: var(--accent); background: var(--accent); }
+.cbtn[aria-checked="true"] .cbox svg { visibility: visible; }
 .infobtn { display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--faint); font: 600 13px var(--ui); cursor: pointer; }
 .infobtn:hover, .infobtn[aria-expanded="true"] { color: var(--accent); background: var(--accent-wash); }
