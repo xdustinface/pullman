@@ -416,6 +416,15 @@ def read_log() -> list[dict]:
     return merged[:PASS_HISTORY]
 
 
+def start(repo_root: Path, prompt: str, **options: object) -> common.ActionResult:
+    """Opens the coordinator with `work.start_coordinator`, under `_send_lock`.
+
+    A session started here is typed its launch prompt, which must not merge with a `tell`.
+    """
+    with _send_lock:
+        return work.start_coordinator(repo_root, prompt, **options)
+
+
 def tell(text: str, engine: object | None = None, now: float | None = None) -> common.ActionResult:
     """Types the operator's message into the coordinator, and records it for the board's view."""
     text = text.strip()
@@ -627,7 +636,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         # hangs or fails still pushes the next one back.
         store(memory)
         try:
-            work.start_coordinator(
+            start(
                 board.cfg.repo_root,
                 launch_message(
                     lines, checkout, fresh if full else [p["text"] for p in problems], merge
@@ -648,7 +657,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         memory.update(passed, floor=None)
         store(memory)
         try:
-            work.start_coordinator(
+            start(
                 board.cfg.repo_root,
                 launch_message(lines, checkout, fresh, merge),
                 fresh=True,

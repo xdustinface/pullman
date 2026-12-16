@@ -82,7 +82,7 @@ from .actions.queue import reprioritize
 from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
-from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
+from .actions.work import backlog_action, start_ask, todo_action
 from .agent_driver import AgentError, LogTail, log_path
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
@@ -705,7 +705,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         prompt = coordinator.launch_message(
             lines, todos.main_checkout(board.cfg.repo_root), merge=coordinator.merging(cfg)
         )
-        result = start_coordinator(
+        result = coordinator.start(
             board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
         )
         board.forget_sessions()
