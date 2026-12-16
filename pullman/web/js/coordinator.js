@@ -12,9 +12,9 @@ let COORD_LOG = null;
 let COORD_LOG_KEY = null;
 // Passes the reader folded or unfolded, by start time. Only the newest starts open.
 const COORD_FOLD = new Map();
-// Answers sent, by question, until the coordinator's report drops the question.
+// Answers sent, by `coordKey`, until the coordinator's report drops the question.
 const COORD_ANSWERED = new Map();
-// What the reader typed or ticked on a question card, by question. Kept out of the
+// What the reader typed or ticked on a question card, by `coordKey`. Kept out of the
 // drawn markup, so a redraw never moves the caret, and put back after one.
 const COORD_OWN = new Map();
 const COORD_KEEP = new Set();
@@ -24,6 +24,8 @@ const KEEP_RULING = "Keep this as a standing ruling.";
 const isCoordSession = session => !!session && session === sessionNames().coordinator;
 const coordState = () => (STATE && STATE.coordinator) || null;
 const capFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+// A question's key. The same wording can be asked about two pull requests.
+const coordKey = need => `${need.pr}|${need.question}`;
 
 /* The view's body: the briefing, and the terminal it hides until asked for. */
 function coordViewHTML() {
@@ -77,10 +79,10 @@ function coordDraw(id, html, after) {
 function restoreCoordInputs(node) {
   const needs = ((coordState() || {}).report || {}).needs_you || [];
   node.querySelectorAll("[data-coown]").forEach(input => {
-    input.value = COORD_OWN.get(needs[+input.dataset.coown].question) || "";
+    input.value = COORD_OWN.get(coordKey(needs[+input.dataset.coown])) || "";
   });
   node.querySelectorAll("[data-cokeep]").forEach(box => {
-    box.checked = COORD_KEEP.has(needs[+box.dataset.cokeep].question);
+    box.checked = COORD_KEEP.has(coordKey(needs[+box.dataset.cokeep]));
   });
 }
 
@@ -141,12 +143,12 @@ function coordReady(c) {
 
 function coordNeeds(c) {
   const needs = (c.report || {}).needs_you || [];
-  for (const q of [...COORD_ANSWERED.keys()]) if (!needs.some(n => n.question === q)) COORD_ANSWERED.delete(q);
+  for (const k of [...COORD_ANSWERED.keys()]) if (!needs.some(n => coordKey(n) === k)) COORD_ANSWERED.delete(k);
   if (!needs.length) return "";
-  const waiting = needs.filter(n => !COORD_ANSWERED.has(n.question)).length;
+  const waiting = needs.filter(n => !COORD_ANSWERED.has(coordKey(n))).length;
   const cards = needs.map((n, i) => {
     const about = n.pr ? `${mdInline(`#${n.pr}`)} ${esc((prByNumber(n.pr) || {}).title || "")}` : "Not about one pull request";
-    const sent = COORD_ANSWERED.get(n.question);
+    const sent = COORD_ANSWERED.get(coordKey(n));
     if (sent != null) {
       return `<div class="cvanswered"><span class="ok">✓</span><span>${about}</span>`
         + `<span class="a">Answered: ${esc(sent)}</span></div>`;
@@ -263,10 +265,11 @@ function coordAnswerText(need, answer, keep) {
 async function answerCoordinator(index, answer) {
   const need = (((coordState() || {}).report || {}).needs_you || [])[index];
   if (!need || !answer.trim()) return;
-  if (!await tellCoordinator(coordAnswerText(need, answer.trim(), COORD_KEEP.has(need.question)))) return;
-  COORD_ANSWERED.set(need.question, answer.trim());
-  COORD_OWN.delete(need.question);
-  COORD_KEEP.delete(need.question);
+  const key = coordKey(need);
+  if (!await tellCoordinator(coordAnswerText(need, answer.trim(), COORD_KEEP.has(key)))) return;
+  COORD_ANSWERED.set(key, answer.trim());
+  COORD_OWN.delete(key);
+  COORD_KEEP.delete(key);
   renderCoordView();
 }
 
@@ -325,10 +328,10 @@ document.addEventListener("input", ev => {
   const t = ev.target;
   if (!t.closest || !t.closest("#pv-coord")) return;
   const needs = ((coordState() || {}).report || {}).needs_you || [];
-  if (t.dataset.coown != null && needs[+t.dataset.coown]) COORD_OWN.set(needs[+t.dataset.coown].question, t.value);
+  if (t.dataset.coown != null && needs[+t.dataset.coown]) COORD_OWN.set(coordKey(needs[+t.dataset.coown]), t.value);
   if (t.dataset.cokeep != null && needs[+t.dataset.cokeep]) {
-    const q = needs[+t.dataset.cokeep].question;
-    if (t.checked) COORD_KEEP.add(q); else COORD_KEEP.delete(q);
+    const key = coordKey(needs[+t.dataset.cokeep]);
+    if (t.checked) COORD_KEEP.add(key); else COORD_KEEP.delete(key);
   }
 });
 

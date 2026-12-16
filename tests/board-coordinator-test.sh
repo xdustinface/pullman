@@ -233,8 +233,10 @@ console.log("status", text(coordStatus(c, 1000)));
 console.log("dead", text(coordStatus({ merge: false, supervisor: { state: "ended", next_spawn_at: 1030 } }, 1000)));
 const needs = coordNeeds(c);
 console.log("asks", (needs.match(/data-coact="answer"/g) || []).length, (needs.match(/Recommended/g) || []).length, (needs.match(/data-coown/g) || []).length);
-COORD_ANSWERED.set("Fix it first?", "Yes");
+COORD_ANSWERED.set(coordKey(c.report.needs_you[0]), "Yes");
 console.log("answered", text(coordNeeds(c)).includes("Answered: Yes"), text(coordNeeds(c)).includes("1 waiting"));
+const twin = { report: { needs_you: [{ pr: 7, question: "Fix it first?", options: [] }, ...c.report.needs_you] } };
+console.log("twin", text(coordNeeds(twin)).includes("2 waiting"));
 c.report.needs_you = c.report.needs_you.slice(1);
 coordNeeds(c);
 console.log("forgotten", COORD_ANSWERED.size);
@@ -257,6 +259,7 @@ expect "status Resting since its pass 100s ago · next heartbeat in 600s · merg
 expect "dead Not running, starts again in 30s · merging is off Turn on" "and when it is down, when it starts again"
 expect "asks 2 1 2" "each question offers its answers, the first marked recommended, and a field for own words"
 expect "answered true true" "an answered question folds to its answer and stops counting as waiting"
+expect "twin true" "the same question about another pull request still waits"
 expect "forgotten 0" "and is forgotten once the coordinator drops it"
 expect 'answer "Answer to your question on #8: \"Fix it first?\"\nMy answer: Yes\nKeep this as a standing ruling."' "an answer carries its question, and a kept one asks for a standing ruling"
 expect 'plain-answer "Answer to your question: \"Start #12?\"\nMy answer: Leave it"' "and one about no pull request says so by naming none"
