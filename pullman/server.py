@@ -923,6 +923,7 @@ class BoardHandler(BaseHTTPRequestHandler):
                 (snap.get("pulls") or []) + (snap.get("review_pulls") or []),
                 cwd=todos.main_checkout(board.cfg.repo_root),
                 repo=board.cfg.github.repo if board.cfg.github else None,
+                head=str(payload.get("head") or ""),
             )
         finally:
             # After a failure too, since a command that failed halfway may have changed GitHub.

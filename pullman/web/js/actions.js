@@ -202,7 +202,9 @@ async function runButton(id, number) {
   RUN_PENDING.add(key);
   toast(`${spec.label} on #${number}…`);
   try {
-    await postJson("/api/pr/run", { pr: String(number), id }, `${spec.label} could not run on #${number}`);
+    // The head the confirm showed, so the server refuses a run on a commit pushed since.
+    const head = (pr && pr.head_sha) || "";
+    await postJson("/api/pr/run", { pr: String(number), id, head }, `${spec.label} could not run on #${number}`);
   } finally {
     RUN_PENDING.delete(key);
   }

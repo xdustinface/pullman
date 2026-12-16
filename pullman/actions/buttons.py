@@ -22,12 +22,20 @@ def when_refusal(button: ActionButton, pr: str, pull: dict) -> str | None:
 
 
 def run_button(
-    action: str, pr: str, actions: ActionsConfig, pulls: list[dict], *, cwd: Path, repo: str | None
+    action: str,
+    pr: str,
+    actions: ActionsConfig,
+    pulls: list[dict],
+    *,
+    cwd: Path,
+    repo: str | None,
+    head: str = "",
 ) -> str:
     """Runs the button's `run` in `cwd` and returns what to tell the reader.
 
     Each `{field}` becomes a `$PULLMAN_<FIELD>` variable, so a value never reaches the
-    shell as code. `GH_REPO` points `gh` at the board's repository.
+    shell as code. `GH_REPO` points `gh` at the board's repository. A given `head` is the
+    commit the reader saw, and the run is refused once the pull request has moved past it.
     """
     button = actions.button(action)
     if button is None or not button.run:
@@ -35,6 +43,8 @@ def run_button(
     pull = find_pull(pulls, pr)
     if pull is None:
         raise ActionError(f"#{pr} is not on the board", 404)
+    if head and head != pull.get("head_sha"):
+        raise ActionError(f"#{pr} moved to a new commit since you read it", 409)
     refusal = when_refusal(button, pr, pull)
     if refusal:
         raise ActionError(refusal, 409)

@@ -353,8 +353,13 @@ cfg = lambda run, when="": config.ActionsConfig(buttons=(config.ActionButton("sh
 sha = "a" * 40
 pulls = [{"number": 7, "branch": "feat/x; touch pwned", "base": "dev", "draft": True, "head_sha": sha},
          {"number": 8, "branch": "feat/y", "base": "dev", "draft": False}]
-said = buttons.run_button("ship", "7", cfg("printf %s\\| {pr} \"/self-reviewed {head}\" {branch} \"$GH_REPO\" > out"), pulls, cwd=tree, repo="o/r")
+said = buttons.run_button("ship", "7", cfg("printf %s\\| {pr} \"/self-reviewed {head}\" {branch} \"$GH_REPO\" > out"), pulls, cwd=tree, repo="o/r", head=sha)
 print("ran", said, "|", (tree / "out").read_text(), "|", (tree / "pwned").exists())
+try:
+    buttons.run_button("ship", "7", cfg("touch moved"), pulls, cwd=tree, repo=None, head="b" * 40)
+    print("moved ran")
+except common.ActionError as exc:
+    print("moved", exc.status, exc, (tree / "moved").exists())
 for label, acts, pr in (
     ("not draft", cfg("true", "draft"), "8"), ("not ready", cfg("true", "ready"), "7"),
     ("no head", cfg("echo {head}"), "8"), ("unknown pr", cfg("true"), "9"),
@@ -379,6 +384,7 @@ for pr in ("7", "8"):
 ')
 expect "ran Ship ran on #7 | 7|/self-reviewed $(printf 'a%.0s' $(seq 40))|feat/x; touch pwned|o/r| | False" \
 	"a run button fills each field in through a variable, so a branch carrying shell code stays text, and gh is pointed at the board's repository"
+expect "moved 409 #7 moved to a new commit since you read it False" "a head the reader saw that is no longer the pull request's stops the run before anything runs"
 expect "not draft 409 Ship is for a draft, and #8 is not one" "a draft-only button refuses a pull request that is ready"
 expect "not ready 409 Ship is for a pull request ready for review, and #7 is a draft" "and a ready-only one refuses a draft"
 expect "no head 409 #8's head is not known yet, so Ship cannot run" "a field the board has not read stops it before anything runs"
@@ -418,7 +424,7 @@ JS
 expect "ready hidden" "a draft-only run button is not drawn on a pull request that is ready"
 expect "draft shown true" "on a draft it is, saying the command it runs"
 expect "declined Ship #412 at abc123? 0" "a press asks its confirm with the fields filled in, and declining runs nothing"
-expect 'confirmed /api/pr/run {"pr":"412","id":"ship"}' "and confirming runs it by id, the same call any other place can make"
+expect 'confirmed /api/pr/run {"pr":"412","id":"ship","head":"abc123"}' "and confirming runs it by id with the head the confirm showed, the same call any other place can make"
 
 section "[gate]: what Run gate runs and how artifacts are read"
 

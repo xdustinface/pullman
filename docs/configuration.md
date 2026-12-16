@@ -216,7 +216,7 @@ command = "/audit {pr}"
 hint    = "Read-only audit of the change"
 ```
 
-In `run`, each field reaches the shell as a variable, so a branch name can never run as code. Write a field bare or inside double quotes. Inside single quotes it stays unexpanded. For example, a button that takes a draft out of draft and posts the author's self-review for the exact commit you read:
+In `run`, each field reaches the shell as a variable, so a branch name can never run as code. Write a field bare or inside double quotes. Inside single quotes it stays unexpanded. The board refuses the run when the pull request got a new commit after the page showed it. For example, a button that takes a draft out of draft and posts the author's self-review for the exact commit you read:
 
 ```toml
 [[actions.buttons]]
