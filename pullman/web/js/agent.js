@@ -44,8 +44,9 @@ const AGENT_SENT_LINES = 4;
 const AGENT_PAUSE = 240;
 // A finished stretch of work shows this many of its first notes and of its last ones.
 const AGENT_WORK_EDGE = 2;
-// Matched at the start only, so a person quoting the tag mid-sentence is untouched.
-const AGENT_PEER_LEAD = /^\s*Another Claude session sent a message:\s*</;
+// Matched at the start only, so a person quoting the tag mid-sentence is untouched. A message
+// that arrived mid-turn is replayed as the bare tag, without the sentence before it.
+const AGENT_PEER_LEAD = /^\s*(?:Another Claude session sent a message:\s*)?<(?:cross-session-message|teammate-message)\b/;
 const AGENT_PEER = /<(cross-session-message|teammate-message)\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/\1>/g;
 const AGENT_STATE_WORD = {
   starting: "starting", working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
