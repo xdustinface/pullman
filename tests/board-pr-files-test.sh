@@ -140,6 +140,7 @@ console.log("hl", highlightLine('let x = "<b>"; // done', "a.rs"));
 console.log("hash", highlightLine("x = 1  # note", "a.py"));
 console.log("deref", highlightLine("    *entry = Entry::new(now);", "a.rs"));
 console.log("star", [" * Returns the entry.", " */", " *"].map(t => highlightLine(t, "a.c")).join(" | "));
+console.log("life", highlightLine("fn f<'a>(x: &'a str) -> char { '\\'' }", "a.rs"));
 // Each removed and added line with its marked stretches in brackets, as GitHub marked them.
 const words = patch => parsePatch(`@@ -1 +1 @@\n${patch}`).slice(1)
   .map(r => (r.marks || []).reduceRight((t, [s, e]) => `${t.slice(0, s)}[${t.slice(s, e)}]${t.slice(e)}`, r.text)).join(" / ");
@@ -346,6 +347,8 @@ JS
 	expect 'deref     *entry = <span class="hl-ty">Entry</span>::<span class="hl-kw">new</span>(now);' "a line opening with a dereference is code, not a comment"
 	expect 'star <span class="hl-com"> * Returns the entry.</span> | <span class="hl-com"> */</span> | <span class="hl-com"> *</span>' \
 		"the inner and closing lines of a block comment are comments"
+	expect 'life <span class="hl-kw">fn</span> f&lt;&#39;a&gt;(x: &amp;&#39;a str) -&gt; char { <span class="hl-str">&#39;\&#39;&#39;</span> }' \
+		"a Rust lifetime is code, and a char literal is still a string"
 	expect "words asgiref >= 3.[12.1] / asgiref >= 3.[14]" "changed words are marked whole, never single characters of them"
 	expect "short [BOOST_CHECK(govman.GetOrphanVoteObjectHashes().empty()]); / [BOOST_CHECK_EQUAL(StoredOrphanCount(govman), 0U]);" \
 		"an unchanged stretch of two characters or less between changes is marked too"

@@ -221,7 +221,9 @@ function highlightLine(text, path, marks = []) {
   }
   // A line opening with `*` and then a space or `/` continues a block comment. `*x = y` is code.
   const comment = HL_HASH.test(path) ? "#.*$" : "\\/\\/.*$|\\/\\*.*?(?:\\*\\/|$)|^\\s*\\*(?=\\s|\\/|$).*$";
-  const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b`, "g");
+  // In Rust a quote opens only a one-character literal, so a lifetime such as `'a` stays code.
+  const quoted = /\.rs$/i.test(path) ? "'(?:\\\\.[^']*|[^'\\\\])'" : "'(?:[^'\\\\]|\\\\.)*'";
+  const re = new RegExp(`(${comment})|("(?:[^"\\\\]|\\\\.)*"|${quoted}|\`[^\`]*\`)|\\b([A-Za-z_][A-Za-z0-9_]*)\\b|\\b(\\d[\\d_.xa-fA-F]*)\\b`, "g");
   let out = "", last = 0, m;
   while ((m = re.exec(text))) {
     if (!m[0]) { re.lastIndex++; continue; }
