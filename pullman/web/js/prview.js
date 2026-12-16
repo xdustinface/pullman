@@ -995,6 +995,7 @@ function showPRTab(tab) {
   document.querySelectorAll("#prviewbody [data-pv-pane]").forEach(pane => {
     pane.hidden = pane.dataset.pvPane !== tab;
   });
+  if (tab === "session") agentFitComposer();
   if (tab === "conversation") renderConversation(String(PRVIEW));
   renderPRView();
   if (tab === "files") {
