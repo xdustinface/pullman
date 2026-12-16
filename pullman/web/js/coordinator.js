@@ -15,7 +15,8 @@ const COORD_FOLD = new Map();
 // Answers sent, by `coordKey`, until the coordinator's report drops the question.
 const COORD_ANSWERED = new Map();
 // What the reader typed or ticked on a question card, by `coordKey`. Kept out of the
-// drawn markup, so a redraw never moves the caret, and put back after one.
+// drawn markup, so typing never causes a redraw. A redraw still replaces the inputs,
+// so `restoreCoordInputs` puts this back, with the focus and caret.
 const COORD_OWN = new Map();
 const COORD_KEEP = new Set();
 const COORD_DRAWN = {};
@@ -59,7 +60,8 @@ function renderCoordView() {
   const t = now();
   coordDraw("cv-status", coordStatus(c, t));
   coordDraw("cv-ready", coordReady(c));
-  coordDraw("cv-needs", coordNeeds(c), restoreCoordInputs);
+  const active = document.activeElement;
+  coordDraw("cv-needs", coordNeeds(c), node => restoreCoordInputs(node, active));
   coordDraw("cv-said", coordSaid(c, t));
   coordDraw("cv-passes", coordPasses());
   coordDraw("cv-scope", coordScope(c));
@@ -76,7 +78,10 @@ function coordDraw(id, html, after) {
   if (after) after(node);
 }
 
-function restoreCoordInputs(node) {
+/* Puts back what the reader typed and ticked. The own-words box `active` was typed in
+   gets its focus and caret back, found by its question, since a new question can
+   shift the cards. */
+function restoreCoordInputs(node, active) {
   const needs = ((coordState() || {}).report || {}).needs_you || [];
   node.querySelectorAll("[data-coown]").forEach(input => {
     input.value = COORD_OWN.get(coordKey(needs[+input.dataset.coown])) || "";
@@ -84,6 +89,12 @@ function restoreCoordInputs(node) {
   node.querySelectorAll("[data-cokeep]").forEach(box => {
     box.checked = COORD_KEEP.has(coordKey(needs[+box.dataset.cokeep]));
   });
+  const key = active && active.dataset ? active.dataset.cokey : null;
+  if (key == null) return;
+  const back = [...node.querySelectorAll("[data-coown]")].find(input => input.dataset.cokey === key);
+  if (!back || back === active) return;
+  back.focus();
+  back.setSelectionRange(active.selectionStart, active.selectionEnd);
 }
 
 function coordStatus(c, t) {
@@ -157,7 +168,7 @@ function coordNeeds(c) {
       + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${mdInline(o, false)}</span></span>`
       + `<span class="end">${k === 0 && n.options.length > 1 ? `<span class="rec">Recommended</span>` : ""}</span></button>`).join("");
     const own = `<label class="agopt own"><span class="mk">${agentKeycap("o")}</span><span class="tx">`
-      + `<input data-coown="${i}" type="text" placeholder="${(n.options || []).length ? "Write your own answer" : "Your answer"}"></span>`
+      + `<input data-coown="${i}" data-cokey="${esc(coordKey(n))}" type="text" placeholder="${(n.options || []).length ? "Write your own answer" : "Your answer"}"></span>`
       + `<span class="end">${agentKeycap("↩")} send</span></label>`;
     return `<div class="agask cvask" data-q="${i}">`
       + `<div class="head"><span>${about}</span><span class="hint">Your pick is sent at once</span></div>`
