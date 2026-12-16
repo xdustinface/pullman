@@ -23,6 +23,41 @@ for class in $(grep -o '^\.pvterm [^{]*' "$PKG/web/board.css" | grep -o '\.xterm
     fail "board.css styles $class, which the vendored xterm no longer has"
 done
 
+# The thumb is held in sight only while there is scrollback. xterm leaves a faded
+# scrollbar marked `invisible fade` once the content fits again, so that class alone
+# would paint a full-height thumb that scrolls nothing.
+grep -qF '.pvterm.scrolls .xterm-scrollable-element > .scrollbar.vertical.invisible { opacity: 1;' "$PKG/web/board.css" ||
+  fail "the scrollbar's thumb is not held in sight by the terminal's scrollback"
+if have node "the scrollbar marking cannot be driven"; then
+  OUT=$(page_js - 2>&1 <<'JS'
+const handlers = [];
+const buffer = { active: { baseY: 0 } };
+Terminal = class {
+  constructor() { this.options = {}; this.parser = { registerOscHandler() {} }; this.buffer = buffer; }
+  loadAddon() {} registerLinkProvider() {} open() {} onData() {} dispose() {}
+  attachCustomKeyEventHandler() {}
+  onScroll(fn) { handlers.push(fn); } onWriteParsed(fn) { handlers.push(fn); } onResize(fn) { handlers.push(fn); }
+};
+requestAnimationFrame = () => {};
+fillTermHistory = () => new Promise(() => {});
+mountTerminal("s1");
+const host = el("pv-term");
+const scrolls = () => host.classList.contains("scrolls");
+const follows = handlers.map(fn => {
+  buffer.active.baseY = 5; fn(); const on = scrolls();
+  buffer.active.baseY = 0; fn(); return on && !scrolls();
+});
+console.log("follows", handlers.length, ...follows);
+buffer.active.baseY = 5; handlers[0](); closeTerminal();
+console.log("closed", scrolls());
+JS
+  )
+  printf '%s\n' "$OUT" | contains -xF "follows 3 true true true" ||
+    fail "the terminal does not mark scrollback on each scroll, write and resize: $OUT"
+  printf '%s\n' "$OUT" | contains -xF "closed false" ||
+    fail "closing the terminal leaves the box marked as scrolling: $OUT"
+fi
+
 grep -qF 'function focusTerminal()' "$HTML" ||
   fail "focusTerminal is gone; the caret is being placed without checking it can be taken"
 
