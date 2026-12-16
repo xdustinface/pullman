@@ -89,11 +89,9 @@ function shownSession() {
 function agentFold(events, sent) {
   const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
   const tools = {}, msgs = {};
-  // Whether the process exited or started again since a turn was last heard from live.
-  let restart = false;
-  // The first live turn after a restart takes the notices that restart logged. A turn read
-  // back from history never does, since nobody started it from here.
-  const claim = t => { t.notes.push(...m.held); m.held = []; restart = false; };
+  // The next live turn takes the notices logged while the process was down or starting. A turn
+  // read back from history never does, since nobody started it from here.
+  const claim = t => { t.notes.push(...m.held); m.held = []; };
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
@@ -106,10 +104,9 @@ function agentFold(events, sent) {
   };
   for (const ev of events) {
     const t = ev.turn != null ? turnOf(ev.turn, ev.at) : m.turns[m.turns.length - 1] || null;
-    if (restart && ev.turn != null && !ev.backfill) claim(t);
+    if (m.held.length && ev.turn != null && !ev.backfill) claim(t);
     if (ev.type === "state") {
       m.state = ev.state;
-      if (ev.state === "exited" || ev.state === "starting") restart = true;
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
@@ -190,10 +187,10 @@ function agentFold(events, sent) {
       m.tasks = ev.tasks || [];
     } else if (ev.type === "notice") {
       // A notice between turns follows the turn before it, so a newer turn never reads as its cause.
-      // One logged after the process exited comes from starting it again, so `held` keeps it for
-      // the turn that start serves.
+      // One logged while the process is down or starting comes from starting it again, so `held`
+      // keeps it for the turn that start serves.
       const note = { t: "note", id: `note:${ev.seq}`, at: ev.at, level: ev.level, text: ev.text };
-      (!t ? m.notes : restart ? m.held : t.items).push(note);
+      (!t ? m.notes : m.state === "exited" || m.state === "starting" ? m.held : t.items).push(note);
     }
   }
   if (sent) {
@@ -202,7 +199,7 @@ function agentFold(events, sent) {
     // there were when it was sent, so an older turn never takes it.
     const last = m.turns[m.turns.length - 1];
     const t = m.turns.length > sent.after && last.status === "running" ? last : turnOf(`sent:${sent.at}`, sent.at);
-    if (restart) claim(t);
+    if (m.held.length) claim(t);
     if (!t.prompt) t.prompt = { t: "user", id: "sent", at: sent.at, text: sent.text };
   }
   return m;
