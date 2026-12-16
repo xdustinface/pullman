@@ -134,7 +134,7 @@ gh = Gh({"total": 0, "page": 2, "pages": 1, "results": []})
 print("ok", ask(gh, {"state": ["merged"], "author": ["-@me"], "page": ["2"]})[0], gh.asked)
 print("default", ask(gh, {})[0], gh.asked[-1])
 print("bad", ask(gh, {"state": ["all"]}), len(gh.asked))
-print("page", ask(gh, {"page": ["0"]})[0], ask(gh, {"page": ["41"]})[0], ask(gh, {"page": ["x"]})[0])
+print("page", ask(gh, {"page": ["0"]})[0], ask(gh, {"page": ["41"]})[0], ask(gh, {"page": ["x"]})[0], ask(gh, {"page": ["²"]})[0])
 print("nogh", ask(None, {})[0])
 print("down", ask(Gh(None), {})[0])
 PYSRC
@@ -142,7 +142,7 @@ PYSRC
 expect "ok 200 [('merged', '-@me', 2)]" "a page is answered for the filters and page asked"
 expect "default 200 ('', '', 1)" "with nothing asked, the first page"
 expect "bad (400, 'no such state: all')" "an unknown filter is refused with what was wrong"
-expect "page 400 400 400" "a page outside GitHub's 1000 results is refused"
+expect "page 400 400 400 400" "a page outside GitHub's 1000 results, or not a number, is refused"
 expect "nogh 409" "a board reading no repository says so"
 expect "down 502" "GitHub not answering is an error, not an empty list"
 

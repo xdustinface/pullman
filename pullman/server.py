@@ -1441,7 +1441,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         names = [*PULL_FILTERS, "author", "label", "q"]
         filters = {name: (query.get(name) or [""])[0] for name in names}
         number = (query.get("page") or ["1"])[0]
-        if not number.isdigit() or not 1 <= int(number) <= SEARCH_CAP // PULL_LIST_PAGE:
+        pages = SEARCH_CAP // PULL_LIST_PAGE
+        if not (number.isascii() and number.isdigit()) or not 1 <= int(number) <= pages:
             self._error(HTTPStatus.BAD_REQUEST, f"no such page: {number}")
             return
         try:
