@@ -15,6 +15,7 @@ import contextlib
 import json
 import re
 import shutil
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -59,6 +60,9 @@ PASS_HISTORY = 20
 LOG_TAIL_BYTES = 64 * 1024
 # A needs-you entry offers at most this many answers before the operator's own words.
 MAX_OPTIONS = 4
+# Held around every paste into the coordinator's input box. Two pastes at once land in one
+# prompt, and the second then waits for text the first Enter already sent.
+_send_lock = threading.Lock()
 # Said on every pass while `[coordinator] merge` is on, so switching it off holds
 # the next pass back even in a conversation that was told it was on.
 MERGING = "Merging is on for this pass (see Merging in your brief)."
@@ -430,16 +434,17 @@ def tell(text: str, engine: object | None = None, now: float | None = None) -> c
         raise common.ActionError(
             "the coordinator has a menu open. Answer it in the terminal first.", 409
         )
-    if not engine.send_prompt(name, text):
-        raise common.ActionError("the message did not reach the coordinator", 502)
-    path = directory() / MESSAGES
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        kept = path.read_text("utf-8").splitlines()[1 - PASS_HISTORY :]
-    except OSError:
-        kept = []
-    entry = {"at": time.time() if now is None else now, "text": text}
-    path.write_text("".join(f"{row}\n" for row in [*kept, json.dumps(entry)]), "utf-8")
+    with _send_lock:
+        if not engine.send_prompt(name, text):
+            raise common.ActionError("the message did not reach the coordinator", 502)
+        path = directory() / MESSAGES
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            kept = path.read_text("utf-8").splitlines()[1 - PASS_HISTORY :]
+        except OSError:
+            kept = []
+        entry = {"at": time.time() if now is None else now, "text": text}
+        path.write_text("".join(f"{row}\n" for row in [*kept, json.dumps(entry)]), "utf-8")
     return common.ActionResult(True, 0, "sent to the coordinator", [])
 
 
@@ -657,7 +662,7 @@ def supervise(board: object, engine: object | None = None, now: float | None = N
         except common.ActionError as exc:
             memory["error"] = str(exc)
     elif action == "pass":
-        with contextlib.suppress(sessions.SessionError):
+        with contextlib.suppress(sessions.SessionError), _send_lock:
             if engine.send_prompt(name, pass_message(moved, len(lines), fresh, merge)):
                 memory.update(passed)
                 woke = [*actionable, *fresh]
