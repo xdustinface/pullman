@@ -33,5 +33,8 @@ const DEVICE_REFRESH_MS = 10000;
 setInterval(() => { if (!FIXTURE && feature("appruns") && !el("runner").hidden) fetchDevices(true); }, DEVICE_REFRESH_MS);
 // Mounted once, because the prompt box is in the page's markup rather than rendered.
 mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));
+// The other prompts Claude reads are rendered, so one mount on the document covers each draw.
+mountPathTarget(document, (text, box) => { if (box.isConnected) insertAtCaret(box, text); },
+  "#bl-new, [data-bl-box], #issue-form textarea[name=prompt]");
 window.addEventListener("focus", focusSession);
 for (const type of ["dragover", "drop"]) window.addEventListener(type, refuseStrayFile);

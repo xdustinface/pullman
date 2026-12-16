@@ -149,6 +149,33 @@ async function paste(dt, pasted = true) {
     JSON.stringify({ mark: field.dataset.attaching, toasts }));
   stopField();
 
+  // A mount on a container covers the fields it draws, and only those its selector names.
+  const card = document.createElement("div");
+  const answer = document.createElement("input");
+  const options = document.createElement("div");
+  answer.closest = sel => (sel === "[data-agown]" ? answer : null);
+  const given = [];
+  const stopCard = mountPathTarget(card, (text, box) => given.push([text, box === answer]), "[data-agown]");
+  const pasteIn = (target, files, text) => {
+    const ev = pasteEvent(files, text);
+    ev.target = target;
+    card.dispatchEvent(ev);
+    ev.clipboardData.live = false;
+  };
+  boardPaths = [];
+  toasts = []; uploads = [];
+  pasteIn(answer, [shot]);
+  check("a field drawn in a mounted container marks its own wait",
+    answer.dataset.attaching === "1" && card.dataset.attaching === undefined,
+    JSON.stringify({ field: answer.dataset.attaching, card: card.dataset.attaching }));
+  await settled();
+  check("and gets the path, with the field it was pasted into",
+    JSON.stringify(given) === JSON.stringify([["/drops/image.png ", true]]), JSON.stringify(given));
+  pasteIn(options, [shot]);
+  await settled();
+  check("a field the selector does not name is left alone", given.length === 1 && uploads.length === 1, JSON.stringify(given));
+  stopCard();
+
   // The session box outlives each terminal mounted in it.
   Terminal = function () {
     return { options: {}, parser: { registerOscHandler() {} }, loadAddon() {}, registerLinkProvider() {},

@@ -3035,6 +3035,14 @@ fi
 grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));' "$PAGE_SRC" \
     && pass "the new work prompt box takes pasted and dropped files" \
     || fail "the new work prompt box no longer takes pasted files"
+grep -A 5 -F 'mountPathTarget(el("agv-tx")' "$PKG/web/js/agent.js" | contains -F '}, "[data-agown]");' \
+    && pass "a question's own answer takes pasted and dropped files" \
+    || fail "a question's own answer no longer takes pasted files"
+for field in '#bl-new' '[data-bl-box]' '#issue-form textarea[name=prompt]'; do
+    grep -A 1 -F 'mountPathTarget(document,' "$PKG/web/js/boot.js" | contains -F "$field" \
+        && pass "the prompt box $field takes pasted and dropped files" \
+        || fail "the prompt box $field no longer takes pasted files"
+done
 grep -q 'window.addEventListener(type, refuseStrayFile)' "$PKG/web/js/boot.js" \
     && pass "a file dropped beside every target does not replace the board" \
     || fail "a file dropped beside every target is left to the window"
