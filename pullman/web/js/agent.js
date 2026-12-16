@@ -1231,6 +1231,7 @@ function mountAgentView(host, opts) {
     AGENT_VIEW.recall = null;
     agentRenderSkills();
     agentKeepDraft();
+    agentFitComposer();
   });
   // A click in the composer, or its caret leaving, makes any caret there the reader's own.
   // A window or tab losing focus also blurs the composer, but leaves it the active element.
@@ -1251,9 +1252,24 @@ function mountAgentView(host, opts) {
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
   agentEvents(opts.events || []);
+  agentFitComposer();
   const box = el("agv-in");
   if (caretFreeFor(host) && focusComposer()) box.setSelectionRange(box.value.length, box.value.length);
 }
+
+/* Sizes the composer to its text, up to half the view's height. Past that it scrolls. */
+function agentFitComposer() {
+  const v = AGENT_VIEW;
+  if (!v) return;
+  const box = el("agv-in");
+  agentPinned(el("agv-tx"), () => {
+    // A box at its old height reports at least that height, so it could never shrink.
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, Math.floor(v.host.clientHeight / 2))}px`;
+  });
+}
+
+window.addEventListener("resize", agentFitComposer);
 
 /* Puts the caret in the composer, and says whether it went. Refused while a request waits,
    so the request bar's single keys answer it. */
@@ -1748,10 +1764,12 @@ function agentAct(act, data = {}) {
     v.recall = null;
     agentKeepDraft();
     agentRenderSkills();
+    agentFitComposer();
   } else if (act === "skill") {
     el("agv-in").value = `${v.spec.sigil}${data.skill} `;
     agentKeepDraft();
     agentRenderSkills();
+    agentFitComposer();
     el("agv-in").focus();
   } else if (act === "model") {
     v.model = data.value;
@@ -1872,6 +1890,7 @@ function agentRecall(step) {
   box.value = at === sent.length ? recall.draft : sent[at];
   v.recall = at === sent.length ? null : Object.assign(recall, { at });
   v.caretAuto = false;
+  agentFitComposer();
   box.setSelectionRange(box.value.length, box.value.length);
   return true;
 }

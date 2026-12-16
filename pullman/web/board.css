@@ -1294,7 +1294,7 @@ div.agworkh:hover { background: none; }
 .agview .agbehind { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 500; }
 .agview .cp { position: relative; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); }
 .agview .cp:focus-within { border-color: var(--accent); }
-.agview .cp textarea { display: block; width: 100%; min-height: 46px; max-height: 160px; resize: none; padding: 10px 12px 4px;
+.agview .cp textarea { display: block; width: 100%; min-height: 46px; resize: none; padding: 10px 12px 4px;
   border: 0; background: transparent; color: var(--ink); font-family: inherit; font-size: 13.5px; line-height: 1.5; }
 .agview .cp textarea:focus { outline: none; }
 .agview .cpbar { display: flex; align-items: center; gap: 8px; padding: 5px 8px 7px; }
