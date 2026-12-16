@@ -186,6 +186,7 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
       <div class="n">${pinned ? `<span class="pinmark" title="Pinned to the top">${PIN_ICON}</span> ` : ""}${prNumber(pr.number)}<span class="chip ${goneClass}">${goneWord}</span>
         ${leave}</div>
       <h5>${esc(pr.title)}</h5>
+      ${branchLine(pr)}
       ${/* The work sessions that opened this pull request. */
         foldedRows(pr.number, false)}</div>`;
   }
