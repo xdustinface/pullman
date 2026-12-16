@@ -52,7 +52,7 @@ function renderModels() {
     const board = boardSetting("model");
     const wanted = modelOptions(cardSel.value, board ? `Board default · ${modelName(board)}` : "Board default");
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
-    renderComposeModel();
+    if (TODO_CMD === null && STATE) { TODO_CMD = workPrefixCommand(); renderCompose(); } else renderComposeModel();
   }
 }
 
@@ -257,6 +257,7 @@ function composeReset() {
 /* --- the command a prompt is typed after ------------------------------------ */
 
 // The command the compose sheet's prompt is typed after, such as "/pr", or "" for none.
+// Null while a sheet opened before the first snapshot waits to learn the work prefix.
 let TODO_CMD = "";
 // The row the command list marks, and whether a click on the command opened it with every row.
 let TODO_SKILL = 0;
@@ -431,7 +432,7 @@ async function todoAction(kind, id, confirmed = null) {
     el("compose").hidden = false;
     setViewHash("todo");
     // The command is per prompt, so it goes back to the work prefix on every open.
-    TODO_CMD = workPrefixCommand();
+    TODO_CMD = STATE ? workPrefixCommand() : null;
     // Rebuilt here too, for a dialog opened before the first snapshot.
     if (el("todo-category")) el("todo-category").value = "";
     renderModels();

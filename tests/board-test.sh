@@ -2802,6 +2802,12 @@ const cmd = () => el("todo-cmd").hidden ? "none" : el("todo-cmd-name").textConte
 const rows = () => el("todo-skills").hidden ? "shut" : (el("todo-skills").innerHTML.match(/<span class="n">[^<]*/g) || []).map(n => n.slice(16)).join(" ");
 const save = async (text, how = "add") => { type(text); posted.length = 0; await todoAction(how); const p = posted[0]; return p ? `${JSON.stringify(p.prompt)} plain=${p.plain}` : "refused"; };
 (async () => {
+  const snapshot = STATE;
+  STATE = null;
+  await todoAction("open");
+  console.log("early", cmd(), el("todo-cmd-add").hidden);
+  STATE = snapshot; renderModels();
+  console.log("first snapshot", cmd(), await save("fix the bug"));
   await todoAction("open");
   console.log("opens", cmd(), el("todo-cmd-add").hidden, rows());
   const firstOption = () => el("todo-model").innerHTML.match(/<option value=""[^>]*>([^<]*)/)[1];
@@ -2849,6 +2855,8 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
 })();
 JS
 )
+    expect 'early none true' "a prompt opened before the first snapshot shows no command yet"
+    expect 'first snapshot /pr "fix the bug" plain=false' "and takes the work prefix once the first snapshot names it"
     expect 'opens /pr true shut' "a new prompt opens typed after the work prefix, with the command list shut"
     expect 'default Board default · Opus true' "the board default names the model it stands for, beside its agent's logo"
     expect 'default Board default' "and only Board default when the board sets no model"
