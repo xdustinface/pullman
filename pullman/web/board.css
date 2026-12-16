@@ -2590,4 +2590,4 @@ a.rbtn { text-decoration: none; }
 #issueview .pvbar > .sp { flex: 0 1 0; }
 #issueview .iseg button { padding: 6px 11px; }
 #iv-body { padding: 20px 18px 0; }
-@media (max-width: 1100px) { .irow > .ilabs, .ims { display: none; } .irow > .ittl { flex: 1; } }
+@media (max-width: 1100px) { .irow > .ilabs, .ims { display: none; } .irow > .ittl, .irow > .rmain { flex: 1; } }

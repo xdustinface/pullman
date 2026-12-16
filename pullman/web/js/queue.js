@@ -452,9 +452,12 @@ function toggleStacked() {
 function renderStackedToggle(count) {
   el("stacked-toggle").hidden = count === 0;
   renderShowToggle("stacked-toggle", !STACKED_HIDDEN, "Stacked", count, STACKED_HIDDEN
-    ? `Show the ${count} pull request${count === 1 ? "" : "s"} aimed at another branch, in In progress`
+    ? `Show the ${count} pull request${count === 1 ? "" : "s"} aimed at another branch, in ${activeColumnTitle()}`
     : "Hide pull requests aimed at another branch rather than at the trunk");
 }
+
+// With a coordinator, the middle column holds what it leaves alone.
+const activeColumnTitle = () => feature("coordinator") ? "WIP" : "In progress";
 
 function toggleStale() {
   STALE_HIDDEN = !STALE_HIDDEN;
@@ -564,6 +567,7 @@ function renderQueueColumns() {
     el("b-needs").innerHTML = "";
     el("c-ready").textContent = el("c-active").textContent = el("c-stale").textContent = "";
     el("c-needs").textContent = "";
+    document.querySelectorAll("[data-queue-count]").forEach(n => { n.textContent = ""; });
     renderStaleToggle(0);
     return;
   }
@@ -575,7 +579,7 @@ function renderQueueColumns() {
   el("buckets").classList.toggle("coordinated", coordinating);
   el("h-ready").textContent = coordinating ? "Coordinated" : "Review";
   el("h-ready").title = coordinating ? "The coordinator rebases and converges these. Drag a card here to hand it over." : "";
-  el("h-active").textContent = coordinating ? "WIP" : "In progress";
+  el("h-active").textContent = activeColumnTitle();
   el("h-active").title = coordinating ? "The coordinator leaves these alone. Drag a card here to take it back." : "";
   // A removal waiting out its grace is drawn as already gone.
   const all = (STATE.pulls || []).filter(p => !PENDING_DISMISS.has(String(p.number))

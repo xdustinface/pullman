@@ -1485,6 +1485,17 @@ openReview("431");
 console.log("open", opened.join(" "));
 showDeck("queue");
 show("back");
+showDeck("review");
+STATE.features.to_review = false;
+layoutDeck();
+show("off");
+const counts = [{ textContent: "" }];
+document.querySelectorAll = sel => sel === "[data-queue-count]" ? counts : [];
+renderQueueColumns();
+console.log("count", counts[0].textContent > 0);
+STATE.panels.github = { present: false, reason: "not read" };
+renderQueueColumns();
+console.log("count gone", JSON.stringify(counts[0].textContent));
 JS
 	}
 	OUT=$(draw_review '?fixture=1')
@@ -1497,6 +1508,9 @@ JS
 	expect "empty true" "an empty list says nothing is waiting"
 	expect "open #431 files" "a row opens its pull request on Files changed"
 	expect "back true false none" "and the Merge queue tab brings the columns back"
+	expect "off true false none" "turning To review off while its tab is open brings the merge queue back"
+	expect "count true" "the Merge queue tab counts the open pull requests"
+	expect 'count gone ""' "and drops the count once the queue can no longer be read"
 	OUT=$(draw_review '?fixture=1&features=github')
 	expect "review true false none" "a board without [review] never opens the tab"
 fi
@@ -1907,6 +1921,7 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   console.log("stacked", nums("b-ready"), nums("b-active"), card("b-active", 401).includes("data-pr-hand"), card("b-active", 401).includes("draggable"));
   toggleStacked();
   console.log("stacked away", nums("b-ready"), el("b-active").innerHTML);
+  console.log("stacked tip", el("stacked-toggle").title);
   toggleStacked();
   STATE.pulls = everyPull;
   STATE.features.coordinator = false;
@@ -1939,6 +1954,7 @@ JS
 	expect "stale undone b-stale" "and puts a stale one back in Stale"
 	expect "stacked none 401 false false" "a stacked pull request is in WIP and cannot be handed over, though it has a worktree"
 	expect 'stacked away none <div class="empty">1 stacked, hidden</div>' "and WIP says how many it hides once the stacked ones are hidden"
+	expect "stacked tip Show the 1 pull request aimed at another branch, in WIP" "and the Stacked checkbox names the column by its coordinator title"
 	expect "off Review/In progress false false" "without a coordinator the columns are Review and In progress, and nothing can be handed over"
 fi
 
