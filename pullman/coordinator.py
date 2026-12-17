@@ -71,6 +71,14 @@ _record_lock = threading.Lock()
 # Said on every pass while `[coordinator] merge` is on, so switching it off holds
 # the next pass back even in a conversation that was told it was on.
 MERGING = "Merging is on for this pass (see Merging in your brief)."
+# Said on every pass, since a resumed conversation or a project's own brief may not know
+# these fields.
+REPORT_FIELDS = (
+    "In the report, every `needs_you` entry, also one kept from an earlier pass, has "
+    '`"options": ["...", "..."]`: two to four short answers, the one you recommend first. '
+    '`"notes": {"<pr>": "..."}` says in one plain sentence per pull request in scope why a '
+    "merge-ready one sits where it does in the order, or what another one waits on."
+)
 
 
 def directory() -> Path:
@@ -551,6 +559,7 @@ def launch_message(
         + _lines(ordered)
         + _machine(list(machine))
         + _merging(merge)
+        + f"\n{REPORT_FIELDS}"
     )
 
 
@@ -560,7 +569,7 @@ def pass_message(
     if not moved and machine:
         return (
             f"Coordinator machine pass.{_machine(list(machine))}\nNo pull request changed. "
-            f"Report it, refresh {directory() / REPORT}, then end your turn."
+            f"Report it, refresh {directory() / REPORT}, then end your turn. {REPORT_FIELDS}"
         )
     unchanged = total - len([m for m in moved if "left scope" not in m])
     head = (
@@ -571,7 +580,7 @@ def pass_message(
     return (
         f"{head}\n{_lines(moved)}\n{max(unchanged, 0)} other pull requests are as you last saw "
         f"them.{_machine(list(machine))}{_merging(merge)}\nAct on what changed, refresh "
-        f"{directory() / REPORT}, then end your turn."
+        f"{directory() / REPORT}, then end your turn. {REPORT_FIELDS}"
     )
 
 
