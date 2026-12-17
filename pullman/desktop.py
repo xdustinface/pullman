@@ -53,14 +53,21 @@ def script() -> Path:
     return Path(os.environ.get(SCRIPT_ENV) or BUILD_SCRIPT)
 
 
+def rust_problem() -> str | None:
+    """Why this machine cannot compile Rust, or None when it can."""
+    if shutil.which("cargo") is None:
+        return "Rust is not installed (cargo is not on PATH). Install it from https://rustup.rs"
+    return None
+
+
 def build_problem() -> str | None:
     """Why this machine cannot build the app, or None when it can."""
     if not (platforms.is_darwin() or platforms.is_linux()):
         return "the app builds on macOS and Linux only"
     if not script().is_file():
         return f"{script()} is missing. Build the app from a clone of Pullman."
-    if shutil.which("cargo") is None:
-        return "Rust is not installed (cargo is not on PATH). Install it from https://rustup.rs"
+    if problem := rust_problem():
+        return problem
     # From the shell's own directory, so a project's pinned rust-toolchain.toml plays no part.
     if not _succeeds(["cargo", "tauri", "--version"], cwd=script().parent):
         return f"the Tauri CLI is missing. Install it with: {TAURI_INSTALL}"
