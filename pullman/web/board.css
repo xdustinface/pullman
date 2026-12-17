@@ -624,6 +624,15 @@ button.seg:hover { background: var(--surf3); }
 .popbtn svg { width: 15px; height: 15px; display: block; }
 .sysmach { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
 .sysmach .machinesum { flex: 0 1 auto; min-width: 0; }
+/* One height for everything on the bar, and each account on one line beside the other. */
+.segs, .sysbar .popbtn, .sysmach > * { height: 30px; box-sizing: border-box; }
+/* The repos keep their room. The machine's words give way first. */
+.sysbar .segs, .sysbar .seg { flex: none; }
+.sysmach .acct-chip { height: 100%; padding: 0 10px; }
+.sysmach .acct-chip .lines { display: flex; align-items: center; gap: 14px; }
+.sysmach .acct-chip .ln { display: inline-flex; align-items: center; gap: 6px; }
+.sysmach .acct-chip .ln .bar { width: 34px; }
+.sysmach .acct-chip .ln + .ln { padding-left: 14px; border-left: 1px solid var(--line2); }
 
 /* --- Agent accounts ----------------------------------------------------- */
 .accts { position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
@@ -2290,8 +2299,8 @@ div.agworkh:hover { background: none; }
   cursor: pointer; white-space: nowrap; }
 .linkbtn:hover { text-decoration: underline; }
 
-.seg { display: inline-flex; gap: 5px; flex-wrap: wrap; }
-.seg .rtab { padding: 4px 12px; font-size: 12.5px; }
+.choices { display: inline-flex; gap: 5px; flex-wrap: wrap; }
+.choices .rtab { padding: 4px 12px; font-size: 12.5px; }
 .stepper { display: inline-flex; align-items: center; gap: 6px; }
 .stepper .num { min-width: 22px; text-align: center; font-size: 13px; color: var(--ink); }
 
