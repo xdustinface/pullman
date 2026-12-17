@@ -2715,10 +2715,19 @@ if driver is None or resumed["threadId"] != thread or resumed["config"].get("she
     raise SystemExit("the agent view resumed " + repr(resumed))
 if term.order != [("ended", "rocket-pr-7", 0)] or workflow.claude_id("7", "main") != agents.CODEX_PREFIX + thread:
     raise SystemExit("the terminal was not ended first: " + repr(term.order))
-pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board, force=True)
-line = term.lines[-1]
-if board.running("rocket-pr-7") or " resume " not in f" {line} " or not line.endswith(thread) or "PULLMAN_BOARD=rocket" not in line:
-    raise SystemExit("the terminal ran " + line)
+settings.set_prompts("off")
+# Codex refuses `untrusted` on its command line, so a terminal asks on request instead.
+for mode, want in (({"approval_policy": "on-request", "sandbox": "read-only"}, "--ask-for-approval on-request --sandbox read-only "),
+                   ({"approval_policy": "untrusted", "sandbox": "workspace-write"}, "--ask-for-approval on-request --sandbox workspace-write "),
+                   ({"approval_policy": "never", "sandbox": "danger-full-access"}, "--dangerously-bypass-approvals-and-sandbox ")):
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True)
+    board.running("rocket-pr-7").set_mode(mode)
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board, force=True)
+    line = term.lines[-1]
+    if board.running("rocket-pr-7") or " resume " not in f" {line} " or not line.endswith(thread) or "PULLMAN_BOARD=rocket" not in line:
+        raise SystemExit("the terminal ran " + line)
+    if want not in line or ("bypass" in line) != ("bypass" in want):
+        raise SystemExit("in " + repr(mode) + " the terminal ran " + line)
 print("ok")'
 
 probe "a running session stays in its view, and a new one follows Settings" "$LAUNCH"'

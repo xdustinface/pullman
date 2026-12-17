@@ -289,12 +289,30 @@ def next_agent(pr: str, kind: str, model: object) -> str:
     return _agent_for(kind, model)
 
 
-def _codex_launch(model: object = None, resume: str | None = None) -> str:
+def _codex_mode_flags(mode: dict | None) -> list[str]:
+    """Returns the approval and sandbox flags for `mode`, or for the prompts setting when None.
+
+    Codex's own config decides what the mode does not name.
+    """
+    mode = driver_mode(agents.CODEX) if mode is None else mode
+    policy, sandbox = mode.get("approval_policy"), mode.get("sandbox")
+    if (policy, sandbox) == ("never", "danger-full-access"):
+        return ["--dangerously-bypass-approvals-and-sandbox"]
+    # Codex's command line refuses `untrusted`. `on-request` is the strictest policy it takes.
+    policy = "on-request" if policy == "untrusted" else policy
+    return [
+        *(["--ask-for-approval", policy] if policy else []),
+        *(["--sandbox", sandbox] if sandbox else []),
+    ]
+
+
+def _codex_launch(model: object = None, resume: str | None = None, mode: dict | None = None) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
-    Prompts off skips Codex's approvals and sandbox, as it skips Claude's permission prompts.
-    Otherwise Codex's own config decides. A resumed thread keeps its model. Codex runs inline,
-    as Claude does, because the page shows the saved conversation only above a normal screen.
+    `mode` is the mode the session keeps, or None for the board's prompts setting. Prompts off
+    skips Codex's approvals and sandbox, as it skips Claude's permission prompts. Otherwise
+    Codex's own config decides. A resumed thread keeps its model. Codex runs inline, as Claude
+    does, because the page shows the saved conversation only above a normal screen.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home) if home else ["env", *agents.own_codex_env()]
@@ -305,8 +323,7 @@ def _codex_launch(model: object = None, resume: str | None = None) -> str:
     # The shared background server can differ in version or features from this CLI, and then
     # Codex stops on a menu before the session starts.
     words.append("--no-daemon")
-    if permission_mode() == PROMPTS_OFF_MODE:
-        words.append("--dangerously-bypass-approvals-and-sandbox")
+    words += _codex_mode_flags(mode)
     chosen = None if resume else agents.codex_model(_chosen_model(model))
     if chosen:
         words += ["-m", chosen]
@@ -677,7 +694,8 @@ def _terminal_line(launch: Launch) -> str:
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
     if launch.agent == agents.CODEX:
         if cid:
-            return f"{_codex_launch(resume=agents.codex_id(cid))}{_prompt_words(pr, kind, prompt)}"
+            line = _codex_launch(resume=agents.codex_id(cid), mode=launch.mode)
+            return f"{line}{_prompt_words(pr, kind, prompt)}"
         return _codex_start(pr, kind, launch.model, prompt)
     cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
     if launch.resume:
