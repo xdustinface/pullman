@@ -24,6 +24,8 @@ grep -qF 'stamp_file="$out_dir/' "$BUILD" ||
 	fail "the build stamp is not kept beside the app, so writing it can break the seal"
 grep -qF 'codesign --verify --strict "$app"' "$BUILD" ||
 	fail "the build never verifies the signature it made, so a broken seal is silent"
+grep -qF '"$lsregister" -f "$app"' "$BUILD" ||
+	fail "the build never registers the new app with macOS, so the Dock keeps its old icon"
 grep -qF 'board_signing_identity' "$BUILD" ||
 	fail "the build does not sign with the stable local identity, so grants are lost"
 grep -qF '"${PULLMAN_SIGN_NAME:-}" "${PULLMAN_SIGN_KEYCHAIN:-}" "${PULLMAN_SIGN_PASS_FILE:-}"' "$BUILD" ||

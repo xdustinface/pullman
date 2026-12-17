@@ -120,6 +120,13 @@ mkdir -p "$out_dir"
 if [ "$(uname -s)" = Darwin ]; then
     rm -rf "$app"
     ditto "$bundle_dir/macos/$app_name.app" "$app"
+    # macOS caches an app's icon per bundle and misses a rebuild at the same path,
+    # so the Dock and the app switcher keep the old icon. A newer bundle date and a
+    # fresh registration make it read the icon again.
+    lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    touch "$app"
+    "$lsregister" -f "$app" ||
+        echo "board-app: could not register $app with macOS, so it may show the old icon." >&2
     # The seal is checked rather than assumed. A signature that does not verify
     # costs a permission prompt every few seconds and says nothing about why.
     if ! codesign --verify --strict "$app" 2>/dev/null; then
