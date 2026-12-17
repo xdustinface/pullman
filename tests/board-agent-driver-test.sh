@@ -2651,6 +2651,14 @@ new.host_argv = current
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn", "--refuse", "no login")["claude"])))
 if not poll() or board.running(name) is not None or not server.code_watch.failed:
     raise SystemExit("a start that failed was not noticed")
+# A message reopens the session this way, in the mode it had before the failed start.
+settings.set_prompts("off")
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+pr_sessions.switch_view(WORK, name, "agent", engine, board)
+args = started()[-1]["argv"]
+if board.running(name) is None or flag(args, "--resume") != cid or flag(args, "--permission-mode") != "plan":
+    raise SystemExit("after the failed start the session reopened with " + repr(args))
+board.end(name)
 print("ok")'
 
 probe "with the agent view chosen, the ask session runs through a driver with its brief, resumes, starts a fresh chat and moves to a terminal and back, asking first while busy" "$LAUNCH$TERMINALS"'

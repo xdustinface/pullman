@@ -484,8 +484,8 @@ def switch_view(
 def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:
     """Returns the launch that resumes the conversation of a session in the folder it ran in.
 
-    A session the agent view runs keeps its permission mode, and a picked model that has not
-    replied yet. Refused when the session has no conversation to resume yet.
+    A session the agent view runs, or ran last, keeps its permission mode, and a picked model
+    that has not replied yet. Refused when the session has no conversation to resume yet.
     """
     name = sessions.session_name(pr, kind)
     home = todos.main_checkout(repo_root)
@@ -496,12 +496,14 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
     # A launch on any other id would start a new conversation rather than move this one.
     if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
         raise ActionError("that session has no conversation to move yet", 409)
-    if drivers.running(name) is None:
+    if in_terminal:
         return launch
     try:
         meta = load_meta(name)
     except AgentError as exc:
         raise ActionError(str(exc), 409) from exc
+    if meta.get("conversation") != launch.conversation:
+        return launch
     model = meta.get("model") if meta.get("model_picked") else launch.model
     return replace(launch, model=model, mode=meta.get("mode"))
 
