@@ -80,6 +80,13 @@ def _allow_never_asking(mode: dict | None) -> list[str]:
     return ["--allow-dangerously-skip-permissions"] if allow else []
 
 
+def never_asks(mode: dict) -> bool:
+    """Whether an agent in `mode` runs anything without asking, as prompts off starts it."""
+    if mode.get("permission_mode") == PROMPTS_OFF_MODE:
+        return True
+    return (mode.get("approval_policy"), mode.get("sandbox")) == ("never", "danger-full-access")
+
+
 # Prefixed to every Claude launch, because sessions inherit the zmx daemon's
 # environment, not the board's. An inherited CLAUDE_CODE_CHILD_SESSION turns off
 # transcript saving, so the conversation could never be resumed.
@@ -295,9 +302,9 @@ def _codex_mode_flags(mode: dict | None) -> list[str]:
     Codex's own config decides what the mode does not name.
     """
     mode = driver_mode(agents.CODEX) if mode is None else mode
-    policy, sandbox = mode.get("approval_policy"), mode.get("sandbox")
-    if (policy, sandbox) == ("never", "danger-full-access"):
+    if never_asks(mode):
         return ["--dangerously-bypass-approvals-and-sandbox"]
+    policy, sandbox = mode.get("approval_policy"), mode.get("sandbox")
     # Codex's command line refuses `untrusted`. `on-request` is the strictest policy it takes.
     policy = "on-request" if policy == "untrusted" else policy
     return [

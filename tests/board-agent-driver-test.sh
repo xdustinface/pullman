@@ -2658,6 +2658,17 @@ pr_sessions.switch_view(WORK, name, "agent", engine, board)
 args = started()[-1]["argv"]
 if board.running(name) is None or flag(args, "--resume") != cid or flag(args, "--permission-mode") != "plan":
     raise SystemExit("after the failed start the session reopened with " + repr(args))
+# Prompts turned on leave a running session in its mode, and hold for one that ended.
+never = {"permission_mode": "bypassPermissions"}
+settings.set_prompts("on")
+for ended, want in ((False, "bypassPermissions"), (True, None)):
+    if ended:
+        board.end(name)
+    agent_driver.save_meta(name, {**agent_driver.load_meta(name), "mode": never})
+    pr_sessions.switch_view(WORK, name, "agent", engine, board, force=True, restart=True)
+    args = started()[-1]["argv"]
+    if flag(args, "--resume") != cid or flag(args, "--permission-mode") != want:
+        raise SystemExit(f"with prompts on and ended={ended}, the session resumed with " + repr(args))
 board.end(name)
 print("ok")'
 

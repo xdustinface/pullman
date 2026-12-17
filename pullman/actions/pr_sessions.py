@@ -19,6 +19,7 @@ from .claude import (
     _terminal_line,
     launch_driver,
     mark_fresh,
+    never_asks,
     plan_launch,
     record_launch,
     resumable_conversation,
@@ -485,11 +486,13 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
     """Returns the launch that resumes the conversation of a session in the folder it ran in.
 
     A session the agent view runs, or ran last, keeps its permission mode, and a picked model
-    that has not replied yet. Refused when the session has no conversation to resume yet.
+    that has not replied yet. One that ended keeps no mode that never asks, since prompts may be
+    on by now. Refused when the session has no conversation to resume yet.
     """
     name = sessions.session_name(pr, kind)
     home = todos.main_checkout(repo_root)
-    in_terminal = drivers.running(name) is None and engine.exists(name)
+    running = drivers.running(name) is not None
+    in_terminal = not running and engine.exists(name)
     # A driver's saved directory outlives its process, so an exited driver still resumes there.
     where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
     launch = plan_launch(pr, kind, where or home, False, home, brief=_brief(kind))
@@ -505,7 +508,11 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
     if meta.get("conversation") != launch.conversation:
         return launch
     model = meta.get("model") if meta.get("model_picked") else launch.model
-    return replace(launch, model=model, mode=meta.get("mode"))
+    mode = meta.get("mode")
+    if mode and not running and never_asks(mode):
+        # Without a mode of its own, the launch follows the prompts setting.
+        mode = None
+    return replace(launch, model=model, mode=mode)
 
 
 def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | None:
