@@ -1894,6 +1894,10 @@ console.log("created pinned", cols());
 todo("1").pinned = false; keepWorkView({ by: "time" });
 press("menu", { workMenu: "card", id: "5e6f708192a3" });
 console.log("card menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="5e6f708192a3"/g)].map(m => m[1]).join(" "));
+press("menu", { workMenu: "card", id: "4d5e6f708192" });
+console.log("left offered", [["4", true], ["5", false], ["6", false]].every(([c, on]) => canAskWhatsLeft(todo(c)) === on),
+  el("work-menu").innerHTML.includes('data-todo="whatsleft" data-id="4d5e6f708192"'));
+console.log("left busy", canAskWhatsLeft(todo("3")));
 console.log("escape", workKey({ key: "Escape", target: {} }), el("work-menu").hidden, workKey({ key: "Escape", target: {} }));
 keepWorkView({ by: "stage", show: {} });
 STATE.todos[3].pinned = true; renderWork();
@@ -1975,6 +1979,8 @@ JS
 		"by when they were made, newest first even before a running or asking card, each aged from its making"
 	expect "created pinned Today:5|This week:142|This month:6|Older:3" "though a pinned card still leads its column"
 	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
+	expect "left offered true true" "What's left? is offered for a session with a conversation, not for a card never started or a lost one"
+	expect "left busy false" "nor while a turn is under way"
 	expect "escape true true false" "and Escape closes it"
 	expect "pinned Planning:1|Building:42|In review:3|Merged:6|Not started:5" "a pinned card leads its column"
 	expect "categories Billing:3|Public API:12|Docs:6|Desktop:|Unsorted:45 true" "the user's categories keep their order, an empty one included, with the rest under Unsorted"
@@ -1994,6 +2000,32 @@ JS
 	expect "sheet false |File it for me||Billing|" "a new prompt can name its category or leave it to Claude"
 	expect "none true" "a board with no card says so"
 	expect "suggested Billing,Mine,Docs" "suggested categories join the ones added while Claude was reading the cards"
+	OUT=$(page_js - 2>&1 <<'JS'
+(async () => {
+const said = [], asked = []; let sent = 0, answer = {}, opened = "";
+toast = text => said.push(text);
+askConfirm = async (text, opts) => { asked.push([text, opts.ok, ...opts.list.map(i => `${i.name} (${i.note})`)].join("|")); return true; };
+todoAction = async (kind, id) => { opened = `${kind} ${id}`; };
+fetch = async (url, opts) => { sent++; return { ok: !answer.error, status: 409, json: async () => answer }; };
+const id = "4d5e6f708192";
+STATE = { todos: [{ id, title: "Slow page", prompt: "x", session: "s" }] };
+answer = { ok: true, verdict: "done", items: [] };
+await Promise.all([askWhatsLeft(id), askWhatsLeft(id)]);
+console.log("left done", sent, said.at(-1).startsWith("Nothing is left in “"), asked.length);
+answer = { ok: true, verdict: "decide", items: [{ kind: "promised", what: "File it", evidence: "later" }, { kind: "open-pr", what: "#4 is open" },
+  { kind: "decision", what: "Which one" , evidence: "A or B?" }] };
+await askWhatsLeft(id);
+console.log("left asks", asked[0].replace(/“[^”]*”/, "X").replace(/[“”]/g, "'"), opened);
+answer = { error: "Claude is not installed on this machine" };
+await askWhatsLeft(id);
+console.log("left error", said.at(-1), WHATS_LEFT.size);
+})();
+JS
+)
+	expect "left done 1 true 0" "a finished session says so without a dialog, and a second press while Claude reads asks nothing"
+	expect "left asks Left in X|Open session|Which one (Waits for your decision: 'A or B?')|File it (The agent said it would: 'later')|#4 is open (Pull request) opensession 4d5e6f708192" \
+		"what is left is listed with the words that show it, the user's decisions first, and opens the session"
+	expect "left error Claude is not installed on this machine 0" "a refusal is shown and can be tried again"
 fi
 
 section "with a coordinator, the columns say who has each pull request"

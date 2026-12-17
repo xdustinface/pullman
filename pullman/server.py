@@ -56,6 +56,7 @@ from . import (
     workflow,
     workflow_poll,
 )
+from .actions import whats_left
 from .actions.accounts import account_action
 from .actions.buttons import run_button
 from .actions.categories import categories_action
@@ -760,6 +761,11 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _categories(self, payload: dict) -> None:
         """Has Claude file the unsorted work cards, or suggest categories for them."""
         self._reply(*categories_action(payload))
+
+    def _whats_left(self, payload: dict) -> None:
+        """Has Claude read what a work card's session leaves unfinished."""
+        found = whats_left.check_card(payload.get("id"), self.server.board.github)
+        self._json(HTTPStatus.OK, {"ok": True, **found})
 
     def _backlog(self, query: dict) -> None:
         """Returns one session's queued prompts.
@@ -2012,6 +2018,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/backlog": _backlog_post,
         "/api/todo": _todo,
         "/api/categories": _categories,
+        "/api/whats-left": _whats_left,
         "/api/account": _account,
         "/api/adb-pair": _adb_pair,
         "/api/settings": _settings,

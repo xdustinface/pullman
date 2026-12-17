@@ -1,4 +1,4 @@
-"""Asks Claude Haiku one question, outside any session, on the account in use."""
+"""Asks Claude one question, outside any session, on the account in use. Haiku by default."""
 
 from __future__ import annotations
 
@@ -19,8 +19,15 @@ def installed() -> bool:
     return shutil.which(claude) is not None and state.DROPS_DIR is not None
 
 
-def ask(system_prompt: str, text: str, *, tools: str = "", timeout: float = TIMEOUT) -> str | None:
-    """Returns Haiku's answer to `text`, or None on a machine without Claude.
+def ask(
+    system_prompt: str,
+    text: str,
+    *,
+    tools: str = "",
+    timeout: float = TIMEOUT,
+    model: str = "haiku",
+) -> str | None:
+    """Returns the model's answer to `text`, or None on a machine without Claude.
 
     Raises `OSError` or `subprocess.SubprocessError` when the call fails, and `ActionError` when
     the account in use cannot be read. It runs in the folder of pasted screenshots, the only one
@@ -43,7 +50,7 @@ def ask(system_prompt: str, text: str, *, tools: str = "", timeout: float = TIME
         "--no-session-persistence",
         *("--permission-mode", "default"),
         *("--tools", tools),
-        *("--model", "haiku"),
+        *("--model", model),
         *("--system-prompt", system_prompt),
     )
     done = subprocess.run(  # noqa: S603 - the program is the board's configured Claude

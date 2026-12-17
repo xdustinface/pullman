@@ -1,7 +1,8 @@
 """Reads what each work card's sessions did from their transcripts: the pull requests they
 opened, the messages the person sent them and the files they edited.
 
-A command counts when it runs `gh pr create` and its output names a pull request. When it ran
+A command counts when it runs `gh pr create` and its output names a pull request. `created`
+also counts `gh issue create` and the issue it names. When it ran
 is kept with the number, so `opened_by` can check that GitHub created the pull request at that
 moment. A session that only mentions a pull request is never linked to it.
 """
@@ -21,7 +22,7 @@ from .providers import UnreadableState, read_state, write_json
 # a board's transcripts can run to gigabytes.
 STATE_FILE = "opened-prs.json"
 
-_CREATE_RE = re.compile(r"\bgh\b[^\n|;&]*\bpr\s+create\b")
+_CREATE_RE = re.compile(r"\bgh\b[^\n|;&]*\b(?:pr|issue)\s+create\b")
 _USER_RE = re.compile(rb'"(?:type|role)": ?"user"')
 _EDIT_RE = re.compile(rb'"name": ?"(?:Edit|MultiEdit|Write|NotebookEdit)"|"type": ?"FileChange"')
 # What Claude files as the person's message although another session or the CLI wrote it.
@@ -77,15 +78,23 @@ def scan(repo: str | None) -> dict[str, dict[str, list]]:
         cards[card_id] = card = json.loads(json.dumps(card))
         if not repo:
             card["unlinked"] = True
-        for each in [cid, *replaced]:
-            _read_conversation(each, card, url)
-        # A Codex subagent is a conversation of its own, and can start further ones.
-        for thread in card["threads"]:
-            _read_conversation(agents.CODEX_PREFIX + thread, card, url, own=False)
+        _read_all([cid, *replaced], card, url)
     if cards != held:
         workflow.directory().mkdir(parents=True, exist_ok=True)
         write_json(path, cards)
     return {card_id: card["prs"] for card_id, card in cards.items()}
+
+
+def created(cids: list[str], repo: str) -> dict[str, list]:
+    """Returns each number these conversations' commands created in `repo`, as `scan` does.
+
+    Issues count too. The transcripts are read whole and nothing is stored, so it also answers
+    for a conversation no work card holds.
+    """
+    card = {"prs": {}, "threads": [], "read": {}, "calls": {}, "turns": 0, "files": []}
+    link = rf"github\.com/{re.escape(repo)}/(?:pull|issues)/(\d+)"
+    _read_all(cids, card, re.compile(link, re.IGNORECASE))
+    return card["prs"]
 
 
 def counts() -> dict[str, dict[str, int]]:
@@ -99,6 +108,14 @@ def counts() -> dict[str, dict[str, int]]:
         card_id: {"turns": card.get("turns") or 0, "files": len(card.get("files") or [])}
         for card_id, card in held.items()
     }
+
+
+def _read_all(cids: list[str], card: dict, url: re.Pattern) -> None:
+    for cid in cids:
+        _read_conversation(cid, card, url)
+    # A Codex subagent is a conversation of its own, and can start further ones.
+    for thread in card["threads"]:
+        _read_conversation(agents.CODEX_PREFIX + thread, card, url, own=False)
 
 
 def _read_conversation(cid: str, card: dict, url: re.Pattern, own: bool = True) -> None:
@@ -124,7 +141,8 @@ def _read_new(path: Path, card: dict, url: re.Pattern, codex: bool, own: bool) -
             at += len(line)
             # Parsing every line of a long transcript is slow, so most are passed over unparsed.
             result = b'"tool_result"' in line
-            opens = b"pr create" in line or b"_thread_id" in line or (card["calls"] and result)
+            creates = b"pr create" in line or b"issue create" in line
+            opens = creates or b"_thread_id" in line or (card["calls"] and result)
             counted = own and ((not result and _USER_RE.search(line)) or _EDIT_RE.search(line))
             if opens or counted:
                 # A record of an unknown shape is skipped, or it would stop every later scan too.

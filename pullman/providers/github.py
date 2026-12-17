@@ -120,6 +120,12 @@ PULL_FIELDS = """{ issueOrPullRequest(number: %s) {
     __typename
     ... on PullRequest { number title state isDraft createdAt headRefName }
   } }"""
+# What says whether the work behind a pull request or issue is finished, for `outcomes`.
+OUTCOME_FIELDS = """{ issueOrPullRequest(number: %s) {
+    __typename
+    ... on PullRequest { number title state isDraft createdAt mergedAt body }
+    ... on Issue { number title state stateReason(enableDuplicate: true) createdAt }
+  } }"""
 # What a row of the Pull requests tab shows that GitHub's search does not answer.
 PULL_FACT_FIELDS = """{ issueOrPullRequest(number: %s) {
     __typename
@@ -515,6 +521,28 @@ class GitHubPRProvider:
                     if known
                     else {}
                 )
+        return out
+
+    def outcomes(self, numbers: list[str]) -> dict[str, dict]:
+        """Returns how each of the board repo's pull requests and issues stands, by number.
+
+        `state` is a key of the page's `REF_STATES`, and `body` is a pull request's own text. An
+        empty entry stands for one that is missing. One GitHub did not answer is left out.
+        """
+        out = {}
+        for at in range(0, len(numbers), PULLS_BATCH):
+            keys = [f"{self.cfg.repo}#{n}" for n in numbers[at : at + PULLS_BATCH]]
+            for key, node in self._read_refs(keys, OUTCOME_FIELDS).items():
+                stands = {}
+                if node is not None:
+                    stands = {
+                        "state": ref_state(node),
+                        "title": node.get("title") or "",
+                        "created_ts": parse_ts(node.get("createdAt")),
+                        "merged_ts": parse_ts(node.get("mergedAt")),
+                        "body": node.get("body") or "",
+                    }
+                out[key.rpartition("#")[2]] = stands
         return out
 
     def ref_card(self, ref: str) -> dict[str, dict | None]:
