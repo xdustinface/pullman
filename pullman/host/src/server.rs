@@ -279,6 +279,19 @@ fn find(host: &Host, name: &str) -> Option<Board> {
         .find(|b| b.name == name)
 }
 
+/// Starts every board the bar shows that is not running, so each repo's asks reach Needs you.
+/// A hidden board is left as it is.
+pub(crate) fn start_all(host: &Host) {
+    for board in boards::scan(&host.state_root) {
+        if board.running || board.hidden {
+            continue;
+        }
+        if let Err(why) = start(host, &board) {
+            eprintln!("pullman-host: {why}");
+        }
+    }
+}
+
 /// Starts `board` unless the host started it moments ago and it is still coming up.
 fn start(host: &Host, board: &Board) -> Result<(), String> {
     let mut started = host
