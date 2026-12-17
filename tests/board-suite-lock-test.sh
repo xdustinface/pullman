@@ -49,6 +49,10 @@ hold_slots() {
 release_all() {
     touch "$PULLMAN_TEST_HOME"/release-{1..9}
     wait
+    # A killed holder's suite is no child of ours, so `wait` misses it. Removing its file
+    # before it looks would leave it polling forever, holding the caller's output open.
+    eventually "! suite_running '$PULLMAN_TEST_HOME/release-[0-9]*'" ||
+        pkill -f "while \\[ ! -e '$PULLMAN_TEST_HOME/release-"
     rm -f "$PULLMAN_TEST_HOME"/release-*
 }
 
