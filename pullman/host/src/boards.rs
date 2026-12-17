@@ -30,6 +30,9 @@ pub(crate) struct Board {
     #[serde(skip)]
     pub(crate) live: Option<Live>,
     pub(crate) running: bool,
+    /// When it last started, in seconds since the epoch.
+    #[serde(skip)]
+    pub(crate) started_at: Option<f64>,
     /// Left off the repo bar. Its page still opens at its own address.
     pub(crate) hidden: bool,
 }
@@ -53,6 +56,7 @@ struct Holder {
     root: Option<String>,
     home: Option<String>,
     url: Option<String>,
+    started_at: Option<f64>,
 }
 
 /// Returns every board under `state_root`, by name.
@@ -144,6 +148,7 @@ pub(crate) fn read(dir: &Path) -> Option<Board> {
         home: holder.home,
         running: live.is_some(),
         live,
+        started_at: holder.started_at,
         hidden: false,
     })
 }
@@ -350,6 +355,7 @@ mod tests {
             home: None,
             live: None,
             running: false,
+            started_at: None,
             hidden: false,
         };
         let log = temp("start").join("rocket.log");

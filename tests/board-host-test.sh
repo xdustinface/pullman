@@ -44,8 +44,11 @@ cat >"$T/stopped-pullman/__main__.py" <<EOF
 import os, sys
 open("$T/started", "w").write(" ".join(sys.argv[1:]) + "\n" + os.getcwd() + "\n")
 EOF
-printf '{"pid": 1, "name": "stopped", "root": "%s", "home": "%s", "url": "http://127.0.0.1:1/?t=old"}' \
+printf '{"pid": 1, "name": "stopped", "root": "%s", "home": "%s", "url": "http://127.0.0.1:1/?t=old", "started_at": 2}' \
     "$T/stopped-repo" "$T/stopped-pullman" >"$PULLMAN_STATE_ROOT/stopped/board.lock"
+# A board that started before it, and never said where it lives.
+mkdir -p "$PULLMAN_STATE_ROOT/older"
+printf '{"pid": 1, "name": "older", "started_at": 1}' >"$PULLMAN_STATE_ROOT/older/board.lock"
 # A stopped board hidden from the bar, which the host never starts.
 mkdir -p "$T/asleep-pullman" "$PULLMAN_STATE_ROOT/asleep" "$PULLMAN_STATE_ROOT/.host"
 printf 'open("%s/asleep-started", "w")\n' "$T" >"$T/asleep-pullman/__main__.py"
@@ -148,8 +151,12 @@ print("asset", call("GET", "/b/rocket/board.css")[0])
 status, headers, _ = call("GET", "/b/rocket?pr=4")
 print("slash", status, headers.get("Location"))
 print("no token", call("GET", "/b/rocket/api/state", token="")[0], call("GET", "/host/api/boards", token="")[0])
-status, _, raw = call("GET", "/", token="", headers={"Accept": "text/html"})
+status, headers, raw = call("GET", "/", token="", headers={"Accept": "text/html"})
 print("locked", status, b"needs its link once" in raw)
+print("look", b'<link rel=stylesheet href=/host/board.css><script src=/host/theme.js></script><main class=hostpage>' in raw,
+      b"<style" not in raw, "script-src 'self'" in headers.get("Content-Security-Policy", ""))
+assets = [call("GET", p, token="") for p in ("/host/board.css", "/host/theme.js")]
+print("assets", [(a[0], a[1].get("Content-Type")) for a in assets], b".hostpage" in assets[0][2], b"data-theme" in assets[1][2])
 status, headers, _ = call("GET", f"/b/rocket/?t={token}&pr=4", token="")
 cookie = headers.get("Set-Cookie", "").split(";")[0]
 print("exchange", status, headers.get("Location"), cookie.startswith("pullman_host="))
@@ -164,7 +171,7 @@ print("unknown", call("GET", "/b/nope/api/state")[0], call("GET", "/nope")[0])
 print("stopped api", call("GET", "/b/stopped/api/state")[0])
 print("start form", call("POST", "/host/api/start", b"name=stopped", {"Content-Type": "application/x-www-form-urlencoded"})[0])
 status, headers, raw = call("GET", "/b/stopped/", headers={"Accept": "text/html"})
-print("starting", status, headers.get("Refresh"), b"Starting the stopped board" in raw)
+print("starting", status, headers.get("Refresh"), b"Starting the stopped board" in raw, b"class=hostpage" in raw)
 print("again", *body("/host/api/start", body=b'{"name": "stopped"}'), pathlib.Path(os.environ["T"], "started").exists())
 print("running start", *body("/host/api/start", body=b'{"name": "rocket"}'))
 
@@ -176,7 +183,13 @@ print("hide", hide("rocket", True, headers={"Origin": base}))
 print("hidden list", [(b["name"], b["hidden"]) for b in body("/host/api/boards")[1]["boards"]])
 print("hidden file", json.loads((state.state_root() / ".host" / "hidden.json").read_text()))
 status, headers, raw = call("GET", "/", headers={"Accept": "text/html"})
-print("hidden home", status, headers.get("Location"), b'href="/b/rocket/"' in raw)
+print("hidden home", status, headers.get("Location"))
+for name in ("older", "stopped"):
+    hide(name, True, headers={"Origin": base})
+status, headers, raw = call("GET", "/", headers={"Accept": "text/html"})
+print("all hidden", status, b"Every repo is hidden" in raw, b'href="/b/rocket/"' in raw, b"class=hostpage" in raw)
+for name in ("older", "stopped"):
+    hide(name, False, headers={"Origin": base})
 print("hidden page", call("GET", "/b/rocket/api/state")[0])
 print("show", hide("rocket", False, headers={"Origin": base}), call("GET", "/")[1].get("Location"))
 
@@ -197,7 +210,7 @@ expect() {
 expect "serving True" "the host says where it serves, with its token"
 expect "launched True" "the host starts every stopped board the bar shows when it starts, from its checkout, on the Pullman code it last ran"
 expect "hidden not started False False" "but never a hidden one, nor one already running"
-expect "boards 200 [('asleep', False), ('rocket', True), ('stopped', False)]" "it lists every board that ran here, running or not"
+expect "boards 200 [('asleep', False), ('older', False), ('rocket', True), ('stopped', False)]" "it lists every board that ran here, running or not"
 expect "listed root True True" "with its checkout, and never a board's token"
 expect "get 200 {'route': '/api/state', 'arg': {'x': ['1']}, 'origin': None}" "a board's route is reached under its path, with its query"
 printf '%s\n' "$out" | grep -qE "^post 200 \{'route': '/api/refresh', 'arg': \{'a': 1\}, 'origin': 'http://127\.0\.0\.1:[0-9]+'\}$" &&
@@ -209,6 +222,9 @@ expect "asset 200" "and so do its files"
 expect "slash 308 /b/rocket/?pr=4" "a repo path without its slash gets one, keeping the query"
 expect "no token 401 401" "nothing answers without the host's token"
 expect "locked 401 True" "a browser without the cookie is told to open the printed link"
+expect "look True True True" "the host's own pages use the page's stylesheet and theme, with no inline style or script"
+expect "assets [(200, 'text/css; charset=utf-8'), (200, 'text/javascript; charset=utf-8')] True True" \
+    "which the host serves itself, without its token, so they load while no board runs"
 expect "exchange 302 /b/rocket/?pr=4 True" "the link's token is swapped for a cookie and dropped from the address"
 expect "cookie 200" "and the cookie lets the browser in from then on"
 expect "wrong query token 200 None" "a wrong token in the address is never swapped for the cookie"
@@ -218,14 +234,15 @@ expect "home 302 /b/rocket/" "the host opens on the first running board"
 expect "unknown 404 404" "a board or route it does not know is a 404"
 expect "stopped api 503" "a stopped board's routes say it is not running"
 expect "start form 415" "a board can only be started by a JSON POST, which a page elsewhere cannot send"
-expect "starting 202 2 True" "opening a stopped board's page starts it, and the page reloads until it answers"
+expect "starting 202 2 True True" "opening a stopped board's page starts it, and the page reloads until it answers"
 expect "again 202 {'ok': True, 'running': False} False" "a board still coming up is not started twice"
 expect "running start 200 {'ok': True, 'running': True}" "starting a running board does nothing"
 expect "hide refused 403 415 404" "a repo is hidden only by a JSON POST from the host's page, and only one that ran here"
 expect "hide 200" "the page can hide a repo from the bar"
-expect "hidden list [('asleep', True), ('rocket', True), ('stopped', False)]" "the host's list still names it, marked hidden"
+expect "hidden list [('asleep', True), ('older', False), ('rocket', True), ('stopped', False)]" "the host's list still names it, marked hidden"
 expect "hidden file {'hidden': ['asleep', 'rocket']}" "the hidden names are kept in a file of the host's own"
-expect "hidden home 200 None True" "the host no longer opens on a hidden repo, and still links it"
+expect "hidden home 302 /b/stopped/" "with no running repo on the bar, the host opens on the one that started last"
+expect "all hidden 200 True True True" "with every repo hidden it links them all"
 expect "hidden page 200" "a hidden repo still answers at its own address"
 expect "show 200 /b/rocket/" "showing it again puts it back"
 expect "second 0 True" "a second host points at the first rather than starting"

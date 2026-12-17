@@ -636,6 +636,15 @@ button.seg:hover { background: var(--surf3); }
 .sysmach .acct-chip .ln .bar { width: 34px; }
 .sysmach .acct-chip .ln + .ln { padding-left: 14px; border-left: 1px solid var(--line2); }
 
+/* --- The host's own pages: starting a board, a missing link, nothing to show --- */
+.hostpage { max-width: 34rem; margin: 18vh auto 0; padding: 22px 26px; color: var(--ink2); line-height: 1.6;
+  background: var(--surf); border: 1px solid var(--line); border-radius: var(--r); }
+.hostpage h1 { margin: 0 0 8px; font-size: 15px; color: var(--ink); }
+.hostpage p { margin: 0 0 8px; }
+.hostpage ul { margin: 0; padding-left: 20px; }
+.hostpage a { color: var(--accent); }
+.hostpage code { font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: var(--r-sm); background: var(--surf3); }
+
 /* --- Agent accounts ----------------------------------------------------- */
 .accts { position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
 .acct-offer { display: inline-flex; align-items: center; gap: 7px; }

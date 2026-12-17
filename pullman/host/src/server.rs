@@ -23,9 +23,11 @@ use crate::proxy::{self, Body, Upstream};
 /// How long a board the host started may take to claim its lock before it is started again.
 const START_GRACE: Duration = Duration::from_secs(30);
 const MAX_BODY_BYTES: usize = 4096;
-/// The host's own pages draw no script and load nothing.
-const PAGE_POLICY: &str =
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'";
+/// The host's own pages load only the page's stylesheet and theme script, from the host.
+const PAGE_POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'none'; frame-ancestors 'none'";
+/// Compiled in, so the host's pages look like the board's while no board runs.
+const BOARD_CSS: &str = include_str!("../../web/board.css");
+const THEME_JS: &str = include_str!("../../web/js/theme.js");
 
 pub(crate) struct Host {
     pub(crate) state_root: PathBuf,
@@ -53,6 +55,12 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         return error(StatusCode::FORBIDDEN, "unexpected Host header");
     }
     let path = req.uri().path().to_string();
+    // The page's own look, which holds no secret, so the locked page can use it too.
+    match path.as_str() {
+        "/host/board.css" => return asset("text/css; charset=utf-8", BOARD_CSS),
+        "/host/theme.js" => return asset("text/javascript; charset=utf-8", THEME_JS),
+        _ => {}
+    }
     let query = req.uri().query().unwrap_or("").to_string();
     let query_token = param(&query, TOKEN_PARAM);
     let admitted = host.secrets.admits(
@@ -114,10 +122,16 @@ fn with_query(path: &str, query: &str) -> String {
     }
 }
 
-/// Opens the first running board the bar shows, or says that none runs.
+/// Opens the first running board the bar shows, else the one that started last, which the
+/// host is starting. Says why when the bar shows none.
 fn home(host: &Host) -> Response<Body> {
     let boards = boards::scan(&host.state_root);
-    if let Some(board) = boards.iter().find(|b| b.running && !b.hidden) {
+    let shown = || boards.iter().filter(|b| !b.hidden);
+    let last = |b: &&Board| b.started_at.unwrap_or(0.0);
+    let pick = shown()
+        .find(|b| b.running)
+        .or_else(|| shown().max_by(|a, b| last(a).total_cmp(&last(b))));
+    if let Some(board) = pick {
         return redirect(StatusCode::FOUND, &format!("/b/{}/", board.name));
     }
     let list: String = boards
@@ -127,7 +141,9 @@ fn home(host: &Host) -> Response<Body> {
     let body = if list.is_empty() {
         "<p>No board has run on this machine yet. Start one with <code>pullman</code> in a repo's checkout.</p>".to_string()
     } else {
-        format!("<p>No board is running. Open one to start it:</p><ul>{list}</ul>")
+        format!(
+            "<p>Every repo is hidden from the bar. Open one to show it there again:</p><ul>{list}</ul>"
+        )
     };
     page(StatusCode::OK, "Pullman", &body)
 }
@@ -334,9 +350,9 @@ fn locked() -> Response<Body> {
 
 fn page(status: StatusCode, title: &str, body: &str) -> Response<Body> {
     let html = format!(
-        "<!doctype html><meta charset=utf-8><title>{title}</title>\
-         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}}</style>\
-         <h1>{title}</h1>{body}"
+        "<!doctype html><html lang=en><meta charset=utf-8><title>{title}</title>\
+         <link rel=stylesheet href=/host/board.css><script src=/host/theme.js></script>\
+         <main class=hostpage><h1>{title}</h1>{body}</main>"
     );
     let mut res = respond(status, "text/html; charset=utf-8", html.into_bytes());
     insert(
@@ -345,6 +361,10 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response<Body> {
         PAGE_POLICY,
     );
     res
+}
+
+fn asset(kind: &str, body: &str) -> Response<Body> {
+    respond(StatusCode::OK, kind, body.as_bytes().to_vec())
 }
 
 fn error(status: StatusCode, message: &str) -> Response<Body> {
