@@ -33,7 +33,6 @@ from .account_mover import (
     agent_started,
     left_running,
     open_stop,
-    prompt_to_carry_on,
 )
 from .actions.accounts import running_agent
 from .actions.claude import session_agent
@@ -171,15 +170,30 @@ def reask_lost_questions(
             started, _ = agent_started(server, engine, sess.name, driver, agent, rows)
             if started is None or started <= at:
                 continue
-            workflow.set_reasked(sess.pr, at)
+            if not _claim_reask(sess, at):
+                continue
         except UnreadableState:
             continue
-        try:
-            sent = prompt_to_carry_on(server, engine, sess.name, sess in driven, REASK_PROMPT)
-        except sessions.SessionError:
-            sent = False
-        if not sent:
-            print(f"board: could not ask {sess.name} its question again", flush=True)
+        label = "the prompt to ask its question again"
+        error_retry.send_claimed(server, engine, sess.name, sess in driven, REASK_PROMPT, label)
+
+
+def _claim_reask(sess: sessions.Session, at: float) -> bool:
+    """Claims the session and records its stop `at` as asked again. Whether both were done.
+
+    The record is read under the claim, since another window's poll can have asked meanwhile.
+    """
+    if not account_moves.claim(sess.name):
+        return False
+    recorded = False
+    try:
+        if workflow.reasked(sess.pr) != at:
+            workflow.set_reasked(sess.pr, at)
+            recorded = True
+    finally:
+        if not recorded:
+            account_moves.release(sess.name)
+    return recorded
 
 
 def poll(server) -> dict:

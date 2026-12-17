@@ -2890,13 +2890,15 @@ expect "reasked 100.0 None 100.0" "the asked stop and the one whose turn had clo
 
 echo "== a converge stopped on a question a restart closed asks it again, once =="
 out=$(py "
-import types
+import threading, time, types
 from pullman import account_mover, account_moves, sessions, workflow, workflow_poll
 from pullman.drivers import Drivers
-typed = []
+typed, guarded = [], []
 class Engine:
     def wait_until_ready(self, name, timeout): return True
-    def send_prompt(self, name, text): typed.append(name); return True
+    def send_prompt(self, name, text):
+        guarded.append(account_moves.is_moving(name) and threading.current_thread() is not threading.main_thread())
+        typed.append(name); return True
 def run(pr, **over):
     return {'pr_run': {'stop': 'needs-input', 'running': False, 'stale': False, 'at': 100.0, **over}}
 by_pr = {'1': run('1'), '2': run('2'), '3': run('3', running=True), '4': run('4', stale=True),
@@ -2918,20 +2920,32 @@ server = types.SimpleNamespace(drivers=Drivers())
 def poll():
     typed.clear()
     workflow_poll.reask_lost_questions(server, Engine(), live, facts, by_pr, ended, waiting, choosing, [])
+    deadline = time.time() + 5
+    while time.time() < deadline and any(account_moves.is_moving(s.name) for s in live): time.sleep(0.02)
     return list(typed)
 print('first', poll())
+print('guarded', guarded)
 facts['rocket-pr-10'] = (False, 0.0, '❯ ')
 print('cleared', poll())
 print('again', poll())
 by_pr['1']['pr_run']['at'] = 120.0
 print('next', poll())
+by_pr['1']['pr_run']['at'] = 140.0
+def asked_meanwhile(server, engine, name, *rest):
+    workflow.set_reasked('1', 140.0)
+    return started[name], False
+read_started, workflow_poll.agent_started = workflow_poll.agent_started, asked_meanwhile
+print('raced', poll(), account_moves.is_moving('rocket-pr-1'))
+workflow_poll.agent_started = read_started
 by_pr['1']['pr_run']['at'] = 200.0
 print('unrestarted', poll())
 ")
 expect "first ['rocket-pr-1']" "only an idle converge session restarted since its stop on a question, showing none, is asked again"
+expect "guarded [True]" "the prompt is sent off the request thread, with the session claimed"
 expect "cleared ['rocket-pr-10']" "a session with a draft in its input box is asked once the draft is gone"
 expect "again []" "each stop is asked again only once"
 expect "next ['rocket-pr-1']" "a later stop on a question is asked again"
+expect "raced [] False" "a stop another poll asked again meanwhile is not asked twice, and the session is released"
 expect "unrestarted []" "a stop the session's agent outlived was dismissed or answered, so it is not pressed"
 
 echo "== a launch line replayed in the leftover shell resumes, never refuses =="
