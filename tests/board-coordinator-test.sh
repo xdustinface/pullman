@@ -298,6 +298,67 @@ expect "merged 7" "Merge merges the pull request it was pressed for, never one t
 expect "switched false" "the merging switch shows the new state as soon as the board takes it"
 expect "refused false" "and keeps the old one when the board refuses"
 
+JS="$WORK/coord-keys.js"
+cat >"$JS" <<'PAGEJS'
+const q = [{ pr: 7, question: "Rebase it?", options: ["Yes", "No"] }, { pr: 8, question: "Rebase it?", options: [] }];
+STATE = { coordinator: { report: { needs_you: q } } };
+// A redraw put a new question first, so the box typed in moved down one card.
+STATE.coordinator.report.needs_you = [{ pr: 9, question: "New?", options: [] }, ...q];
+COORD_OWN.set(coordKey(q[1]), "after #7");
+COORD_KEEP.add(coordKey(q[1]));
+let focused = null;
+const field = (attr, i, need) => Object.assign(document.createElement("input"), {
+  dataset: { [attr]: String(i), cokey: coordKey(need) }, focus() { focused = this; } });
+const needs = STATE.coordinator.report.needs_you;
+const owns = needs.map((n, i) => field("coown", i, n)), keeps = needs.map((n, i) => field("cokeep", i, n));
+const node = { querySelectorAll: sel => (sel === "[data-coown]" ? owns : keeps) };
+const typed = Object.assign(document.createElement("input"), { dataset: { coown: "1", cokey: coordKey(q[1]) }, selectionStart: 3, selectionEnd: 5 });
+restoreCoordInputs(node, typed);
+console.log("restored", owns.map(o => o.value || "-").join(","), keeps.map(k => !!k.checked).join(","),
+  focused === owns[2], owns[2].selectionStart, owns[2].selectionEnd);
+focused = null;
+restoreCoordInputs(node, el("cv-msg"));
+console.log("message-box", focused);
+
+// Only the board's own view is in front, with no dialog over it.
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+el("askdim").hidden = true; el("pairdim").hidden = true;
+const did = [];
+answerCoordinator = (i, text) => did.push(`answer ${i} ${text}`);
+sendCoordMessage = () => did.push("message");
+const opt = k => ({ click: () => did.push(`pick ${k}`) });
+const own = { focus: () => did.push("own") };
+const card = { querySelector: sel => (sel === "[data-coown]" ? own : (sel.match(/data-opt="(\d)"/) || [])[1] < 2 ? opt(+sel.match(/data-opt="(\d)"/)[1]) : null) };
+el("pv-coord").querySelector = sel => (sel === ".cvask" ? card : null);
+const page = { dataset: {}, closest: () => null };
+const box = { dataset: { coown: "0" }, value: "Later", closest: () => true };
+const msg = { id: "cv-msg", dataset: {}, closest: () => true };
+const press = (key, target = page, extra = {}) => {
+  did.length = 0;
+  coordKeydown({ key, target, preventDefault() {}, ...extra });
+  return did.join(",") || "none";
+};
+console.log("keys", [press("2"), press("3"), press("o"), press("Enter", box), press("Enter", msg, { metaKey: true }), press("Enter", msg)].join(" | "));
+console.log("typing", [press("1", { dataset: {}, closest: () => true }), press("1", page, { metaKey: true }), press("o", box)].join(" | "));
+console.log("composing", press("Enter", box, { isComposing: true }), press("Enter", box, { keyCode: 229 }));
+el("askdim").hidden = false;
+console.log("dialog", press("1"), press("Enter", box));
+el("askdim").hidden = true; el("settings").hidden = false;
+console.log("behind", press("1"), press("Enter", box));
+el("settings").hidden = true; el("pv-coord").hidden = true;
+console.log("terminal", press("1"));
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect "restored -,-,after #7 false,false,true true 3 5" "a redraw keeps what was typed and ticked on each question, and the caret, found by its question when the cards shift"
+expect "message-box null" "and takes no focus for a box outside the questions"
+expect "keys pick 1 | none | own | answer 0 Later | message | none" "number keys pick an answer, o goes to own words, Enter sends them, and Cmd-Enter sends the message"
+expect "typing none | none | none" "keys typed into a field or with a modifier are left alone"
+expect "composing none none" "and an Enter that ends an IME composition sends nothing"
+expect "dialog none none" "nothing is picked or sent while a dialog is open"
+expect "behind none none" "or while another view is in front"
+expect "terminal none" "or while the terminal shows instead of the briefing"
+
+
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'
 import pathlib, sys, time, types

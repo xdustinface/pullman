@@ -359,7 +359,7 @@ document.addEventListener("input", ev => {
 
 /* Number keys pick an answer on the first waiting question, `o` goes to its own words,
    Enter sends own words, and Cmd or Ctrl with Enter sends the message box. */
-document.addEventListener("keydown", ev => {
+function coordKeydown(ev) {
   const host = el("pv-coord"), t = ev.target;
   if (!host || !t || host.hidden || frontView() !== "prview" || !el("askdim").hidden || !el("pairdim").hidden) return;
   // Safari gives the Enter that ends an IME composition only by its key code, 229.
@@ -384,4 +384,5 @@ document.addEventListener("keydown", ev => {
     const own = card.querySelector("[data-coown]");
     if (own) { ev.preventDefault(); own.focus(); }
   }
-});
+}
+document.addEventListener("keydown", coordKeydown);
