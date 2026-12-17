@@ -612,6 +612,9 @@ button.seg:hover { background: var(--surf3); }
 .seg.other { color: var(--mut); padding: 5px 10px; }
 .seg.stopped { color: var(--faint); }
 .seg .away { font-size: 11px; color: var(--faint); }
+.seg .c { font-family: var(--mono); font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 999px;
+  color: var(--mut); background: var(--surf3); font-weight: 500; }
+.seg .c.warn { color: var(--warn); background: var(--warn-wash); font-weight: 600; }
 .seg.pinned { background: var(--surf); color: var(--ink); }
 .seg.pinned .this { font-size: 11px; font-weight: 400; color: var(--mut); }
 .popbtn { display: inline-grid; place-items: center; padding: 6px 8px; flex: none; }
@@ -1943,6 +1946,9 @@ div.agworkh:hover { background: none; }
 .nyrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nyrow .tx { flex: 1; min-width: 0; }
 .nyrow .nm { display: block; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; }
+/* Another repo's ask, under one host, names its repo first. */
+.nyrow .repo { margin-right: 7px; padding: 1px 6px; border-radius: var(--r-sm); background: var(--surf3);
+  color: var(--mut); font-family: var(--mono); font-size: 11px; font-weight: 500; }
 .nyrow .num { font-weight: 400; color: var(--mut); }
 .nyrow .ask { display: flex; gap: 8px; margin-top: 2px; font-size: 12.5px; color: var(--mut); white-space: nowrap; }
 .nyrow .ask .q { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
