@@ -318,18 +318,23 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     )
 
 
-def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
+def claude_argv(kind: str, brief: Path | None, session: str, mode: dict | None = None) -> list[str]:
     """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
-    The model, the permission mode and the conversation are the driver's to add.
+    The model, the permission mode and the conversation are the driver's to add. `mode` is the
+    mode it will open in, or None for the board's prompts setting.
     """
     env = [*CLAUDE_ENV_SET, *board_env_pairs(session), *_session_env(kind)]
+    off = permission_mode() == PROMPTS_OFF_MODE
+    # Claude refuses a later switch to `bypassPermissions` unless it was allowed at the start.
+    allow = off and mode is not None and mode.get("permission_mode") != PROMPTS_OFF_MODE
     return [
         "env",
         *(word for name in CLAUDE_ENV_UNSET for word in ("-u", name)),
         *(f"{name}={value}" for name, value in env),
         *account_words(),
         *shlex.split(_CLAUDE.command),
+        *(["--allow-dangerously-skip-permissions"] if allow else []),
         *_claude_args(kind, brief),
     ]
 
@@ -623,7 +628,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
         args: dict = {"env": dict(board_env_pairs(name)), "home": home and str(home)}
     else:
         model = _claude_model(launch.model)
-        args = {"claude": claude_argv(launch.kind, launch.brief, name)}
+        args = {"claude": claude_argv(launch.kind, launch.brief, name, launch.mode)}
 
     def started(driver: AgentDriver, cid: str) -> None:
         record = launch.record

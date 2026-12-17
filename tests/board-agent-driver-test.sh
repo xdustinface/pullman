@@ -2362,6 +2362,7 @@ if len(started()) != before + 1:
 host = back.host_pid()
 # The fake Claude takes no such command, so this is what picking both on the page leaves.
 agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "mode": {"permission_mode": "plan"}, "model": "claude-haiku-5-5", "model_picked": True})
+settings.set_prompts("on")
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
 back = board.running("rocket-pr-7")
 if len(started()) != before + 2 or back is None or back.host_pid() in (None, host) or back.conversation != cid:
@@ -2370,10 +2371,16 @@ if flag(started()[-1]["argv"], "--resume") != cid or term.order[-1][0] != "ended
     raise SystemExit("the restart resumed " + repr(started()[-1]["argv"]))
 if flag(started()[-1]["argv"], "--permission-mode") != "plan" or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
     raise SystemExit("the restart dropped the picked mode or model: " + repr(started()[-1]["argv"]))
+allow = "--allow-dangerously-skip-permissions"
+if allow in started()[-1]["argv"]:
+    raise SystemExit("with prompts on, the restart allowed never asking: " + repr(started()[-1]["argv"]))
+settings.set_prompts("off")
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
 back = board.running("rocket-pr-7")
 if len(started()) != before + 3 or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
     raise SystemExit("a second restart before any turn dropped the picked model: " + repr(started()[-1]["argv"]))
+if flag(started()[-1]["argv"], "--permission-mode") != "plan" or allow not in started()[-1]["argv"]:
+    raise SystemExit("with prompts off, the restart cannot go back to never asking: " + repr(started()[-1]["argv"]))
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
