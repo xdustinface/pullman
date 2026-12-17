@@ -29,6 +29,7 @@ from . import (
     conversations,
     desktop,
     features,
+    hosting,
     platforms,
     server,
     sessions,
@@ -52,6 +53,7 @@ NAMES = (
     "accounts",
     *PROVIDERS,
     "app",
+    "host",
 )
 
 # How long `stop` waits for the board to let go of its lock.
@@ -194,6 +196,7 @@ def build_parser() -> argparse.ArgumentParser:
     stamp.add_parser(sub)
     accounts_command.add_parser(sub)
     desktop.add_parser(sub)
+    hosting.add_parser(sub)
     return parser
 
 
@@ -214,6 +217,7 @@ def main(argv: list[str]) -> int:
         "stamp": stamp.run,
         "accounts": accounts_command.run,
         "app": desktop.run,
+        "host": hosting.run,
     }[args.command](args)
 
 
@@ -472,6 +476,10 @@ def doctor(args: argparse.Namespace) -> int:
     cannot = desktop.build_problem()
     checks.append(
         {"name": "app", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
+    )
+    cannot = hosting.problem()
+    checks.append(
+        {"name": "host", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
     )
     problems = _problems(cfg)
     details = {

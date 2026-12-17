@@ -118,6 +118,12 @@ The kernel releases the lock when the process dies, so a crash never leaves the 
 
 Other tools find a running board through this file, or through `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` inside a session the board started. [The contract](contract.md) describes both for tools that rely on them.
 
+## The host
+
+`pullman host` runs `pullman/host/`, a Rust program that serves every board on the machine from one loopback port. It finds the boards from the `board.lock` files under the state root, so it knows each board's checkout and, while the lock is held, its URL and token. The page of board `<name>` is at `/b/<name>/`. It names its routes relative to its own path, so its requests come back under the same prefix, and the host forwards them to the board with the board's token, `Host` and `Origin`.
+
+The host checks its own token or cookie, `Host` and `Origin` first, as a board does. It drops a board's cookie from the answers, since the browser holds only the host's. A stopped board starts when its page is opened, with the Pullman code it last ran. The host keeps its token in `.host/host.json` and its own lock in `.host/host.lock` under the state root, both readable by their owner only. A board's name never starts with a dot, so the directory is never a board's.
+
 ## The desktop app
 
 `pullman/shell/tauri/build.sh` builds a small Tauri app around one board. It starts `pullman --no-open --port 0 --exit-with-parent` with the clone, the checkout and the interpreter it was built with, and shows the page in a web view. The board watches the pipe it was started with and stops when the app goes away, even after a crash.

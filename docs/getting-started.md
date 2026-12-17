@@ -171,6 +171,18 @@ Run one board per repo. Each reads its own config, keeps its own state in `~/.lo
 
 A second board for the same `name` refuses to start, and says which process holds it.
 
+## Every repo on one page
+
+This is a preview of one Pullman for every repo on the machine ([#356](https://github.com/xdustinface/pullman/issues/356)). Today it puts each board under one address. The bar that switches repos and shows the machine once comes next.
+
+```bash
+pullman host
+```
+
+It serves every board that has run on this machine at `http://127.0.0.1:8699/`, or another free port if that one is taken, and opens the page. Each repo is at `/b/<name>/`, and opening a stopped one's page starts it from its checkout. The host has a token of its own. Its first link swaps the token for a cookie, as a board's does. The browser holds only that cookie, and the host adds each board's token when it passes a request on.
+
+The host is a small Rust program in `pullman/host/`. `pullman host` compiles it the first time, and again after it changes, so it needs Rust and a clone of Pullman. A board started on its own with `pullman` works as before.
+
 ## The desktop app
 
 On macOS and Linux, Pullman can wrap a board in a small native window, one app per project. It is built with Tauri, so it needs Rust and the Tauri CLI (`cargo install tauri-cli --version '^2' --locked`). On macOS it also needs the Xcode command line tools (`xcode-select --install`), and on Linux the WebKitGTK 4.1 development packages. `pullman doctor` says whether this machine can build it, and what is missing if not.
