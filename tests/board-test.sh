@@ -3994,6 +3994,43 @@ expect_bar "asked " "and never asks for a host's list"
 printf '%s\n' "$OUT" | contains -xF "asked " && ! printf '%s\n' "$OUT" | contains -F "shown true" \
     && pass "and shows no bar" || fail "a board on its own drew the bar: $OUT"
 
+section "Needs you across one host's repos"
+NEEDS_JS='
+setInterval = () => 0;
+location = { href: "" };
+FIXTURE_STATE = makeFixture(false);
+const own = { pulls: [], todos: [], project: { trunk: "main" }, features: {} };
+STATE = own;
+const wflow = WFLOW;
+(async () => {
+  await readBoards();
+  const rows = otherRepoNeeds();
+  console.log("restored", STATE === own, WFLOW === wflow, FOLD_HOSTS.size);
+  console.log("rows", rows.map(i => `${i.repo}:${i.need.kind}`).sort().join(" "));
+  const html = rows.map(i => i.html).join("");
+  console.log("labelled", html.includes("<span class=\"repo\">cursors</span>"), html.includes("<span class=\"repo\">acme-web</span>"));
+  console.log("views", [...html.matchAll(/data-other-view="([^"]+)"/g)].map(m => m[1]).sort().join(" "));
+  console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
+  console.log("count", JSON.stringify(needCount("cursors")), JSON.stringify(needCount("sandbox")));
+  console.log("column", needsColumn(rows).includes("data-other-repo=\"cursors\""));
+  openRepo("cursors", "pr=88");
+  console.log("went", location.href);
+})();
+'
+OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "rows acme-web:question cursors:question" "another repo's asks are worked out by the same code as this repo's"
+expect_bar "restored true true 0" "and this repo's own answers are back in place afterwards"
+expect_bar "labelled true true" "each row names its repo"
+expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the work session that asks"
+expect_bar "asked true" "with what it asks"
+expect_bar 'count {"n":1,"stopped":true} {"n":0,"stopped":false}' "the bar counts each repo's asks, and marks one that stopped a session"
+expect_bar "column true" "the Needs you column draws them with this repo's"
+expect_bar "went /b/cursors/#pr=88" "opening one shows its repo on that view"
+OUT=$(printf '%s' "${NEEDS_JS/hosted=1/}" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
+printf '%s\n' "$OUT" | contains -xF "rows " \
+    && pass "a window of one repo keeps the other repos' asks out of its column" \
+    || fail "a pinned window drew another repo's asks: $OUT"
+
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&
     grep -q 'await fetchWithin(`${API}state`' "$PAGE_JS" &&

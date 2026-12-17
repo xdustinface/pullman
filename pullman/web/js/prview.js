@@ -292,6 +292,18 @@ async function refreshWorkflow(force) {
                                 body.account_watch || null]);
   if (fresh === WFLOW_SIG) return;
   WFLOW_SIG = fresh;
+  takeWorkflow(body);
+  PINS = withPending(PIN_PENDING, (body.pins || []).map(String));
+  ACCOUNT_MOVE = body.account_move || null;
+  ACCOUNT_WATCH = body.account_watch || null;
+  // The deck first: where a card sits matters more than the header chip.
+  renderMergeQueue();
+  renderPRView();
+  if (STATE) { renderAccounts(); renderSettings(); }
+}
+
+/* Sets what each pull request and work card waits on from a `/api/workflow` answer. */
+function takeWorkflow(body) {
   WFLOW = body.workflow || {};
   WORK_ATTENTION = body.work_attention || {};
   WORK_ERRORS = body.work_errors || {};
@@ -301,13 +313,6 @@ async function refreshWorkflow(force) {
   WORK_CHOOSING = body.work_choosing || {};
   WORK_BACKGROUND = new Set(body.work_background || []);
   WF_BUSY = new Set((body.busy || []).map(String));
-  PINS = withPending(PIN_PENDING, (body.pins || []).map(String));
-  ACCOUNT_MOVE = body.account_move || null;
-  ACCOUNT_WATCH = body.account_watch || null;
-  // The deck first: where a card sits matters more than the header chip.
-  renderMergeQueue();
-  renderPRView();
-  if (STATE) { renderAccounts(); renderSettings(); }
 }
 
 /* How much of a review a converge verdict actually is. Empty for a review the

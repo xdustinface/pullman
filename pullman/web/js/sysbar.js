@@ -18,6 +18,11 @@ const POPPED_KEY = "pullman-popped";
 const HOST_POLL_MS = 10000;
 // The boards the host knows, as `/host/api/boards` lists them.
 let HOST_BOARDS = [];
+let SEGS_DRAWN = "";
+// Each other running repo's last answers through the host: `{ state, workflow, tags }`.
+const REPO_READS = new Map();
+// Each other repo's Needs you, each item with its row drawn while that repo's answers were in place.
+let REPO_NEEDS = new Map();
 
 const repoUrl = (name, query = "") => `${HOSTED.root}b/${encodeURIComponent(name)}/${query}`;
 const windowName = name => `pullman-${name}`;
@@ -50,6 +55,11 @@ function startSysbar() {
     if (seg) openRepo(seg.dataset.repo);
   });
   el("popout").addEventListener("click", () => popOut(HOSTED.name));
+  // Another repo's ask opens that repo, on the view that asks.
+  el("b-needs").addEventListener("click", ev => {
+    const row = ev.target.closest("[data-other-repo]");
+    if (row) openRepo(row.dataset.otherRepo, row.dataset.otherView);
+  });
   drawSysbar();
   readBoards();
   if (!FIXTURE) setInterval(readBoards, HOST_POLL_MS);
@@ -58,14 +68,72 @@ function startSysbar() {
 async function readBoards() {
   if (FIXTURE) {
     HOST_BOARDS = FIXTURE_STATE ? FIXTURE_STATE.host_boards : [];
+    for (const [name, read] of Object.entries((FIXTURE_STATE && FIXTURE_STATE.host_repos) || {})) REPO_READS.set(name, read);
   } else {
     try {
       const res = await fetchWithin(`${HOSTED.root}host/api/boards`, { cache: "no-store" }, POLL_TIMEOUT_MS);
       if (!res.ok) return;
       HOST_BOARDS = (await res.json()).boards || [];
     } catch { return; }
+    const others = HOST_BOARDS.filter(b => b.running && b.name !== HOSTED.name).map(b => b.name);
+    for (const name of REPO_READS.keys()) if (!others.includes(name)) REPO_READS.delete(name);
+    await Promise.all(others.map(readRepo));
   }
+  REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
   drawSysbar();
+  if (STATE) renderMergeQueue();
+}
+
+/* Reads another repo's snapshot and workflow through the host, each answered 304 while unchanged. */
+async function readRepo(name) {
+  const read = REPO_READS.get(name) || { tags: {} };
+  try {
+    for (const part of ["state", "workflow"]) {
+      const headers = read.tags[part] ? { "If-None-Match": read.tags[part] } : {};
+      const res = await fetchWithin(repoUrl(name, `api/${part}`), { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
+      if (res.status === 304) continue;
+      if (!res.ok) return;
+      read[part] = await res.json();
+      read.tags[part] = res.headers.get("ETag");
+    }
+  } catch { return; }
+  if (read.state && read.workflow) REPO_READS.set(name, read);
+}
+
+/* Another repo's Needs you, worked out and drawn by the same code as this repo's, with that
+   repo's answers in place of this one's until it returns. Nothing in it waits, so no poll can
+   land while they are swapped. */
+function needsOfRepo(name, { state, workflow }) {
+  const kept = [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
+    WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK];
+  try {
+    STATE = state;
+    takeWorkflow(workflow);
+    // Every card of the repo counts as drawn, since its own page is not here to say which are.
+    FOLD_HOSTS = new Set((state.pulls || []).map(p => String(p.number)));
+    ENDING_WORK = new Map();
+    const open = (state.pulls || []).filter(p => !p.state || p.state === "OPEN");
+    return needItems(open, state.todos || []).map(i => ({ ...i, repo: name, html: needRow({ ...i, repo: name }) }));
+  } finally {
+    [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
+      WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK] = kept;
+  }
+}
+
+/* The other repos' asks for this page's Needs you. A window of one repo shows only its own,
+   and counts the others on the bar. */
+function otherRepoNeeds() {
+  return HOSTED && !PINNED ? [...REPO_NEEDS.values()].flat() : [];
+}
+
+/* How many asks wait in `name`, and whether any of them stopped a session. */
+function needCount(name) {
+  let items = REPO_NEEDS.get(name) || [];
+  if (name === HOSTED.name && STATE) {
+    const open = (STATE.pulls || []).filter(p => !p.state || p.state === "OPEN");
+    items = needItems(open, STATE.todos || []);
+  }
+  return { n: items.length, stopped: items.some(i => i.need.kind !== "merge") };
 }
 
 function drawSysbar() {
@@ -74,40 +142,48 @@ function drawSysbar() {
   // A pinned window leads with its own repo, so the one it shows is always first.
   const ordered = PINNED ? [...boards.filter(b => b.name === HOSTED.name), ...boards.filter(b => b.name !== HOSTED.name)] : boards;
   const popped = poppedRepos();
-  el("repo-segs").innerHTML = ordered.map(b => segment(b, popped)).join("");
+  const html = ordered.map(b => segment(b, popped)).join("");
+  // Drawn on every poll, so a button under the pointer is only replaced when it changed.
+  if (html !== SEGS_DRAWN) el("repo-segs").innerHTML = SEGS_DRAWN = html;
 }
 
 function segment(board, popped) {
   const name = esc(board.name);
   const stopped = board.running ? "" : " stopped";
+  const { n, stopped: asks } = needCount(board.name);
+  const count = n ? `<span class="c${asks ? " warn" : ""}" title="${n} need${n === 1 ? "s" : ""} you">${n}</span>` : "";
   if (board.name === HOSTED.name) {
     return PINNED
-      ? `<span class="seg pinned" aria-current="page" title="This window shows only ${name}.">${name}<span class="this">this window</span></span>`
-      : `<span class="seg" aria-current="page">${name}</span>`;
+      ? `<span class="seg pinned" aria-current="page" title="This window shows only ${name}.">${name}${count}<span class="this">this window</span></span>`
+      : `<span class="seg" aria-current="page">${name}${count}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
   const tip = PINNED ? `Show ${name} in the main window`
     : away ? `${name} is open in its own window. Click to bring it forward.`
     : board.running ? `Show ${name}` : `${name} is not running. Opening it starts it.`;
-  return `<button class="seg${PINNED ? " other" : ""}${stopped}" data-repo="${name}" title="${tip}">${name}`
+  return `<button class="seg${PINNED ? " other" : ""}${stopped}" data-repo="${name}" title="${tip}">${name}${count}`
     + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}</button>`;
 }
 
-function openRepo(name) {
+/* Shows repo `name`, on the view `hash` names when given. */
+function openRepo(name, hash = "") {
+  const url = repoUrl(name, hash && `#${hash}`);
   if (PINNED) {
     // The main window shows it, so this one keeps its own repo.
     const main = window.opener && !window.opener.closed ? window.opener : null;
-    if (main) { main.location.href = repoUrl(name); main.focus(); } else window.open(repoUrl(name), "_blank");
+    if (main) { main.location.href = url; main.focus(); } else window.open(url, "_blank");
     return;
   }
-  if (poppedRepos().has(name)) { popOut(name); return; }
-  location.href = repoUrl(name);
+  if (poppedRepos().has(name)) { popOut(name, hash); return; }
+  location.href = url;
 }
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
-function popOut(name) {
+function popOut(name, hash = "") {
   const win = window.open("", windowName(name), "popup");
   if (!win) return;
-  if (win.location.href === "about:blank") win.location.href = repoUrl(name, "?window=pinned");
+  if (win.location.href === "about:blank") win.location.href = repoUrl(name, `?window=pinned${hash && `#${hash}`}`);
+  // An open page reads its hash only when it loads, so it is told the view directly.
+  else if (hash && typeof win.openViewForHash === "function") win.openViewForHash(hash);
   win.focus();
 }

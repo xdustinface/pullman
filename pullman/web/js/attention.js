@@ -191,18 +191,36 @@ function needLine(need, work, pr) {
     more ? `<span class="more">+${more} more</span>` : ""}</span>`;
 }
 
+/* The view another repo's page opens on for a row of its Needs you: the work card's session, or
+   the pull request. */
+function otherView(pr, work) {
+  const card = work && ((STATE && STATE.todos) || []).find(t => t.id === work);
+  return card && card.session ? `work=${card.session}` : `pr=${pr.number}`;
+}
+
 /* One row of Needs you. All of it is the button that opens the session that asks, or the pull
-   request to merge. */
-function needRow({ pr, todo, need }) {
+   request to merge. A row from another repo names that repo and opens it there. */
+function needRow({ pr, todo, need, repo }) {
   const work = todo ? todo.id : need.todo;
-  const opens = work ? `data-todo="opensession" data-id="${esc(work)}"`
+  const opens = repo ? `data-other-repo="${esc(repo)}" data-other-view="${esc(otherView(pr, work))}"`
+    : work ? `data-todo="opensession" data-id="${esc(work)}"`
     : `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`;
   // Only a plain word is capitalised, so a name like `iOS` keeps its own spelling.
   const title = pr ? `${esc(bareTitle(pr.title).replace(/^[a-z]+(?=[\s-])/, w => w[0].toUpperCase() + w.slice(1)))} <span class="num">#${pr.number}</span>` : esc(cardName(todo));
   const hint = [need.kind === "merge" ? mergeHolds(pr) || need.ask : need.ask, need.reason].filter(Boolean).join("\n");
-  return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${title}</span>${needLine(need, work, pr)}</span>`
+  const from = repo ? `<span class="repo">${esc(repo)}</span>` : "";
+  return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${from}${title}</span>${needLine(need, work, pr)}</span>`
     + (need.since ? `<span class="age" title="How long it has waited for you">${ageSpan(need.since, "", true)}</span>` : "")
     + `<span class="chev" aria-hidden="true">›</span></button>`;
+}
+
+/* What of `pulls` and the work cards `todos` waits on the reader: `{ pr }` or `{ todo }`, each
+   with its `need`. */
+function needItems(pulls, todos) {
+  return [
+    ...pulls.map(pr => ({ pr, need: prNeed(pr) })).filter(i => i.need),
+    ...todos.map(todo => ({ todo, need: workNeed(todo) })).filter(i => i.need),
+  ];
 }
 
 /* The Needs you column: every open pull request and work card waiting on the reader, in a group
@@ -217,7 +235,7 @@ function needsColumn(items) {
   return Object.entries(NEED_GROUPS).map(([group, [heading, glyph, tone]]) => {
     const rows = sorted.filter(i => NEED_KINDS[i.need.kind].group === group);
     return rows.length ? `<section class="nygrp"><h4><span class="t-${tone}">${pvIcon(PV_GLYPH[glyph])}</span>${heading}<span class="c">${rows.length}</span></h4>`
-      + `<div class="nyrows">${rows.map(needRow).join("")}</div></section>` : "";
+      + `<div class="nyrows">${rows.map(i => i.html || needRow(i)).join("")}</div></section>` : "";
   }).join("");
 }
 

@@ -700,6 +700,21 @@ function makeFixture(calm) {
       { name: "rocket", root: "/src/rocket", running: true },
       { name: "sandbox", root: "/src/sandbox", running: false },
     ],
+    // What the other repos' `/api/state` and `/api/workflow` would answer through the host.
+    host_repos: {
+      "acme-web": {
+        state: { project: { trunk: "main" }, features: {}, pulls: [], todos: [
+          { id: "aw1", title: "Move the pricing page to the new grid", session: "acme-web-work-aw1" }] },
+        workflow: { work_choosing: { aw1: { kind: "question", at: ago(m(6)),
+          text: "Should the old pricing URL redirect, or answer 410?" } } },
+      },
+      cursors: {
+        state: { project: { trunk: "main" }, features: {}, todos: [], pulls: [
+          { number: 88, title: "fix: decode an empty cursor as the first page", base: "main", state: "OPEN" }] },
+        workflow: { workflow: { 88: { attention: ago(m(41)), converge: { stop: "needs-input", at: ago(m(41)),
+          questions: ["Is an empty cursor the first page, or an error?"] } } } },
+      },
+    },
     // What `/api/refs` would answer, one of each status.
     refs: {
       "acme/rocket#398": "issue_open", "acme/rocket#371": "merged", "acme/rocket#355": "closed",

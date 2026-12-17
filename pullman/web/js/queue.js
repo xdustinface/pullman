@@ -798,11 +798,7 @@ function renderQueueColumns() {
   }
 
   const wscores = todoScores((el("mqq") || {}).value || "");
-  const needs = [
-    ...asking.map(pr => ({ pr, need: needOf.get(pr.number) })),
-    ...((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id))
-      .map(todo => ({ todo, need: workNeed(todo) })).filter(i => i.need),
-  ];
+  const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)));
   const ready = green.filter(p => readyNumbers.has(p.number))
     .sort((a, b) => (a.behind_trunk ?? 1e9) - (b.behind_trunk ?? 1e9) || a.number - b.number);
 
@@ -812,7 +808,10 @@ function renderQueueColumns() {
   // The column holds the workflow cards too, so they count.
   el("c-ready").textContent = shown.settled.length + shown.green.length + merged.length + shown.rest.length;
   el("c-active").textContent = shown.active.length;
-  el("c-needs").textContent = needs.length;
+  const asks = needs.concat(otherRepoNeeds());
+  el("c-needs").textContent = asks.length;
+  // This repo's count on the bar follows its own asks.
+  if (HOSTED) drawSysbar();
   renderStackedToggle(stackedAll.length);
   el("c-stale").textContent = shown.stale.length;
   renderStaleToggle(shown.stale.length);
@@ -862,7 +861,7 @@ function renderQueueColumns() {
     ],
   ).map(([p, cls]) => prCard(p, cls)).join("");
   writeTexts(el("b-ready"), readyHtml);
-  el("b-needs").innerHTML = needsColumn(needs);
+  el("b-needs").innerHTML = needsColumn(asks);
   el("b-active").innerHTML = shown.active.length
     ? pinnedPRs(stableOrder("active", shown.active)).map(p => prCard(p)).join("")
     : STACKED_HIDDEN && stackedAll.length
