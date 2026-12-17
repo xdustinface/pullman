@@ -84,6 +84,8 @@ check("the footer names the model after its provider's mark, and the facts turne
   const row = foldedRows(7);
   eq(row.includes("fwmodel"), false, "the model stayed once turned off");
   eq(["All done.", "started ", "2 messages", "48k tokens"].every(w => row.includes(w)), true, "a fact turned on is missing");
+  WORK_CARDS[RUN.id].facts.said = "Opened [#320](https://github.com/o/r/pull/320), see #7 and [the log](/tmp/run.log).";
+  eq(foldedRows(7).includes('<span class="fwsaid">Opened #320, see #7 and the log.</span>'), true, "the last reply put a link in the button");
   WORK_CARDS = {};
 });
 

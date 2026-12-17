@@ -559,7 +559,7 @@ function foldedLines(t) {
   return [
     title && `<span class="fwtitle">${esc(title)}</span>`,
     prompt && `<span class="fwprompt">${esc(prompt)}</span>`,
-    queueShows("said") && facts.said && `<span class="fwsaid">${mdInline(facts.said)}</span>`,
+    queueShows("said") && facts.said && `<span class="fwsaid">${mdInline(facts.said, false)}</span>`,
     counts && `<span class="fwcounts">${counts}</span>`,
   ].filter(Boolean).join("");
 }
@@ -900,10 +900,10 @@ const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:
 // A markdown subset for what agents write: headings, paragraphs, bullets, inline
 // code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
-// `mdInline` is the part inside one line. Pass `mentions` false for text placed
-// inside a button, which cannot hold a link. `rows` is the numbering of the whole message
+// `mdInline` is the part inside one line. Pass `links` false for text placed
+// inside a button, which cannot hold one. `rows` is the numbering of the whole message
 // when `t` is only a part of it.
-function mdInline(t, mentions = true, rows = numberedRows(t)) {
+function mdInline(t, links = true, rows = numberedRows(t)) {
   const html = esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -914,7 +914,7 @@ function mdInline(t, mentions = true, rows = numberedRows(t)) {
     })
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
-  return mentions ? markRefs(html, rows) : html;
+  return links ? markRefs(html, rows) : html.replace(/<\/?a\b[^>]*>/g, "");
 }
 
 // Whether a click on a mention of this repo opened that pull request's or issue's view, at the
