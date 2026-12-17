@@ -231,7 +231,7 @@ function accountView(a, inUse, t) {
   v.credits = a.usage.reset_credits || 0;
   v.creditsEnd = a.usage.credits_expire_at || null;
   v.limits = a.usage.limits.map(l => ({
-    key: l.model || l.label, label: l.label, model: l.model, ...accountWindow(l, t),
+    id: l.id, key: l.model || l.label, label: l.label, model: l.model, ...accountWindow(l, t),
   }));
   // A model's own limit stops only that model, so it never holds the whole account.
   const general = v.limits.filter(l => !l.model);
@@ -319,10 +319,6 @@ function accountTable(providers, keys, t, busy) {
       + ` aria-label="${esc(p.label)} account for every session">`
       + p.views.map(v => accountRow(v, keys, t, busy)).join("") + "</div>").join("");
 }
-
-const chipMeter = (key, w) => `<span class="met"><em>${esc(key)}</em>`
-  + `<span class="bar"><i class="${accountTone(w.pct)}" style="width:${w.pct}%"></i></span>`
-  + `<span class="pct ${accountTone(w.pct)}">${w.pct}%</span></span>`;
 
 /* What the move of running sessions has done, in words. A session still busy or
    with no saved conversation is named, since it stays on the old account. */
@@ -466,6 +462,7 @@ function accountProviders(data, t) {
 }
 
 function renderAccounts() {
+  agentRenderUsage();
   const p = panel("accounts");
   const data = p.present && p.ok && p.data;
   const box = el("accounts");

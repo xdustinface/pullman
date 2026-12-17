@@ -34,12 +34,16 @@ function accountSignedIn(v, t) {
   return ["", v.expires ? `Signed in until ${accountDate(v.expires)}` : "Signed in"];
 }
 
+/* One meter: its name and how full it is over a bar, then `foot`. */
+function limitMeter(name, pct, title, stale = false, foot = "") {
+  const tone = accountTone(pct);
+  return `<div class="lim" title="${esc(title)}"><div class="t"><span>${esc(name)}</span><b class="${tone}">${pct}%</b></div>`
+    + `<span class="bar${stale ? " stale" : ""}"><i class="${tone}" style="width:${pct}%"></i></span>${foot}</div>`;
+}
+
 function accountLimit(l, stale, t) {
   if (!l) return `<div class="lim"></div>`;
-  const tone = accountTone(l.pct);
-  return `<div class="lim" title="${esc(l.label)} limit"><div class="t"><span>${esc(l.key)}</span><b class="${tone}">${l.pct}%</b></div>`
-    + `<span class="bar${stale ? " stale" : ""}"><i class="${tone}" style="width:${l.pct}%"></i></span>`
-    + `<span class="r">${resetText(l, t)}</span></div>`;
+  return limitMeter(l.key, l.pct, `${l.label} limit`, stale, `<span class="r">${resetText(l, t)}</span>`);
 }
 
 const acctButton = (act, v, label, cls = "", title = "") => `<button class="rbtn tiny ${cls}" data-acct="${act}"`
