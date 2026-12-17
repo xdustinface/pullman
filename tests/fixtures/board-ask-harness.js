@@ -192,8 +192,8 @@ fetch = async (url, opts) => {
     open() && el("ask-text").textContent === "Remove #77 and its work session?\n\n“Flag fix”"
       && el("ask-choices").children.map(b => b.textContent).join() === "Keep session,Remove both",
     el("ask-text").textContent);
-  check("with Remove both the default, and not red", document.activeElement === choice("Remove both")
-    && !choice("Remove both").classList.contains("stop"));
+  check("with Remove both the default, and red", document.activeElement === choice("Remove both")
+    && choice("Remove both").classList.contains("stop"));
   el("ask-cancel").click();
   await asked;
   check("Cancel removes nothing", !PENDING_DISMISS.has("77") && !ENDING_WORK.has("w1") && posted.length === 0, posted.join());
@@ -214,7 +214,7 @@ fetch = async (url, opts) => {
   await asked;
   STATE.todos[0].running = true;
 
-  // A session that may still be working says so, and Remove both turns red.
+  // A session that may still be working says so.
   for (const [what, set, reset] of [
     ["working", () => { WORK_ATTENTION = {}; }, () => { WORK_ATTENTION = { w1: 50 }; }],
     ["waiting on a question or an approval", () => { WORK_CHOOSING = { w1: { at: 50 } }; }, () => { WORK_CHOOSING = {}; }],
@@ -225,7 +225,7 @@ fetch = async (url, opts) => {
     asked = confirmDismissPR("77");
     check(`a session ${what} is named as maybe still working`,
       open() && el("ask-text").textContent === "Remove #77 and its work session? It may still be working, "
-        + "and removing it stops what it is doing.\n\n“Flag fix”" && choice("Remove both").classList.contains("stop"),
+        + "and removing it stops what it is doing.\n\n“Flag fix”",
       el("ask-text").textContent);
     el("ask-cancel").click();
     await asked;
@@ -293,7 +293,6 @@ fetch = async (url, opts) => {
       + "\n\n“Flag fix” stays, it is also on #78, #79.\n“Pinned one” stays, it is pinned."
       && el("ask-choices").children.map(b => b.textContent).join() === "Keep session,Remove both"
       && document.activeElement === choice("Remove both"), el("ask-text").textContent);
-  check("and is not red while only the sessions that stay are working", !choice("Remove both").classList.contains("stop"));
   choice("Remove both").click();
   await asked;
   check("Remove both ends only the session going",
