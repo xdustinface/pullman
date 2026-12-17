@@ -71,6 +71,14 @@ async function loadPulls(page) {
   renderPulls();
 }
 
+/* Shows a row's new draft state at once, since GitHub's search takes a while to say it. */
+function stagePullRow(number, draft) {
+  const row = PULLS.rows.find(r => String(r.number) === String(number));
+  if (!row) return;
+  row.draft = draft;
+  renderPulls();
+}
+
 /* Reads the first page again after a filter changes. Typing waits for a pause. */
 function refilterPulls(typed) {
   clearTimeout(PULLS_TYPING);
@@ -185,7 +193,7 @@ function pullRowHTML(r, open) {
     <span class="mono rdiff">${size}</span>
     <span class="icm"${r.comments ? ` title="${r.comments} comment${r.comments === 1 ? "" : "s"}"` : ""}>${r.comments ? pvIcon(PV_GLYPH.comment) + r.comments : ""}</span>
     <span class="iago mono" title="${r.closed ? (r.state === "merged" ? "Merged" : "Closed") : "Last changed"}">${Number.isFinite(ts) ? issueAge(ts) : ""}</span>
-  </div>${open ? ghOverviewHTML(r) : ""}`;
+  </div>${open ? ghOverviewHTML(r, stageButton(r, "rbtn tiny")) : ""}`;
 }
 
 /* The page numbers, GitHub's way: the first, the last, and two either side of this one. */

@@ -157,33 +157,39 @@ async function reprioritize(pid, arrival, to, from, pool) {
   poll();
 }
 
-// Pull requests whose ready request has not been answered, so a second click sends nothing.
+// Pull requests whose ready or draft request has not been answered, so a second click sends nothing.
 const READY_PENDING = new Set();
 
-/* Marks a draft ready for review. A stacked one asks first, since merging it lands
-   in another open branch rather than the trunk. */
-async function readyPR(number) {
+/* Marks a draft ready for review, or with `draft` converts an open one to a draft. Marking a
+   stacked one ready asks first, since merging it lands in another open branch rather
+   than the trunk. */
+async function readyPR(number, draft = false) {
   const key = String(number);
   if (READY_PENDING.has(key)) return;
   const pr = prByNumber(key);
-  if (pr && isStacked(pr)) {
+  if (!draft && pr && isStacked(pr)) {
     const trunk = (STATE.project || {}).trunk || "the trunk";
     if (!await askConfirm(`#${key} is stacked on ${pr.base}, which is not merged yet. Marking it ready`
       + ` asks for a review now, and merging it lands in ${pr.base} rather than ${trunk}.`
       + ` Mark it ready anyway?`, { ok: "Mark ready" })) return;
   }
+  const done = draft ? "is a draft now" : "is ready for review";
+  const act = draft ? `convert #${key} to a draft` : `mark #${key} ready`;
   READY_PENDING.add(key);
   try {
     const res = await fetch("/api/pr/ready", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pr: key }),
+      body: JSON.stringify(draft ? { pr: key, draft: true } : { pr: key }),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) toast(body.message || `#${key} is ready for review`);
-    else toast(body.error || `#${key} could not be marked ready (${res.status})`, null, true);
+    if (res.ok && body.ok) {
+      toast(body.message || `#${key} ${done}`);
+      stagePullRow(key, draft);
+    }
+    else toast(body.error || `the board could not ${act} (${res.status})`, null, true);
   } catch (err) {
-    toast(`the board could not mark #${key} ready: ${err}`, null, true);
+    toast(`the board could not ${act}: ${err}`, null, true);
   } finally {
     READY_PENDING.delete(key);
   }
@@ -264,6 +270,12 @@ document.addEventListener("click", ev => {
   if (ready) {
     ev.stopPropagation();
     readyPR(ready.dataset.prReady);
+    return;
+  }
+  const toDraft = ev.target.closest("[data-pr-draft]");
+  if (toDraft) {
+    ev.stopPropagation();
+    readyPR(toDraft.dataset.prDraft, true);
     return;
   }
   const park = ev.target.closest("[data-pr-park]");

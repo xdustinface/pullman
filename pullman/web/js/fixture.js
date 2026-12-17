@@ -11,7 +11,7 @@ function makeFixture(calm) {
 
   const project = {
     name: "rocket", root: "/Users/dev/repo", config: "/Users/dev/repo/.pullman.toml",
-    repo: "acme/rocket", trunk: "main", trunk_patterns: [],
+    repo: "acme/rocket", can_write: true, trunk: "main", trunk_patterns: [],
     accent: { day: "#2659b8", night: "#79aaf2" },
     theme: { day: {}, night: {} },
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },

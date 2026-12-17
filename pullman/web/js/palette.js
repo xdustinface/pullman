@@ -168,14 +168,14 @@ function ghRowHTML(r, open) {
 }
 
 /* No board actions here: a GitHub-only result is not on the board. */
-function ghOverviewHTML(r) {
+function ghOverviewHTML(r, acts = "") {
   const body = (r.body || "").trim();
   return `<div class="ghopen">
     <div class="obody">${body ? ghBody(body) : "<em>No description.</em>"}</div>
     ${r.truncated ? `<div class="omore">The description is longer — open it on GitHub for the rest.</div>` : ""}
     <div class="oacts">
       ${extLink(r.url, `class="rbtn tiny"`, "Open on GitHub ↗", "")}
-      <button class="rbtn tiny" data-copy="#${r.number}">Copy #${r.number}</button>
+      <button class="rbtn tiny" data-copy="#${r.number}">Copy #${r.number}</button>${acts}
     </div></div>`;
 }
 

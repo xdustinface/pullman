@@ -44,6 +44,8 @@ SEARCHES_HELD_MAX = 200
 # The Pull requests tab's page, and the most results GitHub's search answers for a query.
 PULL_LIST_PAGE = 25
 SEARCH_CAP = 1000
+# The repository roles with write access, as GraphQL's `viewerPermission` names them.
+WRITE_ROLES = ("ADMIN", "MAINTAIN", "WRITE")
 # The open list's REST page, GitHub's largest.
 PROBE_PAGE = 100
 # Open pull requests whose check runs are probed each time, newest first.
@@ -387,6 +389,8 @@ class GitHubPRProvider:
         self._refs: dict[str, tuple[float, str | None]] = {}
         # The login `gh` posts as, so the board acts only on the viewer's own pull requests.
         self.viewer: str | None = None
+        # Whether the viewer has write access to the repository.
+        self.can_write = False
         # Each probed REST path's last ETag and body.
         self._etags: dict[str, tuple[str, object]] = {}
         # How many probes in a row each mismatch has forced a re-read for.
@@ -689,6 +693,8 @@ class GitHubPRProvider:
     def read(self) -> dict:
         if self.viewer is None:
             self.viewer = self._read_viewer()
+        if not self.can_write:
+            self.can_write = self._read_can_write()
         return {"repo": self.cfg.repo, "pulls": self._list("open", FIELDS)}
 
     def merged(self, since: float) -> list[dict]:
@@ -733,6 +739,26 @@ class GitHubPRProvider:
         except RuntimeError:
             return None
         return login or None
+
+    def _read_can_write(self) -> bool:
+        """Returns whether the viewer has write access, or False if `gh` did not say."""
+        argv = ["gh", "repo", "view", self.cfg.repo, "--json", "viewerPermission"]
+        try:
+            role = run([*argv, "--jq", ".viewerPermission"], timeout=30).strip()
+        except RuntimeError:
+            return False
+        return role in WRITE_ROLES
+
+    def may_stage(self, author: str | None) -> bool:
+        """Returns whether the viewer may change the draft state of a pull request by `author`.
+
+        GitHub lets the author and anyone with write access do so.
+        """
+        return self.can_write or (self.viewer is not None and author == self.viewer)
+
+    def forget_searches(self) -> None:
+        """Drops the cached searches, after a write that changes what they would show."""
+        self._searches = {}
 
     def probe(self, pulls: list[dict]) -> bool:
         """Whether GitHub holds news the open list `pulls` lacks, asked without rate limit.

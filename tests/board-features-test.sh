@@ -842,8 +842,8 @@ JS
 	expect "custom true true" "a configured button is drawn after Rebase with its label, and says the command it types"
 	expect 'tabs false data-pv-tab="session" data-pv-tab="conversation" data-pv-tab="commits" data-pv-tab="checks" data-pv-tab="files" session true false true' \
 		"a pull request opens on its Session tab, with Merge in that tab's toolbar and Park in the bar"
-	expect "states hand park review fix rebase gate merge | dismiss park review | dismiss park review | park review | hand park review fix rebase gate merge" \
-		"a merged or closed pull request has no Merge, Fix, Rebase or gate button, and has Remove beside Park"
+	expect "states hand stage park review fix rebase gate merge | dismiss park review | dismiss park review | park review | hand stage park review fix rebase gate merge" \
+		"a merged or closed pull request has no Merge, Fix, Rebase, gate or draft button, and has Remove beside Park"
 	expect "pill ok Open | plain Draft | merged Merged | bad Closed | ok Open" \
 		"the PR view's bar marks the pull request open, draft, merged or closed in GitHub's colours"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
@@ -858,7 +858,7 @@ JS
 	OUT=$(draw_pr_view '?fixture=1&features=github')
 	expect "pr none" "with none configured, the PR view draws no Review, Fix, Converge, Rebase, Merge, gate or run controls"
 	expect "custom false false" "and no button of its own"
-	expect "states park | dismiss park | dismiss park | park | park" "and a finished pull request there still has Remove"
+	expect "states stage park | dismiss park | dismiss park | park | stage park" "and a finished pull request there still has Remove"
 	expect "deck true false true true none false" "the machine summary and work prefix command are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true false true none false" "a board with no merge queue shows Work in its place"
@@ -893,14 +893,36 @@ JS
 STATE = makeFixture(false);
 STATE.project.trunk = "main";
 const pr = STATE.pulls.find(p => p.number === 412);
-const button = () => prCard(pr).includes(`data-pr-ready="412"`) ? "button" : "none";
+const which = html => html.includes(`data-pr-ready="412"`) ? "ready" : html.includes(`data-pr-draft="412"`) ? "draft" : "none";
+const button = () => which(prCard(pr));
+PRVIEW = 412;
+el("prview").hidden = false;
+el("pv-device").options = [];
+const everywhere = () => {
+  renderPRView();
+  return [button(), which(el("pv-stage").innerHTML), which(pullRowHTML({ ...pr, state: "open" }, true))].join(" ");
+};
+STATE.project.can_write = false;
 pr.draft = false;
 STATE.project.viewer = pr.author;
 console.log("ready", button());
+pr.state = "MERGED";
+console.log("merged", button());
+delete pr.state;
+STATE.project.viewer = "someone-else";
+console.log("ready not yours", button());
+STATE.project.viewer = pr.author;
 pr.draft = true;
 console.log("draft", button());
 STATE.project.viewer = "someone-else";
 console.log("not yours", button());
+STATE.project.can_write = true;
+console.log("writer draft", everywhere());
+pr.draft = false;
+console.log("writer open", everywhere());
+pr.draft = true;
+STATE.project.can_write = false;
+console.log("reader", everywhere());
 STATE.project.viewer = null;
 console.log("no viewer", button(), prCard(pr).includes(" · draft"));
 STATE.project.viewer = pr.author;
@@ -920,16 +942,25 @@ poll = () => {};
   answer = true;
   await readyPR(412);
   console.log("stacked confirmed", asked.length, posted.join(" "));
+  posted.length = 0;
+  await readyPR(412, true);
+  console.log("to draft stacked", asked.length, posted.join(" "));
 })();
 JS
 )
-	expect "ready none" "a pull request that is not a draft has no Mark ready button"
-	expect "draft button" "a draft of your own offers the Mark ready button"
-	expect "not yours none" "another author's draft has no button, so one click cannot mark it ready under your name"
+	expect "ready draft" "your own pull request that is not a draft offers the To draft button instead of Mark ready"
+	expect "merged none" "a merged one offers neither"
+	expect "ready not yours none" "without write access another author's offers neither, as on GitHub"
+	expect "writer draft ready ready ready" "with write access another author's draft has Mark ready on its card, in the PR view and in the Pull requests tab"
+	expect "writer open draft draft draft" "and one that is not a draft has To draft in all three"
+	expect "reader none none none" "without it none of the three offers either"
+	expect "draft ready" "a draft of your own offers the Mark ready button"
+	expect "not yours none" "nor does another author's draft offer Mark ready"
 	expect "no viewer none true" "while the board does not know who the viewer is, no button is drawn, but the card still says draft"
 	expect "trunk 0 1" "a draft on the trunk is marked ready without a confirm"
 	expect "stacked declined 1 1 true" "a stacked draft asks first, naming its base, and declining sends nothing"
 	expect 'stacked confirmed 2 /api/pr/ready {"pr":"412"} /api/pr/ready {"pr":"412"}' "and confirming marks it ready"
+	expect 'to draft stacked 2 /api/pr/ready {"pr":"412","draft":true}' "converting even a stacked one to a draft asks nothing and posts the draft flag"
 
 	too_old() {
 		page_js - --search "$1" 2>&1 <<'JS'
@@ -1190,6 +1221,8 @@ cat >"$WORK/bin/gh" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$GH_ARGS"
 if [ "$1 $2" = "api user" ]; then printf '%s\n' "${GH_VIEWER-dev}"; exit; fi
+if [ "$1 $2" = "repo view" ]; then printf '%s\n' "${GH_ROLE-READ}"; exit; fi
+if [ "$1 $2" = "pr view" ] && [ -n "${GH_VIEW-}" ]; then printf '%s\n' "$GH_VIEW"; exit; fi
 cat "$GH_PULLS"
 SH
 chmod +x "$WORK/bin/gh"
@@ -1327,39 +1360,89 @@ expect "gh down refused the self-review on #31 failed: gh is not on PATH" "a gh 
 expect "unconfigured refused this board has no [github.self_review] configured" "and a board without a self-review table refuses it"
 
 OUT=$(GH_PULLS="$WORK/pulls.json" GH_ARGS="$WORK/gh-args" PATH="$WORK/bin:$PATH" TMPDIR="$WORK" py '
-import os, types
+import json, os, types
 from pullman import server, snapshot
 from pullman.actions.common import ActionError
 board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\ncache_seconds = 0\n"))
 board.snapshot(blocking=True)
 replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=board), _json=lambda status, body: replies.append(body["message"]))
-def ready(pr):
+def ready(pr, **extra):
     try:
-        server.BoardHandler._ready(handler, {"pr": pr})
+        server.BoardHandler._ready(handler, {"pr": pr, **extra})
         return replies[-1]
     except ActionError as exc:
         return f"refused {exc}"
+def called():
+    return [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "ready" in a]
 open(os.environ["GH_ARGS"], "w").close()
-print("draft", ready("27"), "|", [a for a in open(os.environ["GH_ARGS"]).read().splitlines() if "ready" in a])
+print("draft", ready("27"), "|", called())
 print("not draft", ready("21"))
 print("unknown", ready("99"))
+open(os.environ["GH_ARGS"], "w").close()
+print("to draft", ready("21", draft=True), "|", called())
+print("to draft already", ready("27", draft=True))
+print("to draft unknown", ready("99", draft=True))
+unheld = {"number": 98, "isDraft": False, "state": "CLOSED", "author": {"login": "other"}}
+os.environ["GH_VIEW"] = json.dumps(unheld)
+board.github.lookup("98")
+print("unheld closed", ready("98", draft=True))
+os.environ["GH_VIEW"] = json.dumps({**unheld, "state": "OPEN"})
+print("unheld reader", ready("98", draft=True))
+board.github.can_write = True
+board.github._searches = {"pulls": (0, {})}
+open(os.environ["GH_ARGS"], "w").close()
+print("unheld writer", ready("98", draft=True), "|", called(), board.github._searches)
+board.github.viewer = "other"
+print("writer", ready("27"), "|", ready("21", draft=True))
+board.github.viewer = "dev"
+for role in ("READ", "TRIAGE", "", "WRITE", "MAINTAIN", "ADMIN"):
+    os.environ["GH_ROLE"] = role
+    board.github.can_write = False
+    board.github.read()
+    print("role", role or "unsaid", board.github.can_write)
+os.environ["GH_ROLE"] = "READ"
+board.github.can_write = False
+print("to draft truthy", ready("21", draft="yes"))
+board.pull("21")["state"] = "MERGED"
+print("to draft merged", ready("21", draft=True))
+board.pull("21")["state"] = "OPEN"
 board.github.viewer = "other"
 print("not yours", ready("27"))
+print("to draft not yours", ready("21", draft=True))
 board.github.viewer = None
 print("no viewer", ready("27"))
+print("to draft no viewer", ready("21", draft=True))
 board.github.viewer = "dev"
 os.environ["PATH"] = "/nonexistent"
 print("gh down", ready("27"))
+print("to draft gh down", ready("21", draft=True))
 board.close()
 ')
 expect "draft #27 is ready for review | ['pr ready 27 --repo a/b']" "a draft is marked ready for review through gh"
 expect "not draft refused #21 is not a draft" "a pull request that is not a draft is refused"
-expect "unknown refused #99 is not a draft" "as is one the board does not know"
-expect "not yours refused #27 is not yours, so the board will not mark it ready" \
-	"another author's draft is refused, so a stale page cannot mark it ready under your name"
+expect "unknown refused #99 could not be read from GitHub: gh returned something other than pull request #99" "as is one neither the board nor GitHub knows"
+expect "not yours refused #27 is not yours and you have no write access to a/b" \
+	"another author's draft is refused without write access"
 expect "no viewer refused the board has not read your GitHub login yet" "as is any, while the board does not know who you are"
 expect "gh down refused marking #27 ready failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
+expect "to draft #21 is a draft now | ['pr ready 21 --repo a/b --undo']" "an open pull request is converted to a draft through gh"
+expect "to draft already refused #27 is a draft already" "converting a draft to a draft is refused"
+expect "to draft unknown refused #99 could not be read from GitHub: gh returned something other than pull request #99" "as is converting one nobody knows"
+expect "unheld closed refused #98 is not open" "one the board does not hold is read from GitHub, and refused while closed"
+expect "unheld reader refused #98 is not yours and you have no write access to a/b" \
+	"once reopened it is read again and held to the same rule"
+expect "unheld writer #98 is a draft now | ['pr ready 98 --repo a/b --undo'] {}" \
+	"with write access it is converted, and the cached lists that show its old state are dropped"
+expect "writer #27 is ready for review | #21 is a draft now" "write access allows both directions on another author's pull request"
+for role in READ TRIAGE unsaid; do expect "role $role False" "the role $role may not change another author's draft state"; done
+for role in WRITE MAINTAIN ADMIN; do expect "role $role True" "the role $role may"; done
+expect "to draft truthy refused #21 is not a draft" "only a literal true asks for a draft, anything else means mark ready"
+expect "to draft merged refused #21 is not open" "a merged pull request is not converted"
+expect "to draft not yours refused #21 is not yours and you have no write access to a/b" \
+	"another author's pull request is not converted without write access"
+expect "to draft no viewer refused the board has not read your GitHub login yet" "nor any, while the board does not know who you are"
+expect "to draft gh down refused converting #21 to a draft failed: gh is not on PATH" "a failed conversion is reported, not swallowed"
 
 OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
 expect "28 checks_passed green - True" "a base matching a trunk pattern is not stacked, and can be ready"

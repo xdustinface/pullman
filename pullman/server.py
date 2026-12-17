@@ -948,22 +948,43 @@ class BoardHandler(BaseHTTPRequestHandler):
         self._json(HTTPStatus.OK, {"ok": True})
 
     def _ready(self, payload: dict) -> None:
-        """Marks a draft pull request ready for review."""
+        """Marks a draft pull request ready for review, or converts an open one to a draft.
+
+        Only a literal `true` in `draft` asks for a draft. A pull request the board does not
+        hold is read from GitHub, since the Pull requests tab lists those too.
+        """
         number = pr_number(payload.get("pr"))
+        draft = payload.get("draft") is True
         board = self.server.board
         pull = board.pull(number)
-        if not pull or not pull.get("draft"):
-            raise ActionError(f"#{number} is not a draft", 409)
-        if board.github.viewer is None:
-            raise ActionError("the board has not read your GitHub login yet", 409)
-        if pull.get("author") != board.github.viewer:
-            raise ActionError(f"#{number} is not yours, so the board will not mark it ready", 409)
+        if pull is None:
+            # Not `lookup`, whose cached closed state would outlive a reopen.
+            try:
+                found = board.github.view(number)
+            except RuntimeError as exc:
+                raise ActionError(f"#{number} could not be read from GitHub: {exc}", 502) from exc
+            author = (found.get("author") or {}).get("login")
+            pull = {"draft": found.get("isDraft"), "state": found.get("state"), "author": author}
+        if str(pull.get("state") or "OPEN").upper() != "OPEN":
+            raise ActionError(f"#{number} is not open", 409)
+        if bool(pull.get("draft")) == draft:
+            raise ActionError(f"#{number} is {'a draft already' if draft else 'not a draft'}", 409)
+        if not board.github.may_stage(pull.get("author")):
+            if board.github.viewer is None:
+                raise ActionError("the board has not read your GitHub login yet", 409)
+            repo = board.cfg.github.repo
+            raise ActionError(f"#{number} is not yours and you have no write access to {repo}", 409)
+        args = ["gh", "pr", "ready", number, "--repo", board.cfg.github.repo]
         try:
-            run(["gh", "pr", "ready", number, "--repo", board.cfg.github.repo])
+            run([*args, "--undo"] if draft else args)
         except RuntimeError as exc:
-            raise ActionError(f"marking #{number} ready failed: {exc}", 502) from exc
+            doing = f"converting #{number} to a draft" if draft else f"marking #{number} ready"
+            raise ActionError(f"{doing} failed: {exc}", 502) from exc
+        board.github.forget_searches()
         board.cache.expire("github")
-        self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is ready for review"})
+        board.cache.expire("review")
+        said = f"#{number} is a draft now" if draft else f"#{number} is ready for review"
+        self._json(HTTPStatus.OK, {"ok": True, "message": said})
 
     def _run_button(self, payload: dict) -> None:
         """Runs a configured button's shell command for one pull request, in the main checkout."""
