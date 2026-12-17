@@ -186,9 +186,10 @@ function needsColumn(items) {
     + group("Ready for you", sorted.filter(i => NEED_KINDS[i.need.kind].tier === "ready"));
 }
 
+const IDLE_NOTE = "Opening it does not reset this. Only a prompt, or the session starting work again, does.";
+
 /* A quiet chip for a session at rest with nothing asked. Only an ask is urgent, and an ask
    moves its card to Needs you. `why` starts the chip's title. */
-const IDLE_NOTE = "Opening it does not reset this. Only a prompt, or the session starting work again, does.";
 function idleChip(since, why) {
   return `<span class="chip idle mono" title="${esc(why)} ${IDLE_NOTE}">idle ${ageSpan(since, "", true)}</span>`;
 }

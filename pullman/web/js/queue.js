@@ -236,7 +236,7 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
       ${foldedRows(pr.number)}</div>`;
   }
   const wf = wfDisplay(pr.number);
-  // A work session in the footer that says it is idle already tells this.
+  // The footer already shows the state of a work session that stopped, so the card needs no idle chip.
   const told = foldedTodos(pr.number).some(t => t.running && WORK_ATTENTION[t.id]);
   const stalled = (!told && (WFLOW[String(pr.number)] || {}).attention) || null;
   // A card under Needs you stays there whoever has it, so only its button moves it.
