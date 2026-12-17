@@ -4696,6 +4696,10 @@ expect([line for line in read.text.split("\n") if line.startswith(("issue", "pul
        ["pull request #30 'feat: it' is merged, says it closes #40 (open), says it closes #41 (closed as done)",
         "issue #31 'later' is open"], "how what it created stands")
 expect([w["kind"] for w in read.open_work], ["open-issue"], "an issue a merged pull request left open")
+del GITHUB["40"]
+expect(list(digest.build([loose], github).open_work),
+       [{"kind": "unverified", "what": "GitHub did not say whether #40 is finished, though #30 closes it"}],
+       "an issue GitHub did not answer for")
 GITHUB["30"]["state"] = "draft"
 expect(digest.build([loose], github).open_work[0]["what"], "#30 is a draft: feat: it", "an unmerged pull request")
 del GITHUB["30"]

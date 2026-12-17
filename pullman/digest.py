@@ -230,6 +230,9 @@ def _github(cids: list[str], github) -> tuple[list[str], list[dict]]:
         for i in named[number]:
             state = (held.get(i) or {}).get("state", "")
             line += f", says it closes #{i} ({_STATES.get(state, 'state unknown')})"
+            if it["state"] == "merged" and i not in held:
+                what = f"GitHub did not say whether #{i} is finished, though #{number} closes it"
+                open_work.append({"kind": "unverified", "what": what})
             if it["state"] == "merged" and state == "issue_open":
                 what = f"#{i} is still open, though #{number} says it closes it: "
                 open_work.append({"kind": "open-issue", "what": what + held[i]["title"]})
