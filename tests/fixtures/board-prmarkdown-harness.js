@@ -114,7 +114,7 @@ STATE.review_pulls = [{ number: 8 }];
 const threadUrl = "https://github.com/acme/rocket/pull/7#discussion_r5";
 function clickMention(n, extra = {}, href = "") {
   opened = [];
-  const a = { dataset: { mention: String(n) }, href, hash: href.replace(/^[^#]*/, "") };
+  const a = { dataset: { mention: String(n) }, href, hash: href.replace(/^[^#]*/, ""), getAttribute: () => href };
   let prevented = false;
   const ev = Object.assign({ type: "click", button: 0, preventDefault: () => { prevented = true; },
     target: { closest: (sel) => sel === "a[data-mention]" || sel === "a[href]" ? a : null } }, extra);
@@ -144,6 +144,62 @@ check("also once the board has dropped it",
   JSON.stringify(clickMention(7, {}, threadUrl)), JSON.stringify({ opened: `thread 7 ${threadUrl}`, prevented: true }));
 PRVIEW = null;
 viewHost.hidden = true;
+
+// A link to this board opens here, since the desktop app would hand it to a browser without the cookie.
+STATE = { project: { sessions: { ask: "rocket-ask", coordinator: "rocket-coordinator" } }, pulls: [{ number: 7 }], review_pulls: [],
+  todos: [{ id: "c1", session: "rocket-work-a1" }] };
+const real = { todoAction, openViewForHash, openIssue, toast, closePRView, showPRTab };
+todoAction = (kind, id) => { opened.push(`${kind} ${id}`); };
+openViewForHash = h => { opened.push(`view ${h}`); };
+openIssue = n => { opened.push(`issue ${n}`); };
+closePRView = () => { opened.push("close"); };
+showPRTab = tab => { opened.push(`tab ${tab}`); };
+toast = text => { opened.push(text); };
+window.open = uri => { opened.push(`browser ${uri}`); };
+function clickLink(href, extra = {}) {
+  opened = [];
+  let prevented = false;
+  const a = { dataset: {}, getAttribute: () => href };
+  boardClick(Object.assign({ type: "click", button: 0, preventDefault: () => { prevented = true; },
+    target: { closest: sel => sel === "a[href]" ? a : null } }, extra));
+  return `${opened.join(",")}${prevented ? "" : "|followed"}`;
+}
+const HERE = "http://127.0.0.1:8000/", MOVED = "http://127.0.0.1:65246/";
+for (const [name, href, want] of [
+  ["a link to a work card opens it as a click on the card does", `${HERE}#work=rocket-work-a1`, "opensession c1"],
+  ["also by the name localhost", "http://localhost:8000/#work=rocket-work-a1", "opensession c1"],
+  ["also from before the app took a new port", `${MOVED}#work=rocket-work-a1`, "opensession c1"],
+  ["and the coordinator's", `${MOVED}#work=rocket-coordinator`, "view work=rocket-coordinator"],
+  ["a card that is gone is said, never attached to", `${HERE}#work=rocket-work-b2`, "That work card is not on this board."],
+  ["another board's card goes to the browser", `${MOVED}#work=comet-work-a1`, "|followed"],
+  ["a pull request opens", `${HERE}#pr=7/checks`, "view pr=7/checks"],
+  ["one that is gone is said", `${HERE}#pr=9`, "Pull request #9 is not on this board."],
+  ["another port's goes to the browser", `${MOVED}#pr=7`, "|followed"],
+  ["an issue opens", `${HERE}#issue=12`, "issue 12"],
+  ["a panel tab opens", `${HERE}#pulls`, "view pulls"],
+  ["a file the board serves goes to the browser", `${HERE}api/x#pr=7`, "|followed"],
+  ["so does a link with a query", `${HERE}?fixture=1#pr=7`, "|followed"],
+  ["so does a relative link", "#usage", "|followed"],
+  ["so does another host's", "https://evil.test/#work=rocket-work-a1", "|followed"],
+]) check(name, clickLink(href), want);
+const cardLink = `${HERE}#work=rocket-work-a1`;
+check("a cmd-click on a board link opens a browser tab", clickLink(cardLink, { metaKey: true }), "|followed");
+document.documentElement.classList.add("shell");
+check("but opens here in the app, which has no tabs", clickLink(cardLink, { metaKey: true }), "opensession c1");
+document.documentElement.classList.remove("shell");
+PRVIEW = "7";
+viewHost.hidden = false;
+check("the open pull request's own link only switches its tab", clickLink(`${HERE}#pr=7/files`), "tab files");
+check("a panel tab closes the view that covers it", clickLink(`${HERE}#pulls`), "close,view pulls");
+check("an issue leaves it open underneath", clickLink(`${HERE}#issue=12`), "issue 12");
+PRVIEW = null;
+viewHost.hidden = true;
+for (const [name, uri, want] of [
+  ["a board link in a terminal opens here", cardLink, "opensession c1"],
+  ["any other goes to the browser", "https://example.test/x", "browser https://example.test/x"],
+  ["and a script URL nowhere", "javascript:alert(1)", ""],
+]) { opened = []; openTranscriptLink(uri); check(name, opened.join(","), want); }
+({ todoAction, openViewForHash, openIssue, toast, closePRView, showPRTab } = real);
 STATE = null;
 
 function check(name, got, want) {
