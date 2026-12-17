@@ -2398,7 +2398,9 @@ for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("
         raise SystemExit(name + " moved to " + view)
     except ActionError:
         pass
-back.stop()
+pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board)
+if f"{allow} --permission-mode plan " not in term.lines[-1] or "bypassPermissions" in term.lines[-1]:
+    raise SystemExit("the terminal dropped the picked mode: " + term.lines[-1])
 print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
