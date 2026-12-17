@@ -1846,6 +1846,7 @@ div.agworkh:hover { background: none; }
   border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.35; color: var(--ink); }
 .nyask .q { min-width: 0; overflow-wrap: anywhere; }
 .nyask .q code { font-family: var(--mono); font-size: 11px; background: var(--surf3); padding: 0 3px; border-radius: 3px; }
+.nyask .why { display: block; margin-top: 3px; color: var(--mut); }
 .nyask .age { margin-left: auto; flex: none; font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 .nyact { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 11px; color: var(--mut); min-width: 0; }
 .nyact .rbtn { white-space: nowrap; flex: none; }

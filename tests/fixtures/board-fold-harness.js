@@ -174,11 +174,11 @@ check("a question is asked on the open pull request, and by the run itself once 
   for (const [state, asked] of [["OPEN", false], ["MERGED", true]]) {
     setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
     STATE.pulls = [{ number: 7, state }];
-    WORK_CHOOSING = new Set([RUN.id]);
+    WORK_CHOOSING = { [RUN.id]: { at: 50 } };
     eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
     eq(panelHtml().includes("Waiting on a choice."), true, "its card in Work hid the question");
   }
-  WORK_CHOOSING = new Set();
+  WORK_CHOOSING = {};
 });
 
 check("an API error is asked on the open pull request, and by the run itself once that merged", () => {

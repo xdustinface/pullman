@@ -129,7 +129,10 @@ const workCount = (n, word) => (n ? `<span>${n} ${word}${n === 1 ? "" : "s"}</sp
 /* What the card's session asks, is doing or said last. */
 function workSays(t) {
   const said = workFacts(t).said, ask = workAsk(t);
-  if (ask) return `<b class="t-warn">${esc(NEED_KINDS[ask.kind].lead)}</b> ${said ? mdInline(said) : esc(ask.ask)}`;
+  if (ask) {
+    const told = !["menu", "plan", "error"].includes(ask.kind);
+    return `<b class="t-warn">${esc(NEED_KINDS[ask.kind].lead)}</b> ${said && !told ? mdInline(said) : askWords(ask)}`;
+  }
   if (t.running && !WORK_ATTENTION[t.id]) return `<b class="t-ok">${said ? "Now:" : "Running"}</b> ${said ? mdInline(said) : ""}`;
   return said && workShows("said") ? mdInline(said) : "";
 }

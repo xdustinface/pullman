@@ -1730,6 +1730,9 @@ if settled(httpd.drivers.get("rocket-pr-2"), "waiting_approval") != "waiting_app
     raise SystemExit("a session waiting on an approval leaves its card " + repr(card("2")))
 if not card("2").get("choosing"):
     raise SystemExit("an approval is a choice, so the card must say so: " + repr(card("2")))
+asked, request = card("2")["choosing"], live[-1]
+if asked != {"session": "main", "kind": "file_change", "at": request["at"], "text": request["title"], "titled": True, "reason": request["reason"]}:
+    raise SystemExit("the card says " + repr(asked) + " of " + repr(request))
 
 class Stub:
     agent, session, listener = "codex", "rocket-pr-3", None
@@ -1745,8 +1748,26 @@ if card("3").get("attention") or card("3").get("choosing"):
 work = Stub()
 work.now = "waiting_approval"
 httpd.drivers.add(sessions.session_name("1a2b3c4d5e6f", sessions.WORK_KIND), work)
-if workflow_poll.poll(httpd)["work_choosing"] != ["1a2b3c4d5e6f"]:
-    raise SystemExit("a work session at an approval is not named as waiting on a choice")
+WORKER = sessions.session_name("1a2b3c4d5e6f", sessions.WORK_KIND)
+log = agent_driver.EventLog(agent_driver.log_path(WORKER))
+def asks():
+    found = workflow_poll.poll(httpd)["work_choosing"].get("1a2b3c4d5e6f") or {}
+    return {k: v for k, v in found.items() if k != "at"}
+def wait_on(key, **fields):
+    log.append(WORKER, "approval.request", {"request": key, **fields})
+if list(workflow_poll.poll(httpd)["work_choosing"]) != ["1a2b3c4d5e6f"] or asks():
+    raise SystemExit("a work session at an approval its log does not hold is named " + repr(asks()))
+wait_on("a", kind="command", title="rm -f x\n" + "y" * 900, description="Clear  the\nshots", reason="It deletes")
+wait_on("b", kind="question", title="Order", questions=[{"question": "Rebase first?"}, {"question": "Then?"}])
+if asks() != {"kind": "command", "text": "Clear the shots", "titled": False, "reason": "It deletes"}:
+    raise SystemExit("the oldest request reads " + repr(asks()))
+log.append(WORKER, "approval.resolved", {"request": "a", "decision": "accept"})
+if asks() != {"kind": "question", "text": "Rebase first?", "more": 1}:
+    raise SystemExit("the next request reads " + repr(asks()))
+log.append(WORKER, "state", {"state": "working"})
+wait_on("c", kind="command", title="rm -f x\n" + "y" * 900)
+if len(asks()["text"]) != 200 or not asks()["text"].startswith("rm -f x yy") or not asks()["titled"]:
+    raise SystemExit("a request left open by an earlier turn, or a script in full: " + repr(asks()))
 work.now = "working"
 if workflow_poll.poll(httpd)["work_choosing"]:
     raise SystemExit("a working work session still reads as waiting on a choice")

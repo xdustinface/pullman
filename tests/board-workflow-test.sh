@@ -141,11 +141,11 @@ echo "== what waits on the reader =="
 out=$(py "
 from pullman import workflow
 run = {'stop': 'needs-input', 'running': False, 'questions': ['Widen the gate?']}
-snap = workflow.snapshot([{'number': 11, 'head_sha': 'a1', 'pr_run': run}, {'number': 12, 'head_sha': 'b2'}], {}, choosing={'12': 'main'})
+snap = workflow.snapshot([{'number': 11, 'head_sha': 'a1', 'pr_run': run}, {'number': 12, 'head_sha': 'b2'}], {}, choosing={'12': {'session': 'main', 'at': 5.0}})
 print(snap['11']['converge']['questions'], snap['11'].get('choosing'), snap['12'].get('choosing'))
 ")
-[ "$out" = "['Widen the gate?'] None main" ] \
-	&& pass "a converge's question reaches the page, and only a pull request with a session at a choice is marked with the kind of the session at the choice" \
+[ "$out" = "['Widen the gate?'] None {'session': 'main', 'at': 5.0}" ] \
+	&& pass "a converge's question reaches the page, and only a pull request with a session at a choice is marked with what that session asks" \
 	|| fail "waits: $out"
 
 echo "== gate runs =="

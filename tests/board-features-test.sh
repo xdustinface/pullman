@@ -1821,7 +1821,7 @@ if have node "the Needs you column cannot be drawn"; then
 STATE = makeFixture(false);
 const api = STATE.workflow_api;
 WFLOW = api.workflow; WORK_WAITS = api.work_waits; WORK_FOLDED = api.work_folded;
-WORK_ATTENTION = api.work_attention; WORK_CHOOSING = new Set(["4d5e6f708192"]);
+WORK_ATTENTION = api.work_attention; WORK_CHOOSING = { "4d5e6f708192": { at: STATE.now - 600 } };
 const nums = id => [...el(id).innerHTML.matchAll(/prnum">#?(\w+)</g)].map(m => m[1]).join(",") || "none";
 renderMergeQueue();
 const needs = el("b-needs").innerHTML;
@@ -1829,6 +1829,16 @@ console.log("needs", nums("b-needs"), el("c-needs").textContent);
 console.log("ask", needs.includes("<b>Asked you:</b> Should the settings page keep the old URL as a redirect?"),
   needs.includes('data-need-pr="405" data-need-session="converge">Answer</button>'),
   needs.includes("<b>Waiting on a choice.</b>"), needs.includes("<b>Plan to approve.</b>"));
+const words = need => needAsk(need).replace(/<span class="age".*/, "").replace(/<(?!\/?(b|code|strong)\b)[^>]*>/g, "");
+console.log("approve", words(prNeed({ number: 407 })), Math.round((STATE.now - prNeed({ number: 407 }).since) / 60));
+for (const asked of [{ kind: "command", text: "rm -f *.tmp && echo <b>`x`</b>", titled: true }, { kind: "file_change", text: "/a/b/app.py", titled: true },
+  { kind: "permissions", text: "Grant permissions", titled: true, reason: "needs <net>" },
+  { kind: "question", text: "Both change it. Rebase **first**?", more: 2 }, { at: 5 }]) console.log("words", words(choiceNeed(asked)));
+WORK_CHOOSING["4d5e6f708192"] = { at: 5, kind: "command", text: "Run it", titled: false };
+WORK_CARDS = { "4d5e6f708192": { facts: { said: "Tidying up." } } };
+console.log("line", workSays({ id: "4d5e6f708192" }));
+WORK_CARDS = {};
+WORK_CHOOSING["4d5e6f708192"] = { at: STATE.now - 600 };
 console.log("left", /prnum">#40[57]</.test(el("b-ready").innerHTML + el("b-active").innerHTML));
 console.log("idle", /idle <span class="age/.test(el("b-ready").innerHTML), /class="card [^"]*waiting/.test(el("b-ready").innerHTML));
 showDeck("work");
@@ -1872,7 +1882,7 @@ renderMergeQueue();
 const chose = el("b-needs").innerHTML;
 console.log("choose", needs.includes('data-need-pr="407" data-need-session="work">Choose</button>'),
   chose.includes('data-todo="opensession" data-id="4d5e6f708192">Choose</button>'), chose.includes('data-need-pr="407"'),
-  (chose.match(/Waiting on a choice\./g) || []).length);
+  (chose.match(/<b>Approve a command:|<b>Waiting on a choice/g) || []).length);
 WORK_FOLDED = api.work_folded;
 WFLOW["409"] = { review: "ready", gate: "passed" };
 renderMergeQueue();
@@ -1883,7 +1893,7 @@ STATE.pulls.find(p => p.number === 409).base = "feat/web-invoice-export";
 STATE.features.coordinator = false;
 renderMergeQueue();
 console.log("stacked", /prnum">#409</.test(el("b-needs").innerHTML), /prnum">#409</.test(el("b-active").innerHTML));
-WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = new Set();
+WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = {};
 renderMergeQueue();
 console.log("empty", /Nothing needs you/.test(el("b-needs").innerHTML), el("c-needs").textContent);
 JS
@@ -1892,6 +1902,14 @@ JS
 	expect "needs 405,407,Work,Work 4" \
 		"a question, a menu and two work cards wait on the reader, the longest waiting first and the unclocked last"
 	expect "ask true true true true" "each card leads with what it asks, and its button opens the session that asked"
+	expect "approve <b>Approve a command:</b> Replay the slow queries against the staging databaseIt connects to a host outside this machine 25" \
+		"a session at an approval says what it asks and why, timed from that request and not from the longest rest on the card"
+	expect "words <b>Approve a command:</b> <code>rm -f *.tmp &amp;&amp; echo &lt;b&gt;\`x\`&lt;/b&gt;</code>" "a command with no description is shown as code, escaped"
+	expect "words <b>Approve an edit:</b> app.py" "an edit names its file"
+	expect "words <b>Approve:</b> Grant permissionsneeds &lt;net&gt;" "a grant says why it is asked"
+	expect "words <b>Asked you:</b> Rebase <strong>first</strong>?" "a question is its asking sentence"
+	expect "words <b>Waiting on a choice.</b> Its session stopped on a menu, an approval or a question." "a terminal's menu keeps the general words"
+	expect 'line <b class="t-warn">Approve a command:</b> Run it' "a work card in Work says it too, in place of what the session said last"
 	expect "left false" "a pull request in Needs you is not drawn in its own column too"
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
 	expect "choose true true false 1" \
