@@ -4100,6 +4100,37 @@ expect_machine "broken bad lanes not read true false false" \
 OUT=$(printf '%s' "$MACHINE_JS" | page_js - 2>&1)
 expect_machine "asked " "a board on its own never asks a host for the machine"
 
+section "a hidden page reads only its own repo, and catches up when shown"
+HIDDEN_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+const asked = [];
+fetchWithin = async url => {
+  asked.push(url);
+  return url.endsWith("host/api/boards")
+    ? { ok: true, json: async () => ({ boards: [{ name: "acme-web", running: true }, { name: "rocket", running: true }] }) }
+    : { ok: false, status: 503 };
+};
+(async () => {
+  startSysbar();
+  await settle();
+  asked.length = 0;
+  document.hidden = true;
+  await readBoards();
+  await readMachine();
+  console.log("hidden", asked.length);
+  document.hidden = false;
+  document.listeners.visibilitychange.forEach(f => f());
+  await settle();
+  await settle();
+  console.log("shown", [...new Set(asked)].sort().join(" "));
+})();
+'
+OUT=$(printf '%s' "$HIDDEN_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "hidden 0" "a hidden page reads neither the other repos nor the machine"
+expect_bar "shown /b/acme-web/api/state /b/rocket/api/state /b/rocket/api/workflow /host/api/boards /host/api/machine" \
+    "shown again, it reads its own repo, the bar and the machine at once"
+
 section "in the desktop app the shell opens each repo's window"
 SHELL_JS='
 setInterval = () => 0;

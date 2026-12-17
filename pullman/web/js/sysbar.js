@@ -100,10 +100,16 @@ function startSysbar() {
   setInterval(readBoards, HOST_POLL_MS);
   readMachine();
   setInterval(readMachine, MACHINE_POLL_MS);
+  // The app hides the pages of the repos not on screen, so a page shown again is never stale.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) { poll(); readBoards(); readMachine(); }
+  });
 }
 
-/* Reads the machine from the host, which reads it once for every repo. */
+/* Reads the machine from the host, which reads it once for every repo. Only a page on screen
+   reads it, since the app keeps every repo's page loaded. */
 async function readMachine() {
+  if (document.hidden) return;
   try {
     const res = await fetchWithin(`${HOSTED.root}host/api/machine`, { cache: "no-store" }, POLL_TIMEOUT_MS);
     if (!res.ok) return;
@@ -118,7 +124,9 @@ async function readMachine() {
   renderMachine();
 }
 
+/* Reads the host's repos and the other repos' answers. Only a page on screen reads them. */
 async function readBoards() {
+  if (document.hidden) return;
   if (FIXTURE) {
     HOST_BOARDS = FIXTURE_STATE ? FIXTURE_STATE.host_boards : [];
   } else {
