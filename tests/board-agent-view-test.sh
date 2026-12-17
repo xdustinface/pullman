@@ -22,6 +22,14 @@ grep -qF 'switchView(viewSwitch.dataset.session, viewSwitch.dataset.view)' "$PAG
 grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$PAGE_SRC" ||
   fail "the composer's status line wraps a long command over several lines"
 
+# A history row is an `.agrow` with short extra classes, so a page-wide rule for one of them restyles the row.
+ROW_CLASSES=$(grep -oE '\.agrow(\.[a-z]+)+' "$PKG/web/board.css" | tr '.' '\n' | grep -vx 'agrow' | sort -u | grep .)
+contains '^steps$' <<<"$ROW_CLASSES" || fail "the history rows' classes were not read from board.css: $ROW_CLASSES"
+for class in $ROW_CLASSES; do
+  bare=$(grep -nE "(^|[,}])[[:space:]]*\.${class}[[:space:]]*[,{]" "$PKG/web/board.css") &&
+    fail "a page-wide .$class rule in board.css also restyles the agent view's history rows: $bare"
+done
+
 have node "the agent view cannot be rendered" || finish
 
 # UTC keeps the events, a few hours into 1970, on one day.
