@@ -3994,6 +3994,62 @@ expect_bar "asked " "and never asks for a host's list"
 printf '%s\n' "$OUT" | contains -xF "asked " && ! printf '%s\n' "$OUT" | contains -F "shown true" \
     && pass "and shows no bar" || fail "a board on its own drew the bar: $OUT"
 
+section "in the desktop app the shell opens each repo's window"
+SHELL_JS='
+setInterval = () => 0;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (cmd, args) => {
+  calls.push(args ? `${cmd} ${JSON.stringify(args)}` : cmd);
+  return cmd === "popped_repos" ? ["acme-web"] : null;
+} } };
+fetchWithin = async () => ({ ok: true, json: async () => ({ boards: [
+  { name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: false }] }) });
+const opened = [];
+open = (...args) => { opened.push(args); return null; };
+location = { href: "" };
+const settle = () => new Promise(r => setTimeout(r, 0));
+(async () => {
+  startSysbar();
+  await settle();
+  console.log("away", el("repo-segs").innerHTML.includes("data-repo=\"acme-web\" title=\"acme-web is open in its own window"));
+  console.log("asked", calls.join(" | "));
+  calls.length = 0;
+  if (PINNED) {
+    openRepo("sandbox", "pr=3");
+  } else {
+    openRepo("sandbox");
+    console.log("went", location.href);
+    openRepo("acme-web", "pr=7");
+    popOut("rocket");
+  }
+  await settle();
+  console.log("calls", calls.join(" | "));
+  console.log("opened", opened.length, location.href);
+})();
+'
+OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "asked popped_repos" "the bar asks the app which repos have windows of their own"
+expect_bar "away true" "and marks those, since the app's windows share no storage"
+expect_bar "went /b/sandbox/" "another repo still opens in the same window"
+expect_bar 'calls pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
+    "a repo with a window, and the pop-out button, ask the app to open or bring forward that repo's window"
+expect_bar "opened 0 /b/sandbox/" "and the page never opens a window itself"
+OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
+expect_bar 'calls show_repo {"name":"sandbox","hash":"pr=3"}' "a repo's own window asks the app to show another repo in the main window"
+expect_bar "opened 0 " "without opening one itself"
+grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
+    grep -qF 'html.shell .deck.hosted { padding-top: 10px; }' "$PKG/web/board.css" &&
+    pass "in the app the system bar is the title bar row, and drags the window" ||
+    fail "the system bar does not take the title bar row in the app"
+# A remote page may call only the commands the app declares and grants its origin.
+ungranted=""
+for cmd in $(grep -oE 'invoke\("[a-z_]+"' "$PKG/web/js/sysbar.js" | sed 's/invoke("//; s/"//' | sort -u); do
+    grep -qF "\"$cmd\"" "$PKG/shell/tauri/build.rs" && grep -qF "\"allow-${cmd//_/-}\"" "$PKG/shell/tauri/src/host.rs" &&
+        grep -qF "host::$cmd" "$PKG/shell/tauri/src/main.rs" || ungranted="$ungranted $cmd"
+done
+[ -z "$ungranted" ] && pass "every command the page calls is declared, granted to the host's origin and handled" ||
+    fail "the page calls commands the app does not grant:$ungranted"
+
 section "Needs you across one host's repos"
 NEEDS_JS='
 setInterval = () => 0;

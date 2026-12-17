@@ -24,11 +24,26 @@ const REPO_READS = new Map();
 // Each other repo's Needs you, each item with its row drawn while that repo's answers were in place.
 let REPO_NEEDS = new Map();
 
+// The repos the desktop app has windows for, as it last said.
+let SHELL_POPPED = new Set();
+
 const repoUrl = (name, query = "") => `${HOSTED.root}b/${encodeURIComponent(name)}/${query}`;
 const windowName = name => `pullman-${name}`;
 
+// The desktop app's commands, when it shows this host. It opens each repo's window itself,
+// since its windows share no storage and a page cannot reach another window there.
+function shellWindows() {
+  const tauri = window.__TAURI__;
+  return HOSTED && tauri && tauri.core ? tauri.core : null;
+}
+
+async function readShellPopped() {
+  try { SHELL_POPPED = new Set(await shellWindows().invoke("popped_repos")); } catch { /* kept */ }
+}
+
 // The repos open in windows of their own, as those windows recorded them.
 function poppedRepos() {
+  if (shellWindows()) return SHELL_POPPED;
   try { return new Set(JSON.parse(localStorage.getItem(POPPED_KEY) || "[]")); } catch { return new Set(); }
 }
 
@@ -55,6 +70,7 @@ function startSysbar() {
     if (seg) openRepo(seg.dataset.repo);
   });
   el("popout").addEventListener("click", () => popOut(HOSTED.name));
+  if (shellWindows()) window.addEventListener("focus", () => readShellPopped().then(drawSysbar));
   // Another repo's ask opens that repo, on the view that asks.
   el("b-needs").addEventListener("click", ev => {
     const row = ev.target.closest("[data-other-repo]");
@@ -80,6 +96,7 @@ async function readBoards() {
     await Promise.all(others.map(readRepo));
   }
   REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
+  if (shellWindows()) await readShellPopped();
   drawSysbar();
   if (STATE) renderMergeQueue();
 }
@@ -168,6 +185,7 @@ function segment(board, popped) {
 /* Shows repo `name`, on the view `hash` names when given. */
 function openRepo(name, hash = "") {
   const url = repoUrl(name, hash && `#${hash}`);
+  if (PINNED && shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
   if (PINNED) {
     // The main window shows it, so this one keeps its own repo.
     const main = window.opener && !window.opener.closed ? window.opener : null;
@@ -180,6 +198,11 @@ function openRepo(name, hash = "") {
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
 function popOut(name, hash = "") {
+  const shell = shellWindows();
+  if (shell) {
+    shell.invoke("pop_out", { name, hash }).then(readShellPopped, () => {}).then(drawSysbar);
+    return;
+  }
   const win = window.open("", windowName(name), "popup");
   if (!win) return;
   if (win.location.href === "about:blank") win.location.href = repoUrl(name, `?window=pinned${hash && `#${hash}`}`);
