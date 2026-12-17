@@ -35,7 +35,7 @@ use crate::server::Host;
 /// Below the range boards take their ports from (8700 to 8849), so the host never takes one's.
 const DEFAULT_PORT: u16 = 8699;
 /// The host's own directory under the state root. A board's name never starts with a dot.
-const HOST_DIR: &str = ".host";
+pub(crate) const HOST_DIR: &str = ".host";
 /// What the host reads the machine by, beside every board's personal config file.
 const MACHINE_CONFIG: &str = ".config/pullman/machine.toml";
 

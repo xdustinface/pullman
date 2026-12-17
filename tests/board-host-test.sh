@@ -160,6 +160,18 @@ started.unlink()
 print("again", *body("/host/api/start", body=b'{"name": "stopped"}'), pathlib.Path(os.environ["T"], "started").exists())
 print("running start", *body("/host/api/start", body=b'{"name": "rocket"}'))
 
+hide = lambda name, hidden, **kw: call("POST", "/host/api/hidden", json.dumps({"name": name, "hidden": hidden}).encode(), **kw)[0]
+print("hide refused", hide("rocket", True, headers={"Origin": "http://evil.example"}),
+      call("POST", "/host/api/hidden", b"name=rocket&hidden=true", {"Content-Type": "application/x-www-form-urlencoded"})[0],
+      hide("nope", True))
+print("hide", hide("rocket", True, headers={"Origin": base}))
+print("hidden list", [(b["name"], b["hidden"]) for b in body("/host/api/boards")[1]["boards"]])
+print("hidden file", json.loads((state.state_root() / ".host" / "hidden.json").read_text()))
+status, headers, raw = call("GET", "/", headers={"Accept": "text/html"})
+print("hidden home", status, headers.get("Location"), b'href="/b/rocket/"' in raw)
+print("hidden page", call("GET", "/b/rocket/api/state")[0])
+print("show", hide("rocket", False, headers={"Origin": base}), call("GET", "/")[1].get("Location"))
+
 second = subprocess.run([os.environ["HOST_BIN"], "--no-open"], capture_output=True, text=True, timeout=10)
 print("second", second.returncode, second.stderr.strip() == f"pullman-host: already serving every board at {url}")
 lock = state.state_root() / ".host"
@@ -200,6 +212,13 @@ expect "starting 202 2 True" "opening a stopped board's page starts it, and the 
 expect "started True" "the board starts from its checkout, on the Pullman code it last ran"
 expect "again 202 {'ok': True, 'running': False} False" "a board still coming up is not started twice"
 expect "running start 200 {'ok': True, 'running': True}" "starting a running board does nothing"
+expect "hide refused 403 415 404" "a repo is hidden only by a JSON POST from the host's page, and only one that ran here"
+expect "hide 200" "the page can hide a repo from the bar"
+expect "hidden list [('rocket', True), ('stopped', False)]" "the host's list still names it, marked hidden"
+expect "hidden file {'hidden': ['rocket']}" "the hidden names are kept in a file of the host's own"
+expect "hidden home 200 None True" "the host no longer opens on a hidden repo, and still links it"
+expect "hidden page 200" "a hidden repo still answers at its own address"
+expect "show 200 /b/rocket/" "showing it again puts it back"
 expect "second 0 True" "a second host points at the first rather than starting"
 expect "private 0o600 0o600" "the host's token and lock are readable by their owner only"
 expect "stopped on SIGTERM 0" "the host stops cleanly on SIGTERM"

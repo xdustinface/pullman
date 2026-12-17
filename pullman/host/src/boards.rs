@@ -1,15 +1,22 @@
-//! The boards on this machine, read from the `board.lock` each one keeps in its state directory.
+//! The boards on this machine, read from the `board.lock` each one keeps in its state directory,
+//! and the ones the user hid from the repo bar.
 
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read};
+use std::io::{self, ErrorKind, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
+use crate::HOST_DIR;
+
 pub(crate) const LOCK_FILE: &str = "board.lock";
+/// The names hidden from the repo bar, in the host's directory, as `{"hidden": ["name"]}`.
+const HIDDEN_FILE: &str = "hidden.json";
 
 /// A board that has run on this machine.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -23,6 +30,8 @@ pub(crate) struct Board {
     #[serde(skip)]
     pub(crate) live: Option<Live>,
     pub(crate) running: bool,
+    /// Left off the repo bar. Its page still opens at its own address.
+    pub(crate) hidden: bool,
 }
 
 /// Where a running board answers, and the token it takes.
@@ -30,6 +39,12 @@ pub(crate) struct Board {
 pub(crate) struct Live {
     pub(crate) port: u16,
     pub(crate) token: String,
+}
+
+#[derive(Deserialize, Serialize, Default)]
+struct HiddenList {
+    #[serde(default)]
+    hidden: BTreeSet<String>,
 }
 
 #[derive(Deserialize, Default)]
@@ -53,7 +68,56 @@ pub(crate) fn scan(state_root: &Path) -> Vec<Board> {
         .filter_map(|e| read(&e.path()))
         .collect();
     boards.sort_by(|a, b| a.name.cmp(&b.name));
+    // A list the user broke by hand hides nothing, so no repo goes missing over a typo.
+    let hidden = read_hidden(&hidden_path(state_root)).unwrap_or_default();
+    for board in &mut boards {
+        board.hidden = hidden.contains(&board.name);
+    }
     boards
+}
+
+/// Hides board `name` from the repo bar, or shows it again.
+/// A list the user broke by hand is refused rather than overwritten.
+pub(crate) fn set_hidden(state_root: &Path, name: &str, hide: bool) -> Result<(), String> {
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let path = hidden_path(state_root);
+    let mut hidden = read_hidden(&path)?;
+    let changed = if hide {
+        hidden.insert(name.to_string())
+    } else {
+        hidden.remove(name)
+    };
+    if !changed {
+        return Ok(());
+    }
+    let mut body =
+        serde_json::to_string_pretty(&HiddenList { hidden }).map_err(|e| e.to_string())?;
+    body.push('\n');
+    let fail = |e: io::Error| format!("{}: {e}", path.display());
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(fail)?;
+    }
+    // Written beside it and moved over it, so a reader never sees half a list.
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, body).map_err(fail)?;
+    fs::rename(&tmp, &path).map_err(fail)
+}
+
+fn hidden_path(state_root: &Path) -> PathBuf {
+    state_root.join(HOST_DIR).join(HIDDEN_FILE)
+}
+
+/// Reads the hidden names at `path`. A missing file hides none.
+fn read_hidden(path: &Path) -> Result<BTreeSet<String>, String> {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    serde_json::from_str::<HiddenList>(&raw)
+        .map(|list| list.hidden)
+        .map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Returns the board whose state directory is `dir`, or None when it has never run there.
@@ -80,6 +144,7 @@ pub(crate) fn read(dir: &Path) -> Option<Board> {
         home: holder.home,
         running: live.is_some(),
         live,
+        hidden: false,
     })
 }
 
@@ -222,6 +287,62 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_board_is_marked_until_shown_again() {
+        let root = temp("hidden");
+        for name in ["manki", "rocket"] {
+            fs::create_dir_all(root.join(name)).unwrap();
+            fs::write(root.join(name).join(LOCK_FILE), "{}").unwrap();
+        }
+        let hidden = |root: &Path| -> Vec<(String, bool)> {
+            scan(root).into_iter().map(|b| (b.name, b.hidden)).collect()
+        };
+        assert_eq!(
+            hidden(&root),
+            [("manki".into(), false), ("rocket".into(), false)]
+        );
+
+        set_hidden(&root, "rocket", true).unwrap();
+        set_hidden(&root, "rocket", true).unwrap();
+        assert_eq!(
+            hidden(&root),
+            [("manki".into(), false), ("rocket".into(), true)]
+        );
+        let file = root.join(HOST_DIR).join(HIDDEN_FILE);
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\n  \"hidden\": [\n    \"rocket\"\n  ]\n}\n",
+            "the list is written to be read and edited by hand"
+        );
+
+        set_hidden(&root, "rocket", false).unwrap();
+        set_hidden(&root, "gone", false).unwrap();
+        assert_eq!(
+            hidden(&root),
+            [("manki".into(), false), ("rocket".into(), false)]
+        );
+
+        fs::write(&file, r#"{"hidden": ["manki"]}"#).unwrap();
+        assert!(scan(&root)[0].hidden, "a hand edit counts at the next scan");
+
+        fs::write(&file, "{\"hidden\": [\"manki\"").unwrap();
+        assert!(
+            scan(&root).iter().all(|b| !b.hidden),
+            "a broken list hides nothing"
+        );
+        assert!(
+            set_hidden(&root, "rocket", true)
+                .unwrap_err()
+                .contains(HIDDEN_FILE)
+        );
+        assert_eq!(
+            fs::read_to_string(&file).unwrap(),
+            "{\"hidden\": [\"manki\"",
+            "and is never overwritten"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn a_board_that_never_said_where_it_lives_is_not_started() {
         let board = Board {
             name: "rocket".into(),
@@ -229,6 +350,7 @@ mod tests {
             home: None,
             live: None,
             running: false,
+            hidden: false,
         };
         let log = temp("start").join("rocket.log");
         assert!(

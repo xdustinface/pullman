@@ -90,6 +90,7 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         ),
         (&Method::GET, "/host/api/machine") => machine_route(host).await,
         (&Method::POST, "/host/api/start") => start_route(req, host).await,
+        (&Method::POST, "/host/api/hidden") => hidden_route(req, host).await,
         _ => match path.strip_prefix("/b/").map(|rest| rest.split_once('/')) {
             // The page loads its files relative to its own path, so that path ends in a slash.
             Some(None) => redirect(
@@ -113,10 +114,10 @@ fn with_query(path: &str, query: &str) -> String {
     }
 }
 
-/// Opens the first running board, or says that none runs.
+/// Opens the first running board the bar shows, or says that none runs.
 fn home(host: &Host) -> Response<Body> {
     let boards = boards::scan(&host.state_root);
-    if let Some(board) = boards.iter().find(|b| b.running) {
+    if let Some(board) = boards.iter().find(|b| b.running && !b.hidden) {
         return redirect(StatusCode::FOUND, &format!("/b/{}/", board.name));
     }
     let list: String = boards
@@ -201,6 +202,30 @@ async fn start_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
             StatusCode::ACCEPTED,
             &json!({ "ok": true, "running": false }),
         ),
+        Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+#[derive(Deserialize)]
+struct HiddenRequest {
+    name: String,
+    hidden: bool,
+}
+
+async fn hidden_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let HiddenRequest { name, hidden } =
+        match json_body(req, "{\"name\": \"<board>\", \"hidden\": true}").await {
+            Ok(body) => body,
+            Err(res) => return res,
+        };
+    if hidden && find(host, &name).is_none() {
+        return error(
+            StatusCode::NOT_FOUND,
+            &format!("no board called {name} has run on this machine"),
+        );
+    }
+    match boards::set_hidden(&host.state_root, &name, hidden) {
+        Ok(()) => json_response(StatusCode::OK, &json!({ "ok": true, "hidden": hidden })),
         Err(why) => error(StatusCode::CONFLICT, &why),
     }
 }
