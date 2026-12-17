@@ -328,9 +328,8 @@ document.addEventListener("click", ev => {
   }
   if (ev.target.closest("#cleanupbtn")) { explainCleanup(); return; }
   if (ev.target.closest("#trunkred")) {
-    const data = panel("trunk_red").data || {};
-    const lead = (data.supervisor || {}).lead;
-    if (data.lead_session && lead && lead !== "absent") openWorkSession(data.lead_session);
+    const lead = trunkRedLead();
+    if (lead) openWorkSession(lead);
     else toast(`no ${trunkRedName()}-red lead session is running`, null, true);
     return;
   }

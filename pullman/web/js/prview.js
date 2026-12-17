@@ -953,7 +953,7 @@ function openBoardLink(href) {
   const card = session && ((STATE && STATE.todos) || []).find(t => t.session === session);
   // Session names are unique to a board, so they hold when the app takes a new port at its next start.
   if (card) { todoAction("opensession", card.id); return true; }
-  if (session && (session === names.ask || session === names.coordinator)) { openViewForHash(hash); return true; }
+  if (session && [names.ask, names.coordinator, trunkRedLead()].includes(session)) { openViewForHash(hash); return true; }
   if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
   // Attaching to a session that is not there would create an empty one under its name.
   if (session) { toast("That work card is not on this board.", null, true); return true; }
