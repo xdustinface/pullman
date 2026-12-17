@@ -2891,7 +2891,7 @@ expect "reasked 100.0 None 100.0" "the asked stop and the one whose turn had clo
 echo "== a converge stopped on a question a restart closed asks it again, once =="
 out=$(py "
 import types
-from pullman import account_mover, account_moves, sessions, workflow_poll
+from pullman import account_mover, account_moves, sessions, workflow, workflow_poll
 from pullman.drivers import Drivers
 typed = []
 class Engine:
@@ -2902,6 +2902,8 @@ def run(pr, **over):
 by_pr = {'1': run('1'), '2': run('2'), '3': run('3', running=True), '4': run('4', stale=True),
          '5': run('5', stop='needs-approval'), '6': run('6'), '7': run('7'), '8': run('8'), '9': run('9'),
          '10': run('10')}
+# Earlier sections record re-asks for some of these pull requests at the same stamp.
+for pr in by_pr: workflow.set_reasked(pr, None)
 kinds = {'8': 'main'}
 live = [sessions.Session(name='rocket-pr-' + n, pr=n, kind=kinds.get(n, 'converge'), touched=0.0) for n in by_pr]
 facts = {s.name: (False, 0.0, '❯ yes, go ahead' if s.pr == '10' else '❯ ') for s in live}
