@@ -76,7 +76,8 @@ def fake(argv, timeout=None, check=True):
             "reviewRequests": {"nodes": [{"requestedReviewer": {"__typename": "User", "login": "c"}}]},
             "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE", "contexts": {
                 "checkRunCountsByState": [{"state": "SUCCESS", "count": 4}, {"state": "SKIPPED", "count": 1},
-                    {"state": "CANCELLED", "count": 2}, {"state": "IN_PROGRESS", "count": 1}],
+                    {"state": "CANCELLED", "count": 2}, {"state": "IN_PROGRESS", "count": 1},
+                    {"state": "STARTUP_FAILURE", "count": 1}, {"state": "STALE", "count": 1}],
                 "statusContextCountsByState": [{"state": "EXPECTED", "count": 1}, {"state": "SUCCESS", "count": 1}]}}}}]}}}}})
     return json.dumps({"total_count": 1234, "items": [
         item(1), item(2, state="closed", closed_at="2026-12-05T09:00:00Z", draft=True,
@@ -117,7 +118,7 @@ expect "pages 1234 3 40 2" "the page count stops at the 1000 results GitHub's se
 expect "row 1 open a [{'name': 'web', 'color': 'ff0000'}] 3 u1 False False" "a row carries its labels' colours, comments, link and author"
 expect "facts APPROVED failure 5 2  None" "the review state, checks and size come from one GraphQL read, and one it lacks shows none"
 expect "merged merged 2026-12-05T08:00:00Z True True bot" "a merged pull request is dated by its merge, and a bot is marked rather than named one"
-expect "stands True fix/web main {'passed': 6, 'failed': 2, 'running': 2} [('b', 'APPROVED'), ('c', 'REQUESTED')] | False  {'passed': 0, 'failed': 0, 'running': 0} []" "a row says whether it conflicts, its branches, how its checks stand and who reviews it"
+expect "stands True fix/web main {'passed': 6, 'failed': 3, 'running': 2} [('b', 'APPROVED'), ('c', 'REQUESTED')] | False  {'passed': 0, 'failed': 0, 'running': 0} []" "a row says whether it conflicts, its branches, how its checks stand and who reviews it"
 expect "faces {'a': 'https://avatars.githubusercontent.com/u/1'}" "a page brings the pictures of the people on it"
 expect "one read 2" "a page costs one search and one read for its facts"
 expect "cached 2" "the same page asked again comes from the cache"

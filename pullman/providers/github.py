@@ -1866,7 +1866,11 @@ def check_counts(contexts: dict) -> dict[str, int]:
     out = {"passed": 0, "failed": 0, "running": 0}
     for name in ("checkRunCountsByState", "statusContextCountsByState"):
         for entry in contexts.get(name) or []:
-            out[check_state({"conclusion": entry["state"]}) or "running"] += entry["count"]
+            # GitHub gave up on a stale check, so it neither passed nor failed.
+            if entry["state"] == "STALE":
+                continue
+            state = "FAILURE" if entry["state"] == "STARTUP_FAILURE" else entry["state"]
+            out[check_state({"conclusion": state}) or "running"] += entry["count"]
     return out
 
 
