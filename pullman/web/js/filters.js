@@ -50,7 +50,7 @@ function writeFilters(host, html) {
   issueWrite(host, html);
   if (!had) return;
   const same = [...host.querySelectorAll("button")].find(b => Object.keys(had).every(k => b.dataset[k] === had[k]));
-  if (same) same.focus();
+  if (same) same.focus({ preventScroll: true });
 }
 
 /* A button of the bar over the list, such as the sort order. `attrs` says what it does. */
