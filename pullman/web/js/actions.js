@@ -236,7 +236,7 @@ async function pressPRButton(id) {
 }
 
 document.addEventListener("click", ev => {
-  if (openMention(ev)) return;
+  if (openMention(ev) || boardLinkClick(ev)) return;
   if (textClick(ev)) return;
   const deck = ev.target.closest("[data-deck]");
   if (deck) { showDeck(deck.dataset.deck); return; }
@@ -328,9 +328,8 @@ document.addEventListener("click", ev => {
   }
   if (ev.target.closest("#cleanupbtn")) { explainCleanup(); return; }
   if (ev.target.closest("#trunkred")) {
-    const data = panel("trunk_red").data || {};
-    const lead = (data.supervisor || {}).lead;
-    if (data.lead_session && lead && lead !== "absent") openWorkSession(data.lead_session);
+    const lead = trunkRedLead();
+    if (lead) openWorkSession(lead);
     else toast(`no ${trunkRedName()}-red lead session is running`, null, true);
     return;
   }

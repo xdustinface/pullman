@@ -224,6 +224,13 @@ function trunkRedName(p) {
   return ((p || panel("trunk_red")).data || {}).trunk || ((STATE && STATE.project) || {}).trunk || "trunk";
 }
 
+// The session of the trunk-red lead while there is one to attach to, or "".
+function trunkRedLead() {
+  const data = panel("trunk_red").data || {};
+  const lead = (data.supervisor || {}).lead;
+  return lead && lead !== "absent" ? data.lead_session || "" : "";
+}
+
 const VERDICT_TONE = {
   mutated: "bad", failed: "bad", stale: "warn", skipped: "warn", blocked: "warn",
   superseded: "warn", unverified: "idle", no_worktree: "idle", verified: "ok",

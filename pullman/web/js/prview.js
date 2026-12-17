@@ -653,6 +653,9 @@ function prViewHash() {
   return `pr=${PRVIEW}${PR_TAB === "session" ? "" : `/${PR_TAB}`}`;
 }
 
+// The hashes of the main panel's tabs, and none, which names no tab.
+const DECK_HASHES = ["", "issues", "review", "pulls", "worktab"];
+
 function openViewForHash(h) {
   const pr = h.match(PR_HASH);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
@@ -678,7 +681,7 @@ function restoreView() {
   const h = location.hash.replace(/^#/, "");
   let deck = null;
   try { deck = sessionStorage.getItem(DECK_KEY); } catch { /* storage may be blocked */ }
-  if (h && !["issues", "review", "pulls", "worktab"].includes(h) && deck) showDeck(deck);
+  if (!DECK_HASHES.includes(h) && deck) showDeck(deck);
   openViewForHash(h);
 }
 
@@ -932,6 +935,50 @@ function openMention(ev) {
   closeIssue();
   if (el("prview").hidden || PRVIEW !== number) openPRView(number);
   if (/^#discussion_r\d+$/.test(a.hash)) openThreadLink(number, a.href);
+  return true;
+}
+
+const LOOPBACK = /^(127\.0\.0\.1|localhost)$/;
+
+/* Opens what a link to this board names, as a click on its card would, and returns whether the
+   link was this board's. The desktop app hands every other link to the browser, which has no
+   cookie for this board. */
+function openBoardLink(href) {
+  let url;
+  try { url = new URL(href); } catch { return false; }
+  if (url.protocol !== "http:" || !LOOPBACK.test(url.hostname) || url.pathname !== "/" || url.search) return false;
+  const hash = url.hash.slice(1);
+  const [, session] = /^work=(.+)$/.exec(hash) || [];
+  const names = sessionNames();
+  const card = session && ((STATE && STATE.todos) || []).find(t => t.session === session);
+  // Session names are unique to a board, so they hold when the app takes a new port at its next start.
+  if (card) { todoAction("opensession", card.id); return true; }
+  if (session && [names.ask, names.coordinator, trunkRedLead()].includes(session)) { openViewForHash(hash); return true; }
+  if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
+  // Attaching to a session that is not there would create an empty one under its name.
+  if (session) { toast("That work card is not on this board.", null, true); return true; }
+  const [, issue] = /^issue=(\d+)$/.exec(hash) || [];
+  // Opened directly, so the view the link is in stays under it.
+  if (issue) { openIssue(issue); return true; }
+  const [, pr, tab] = PR_HASH.exec(hash) || [];
+  if (pr && PRVIEW === pr) { closeIssue(); showPRTab(tab || "session"); return true; }
+  if (pr && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
+  closeIssue();
+  if (DECK_HASHES.includes(hash) && !el("prview").hidden) closePRView();
+  openViewForHash(hash);
+  return true;
+}
+
+// Whether a click on a link opened it in this board. A click asking for a new tab follows the
+// link, except in the desktop app, which has no tabs.
+function boardLinkClick(ev) {
+  const a = ev.target.closest("a[href]");
+  if (!a || ev.button) return false;
+  const inApp = document.documentElement.classList.contains("shell");
+  if (!inApp && (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey)) return false;
+  // As written, so a relative link such as `#usage` in a description is not taken for the board.
+  if (!openBoardLink(a.getAttribute("href"))) return false;
+  ev.preventDefault();
   return true;
 }
 
