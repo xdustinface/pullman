@@ -11,9 +11,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 MANIFEST="$PKG/host/Cargo.toml"
 # The toolchain and the crates cargo already fetched live in the real home. The build goes
 # to the crate's own ignored target directory, so a run after the first compiles nothing.
+# No compiler wrapper such as sccache: its daemon outlives the run and would keep the
+# sandbox's temp directory, failing every later build on the machine once it is gone.
 real_cargo() {
     RUSTUP_HOME="${RUSTUP_HOME:-$_PULLMAN_REAL_HOME/.rustup}" \
-        CARGO_HOME="${CARGO_HOME:-$_PULLMAN_REAL_HOME/.cargo}" cargo "$@"
+        CARGO_HOME="${CARGO_HOME:-$_PULLMAN_REAL_HOME/.cargo}" RUSTC_WRAPPER="" cargo "$@"
 }
 
 if ! use_real cargo "the host is neither tested nor built"; then
