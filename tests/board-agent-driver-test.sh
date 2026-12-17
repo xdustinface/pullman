@@ -1296,6 +1296,32 @@ for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.
     raise SystemExit("accepted a bad open")
 print("ok")'
 
+probe "a Claude that exits before the first message to it still fails the open with its reason" '
+import threading
+from pullman.claude_driver import ClaudeSession
+class Late(ClaudeSession):
+    """Sends nothing before Claude exited, and before the reader saw that when `seen`."""
+    def _control(self, request, timeout=None):
+        self._proc.wait(10) if not self.seen else self.exited.wait(10)
+        return super()._control(request, timeout)
+    def _read(self, proc, channel):
+        if not self.seen:
+            held.wait(10)
+        super()._read(proc, channel)
+held = threading.Event()
+for seen in (True, False):
+    session = Late("rocket-cl-late", **fake("turn", "--refuse", "the MCP config is broken"))
+    session.seen = seen
+    try:
+        session.open(WORK)
+    except AgentError as exc:
+        if str(exc) != "the MCP config is broken":
+            raise SystemExit("with the exit " + ("seen" if seen else "unseen") + ", failed with " + str(exc))
+    else:
+        raise SystemExit("opened a Claude that exited")
+held.set()
+print("ok")'
+
 probe "a launch returns while Claude starts, reads starting, holds commands until the start ends, and logs why a start failed, also after the agent ran, and steers a message sent meanwhile into the turn the start began" '
 import threading
 from pullman import sessions
