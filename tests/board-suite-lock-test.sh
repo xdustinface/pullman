@@ -31,9 +31,10 @@ eventually() {
 }
 
 # Takes a slot as <label> until the file <release> appears, leaving the helper's pid in HOLDER.
+# Its suite waits in a child shell, the way `run.sh` runs each test script as a child.
 hold() {
     python3 "$R/tests/suite_lock.py" "$PREFIX" "$1" \
-        bash -c "while [ ! -e '$2' ]; do sleep 0.1; done" &
+        bash -c "bash -c \"while [ ! -e '$2' ]; do sleep 0.1; done\"; true" &
     HOLDER=$!
     eventually "cat '$PREFIX'.*.lock 2>/dev/null | grep -q 'pid $HOLDER'"
 }

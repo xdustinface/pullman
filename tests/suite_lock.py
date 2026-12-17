@@ -67,10 +67,11 @@ def main() -> int:
         lock.truncate(0)
         lock.write(f"{label} (pid {os.getpid()})\n")
         lock.flush()
-        child = subprocess.Popen(command)
+        # The suite runs in its own process group, so a signal reaches the test script it runs too.
+        child = subprocess.Popen(command, process_group=0)
         # A signal sent only to this process must stop the suite too, or it runs on outside a slot.
         for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            signal.signal(sig, lambda signum, _frame: child.send_signal(signum))
+            signal.signal(sig, lambda signum, _frame: os.killpg(child.pid, signum))
         code = child.wait()
         return 128 - code if code < 0 else code
 
