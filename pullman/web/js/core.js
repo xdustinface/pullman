@@ -117,7 +117,7 @@ function unpinTheme() {
   THEME_PINNED = null;
   const url = new URL(location.href);
   url.searchParams.delete("pin");
-  history.replaceState(null, "", url);
+  history.replaceState(history.state, "", url);
 }
 
 if (window.matchMedia) {

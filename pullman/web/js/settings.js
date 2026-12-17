@@ -14,8 +14,6 @@ let SETTINGS_FOLD = null;
 let SETTINGS_RECORDING = null;
 // Each value as Settings opened, so a changed row offers to go back to it.
 let SETTINGS_INITIAL = {};
-// The view hash Settings opened over, put back when it closes.
-let SETTINGS_UNDER = "";
 // The markup last drawn, so a poll that changes nothing never shuts an open list.
 let SETTINGS_DRAWN = "";
 
@@ -319,24 +317,27 @@ function renderSettings() {
 
 function openSettings(section) {
   if (el("settings").hidden) {
-    SETTINGS_UNDER = location.hash.replace(/^#/, "");
     SETTINGS_INITIAL = settingsNow();
     // A terminal left focused under the view would take every key pressed in Settings.
     const focused = document.activeElement;
     if (focused && focused !== document.body) focused.blur();
   }
   if (section && settingsSections().some(x => x.id === section)) SETTINGS_SECTION = section;
+  enterView(`settings=${SETTINGS_SECTION}`);
   el("settings").hidden = false;
-  setViewHash(`settings=${SETTINGS_SECTION}`);
   SETTINGS_DRAWN = "";
   renderSettings();
 }
 
 function closeSettings() {
+  hideSettings();
+  leaveView("settings");
+}
+
+function hideSettings() {
   el("settings").hidden = true;
   SETTINGS_FOLD = null;
   SETTINGS_RECORDING = null;
-  setViewHash(/^settings/.test(SETTINGS_UNDER) ? "" : SETTINGS_UNDER);
 }
 
 /* Folds away what Escape should close inside Settings first. Whether it did. */

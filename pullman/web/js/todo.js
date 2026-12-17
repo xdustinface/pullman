@@ -244,13 +244,11 @@ async function openBoardSession(route, what, fresh) {
 
 function openWorkSession(session) {
   el("compose").hidden = true;
-  if (!el("settings").hidden) closeSettings();
   composeReset();
+  enterView(`work=${session}`);
   PRVIEW = "work:" + session;
   // Opening it can start it, which records a pass the briefing has not read yet.
   if (isCoordSession(session)) COORD_LOG_KEY = null;
-  closeIssue();
-  setViewHash(`work=${session}`);
   el("prview").hidden = false;
   renderPRView();
   // The coordinator shows its briefing, and its terminal only once asked for.
@@ -494,7 +492,7 @@ async function todoAction(kind, id, confirmed = null) {
     box.setSelectionRange(box.value.length, box.value.length);
     return;
   }
-  if (kind === "close") { el("compose").hidden = true; composeReset(); setViewHash(""); return; }
+  if (kind === "close") { el("compose").hidden = true; composeReset(); setViewHash(shownHash()); return; }
   if (Object.hasOwn(COMPOSE_CMD_ACTS, kind)) { COMPOSE_CMD_ACTS[kind](id); return; }
   if (kind === "trash") { renderTrash(); el("trashdim").hidden = false; return; }
   if (kind === "trashclose") { el("trashdim").hidden = true; return; }
@@ -533,7 +531,7 @@ async function todoAction(kind, id, confirmed = null) {
     box.value = "";
     el("compose").hidden = true;
     composeReset();
-    setViewHash("");
+    setViewHash(shownHash());
   } else if (kind === "rename") {
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item) { toast("that card is not on the board any more", null, true); return; }
@@ -596,7 +594,7 @@ async function parkPR(number) {
     if (!res.ok || !body.ok) { toast(body.error || `that did not work (${res.status})`, null, true); return; }
     toast(body.message || `#${number} parked`);
     // The session was just ended, so the view closes rather than show a dead pane.
-    if (String(PRVIEW) === String(number)) closePRView();
+    closeView(`pr=${number}`);
     ETAG = null;
     await poll();
     render(true);
@@ -799,7 +797,8 @@ function dismissPR(number, work = []) {
     work,
   });
   work.forEach(id => ENDING_WORK.set(id, null));
-  if (PRVIEW === key) closePRView();
+  ((STATE && STATE.todos) || []).filter(t => work.includes(t.id)).forEach(t => closeView(`work=${t.session}`));
+  closeView(`pr=${key}`);
   render();
   const gone = !work.length ? "" : work.length === 1 ? " and its session" : " and its sessions";
   const stay = !kept ? "" : kept === 1 ? ", its session stays" : ", its sessions stay";

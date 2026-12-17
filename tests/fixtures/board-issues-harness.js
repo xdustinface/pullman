@@ -36,8 +36,6 @@ const filter = (dim, value) => click("issue-filter", dim, { value });
 const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpick[^>]*?(?:aria-pressed="(\w+)")?>.*?<span class="nm"[^>]*>(.*?)<\/span>(?:<span class="n">(.*?)<\/span>)?/gs)]
   .map(([, on, name, n]) => `${on === "true" ? "*" : ""}${name} ${n || ""}`.trim());
 
-history.replaceState = (_state, _title, url) => { location.href = String(url); };
-
 (async () => {
   FETCHED_AT = at;
   STATE = { now: at, features: { github: true }, project: { repo: "acme/rocket" } };

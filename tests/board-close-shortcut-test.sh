@@ -52,6 +52,108 @@ JS
   printf '%s\n' "$OUT" | contains -xF "board 0" ||
     fail "close with nothing open does something, where it must leave the board alone: $OUT"
 
+  # Closing a view goes back to the one it was opened from, driven through the real openers and
+  # closers. `now` is the view in front and the hash, `close` what the × and the shortcut do.
+  OUT=$(page_js - 2>&1 <<'JS'
+(async () => {
+  let fails = 0;
+  const check = (name, got, want) => {
+    if (got === want) return;
+    fails++;
+    console.log(`FAIL ${name}: got ${got}, want ${want}`);
+  };
+  FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
+  const mounted = [], posted = [];
+  let asking = null;
+  STATE = { project: { repo: "acme/rocket", sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } },
+    features: { github: true }, pulls: [{ number: 1 }, { number: 2 }, { number: 3 }],
+    todos: [{ id: "w", session: "rocket-work-w", running: true }] };
+  // The real one draws a newly opened view on its first tab.
+  renderPRView = () => { if (PRVIEW_BUILT !== PRVIEW) { PRVIEW_BUILT = PRVIEW; PR_TAB = "session"; } };
+  renderConversation = () => {}; renderPRFiles = () => {}; refreshPRFiles = () => {};
+  renderRunner = () => {}; renderSettings = () => {}; renderIssues = () => {}; renderReviewTab = () => {}; renderWork = () => {};
+  drawIssue = () => {}; readIssue = () => {}; loadIssues = () => {}; fetchDevices = () => {}; render = () => {}; renderCompose = () => {};
+  renderModels = () => {}; isIssue = () => true; appRuns = () => [{ platform: "mac" }, { platform: "ios" }]; poll = async () => {};
+  mountTerminal = name => mounted.push(name);
+  showNoSession = () => mounted.push(`none for ${PRVIEW}`);
+  fetch = async url => {
+    posted.push(url);
+    if (url === "/api/ask" && asking) await asking;
+    return { ok: true, status: 200, json: async () => (url === "/api/ask" ? { session: "rocket-ask" } : { ok: true, sessions: [] }) };
+  };
+  const settle = () => new Promise(r => setTimeout(r, 0));
+  const now = () => `${shownHash()} ${location.hash}`;
+  const at = hash => `${hash} #${hash}`;
+  const close = () => { closeInnermostView(); return now(); };
+  const mention = number => openMention({ target: { closest: () => ({ dataset: { mention: String(number) }, hash: "" }) }, preventDefault() {} });
+  const reload = () => {
+    FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
+    PRVIEW = null; ISSUE_OPEN = null;
+    restoreView();
+  };
+
+  showDeck("work");
+  openPRView(1); showPRTab("files"); mention(2); openWorkSession("rocket-work-w"); mention(3);
+  check("a pull request closes to the session that mentioned it", close(), at("work=rocket-work-w"));
+  check("then to the pull request before", close(), at("pr=2"));
+  check("then to the first one, on the tab it showed", close(), at("pr=1/files"));
+  check("and last to the panel tab it all started from", close(), " #worktab");
+  openPRView(2);
+  check("which starts over", close(), " #worktab");
+
+  openPRView(1); mention(50); mention(2);
+  check("an issue comes back", close(), at("issue=50"));
+  check("over the panel tab it was opened from", WORK_ON, true);
+  check("and the pull request under it", close(), at("pr=1"));
+  mention(50); mention(1);
+  check("a view already under the open one moves to the front", [now(), close(), close()].join(), [at("pr=1"), at("issue=50"), " #worktab"].join());
+  openIssue(50); openIssue(51); openIssue(52, true);
+  check("stepping through issues is no step back", [close(), close()].join(), [at("issue=50"), " #worktab"].join());
+
+  openPRView(1); openRunner(); RUNNER_DEV = "ios"; setViewHash("runner=ios"); openSettings("lanes");
+  check("Settings closes to the runner on its device", close(), at("runner=ios"));
+  check("and the runner to its pull request", close(), at("pr=1"));
+  await settle(); mounted.length = 0;
+  openSettings("lanes"); showPRTab("checks"); close(); await settle();
+  check("a view still open under Settings is not opened again, and keeps its new tab", `${now()} ${mounted.length}`, `${at("pr=1/checks")} 0`);
+  openSettings("lanes"); openWorkSession("rocket-work-w");
+  check("a session opened from Settings closes to it", [close().split("=")[0], close()].join(), ["settings", at("pr=1/checks")].join());
+  todoAction("open");
+  check("a sheet over a view keeps the view", close(), at("pr=1/checks"));
+  close();
+
+  openPRView(1); openPRView(2); mention(50); reload();
+  check("a reload keeps the way back", [now(), close(), close(), close()].join(), [at("issue=50"), at("pr=2"), at("pr=1"), " #worktab"].join());
+  history.state = null; location.hash = "#pr=3"; reload();
+  check("a link opened on its own has none", close(), " #worktab");
+
+  openPRView(1); openPRView(2); dismissPR(2);
+  check("removing the open pull request goes back", now(), at("pr=1"));
+  openPRView(3); await parkPR(1);
+  check("one parked under another view leaves that view open, and is not gone back to", [now(), close()].join(), [at("pr=3"), " #worktab"].join());
+  openWorkSession("rocket-work-w"); openPRView(3); dismissPR(3, ["w"]);
+  check("nor is a work session removed with its pull request", now(), " #worktab");
+  openPRView(1); openWorkSession("rocket-work-w"); openPRView(2);
+  STATE.todos[0].running = false;
+  check("a session that ended meanwhile is skipped", close(), at("pr=1"));
+  close();
+
+  openPRView(1); await openAsk(false); openPRView(2);
+  let answer;
+  asking = new Promise(r => { answer = r; });
+  posted.length = 0; close(); answer(); await settle(); await settle();
+  check("the ask session comes back through the board", `${now()} ${posted.includes("/api/ask")}`, `${at("work=rocket-ask")} true`);
+  check("with the way back still under it", close(), at("pr=1"));
+  await settle(); mounted.length = 0;
+  openPRView(2); openPRView(3); await settle();
+  check("a late answer for a view already left does nothing", mounted.join(), "none for 3");
+  console.log(`fails ${fails}`);
+})();
+JS
+)
+  printf '%s\n' "$OUT" | contains -xF "fails 0" ||
+    fail "closing a view does not go back to the one it was opened from: $OUT"
+
   # The terminal's own key handler, driven as xterm would call it. `true` lets the
   # session have the press, `false` holds it back for the board.
   OUT=$(page_js - 2>&1 <<'JS'
