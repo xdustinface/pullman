@@ -976,11 +976,12 @@ messages = {
     "machine": coordinator.pass_message([], 1, ["swap is full"]),
 }
 for kind, text in messages.items():
-    print("fields", kind, '"options"' in text, '"notes"' in text)
+    named = '"from": "rocket-coordinator"' in text
+    print("fields", kind, '"options"' in text, '"notes"' in text, named)
 PY
 )
 for kind in launch changed heartbeat machine; do
-	expect "fields $kind True True" "the $kind message asks for answers to each question and a note per pull request"
+	expect "fields $kind True True True" "the $kind message asks for answers to each question, a note per pull request and the session name in each request"
 done
 
 echo "== the merging switch =="

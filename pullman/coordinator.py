@@ -564,6 +564,15 @@ def _merging(merge: bool) -> str:
     return f"\n{MERGING}" if merge else ""
 
 
+def _reminders() -> str:
+    """Returns what every message repeats, whatever the coordinator's brief says."""
+    name = sessions.fixed_name(sessions.COORD_KIND)
+    return (
+        f'{REPORT_FIELDS} Send `"from": "{name}"` in every POST to `/api/session`: without it, '
+        "a converge you start undoes the operator's take back."
+    )
+
+
 def launch_message(
     lines: dict[str, str], checkout: Path, machine: Sequence[str] = (), merge: bool = False
 ) -> str:
@@ -578,7 +587,7 @@ def launch_message(
         + _lines(ordered)
         + _machine(list(machine))
         + _merging(merge)
-        + f"\n{REPORT_FIELDS}"
+        + f"\n{_reminders()}"
     )
 
 
@@ -588,7 +597,7 @@ def pass_message(
     if not moved and machine:
         return (
             f"Coordinator machine pass.{_machine(list(machine))}\nNo pull request changed. "
-            f"Report it, refresh {directory() / REPORT}, then end your turn. {REPORT_FIELDS}"
+            f"Report it, refresh {directory() / REPORT}, then end your turn. {_reminders()}"
         )
     unchanged = total - len([m for m in moved if "left scope" not in m])
     head = (
@@ -599,7 +608,7 @@ def pass_message(
     return (
         f"{head}\n{_lines(moved)}\n{max(unchanged, 0)} other pull requests are as you last saw "
         f"them.{_machine(list(machine))}{_merging(merge)}\nAct on what changed, refresh "
-        f"{directory() / REPORT}, then end your turn. {REPORT_FIELDS}"
+        f"{directory() / REPORT}, then end your turn. {_reminders()}"
     )
 
 
