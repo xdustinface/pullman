@@ -134,7 +134,7 @@ agentAct("fold", { key: "a", open: "1" });
 const line = text(past());
 check("a finished turn's line is its ask and facts, without what it said last",
   line.includes("Turn 1") && line.includes("First ask") && !line.includes("Fixed x.") && !past().includes('class="got"')
-  && line.includes("2 tools · 8.0s · $1.25") && line.includes("x.rs"), line);
+  && line.includes("2 tools · 8.0s · $1.25") && past().includes('<span class="files" title="x.rs">x.rs</span>'), past());
 check("and folds on a click", !past().includes('class="tbody"'), past());
 agentAct("fold", { key: "a", open: "0" });
 check("a folded turn opens on a click, its work folded too", past().includes('class="tbody"')

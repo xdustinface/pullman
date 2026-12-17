@@ -1126,7 +1126,8 @@ button.seg:hover { background: var(--surf3); }
 .agturn.bare > .trow { cursor: default; background: none; }
 .agturn.bare > .trow .got { white-space: normal; overflow-wrap: anywhere; }
 .agturn .trow .facts { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; text-align: right; }
-.agturn .trow .facts .files { display: block; margin-top: 2px; }
+/* Sized by the facts line above it, so a long list of files cannot squeeze the ask. */
+.agturn .trow .facts .files { display: block; margin-top: 2px; contain: inline-size; overflow: hidden; text-overflow: ellipsis; }
 .agturn .tbody { padding: 14px 18px 4px 38px; border-top: 1px solid var(--line); }
 
 /* The open turn's rail. Each entry is a row: a gutter naming who it is from and when, in
