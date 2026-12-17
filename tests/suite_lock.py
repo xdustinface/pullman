@@ -64,14 +64,29 @@ def main() -> int:
     with contextlib.ExitStack() as stack:
         locks = [stack.enter_context(open(f"{prefix}.{n}.lock", "a+")) for n in range(1, SLOTS + 1)]
         lock = acquire(locks)
+        child = None
+        stopped = None
+
+        # A signal sent only to this process must stop the suite too, or it runs on outside a slot.
+        def stop(signum, _frame):
+            nonlocal stopped
+            stopped = signum
+            if child is not None:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(child.pid, signum)
+
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            signal.signal(sig, stop)
         lock.truncate(0)
         lock.write(f"{label} (pid {os.getpid()})\n")
         lock.flush()
+        if stopped is not None:
+            return 128 + stopped
         # The suite runs in its own process group, so a signal reaches the test script it runs too.
         child = subprocess.Popen(command, process_group=0)
-        # A signal sent only to this process must stop the suite too, or it runs on outside a slot.
-        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-            signal.signal(sig, lambda signum, _frame: os.killpg(child.pid, signum))
+        # A signal that arrived while `Popen` ran found no child to forward to.
+        if stopped is not None:
+            stop(stopped, None)
         code = child.wait()
         return 128 - code if code < 0 else code
 
