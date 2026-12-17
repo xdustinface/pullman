@@ -1621,6 +1621,37 @@ console.log('\n70. Every fixer pushes its own commits and waits on the verdict, 
   check('a landed push is not', result.history.filter((h) => /not pushed/.test(h)).length === 1, JSON.stringify(result.history))
 }
 
+console.log('\n70a. With push: ready, fixers only commit and the run pushes nothing')
+{
+  let gateRound = 0
+  let opusReads = 0
+  const { result, calls } = await run({
+    args: { ...BASE_ARGS, push: 'ready' },
+    answer: (label) => {
+      if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
+      if (label === 'scan:all:opus') return { findings: ++opusReads === 1 ? [finding()] : [] }
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label === 'judge') return { verdicts: [{ index: 1, refuted: false, reason: 'real' }] }
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:'))
+        return ++gateRound === 1
+          ? { passed: false, environment: false, summary: 'a test failed', failures: ['T'] }
+          : { passed: true, summary: 'green', failures: [] }
+      if (label.startsWith('fix:')) return fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.ts'] })
+      return undefined
+    },
+  })
+  const fixers = calls.filter((c) => c.label.startsWith('fix:'))
+  check('two fixers ran', fixers.length === 2, fixers.map((c) => c.label).join())
+  check('no agent pushes', !calls.some((c) => c.prompt.includes('git -C /tmp/fake-worktree push origin HEAD')), calls.filter((c) => c.prompt.includes('git -C /tmp/fake-worktree push origin HEAD')).map((c) => c.label).join())
+  check('every fixer is told the run pushes once it is ready, then checks the base', fixers.every((c) => {
+    const p = c.prompt.indexOf('do not push'), b = c.prompt.indexOf('converge-base-check')
+    return p >= 0 && p < b && /pushes once, after a READY verdict and a passing gate/.test(c.prompt)
+  }))
+  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
+  check('an unpushed fix is not reported as a refused push', !result.history.some((h) => /not pushed/.test(h)), JSON.stringify(result.history))
+}
+
 // ---------------------------------------------------------------------------
 // Review by a bot on GitHub
 // ---------------------------------------------------------------------------
@@ -1824,6 +1855,19 @@ console.log('\n80. A fix that was not pushed stops, since the bot cannot review 
   })
   check('stopped bot-silent', result.stop === 'bot-silent', 'stop=' + result.stop)
   check('names the push', /not pushed.*hook refused/.test(result.pending[0]), result.pending[0])
+}
+
+console.log('\n80a. A review-bot run pushes after each fix even with push: ready')
+{
+  const { result, calls } = await run({
+    args: { ...BOT_ARGS, push: 'ready' },
+    answer: botAnswer([{ state: 'changes', head: 'a1', draft: false, items: [THREAD_BOT] }], {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r' }] },
+      'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: false, pushNote: 'hook refused' }),
+    }),
+  })
+  check('the fixer pushes', ((calls.find((c) => c.label.startsWith('fix:review:')) || {}).prompt || '').includes('git -C /tmp/fake-worktree push origin HEAD'))
+  check('and a refused push still stops bot-silent', result.stop === 'bot-silent', 'stop=' + result.stop)
 }
 
 console.log('\n81. A CI failure goes to the fixer, then the run waits for the bot again')

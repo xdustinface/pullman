@@ -305,11 +305,12 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
     "ci_skip": [],
     "request": "/manki review"
   },
+  "converge": {"push": "each-fix"},
   "sources": ["/home/you/src/rocket/.pullman.toml"]
 }
 ```
 
-`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
 | Exit | Meaning |
 |------|---------|

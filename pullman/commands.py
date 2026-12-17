@@ -558,6 +558,7 @@ def context(args: argparse.Namespace) -> int:
         }
         if bot
         else None,
+        "converge": {"push": cfg.converge.push},
         "sources": [str(path) for path in cfg.sources],
     }
     if args.json:

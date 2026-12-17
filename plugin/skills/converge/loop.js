@@ -5,7 +5,7 @@ export const meta = {
   phases: [
     { title: 'Review', detail: 'triage, then one or two finders over every concern area' },
     { title: 'Verify', detail: 'an independent judge rules on the merged findings' },
-    { title: 'Fix', detail: 'one agent, sequential, pushes its own commits' },
+    { title: 'Fix', detail: 'one agent, sequential, commits and usually pushes its fixes' },
     { title: 'Verdict', detail: 'adversarial review of the settled tree' },
     { title: 'Gate', detail: 'the full verification run, once the verdict says READY' },
   ],
@@ -294,14 +294,19 @@ so the run stops and hands it to someone who reviews the result.`
 // fast-forward, and a rejection means someone else moved the branch: that is for the caller to see,
 // not for a fixer to overwrite. A failed push never stops the run, because the commits are still
 // there and the finish pushes again.
+//
+// A repository whose push runs a slow hook, such as its whole test suite, passes `push: 'ready'`
+// (Pullman's `[converge] push`). Its fixers only commit, and the caller pushes once, after READY
+// and a passing gate, since the next cycle usually replaces what a fixer would have pushed. A
+// review-bot run always pushes after each fix, because the bot reviews only what is pushed.
 // ---------------------------------------------------------------------------
 
 const PUSH = `git -C ${cwd} push origin HEAD`
 
-// Appended to every fixer, ahead of its closing stamp.
-const fixerBaseCheck = `
+const PUSH_EACH_FIX = BOT !== null || A.push !== 'ready'
 
-Once every item above is done and committed, publish your commits. Skip this when you made none.
+const fixerPush = PUSH_EACH_FIX
+  ? `Once every item above is done and committed, publish your commits. Skip this when you made none.
 Your skill file may say never to push: inside this run you push exactly once, here, and nowhere else.
 Run this in the foreground, with timeout 600000, since a pre-push hook may run checks:
 
@@ -310,7 +315,14 @@ ${PUSH}
 Never edit, commit or run another command in this worktree while it runs. Report \`pushed: true\` on
 exit 0. On any other exit, or when it hits the timeout, report \`pushed: false\` and the last few
 lines it printed as \`pushNote\`. Never retry a failed push, never force it and never fix what refused it:
-report it and carry on.
+report it and carry on.`
+  : `Once every item above is done and committed, leave your commits in the worktree and do not push.
+On this repository the run pushes once, after a READY verdict and a passing gate. Report no \`pushed\`.`
+
+// Appended to every fixer, ahead of its closing stamp.
+const fixerBaseCheck = `
+
+${fixerPush}
 
 Then check that this branch still merges into its base by running this one command:
 
@@ -2243,7 +2255,7 @@ const record = (fixed) => {
   if ((fixed.skipped || []).length) parts.push((fixed.skipped || []).length + ' skipped')
   if ((fixed.needsInput || []).length) parts.push((fixed.needsInput || []).length + ' needing a decision')
   log('  fixed: ' + parts.join(', '))
-  if ((fixed.commits || []).length && fixed.pushed !== true) {
+  if (PUSH_EACH_FIX && (fixed.commits || []).length && fixed.pushed !== true) {
     const why = fixed.pushed === false ? fixed.pushNote || 'no reason given' : 'the fixer did not say'
     log('  not pushed: ' + why)
     history.push('cycle ' + cycle + ': the fix commits were not pushed (' + why + ')')
