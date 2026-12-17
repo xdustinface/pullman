@@ -205,6 +205,15 @@ function needRow({ pr, todo, need }) {
     + `<span class="chev" aria-hidden="true">›</span></button>`;
 }
 
+/* What of `pulls` and the work cards `todos` waits on the reader: `{ pr }` or `{ todo }`, each
+   with its `need`. */
+function needItems(pulls, todos) {
+  return [
+    ...pulls.map(pr => ({ pr, need: prNeed(pr) })).filter(i => i.need),
+    ...todos.map(todo => ({ todo, need: workNeed(todo) })).filter(i => i.need),
+  ];
+}
+
 /* The Needs you column: every open pull request and work card waiting on the reader, in a group
    per kind of ask with the longest waiting first. An ask with no clock goes last. `items` are
    `{ pr }` or `{ todo }`, each with its `need`. */

@@ -798,11 +798,7 @@ function renderQueueColumns() {
   }
 
   const wscores = todoScores((el("mqq") || {}).value || "");
-  const needs = [
-    ...asking.map(pr => ({ pr, need: needOf.get(pr.number) })),
-    ...((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id))
-      .map(todo => ({ todo, need: workNeed(todo) })).filter(i => i.need),
-  ];
+  const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)));
   const ready = green.filter(p => readyNumbers.has(p.number))
     .sort((a, b) => (a.behind_trunk ?? 1e9) - (b.behind_trunk ?? 1e9) || a.number - b.number);
 
