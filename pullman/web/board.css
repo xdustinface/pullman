@@ -1847,7 +1847,8 @@ div.agworkh:hover { background: none; }
 .bucket:last-child { border-right: 0; }
 .bucket > h3 {
   display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 13px 7px;
-  font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--faint);
+  font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--idle); background: var(--idle-wash);
 }
 .bucket.ready > h3 { color: var(--ok); background: var(--ok-wash); }
 .bucket > h3 .c { margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: 0; }

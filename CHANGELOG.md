@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- Every column of the merge queue has a tinted header, in every colour theme. WIP, In progress and Stale had only faint grey text on the plain panel, so their header was easy to miss beside the coloured ones.
 - A rebuilt desktop app on macOS shows its current icon in the Dock and the app switcher. macOS kept showing the icon it had cached for the app until the Dock was restarted, so a new icon did not appear after an update.
 - Choose on a pull request's "Waiting on a choice" card opens the work session that is waiting, when that session opened the pull request. It used to open the pull request's own session, such as its converge, which had nothing to ask, so the question or permission prompt that put the card there never showed.
 - A session an API error stopped, such as a network outage or the Mac going to sleep, is prompted to carry on by the board: a minute after the error, then after 5, 15, 30 and 60 minutes. Claude Code gives up after a few minutes of its own retries and waits at its prompt, so such a session used to sit there for hours while its card said it needed you, with nothing to answer. The card now says it stopped on an API error and when the board tries again. A login, billing or account error, and one that outlasts the retries, goes to Needs you with the error's text, and the coordinator is told so it can get the session going once the API answers again.
