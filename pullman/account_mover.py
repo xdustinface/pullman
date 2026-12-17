@@ -147,7 +147,12 @@ def advance_account_move(
                 # Lets the move thread tell whether the session has woken since.
                 size = transcript.stat().st_size if transcript.exists() else -1
                 # A driver session's state is read again just before its restart.
-                asking = driver is None and attention.choosing(facts[name][2], agent)
+                # A cut-off session's menu is the limit's own, not a question.
+                asking = (
+                    driver is None
+                    and name not in server.account_watch.cut_off
+                    and attention.choosing(facts[name][2], agent)
+                )
                 settled = open_turn is False
                 ready = (
                     sess,
