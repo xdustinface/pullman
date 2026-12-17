@@ -121,6 +121,9 @@ def advance_account_move(
                 held[name] = str(exc)
                 continue
             stuck = account_moves.stuck(record, name, transcript or None)
+            open_turn = (
+                account_moves.turn_open(transcript, agent) if transcript and not driver else None
+            )
             verdict, why = account_moves.decide(
                 ended=ended,
                 running=command is not None,
@@ -128,11 +131,7 @@ def advance_account_move(
                 tree=bool(found) and found[1].is_dir(),
                 reader=driver is None and bool(term and term.has_readers),
                 busy_below=busy_below,
-                turn_open=(
-                    account_moves.turn_open(transcript, agent)
-                    if transcript and not driver
-                    else None
-                ),
+                turn_open=open_turn,
                 screen="" if driver else facts[name][2],
                 at_rest=waiting.get(name) is not None,
                 stuck=stuck,
@@ -149,7 +148,19 @@ def advance_account_move(
                 size = transcript.stat().st_size if transcript.exists() else -1
                 # A driver session's state is read again just before its restart.
                 asking = driver is None and attention.choosing(facts[name][2], agent)
-                ready = (sess, launched_in, command, transcript, size, stuck, driver, agent, asking)
+                settled = open_turn is False
+                ready = (
+                    sess,
+                    launched_in,
+                    command,
+                    transcript,
+                    size,
+                    stuck,
+                    driver,
+                    agent,
+                    asking,
+                    settled,
+                )
             else:
                 held[name] = why or "waiting for another session to finish moving"
         account_moves.settle(done=done, left=left)
@@ -163,6 +174,7 @@ def advance_account_move(
                 driven=ready[6] is not None,
                 agent=ready[7],
                 asking=ready[8],
+                settled=ready[9],
                 stop_at=open_stop(ready[0], by_pr or {}),
             )
             held[ready[0].name] = "restarting now"
@@ -336,6 +348,7 @@ def move_in_background(
     driven: bool = False,
     agent: str = agents.CLAUDE,
     asking: bool = False,
+    settled: bool = False,
     stop_at: float | None = None,
 ) -> None:
     """Restarts one session onto the new account, and with `carry_on` tells it to carry on.
@@ -345,8 +358,10 @@ def move_in_background(
     `asking` the user something loses the question in the restart, so it is told to ask again.
     `carry_on` wins over `asking`, since the menu a cut-off session shows is the limit's own.
     `stop_at` stamps the `needs-input` stop a converge run rests on, see `open_stop`. It is
-    recorded as asked again unless a `stuck` session moved without a prompt, which may have
-    been killed mid-turn before it asked, so the poll still presses that question.
+    recorded as asked again unless a `stuck` session moved without a prompt while not
+    `settled`, which means its turn was still open. Such a session may have been killed
+    mid-turn before it asked, so the poll still presses that question. A driven session's
+    `settled` is read from its driver just before the restart.
     """
     if not account_moves.claim(sess.name):
         return
@@ -363,6 +378,7 @@ def move_in_background(
                 if driver is None or (driver.state() in BUSY_STATES and not stuck):
                     return
                 was_asking = driver.state() in attention.DRIVER_CHOOSING
+                at_rest = driver.state() not in BUSY_STATES
                 launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)
                 pending = reopen(launch, "agent", engine, server.drivers)
                 if pending is not None:
@@ -382,9 +398,10 @@ def move_in_background(
                 term_manager.close(sess.name)
                 move_session(engine, sess, repo_root, launched_in, agent_command)
                 was_asking = asking
+                at_rest = settled
             account_moves.settle(moved=[sess.name])
             prompt = CARRY_ON_PROMPT if carry_on else REASK_PROMPT if was_asking else None
-            if stop_at is not None and (prompt is not None or not stuck):
+            if stop_at is not None and (prompt is not None or not stuck or at_rest):
                 # The poll skips a recorded stop. This restart either asks the question again or
                 # caught the session at rest, with the question dismissed or answered.
                 with contextlib.suppress(UnreadableState):

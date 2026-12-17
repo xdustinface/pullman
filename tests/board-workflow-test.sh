@@ -2838,21 +2838,22 @@ expect "woke False" "but not a conversation that has grown since it was judged"
 echo "== a stuck session restarted at a question is told to ask it again =="
 # The restart closes the question unanswered, so the resumed session asks it again.
 out=$(py "
-import os, time, types
+import json, os, time, types
 from pathlib import Path
 from pullman import account_mover, account_watch, backends, sessions, workflow, account_moves as m
 from pullman.drivers import Drivers
 d = Path('$WORK/asking'); d.mkdir(exist_ok=True)
-names = ['rocket-pr-10', 'rocket-pr-11']
+names = ['rocket-pr-10', 'rocket-pr-11', 'rocket-pr-12']
+closed_turn = json.dumps({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}) + chr(10)
 for n in names:
-    t = d / (n + '.jsonl'); t.write_text('{}' + chr(10))
+    t = d / (n + '.jsonl'); t.write_text(closed_turn if n == 'rocket-pr-12' else '{}' + chr(10))
     old = time.time() - m.LOGIN_STUCK_SECONDS - 60
     os.utime(t, (old, old))
 account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
 account_mover.move_conversation = lambda sess, where, root: ('cid', where)
 moved, typed = [], []
 account_mover.move_session = lambda engine, sess, *a: moved.append(sess.name)
-pid = {'rocket-pr-10': 100, 'rocket-pr-11': 200}
+pid = {'rocket-pr-10': 100, 'rocket-pr-11': 200, 'rocket-pr-12': 300}
 m.process_table = lambda: [r for n in names for r in (
     {'pid': pid[n], 'ppid': 1, 'command': 'bash', 'started': 4000.0},
     {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --resume x', 'started': 4000.0})]
@@ -2868,10 +2869,11 @@ board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=d), forget_ses
 server = types.SimpleNamespace(terminals=Terms(), board=board, move_waiting={}, drivers=Drivers(),
                                account_watch=account_watch.Watch(), login_checked_at=time.time())
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='converge', touched=0.0) for n in names]
-by_pr = {pr: {'pr_run': {'stop': 'needs-input', 'at': 100.0}} for pr in ('10', '11')}
+by_pr = {pr: {'pr_run': {'stop': 'needs-input', 'at': 100.0}} for pr in ('10', '11', '12')}
 menu = '  ❯ 1. Yes' + chr(10) + '    2. No' + chr(10) + 'Enter to select · Esc to cancel'
 working = '✻ Thinking… (esc to interrupt)'
-facts = {'rocket-pr-10': (False, 0.0, menu), 'rocket-pr-11': (False, 0.0, working)}
+facts = {'rocket-pr-10': (False, 0.0, menu), 'rocket-pr-11': (False, 0.0, working),
+         'rocket-pr-12': (False, 0.0, '❯ ')}
 m._path().unlink(missing_ok=True)
 m.owe_restart(names, login_at=5000.0)
 for _ in names:
@@ -2880,11 +2882,11 @@ for _ in names:
     while time.time() < deadline and any(m.is_moving(n) for n in names): time.sleep(0.02)
 print('moved', moved)
 print('typed', typed == [('rocket-pr-10', account_mover.REASK_PROMPT)])
-print('reasked', workflow.reasked('10'), workflow.reasked('11'))
+print('reasked', workflow.reasked('10'), workflow.reasked('11'), workflow.reasked('12'))
 ")
-expect "moved ['rocket-pr-10', 'rocket-pr-11']" "both stuck terminal sessions are restarted"
+expect "moved ['rocket-pr-10', 'rocket-pr-11', 'rocket-pr-12']" "every stuck terminal session is restarted"
 expect "typed True" "only the one at a question is told to ask it again"
-expect "reasked 100.0 None" "only the asked stop is recorded, so the poll still presses the one cut off mid-turn"
+expect "reasked 100.0 None 100.0" "the asked stop and the one whose turn had closed are recorded, so the poll presses only the one cut off mid-turn"
 
 echo "== a converge stopped on a question a restart closed asks it again, once =="
 out=$(py "
