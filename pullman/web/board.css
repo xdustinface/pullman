@@ -1037,7 +1037,7 @@ button { font: inherit; color: inherit; }
 .cvpassbody { padding: 0 16px 12px 52px; font-size: 13px; line-height: 19px; color: var(--ink2); }
 .cvpassbody ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .cvpassbody li::marker { color: var(--faint); }
-.cvwoke { margin-bottom: 8px !important; color: var(--mut); }
+.cvpassbody .cvwoke { margin-bottom: 8px; color: var(--mut); }
 .cvyou { padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-wash); color: var(--ink); white-space: pre-line; }
 .cvyou + ul { margin-top: 8px; }
 .cvcompose { display: flex; align-items: flex-end; gap: 10px; }
