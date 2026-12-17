@@ -1383,7 +1383,11 @@ open(os.environ["GH_ARGS"], "w").close()
 print("to draft", ready("21", draft=True), "|", called())
 print("to draft already", ready("27", draft=True))
 print("to draft unknown", ready("99", draft=True))
-os.environ["GH_VIEW"] = json.dumps({"number": 98, "isDraft": False, "state": "OPEN", "author": {"login": "other"}})
+unheld = {"number": 98, "isDraft": False, "state": "CLOSED", "author": {"login": "other"}}
+os.environ["GH_VIEW"] = json.dumps(unheld)
+board.github.lookup("98")
+print("unheld closed", ready("98", draft=True))
+os.environ["GH_VIEW"] = json.dumps({**unheld, "state": "OPEN"})
 print("unheld reader", ready("98", draft=True))
 board.github.can_write = True
 board.github._searches = {"pulls": (0, {})}
@@ -1417,16 +1421,17 @@ board.close()
 ')
 expect "draft #27 is ready for review | ['pr ready 27 --repo a/b']" "a draft is marked ready for review through gh"
 expect "not draft refused #21 is not a draft" "a pull request that is not a draft is refused"
-expect "unknown refused #99 could not be read from GitHub" "as is one neither the board nor GitHub knows"
+expect "unknown refused #99 could not be read from GitHub: gh returned something other than pull request #99" "as is one neither the board nor GitHub knows"
 expect "not yours refused #27 is not yours and you have no write access to a/b" \
 	"another author's draft is refused without write access"
 expect "no viewer refused the board has not read your GitHub login yet" "as is any, while the board does not know who you are"
 expect "gh down refused marking #27 ready failed: gh is not on PATH" "a gh that cannot run is reported, not swallowed"
 expect "to draft #21 is a draft now | ['pr ready 21 --repo a/b --undo']" "an open pull request is converted to a draft through gh"
 expect "to draft already refused #27 is a draft already" "converting a draft to a draft is refused"
-expect "to draft unknown refused #99 could not be read from GitHub" "as is converting one nobody knows"
+expect "to draft unknown refused #99 could not be read from GitHub: gh returned something other than pull request #99" "as is converting one nobody knows"
+expect "unheld closed refused #98 is not open" "one the board does not hold is read from GitHub, and refused while closed"
 expect "unheld reader refused #98 is not yours and you have no write access to a/b" \
-	"one the board does not hold is read from GitHub and held to the same rule"
+	"once reopened it is read again and held to the same rule"
 expect "unheld writer #98 is a draft now | ['pr ready 98 --repo a/b --undo'] {}" \
 	"with write access it is converted, and the cached lists that show its old state are dropped"
 expect "writer #27 is ready for review | #21 is a draft now" "write access allows both directions on another author's pull request"

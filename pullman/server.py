@@ -958,9 +958,11 @@ class BoardHandler(BaseHTTPRequestHandler):
         board = self.server.board
         pull = board.pull(number)
         if pull is None:
-            found = board.github.lookup(number)
-            if found is None:
-                raise ActionError(f"#{number} could not be read from GitHub", 502)
+            # Not `lookup`, whose cached closed state would outlive a reopen.
+            try:
+                found = board.github.view(number)
+            except RuntimeError as exc:
+                raise ActionError(f"#{number} could not be read from GitHub: {exc}", 502) from exc
             author = (found.get("author") or {}).get("login")
             pull = {"draft": found.get("isDraft"), "state": found.get("state"), "author": author}
         if str(pull.get("state") or "OPEN").upper() != "OPEN":
