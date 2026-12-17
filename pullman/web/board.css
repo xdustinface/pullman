@@ -594,6 +594,31 @@ button { font: inherit; color: inherit; }
 .ident b { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
 .ident span { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 
+/* --- The system bar: one host's repos, then the machine, above every repo's band --- */
+.deck.hosted { grid-template-rows: auto auto minmax(0, 1fr); }
+/* Full width at the window's top edge, so it reads as the window's and not the repo's. */
+.sysbar { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 46px;
+  margin: -10px -10px 0; padding: 7px 12px 7px 14px;
+  background: var(--surf2); border-bottom: 1px solid var(--line); }
+.sysbar .sp { flex: 1; min-width: 8px; }
+.segs { display: flex; align-items: stretch; flex: 0 1 auto; min-width: 0; overflow: hidden;
+  border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf2); }
+.seg { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border: 0;
+  border-left: 1px solid var(--line2); background: none; color: var(--ink2);
+  font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
+.seg:first-child { border-left: 0; }
+button.seg:hover { background: var(--surf3); }
+.seg[aria-current="page"] { background: var(--accent-wash); color: var(--accent); font-weight: 600; cursor: default; }
+.seg.other { color: var(--mut); padding: 5px 10px; }
+.seg.stopped { color: var(--faint); }
+.seg .away { font-size: 11px; color: var(--faint); }
+.seg.pinned { background: var(--surf); color: var(--ink); }
+.seg.pinned .this { font-size: 11px; font-weight: 400; color: var(--mut); }
+.popbtn { display: inline-grid; place-items: center; padding: 6px 8px; flex: none; }
+.popbtn svg { width: 15px; height: 15px; display: block; }
+.sysmach { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
+.sysmach .machinesum { flex: 0 1 auto; min-width: 0; }
+
 /* --- Agent accounts ----------------------------------------------------- */
 .accts { position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
 .acct-offer { display: inline-flex; align-items: center; gap: 7px; }
