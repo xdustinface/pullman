@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import re
 import shutil
 import threading
@@ -399,24 +400,25 @@ def _messages() -> list[dict]:
 def read_log() -> list[dict]:
     """The latest passes, newest first, each with what started it and the log lines it wrote.
 
-    A log line belongs to the latest pass or message that started before it. A line
-    older than every one the board recorded stands alone, with what started it unknown.
+    A log line belongs to the latest pass or message that started before it, or in the same
+    second, since log lines carry whole seconds. Lines older than every one the board
+    recorded share one entry, with what started them unknown.
     """
     starts = sorted([*(load().get("passes") or []), *_messages()], key=lambda p: p["at"])
     passes = [{**p, "lines": []} for p in starts]
-    loose: list[dict] = []
+    loose: dict | None = None
     for at, text in _log_lines():
         owner = None
         for entry in passes:
-            if entry["at"] <= at:
+            if math.floor(entry["at"]) <= at:
                 owner = entry
             else:
                 break
         if owner is None:
-            loose.append({"at": at, "kind": "log", "woke": [], "lines": [text]})
-        else:
-            owner["lines"].append(text)
-    merged = sorted([*loose, *passes], key=lambda p: p["at"], reverse=True)
+            loose = loose or {"at": at, "kind": "log", "woke": [], "lines": []}
+            owner = loose
+        owner["lines"].append(text)
+    merged = sorted([*([loose] if loose else []), *passes], key=lambda p: p["at"], reverse=True)
     return merged[:PASS_HISTORY]
 
 

@@ -859,11 +859,13 @@ print("empty", coordinator.read_log())
 d = coordinator.directory(); d.mkdir(parents=True, exist_ok=True)
 iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 memory = {}
-coordinator.remember_pass(memory, 2000.0, "pass", ["#7 conflicts with dev: rebase it"])
+coordinator.remember_pass(memory, 2000.4, "pass", ["#7 conflicts with dev: rebase it"])
 coordinator.remember_pass(memory, 3000.0, "heartbeat")
 coordinator.store(memory)
 (d / coordinator.LOG).write_text(
+    f"{iso(900)} #4 closed, dropped\n"
     f"{iso(1000)} #5 merged, dropped\n"
+    f"{iso(2000)} #7 rebase started\n"
     f"{iso(2010)} #7 rebased and pushed\n  backup kept\n"
     f"{iso(2020)} #7 converge restarted\n"
     f"{iso(3500)} #8 merge-ready\n")
@@ -898,8 +900,8 @@ PY
 )
 expect "empty []" "with no log and no passes there is nothing to show"
 expect "pass heartbeat 3000 [] ['#8 merge-ready']" "a log line belongs to the latest pass started before it"
-expect "pass pass 2000 ['#7 conflicts with dev: rebase it'] ['#7 rebased and pushed backup kept', '#7 converge restarted']" "a pass keeps what woke it and every line it wrote, a continued line joined to its own"
-expect "pass log 1000 [] ['#5 merged, dropped']" "a line older than every recorded pass stands alone"
+expect "pass pass 2000 ['#7 conflicts with dev: rebase it'] ['#7 rebase started', '#7 rebased and pushed backup kept', '#7 converge restarted']" "a pass keeps what woke it and every line it wrote, one stamped in its own second and a continued line joined to its own"
+expect "pass log 900 [] ['#4 closed, dropped', '#5 merged, dropped']" "lines older than every recorded pass share one entry"
 expect "told sent to the coordinator [('rocket-coordinator', 'Hold #8.')]" "the operator's message is typed into the coordinator"
 expect "message message ['Hold #8.'] heartbeat ['#8 merge-ready']" "and shows among its passes, so what it does next is filed under it"
 expect "blank 400 nothing to send 1" "an empty message is refused"
