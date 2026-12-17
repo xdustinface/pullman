@@ -35,11 +35,11 @@ URL=$(jq -r .url "<your directory>/../board.lock"); BASE=${URL%%/\?*}; TOKEN=${U
 curl -s -H "X-Board-Token: $TOKEN" "$BASE/api/state" | jq '.pulls[] | select(.number == 42)'
 ```
 
-To act on a pull request, POST `{"pr": "<n>", "action": "<action>", "attach": false}` to `$BASE/api/session` with the `X-Board-Token` header. `review`, `fix`, `converge`, `rebase` and `merge` type the board's configured command into that pull request's session. `"force": true` replaces a busy session. Use it only when a commit or a ruling already answers what that session is waiting on. When you message another session, say it is from the coordinator and ask for any reply to your own session name.
+To act on a pull request, POST `{"pr": "<n>", "action": "<action>", "attach": false, "from": "<your session name>"}` to `$BASE/api/session` with the `X-Board-Token` header. Always send `from`: without it, a converge you start undoes the operator's take back. `review`, `fix`, `converge`, `rebase` and `merge` type the board's configured command into that pull request's session. `"force": true` replaces a busy session. Use it only when a commit or a ruling already answers what that session is waiting on. When you message another session, say it is from the coordinator and ask for any reply to your own session name.
 
 ## What each line asks of you
 
-The operator decides which pull requests you work on, by moving its card into the board's Coordinated column or out of it. Starting a converge through the board also moves it in. A draft reaches you only in one of these ways. Work on it like any other pull request.
+The operator decides which pull requests you work on, by moving its card into the board's Coordinated column or out of it. A converge that they or another session start through the board also moves it in, but one you start does not. A draft reaches you only in one of these ways. Work on it like any other pull request.
 
 Each line names what its pull request needs. Do that once per head, and record it in `state.json` so a later pass does not repeat it. A converge's stop, its open questions and what it still owes are in the pull request's `pr_run` in `/api/state`. When the board refuses an action, put its reason in `needs_you` once.
 

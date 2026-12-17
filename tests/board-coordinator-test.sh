@@ -428,8 +428,8 @@ print("dropped", held(), workflow.handed("1"), workflow.handed("2"))
 handler.server.drivers = drivers.Drivers()
 handler._pull_worktree = lambda _board, number: pathlib.Path(f"/w/{number}")
 handler._reply = lambda result, extra: sent.append(result.message)
-def session(pr, action="converge"):
-    server.BoardHandler._session(handler, {"pr": pr, "action": action})
+def session(pr, action="converge", **fields):
+    server.BoardHandler._session(handler, {"pr": pr, "action": action, **fields})
     return sent[-1]
 def refuse(*_args, **_kw):
     raise ActionError("busy")
@@ -442,6 +442,8 @@ except ActionError:
 server.session_action = lambda _root, payload, **_kw: common.ActionResult(True, 0, payload["action"], ["s"])
 session("1", "review")
 print("reviewed", held())
+session("1", **{"from": "rocket-coordinator"})
+print("converged by the coordinator", held(), workflow.handed("1"))
 session("1")
 session("2")
 print("converged", sorted(held()))
@@ -488,6 +490,7 @@ expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]"
 expect "dropped [1] None None" "a null drops the choice, so the defaults hold again"
 expect "converge refused [] False" "a converge the board refused hands nothing over"
 expect "reviewed []" "and neither does another action"
+expect "converged by the coordinator [] False" "nor does a converge the coordinator starts, so a take back during its pass holds"
 expect "converged [1, 2]" "a converge hands over one that was taken back, and a draft"
 expect "taken back after [2]" "and a take back during it still wins"
 expect "converged in scope [1] None" "one already in scope keeps the defaults, so drafting it later still takes it out"
@@ -619,6 +622,7 @@ for section in Machine Merging; do
 	grep -qx "## $section" "$PKG/prompts/coordinator.md" && pass "the brief has the $section section its messages name" || fail "the brief lacks a $section section"
 done
 grep -q "Delete a pull request's entry once it leaves scope" "$PKG/prompts/coordinator.md" && pass "the brief keeps state.json to the pull requests in scope" || fail "the brief never says to drop a pull request from state.json"
+grep -qF '"from": "<your session name>"' "$PKG/prompts/coordinator.md" && pass "the brief has the coordinator name itself in its requests" || fail "the brief never has the coordinator send its session name"
 # The coordinator hands branch work to each pull request's session and never does it itself.
 grep -q "Never change a branch yourself" "$PKG/prompts/coordinator.md" && ! grep -qiE "rebase it yourself|^- \*\*.*: push " "$PKG/prompts/coordinator.md" && pass "the brief forbids the coordinator to rebase or push a branch itself" || fail "the brief lets the coordinator change a branch itself"
 expect "named True" "under the name other sessions reply to, never one Claude derives per start"

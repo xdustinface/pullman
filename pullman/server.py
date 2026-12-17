@@ -672,7 +672,13 @@ class BoardHandler(BaseHTTPRequestHandler):
             drivers=drivers,
         )
         cfg = board.cfg
-        if payload.get("action") == "converge" and cfg.coordinator and cfg.github:
+        if (
+            payload.get("action") == "converge"
+            and cfg.coordinator
+            and cfg.github
+            # The coordinator may act on a list read before a take back, which must hold.
+            and payload.get("from") != sessions.fixed_name(sessions.COORD_KIND)
+        ):
             mine = find_pull(snap.get("pulls") or [], number)
             if not coordinator.hand_over_converged(number, mine, cfg.github, time.time()):
                 unsaved = f"{result.message}, but it could not be handed to the coordinator"
