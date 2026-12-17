@@ -2840,6 +2840,11 @@ print('account', m.stuck({'sessions': ['cut-off']}, 'cut-off', t))
 m.begin('codex-work', ['other'], agent='codex')
 print('kept', m.stuck(m.pending(), 'cut-off', t), m.pending()['login_owed'], m.pending()['login_at'])
 print('missing', m.stuck(rec, 'cut-off', None))
+agent = d / 'cut-off' / 'subagents' / 'workflows' / 'wf_1' / 'agent-a.jsonl'
+agent.parent.mkdir(parents=True, exist_ok=True); agent.write_text(open_turn)
+print('delegated', m.stuck(rec, 'cut-off', t))
+os.utime(agent, (old, old))
+print('silent', m.stuck(rec, 'cut-off', t))
 at = dict(ended=False, running=True, conversation=True, tree=True, reader=False, turn_open=True,
           busy_below=True, screen='working', at_rest=False)
 print('decide', m.decide(**at, stuck=True)[0], m.decide(**at)[0])
@@ -2856,6 +2861,8 @@ expect "fresh False" "one that wrote to it recently is not"
 expect "account False" "nor is one owed only an account move, which works normally and waits its turn"
 expect "kept True ['cut-off'] 1000.0" "a Codex switch meanwhile keeps the restart owed for the login"
 expect "missing False" "nor one whose conversation cannot be found"
+expect "delegated False" "nor one whose workflow still writes while it sits silent itself"
+expect "silent True" "but one whose workflow went silent as well is"
 expect "decide move wait" "a stuck session is restarted mid-turn and over what hangs under it, where a working one waits"
 expect "reader wait" "but never while it is open in the board"
 expect "notree leave" "and never when its folder is gone"

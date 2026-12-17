@@ -274,7 +274,12 @@ def transcript_files(cid: str | None) -> list[Path]:
         return []
     if agents.of_conversation(cid) == agents.CODEX:
         return [path]
-    return [path, *(f for f in (path.parent / cid / "subagents").rglob("*") if f.is_file())]
+    return with_subagents(path)
+
+
+def with_subagents(path: Path) -> list[Path]:
+    """Returns a transcript and those of the Claude subagents its conversation started."""
+    return [path, *(f for f in (path.with_suffix("") / "subagents").rglob("*") if f.is_file())]
 
 
 def last_written(cid: str | None) -> float | None:
@@ -282,8 +287,13 @@ def last_written(cid: str | None) -> float | None:
 
     A session that delegated to background agents sits silent while they work.
     """
+    return last_write(transcript_files(cid))
+
+
+def last_write(files: list[Path]) -> float | None:
+    """Returns when any of `files` was last written, or None when none can be read."""
     stamps = []
-    for f in transcript_files(cid):
+    for f in files:
         with contextlib.suppress(OSError):
             stamps.append(f.stat().st_mtime)
     return max(stamps, default=None)
