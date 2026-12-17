@@ -5,7 +5,7 @@ set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-awk '/function prCard\(/,/^}/' "$PAGE_SRC" | contains -F '${diffStat(pr)}' ||
+awk '/function prCard\(/,/^}/' "$PAGE_SRC" | contains -F 'diffStat(pr)' ||
   fail "the deck card does not draw the line counts through diffStat"
 
 grep -qF 'id="pv-diff"' "$PAGE_SRC" ||

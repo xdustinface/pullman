@@ -1373,21 +1373,37 @@ div.agworkh:hover { background: none; }
 .sk .skh { padding: 3px 8px 5px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .pvagent { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); }
 .wfstrip { font-size: 11.5px; font-weight: 600; margin: 3px 0 1px; }
-/* An outline on the card's own surface, so a session reads as its own object inside the card. */
-.foldwork { margin: 8px 0 1px; padding: 7px 8px 7px 10px; border-radius: 8px; background: var(--surf);
-  border: 1px solid var(--line2); font-size: 11.5px; }
-.foldwork .fwtop { display: flex; align-items: center; gap: 8px; }
-.foldwork .fwmeta { display: flex; align-items: center; gap: 7px; margin-top: 2px; }
-/* The name gets its own line and wraps, so a narrow column never cuts it short. */
-.foldwork b { flex: 1 1 auto; min-width: 0; font-size: 11.5px; line-height: 1.3; overflow-wrap: anywhere; }
-.foldwork .fwtop .rbtn { flex: 0 0 auto; height: 24px; display: inline-flex; align-items: center; gap: 4px;
-  align-self: flex-start; font-weight: 600; }
-.foldwork .fwtop .fwopen { color: var(--accent); background: var(--accent-wash);
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
-.foldwork .fwtop .fwopen:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
-.foldwork .fwtop .bin { padding: 0 7px; }
-.foldwork .fwtop .bin svg { width: 13px; height: 13px; }
-.foldwork .age { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
+/* A card's footer: the work sessions that opened its pull request, edge to edge on their own
+   surface, so the card reads as two parts. `--cx` and `--cb` are the card's side and bottom padding. */
+.foldwork { margin: 10px calc(-1 * var(--cx)) calc(-1 * var(--cb)); border-top: 1px solid var(--line2);
+  border-radius: 0 0 calc(var(--r) - 1px) calc(var(--r) - 1px); overflow: hidden; background: var(--surf); font-size: 12px; }
+.fwrow { display: flex; align-items: center; padding-right: 8px; }
+.fwrow + .fwrow { border-top: 1px solid var(--line); }
+.fwrow:hover { background: var(--surf3); }
+.fwopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px 9px var(--cx); border: 0;
+  background: none; color: var(--mut); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+/* Inset, because `.foldwork` clips an outline drawn outside the button. */
+.fwopen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fwopen > svg, .fwopen > .plogo { flex: none; width: 18px; height: 18px; }
+.fwlines { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.fwlines > span { overflow: hidden; text-overflow: ellipsis; }
+.fwhead { display: flex; align-items: center; gap: 7px; }
+.fwmodel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fwtitle, .fwsaid { color: var(--ink2); }
+.fwprompt, .fwcounts { font-size: 11.5px; color: var(--faint); }
+.fwhead + .fwprompt { font-size: inherit; color: var(--ink2); }
+.fwopen b { font-weight: 600; color: var(--ink2); }
+.fwstate { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: 5px; }
+.fwstate.run { color: var(--ok); } .fwstate.warn { color: var(--warn); }
+.fwstate .cvdot { width: 7px; height: 7px; }
+.fwstate .cvdot.run { background: var(--ok); animation: ckpulse 1.4s ease-in-out infinite; }
+.fwstate .cvdot.ended { background: none; box-shadow: inset 0 0 0 1.5px var(--faint); }
+.fwgo { flex: none; display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--accent); }
+.fwgo svg { width: 12px; height: 12px; }
+.fwbin { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0;
+  border-radius: 6px; background: none; color: var(--faint); cursor: pointer; }
+.fwbin svg { width: 13px; height: 13px; }
+.fwbin:hover { color: var(--bad); background: var(--bad-wash); }
 .basechip { font-family: var(--mono); font-size: 10.5px; color: var(--faint); font-weight: 500; }
 .basechip.stacked { color: var(--warn); font-weight: 700; }
 /* Fixed rows, so the readings never take height from the terminal. */
@@ -1460,7 +1476,7 @@ div.agworkh:hover { background: none; }
 .ghopen .omore { margin-top: 8px; font-size: 11px; color: var(--faint); }
 
 /* A gone pull request keeps its whole title. Clamped, it reads as a broken card. */
-.card.gonecard { padding: 6px 9px 8px; }
+.card.gonecard { --cx: 9px; --cb: 8px; padding: 6px var(--cx) var(--cb); }
 .card.gonecard .n { min-width: 0; }
 /* No wash on the chip: its card already carries one, and a second takes the word below AA. */
 .chip.merged { color: var(--merged); border: 1px solid color-mix(in srgb, var(--merged) 45%, transparent); background: none; }
@@ -2740,12 +2756,18 @@ a.rbtn { text-decoration: none; }
 /* --- a pull request card ------------------------------------------------
    One type scale and quiet facts: what it is, then its steps, then its sessions. The column
    says the state, so a card keeps only a soft tint of it. */
-.prcard, .gonecard { padding: 11px 13px 10px; margin-bottom: 9px; border-radius: var(--r);
+.prcard, .gonecard { --cx: 13px; --cb: 10px; padding: 11px var(--cx) var(--cb); margin-bottom: 9px; border-radius: var(--r);
   box-shadow: 0 1px 2px rgb(0 0 0 / .08); transition: border-color .12s, box-shadow .12s; }
 .prcard:hover, .gonecard:hover { border-color: var(--line2); box-shadow: 0 4px 14px rgb(0 0 0 / .16); }
 .bucket.ready .prcard:not(.plain) { background: color-mix(in srgb, var(--ok) 5%, var(--surf2)); border-color: color-mix(in srgb, var(--ok) 22%, var(--line)); }
 .bucket.ready .prcard.blocked { background: color-mix(in srgb, var(--bad) 6%, var(--surf2)); border-color: color-mix(in srgb, var(--bad) 32%, var(--line)); }
 .bucket.ready .prcard.regate { background: color-mix(in srgb, var(--warn) 6%, var(--surf2)); border-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
+/* Highlights the card while a click would open the pull request, so not over its footer or its
+   controls. The tint is a background image, so it shows over every column's colour. */
+.card[data-pr-open]:hover:not(:has(:is(a, button, .cklist, .foldwork):hover)) {
+  background-image: linear-gradient(color-mix(in srgb, var(--accent) 9%, transparent) 0 0);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.card[data-pr-open]:hover:not(:has(:is(a, button, .cklist, .foldwork):hover)) h5 { color: var(--accent); }
 /* The Needs you edge, drawn inside the rounded corner. */
 .card.prcard.needcard { position: relative; border-left: 1px solid var(--line); }
 .card.prcard.needcard::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px;

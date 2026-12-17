@@ -696,7 +696,8 @@ print("bad keys", [settings.clean_key(k) for k in ("k", "ctrl+r", "ctrl+shift+r"
 settings_action({"keys": {"ask": "Meta+J"}})
 print("stored", settings.keys())
 for bad in ({"mode": "dusk"}, {"palette": "neon"}, {"keys": {"ask": "ctrl+r"}}, {"keys": {"nope": "meta+j"}}, {"keys": ["meta+j"]},
-            {"work_view": {"by": "mood", "show": {}}}, {"work_view": {"by": "time", "show": {"nope": True}}}, {"work_view": {"by": "time"}}):
+            {"work_view": {"by": "mood", "show": {}}}, {"work_view": {"by": "time", "show": {"nope": True}}}, {"work_view": {"by": "time"}},
+            {"queue_view": {"show": {"nope": True}}}, {"queue_view": {}}, {"queue_view": None}):
     try:
         settings_action(bad)
         print("accepted", bad)
@@ -709,7 +710,13 @@ print("view", first, settings.work_view(), settings.load().get("work_view") == s
 import os, re
 page = re.search(r"const WORK_PARTS = \{(.*?)\};", open(os.environ["PKG"] + "/web/js/work.js").read(), re.S).group(1)
 print("page parts", set(re.findall(r"^  (\w+): \[", page, re.M)) == settings.WORK_PARTS)
+first = settings.queue_view()
+settings_action({"queue_view": {"show": {"said": 1}}})
+print("queue view", first, settings.queue_view())
+page = re.search(r"const QUEUE_PARTS = \{(.*?)\n\};", open(os.environ["PKG"] + "/web/js/queue.js").read(), re.S).group(1)
+print("queue parts", set(re.findall(r"^    (\w+): \[", page, re.M)) == settings.QUEUE_PARTS)
 settings.store("work_view", None)
+settings.store("queue_view", None)
 settings.set_model("haiku")
 settings_action({"keys": {}})
 print("cleared", sorted(settings.load()))
@@ -730,10 +737,12 @@ expect "system the board follows the system appearance False" "and System, the d
 expect "palette theme saved False" "and so is the default palette"
 expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Work tab shows is stored, its stages by default"
 expect "page parts True" "the board accepts every card part the Work tab offers"
+expect "queue view {'show': {}} {'show': {'said': True}}" "what the merge queue's cards show is stored"
+expect "queue parts True" "the board accepts every card part the merge queue offers"
 expect "keys ['mod+shift+enter', 'meta+w', 'f5', 'alt+,']" "a shortcut is stored in one spelling, its modifiers in order"
 expect "bad keys [None, None, None, None, None, None, None]" "a bare key, a Ctrl letter the terminal needs and a malformed key are refused"
 expect "stored {'ask': 'meta+j'}" "a moved shortcut is stored"
-[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 8 ] && pass "an unknown mode, palette, command, key, Work column or card part is refused" || fail "setting refusals: $OUT"
+[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 11 ] && pass "an unknown mode, palette, command, key, Work column or card part is refused" || fail "setting refusals: $OUT"
 expect "kept {'ask': 'meta+j'}" "and a refusal leaves what was stored"
 expect "cleared ['model']" "every setter writes through one store, so clearing the shortcuts keeps the model"
 expect "snapshot day pullman {} sonnet acceptEdits" "the snapshot carries the mode, the palette, the shortcuts and the config's fallbacks"
@@ -1965,6 +1974,14 @@ for (const part of ["context", "subagents", "files", "turns", "prs", "stage", "s
 console.log("parts", /152k tokens<\/span><span>6 messages<\/span><span>5 subagents<\/span><span>11 files</.test(card("3")),
   html().includes('class="wq"'),
   html().includes('class="wpr'), html().includes('class="stg'), card("4").includes("Two queries"), card("4").includes("fix/slow-search"), html().includes("plogo"));
+press("menu", { workMenu: "queue" });
+const labels = () => [queueShows("labels"), queueShows("branch"), el("work-menu").innerHTML.includes('aria-checked="true" data-work-queue="labels"')].join(" ");
+console.log("queue menu", el("work-menu").hidden, labels());
+press("queue", { workQueue: "labels" });
+console.log("queue off", labels());
+press("queue", { workQueue: "labels" });
+console.log("queue on", labels());
+closeWorkMenu();
 const kept = workView();
 console.log("kept", kept.by, kept.show.prs, kept.show.context);
 const todo = c => STATE.todos.find(t => t.id[0] === c);
@@ -2057,6 +2074,9 @@ JS
 	expect "reopened Now:123|Today:4|This week:56" "a parked card opened today is in Today, however old its last message"
 	expect "menu false 7" "a menu lists what cards show"
 	expect "parts true false false false false false false" "and each part can be turned on and off"
+	expect "queue menu false true true true" "the merge queue's own menu opens with its parts on"
+	expect "queue off false true false" "a click on one turns only that part off, and its row says so"
+	expect "queue on true true true" "and a second click turns it back on"
 	expect "kept time false true" "which the board remembers"
 	expect "created Today:5|This week:421|This month:6|Older:3 true true created" \
 		"by when they were made, newest first even before a running or asking card, each aged from its making"

@@ -3,6 +3,28 @@
 // ---------------------------------------------------------------------------
 // Merge queue
 // ---------------------------------------------------------------------------
+/* What the merge queue's "Cards show" offers, by what it belongs to: each part's words, and
+   whether it is on until the reader says otherwise. */
+const QUEUE_PARTS = {
+  "Pull request": {
+    branch: ["Branch", true],
+    size: ["Lines changed", true],
+    labels: ["Labels", true],
+  },
+  "Work session": {
+    model: ["Model", true],
+    title: ["Its title", true],
+    prompt: ["Your prompt", true],
+    said: ["What the agent said last", false],
+    started: ["When it started", false],
+    turns: ["Your messages", false],
+    context: ["Conversation size", false],
+  },
+};
+const queueShown = () => (boardSetting("queue_view") || { show: {} }).show;
+const queueShows = part => queueShown()[part] ?? Object.assign({}, ...Object.values(QUEUE_PARTS))[part][1];
+const showInQueue = part => setBoardSetting("queue_view", { show: { ...queueShown(), [part]: !queueShows(part) } }, renderMergeQueue, { quiet: true });
+
 function shortPath(p) {
   if (!p) return "";
   const parts = String(p).split("/");
@@ -112,7 +134,7 @@ function diffStat(pr, cls = "") {
 
 // Shared by the cards and both hero variants, so they truncate a branch alike.
 function branchLine(pr) {
-  if (!pr.branch) return "";
+  if (!pr.branch || !queueShows("branch")) return "";
   const sha = pr.head_sha
     ? `<span class="prsha" title="Last commit ${esc(pr.head_sha)}">${esc(pr.head_sha.slice(0, 10))}</span>`
     : "";
@@ -172,6 +194,11 @@ const GITHUB_ICON = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="t
 const BIN_GLYPH = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">`
   + `<path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.8 7.2v3.8M9.2 7.2v3.8"/></svg>`;
 
+const SESSION_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`
+  + `<rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2"/><path d="m4.8 6.2 2 1.8-2 1.8M8.6 10h2.6"/></svg>`;
+const CHEVRON_ICON = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`
+  + `<path d="M6 3.5 10.5 8 6 12.5"/></svg>`;
+
 // The number is its own copy button, so a click copies it rather than opening the card.
 function prNumber(number) {
   return `<button data-copy="#${number}" title="Copy #${number}" class="prnum">#${number}</button>`;
@@ -206,11 +233,12 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
         ${leave}</div>
       <h5>${esc(pr.title)}</h5>
       ${branchLine(pr)}
-      ${/* The work sessions that opened this pull request. */
-        foldedRows(pr.number, false)}</div>`;
+      ${foldedRows(pr.number)}</div>`;
   }
   const wf = wfDisplay(pr.number);
-  const stalled = (WFLOW[String(pr.number)] || {}).attention || null;
+  // The footer already shows the state of a work session that stopped, so the card needs no idle chip.
+  const told = foldedTodos(pr.number).some(t => t.running && WORK_ATTENTION[t.id]);
+  const stalled = (!told && (WFLOW[String(pr.number)] || {}).attention) || null;
   // A card under Needs you stays there whoever has it, so only its button moves it.
   const drags = !lead && panel("github").present && canHand(pr);
   // The strip shows what needs the reader, and any work in progress no Review or Gate step shows.
@@ -221,7 +249,7 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     ${lead}
     <div class="n">${prNumber(pr.number)}${authorMark(pr)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}${draftButton(pr)}
-      <span class="sp"></span>${diffStat(pr)}<button class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
+      <span class="sp"></span>${queueShows("size") ? diffStat(pr) : ""}<button class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
       title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_ICON}</button></div>
     <h5>${esc(pr.title)}</h5>
     ${note ? `<div class="why">${esc(note)}</div>` : ""}
@@ -229,12 +257,12 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
     ${stepsRow(pr, steps)}
     ${cardChecks(pr)}
     ${strip ? wfStrip(pr.number) : ""}
-    ${foldedRows(pr.number)}
     ${act}
     <div class="foot"><span class="age" title="Last updated">${CLOCK_ICON}${ageSpan(pr.updated_ts, "", true)}</span>
       ${stalled && !lead ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}
-      ${cardLabels(pr).slice(0, 3).map(l => `<span class="label">${esc(l)}</span>`).join("")}
-      <span class="sp"></span>${extLink(pr.url, `class="ghlink" title="Open on GitHub"`, GITHUB_ICON, "")}${handButton(pr)}</div></div>`;
+      ${(queueShows("labels") ? cardLabels(pr) : []).slice(0, 3).map(l => `<span class="label">${esc(l)}</span>`).join("")}
+      <span class="sp"></span>${extLink(pr.url, `class="ghlink" title="Open on GitHub"`, GITHUB_ICON, "")}${handButton(pr)}</div>
+    ${foldedRows(pr.number)}</div>`;
 }
 
 /* --- a pull request's steps ---------------------------------------------

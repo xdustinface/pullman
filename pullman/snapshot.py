@@ -562,6 +562,7 @@ class Board:
                     "palette": settings.palette(),
                     "keys": settings.keys(),
                     "work_view": settings.work_view(),
+                    "queue_view": settings.queue_view(),
                     "categories": settings.categories(),
                     "filing": "on" if settings.filing() else "off",
                     # What applies with nothing set on the board, which Settings names.

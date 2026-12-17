@@ -519,12 +519,16 @@ function wfStrip(number) {
   return d ? `<div class="wfstrip t-${d.tone}">${esc(d.label)}</div>` : "";
 }
 
-/* How a folded work card says what its session is doing. Its own row, because
-   the workflow strip shows one ranked line and may drop this session's state. */
+/* What a folded work card's session is doing, in one state: the tone of its dot, its words as
+   HTML and the tooltip that explains them. */
 function foldedState(t) {
-  return t.running
-    ? { tone: "ok", word: "session running" }
-    : { tone: "idle", word: "session ended — Open resumes it" };
+  const idle = WORK_ATTENTION[t.id], err = WORK_ERRORS[t.id];
+  if (workAsk(t)) return { tone: "warn", word: "Waits for you", why: workAsk(t).ask };
+  if (t.session_unknown) return { tone: "idle", word: "Checking…", why: "The board has not read the session list yet." };
+  if (!t.running) return { tone: "ended", word: "Ended", why: "Opening it resumes the conversation." };
+  if (err) return { tone: "warn", word: "Retrying", why: `Stopped on an API error, ${apiRetryWhen(err)}.` };
+  if (idle) return { tone: "idle", word: `Idle ${ageSpan(idle, "", true)}`, why: `It has sat at its prompt this long. ${IDLE_NOTE}` };
+  return { tone: "run", word: "Working", why: "" };
 }
 
 /* The pull requests a work card's session opened, as strings. A board server older than the
@@ -540,27 +544,49 @@ function foldedTodos(number) {
     workPRs(t.id).includes(String(number)) && !ENDING_WORK.has(t.id));
 }
 
-/* The work cards folded into this pull request's card, as compact rows.
-   `cardShowsWait` is false for a card that draws no waiting chip of its own. */
-function foldedRows(number, cardShowsWait = true) {
-  const todos = foldedTodos(number);
-  if (!todos.length) return "";
-  // Only when the card's own waiting chip is not already showing the same wait.
-  const cardWaits = cardShowsWait && !!((WFLOW[String(number)] || {}).attention);
-  return todos.map(t => {
-    const stalled = cardWaits ? null : (WORK_ATTENTION[t.id] || null);
-    const st = foldedState(t);
-    // Two lines, since on one the name is what gets squeezed out at column width.
-    return `<div class="foldwork">
-      <div class="fwtop"><b>${esc(cardName(t))}</b>
-        <button class="rbtn tiny fwopen" data-todo="opensession" data-id="${esc(t.id)}"
-          title="Open the work session that opened this pull request">Open<span aria-hidden="true">→</span></button>
-        <button class="rbtn tiny stop bin" data-todo="delete" data-id="${esc(t.id)}"
-          title="Delete this work session" aria-label="Delete this work session">${BIN_GLYPH}</button></div>
-      <div class="fwmeta"><span class="t-${st.tone}">${esc(st.word)}</span>
-        <span class="age">${t.started_at ? ageSpan(t.started_at) : ageSpan(t.created_at)}</span>
-        ${stalled ? idleChip(stalled, "This run's session has sat at its prompt this long.") : ""}</div></div>`;
-  }).join("");
+/* The lines under a footer row's first one, as the merge queue's "Cards show" picks them. A
+   session without a title shows its prompt for both. */
+function foldedLines(t) {
+  const facts = workFacts(t), named = t.title || t.auto_title;
+  const title = queueShows("title") && named ? named : "";
+  const prompt = !named ? (queueShows("title") || queueShows("prompt") ? promptWords(t.prompt || "") : "")
+    : !queueShows("prompt") ? "" : title ? promptBesideTitle(t) : promptWords(t.prompt || "");
+  const counts = [
+    queueShows("started") && t.started_at && `<span>started ${ageSpan(t.started_at, "", true)} ago</span>`,
+    queueShows("turns") && workCount(facts.turns, "message"),
+    queueShows("context") && facts.context && `<span>${Math.round(facts.context / 1000)}k tokens</span>`,
+  ].filter(Boolean).join(" · ");
+  return [
+    title && `<span class="fwtitle">${esc(title)}</span>`,
+    prompt && `<span class="fwprompt">${esc(prompt)}</span>`,
+    queueShows("said") && facts.said && `<span class="fwsaid">${mdInline(facts.said, false)}</span>`,
+    counts && `<span class="fwcounts">${counts}</span>`,
+  ].filter(Boolean).join("");
+}
+
+/* The provider's mark and the model of a footer row. A session that has not answered yet has only
+   the model its card asks for, and a plain mark when it asks for none. */
+function foldedModel(t) {
+  const facts = workFacts(t), asked = boardModels().find(m => m.id === t.model);
+  const agent = facts.agent || (asked && asked.agent);
+  const name = facts.model ? sessionModelName(facts.agent, facts.model) : asked ? asked.label : "";
+  return { mark: agent ? providerLogo(agent, agent) : SESSION_ICON,
+    name: queueShows("model") && name ? `<span class="fwmodel">${esc(name)}</span>` : "" };
+}
+
+/* The work sessions that opened this pull request, as its card's footer. A row opens its session. */
+function foldedRows(number) {
+  const rows = foldedTodos(number).map(t => {
+    const st = foldedState(t), model = foldedModel(t), open = `data-todo="opensession" data-id="${esc(t.id)}"`;
+    return `<div class="fwrow" ${open} title="${esc(`Open the work session “${cardName(t)}”. ${st.why}`.trim())}">
+      <button class="fwopen" ${open}>${model.mark}
+        <span class="fwlines"><span class="fwhead"><b>Work session</b>${model.name}
+          <span class="fwstate ${st.tone}"><i class="cvdot ${st.tone}"></i><span>${st.word}</span></span></span>${foldedLines(t)}</span>
+        <span class="fwgo">${t.running || t.session_unknown ? "Open" : "Resume"}${CHEVRON_ICON}</span></button>
+      <button class="fwbin" data-todo="delete" data-id="${esc(t.id)}"
+        title="Delete this work session" aria-label="Delete this work session">${BIN_GLYPH}</button></div>`;
+  });
+  return rows.length ? `<div class="foldwork">${rows.join("")}</div>` : "";
 }
 // The PR view the runner was opened from, so closing it returns there.
 let RUNNER_FROM_PR = null;
@@ -874,10 +900,10 @@ const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:
 // A markdown subset for what agents write: headings, paragraphs, bullets, inline
 // code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
-// `mdInline` is the part inside one line. Pass `mentions` false for text placed
-// inside a button, which cannot hold a link. `rows` is the numbering of the whole message
+// `mdInline` is the part inside one line. Pass `links` false for text placed
+// inside a button, which cannot hold one. `rows` is the numbering of the whole message
 // when `t` is only a part of it.
-function mdInline(t, mentions = true, rows = numberedRows(t)) {
+function mdInline(t, links = true, rows = numberedRows(t)) {
   const html = esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -888,7 +914,7 @@ function mdInline(t, mentions = true, rows = numberedRows(t)) {
     })
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
-  return mentions ? markRefs(html, rows) : html;
+  return links ? markRefs(html, rows) : html.replace(/<\/?a\b[^>]*>/g, "");
 }
 
 // Whether a click on a mention of this repo opened that pull request's or issue's view, at the

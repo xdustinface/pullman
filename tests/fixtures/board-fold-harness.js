@@ -30,6 +30,7 @@ function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
   WFLOW = {};
   WORK_ATTENTION = {};
   WORK_WAITS = {};
+  WORK_ERRORS = {};
   WORK_FOLDED = folded;
   ENDING_WORK.clear();
   FOLD_HOSTS = new Set(hosts.map(String));
@@ -44,14 +45,81 @@ check("a run shown on its pull request's card keeps its own in Work", () => {
 });
 
 // --- the row the pull request's card carries -------------------------------
-check("the folded row carries the run's name, its state, a way in and a delete", () => {
+check("the footer says it is a work session, its state, and opens or deletes it", () => {
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   const row = foldedRows(7);
-  eq(row.includes(RUN.title), true, "the row does not name the run");
-  eq(row.includes("session running"), true, "the row does not say the run is running");
+  eq(row.includes("<b>Work session</b>"), true, "the footer does not say what it is");
   eq(row.includes(`data-todo="opensession" data-id="${RUN.id}"`), true, "the row offers no way into the session");
   eq(row.includes(`data-todo="delete" data-id="${RUN.id}"`), true, "the row offers no way to delete the session");
   eq(row.includes('aria-label="Delete this work session"'), true, "the icon button has no name");
+});
+
+check("the footer shows the title and the prompt, each once and only where it says something", () => {
+  const lines = (run, show = {}) => {
+    setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [{ ...RUN, title: null, ...run }] });
+    STATE.settings = { queue_view: { show } };
+    return [...foldedRows(7).matchAll(/class="fw(title|prompt)">([^<]*)</g)].map(m => `${m[1]}: ${m[2]}`).join(" | ");
+  };
+  const both = { auto_title: "Fold work cards", prompt: "/pr put the session on the card" };
+  eq(lines(both), "title: Fold work cards | prompt: /pr put the session on the card", "a titled session");
+  eq(lines(both, { prompt: false }), "title: Fold work cards", "with the prompt turned off");
+  eq(lines(both, { title: false }), "prompt: /pr put the session on the card", "with the title turned off");
+  eq(lines(both, { title: false, prompt: false }), "", "with both turned off");
+  eq(lines({ auto_title: "Fold work cards", prompt: "/pr fold work cards." }), "title: Fold work cards", "a prompt that is the title");
+  eq(lines({ prompt: "put the session on the card" }), "prompt: put the session on the card", "a session with no title");
+  eq(lines({ prompt: "put the session on the card" }, { prompt: false }), "prompt: put the session on the card", "no title, and the prompt stands in for it");
+});
+
+check("the footer names the model after its provider's mark, and the facts turned on", () => {
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
+  STATE.settings = { models: [{ id: "codex:gpt-6-luna", label: "GPT-6 Luna", agent: "codex" }] };
+  WORK_CARDS = {};
+  eq(foldedRows(7).includes("plogo") || foldedRows(7).includes("fwmodel"), false, "a session that has not answered claimed a provider");
+  STATE.todos = [{ ...RUN, model: "codex:gpt-6-luna" }];
+  eq(/plogo codex/.test(foldedRows(7)) && foldedRows(7).includes(">GPT-6 Luna<"), true, "the model its card asks for is not named");
+  WORK_CARDS = { [RUN.id]: { facts: { agent: "claude", model: "claude-opus-5-5", said: "All done.", turns: 2, context: 48000 } } };
+  eq(/plogo claude/.test(foldedRows(7)) && foldedRows(7).includes(">Opus 5.5<"), true, "the model that answered is not named");
+  eq(/All done|2 messages|48k tokens|started/.test(foldedRows(7)), false, "a fact showed without being turned on");
+  STATE.settings.queue_view = { show: { model: false, said: true, started: true, turns: true, context: true } };
+  const row = foldedRows(7);
+  eq(row.includes("fwmodel"), false, "the model stayed once turned off");
+  eq(["All done.", "started ", "2 messages", "48k tokens"].every(w => row.includes(w)), true, "a fact turned on is missing");
+  WORK_CARDS[RUN.id].facts.said = "Opened [#320](https://github.com/o/r/pull/320), see #7 and [the log](/tmp/run.log).";
+  eq(foldedRows(7).includes('<span class="fwsaid">Opened #320, see #7 and the log.</span>'), true, "the last reply put a link in the button");
+  WORK_CARDS = {};
+});
+
+check("the merge queue's Cards show menu turns a card's parts on and off", () => {
+  setUp();
+  STATE.settings = {};
+  const pr = { number: 7, state: "OPEN", title: "open pull", branch: "feat/fold", additions: 3, deletions: 1, labels: ["web"] };
+  const parts = () => [["feat/fold", "branch"], ["diffstat", "size"], [">web<", "labels"]].filter(([text]) => prCard(pr).includes(text)).map(([, part]) => part).join();
+  eq(parts(), "branch,size,labels", "every part shows by default");
+  for (const part of ["branch", "size", "labels"]) {
+    STATE.settings.queue_view = { show: { [part]: false } };
+    eq(parts().includes(part), false, `${part} stayed once turned off`);
+  }
+  WORK_MENU = "queue";
+  const menu = workMenuHTML();
+  eq(menu.includes('aria-checked="false" data-work-queue="labels"') && menu.includes('aria-checked="true" data-work-queue="title"'), true, "the menu does not say what is on");
+  WORK_MENU = null;
+});
+
+check("a session in the footer has one state at a time", () => {
+  const state = (run, set = () => {}) => {
+    setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [{ ...RUN, ...run }] });
+    set();
+    const row = foldedRows(7);
+    WORK_CHOOSING = new Set();
+    return ["Working", "Idle", "Retrying", "Waits for you", "Checking…", "Ended"].filter(w => row.includes(`</i><span>${w}`)).join()
+      + (row.includes("Resume<svg") ? ", Resume" : ", Open");
+  };
+  eq(state({}), "Working, Open", "a running session");
+  eq(state({}, () => { WORK_ATTENTION = { [RUN.id]: 50 }; }), "Idle, Open", "a session at its prompt");
+  eq(state({}, () => { WORK_ATTENTION = { [RUN.id]: 50 }; WORK_CHOOSING = new Set([RUN.id]); }), "Waits for you, Open", "a session on a menu");
+  eq(state({}, () => { WORK_ERRORS = { [RUN.id]: { text: "Connection error", at: 50, tries: 1, retry_at: 60, needs_you: false } }; }), "Retrying, Open", "a session the board retries after an API error");
+  eq(state({ running: false, session_unknown: true }), "Checking…, Open", "a session list not read yet");
+  eq(state({ running: false }), "Ended, Resume", "an ended session");
 });
 
 check("a card carrying nothing draws no row at all", () => {
@@ -69,9 +137,6 @@ check("a merged card carries its folded run, and only its own", () => {
   const card = n => prCard({ number: n, state: "MERGED", title: "merged pull" });
   eq(card(7).includes(`data-id="${RUN.id}"`), true, "the merged card hid the run folded into it");
   eq(card(8).includes("foldwork"), false, "a merged card drew a run that is not its own");
-  WFLOW = { 7: { attention: 50 } };
-  WORK_ATTENTION = { [RUN.id]: 50 };
-  eq(card(7).includes("chip idle"), true, "an idle session was silent on its merged card");
 });
 
 check("a merged card holds back its exit while a session prints, unless its own work session may be working", () => {
@@ -89,12 +154,14 @@ check("a merged card holds back its exit while a session prints, unless its own 
   eq(exit(), true, "a quiet merged card offered no exit");
 });
 
-check("the row reports its own wait only where the card is not already reporting it", () => {
+check("an open card says once that its sessions are idle", () => {
+  const card = () => prCard({ number: 7, state: "OPEN", title: "open pull" });
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
-  WORK_ATTENTION = { [RUN.id]: 50 };
-  eq(foldedRows(7).includes("chip idle"), true, "an idle session was silent on the card");
   WFLOW = { 7: { attention: 50 } };
-  eq(foldedRows(7).includes("chip idle"), false, "the same wait was reported twice on one card");
+  eq(card().includes("chip idle"), true, "the pull request's own idle sessions went unsaid");
+  WORK_ATTENTION = { [RUN.id]: 50 };
+  eq(card().includes("chip idle"), false, "the footer and the card both said idle");
+  eq(card().includes("</i><span>Idle"), true, "the footer did not say idle");
 });
 
 // --- a run that opened several pull requests --------------------------------
