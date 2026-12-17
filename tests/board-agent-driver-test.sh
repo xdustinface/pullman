@@ -795,6 +795,27 @@ if controls("background_tasks") != [{"subtype": "background_tasks"}] or of(drive
 driver.stop()
 print("ok")'
 
+probe "a command Claude Code cannot parse is declined unasked once a turn, and a second one asks" '
+from pullman.claude_driver import UNPARSED_DECLINE
+driver = ClaudeDriver("rocket-cl-36", **fake("unparsed"))
+driver.open(WORK)
+driver.send("List the logs, then clean them up.")
+ask = wait_for(driver, "the second command", lambda e: e["type"] == "approval.request")
+first, second = "0c1d2e3f-0012-4abc-8def-000000000012", "0c1d2e3f-0015-4abc-8def-000000000015"
+if answered(first) != {"behavior": "deny", "message": UNPARSED_DECLINE}:
+    raise SystemExit("answered the first with " + repr(answered(first)))
+if ask["request"] != second or not ask["reason"].startswith("Claude Code can"):
+    raise SystemExit("asked " + repr(ask))
+notices = [(e["level"], e["text"]) for e in of(driver, "notice")]
+if len(notices) != 1 or notices[0][0] != "info" or "may delete something" not in notices[0][1]:
+    raise SystemExit("noticed " + repr(notices))
+driver.approve(second, "decline")
+end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+if end["status"] != "completed" or len(of(driver, "approval.request")) != 1:
+    raise SystemExit("ended " + repr(end) + " asking " + repr(of(driver, "approval.request")))
+driver.stop()
+print("ok")'
+
 probe "a turn Claude starts for a background task that ended takes the notice of the task as its prompt" '
 driver = ClaudeDriver("rocket-cl-12", **fake("wake"))
 driver.open(WORK)

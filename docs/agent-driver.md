@@ -250,6 +250,8 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 
 The state comes from the stream: a turn running is `working`, an open question is `waiting_input`, any other open request is `waiting_approval`, and the end of a turn is `idle`. `AskUserQuestion` reaches the board as an approval of kind `question` rather than as a tool call. Its answer goes back as the tool's input with `answers`, keyed by the question's text. `accept_session` allows the tool with the rules Claude suggests, kept to the session, and `cancel` refuses it and stops the turn. Any other request Claude sends is refused with an error and a `notice`.
 
+Claude Code asks about a shell command it could not parse even when every call is allowed, because it cannot rule out a dangerous removal. The driver declines the first such request in a turn itself, with a `notice` and no `approval.request`, and tells Claude to send the command again in plain syntax or to ask before deleting anything. A second one in the same turn goes to the person as usual. The driver tells the request apart only by the start of Claude's `decision_reason`, since Claude sends no code for it.
+
 The control protocol is not documented as public. The first `system/init` lists Claude's `capabilities`, and a `notice` names any the driver relies on that this Claude lacks.
 
 ### Fixtures
@@ -259,6 +261,7 @@ The control protocol is not documented as public. The first `system/init` lists 
 - `turn.ndjson`: a new conversation with two turns, a command approved and a command declined, and a rate limit event per turn. The second, nearing the five-hour limit, is made up, since the account recorded on has no five-hour window.
 - `ask.ndjson`: a question answered.
 - `interrupt.ndjson`: `set_model`, `set_permission_mode`, a message queued while a turn runs, an interrupt, and the queued message running next.
+- `unparsed.ndjson`: two commands Claude Code could not parse in one turn, the first declined by the driver and the second by the person. It is built from `background.ndjson`, since a real one cannot be produced on demand.
 - `queue.ndjson`: four messages queued while a turn runs, one of them withdrawn with `cancel_async_message`, and the other three taken as one prompt when the turn ends, recorded from Claude Code 2.1.351.
 - `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.
 - `wake.ndjson`: a command run in the background, and the turn Claude starts by itself when it ends, recorded from Claude Code 2.1.346.
