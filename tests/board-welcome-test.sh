@@ -350,6 +350,10 @@ ask /api/welcome/open '{"repo":"acme/rocket"}' | contains '"url":"http://127.0.0
     fail "opening a running board ended the setup: $(cat "$BOARD_LOG")"
 kill "$running"
 wait "$running" 2>/dev/null
+make_checkout "$GH_STATE/remotes/rival/mobile" "unused"
+setup '{"repos":[{"repo":"rival/mobile","path":"~/rival/mobile2"}]}' >/dev/null
+until_is '[(s["step"], s["name"]) for s in d["setups"]]' "[('ready', 'rival-mobile')]" &&
+    pass "a name is taken once a config has it, even if that board never ran"
 kill "$BOARD_PID"
 wait "$BOARD_PID" 2>/dev/null
 [ $? = 143 ] && pass "and a TERM ends it" || fail "TERM left the setup running"

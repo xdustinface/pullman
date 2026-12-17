@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 import webbrowser
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -322,6 +323,7 @@ class Welcome:
             return cfg.name
         target = Path(os.path.expanduser(config.USER_CONFIG_DIR)) / f"{path.name}.toml"
         taken = {one.name for one in self._setups.values() if one.name}
+        taken |= _configured_names(target.parent)
         name = _free_name(repo, path, taken)
         text = commands.config_text(
             name,
@@ -433,6 +435,17 @@ def _clone(repo: str, path: Path) -> None:
         # Only in this checkout, so a push from it works where git knows no other login.
         key = "credential.https://github.com.helper"
         run(["git", "-C", str(path), "config", "--add", key, "!gh auth git-credential"])
+
+
+def _configured_names(folder: Path) -> set[str]:
+    """Returns the board names the personal configs in `folder` use, started or not."""
+    names = set()
+    for path in folder.glob("*.toml"):
+        try:
+            names.add(str(tomllib.loads(path.read_text("utf-8")).get("name") or path.stem))
+        except (OSError, ValueError):
+            continue
+    return names
 
 
 def _free_name(repo: str, path: Path, taken: set[str]) -> str:
