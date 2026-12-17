@@ -1974,7 +1974,7 @@ print("ok")'
 
 probe "the page learns which resting work session on a merged card still runs something in the background" '
 import types
-from pullman import account_moves, attention, conversations, labels, server, sessions, workflow, workflow_poll
+from pullman import account_mover, account_moves, attention, conversations, labels, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
 TODO = "2b3c4d5e6f70"
 labels.LABELS_DIR = home / "background-labels"
@@ -2076,7 +2076,7 @@ for view, driven in (("terminal", {}), ("driver", {"agents": ("idle", 3600.0)}))
     httpd.background_checked_at = 0.0
     if check(later, "agents", driven=driven) != ["agents"]:
         raise SystemExit("a " + view + " session whose subagent just wrote reads as having nothing running")
-    if check(later + workflow_poll.WORK_QUIET_SECONDS, "agents", driven=driven):
+    if check(later + account_mover.WORK_QUIET_SECONDS, "agents", driven=driven):
         raise SystemExit("a " + view + " session whose subagents went quiet still reads as running something")
 httpd.server_close()
 print("ok")'
