@@ -975,6 +975,10 @@ class ClaudeSession(Emitter):
         content = (message.get("message") or {}).get("content")
         # Claude replays a prompt as it takes it, so a queued one shows where it ran.
         if message.get("isReplay"):
+            # Messages Claude joins into one prompt are first replayed on their own, between two
+            # turns and while still queued. Only the joined prompt runs.
+            if self.turn is None and message.get("uuid") in self._queued:
+                return
             self._start_turn(message.get("uuid"))
             entry = conversations.entry_text(message)
             if entry is not None:

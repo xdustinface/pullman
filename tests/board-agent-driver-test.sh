@@ -1064,8 +1064,11 @@ if [c["message_uuid"] for c in controls("cancel_async_message")] != [items["Say 
 # Claude joins what it takes together into one prompt, so the last one never comes back under its own text.
 if lists(driver) != ["apple", "apple banana", "apple banana cherry", "apple banana cherry date", "apple cherry date", "cherry date", "date", ""]:
     raise SystemExit("listed " + repr(lists(driver)))
-if any("banana" in e["text"] for e in of(driver, "message")):
-    raise SystemExit("the withdrawn message ran")
+wait_for(driver, "the second turn to end", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
+users = [(e["text"], e["turn"]) for e in of(driver, "message") if e["role"] == "user"]
+prompts = ["Write a 300 word story about a lighthouse.", "Say apple.\nSay cherry.\nSay date."]
+if users != list(zip(prompts, [e["turn"] for e in of(driver, "turn.end")])):
+    raise SystemExit("the prompts ran as " + repr(users))
 if refused(driver, items["Say date."]) != "that message is no longer queued":
     raise SystemExit("a taken message reads as queued")
 driver.stop()

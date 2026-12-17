@@ -110,7 +110,7 @@ The contract keeps these differences instead of hiding them:
 - **Background.** Claude can move a running command or subagent to the background, where it keeps running and Claude is told when it ends. Codex has no such request, so its driver refuses `background`.
 - **Workflows.** Only Claude runs background workflows, so Codex sends no `workflow` events and its driver refuses `stop_workflow`.
 - **Background tasks.** Only Claude lists what runs in the background, so Codex sends no `tasks` events and its driver refuses `stop_task`.
-- **Steering.** Codex adds `steer` text to the running turn. Claude queues it and takes it between two steps or once the turn ends, and its `message` is logged then, in the turn that runs it. Claude joins messages it takes together at a turn's end into one prompt, so the last of them is logged with the text of all. Only Claude has a queue, so Codex sends no `queued` events and its driver refuses `unqueue`. Both refuse a `steer` while no turn runs.
+- **Steering.** Codex adds `steer` text to the running turn. Claude queues it and takes it between two steps or once the turn ends, and its `message` is logged then, in the turn that runs it. Claude joins messages it takes together at a turn's end into one prompt, so they are logged once, as one `message` with the text of all and the last one's id. Only Claude has a queue, so Codex sends no `queued` events and its driver refuses `unqueue`. Both refuse a `steer` while no turn runs.
 
 ## The event log
 
@@ -228,7 +228,7 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 | closing stdin | `stop` |
 | `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. Its `skills` and `slash_commands` give each entry of `skills` its `kind`. |
 | `system/commands_changed` | `skills`, from its `commands` |
-| a replayed `user` message (`isReplay`) | `message` with role `user` |
+| a replayed `user` message (`isReplay`) | `message` with role `user`. Claude first replays the parts of a joined prompt on their own, before its turn starts, and those are skipped. |
 | `system/task_notification` | `message` with role `user` and `origin` `task`, from its `summary`. Claude sends it only when a task ends, so a live turn started by an event of a running Monitor carries no user message. It comes before the turn Claude starts for the task, and Claude replays no prompt for that turn, so the message is logged in that turn once its first other message arrives. A notice from before a turn whose prompt is replayed started no turn of its own and is dropped. One that arrives between `system/init` and the replayed prompt is logged after the prompt. A notice for a tool call still waiting for its result, such as a foreground subagent, is skipped, since the result reports its end. In a transcript a task that ended or reported is a `<task-notification>` user entry, whose `summary` and any `event` become the text. |
 | the `tool_use_result` of a `Workflow` call, with `taskType` `local_workflow` | the first `workflow` of its run |
 | `system/task_progress` for that call | `workflow` when it carries `workflow_progress`, and `workflow.now` when it counts an agent's tool calls. The agents' answers come from the run's `journal.jsonl`, and the tool call from the end of the agent's transcript, since the stream holds neither. |
