@@ -78,7 +78,8 @@ class Welcome:
         self._login: github_login.Login | None = None
         self._repos: dict = {"state": LOADING, "list": []}
         self._checkouts: list[checkouts.Checkout] | None = None
-        self._extra: tuple[Path, ...] = ()
+        main = checkouts.main_of(here)
+        self._extra: tuple[Path, ...] = (main,) if main else ()
         self._reports: list[dict] | None = None
         self._setups: dict[str, Setup] = {}
         self.sign_ins = SignIns()
@@ -172,7 +173,7 @@ class Welcome:
         """Returns the repos to pick from, with where each is on this machine.
 
         A checkout of a repo GitHub did not list is offered too, such as one the user only
-        sends pull requests to from a fork.
+        sends pull requests to from a fork, or the one Pullman was started in.
         """
         here = checkouts.main_of(self._here)
         at: dict[str, list[checkouts.Checkout]] = {}
@@ -183,7 +184,7 @@ class Welcome:
         others = [
             {"repo": c.repos[0], "private": False, "archived": False, "pushed_at": None}
             for c in found
-            if c.sessions and not known & {repo.lower() for repo in c.repos}
+            if (c.sessions or c.path == here) and not known & {repo.lower() for repo in c.repos}
         ]
         return [
             {

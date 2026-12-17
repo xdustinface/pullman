@@ -322,4 +322,21 @@ contains "setup on http" <"$BOARD_LOG" && pass "pullman setup opens it on reques
 kill "$BOARD_PID"
 wait "$BOARD_PID" 2>/dev/null
 [ $? = 143 ] && pass "and a TERM ends it" || fail "TERM left the setup running"
+
+section "the repos GitHub does not list"
+make_checkout "$HOME/stuff/rover" "https://github.com/acme/rover.git"
+if python3 - <<'PY'; then
+from pathlib import Path
+from pullman import welcome
+
+setup = welcome.Welcome(Path.home() / "stuff/rover")
+setup.read_checkouts()
+rows = {row["repo"]: row for row in setup.snapshot()["repos"]["list"]}
+assert set(rows) == {"acme/rocket", "acme/website", "acme/rover"}, rows
+assert rows["acme/rover"]["here"] and rows["acme/rover"]["at"] == ["~/stuff/rover"], rows
+PY
+    pass "the checkout it was started in is offered, wherever it is"
+else
+    fail "the rows of unlisted repos are wrong"
+fi
 finish
