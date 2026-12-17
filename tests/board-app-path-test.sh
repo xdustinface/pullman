@@ -83,6 +83,21 @@ if out=$(PULLMAN_APP_BUNDLE_ID='gold rocket' dry "$WORK/rocket"); then
 else
 	pass "a malformed bundle id is refused"
 fi
+host=$(dry --host)
+case "$(uname -s)" in
+Darwin) host_app="$PKG/shell/tauri/build/Pullman.app" ;;
+*) host_app="$PKG/shell/tauri/build/pullman.deb" ;;
+esac
+[ "$(field app <<<"$host")" = "$host_app" ] &&
+	[ "$(field 'bundle id' <<<"$host")" = "dev.pullman.host" ] &&
+	[ "$(field 'repo root' <<<"$host")" = "every repo, through the host" ] &&
+	pass "--host builds one app named Pullman for every repo, beside the projects' apps" ||
+	fail "the host app would build as: $host"
+if out=$(bash "$BUILD" --dry-run --host "$WORK/rocket" 2>&1); then
+	fail "--host with a repo was accepted: $out"
+else
+	grep -q "takes no repo" <<<"$out" && pass "and --host takes no repo" || fail "--host with a repo: $out"
+fi
 if out=$(dry "$WORK/bare"); then
 	fail "a checkout with no config still built: $out"
 else

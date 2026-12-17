@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 /// The query parameter and header a board takes its token from, which the host takes too.
-pub(crate) const TOKEN_PARAM: &str = "t";
+pub const TOKEN_PARAM: &str = "t";
 pub(crate) const TOKEN_HEADER: &str = "x-board-token";
 pub(crate) const COOKIE: &str = "pullman_host";
 

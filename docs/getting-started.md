@@ -183,6 +183,8 @@ It serves every board that has run on this machine at `http://127.0.0.1:8699/`, 
 
 The host is a small Rust program in `pullman/host/`. `pullman host` compiles it the first time, and again after it changes, so it needs Rust and a clone of Pullman. A board started on its own with `pullman` works as before.
 
+The desktop app can run the host for you, in a window of its own. See [One app for every repo](#one-app-for-every-repo).
+
 ## The desktop app
 
 On macOS and Linux, Pullman can wrap a board in a small native window, one app per project. It is built with Tauri, so it needs Rust and the Tauri CLI (`cargo install tauri-cli --version '^2' --locked`). On macOS it also needs the Xcode command line tools (`xcode-select --install`), and on Linux the WebKitGTK 4.1 development packages. `pullman doctor` says whether this machine can build it, and what is missing if not.
@@ -207,6 +209,18 @@ On macOS the build signs the app with a self-signed certificate of its own, so m
 | `PULLMAN_SIGN_PASS_FILE` | `~/.local/state/pullman/board-signing.pass` | The file with that keychain's password, created with mode 0600 if missing |
 
 If no identity can be made, the build signs ad hoc instead, and macOS asks for the app's permissions again after every rebuild.
+
+### One app for every repo
+
+`--host` builds one app for every repo on the machine instead of one per project. Run it from anywhere:
+
+```bash
+pullman app build --host --open
+```
+
+On macOS this builds `Pullman.app`, and on Linux `pullman.deb` and `pullman.AppImage`. The app runs the host of [Every repo on one page](#every-repo-on-one-page) itself and shows it in its main window. When `pullman host` already runs, the app shows that host instead, and its pages stop answering once that host stops. Quitting the app stops the host but leaves the boards it started running.
+
+The pop-out button on a repo's bar opens that repo in a window of its own, which you can move to another screen. Clicking the repo again brings that window forward. In a repo's own window, another repo on the bar shows in the main window. Each window keeps its own size and place.
 
 ## Troubleshooting
 

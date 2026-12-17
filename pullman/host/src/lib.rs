@@ -27,6 +27,7 @@ use serde_json::json;
 use tokio::net::TcpListener;
 
 use crate::auth::Secrets;
+pub use crate::auth::TOKEN_PARAM;
 use crate::server::Host;
 
 /// Below the range boards take their ports from (8700 to 8849), so the host never takes one's.
@@ -64,11 +65,7 @@ pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
     let secrets = Secrets::load_or_mint(&dir.join("host.json"))?;
     let listener = bind(port).await?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let url = format!(
-        "http://127.0.0.1:{port}/?{}={}",
-        auth::TOKEN_PARAM,
-        secrets.token
-    );
+    let url = format!("http://127.0.0.1:{port}/?{}={}", TOKEN_PARAM, secrets.token);
     note(&mut lock, &url).map_err(|e| format!("the host's lock file: {e}"))?;
     let host = Arc::new(Host {
         state_root,

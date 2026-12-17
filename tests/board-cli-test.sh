@@ -927,6 +927,7 @@ case "\$(uname -s)" in
 Darwin) app="\$out/Pullman · rocket.app" ;;
 *) app="\$out/pullman-rocket.deb" ;;
 esac
+case "\$*" in *--host*) app="\$out/Pullman.app" ;; esac
 if [ "\$1" = --dry-run ]; then
     echo "app:       \$app"
     exit 0
@@ -1026,6 +1027,16 @@ out="$(cd "$REPO" && pullman app build --out "$OUT_DIR" --open 2>&1)"
 [ $? = 0 ] && printf '%s' "$out" | contains -F "the app is at $OUT_DIR/" && launched "$OUT_DIR/" &&
     pass "--out builds into the directory it names, and --open launches it" ||
     fail "app build --out --open: $out"
+
+out="$(cd "$REPO" && pullman app open --host 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains 'not built yet. Run `pullman app build --host`' &&
+    pass "open --host before its build names the build that makes it" || fail "app open --host: $out"
+rm -f "$T/launched"
+out="$(cd "$REPO" && pullman app build --host --open 2>&1)"
+[ $? = 0 ] && printf '%s' "$out" | contains -F "the app is at $T/app-out/Pullman.app" &&
+    grep -qx -- "--host python=.*" "$T/builds" && launched "$T/app-out/Pullman.app" &&
+    pass "build --host builds the one app for every repo, naming no repo, and --open launches it" ||
+    fail "app build --host: $out / $(cat "$T/builds")"
 
 touch "$T/build-fails"
 out="$(cd "$REPO" && pullman app build 2>&1)"

@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# What one project's board app is: its name, bundle id, checkout, interpreter
-# and PATH. Sourced by the shell's build script.
+# What one project's board app, or the one app for every repo, is: its name,
+# bundle id, checkout, interpreter and PATH. Sourced by the shell's build script.
 
-# board_app_resolve <default out dir> [--dry-run] [<repo>]
+# board_app_resolve <default out dir> [--dry-run] [--host | <repo>]
 #
-# Sets `dry_run`, `pullman_home`, `python_bin`, `name`, `repo_root`, `app_name`,
-# `bundle_id`, `out_dir` and `board_path`, or explains itself and returns
-# non-zero: 2 for a bad argument, 1 for anything else.
+# Sets `dry_run`, `host`, `pullman_home`, `python_bin`, `name`, `repo_root`,
+# `app_name`, `binary`, `bundle_id`, `out_dir` and `board_path`, or explains
+# itself and returns non-zero: 2 for a bad argument, 1 for anything else.
 #
 # <repo> is any checkout of the project, `$PWD` when omitted. Its config names the
 # board, and the app is "Pullman · <name>" with a bundle id of its own, so each
 # project keeps its own permission grants, cookies and window position.
-# `PULLMAN_APP_BUNDLE_ID` sets the bundle id instead, so an app that already holds
-# macOS permissions under another id keeps them.
+# `--host` builds "Pullman" instead, which runs the host and shows every repo, so
+# it names no repo. `PULLMAN_APP_BUNDLE_ID` sets the bundle id instead, so an app
+# that already holds macOS permissions under another id keeps them.
 #
 # The project's main checkout and this clone are baked into the app, because a
 # double-clicked app gets no arguments and no useful working directory.
@@ -26,7 +27,16 @@ board_app_resolve() {
         dry_run=1
         shift
     fi
+    host=""
+    if [ "${1:-}" = --host ]; then
+        host=1
+        shift
+    fi
     local repo="${1:-$PWD}"
+    if [ -n "$host" ] && [ $# -gt 0 ]; then
+        echo "board-app: --host serves every repo, so it takes no repo." >&2
+        return 2
+    fi
     if [ ! -d "$repo" ]; then
         echo "board-app: $repo is not a directory. Pass a checkout of the project." >&2
         return 2
@@ -50,10 +60,16 @@ board_app_resolve() {
         return 1
     fi
 
-    # The board's name and the project's main checkout come from the config, read by
-    # the board's own loader, so the app runs exactly the board `pullman` would.
-    local board
-    if ! board=$("$python_bin" - "$pullman_home" "$repo" <<'PY'
+    if [ -n "$host" ]; then
+        name="" repo_root=""
+        app_name="Pullman"
+        binary="pullman"
+        bundle_id="${PULLMAN_APP_BUNDLE_ID:-dev.pullman.host}"
+    else
+        # The board's name and the project's main checkout come from the config, read
+        # by the board's own loader, so the app runs exactly the board `pullman` would.
+        local board
+        if ! board=$("$python_bin" - "$pullman_home" "$repo" <<'PY'
 import sys
 from pathlib import Path
 
@@ -67,14 +83,15 @@ except config.ConfigError as exc:
 print(cfg.name)
 print(todos.main_checkout(cfg.repo_root).resolve())
 PY
-    ); then
-        return 1
+        ); then
+            return 1
+        fi
+        name="$(sed -n 1p <<<"$board")"
+        repo_root="$(sed -n 2p <<<"$board")"
+        app_name="Pullman · $name"
+        binary="pullman-$name"
+        bundle_id="${PULLMAN_APP_BUNDLE_ID:-dev.pullman.board.$name}"
     fi
-    name="$(sed -n 1p <<<"$board")"
-    repo_root="$(sed -n 2p <<<"$board")"
-
-    app_name="Pullman · $name"
-    bundle_id="${PULLMAN_APP_BUNDLE_ID:-dev.pullman.board.$name}"
     if ! [[ "$bundle_id" =~ ^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$ ]]; then
         echo "board-app: '$bundle_id' is not a bundle id. Use reverse-DNS letters, digits and hyphens." >&2
         return 2
@@ -107,7 +124,7 @@ PY
 board_app_describe() {
     echo "app:       $1"
     echo "bundle id: $bundle_id"
-    echo "repo root: $repo_root"
+    echo "repo root: ${repo_root:-every repo, through the host}"
     echo "pullman:   $pullman_home"
     echo "python:    $python_bin"
 }
