@@ -894,7 +894,7 @@ function makeFixture(calm) {
         412: { attention: ago(m(50)) },
       },
       work_folded: { "3c4d5e6f7081": ["415"] },
-      work_attention: { "2b3c4d5e6f70": ago(m(6)) },
+      work_attention: { "1a2b3c4d5e6f": ago(m(4)), "2b3c4d5e6f70": ago(m(6)) },
       work_waits: {
         "1a2b3c4d5e6f": { plan: true },
         "4d5e6f708192": { verdict: "failed", detail: "the `lint` gate exited 1" },

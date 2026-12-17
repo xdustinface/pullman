@@ -685,7 +685,7 @@ function restoreView() {
   openViewForHash(h);
 }
 
-/* `kind` names the session to attach first, such as the one a Needs you card asks from. */
+/* `kind` names the session to attach first, such as the one a Needs you row asks from. */
 async function openPRView(number, kind = "") {
   PRVIEW = String(number);
   closeIssue();
@@ -1152,6 +1152,11 @@ const PV_GLYPH = {
   tag: '<path d="M2 2.5h5.2L14 9.3 9.3 14 2.5 7.2z"/><circle cx="5" cy="5.3" r=".9" fill="currentColor"/>',
   flag: '<path d="M3.5 14V2.5h8l-1.8 3 1.8 3h-8"/>',
   waiting: '<circle cx="8" cy="8" r="3" fill="currentColor"/>',
+  question: '<circle cx="8" cy="8" r="6.25"/><path d="M6.3 6.4a1.75 1.75 0 1 1 2.6 1.5c-.6.35-.9.7-.9 1.2M8 11.3v.05"/>',
+  plan: '<rect x="2.75" y="1.75" width="10.5" height="12.5" rx="1.5"/><path d="M5.5 5.25h5M5.5 8h5M5.5 10.75h3"/>',
+  terminal: '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5"/><path d="m4.75 6.25 2 1.75-2 1.75M8.5 10.25h2.75"/>',
+  loop: '<path d="M13.25 6.5A5.5 5.5 0 0 0 3.3 5M2.75 9.5A5.5 5.5 0 0 0 12.7 11M3.25 2v3h3M12.75 14v-3h-3"/>',
+  alert: '<path d="M8 2.25 14.25 13.25H1.75z"/><path d="M8 6.5v3M8 11.35v.05"/>',
 };
 const PV_REVIEW = {
   APPROVED: { word: "approved these changes", chip: ["ok", "Approved"], badge: ["ok", "check"] },

@@ -468,7 +468,7 @@ document.addEventListener("click", ev => {
     showMachine(machine.dataset.machine === "open");
     return;
   }
-  // A Needs you card's action opens the pull request on the session that asked.
+  // A Needs you row opens the pull request on the session that asked.
   const ask = ev.target.closest("[data-need-pr]");
   if (ask) {
     openPRView(ask.dataset.needPr, ask.dataset.needSession);

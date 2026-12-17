@@ -70,7 +70,7 @@ function workPRRow(p) {
   const url = (prByNumber(p.number) || {}).url || `https://github.com/${refBoardRepo()}/pull/${p.number}`;
   return `<a class="wpr" href="${esc(url)}" target="_blank" rel="noopener" data-mention="${p.number}"${workPRHover(p)}>`
     + `${refIcon(p.state)}<span class="mono">#${p.number}</span>`
-    + `<span class="pt">${esc(p.title.replace(/^\w+(\([^)]*\))?!?: /, ""))}</span>`
+    + `<span class="pt">${esc(bareTitle(p.title))}</span>`
     + (word ? `<span class="pw ${tone}">${word}</span>` : "") + "</a>";
 }
 

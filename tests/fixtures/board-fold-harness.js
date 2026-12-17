@@ -175,9 +175,15 @@ check("a question is asked on the open pull request, and by the run itself once 
     setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
     STATE.pulls = [{ number: 7, state }];
     WORK_CHOOSING = { [RUN.id]: { at: 50 } };
+    WFLOW = { 7: { choosing: { session: "work", at: 50 } } };
     eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
     eq(panelHtml().includes("Waiting on a choice."), true, "its card in Work hid the question");
   }
+  // A pull request asks one thing at a time, and its own converge comes first.
+  setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
+  STATE.pulls = [{ number: 7, state: "OPEN" }];
+  WFLOW = { 7: { choosing: { session: "work", at: 50 }, converge: { stop: "needs-input", questions: ["Rebase?"] } } };
+  eq([prNeed({ number: 7 }).ask, !!workNeed(RUN)].join(), "Rebase?,true", "the run's question was lost behind the converge's");
   WORK_CHOOSING = {};
 });
 
@@ -186,10 +192,10 @@ check("an API error is asked on the open pull request, and by the run itself onc
     setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
     STATE.pulls = [{ number: 7, state }];
     WORK_ERRORS = { [RUN.id]: { text: "Not logged in", at: 50, needs_you: true } };
+    WFLOW = { 7: { api_error: { text: "Not logged in", at: 50, needs_you: true, session: "work" } } };
     eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
   }
-  WFLOW = { 7: { api_error: { text: "Not logged in", at: 50, needs_you: true, session: "work" } } };
-  eq(prNeed({ number: 7 }).todo, RUN.id, "the pull request's card did not open the work session");
+  eq(prNeed({ number: 7 }).todo, RUN.id, "the pull request's row did not open the work session");
   WORK_ERRORS = {};
 });
 

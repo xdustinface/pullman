@@ -40,6 +40,9 @@ function promptWords(prompt) {
   return (words + prompt.slice(at)).replace(/\s+/g, " ").trim() || name || prompt;
 }
 
+// A pull request's title without its conventional prefix, such as `feat(web): `.
+const bareTitle = title => title.replace(/^\w+(\([^)]*\))?!?: /, "");
+
 /* The name the person typed, else the automatic title, else the prompt, truncated. */
 function cardName(t) {
   if (t.title || t.auto_title) return t.title || t.auto_title;
@@ -47,12 +50,13 @@ function cardName(t) {
   return words.length > 90 ? words.slice(0, 90) + "…" : words;
 }
 
-/* Whether an open pull request's card asks for what this card's session waits on. Only the
-   first pull request hears about the session, and a merged card never asks. */
+/* Whether a pull request in Needs you already asks for this card's session, so its row opens it.
+   Only the first pull request hears about the session, and a merged one never asks. */
 function askedOnPR(id) {
   const first = workPRs(id)[0];
-  return FOLD_HOSTS.has(first) && ((STATE && STATE.pulls) || [])
-    .some(p => String(p.number) === first && (!p.state || p.state === "OPEN"));
+  const pr = FOLD_HOSTS.has(first) && ((STATE && STATE.pulls) || [])
+    .find(p => String(p.number) === first && (!p.state || p.state === "OPEN"));
+  return !!pr && (prNeed(pr) || {}).todo === id;
 }
 
 /* The state line for a work card whose worktree's gate failed, or "". A plan waiting for
@@ -66,28 +70,43 @@ function workWaitNote(wait) {
 // ---------------------------------------------------------------------------
 // Needs you
 // ---------------------------------------------------------------------------
-/* Each kind of ask: the words its card leads with, its button, and its tier. A `blocked`
-   ask stops an agent until the reader acts. A `ready` one is work only the reader can land. */
-const NEED_KINDS = {
-  question: { tier: "blocked", lead: "Asked you:", verb: "Answer" },
-  approval: { tier: "blocked", lead: "Cycle budget spent.", verb: "Approve more" },
-  contested: { tier: "blocked", lead: "Converge contested.", verb: "Take over" },
-  menu: { tier: "blocked", lead: "Waiting on a choice.", verb: "Choose" },
-  command: { tier: "blocked", lead: "Approve a command:", verb: "Choose" },
-  file_change: { tier: "blocked", lead: "Approve an edit:", verb: "Choose" },
-  permissions: { tier: "blocked", lead: "Approve:", verb: "Choose" },
-  error: { tier: "blocked", lead: "Stopped on an error.", verb: "Open" },
-  plan: { tier: "blocked", lead: "Plan to approve.", verb: "Review plan" },
-  merge: { tier: "ready", lead: "Ready to merge.", verb: "Merge…" },
+/* The groups of the column, in their fixed order: heading, glyph and tone. Merging comes first,
+   since only the reader can do it and nothing else has to happen before it. */
+const NEED_GROUPS = {
+  merge: ["Ready to merge", "merged", "ok"],
+  question: ["Questions to answer", "question", "warn"],
+  plan: ["Plans to approve", "plan", "warn"],
+  allow: ["Requests to allow", "terminal", "warn"],
+  converge: ["Converge runs to decide", "loop", "warn"],
+  error: ["Errors to fix", "alert", "bad"],
 };
+
+/* Each kind of ask: its group, and the words a work card in the Work tab leads with. */
+const NEED_KINDS = {
+  question: { group: "question", lead: "Asked you:" },
+  approval: { group: "converge", lead: "Cycle budget spent." },
+  contested: { group: "converge", lead: "Converge contested." },
+  menu: { group: "question", lead: "Waiting on a choice." },
+  command: { group: "allow", lead: "Approve a command:" },
+  file_change: { group: "allow", lead: "Approve an edit:" },
+  permissions: { group: "allow", lead: "Approve:" },
+  error: { group: "error", lead: "Stopped on an error." },
+  plan: { group: "plan", lead: "Plan to approve." },
+  merge: { group: "merge", lead: "Ready to merge." },
+};
+
+const PLAN_ASK = "The plan is written and waits for your approval.";
 
 /* What a session stopped on a choice asks, from the board's `asked`. A terminal's menu has no
    `kind`, since the board only knows that one is open. */
 function choiceNeed(asked) {
-  const { kind, at, text, titled, reason, more } = asked;
+  const { kind, at, text = "", titled, reason, more } = asked;
   if (kind === "question") return { kind, since: at, ask: agentAskSplit(text).ask, more };
   if (!NEED_KINDS[kind]) return { kind: "menu", since: at, ask: "Its session stopped on a menu, an approval or a question." };
-  return { kind, since: at, ask: kind === "file_change" ? shortPath(text) : text, raw: true,
+  // Claude Code's own plan mode asks through its permission prompt.
+  if (kind === "permissions" && /^ExitPlanMode\b/.test(text)) return { kind: "plan", since: at, ask: PLAN_ASK };
+  const path = kind === "file_change" && text.includes("/");
+  return { kind, since: at, ask: path ? shortPath(text) : text, path, raw: true,
     code: kind === "command" && titled, reason };
 }
 
@@ -136,20 +155,14 @@ function workAsk(t) {
   const err = WORK_ERRORS[t.id];
   if (err && err.needs_you) return { kind: "error", since: since || err.at, ask: err.text };
   if ((WORK_WAITS[t.id] || {}).plan)
-    return { kind: "plan", since, ask: "The plan is written and waits for your approval." };
+    return { kind: "plan", since, ask: PLAN_ASK };
   return null;
 }
 
-/* The same for Needs you, where a pull request's card may already ask it. */
+/* The same for Needs you, where a pull request's row may already ask it. */
 function workNeed(t) {
   const ask = workAsk(t);
-  return ask && ask.kind !== "plan" && askedOnPR(t.id) ? null : ask;
-}
-
-// Blocked before ready, then the longest waiting first. An ask with no clock goes last.
-function needOrder(a, b) {
-  const tier = n => (NEED_KINDS[n.kind].tier === "blocked" ? 0 : 1);
-  return tier(a.need) - tier(b.need) || (a.need.since || Infinity) - (b.need.since || Infinity);
+  return ask && askedOnPR(t.id) ? null : ask;
 }
 
 // What is asked. A `raw` ask is a tool's own words rather than markdown.
@@ -157,50 +170,55 @@ function askWords(need) {
   return need.code ? `<code>${esc(need.ask)}</code>` : need.raw ? esc(need.ask) : mdInline(need.ask);
 }
 
-// The line a Needs you card leads with: what is asked, why, and for how long.
-function needAsk(need) {
-  const why = need.reason ? `<span class="why">${esc(need.reason)}</span>` : "";
-  return `<div class="nyask"><span class="q"><b>${esc(NEED_KINDS[need.kind].lead)}</b> ${askWords(need)}${why}</span>${
-    need.since ? `<span class="age">${ageSpan(need.since, "", true)}</span>` : ""}</div>`;
+/* What still stands between a pull request and its merge, as its steps tell it. A review and a
+   gate that passed are all `prNeed` looks at. */
+function mergeHolds(pr) {
+  return [pr.draft && "Still a draft", ...cardSteps(pr).filter(s => s.tone === "bad" || s.tone === "warn").map(s => s.detail)]
+    .filter(Boolean).join(". ");
 }
 
-/* The card's one action and where it happens. `attrs` say what the button opens. */
-function needAct(need, attrs) {
-  const where = need.kind === "merge" ? "in the pull request's view"
-    : need.session ? `in its ${need.session} session` : "in its session";
-  const more = need.more ? `, and ${need.more} more question${need.more === 1 ? "" : "s"}` : "";
-  return `<div class="nyact"><button class="rbtn tiny go" ${attrs}>${esc(NEED_KINDS[need.kind].verb)}</button>`
-    + `<span class="where">${esc(where + more)}</span></div>`;
+/* The line under a row's title: what it asks, its links as plain words since the row is a button.
+   A plan or a terminal's menu always asks the same, so its line is what the session said last,
+   unless that is only a plan's `Branch:` header. `work` is the work card whose session asks. */
+function needLine(need, work, pr) {
+  const { kind, since, reason, more } = need;
+  const said = since && (kind === "plan" || kind === "menu") && workFacts({ id: work }).said;
+  const words = kind === "merge" ? esc(mergeHolds(pr))
+    : said && !/^\W*Branch:/.test(said) ? mdInline(said)
+    : kind === "plan" ? ""
+    : [need.ask && (need.path ? "Edit " : "") + askWords(need), reason && esc(reason)].filter(Boolean).join(" · ");
+  return words && `<span class="ask"><span class="q${kind === "merge" ? " t-warn" : ""}">${words.replace(/<\/?a\b[^>]*>/g, "")}</span>${
+    more ? `<span class="more">+${more} more</span>` : ""}</span>`;
 }
 
-/* The Needs you column: every open pull request and work card waiting on the reader. `items`
-   are `{ pr }` or `{ todo }`, each with its `need`. */
+/* One row of Needs you. All of it is the button that opens the session that asks, or the pull
+   request to merge. */
+function needRow({ pr, todo, need }) {
+  const work = todo ? todo.id : need.todo;
+  const opens = work ? `data-todo="opensession" data-id="${esc(work)}"`
+    : `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`;
+  // Only a plain word is capitalised, so a name like `iOS` keeps its own spelling.
+  const title = pr ? `${esc(bareTitle(pr.title).replace(/^[a-z]+(?=[\s-])/, w => w[0].toUpperCase() + w.slice(1)))} <span class="num">#${pr.number}</span>` : esc(cardName(todo));
+  const hint = [need.kind === "merge" ? mergeHolds(pr) || need.ask : need.ask, need.reason].filter(Boolean).join("\n");
+  return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${title}</span>${needLine(need, work, pr)}</span>`
+    + (need.since ? `<span class="age" title="How long it has waited for you">${ageSpan(need.since, "", true)}</span>` : "")
+    + `<span class="chev" aria-hidden="true">›</span></button>`;
+}
+
+/* The Needs you column: every open pull request and work card waiting on the reader, in a group
+   per kind of ask with the longest waiting first. An ask with no clock goes last. `items` are
+   `{ pr }` or `{ todo }`, each with its `need`. */
 function needsColumn(items) {
   if (!items.length) {
     return `<div class="empty"><b>Nothing needs you.</b><br>A question, a permission prompt,
       a plan to approve, an error the board cannot retry, or a pull request ready to land shows up here.</div>`;
   }
-  const card = ({ pr, todo, need }) => {
-    const tier = NEED_KINDS[need.kind].tier === "ready" ? "nyr" : "nyb";
-    if (pr) {
-      return prCard(pr, `needcard ${tier}`, "", { lead: needAsk(need),
-        act: needAct(need, need.todo ? `data-todo="opensession" data-id="${esc(need.todo)}"`
-          : `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`) });
-    }
-    return `<div class="card needcard ${tier}" data-todo="opensession" data-id="${esc(todo.id)}" style="cursor:pointer">
-      ${needAsk(need)}
-      <div class="n"><span class="prnum">Work</span> · started ${ageSpan(todo.started_at || todo.created_at, "", true)}${workPRs(todo.id).length ? "" : " · no pull request yet"}</div>
-      <h5>${esc(cardName(todo))}</h5>
-      ${needAct(need, `data-todo="opensession" data-id="${esc(todo.id)}"`)}</div>`;
-  };
-  const group = (label, list) => list.length
-    ? `<div class="nygrp"><span>${label}</span><span class="c">${list.length}</span></div>` + list.map(card).join("")
-    : "";
-  const sorted = items.slice().sort(needOrder);
-  return `<div class="nynote">Sessions stopped until you act, and pull requests only you can land.
-      Longest waiting first. An idle session stays in its own column.</div>`
-    + group("Stopped on you", sorted.filter(i => NEED_KINDS[i.need.kind].tier === "blocked"))
-    + group("Ready for you", sorted.filter(i => NEED_KINDS[i.need.kind].tier === "ready"));
+  const sorted = items.slice().sort((a, b) => (a.need.since || Infinity) - (b.need.since || Infinity) || 0);
+  return Object.entries(NEED_GROUPS).map(([group, [heading, glyph, tone]]) => {
+    const rows = sorted.filter(i => NEED_KINDS[i.need.kind].group === group);
+    return rows.length ? `<section class="nygrp"><h4><span class="t-${tone}">${pvIcon(PV_GLYPH[glyph])}</span>${heading}<span class="c">${rows.length}</span></h4>`
+      + `<div class="nyrows">${rows.map(needRow).join("")}</div></section>` : "";
+  }).join("");
 }
 
 const IDLE_NOTE = "Opening it does not reset this. Only a prompt, or the session starting work again, does.";

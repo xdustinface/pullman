@@ -1819,19 +1819,40 @@ if have node "the Needs you column cannot be drawn"; then
 STATE = makeFixture(false);
 const api = STATE.workflow_api;
 WFLOW = api.workflow; WORK_WAITS = api.work_waits; WORK_FOLDED = api.work_folded;
-WORK_ATTENTION = api.work_attention; WORK_CHOOSING = { "4d5e6f708192": { at: STATE.now - 600 } };
+WORK_ATTENTION = api.work_attention; WORK_CHOOSING = { "4d5e6f708192": { at: STATE.now - 4 * 3600 } };
 const nums = id => [...el(id).innerHTML.matchAll(/prnum">#?(\w+)</g)].map(m => m[1]).join(",") || "none";
+WORK_CARDS = api.work_cards;
 renderMergeQueue();
+const text = html => html.replace(/<(?!\/?(code|strong)\b)[^>]*>/g, "").replace(/\s+/g, " ").trim();
+// Each group as its heading and its rows' titles, in the order drawn.
+const groups = () => el("b-needs").innerHTML.split('<section class="nygrp">').slice(1).map(g =>
+  text(g.match(/<h4>[^]*?<\/h4>/)[0].replace(/<svg[^]*?<\/svg>/, "").replace('<span class="c">', " "))
+  + ": " + [...g.matchAll(/class="nm">([^]*?)<\/span><\/?span/g)].map(m => text(m[1])).join(", ")).join(" | ") || "none";
 const needs = el("b-needs").innerHTML;
-console.log("needs", nums("b-needs"), el("c-needs").textContent);
-console.log("ask", needs.includes("<b>Asked you:</b> Should the settings page keep the old URL as a redirect?"),
-  needs.includes('data-need-pr="405" data-need-session="converge">Answer</button>'),
-  needs.includes("<b>Waiting on a choice.</b>"), needs.includes("<b>Plan to approve.</b>"));
-const words = need => needAsk(need).replace(/<span class="age".*/, "").replace(/<(?!\/?(b|code|strong)\b)[^>]*>/g, "");
-console.log("approve", words(prNeed({ number: 407 })), Math.round((STATE.now - prNeed({ number: 407 }).since) / 60));
+console.log("needs", groups(), "=", el("c-needs").textContent);
+const rowOf = name => needs.split('<button class="nyrow"').find(r => r.includes(name)) || "";
+console.log("ask", text(needLine(prNeed({ number: 405 }))), "|",
+  rowOf("#405").includes('data-need-pr="405" data-need-session="converge"'), rowOf("#405").includes("waited for you"));
+const planned = STATE.todos.find(t => t.id === "1a2b3c4d5e6f");
+console.log("plan", text(needLine(workNeed(planned), planned.id)));
+const words = need => text(needLine(need));
+console.log("approve", words(prNeed({ number: 407 })), "|", rowOf("#407").includes("It connects to a host outside this machine"), Math.round((STATE.now - prNeed({ number: 407 }).since) / 60));
 for (const asked of [{ kind: "command", text: "rm -f *.tmp && echo <b>`x`</b>", titled: true }, { kind: "file_change", text: "/a/b/app.py", titled: true },
   { kind: "permissions", text: "Grant permissions", titled: true, reason: "needs <net>" },
   { kind: "question", text: "Both change it. Rebase **first**?", more: 2 }, { at: 5 }]) console.log("words", words(choiceNeed(asked)));
+const line = (need, said) => { WORK_CARDS = { x: { facts: { said } } }; return JSON.stringify(text(needLine(need, "x"))); };
+const plan = { kind: "plan", since: 5, ask: "The plan is written" };
+console.log("bare plan", line(plan, ""), line({ ...plan, since: null }, "Building."), line(plan, "**Branch:** `feat/x` Task: y"),
+  choiceNeed({ kind: "permissions", at: 5, text: "ExitPlanMode", titled: true }).kind);
+console.log("menu", line({ kind: "menu", since: 5, ask: "A menu." }, "Pick **one**:"));
+console.log("edits", line(choiceNeed({ kind: "file_change", text: "Apply file changes", titled: true, reason: "outside <the> sandbox" })),
+  line(choiceNeed({ kind: "command", text: "", titled: true, reason: "needs net" })));
+WORK_CARDS = api.work_cards;
+el("b-needs").innerHTML = needsColumn(Object.keys(NEED_KINDS).reverse().map(kind => ({ need: { kind }, pr: { number: 1, title: "feat(x)!: <b>", mergeable: "CONFLICTING", base: "main", draft: true } })));
+console.log("kinds", groups().replace(/: [^|]*/g, ""), el("b-needs").innerHTML.includes("&lt;b&gt; <span"));
+console.log("held", text(el("b-needs").innerHTML.match(/class="q t-warn">([^<]*)/)[1]));
+renderMergeQueue();
+console.log("links", needRow({ todo: planned, need: { kind: "question", ask: "See [it](https://a.b) and #412?", reason: 'a "b"' } }).match(/<a\b|title="See[^>]*>/g).join().replace("\n", " / "));
 WORK_CHOOSING["4d5e6f708192"] = { at: 5, kind: "command", text: "Run it", titled: false };
 WORK_CARDS = { "4d5e6f708192": { facts: { said: "Tidying up." } } };
 console.log("line", workSays({ id: "4d5e6f708192" }));
@@ -1878,39 +1899,48 @@ STATE.panels.github = gh;
 WORK_FOLDED = Object.assign({}, api.work_folded, { "4d5e6f708192": ["407"] });
 renderMergeQueue();
 const chose = el("b-needs").innerHTML;
-console.log("choose", needs.includes('data-need-pr="407" data-need-session="work">Choose</button>'),
-  chose.includes('data-todo="opensession" data-id="4d5e6f708192">Choose</button>'), chose.includes('data-need-pr="407"'),
-  (chose.match(/<b>Approve a command:|<b>Waiting on a choice/g) || []).length);
+console.log("choose", needs.includes('data-need-pr="407" data-need-session="work"'),
+  chose.includes('data-todo="opensession" data-id="4d5e6f708192"'), chose.includes('data-need-pr="407"'), el("c-needs").textContent);
 WORK_FOLDED = api.work_folded;
 WFLOW["409"] = { review: "ready", gate: "passed" };
 renderMergeQueue();
-const ready = el("b-needs").innerHTML;
-console.log("land", ready.indexOf("Ready for you") > ready.indexOf("Stopped on you"), /prnum">#409</.test(ready),
+console.log("land", groups().startsWith("Ready to merge 1: Keep the sidebar width on reload #409 | Questions"),
+  el("b-needs").innerHTML.includes('data-need-pr="409" data-need-session=""'),
   /prnum">#409</.test(el("b-ready").innerHTML), /can land/.test(el("b-ready").innerHTML));
 STATE.pulls.find(p => p.number === 409).base = "feat/web-invoice-export";
 STATE.features.coordinator = false;
 renderMergeQueue();
-console.log("stacked", /prnum">#409</.test(el("b-needs").innerHTML), /prnum">#409</.test(el("b-active").innerHTML));
+console.log("stacked", groups().includes("#409"), /prnum">#409</.test(el("b-active").innerHTML));
 WFLOW = {}; WORK_WAITS = {}; WORK_CHOOSING = {};
 renderMergeQueue();
 console.log("empty", /Nothing needs you/.test(el("b-needs").innerHTML), el("c-needs").textContent);
 JS
 	}
 	OUT=$(draw_needs)
-	expect "needs 405,407,Work,Work 4" \
-		"a question, a menu and two work cards wait on the reader, the longest waiting first and the unclocked last"
-	expect "ask true true true true" "each card leads with what it asks, and its button opens the session that asked"
-	expect "approve <b>Approve a command:</b> Replay the slow queries against the staging databaseIt connects to a host outside this machine 25" \
-		"a session at an approval says what it asks and why, timed from that request and not from the longest rest on the card"
-	expect "words <b>Approve a command:</b> <code>rm -f *.tmp &amp;&amp; echo &lt;b&gt;\`x\`&lt;/b&gt;</code>" "a command with no description is shown as code, escaped"
-	expect "words <b>Approve an edit:</b> app.py" "an edit names its file"
-	expect "words <b>Approve:</b> Grant permissionsneeds &lt;net&gt;" "a grant says why it is asked"
-	expect "words <b>Asked you:</b> Rebase <strong>first</strong>?" "a question is its asking sentence"
-	expect "words <b>Waiting on a choice.</b> Its session stopped on a menu, an approval or a question." "a terminal's menu keeps the general words"
+	expect "needs Questions to answer 2: Find the slow queries behind the search page, Rebuild the settings page #405 | Plans to approve 1: Send rate-limit headers from the public API | Requests to allow 1: Retry failed webhook deliveries with backoff #407 = 4" \
+		"what waits on the reader is in a group per kind of ask, the longest waiting first in each"
+	expect "ask Should the settings page keep the old URL as a redirect? | true true" \
+		"a row says what is asked and how long it has waited, and opens the session that asked"
+	expect "plan The plan has <strong>two steps</strong>: a counter per key in Redis, then the three headers." \
+		"a plan's row shows what its session said last, since every plan asks the same"
+	expect 'bare plan "" "" "" plan' "and no line when it said nothing, has moved on since or only posted the plan's header"
+	expect 'menu "Pick <strong>one</strong>:"' "a terminal's menu shows what its session said last too"
+	expect 'edits "Apply file changes · outside &lt;the&gt; sandbox" "needs net"' "a request with no words of its own gives its reason"
+	expect "kinds Ready to merge 1| Questions to answer 2| Plans to approve 1| Requests to allow 3| Converge runs to decide 2| Errors to fix 1 true" \
+		"every kind of ask has a group, in a fixed order"
+	expect "held Still a draft. Conflicts with main. Rebase it, or merge main in." "a pull request that is ready but cannot merge as it stands says why"
+	expect 'links title="See [it](https://a.b) and #412? / a &quot;b&quot;">' "a link in an ask is plain words, since the row is a button, and its hint is escaped"
+	expect "approve Replay the slow queries against the staging database · It connects to a host outside this machine | true 25" \
+		"a session at an approval says what it asks and why, timed from that request"
+	expect "words <code>rm -f *.tmp &amp;&amp; echo &lt;b&gt;\`x\`&lt;/b&gt;</code>" "a command with no description is shown as code, escaped"
+	expect "words Edit app.py" "an edit names its file"
+	expect "words Grant permissions · needs &lt;net&gt;" "a grant says why it is asked"
+	expect "words Rebase <strong>first</strong>?+2 more" "a question is its asking sentence, with the others counted"
+	expect "words Its session stopped on a menu, an approval or a question." "a terminal's menu keeps the general words"
 	expect 'line <b class="t-warn">Approve a command:</b> Run it' "a work card in Work says it too, in place of what the session said last"
 	expect "left false" "a pull request in Needs you is not drawn in its own column too"
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
-	expect "choose true true false 1" \
+	expect "choose true true false 3" \
 		"a menu in a work session folded into the card opens that work session, which the pull request's own sessions leave out"
 	expect "work 2 true false" "a work card waiting on the reader is marked in Work too, which shows in the merge queue's place"
 	expect "search slow queries true false" "a search that finds only a work card waiting on the reader points at Needs you"
@@ -1923,7 +1953,7 @@ JS
 	expect "review true" "a plan waiting beside an open pull request leaves the stage in review"
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone true true" "and without the Needs you column as well"
-	expect "land true true false false" "a pull request ready to merge joins Needs you after the blocked asks, and still counts as landable"
+	expect "land true true false false" "a pull request ready to merge is the first group of Needs you, and still counts as landable"
 	expect "stacked false true" "a stacked pull request reviewed and gated stays in In progress, since merging it lands in its parent's branch"
 	expect "empty true 0" "with nothing waiting the column says so"
 fi
@@ -2172,7 +2202,7 @@ console.log("tint", card("b-ready", 412).startsWith("plain"), card("b-ready", 40
 console.log("button", card("b-ready", 412).includes('data-pr-hand="412"'), card("b-ready", 412).includes(">Take back</button>"),
   card("b-ready", 412).includes('draggable="true"'));
 console.log("no worktree", card("b-active", 410).includes("data-pr-hand"), card("b-active", 410).includes("draggable"));
-console.log("needs", card("b-needs", 405).includes('data-pr-hand="405"'), card("b-needs", 405).includes("draggable"));
+console.log("needs", el("b-needs").innerHTML.includes('data-need-pr="405"'), el("b-needs").innerHTML.includes("draggable"));
 let answer = true;
 const sent = [];
 poll = async () => {};
@@ -2249,7 +2279,7 @@ JS
 	expect "tint false true" "only one that passed is tinted green"
 	expect "button true true true" "its card can be taken back by button or by dragging"
 	expect "no worktree false false" "one with no worktree cannot be handed over, since the coordinator would have nowhere to work"
-	expect "needs true false" "a card under Needs you has the button only, since it stays there whoever has it"
+	expect "needs true false" "a row under Needs you cannot be dragged, since it stays there whoever has it"
 	expect "pressed Coordinated/WIP 409,403,401,415 412,410 4 2" "a press moves the card before the board has answered"
 	expect "toast #412 is back in WIP, and the coordinator leaves it alone" "and says what it did once the board took it"
 	expect "wip true 0" "in WIP the card offers to hand it over"
