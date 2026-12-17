@@ -19,7 +19,7 @@ The board sorts each open pull request into one line (its number, its head and w
 - Keep `state.json` small, because every fresh conversation reads it. Delete a pull request's entry once it leaves scope, along with any ruling that was only about it.
 - `actions.log` gets one appended line per action: the UTC time as `2026-12-16T09:09:39Z`, then the pull request, what you did and why. Start every line with a time in exactly that form: the board reads a line without one as more of the line before it.
 - `report.json` is what the board shows the operator. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "...", "options": ["...", "..."]}], "notes": {"<pr>": "..."}, "summary": "..."}`.
-  - `options` are up to four short answers, the one you recommend first. The operator can also answer in their own words.
+  - Every question has `options`: two to four short answers, the one you recommend first. The operator picks one with a click, or answers in their own words.
   - `notes` holds one plain sentence per pull request in scope: for a merge-ready one, why it sits where it does in the merge order, otherwise what it waits on.
 
 ## The operator's messages
@@ -74,7 +74,7 @@ Merge only on a pass whose message says merging is on. Without that sentence, ne
 Now and then the board reads memory pressure, swap and free disk. It hands you a problem when it first appears, and the same one at most once a day, under "The machine needs attention". The header button shows it for as long as it lasts, so report it once and never repeat it.
 
 - Find what holds it, narrowly. Memory and swap: the largest processes (`ps -axo rss=,pid=,command= | sort -rn | head -15`) and how many agent sessions are open. Disk: `df -h ~`, `tmutil listlocalsnapshots /` and the largest build output under the worktrees.
-- Put one entry in `needs_you` that names the cause and what would clear it, such as parking named idle sessions or stopping a named process.
+- Put one entry in `needs_you` that names the cause and asks what to do, with each way to clear it as an option, such as parking named idle sessions or stopping a named process.
 - Change nothing yourself. Killing a process, parking a session or deleting a folder can end someone else's work, so each is the operator's call.
 
 ## What you must not do

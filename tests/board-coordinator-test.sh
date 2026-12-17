@@ -919,6 +919,25 @@ PY
 expect "merging False False False" "a pass is never told merging is on while it is off"
 expect "merging True True True" "and the launch and every pass are told while it is on"
 
+# A conversation resumed from an older brief, or a project's own brief, may not know these fields.
+OUT=$(py <<'PY'
+import pathlib, sys
+from pullman import coordinator, state
+state.adopt(pathlib.Path(sys.argv[1]) / "state-fields")
+messages = {
+    "launch": coordinator.launch_message({}, pathlib.Path("/x")),
+    "changed": coordinator.pass_message(["#1 @abc merge-ready"], 1),
+    "heartbeat": coordinator.pass_message([], 1),
+    "machine": coordinator.pass_message([], 1, ["swap is full"]),
+}
+for kind, text in messages.items():
+    print("fields", kind, '"options"' in text, '"notes"' in text)
+PY
+)
+for kind in launch changed heartbeat machine; do
+	expect "fields $kind True True" "the $kind message asks for answers to each question and a note per pull request"
+done
+
 echo "== the merging switch =="
 OUT=$(py <<'PY'
 import pathlib, sys
