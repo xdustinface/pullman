@@ -55,7 +55,8 @@ pub struct Started {
 /// Claims the host's lock and binds its port, or finds the host that already runs.
 /// `port` is the one asked for, else 8699, else any free one. `python` starts a stopped board.
 pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
-    let state_root = state_root()?;
+    let home = home()?;
+    let state_root = state_root(&home);
     let dir = state_root.join(HOST_DIR);
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut lock = match hold(&dir.join("host.lock"))? {
@@ -107,18 +108,23 @@ impl Started {
     }
 }
 
+fn home() -> Result<PathBuf, String> {
+    env::var("HOME")
+        .map(PathBuf::from)
+        .map_err(|_| "HOME is not set".to_string())
+}
+
 /// The root every board's state directory sits under, as the boards themselves find it.
-fn state_root() -> Result<PathBuf, String> {
-    let home = env::var("HOME").map_err(|_| "HOME is not set".to_string())?;
+fn state_root(home: &Path) -> PathBuf {
     let root = env::var("PULLMAN_STATE_ROOT")
         .ok()
         .filter(|r| !r.is_empty());
-    Ok(match root {
+    match root {
         Some(r) => r
             .strip_prefix("~/")
-            .map_or_else(|| PathBuf::from(&r), |rest| PathBuf::from(&home).join(rest)),
-        None => PathBuf::from(home).join(".local/state/pullman"),
-    })
+            .map_or_else(|| PathBuf::from(&r), |rest| home.join(rest)),
+        None => home.join(".local/state/pullman"),
+    }
 }
 
 /// Claims the host's lock, or returns the URL of the host that holds it.
