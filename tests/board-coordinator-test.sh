@@ -358,6 +358,31 @@ expect "dialog none none" "nothing is picked or sent while a dialog is open"
 expect "behind none none" "or while another view is in front"
 expect "terminal none" "or while the terminal shows instead of the briefing"
 
+JS="$WORK/coord-open.js"
+cat >"$JS" <<'PAGEJS'
+STATE = makeFixture(false);
+FIXTURE_STATE = STATE;
+el("pv-device").options = [];
+const mounted = [];
+mountTerminal = name => mounted.push(name);
+closeTerminal = () => {};
+const coord = sessionNames().coordinator;
+(async () => {
+  openWorkSession(coord);
+  toggleCoordTerm();
+  console.log("terminal", COORD_TERM, mounted.length);
+  await openPRView(412);
+  openWorkSession(coord);
+  console.log("back", COORD_TERM, mounted.length);
+  FIXTURE_STATE.coordinator_log = [{ at: 5, kind: "start", woke: [], lines: [] }];
+  openWorkSession(coord);
+  console.log("reread", COORD_LOG.length, COORD_LOG[0].kind);
+})();
+PAGEJS
+OUT=$(page_js "$JS" --search '?fixture=1' 2>&1)
+expect "terminal true 1" "the coordinator's terminal opens when asked for"
+expect "back false 1" "going to a pull request and back opens the coordinator on its briefing again"
+expect "reread 1 start" "and opening it reads its passes again, so a start it just made shows"
 
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'

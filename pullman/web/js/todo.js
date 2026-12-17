@@ -247,6 +247,8 @@ function openWorkSession(session) {
   if (!el("settings").hidden) closeSettings();
   composeReset();
   PRVIEW = "work:" + session;
+  // Opening it can start it, which records a pass the briefing has not read yet.
+  if (isCoordSession(session)) COORD_LOG_KEY = null;
   closeIssue();
   setViewHash(`work=${session}`);
   el("prview").hidden = false;
