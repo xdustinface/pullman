@@ -25,7 +25,7 @@ signal-hook = "0.3"
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSEvent", "NSResponder", "block2"] }
-objc2-foundation = { version = "0.3", features = ["NSString"] }
+objc2-foundation = { version = "0.3", features = ["NSProcessInfo", "NSString"] }
 
 [profile.release]
 codegen-units = 1

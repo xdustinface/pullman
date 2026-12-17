@@ -359,6 +359,8 @@ fn main() {
             trap_termination_signals(app.handle().clone())?;
             #[cfg(target_os = "macos")]
             macos::watch_quit(app.handle().clone());
+            #[cfg(target_os = "macos")]
+            macos::stay_awake();
             if let Err(err) = app.state::<Server>().start(app.handle()) {
                 fatal(app.handle(), "The board could not start", &err);
             }
