@@ -1448,16 +1448,8 @@ div.agworkh:hover { background: none; }
   border-radius: 0 0 var(--r-sm) var(--r-sm); background: var(--surf);
   padding: 13px 14px 14px; margin-bottom: 8px;
 }
-.ghopen .obody {
-  margin: 10px 0 0; font-size: 13px; line-height: 1.62; color: var(--ink2);
-  white-space: pre-wrap; overflow-wrap: anywhere; max-width: 74ch;
-  max-height: 340px; overflow: auto;
-}
-.ghopen .obody strong { color: var(--ink); }
-.ghopen .obody code { font-family: var(--mono); font-size: 11.5px; color: var(--accent); }
-.ghopen .obody a { color: var(--accent); }
+.ghopen .md { max-width: 900px; }
 .ghopen .oacts { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 13px; }
-.ghopen .omore { margin-top: 8px; font-size: 11px; color: var(--faint); }
 
 /* A gone pull request keeps its whole title. Clamped, it reads as a broken card. */
 .card.gonecard { padding: 6px 9px 8px; }
@@ -2298,17 +2290,17 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvcard.desc { border-color: color-mix(in srgb, var(--accent) 35%, var(--line2)); }
 .pvcard.desc > .pvcard-h { background: var(--accent-wash); border-bottom-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
 .pvconv .sp { flex: 1; }
-:is(.pvconv, .pvfiles) .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
-:is(.pvconv, .pvfiles) .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-:is(.pvconv, .pvfiles) .md h2:first-child { margin-top: 0; }
-:is(.pvconv, .pvfiles) .md h3 { font-size: 14px; margin: 14px 0 6px; }
-:is(.pvconv, .pvfiles) .md p { margin: 0 0 10px; }
-:is(.pvconv, .pvfiles) .md > :last-child { margin-bottom: 0; }
-:is(.pvconv, .pvfiles) .md ul { margin: 0 0 10px; padding-left: 22px; }
-:is(.pvconv, .pvfiles) .md li { margin: 3px 0; }
-:is(.pvconv, .pvfiles) .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
-:is(.pvconv, .pvfiles) .md a:where([href]) { color: var(--accent); }
-:is(.pvconv, .pvfiles) .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
+:is(.pvconv, .pvfiles, .ghopen) .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+:is(.pvconv, .pvfiles, .ghopen) .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+:is(.pvconv, .pvfiles, .ghopen) .md h2:first-child { margin-top: 0; }
+:is(.pvconv, .pvfiles, .ghopen) .md h3 { font-size: 14px; margin: 14px 0 6px; }
+:is(.pvconv, .pvfiles, .ghopen) .md p { margin: 0 0 10px; }
+:is(.pvconv, .pvfiles, .ghopen) .md > :last-child { margin-bottom: 0; }
+:is(.pvconv, .pvfiles, .ghopen) .md ul { margin: 0 0 10px; padding-left: 22px; }
+:is(.pvconv, .pvfiles, .ghopen) .md li { margin: 3px 0; }
+:is(.pvconv, .pvfiles, .ghopen) .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
+:is(.pvconv, .pvfiles, .ghopen) .md a:where([href]) { color: var(--accent); }
+:is(.pvconv, .pvfiles, .ghopen) .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
 /* Text as GitHub rendered it. `ghbody.py` gives GitHub's own classes the `gh-` prefix. */
 .gh h1, .gh h2, .gh h3, .gh h4, .gh h5, .gh h6 { font-weight: 650; line-height: 1.35; margin: 16px 0 8px; }
@@ -2325,7 +2317,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh img[width] { height: auto; }
 .gh sub, .gh sup { line-height: 1; }
 .gh kbd { font: 11px var(--mono); padding: 2px 5px; border: 1px solid var(--line2); border-bottom-width: 2px; border-radius: 5px; background: var(--surf2); }
-:is(.pvconv, .pvfiles) .gh pre code { font-size: inherit; padding: 0; background: none; }
+:is(.pvconv, .pvfiles, .ghopen) .gh pre code { font-size: inherit; padding: 0; background: none; }
 .gh details { margin: 0 0 10px; }
 .gh summary { cursor: pointer; }
 .gh details[open] > summary { margin-bottom: 8px; }

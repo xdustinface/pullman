@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guard the search that asks GitHub when nothing on the board matched: it fires
-# only then, a body is drawn as text, and a late answer is dropped.
+# only then, a description is read when its row opens, and a late answer is dropped.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -33,9 +33,8 @@ echo
 echo "== what is asked of GitHub =="
 
 grep -qF 'SEARCH_TTL_SECONDS' "$PROVIDER" || fail "the search is not cached, so every poll re-asks"
-grep -qF 'SEARCH_BODY_MAX' "$PROVIDER" || fail "the body is not bounded"
 grep -qF 'SEARCH_QUERY_MIN' "$PROVIDER" || fail "a one-letter query is not refused before the round trip"
-pass "cached briefly, bounded body, and a floor on the query"
+pass "cached briefly, and a floor on the query"
 
 # Driven through the provider with `run` replaced. A half that failed must not
 # be cached, or it would read as "none" for the whole TTL.
@@ -46,7 +45,7 @@ from pullman.providers import github as gh
 def row(n, pull, updated, state="open"):
     return {"number": n, "title": "t%d" % n, "state": state, "isPullRequest": pull,
             "author": {"login": "a"}, "labels": [], "updatedAt": updated,
-            "commentsCount": 0, "url": "u", "body": ""}
+            "commentsCount": 0, "url": "u"}
 
 asked = []
 FAIL = None

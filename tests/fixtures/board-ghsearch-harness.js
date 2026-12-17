@@ -1,6 +1,6 @@
-// Drives the page's `ghBody()`, `ghRowHTML()` and `ghResultsHTML()` over what
-// `gh search issues` returns: a body is escaped, a late reply is dropped, and
-// a row's overview is its sibling, not its child.
+// Drives the page's `ghRowHTML()` and `ghResultsHTML()` over what `/api/search` returns:
+// a late reply is dropped, a row's overview is its sibling, not its child, and the
+// description in it is read when the row opens.
 let fails = 0;
 function check(name, ok, detail) {
   if (ok) { console.log("  ok  " + name); return; }
@@ -14,42 +14,7 @@ const REAL = {
   state: "open", pull: false, author: "octocat",
   labels: ["board", "epic"], updated: "2026-08-18T04:11:52Z", comments: 14,
   url: "https://github.com/acme/rocket/issues/57",
-  body: "## Why\n\nThere is no way to see **what is left** before a release without leaving the board.\n\n- [x] Decide the panel's home\n- [ ] Read the build from `release-notes`\n\nSee [the epic](https://github.com/acme/rocket/issues/52).",
-  truncated: false,
 };
-
-// -- the body is drawn, and is never trusted --------------------------------
-
-const drawn = ghBody(REAL.body);
-check("a heading is drawn rather than printed with its hashes",
-  drawn.includes("<strong>Why</strong>") && !drawn.includes("## Why"), drawn.slice(0, 60));
-check("bold is drawn", drawn.includes("<strong>what is left</strong>"));
-check("a code span is drawn", drawn.includes("<code>release-notes</code>"));
-check("a link keeps its label and its target",
-  drawn.includes('href="https://github.com/acme/rocket/issues/52"') && drawn.includes(">the epic</a>"));
-check("task boxes are drawn", drawn.includes("☑ Decide") && drawn.includes("☐ Read"));
-
-const hostile = ghBody('<img src=x onerror="alert(1)"> and <script>bad()</script>');
-check("markup in a body arrives as words, not as tags",
-  !hostile.includes("<img") && !hostile.includes("<script") && hostile.includes("&lt;img"),
-  hostile.slice(0, 70));
-
-// A link is the one tag built from a body, so its target must be bounded.
-const sneaky = ghBody("[click](javascript:alert(1))");
-check("a javascript: link is left as text rather than built into an anchor",
-  !sneaky.includes("<a "), sneaky);
-
-STATE = { project: { repo: "acme/rocket" } };
-const frame = "#1 0x00007f in **foo**()";
-for (const [name, body, code] of [
-  ["a fenced block", `see #2\n\`\`\`text\n${frame}\n\`\`\`\nand #3`, `\`\`\`text\n${frame}\n\`\`\``],
-  ["and one cut before its closing fence", `see #2 and #3\n\`\`\`\n${frame}`, `\`\`\`\n${frame}`],
-]) {
-  const fenced = ghBody(body);
-  check(`${name} stays as written, and the text around it keeps its mentions`,
-    fenced.includes(`<code>${code}</code>`) && (fenced.match(/data-mention=/g) || []).length === 2, fenced);
-}
-STATE = null;
 
 // -- the row, and the overview that opens under it --------------------------
 
@@ -61,7 +26,7 @@ check("a closed row shows no overview", !closed.includes("ghopen"));
 check("the row is marked for opening", closed.includes('data-gh-open="57"'));
 
 const open = ghRowHTML(REAL, true);
-check("an open row draws the overview", open.includes("ghopen") && open.includes("<strong>Why</strong>"));
+check("an open row draws the overview", open.includes("ghopen") && open.includes("Reading the description"));
 // The overview is a sibling when every div opened before it has closed.
 // Inside the row, a click on it would bubble up and fold the row.
 const before = open.slice(0, open.indexOf('<div class="ghopen"'));
@@ -71,12 +36,6 @@ check("the overview is the row's sibling, never its child", depth === 0,
 check("the overview offers GitHub and the number, and no board action",
   open.includes(REAL.url) && open.includes('data-copy="#57"')
   && !open.toLowerCase().includes("converge") && !open.toLowerCase().includes("start work"));
-
-const long = ghRowHTML(Object.assign({}, REAL, { truncated: true }), true);
-check("a body that was cut says so", long.includes("longer — open it on GitHub"));
-
-const empty = ghRowHTML(Object.assign({}, REAL, { body: "" }), true);
-check("an empty body reads as no description", empty.includes("No description"));
 
 // -- the list, and what it says while it does not have an answer ------------
 
@@ -103,4 +62,34 @@ check("an answer to an older question is never drawn under the new one",
 GH_SEARCH = { query: "<b>x</b>", state: "done", results: [], open: null };
 check("the echoed query is escaped too", !ghResultsHTML("<b>x</b>").includes("<b>x</b>"));
 
-process.exit(fails ? 1 : 0);
+// -- the description, read when the row opens -------------------------------
+
+(async () => {
+  const asked = [];
+  let redrawn = 0;
+  const read = async (row, body, ok = true) => {
+    fetch = async url => { asked.push(url); return { ok, status: ok ? 200 : 502, json: async () => body }; };
+    await readDescription(row, () => { redrawn++; });
+    return ghRowHTML(row, true);
+  };
+  const html = "<details><summary>Notes</summary><p>v2</p></details>";
+  const drawn = await read(REAL, { description: { id: "I_1", html } });
+  check("an issue's description is read from the issue, and drawn as GitHub rendered it",
+    asked[0] === "/api/issue?number=57" && redrawn === 1 && drawn.includes(`data-body="I_1">${html}</div>`), drawn);
+  await read({ ...REAL, pull: true }, { description: { html } });
+  check("a pull request's is read from the pull request", asked[1] === "/api/pr-opening?number=57", asked[1]);
+  check("an empty one reads as no description", (await read(REAL, { description: { html: "" } })).includes("No description"));
+  const failed = await read(REAL, { error: "<b>down</b>" }, false);
+  check("one that cannot be read says why, as text", failed.includes("could not be read: &lt;b&gt;down"), failed);
+
+  // The poll redraws the column, so a fold the reader opened has to be opened again.
+  let fold = { open: true };
+  const host = el("b-ready");
+  host.querySelectorAll = () => [{ dataset: { body: "I_1" }, querySelectorAll: sel => sel === "details" ? [fold] : [] }];
+  Object.defineProperty(host, "innerHTML", { set() { fold = { open: false }; } });
+  STATE = { pulls: [], summary: {}, panels: { github: { present: true, data: {} } } };
+  renderMergeQueue();
+  check("a fold opened in a description stays open when the queue is drawn again", fold.open === true);
+
+  process.exit(fails ? 1 : 0);
+})();

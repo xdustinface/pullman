@@ -11,7 +11,7 @@ function row(n, over) {
   return Object.assign({ number: n, title: "t" + n, state: "open", draft: false, pull: true, author: "octocat",
     labels: [{ name: "web", color: "ff0000" }], updated: "2026-12-06T10:00:00Z", closed: "", comments: 2,
     review: "APPROVED", checks: "failure", additions: 5, deletions: 1,
-    url: "https://github.com/acme/rocket/pull/" + n, body: "the body " + n, truncated: false }, over);
+    url: "https://github.com/acme/rocket/pull/" + n }, over);
 }
 
 // Each request is answered by hand, so a test decides the order replies land in.
@@ -88,20 +88,32 @@ document.querySelectorAll = sel => sel === "[data-pull-count]" ? [tab] : [];
   await settle();
 
   click({ "data-pull-row": "1" });
-  check("a row the board does not hold unfolds its description", list().includes("the body 1") && !opened.length);
+  check("a row the board does not hold unfolds, and asks for its description",
+    list().includes("Reading the description") && asked[6].url === "/api/pr-opening?number=1" && !opened.length, asked[6].url);
+  const text = '<details><summary>Notes</summary><input type="checkbox" data-ghtask="0"> the body 1</details>';
+  answer(6, { ok: true, description: { id: "PR_1", html: text } });
+  await settle();
+  check("the description is drawn as GitHub rendered it, its task boxes off",
+    list().includes(text.replace('data-ghtask="0"', "disabled")), list());
   stagePullRow("1", true);
   check("a row converted to a draft says so at once, and stays unfolded",
     PULLS.rows[0].draft === true && list().includes('data-state="draft"') && list().includes("the body 1"));
   click({ "data-pull-row": "1" });
   check("and folds it again", !list().includes("the body 1"));
+  click({ "data-pull-row": "1" });
+  check("unfolded again, it is read again rather than shown as it was",
+    asked[7].url === asked[6].url && !list().includes("the body 1"));
+  answer(7, { error: "GitHub did not answer" }, 502);
+  await settle();
+  check("a description that cannot be read says why", list().includes("could not be read: GitHub did not answer."));
   click({ "data-pull-row": "7" });
   check("a row the board holds opens its view", opened.join() === "7");
 
   click({ "data-pull-state": "open" });
-  answer(6, { ok: true, total: 60, page: 1, pages: 3, results: [row(1)] });
+  answer(8, { ok: true, total: 60, page: 1, pages: 3, results: [row(1)] });
   await settle();
   click({ "data-pull-state": "merged" });
-  answer(7, { ok: true, total: 1, page: 1, pages: 1, results: [row(4, { state: "merged" })] });
+  answer(9, { ok: true, total: 1, page: 1, pages: 1, results: [row(4, { state: "merged" })] });
   await settle();
   click({ "data-pull-state": "open" });
   check("back on the open ones, the tab keeps their count while it reads, never another state's",

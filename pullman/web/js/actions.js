@@ -300,6 +300,7 @@ document.addEventListener("click", ev => {
   if (ghRow) {
     const n = Number(ghRow.dataset.ghOpen);
     GH_SEARCH.open = GH_SEARCH.open === n ? null : n;
+    if (GH_SEARCH.open) readDescription(GH_SEARCH.results.find(r => r.number === n), renderMergeQueue);
     renderMergeQueue();
     return;
   }

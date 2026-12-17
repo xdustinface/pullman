@@ -850,7 +850,7 @@ function renderQueueColumns() {
       ...stableOrder("review", shown.rest).map(p => [p, coordinating ? "plain" : ""]),
     ],
   ).map(([p, cls]) => prCard(p, cls)).join("");
-  el("b-ready").innerHTML = readyHtml;
+  writeTexts(el("b-ready"), readyHtml);
   el("b-needs").innerHTML = needsColumn(needs);
   el("b-active").innerHTML = shown.active.length
     ? pinnedPRs(stableOrder("active", shown.active)).map(p => prCard(p)).join("")

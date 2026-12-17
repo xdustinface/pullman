@@ -57,7 +57,7 @@ from pullman.providers import github as gh
 
 def item(n, **over):
     return {"number": n, "title": "t%d" % n, "state": "open", "draft": False, "html_url": "u%d" % n,
-            "updated_at": "2026-12-06T10:00:00Z", "closed_at": None, "comments": 3, "body": None,
+            "updated_at": "2026-12-06T10:00:00Z", "closed_at": None, "comments": 3,
             "user": {"login": "a", "type": "User"}, "labels": [{"name": "web", "color": "ff0000"}],
             "pull_request": {"merged_at": None}, **over}
 

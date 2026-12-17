@@ -1162,12 +1162,15 @@ function fixturePullList(ago) {
   const P = (number, title, author, age, over) => Object.assign({
     number, title, author, state: "open", draft: false, bot: false, pull: true, review: "REVIEW_REQUIRED", asks: false,
     checks: "success", labels: [], updated: iso(age), closed: "", comments: 2, additions: 120, deletions: 30,
-    url: "#", body: "", truncated: false,
+    url: "#",
   }, over);
   const rows = [
     P(433, "feat(web): dark mode for the invoice PDF preview", "carol", 40 * 60, { checks: "pending", labels: [lab("enhancement")] }),
     P(431, "fix(sync): retry a stalled header download", "alice", 2 * H, { asks: true, comments: 4, additions: 96, deletions: 14 }),
-    P(432, "chore(deps): bump serde from 1.0.210 to 1.0.215", "dependabot[bot]", 6 * H, { bot: true, review: "", comments: 0, additions: 8, deletions: 8 }),
+    P(432, "chore(deps): bump serde from 1.0.210 to 1.0.215", "dependabot[bot]", 6 * H, { bot: true, review: "", comments: 0, additions: 8, deletions: 8,
+      html: `<p>Bumps <a href="https://github.com/serde-rs/serde" target="_blank" rel="noopener">serde</a> from 1.0.210 to 1.0.215.</p>
+<details><summary>Release notes</summary><blockquote><h2>v1.0.215</h2><ul><li>Produce a warning when several fields have the same name.</li></ul></blockquote></details>
+<details><summary>Commits</summary><ul><li><code>8939af4</code> Release 1.0.215</li><li><code>fa5d58c</code> Use <code>ui</code> test syntax that does not interfere with rustfmt</li></ul></details>` }),
     P(430, "fix(api): return 404 rather than 500 for a missing tenant", "dmitri", 9 * H, { review: "APPROVED", labels: [lab("bug")] }),
     P(429, "feat(ios): widget for unpaid invoices", "erin", 20 * H, { checks: "failure", review: "CHANGES_REQUESTED", comments: 11, additions: 1210 }),
     P(427, "feat(wallet): label every address it hands out", "bob", D, { asks: true, comments: 7, additions: 410, deletions: 52 }),

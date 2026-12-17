@@ -132,22 +132,6 @@ function ghSearchFor(query) {
   }, GH_SEARCH_DEBOUNCE_MS);
 }
 
-/* Draws emphasis, code, links and list markers only, after escaping the body. */
-function ghBody(text) {
-  // Each fenced block sits at an odd index and stays as written. One without its closing
-  // fence, as in a body that was cut, runs to the end.
-  return markRefs(esc(text || "")
-    .split(/(^[ \t]*```[^`\n]*$[\s\S]*?(?:^[ \t]*```[ \t]*$|(?![\s\S])))/m)
-    .map((part, i) => i % 2 ? `<code>${part}</code>` : part
-      .replace(/^#{1,6}\s+(.*)$/gm, "<strong>$1</strong>")
-      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-      .replace(/^- \[x\] /gm, "☑ ")
-      .replace(/^- \[ \] /gm, "☐ ")
-      .replace(/^[-*] /gm, "• ")).join(""));
-}
-
 /* `open` draws the row's overview beneath it. */
 function ghRowHTML(r, open) {
   const kind = r.pull ? "pull request" : "issue";
@@ -167,12 +151,41 @@ function ghRowHTML(r, open) {
     </div>${open ? ghOverviewHTML(r) : ""}`;
 }
 
+// The descriptions of unfolded rows, by number. One has neither `text` nor `error` while it is read.
+const GH_TEXTS = new Map();
+
+/* Reads the description of a row being unfolded, then calls `redraw`. Read each time,
+   since the links to a private repo's images expire after a few minutes. */
+async function readDescription(r, redraw) {
+  const entry = { text: null, error: "" };
+  GH_TEXTS.set(r.number, entry);
+  try {
+    if (FIXTURE) entry.text = { html: r.html || "" };
+    else {
+      const res = await fetchWithin(`/api/${r.pull ? "pr-opening" : "issue"}?number=${r.number}`,
+        { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `status ${res.status}`);
+      entry.text = body.description;
+    }
+  } catch (err) {
+    entry.error = String(err.message || err);
+  }
+  if (GH_TEXTS.get(r.number) === entry) redraw();
+}
+
+function ghDescriptionHTML(number) {
+  const { text, error } = GH_TEXTS.get(number) || {};
+  if (error) return `<em>The description could not be read: ${esc(error)}.</em>`;
+  if (!text) return `<em>Reading the description…</em>`;
+  // Task boxes are written from the pull request's or issue's own view only.
+  return pvSaid(text) ? pvBody(text).replace(/ data-ghtask="\d+"/g, " disabled") : `<em>No description.</em>`;
+}
+
 /* No board actions here: a GitHub-only result is not on the board. */
 function ghOverviewHTML(r, acts = "") {
-  const body = (r.body || "").trim();
   return `<div class="ghopen">
-    <div class="obody">${body ? ghBody(body) : "<em>No description.</em>"}</div>
-    ${r.truncated ? `<div class="omore">The description is longer — open it on GitHub for the rest.</div>` : ""}
+    ${ghDescriptionHTML(r.number)}
     <div class="oacts">
       ${extLink(r.url, `class="rbtn tiny"`, "Open on GitHub ↗", "")}
       <button class="rbtn tiny" data-copy="#${r.number}">Copy #${r.number}</button>${acts}
