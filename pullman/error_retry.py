@@ -105,7 +105,10 @@ class Watch:
             if stop is None:
                 self.stops[name] = Stop(error.at, error.text, retry=now - error.at < RETRY_WITHIN)
             elif error.at != stop.at:
+                # The tries and the last prompt carry over. The rest described the earlier error.
                 stop.at, stop.text = error.at, error.text
+                stop.held_since = 0.0
+                stop.retry = now - error.at < RETRY_WITHIN
         self.current = set(errors) & set(self.stops)
 
     def retrying(self, now: float) -> set[str]:

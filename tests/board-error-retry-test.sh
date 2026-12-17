@@ -98,8 +98,11 @@ w.observe({"s": TurnError(1000.0, offline, False)}, {"s"}, {"s"}, 1000.0)
 w.stops["s"].tries = 2
 w.observe({}, set(), {"s"}, 1100.0)
 print("working", w.report("s", 1100.0), w.retrying(1100.0), w.stops["s"].tries)
+# A prompt held back by a draft the user then sent, on a session first seen with an old error.
+w.stops["s"].held_since, w.stops["s"].retry = 1300.0 - r.RETRY_AFTER[-1], False
 w.observe({"s": TurnError(1300.0, offline, False)}, {"s"}, {"s"}, 1300.0)
-print("failed-again", w.stops["s"].tries, w.stops["s"].at)
+s = w.stops["s"]
+print("failed-again", s.tries, s.at, s.held_since, s.retry, s.needs_a_person(1300.0))
 w.observe({}, {"s"}, {"s"}, 1400.0)
 print("finished", w.stops)
 w.observe({"s": TurnError(1500.0, offline, False)}, {"s"}, {"s"}, 1500.0)
@@ -127,7 +130,7 @@ else
 fi
 expect "old True None" "an error a day old when first seen is not retried, since its work may have been dropped"
 expect "working None set() 2" "a session working on the prompt reports no error and keeps its count of tries"
-expect "failed-again 2 1300.0" "a later error carries the count on"
+expect "failed-again 2 1300.0 0.0 True False" "a later error carries the count on, and is retried on its own clock"
 expect "finished {}" "a turn that ends without an error ends the run of retries"
 expect "gone {}" "and a session that is gone is forgotten"
 
