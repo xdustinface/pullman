@@ -116,6 +116,16 @@ BACKGROUND_KINDS = {"local_bash": "command", "local_agent": "agent", "remote_age
 AGENT_LAUNCHED = ("async_launched", "remote_launched", "teammate_spawned")
 # The argument that best names what a tool call is about, in order of preference.
 TOOL_SUBJECTS = ("file_path", "notebook_path", "pattern", "path", "url", "query", "skill")
+# How Claude Code begins the reason for asking about a command it could not parse. It asks even when
+# every call is allowed, and a decline makes Claude send the command again in plainer syntax.
+UNPARSED_COMMAND = "Claude Code can't be sure it read this command the way the shell will"
+UNPARSED_DECLINE = (
+    "Pullman declined this without asking the user, because Claude Code could not parse it. "
+    "If it deletes nothing, send it again in plain syntax that bash and zsh both read. "
+    "If it deletes anything, ask the user before running that part."
+)
+# Words that suggest a declined command deletes something, so the notice can say so.
+DELETES = re.compile(r"\b(rm|rmdir|unlink|shred|remove|delete)\b")
 # A resume logs at most this many of the transcript's newest turns, as many as Codex's backfill.
 BACKFILL_TURNS = 100
 # The words Claude files as the person's message when they stop a turn.
@@ -296,6 +306,9 @@ class ClaudeSession(Emitter):
         self._channel: JsonLines | None = None
         self._replies = Replies()
         self._pending: dict[str, dict] = {}
+        # The turn in which an unparsed command was last declined. A second one in the same turn
+        # goes to the user, so a Claude that cannot write it plainly is never declined in a loop.
+        self._declined_turn: str | None = None
         self._stderr: collections.deque[str] = collections.deque(maxlen=20)
         self._stopping = False
         self._interrupted = False
@@ -1051,6 +1064,8 @@ class ClaudeSession(Emitter):
             self._send({"type": "control_response", "response": error})
             self._emit("notice", level="warning", text=f"Claude asked for {what}, declined.")
             return
+        if self._decline_unparsed(request_id, request):
+            return
         self._pending[request_id] = request
         name, given = request.get("tool_name") or "", request.get("input") or {}
         fields = {"request": request_id, "turn": self.turn, "item": request.get("tool_use_id")}
@@ -1089,6 +1104,24 @@ class ClaudeSession(Emitter):
             fields["reason"] = str(reason)
         self._emit("approval.request", **fields)
         self._settle()
+
+    def _decline_unparsed(self, request_id: str, request: dict) -> bool:
+        """Declines the turn's first command Claude Code could not parse, unasked.
+
+        Returns whether it did.
+        """
+        reason = str(request.get("decision_reason") or "")
+        if not reason.startswith(UNPARSED_COMMAND) or self._declined_turn == self.turn:
+            return False
+        self._declined_turn = self.turn
+        answer = {"behavior": "deny", "message": UNPARSED_DECLINE}
+        response = {"subtype": "success", "request_id": request_id, "response": answer}
+        self._send({"type": "control_response", "response": response})
+        text = "Declined a command Claude Code could not parse, so Claude sends it again plainly."
+        if DELETES.search(str((request.get("input") or {}).get("command") or "")):
+            text += " It may delete something, which Claude was told to ask you about."
+        self._emit("notice", level="info", text=text)
+        return True
 
     def _tool(self, name: str, given: dict, written: dict | None = None) -> dict:
         """Returns a tool call's `kind`, `title` and details.
