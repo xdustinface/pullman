@@ -3946,8 +3946,17 @@ section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
 const asked = [];
-fetchWithin = async url => { asked.push(url); return { ok: true, json: async () => ({ boards: [
-  { name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: false }] }) }; };
+// A host whose list the hide route changes. The repo on screen is hidden too.
+const listed = [{ name: "<i>", running: false, hidden: true }, { name: "acme-web", running: true },
+  { name: "old", running: true, hidden: true }, { name: "rocket", running: true, hidden: true }, { name: "sandbox", running: false }];
+fetchWithin = async url => { asked.push(url); return { ok: true, json: async () => ({ boards: listed.map(b => ({ ...b })) }) }; };
+const posted = [];
+fetch = async (url, opts) => {
+  posted.push(`${url} ${opts.body}`);
+  const { name, hidden } = JSON.parse(opts.body);
+  listed.find(b => b.name === name).hidden = hidden;
+  return { ok: true, json: async () => ({ ok: true, message: `${name} is back on the bar` }) };
+};
 const win = { location: { href: "about:blank" }, focus() { win.focused = true; } };
 const opened = [];
 open = (...args) => { opened.push(args); return win; };
@@ -3962,6 +3971,14 @@ el("sysbar").hidden = true;
   console.log("asked", asked.join(" "));
   console.log("html", html);
   if (HOSTED && !PINNED) {
+    console.log("hid", html.includes("data-repo=\"old\""), el("repos-hidden").textContent, asked.some(u => u.includes("b/old/")));
+    openRepoMenu();
+    const menu = el("repo-menu").innerHTML;
+    console.log("menu", !el("repo-menu").hidden, el("repos-btn").getAttribute("aria-expanded"), menu);
+    console.log("escaped", !menu.includes("<i>"), menu.includes("data-repo-shown=\"&lt;i&gt;\""));
+    await showOnBar("old", true);
+    console.log("unhid", posted.join(" "), el("repo-segs").innerHTML.includes("data-repo=\"old\""),
+      asked.some(u => u.includes("b/old/")), el("toast-text").textContent);
     location = { href: "" };
     openRepo("sandbox");
     console.log("went", location.href);
@@ -3984,6 +4001,16 @@ expect_bar 'data-repo="sandbox" title="sandbox is not running. Opening it starts
 expect_bar 'class="seg stopped"' "and is drawn as stopped"
 expect_bar '<span class="away" aria-hidden="true">⧉</span>' "a repo open in its own window is marked"
 expect_bar "went /b/sandbox/" "picking another repo opens it in this window"
+expect_bar "hid false +2 false" "a hidden repo is off the bar and never read, and the menu button counts the hidden"
+expect_bar "menu true true" "the menu button opens a list of every repo"
+expect_bar '<button role="menuitemcheckbox" aria-checked="false" data-repo-shown="old"><span class="tick"></span><span>old</span></button>' \
+    "with a hidden repo unticked"
+expect_bar '<button role="menuitemcheckbox" aria-checked="true" data-repo-shown="acme-web"><span class="tick">✓</span><span>acme-web</span></button>' \
+    "and a shown one ticked"
+expect_bar 'aria-checked="false" data-repo-shown="rocket"' "the repo on screen stays on its own bar while hidden, and the menu says it is hidden"
+expect_bar "escaped true true" "a repo's name is escaped in the menu"
+expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \
+    "ticking a repo asks the host to show it, which puts it back on the bar, reads it, and says so"
 expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
@@ -4125,6 +4152,10 @@ const wflow = WFLOW;
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
   console.log("count", JSON.stringify(needCount("cursors")), JSON.stringify(needCount("sandbox")));
   console.log("column", needsColumn(rows).includes("data-other-repo=\"cursors\""));
+  await showOnBar("cursors", false);
+  console.log("hidden", otherRepoNeeds().map(i => i.repo).join(" "), el("repo-segs").innerHTML.includes("data-repo=\"cursors\""));
+  await showOnBar("cursors", true);
+  console.log("shown again", otherRepoNeeds().map(i => i.repo).sort().join(" "));
   openRepo("cursors", "pr=88");
   console.log("went", location.href);
 })();
@@ -4137,6 +4168,8 @@ expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull
 expect_bar "asked true" "with what it asks"
 expect_bar 'count {"n":1,"stopped":true} {"n":0,"stopped":false}' "the bar counts each repo's asks, and marks one that stopped a session"
 expect_bar "column true" "the Needs you column draws them with this repo's"
+expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"
+expect_bar "shown again acme-web cursors" "and comes back with its asks once shown again"
 expect_bar "went /b/cursors/#pr=88" "opening one shows its repo on that view"
 OUT=$(printf '%s' "${NEEDS_JS/hosted=1/}" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
 printf '%s\n' "$OUT" | contains -xF "rows " \

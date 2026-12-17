@@ -542,8 +542,8 @@ function closeWorkMenu() {
 
 /* A "Cards show" menu's rows. `attr` is what a click on one is read by. */
 function showRows(parts, shows, attr) {
-  return Object.entries(parts).map(([part, [name]]) => `<button role="menuitemcheckbox" aria-checked="${shows(part)}" ${attr}="${part}">`
-    + `<span class="tick">${shows(part) ? "✓" : ""}</span><span>${name}</span></button>`).join("");
+  return Object.entries(parts).map(([part, [name]]) => `<button role="menuitemcheckbox" aria-checked="${shows(part)}" ${attr}="${esc(part)}">`
+    + `<span class="tick">${shows(part) ? "✓" : ""}</span><span>${esc(name)}</span></button>`).join("");
 }
 
 function workMenuHTML() {

@@ -225,7 +225,17 @@ async fn hidden_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
         );
     }
     match boards::set_hidden(&host.state_root, &name, hidden) {
-        Ok(()) => json_response(StatusCode::OK, &json!({ "ok": true, "hidden": hidden })),
+        Ok(()) => {
+            let message = if hidden {
+                format!("{name} is hidden from the bar")
+            } else {
+                format!("{name} is back on the bar")
+            };
+            json_response(
+                StatusCode::OK,
+                &json!({ "ok": true, "hidden": hidden, "message": message }),
+            )
+        }
         Err(why) => error(StatusCode::CONFLICT, &why),
     }
 }

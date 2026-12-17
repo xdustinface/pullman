@@ -181,6 +181,8 @@ pullman host
 
 It serves every board that has run on this machine at `http://127.0.0.1:8699/`, or another free port if that one is taken, and opens the page. Each repo is at `/b/<name>/`, and opening a stopped one's page starts it from its checkout. The host has a token of its own. Its first link swaps the token for a cookie, as a board's does. The browser holds only that cookie, and the host adds each board's token when it passes a request on.
 
+The bar shows every repo whose board has run on this machine, found from the `board.lock` each board keeps under the state root. To take one off the bar, untick it in the menu beside the repos, and tick it there to bring it back. A hidden repo also leaves Needs you and the counts, and still opens at `/b/<name>/`. The host keeps the hidden names in `.host/hidden.json` under the state root (`~/.local/state/pullman/` by default), as `{"hidden": ["name"]}`, which you can also edit by hand.
+
 The host is a small Rust program in `pullman/host/`. `pullman host` compiles it the first time, and again after it changes, so it needs Rust and a clone of Pullman. A board started on its own with `pullman` works as before.
 
 The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine line and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
