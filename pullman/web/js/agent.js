@@ -46,8 +46,10 @@ const AGENT_PAUSE = 240;
 const AGENT_WORK_EDGE = 2;
 // Matched at the start only, so a person quoting the tag mid-sentence is untouched. A message
 // that arrived mid-turn is replayed as the bare tag, without the sentence before it.
-const AGENT_PEER_LEAD = /^\s*(?:Another Claude session sent a message:\s*)?<(?:cross-session-message|teammate-message)\b/;
-const AGENT_PEER = /<(cross-session-message|teammate-message)\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/\1>/g;
+const AGENT_PEER_LEAD = /^\s*(?:Another Claude session sent a message:\s*)?<(?:cross-session-message|teammate-message|agent-message)\b/;
+const AGENT_PEER = /<(cross-session-message|teammate-message|agent-message)\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/\1>/g;
+// The attribute that names the sender, by tag. A cross-session message's `from` is a socket path.
+const AGENT_PEER_NAME = { "cross-session-message": "from-name", "teammate-message": "teammate_id", "agent-message": "from" };
 const AGENT_STATE_WORD = {
   starting: "starting", working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
   idle: "idle", exited: "exited", error: "error",
@@ -219,7 +221,7 @@ function agentSent(text) {
   if (!AGENT_PEER_LEAD.test(raw)) return { text: raw };
   const found = [...raw.matchAll(AGENT_PEER)];
   if (!found.length) return { text: raw };
-  const name = /\b(?:from-name|teammate_id)="([^"]*)"/.exec(found[0][2]);
+  const name = new RegExp(`(?:^|\\s)${AGENT_PEER_NAME[found[0][1]]}="([^"]*)"`).exec(found[0][2]);
   return { text: found.map(f => f[3].trim()).join("\n\n"), from: (name && name[1]) || "Another session" };
 }
 
