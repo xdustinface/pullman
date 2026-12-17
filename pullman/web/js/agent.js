@@ -1160,8 +1160,8 @@ function agentLimits(v) {
   // A session keeps the account it started on, so one older than the switch is not on `in_use`.
   const current = v.m.startedAt >= switched;
   const account = provider && current && provider.accounts.find(a => a.id === provider.in_use);
-  // After a switch, what it reported before its last start can be the previous account's.
-  const since = switched && current ? v.m.startedAt : 0;
+  // After a switch, what it reported before its last start can be an earlier account's.
+  const since = switched ? v.m.startedAt : 0;
   const live = name => (v.m.limitsAt[name] >= since ? v.m.limits[name] : null);
   const own = account ? accountView(account, provider.in_use, t) : { limits: [] };
   if (!own.limits.length) {

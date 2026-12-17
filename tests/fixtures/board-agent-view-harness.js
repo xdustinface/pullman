@@ -1307,6 +1307,11 @@ agentEvents([E("state", { state: "starting", at: 2100 })]);
 check("once started again it shows the new account's limits, not its reading of the old one", usageText() === "Weekly 40% Fable 92%", usageText());
 agentEvents([E("usage", { at: 2200, limits: { seven_day: { used_percentage: 43, resets_at: null } } })]);
 check("and its newer reading of the new account counts", usageText() === "Weekly 43% Fable 92%", usageText());
+SEQ = 0;
+STATE.panels.accounts = accounts("claude", [weekly, fable], 500, 3000);
+mount("claude", [E("state", { state: "starting", at: 1000 }), E("usage", { at: 1100, limits: { seven_day: { used_percentage: 95, resets_at: null } } }),
+  E("state", { state: "starting", at: 2100 })]);
+check("a session left on the previous account does not show its reading from before its last start", usageText() === "", usageText());
 STATE.panels.accounts = ACCOUNTS;
 
 for (const agent of ["claude", "codex"]) {
