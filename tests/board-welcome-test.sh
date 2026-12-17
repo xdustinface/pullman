@@ -42,6 +42,8 @@ case "$1 $2" in
 "repo clone")
     git clone --quiet "$GH_STATE/remotes/$3" "$4" || exit 1
     git -C "$4" remote set-url origin "https://github.com/$3.git"
+    [ -f "$GH_STATE/stuck" ] && exec sleep 60
+    exit 0
     ;;
 *) exit 1 ;;
 esac
@@ -408,4 +410,28 @@ PY
 else
     fail "the rows of unlisted repos are wrong"
 fi
+
+section "a checkout that takes too long"
+touch "$GH_STATE/stuck"
+if python3 - <<'PY'; then
+import time
+from pathlib import Path
+from pullman import welcome
+
+welcome.CLONE_SECONDS = 2
+wanted = {"repo": "acme/mobile", "path": "~/slow/mobile"}
+setup = welcome.Welcome(Path.home())
+setup.set_up({"repos": [wanted]})
+deadline = time.monotonic() + 30
+while (one := setup.snapshot()["setups"][0])["step"] == welcome.CLONING:
+    assert time.monotonic() < deadline, "the clone never timed out"
+    time.sleep(0.05)
+assert one["step"] == welcome.FAILED and "timed out" in one["error"], one
+assert setup.place(wanted)["new"], "the unfinished checkout is taken for a finished one"
+PY
+    pass "leaves nothing that trying again would take for a finished one"
+else
+    fail "an unfinished checkout was left in place"
+fi
+rm "$GH_STATE/stuck"
 finish

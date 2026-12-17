@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tomllib
@@ -421,21 +422,32 @@ def _placed(repo: str, path: Path) -> tuple[Path, bool]:
 
 
 def _clone(repo: str, path: Path) -> None:
+    """Checks `repo` out at `path`, where nothing shows up until the checkout is complete.
+
+    A clone that timed out leaves `git` running, and a half-made checkout at `path` would be
+    taken for a finished one.
+    """
+    path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     # Nobody can answer a question in the background, so git must fail instead of asking.
     env = {"GIT_TERMINAL_PROMPT": "0"}
     if not os.environ.get("GIT_SSH_COMMAND"):
         env["GIT_SSH_COMMAND"] = "ssh -oBatchMode=yes"
-    argv = ["gh", "repo", "clone", repo, str(path), "--", "--quiet"]
-    try:
-        run(argv, timeout=CLONE_SECONDS, env=env)
-    except CommandFailed as exc:
-        raise RuntimeError(str(exc).removeprefix("gh repo clone: ")) from exc
-    url = run(["git", "-C", str(path), "remote", "get-url", "origin"]).strip()
-    if url.startswith("https://github.com/"):
-        # Only in this checkout, so a push from it works where git knows no other login.
-        key = "credential.https://github.com.helper"
-        run(["git", "-C", str(path), "config", "--add", key, "!gh auth git-credential"])
+    with tempfile.TemporaryDirectory(
+        dir=path.parent, prefix=f".{path.name}.", ignore_cleanup_errors=True
+    ) as tmp:
+        made = Path(tmp) / path.name
+        argv = ["gh", "repo", "clone", repo, str(made), "--", "--quiet"]
+        try:
+            run(argv, timeout=CLONE_SECONDS, env=env)
+        except CommandFailed as exc:
+            raise RuntimeError(str(exc).removeprefix("gh repo clone: ")) from exc
+        url = run(["git", "-C", str(made), "remote", "get-url", "origin"]).strip()
+        if url.startswith("https://github.com/"):
+            # Only in this checkout, so a push from it works where git knows no other login.
+            key = "credential.https://github.com.helper"
+            run(["git", "-C", str(made), "config", "--add", key, "!gh auth git-credential"])
+        made.rename(path)
 
 
 def _configured_names(folder: Path) -> set[str]:
