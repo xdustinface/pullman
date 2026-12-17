@@ -1792,10 +1792,15 @@ if asks() != {"kind": "command", "text": "Clear the shots", "titled": False, "re
 log.append(WORKER, "approval.resolved", {"request": "a", "decision": "accept"})
 if asks() != {"kind": "question", "text": "Rebase first?", "more": 1}:
     raise SystemExit("the next request reads " + repr(asks()))
-log.append(WORKER, "state", {"state": "working"})
+# A subagent still waits on its request after the main turn ended.
+for now in ("waiting_approval", "idle", "waiting_approval"):
+    log.append(WORKER, "state", {"state": now})
+if asks() != {"kind": "question", "text": "Rebase first?", "more": 1}:
+    raise SystemExit("a request open across an idle main thread reads " + repr(asks()))
+log.append(WORKER, "state", {"state": "exited"})
 wait_on("c", kind="command", title="rm -f x\n" + "y" * 900)
 if len(asks()["text"]) != 200 or not asks()["text"].startswith("rm -f x yy") or not asks()["titled"]:
-    raise SystemExit("a request left open by an earlier turn, or a script in full: " + repr(asks()))
+    raise SystemExit("a request left open by an ended process, or a script in full: " + repr(asks()))
 work.now = "working"
 if workflow_poll.poll(httpd)["work_choosing"]:
     raise SystemExit("a working work session still reads as waiting on a choice")

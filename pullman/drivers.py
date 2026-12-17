@@ -13,7 +13,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import agents, attention, sessions
+from . import agents, sessions
 from .agent_driver import (
     BUSY_STATES,
     PAGE_COMMANDS,
@@ -96,13 +96,10 @@ class Followed:
                 self.requests[event["request"]] = event
             elif kind == "approval.resolved":
                 self.requests.pop(event["request"], None)
-            elif kind == "state":
-                if state in ("starting", "exited"):
-                    # A run ends with its process, which may have had no time to log that.
-                    self.runs.clear()
-                if state not in attention.DRIVER_CHOOSING:
-                    # A board that went down logged no answer to what it had open.
-                    self.requests.clear()
+            elif kind == "state" and state in ("starting", "exited"):
+                # Both end with their process, which may have had no time to log that.
+                self.runs.clear()
+                self.requests.clear()
         return self
 
 
