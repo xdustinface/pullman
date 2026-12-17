@@ -219,6 +219,21 @@ def set_handed(pr: str, value: bool | None) -> None:
     _store(pr, record)
 
 
+def reasked(pr: str) -> float | None:
+    """Returns the stamp of the converge stop whose question the board last asked again."""
+    return _load(pr).get("reasked")
+
+
+def set_reasked(pr: str, stamp: float | None) -> None:
+    """Records that the converge stop stamped `stamp` had its question asked again.
+
+    None forgets the stop recorded last.
+    """
+    record = _load(pr)
+    record["reasked"] = stamp
+    _store(pr, record)
+
+
 def record_review(pr: str, verdict: str, sha: str, text: str | None = None) -> None:
     record = _load(pr)
     record["review"] = {"verdict": verdict, "sha": sha, "at": time.time()}

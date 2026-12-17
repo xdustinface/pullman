@@ -28,9 +28,9 @@ check("a finished move has nothing remaining", got.remaining === 0, "got " + got
 
 got = accountMoveText({ account: "two", total: 2, moved: 2, left: [], owed: 0, waiting: {}, finished_at: 1789000000,
   unprompted: ["rocket-pr-3"] });
-check("a revived session that did not take the prompt to carry on is named",
-  got.line.includes("1 restarted after a usage limit but did not take the prompt to carry on, so it waits for one.")
-    && got.tip.includes("rocket-pr-3: restarted, but the prompt to carry on did not land"), got.line + " | " + got.tip);
+check("a revived session that did not take the prompt it was sent is named",
+  got.line.includes("1 restarted but did not take the prompt it was sent, so it waits for one.")
+    && got.tip.includes("rocket-pr-3: restarted, but the prompt it was sent did not land"), got.line + " | " + got.tip);
 
 // What to do about usage limits, in the chip and the panel.
 const limit = (label, pct, model = null) => ({ id: label, label, used_percentage: pct, resets_at: null, model });

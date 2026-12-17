@@ -6,9 +6,11 @@ the board is open.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from . import (
     account_moves,
@@ -27,7 +29,13 @@ from . import (
     work_stage,
     workflow,
 )
-from .account_mover import advance_account_move, left_running
+from .account_mover import (
+    REASK_PROMPT,
+    advance_account_move,
+    agent_started,
+    left_running,
+    open_stop,
+)
 from .actions.accounts import running_agent
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
@@ -120,6 +128,91 @@ def drawn_by(sess: sessions.Session) -> str:
         return agents.CLAUDE
 
 
+def reask_lost_questions(
+    server,
+    engine,
+    live_sessions: list,
+    facts: dict,
+    by_pr: dict,
+    ended: dict,
+    waiting: dict,
+    choosing: set,
+    driven: list,
+) -> None:
+    """Has a converge session at rest ask again the question its run stopped on.
+
+    A restart closes an open question unanswered, while the run still says it waits on the
+    user. Only a session whose agent started after the stop can have lost it that way. The
+    account mover records each converge it restarts, so this covers restarts by other means.
+    Those cannot tell a closed question from a dismissed one, so both are asked again, once.
+    A prompt that did not land does not count, so a later poll sends it again.
+    """
+    rows = None
+    for sess in live_sessions:
+        at = open_stop(sess, by_pr)
+        if (
+            at is None
+            or ended[sess.name]
+            or waiting[sess.name] is None
+            or sess.name in choosing
+            or account_moves.is_moving(sess.name)
+        ):
+            continue
+        try:
+            if workflow.reasked(sess.pr) == at:
+                continue
+            agent = running_agent(sess, server.drivers)
+            if agent is None:
+                continue
+            # The prompt would be sent with a draft the user is typing, so this waits until
+            # the draft is sent or cleared.
+            if sess not in driven and account_moves.typed_but_not_sent(facts[sess.name][2], agent):
+                continue
+            driver = server.drivers.running(sess.name) if sess in driven else None
+            rows = rows or account_moves.process_table()
+            started, _ = agent_started(server, engine, sess.name, driver, agent, rows)
+            if started is None or started <= at:
+                continue
+            if not _claim_reask(sess, at):
+                continue
+        except UnreadableState:
+            continue
+        label = "the prompt to ask its question again"
+        error_retry.send_claimed(
+            server,
+            engine,
+            sess.name,
+            sess in driven,
+            REASK_PROMPT,
+            label,
+            on_failure=partial(_forget_reask, sess.pr),
+        )
+
+
+def _claim_reask(sess: sessions.Session, at: float) -> bool:
+    """Claims the session and records its stop `at` as asked again. Whether both were done.
+
+    The record is read under the claim, since another window's poll can have asked meanwhile.
+    """
+    if not account_moves.claim(sess.name):
+        return False
+    recorded = False
+    try:
+        if workflow.reasked(sess.pr) != at:
+            workflow.set_reasked(sess.pr, at)
+            recorded = True
+    finally:
+        if not recorded:
+            account_moves.release(sess.name)
+    return recorded
+
+
+def _forget_reask(pr: str) -> None:
+    """Drops the record `_claim_reask` made, so the next poll can ask again."""
+    with contextlib.suppress(UnreadableState):
+        workflow.set_reasked(pr, None)
+
+
 def poll(server) -> dict:
     """Returns where each pull request stands: reviews running, verdicts, gates.
 
@@ -161,7 +254,7 @@ def poll(server) -> dict:
         ended[sess.name], quiet_for[sess.name] = False, quiet
     watch.forget({s.name for s in live_sessions + driven})
     live_sessions = live_sessions + driven
-    account_move = advance_account_move(server, engine, live_sessions, facts, waiting)
+    account_move = advance_account_move(server, engine, live_sessions, facts, waiting, by_pr)
     gone = set(
         merged_cards.end_finished(
             server, engine, live_sessions, facts, waiting, by_pr, driver_facts
@@ -250,6 +343,9 @@ def poll(server) -> dict:
         if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
             idle.add(pr)
     server.printed_last = printing
+    reask_lost_questions(
+        server, engine, live_sessions, facts, by_pr, ended, waiting, choosing, driven
+    )
     # Only a merged or closed card ends its work session, so no other session is checked.
     resting = [
         s

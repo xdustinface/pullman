@@ -2105,7 +2105,7 @@ LIMITED='⏺ Agent "Reproduce duplicate computer pairing" failed: Agent terminat
     Continuing automatically at 6am · Esc to cancel · /usage-credits to continue now
   Model: Opus 5.5 | Ctx Used: 22.0% | Weekly: 100.0% | ⎇ dev
   ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 6 agents'
-out=$(REST="$REST" LIMITED="$LIMITED" DRAFT="$DRAFT" py "
+out=$(REST="$REST" LIMITED="$LIMITED" DRAFT="$DRAFT" LIMIT_MENU="$LIMIT_MENU" py "
 import json, os, threading, time, types, pathlib
 from datetime import datetime, timezone
 from pullman import account_mover, account_watch, backends, sessions, account_moves as m
@@ -2206,6 +2206,17 @@ deadline = time.time() + 5
 while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
 print('realscreen', got['waiting'].get('rocket-pr-1'), moved, [t[:2] for t in typed][-1:])
 
+# Stopped on Claude's own limit menu, which reads as a choice: the turn was cut off, not asking.
+m.record_switch('menu', 'work', now=switch_at + 3.5)
+started['rocket-pr-1'] = 4000.0
+moved.clear(); typed.clear()
+server.account_watch.limits_checked_at = 0.0
+shown = dict(facts, **{'rocket-pr-1': (False, 0.0, os.environ['LIMIT_MENU'])})
+got = account_mover.advance_account_move(server, Engine(), live, shown, {n: None for n in names})
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
+print('limitmenu', moved, [t[2] == account_mover.CARRY_ON_PROMPT for t in typed if t[0] == 'prompt'])
+
 # Cut off and open in the board: stalled until it moves, so it moves while read.
 m.record_switch('open', 'work', now=switch_at + 4)
 started['rocket-pr-1'] = 4000.0
@@ -2262,6 +2273,8 @@ expect "once ['rocket-pr-1'] False" "a session cut off again after its revival i
 expect "left already restarted once since the last switch, so it is left alone" "and the page says so"
 expect "realscreen restarting now ['rocket-pr-1'] [('prompt', 'rocket-pr-1')]" \
 	"a session waiting to continue after a usage limit, with notifications queued and its agents dead, is moved and told to carry on"
+expect "limitmenu ['rocket-pr-1'] [True]" \
+	"one stalled on the limit menu is told to carry on, not to ask a question again"
 expect "reader restarting now ['rocket-pr-1'] [('prompt', 'rocket-pr-1')]" \
 	"a cut-off session open in the board is moved anyway and told to carry on, since it is stalled until it moves"
 expect "draft a prompt is typed into it but not sent True" "while a prompt typed into a cut-off session still holds it"
@@ -2404,14 +2417,16 @@ stubs['rocket-pr-3'].now = 'idle'
 poll()
 print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
 # A driver left waiting on an approval since before the login ended is stuck. It moves anyway,
-# and the session at rest behind it moves next.
+# is told to ask again, and the session at rest behind it moves next.
 before = len(reopened)
+stubs['rocket-pr-3'].sent, stubs['rocket-pr-6'].sent = [], []
 m.owe_restart(['rocket-pr-3', 'rocket-pr-6'], login_at=6000.0)
 stale = time.time() - m.LOGIN_STUCK_SECONDS - 60
 os.utime(d / 'rocket-pr-3.jsonl', (stale, stale))
 stubs['rocket-pr-3'].now = 'waiting_approval'
 poll(); poll()
 print('stuck', [r[0] for r in reopened[before:]], sorted(m.pending()['sessions']))
+print('reask', stubs['rocket-pr-3'].sent == [account_mover.REASK_PROMPT], stubs['rocket-pr-6'].sent)
 ")
 expect "both work and codex-own 6" "a Codex switch joins a Claude one still under way"
 expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'previous')]" \
@@ -2426,6 +2441,7 @@ expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] ['roc
 expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
 expect "stuck ['rocket-pr-3', 'rocket-pr-6'] ['rocket-pr-5']" \
 	"a stuck driver session waiting on an approval moves, and does not hold up the one behind it"
+expect "reask True []" "the one that waited on an approval is told to ask again, the one at rest is not"
 
 echo "== another account is offered, never switched to =="
 out=$(py "
@@ -2818,6 +2834,131 @@ expect "reader wait" "but never while it is open in the board"
 expect "notree leave" "and never when its folder is gone"
 expect "rest True False" "the last check before the kill accepts its open turn"
 expect "woke False" "but not a conversation that has grown since it was judged"
+
+echo "== a stuck session restarted at a question is told to ask it again =="
+# The restart closes the question unanswered, so the resumed session asks it again. Session 13
+# sits on the limit's own menu, with the limit on the account still in use. The prompt sent to
+# session 14 does not land.
+out=$(LIMIT_MENU="$LIMIT_MENU" py "
+import json, os, time, types
+from pathlib import Path
+from pullman import account_mover, account_watch, backends, sessions, workflow, account_moves as m
+from pullman.drivers import Drivers
+d = Path('$WORK/asking'); d.mkdir(exist_ok=True)
+names = ['rocket-pr-10', 'rocket-pr-11', 'rocket-pr-12', 'rocket-pr-13', 'rocket-pr-14']
+closed_turn = json.dumps({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}) + chr(10)
+for n in names:
+    t = d / (n + '.jsonl'); t.write_text(closed_turn if n == 'rocket-pr-12' else '{}' + chr(10))
+    old = time.time() - m.LOGIN_STUCK_SECONDS - 60
+    os.utime(t, (old, old))
+account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.jsonl')
+account_mover.move_conversation = lambda sess, where, root: ('cid', where)
+moved, typed = [], []
+account_mover.move_session = lambda engine, sess, *a: moved.append(sess.name)
+pid = {'rocket-pr-10': 100, 'rocket-pr-11': 200, 'rocket-pr-12': 300, 'rocket-pr-13': 400, 'rocket-pr-14': 500}
+m.process_table = lambda: [r for n in names for r in (
+    {'pid': pid[n], 'ppid': 1, 'command': 'bash', 'started': 4000.0},
+    {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --resume x', 'started': 4000.0})]
+class Engine:
+    def launched(self, name): return (d, pid[name])
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text): typed.append((name, text)); return name != 'rocket-pr-14'
+backends.current = lambda: Engine()
+class Terms:
+    def get(self, name): return None
+    def close(self, name): pass
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=d), forget_sessions=lambda: None)
+watch = account_watch.Watch(limits_checked_at=time.time(), cut_off={'rocket-pr-13': account_watch.CUT_ACTIVE})
+server = types.SimpleNamespace(terminals=Terms(), board=board, move_waiting={}, drivers=Drivers(),
+                               account_watch=watch, login_checked_at=time.time())
+live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='converge', touched=0.0) for n in names]
+by_pr = {pr: {'pr_run': {'stop': 'needs-input', 'at': 100.0}} for pr in ('10', '11', '12', '14')}
+menu = '  ❯ 1. Yes' + chr(10) + '    2. No' + chr(10) + 'Enter to select · Esc to cancel'
+working = '✻ Thinking… (esc to interrupt)'
+facts = {'rocket-pr-10': (False, 0.0, menu), 'rocket-pr-11': (False, 0.0, working),
+         'rocket-pr-12': (False, 0.0, '❯ '), 'rocket-pr-13': (False, 0.0, os.environ['LIMIT_MENU']),
+         'rocket-pr-14': (False, 0.0, menu)}
+m._path().unlink(missing_ok=True)
+m.owe_restart(names, login_at=5000.0)
+for _ in names:
+    account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names}, by_pr)
+    deadline = time.time() + 5
+    while time.time() < deadline and any(m.is_moving(n) for n in names): time.sleep(0.02)
+print('moved', moved)
+print('typed', typed == [(n, account_mover.REASK_PROMPT) for n in ('rocket-pr-10', 'rocket-pr-14')])
+print('reasked', workflow.reasked('10'), workflow.reasked('11'), workflow.reasked('12'))
+print('lost', workflow.reasked('14'), m.pending()['unprompted'])
+")
+expect "moved ['rocket-pr-10', 'rocket-pr-11', 'rocket-pr-12', 'rocket-pr-13', 'rocket-pr-14']" "every stuck terminal session is restarted"
+expect "typed True" "only the ones at a question are told to ask it again, not the one at the usage-limit menu"
+expect "reasked 100.0 None 100.0" "the asked stop and the one whose turn had closed are recorded, so the poll presses only the one cut off mid-turn"
+expect "lost None ['rocket-pr-14']" "a stop whose prompt did not land is not recorded, so the poll asks again"
+
+echo "== a converge stopped on a question a restart closed asks it again, once =="
+out=$(py "
+import threading, time, types
+from pullman import account_mover, account_moves, sessions, workflow, workflow_poll
+from pullman.drivers import Drivers
+typed, guarded, failures = [], [], []
+def unseen(): return False
+def broken(): raise sessions.SessionError('zmx is gone')
+class Engine:
+    def wait_until_ready(self, name, timeout): return True
+    def send_prompt(self, name, text):
+        guarded.append(account_moves.is_moving(name) and threading.current_thread() is not threading.main_thread())
+        typed.append(name); return failures.pop(0)() if failures else True
+def run(pr, **over):
+    return {'pr_run': {'stop': 'needs-input', 'running': False, 'stale': False, 'at': 100.0, **over}}
+by_pr = {'1': run('1'), '2': run('2'), '3': run('3', running=True), '4': run('4', stale=True),
+         '5': run('5', stop='needs-approval'), '6': run('6'), '7': run('7'), '8': run('8'), '9': run('9'),
+         '10': run('10')}
+# Earlier sections record re-asks for some of these pull requests at the same stamp.
+for pr in by_pr: workflow.set_reasked(pr, None)
+kinds = {'8': 'main'}
+live = [sessions.Session(name='rocket-pr-' + n, pr=n, kind=kinds.get(n, 'converge'), touched=0.0) for n in by_pr]
+facts = {s.name: (False, 0.0, '❯ yes, go ahead' if s.pr == '10' else '❯ ') for s in live}
+ended = {s.name: s.pr == '7' for s in live}
+waiting = {s.name: None if s.pr == '6' else 50.0 for s in live}
+choosing = {'rocket-pr-2'}
+started = {s.name: 50.0 if s.pr == '9' else 150.0 for s in live}
+account_moves.process_table = lambda: []
+workflow_poll.running_agent = lambda sess, drivers: 'claude'
+workflow_poll.agent_started = lambda server, engine, name, driver, agent, rows: (started[name], False)
+server = types.SimpleNamespace(drivers=Drivers())
+def poll():
+    typed.clear()
+    workflow_poll.reask_lost_questions(server, Engine(), live, facts, by_pr, ended, waiting, choosing, [])
+    deadline = time.time() + 5
+    while time.time() < deadline and any(account_moves.is_moving(s.name) for s in live): time.sleep(0.02)
+    return list(typed)
+print('first', poll())
+print('guarded', guarded)
+facts['rocket-pr-10'] = (False, 0.0, '❯ ')
+print('cleared', poll())
+print('again', poll())
+by_pr['1']['pr_run']['at'] = 120.0
+print('next', poll())
+by_pr['1']['pr_run']['at'] = 130.0
+failures += [unseen, broken]
+print('retried', [poll() for _ in range(4)])
+by_pr['1']['pr_run']['at'] = 140.0
+def asked_meanwhile(server, engine, name, *rest):
+    workflow.set_reasked('1', 140.0)
+    return started[name], False
+read_started, workflow_poll.agent_started = workflow_poll.agent_started, asked_meanwhile
+print('raced', poll(), account_moves.is_moving('rocket-pr-1'))
+workflow_poll.agent_started = read_started
+by_pr['1']['pr_run']['at'] = 200.0
+print('unrestarted', poll())
+")
+expect "first ['rocket-pr-1']" "only an idle converge session restarted since its stop on a question, showing none, is asked again"
+expect "guarded [True]" "the prompt is sent off the request thread, with the session claimed"
+expect "cleared ['rocket-pr-10']" "a session with a draft in its input box is asked once the draft is gone"
+expect "again []" "each stop is asked again only once"
+expect "next ['rocket-pr-1']" "a later stop on a question is asked again"
+expect "retried [['rocket-pr-1'], ['rocket-pr-1'], ['rocket-pr-1'], []]" "a prompt that did not land or could not be sent is tried again until one lands"
+expect "raced [] False" "a stop another poll asked again meanwhile is not asked twice, and the session is released"
+expect "unrestarted []" "a stop the session's agent outlived was dismissed or answered, so it is not pressed"
 
 echo "== a launch line replayed in the leftover shell resumes, never refuses =="
 # A replayed launch line resumes, since Claude refuses a `--session-id` it already holds.
