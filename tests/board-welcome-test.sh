@@ -335,17 +335,22 @@ wait "$BOARD_PID" 2>/dev/null
 
 section "the repos GitHub does not list"
 make_checkout "$HOME/stuff/rover" "https://github.com/acme/rover.git"
+make_checkout "$HOME/old/website" "https://github.com/acme/website.git"
+session "$HOME/old/website" f
 if python3 - <<'PY'; then
 from pathlib import Path
 from pullman import welcome
 
 setup = welcome.Welcome(Path.home() / "stuff/rover")
 setup.read_checkouts()
-rows = {row["repo"]: row for row in setup.snapshot()["repos"]["list"]}
+listed = setup.snapshot()["repos"]["list"]
+rows = {row["repo"]: row for row in listed}
 assert set(rows) == {"acme/rocket", "acme/website", "acme/rover"}, rows
+assert len(rows) == len(listed), "a repo with two checkouts has two rows"
+assert set(rows["acme/website"]["at"]) == {"~/GIT/website", "~/old/website"}, rows
 assert rows["acme/rover"]["here"] and rows["acme/rover"]["at"] == ["~/stuff/rover"], rows
 PY
-    pass "the checkout it was started in is offered, wherever it is"
+    pass "the checkout it was started in is offered, wherever it is, and each repo once"
 else
     fail "the rows of unlisted repos are wrong"
 fi

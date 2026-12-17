@@ -181,11 +181,16 @@ class Welcome:
             for repo in checkout.repos:
                 at.setdefault(repo.lower(), []).append(checkout)
         known = {entry["repo"].lower() for entry in listed}
-        others = [
-            {"repo": c.repos[0], "private": False, "archived": False, "pushed_at": None}
+        others = {
+            c.repos[0].lower(): {
+                "repo": c.repos[0],
+                "private": False,
+                "archived": False,
+                "pushed_at": None,
+            }
             for c in found
             if (c.sessions or c.path == here) and not known & {repo.lower() for repo in c.repos}
-        ]
+        }
         return [
             {
                 "repo": entry["repo"],
@@ -195,7 +200,7 @@ class Welcome:
                 "sessions": sum(c.sessions for c in places),
                 "at": [shown(c.path) for c in places],
             }
-            for entry in (*listed, *others)
+            for entry in (*listed, *others.values())
             if not entry["archived"]
             for places in (at.get(entry["repo"].lower(), []),)
         ]
