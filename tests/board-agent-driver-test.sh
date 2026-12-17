@@ -1122,6 +1122,26 @@ driver.stop()
 refused(CodexDriver("rocket-cl-35", **argvs("turn")), "x")
 print("ok")'
 
+probe "a mode Claude changes to by itself is saved as the mode of the session, and a status that names none or an unknown one is not" '
+steps = [json.loads(line) for line in (CLAUDE / "turn.ndjson").read_text().splitlines()]
+result = next(s for s in steps if s["msg"]["type"] == "result")
+def status(**fields):
+    return {"dir": "in", "msg": {"type": "system", "subtype": "status", "status": None, **fields}}
+script = home / "own-mode.ndjson"
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:6] + [status(permissionMode="acceptEdits"), status(), status(permissionMode="yolo"), result]))
+claude = fake("turn")
+claude["claude"][2] = str(script)
+driver = ClaudeDriver("rocket-cl-49", **claude)
+driver.open(WORK, mode={"permission_mode": "plan"})
+if agent_driver.load_meta("rocket-cl-49")["mode"] != {"permission_mode": "plan"}:
+    raise SystemExit("opened with " + repr(agent_driver.load_meta("rocket-cl-49")))
+driver.send("Go ahead.")
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+if agent_driver.load_meta("rocket-cl-49")["mode"] != {"permission_mode": "acceptEdits"} or controls("set_permission_mode"):
+    raise SystemExit("saved " + repr(agent_driver.load_meta("rocket-cl-49")) + " after " + repr(sent()))
+driver.stop()
+print("ok")'
+
 probe "a resume passes --resume, the models come from Claude, and a Claude that dies reads as exited" '
 transcript(SID)
 driver = ClaudeDriver("rocket-cl-4", **fake("resume", "--then-die", "API Error: the connection broke"))

@@ -839,6 +839,12 @@ class ClaudeSession(Emitter):
         elif subtype == "commands_changed":
             self._commands = message.get("commands") or []
             self._list_skills()
+        elif subtype == "status":
+            # Claude also changes its mode by itself, such as when a plan is approved.
+            mode = message.get("permissionMode")
+            if mode in config.PERMISSION_MODES and mode != self.mode.get("permission_mode"):
+                self.mode = {"permission_mode": mode}
+                self._save()
         elif subtype == "task_started":
             task, item = message.get("task_id"), message.get("tool_use_id")
             if isinstance(task, str) and isinstance(item, str):
