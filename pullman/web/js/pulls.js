@@ -209,11 +209,12 @@ function renderPullBar() {
 const rowState = ([text, glyph, tone], title = "") =>
   `<span class="lst${tone ? ` ${tone}` : ""}"${title ? ` title="${esc(title)}"` : ""}>${filterIcon(glyph)}${text}</span>`;
 
-/* What stands between a row and its merge: a conflict first, then the review. */
+/* What stands between a row and its merge: a conflict first, then the review. A row without
+   `additions` is one whose facts GitHub did not answer, so its review is unknown. */
 function pullReviewHTML(r) {
   if (r.state === "open" && r.conflict) return rowState(["Merge conflict", "conflict", "bad"]);
   if (PULL_REVIEWS[r.review] && (r.state === "open" || r.review !== "REVIEW_REQUIRED")) return rowState(PULL_REVIEWS[r.review]);
-  return r.state === "open" ? rowState(["No review required", "none", "off"]) : "";
+  return r.state === "open" && r.additions != null ? rowState(["No review required", "none", "off"]) : "";
 }
 
 function pullChecksHTML(r) {

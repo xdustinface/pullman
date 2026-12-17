@@ -145,6 +145,8 @@ document.querySelectorAll = sel => sel === "[data-pull-count]" ? [tab] : [];
   const drawn = over => pullRowHTML(row(5, over), false);
   check("a conflict shows before the review", drawn({ conflict: true }).includes("Merge conflict") && !drawn({ conflict: true }).includes("Approved"));
   check("a merged one shows no review it was waiting for", !drawn({ state: "merged", review: "REVIEW_REQUIRED" }).includes("Review required"));
+  check("an open one that needs no review says so, but not when its facts could not be read",
+    drawn({ review: "" }).includes("No review required") && !drawn({ review: "", additions: null }).includes("No review required"));
   check("checks still running say how many are done",
     drawn({ checks: "pending", check_counts: { passed: 5, failed: 0, running: 2 } }).includes("5 of 7 checks done"));
   check("a branch off the trunk names where it goes", drawn({ base: "next" }).includes("fix/web → next") && !drawn({}).includes("→"));
