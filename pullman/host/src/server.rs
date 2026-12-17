@@ -12,6 +12,7 @@ use hyper::body::Incoming;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::auth::{self, Secrets, TOKEN_HEADER, TOKEN_PARAM};
@@ -182,31 +183,9 @@ struct StartRequest {
 }
 
 async fn start_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
-    // A form cannot send JSON without a preflight, so a page elsewhere cannot start a board.
-    if text(req.headers(), header::CONTENT_TYPE.as_str())
-        .and_then(|t| t.split(';').next())
-        .map(str::trim)
-        != Some("application/json")
-    {
-        return error(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "a POST to the host must be application/json",
-        );
-    }
-    let Ok(body) = Limited::new(req.into_body(), MAX_BODY_BYTES)
-        .collect()
-        .await
-    else {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "the request body is too large or cut off",
-        );
-    };
-    let Ok(StartRequest { name }) = serde_json::from_slice(&body.to_bytes()) else {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "the request body must be {\"name\": \"<board>\"}",
-        );
+    let StartRequest { name } = match json_body(req, "{\"name\": \"<board>\"}").await {
+        Ok(body) => body,
+        Err(res) => return res,
     };
     let Some(board) = find(host, &name) else {
         return error(
@@ -224,6 +203,39 @@ async fn start_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
         ),
         Err(why) => error(StatusCode::CONFLICT, &why),
     }
+}
+
+/// Reads a POST's JSON body, or answers why it cannot. `shape` says what the body must be.
+async fn json_body<T: DeserializeOwned>(
+    req: Request<Incoming>,
+    shape: &str,
+) -> Result<T, Response<Body>> {
+    // A form cannot send JSON without a preflight, so a page elsewhere cannot send this.
+    if text(req.headers(), header::CONTENT_TYPE.as_str())
+        .and_then(|t| t.split(';').next())
+        .map(str::trim)
+        != Some("application/json")
+    {
+        return Err(error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "a POST to the host must be application/json",
+        ));
+    }
+    let Ok(body) = Limited::new(req.into_body(), MAX_BODY_BYTES)
+        .collect()
+        .await
+    else {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "the request body is too large or cut off",
+        ));
+    };
+    serde_json::from_slice(&body.to_bytes()).map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            &format!("the request body must be {shape}"),
+        )
+    })
 }
 
 fn find(host: &Host, name: &str) -> Option<Board> {
