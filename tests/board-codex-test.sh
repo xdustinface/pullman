@@ -419,6 +419,26 @@ for bad in (agents.CODEX_PREFIX + str(uuid.uuid4()), "codex:../../etc/passwd", "
         raise SystemExit("rendered " + repr(bad))
 print("ok")'
 
+probe "a Codex conversation from a terminal reads back as turns of its messages, after the ones the log holds" "$CODEX_RECORDS"'
+from pullman import agent_driver
+from pullman.saved_events import CODEX_MESSAGES_ONLY, saved_events
+cid = rollout(tree, "the first ask", more=[said("user", "the first ask"), said("assistant", "done"), said("user", "go on"), said("assistant", "done"), said("user", "go on"), said("assistant", "all of it")])
+read = lambda events: [(e["type"], e.get("text") or e.get("status") or e.get("state")) for e in events]
+tail = [("message", "go on"), ("message", "all of it"), ("turn.end", "completed"), ("state", "exited")]
+whole, logged = saved_events("rocket-pr-41", cid, tree)
+if read(whole)[0] != ("notice", CODEX_MESSAGES_ONLY) or read(whole)[-4:] != tail or logged:
+    raise SystemExit("read back " + repr(read(whole)))
+turns = [e["turn"] for e in whole if e["type"] == "turn.end"]
+if len(turns) != len(set(turns)) or len(turns) != sum(e.get("role") == "user" for e in whole):
+    raise SystemExit("the turns were " + repr(turns))
+log = agent_driver.EventLog(agent_driver.log_path("rocket-pr-41"))
+for role, text in (("user", "the first ask"), ("assistant", "done"), ("user", "go on"), ("assistant", "done")):
+    log.append("rocket-pr-41", "message", {"turn": "t", "item": "i%d" % log.seq, "role": role, "text": text})
+events, logged = saved_events("rocket-pr-41", cid, tree)
+if read(events)[4:] != [("notice", CODEX_MESSAGES_ONLY), *tail] or logged != 4:
+    raise SystemExit("after the log it read " + repr(read(events)))
+print("ok")'
+
 probe "a Codex context is its last count, and a count with nothing counted yet is passed over" "$CODEX_RECORDS"'
 import os
 fresh = rollout(tree, "hello", more=[event("token_count", info=None, rate_limits={})])

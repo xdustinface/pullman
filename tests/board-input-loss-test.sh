@@ -63,8 +63,8 @@ grep -qF 'const REVIVE_WITHIN_SECONDS' "$HTML" ||
   fail "the revive-on-open window is gone, so any conversation however old is revived on sight"
 
 # The most recently written conversation wins over any preferred kind.
-awk '/function reviveOnOpen\(/,/^}/' "$HTML" | contains -F 'ages[a.kind] - ages[b.kind]' ||
-  fail "reviveOnOpen does not pick the most recently written conversation"
+awk '/function newestSaved\(/,/^}/' "$HTML" | contains -F 'ages[a.kind] - ages[b.kind]' ||
+  fail "newestSaved does not pick the most recently written conversation"
 
 [ "$FAILURES" -eq 0 ] && pass "no path discards typed input without saying so"
 finish

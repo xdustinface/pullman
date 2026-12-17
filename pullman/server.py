@@ -67,7 +67,7 @@ from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
 from .actions.claude import consume_fresh as actions_consume_fresh
-from .actions.claude import conversation_age, conversation_cwd
+from .actions.claude import conversation_age, conversation_cwd, driver_mode, saved_conversation
 from .actions.common import ActionError, ActionResult, pr_number
 from .actions.desktop import (
     attach_terminal,
@@ -108,6 +108,7 @@ from .providers.github import (
     SEARCH_CAP,
 )
 from .providers.issues import CLOSE_REASONS
+from .saved_events import saved_events
 from .snapshot import Board
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
@@ -1360,15 +1361,12 @@ in <code>{path}</code>.</p></main>
         record = workflow._load(pr)
         # Every resumable kind is listed, since a reclaimed session's conversation is
         # otherwise unreachable. Claude files each one under the directory it ran in.
-        board = self.server.board
-        worktree = (board.pull(pr) or {}).get("worktree")
-        tree = Path(worktree) if worktree else None
-        # Also the main checkout, where a task session launches before it makes its worktree.
-        home = todos.main_checkout(board.cfg.repo_root)
-        where = tree if tree and tree.is_dir() else home
+        where, home = self._conversation_homes(pr)
         self._json(
             HTTPStatus.OK,
             {
+                # The permission mode a new session of each agent starts in.
+                "modes": {agent: driver_mode(agent) for agent in (agents.CLAUDE, agents.CODEX)},
                 "review": record.get("review") or {},
                 "text": workflow.review_text(pr),
                 # Seconds since each conversation was last written.
@@ -1379,6 +1377,39 @@ in <code>{path}</code>.</p></main>
                 },
             },
         )
+
+    def _conversation_homes(self, pr: str) -> tuple[Path, Path]:
+        """Returns where a pull request's sessions run, and the main checkout, where a work
+        session launches before it makes its worktree."""
+        board = self.server.board
+        worktree = (board.pull(pr) or {}).get("worktree")
+        tree = Path(worktree) if worktree else None
+        home = todos.main_checkout(board.cfg.repo_root)
+        return (tree if tree and tree.is_dir() else home), home
+
+    def _saved(self, query: dict) -> None:
+        """Returns a conversation no agent runs: rendered for a terminal of `cols` columns, or
+        without `cols` as the agent view's events. Starts nothing."""
+        pr = pr_number((query.get("pr") or [""])[0])
+        kind = (query.get("kind") or [""])[0]
+        if kind not in RESUMABLE_KINDS:
+            raise ActionError(f"kind must be one of {', '.join(RESUMABLE_KINDS)}")
+        launch = saved_conversation(pr, kind, *self._conversation_homes(pr))
+        if launch is None:
+            raise ActionError("there is no saved conversation", HTTPStatus.NOT_FOUND)
+        found = {"agent": launch.agent}
+        cols = (query.get("cols") or [""])[0]
+        if cols:
+            width = min(int(cols), 500) if cols.isdecimal() else 0
+            found["text"] = conversations.transcript_text(
+                launch.conversation, width=width, live=False
+            )
+        else:
+            name = sessions.session_name(pr, kind)
+            events = saved_events(name, launch.conversation, launch.cwd)
+            found |= {"session": name, "events": events}
+            found |= {"model": launch.model, "mode": driver_mode(launch.agent)}
+        self._json(HTTPStatus.OK, found)
 
     def _gate(self, payload: dict) -> None:
         board = self.server.board
@@ -2243,6 +2274,7 @@ in <code>{path}</code>.</p></main>
         "/api/workflow": _workflow,
         "/api/review": _review,
         "/api/artifacts": _artifacts,
+        "/api/saved": _saved,
         "/api/backlog": _backlog,
         "/api/pr-commits": _pr_commits,
         "/api/pr-commit": _pr_commit,

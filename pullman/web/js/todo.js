@@ -424,12 +424,16 @@ function workPrefixCommand() {
   return (((state && state.project) || {}).work_prefix || "").trim();
 }
 
-/* The agent the sheet's model runs on. No model is Claude, as on the board. */
-function composeAgent() {
-  const id = (el("todo-model") || { value: "" }).value || composeSetting("model") || "";
-  const found = boardModels(composeState()).find(m => m.id === id);
+/* The agent model `id` runs on, the board's default model without one. No model is Claude,
+   as on the board. `models` and `standard` are another repo's list and default. */
+function modelAgent(id, models = boardModels(), standard = boardSetting("model")) {
+  const found = models.find(m => m.id === (id || standard || ""));
   return found ? found.agent : "claude";
 }
+
+/* The agent the sheet's model runs on. */
+const composeAgent = () => modelAgent((el("todo-model") || { value: "" }).value,
+  boardModels(composeState()), composeSetting("model"));
 
 function composeSigil() {
   return (AGENT_SPECS[composeAgent()] || AGENT_SPECS.claude).sigil;
@@ -440,10 +444,10 @@ function composeCall(cmd) {
   return /^[/$][A-Za-z0-9]/.test(cmd) ? composeSigil() + cmd.slice(1) : cmd;
 }
 
-/* The commands and skills the sheet's agent last listed on the sheet's board. */
-function composeSkills() {
-  const state = composeState();
-  return ((state && state.skills) || {})[composeAgent()] || [];
+/* The commands and skills the sheet's agent last listed on the sheet's board, or `agent` on
+   the board `state` is of. */
+function composeSkills(agent = composeAgent(), state = composeState()) {
+  return ((state && state.skills) || {})[agent] || [];
 }
 
 /* A saved card's command and the text after it. A plain card starts with a command only

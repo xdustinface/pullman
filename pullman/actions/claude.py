@@ -319,12 +319,13 @@ def _codex_launch(
 ) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
-    `mode` is the mode the session keeps, or None for the board's prompts setting. Prompts off
-    skips Codex's approvals and sandbox, as it skips Claude's permission prompts. Otherwise
-    Codex's own config decides. A resumed thread keeps its model. Codex runs inline, as Claude
-    does, because the page shows the saved conversation only above a normal screen. A `brief`
-    becomes the new thread's developer instructions, read from its file to keep the line short.
-    `before` runs first, once `board_env` has exported the board's environment.
+    `mode` is the mode the session keeps or was picked for it, or None for the board's prompts
+    setting. Prompts off skips Codex's approvals and sandbox, as it skips Claude's permission
+    prompts. Otherwise Codex's own config decides. A resumed thread keeps its model unless
+    `model` names another. Codex runs inline, as Claude does, because the page shows the saved
+    conversation only above a normal screen. A `brief` becomes the new thread's developer
+    instructions, read from its file to keep the line short. `before` runs first, once
+    `board_env` has exported the board's environment.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home)
@@ -336,7 +337,7 @@ def _codex_launch(
     # Codex stops on a menu before the session starts.
     words.append("--no-daemon")
     words += _codex_mode_flags(mode)
-    chosen = None if resume else agents.codex_model(_chosen_model(model))
+    chosen = agents.codex_model(settings.clean_model(model) if resume else _chosen_model(model))
     if chosen:
         words += ["-m", chosen]
     if brief:
@@ -514,8 +515,8 @@ class Launch:
 
     `conversation` is the id resumed, or the id a new Claude conversation starts under. A new
     Codex conversation has none until Codex names it. `model` is the card's model, or the one
-    a resumed Claude conversation already ran on. `mode` is the permission mode it opens in, or
-    None for the board's prompts setting. `record` is what to record once it runs.
+    a resumed Claude conversation already ran on. `mode` is the permission mode it opens in, kept
+    or picked, or None for the board's prompts setting. `record` is what to record once it runs.
     """
 
     pr: str
@@ -553,6 +554,15 @@ def plan_launch(
         return launch
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
+
+
+def saved_conversation(pr: str, kind: str, cwd: Path, home: Path | None = None) -> Launch | None:
+    """Returns the launch that would resume this kind's conversation, or None without one."""
+    try:
+        launch = _plan_conversation(pr, kind, cwd, False, home, None, None, None, None)
+    except UnreadableState as exc:
+        raise ActionError(str(exc), 409) from exc
+    return launch if launch.resume else None
 
 
 def record_launch(record: Callable[[], None] | None) -> None:
@@ -595,7 +605,12 @@ def _save_prompt(name: str, prompt: str, folder: str = LAUNCH_PROMPTS_SUBDIR) ->
 
 
 def _codex_start(
-    pr: str, kind: str, model: object, prompt: str | None, brief: Path | None = None
+    pr: str,
+    kind: str,
+    model: object,
+    prompt: str | None,
+    brief: Path | None = None,
+    mode: dict | None = None,
 ) -> str:
     """Returns the line that starts a new Codex conversation, on `prompt` when given.
 
@@ -604,10 +619,10 @@ def _codex_start(
     never sends the first prompt again.
     """
     if not prompt:
-        return _codex_launch(model, brief=brief)
+        return _codex_launch(model, mode=mode, brief=brief)
     path = _state_word(_save_prompt(f"{pr}-{kind}-{uuid.uuid4().hex[:12]}", prompt))
     before = f'if [ -e {path} ]; then set -- -- "$(cat {path})"; rm -f {path}; else set --; fi; '
-    return f'{_codex_launch(model, brief=brief, before=before)} "$@"'
+    return f'{_codex_launch(model, mode=mode, brief=brief, before=before)} "$@"'
 
 
 def _plan_conversation(
@@ -689,7 +704,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     """
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.agent == agents.CODEX:
-        model = None if launch.conversation else _chosen_model(launch.model)
+        model = launch.model if launch.conversation else _chosen_model(launch.model)
         home = _account_home(agents.CODEX)
         args: dict = {"env": dict(board_env_pairs(name)), "home": str(home)}
         # A resumed thread already holds its developer instructions.
@@ -731,9 +746,9 @@ def _terminal_line(launch: Launch) -> str:
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
     if launch.agent == agents.CODEX:
         if cid:
-            line = _codex_launch(resume=agents.codex_id(cid), mode=launch.mode)
+            line = _codex_launch(launch.model, agents.codex_id(cid), launch.mode)
             return f"{line}{_prompt_words(pr, kind, prompt)}"
-        return _codex_start(pr, kind, launch.model, prompt, launch.brief)
+        return _codex_start(pr, kind, launch.model, prompt, launch.brief, launch.mode)
     if launch.resume:
         cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
         return f"{cmd} --resume {cid}{_prompt_words(pr, kind, prompt)}"

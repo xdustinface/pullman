@@ -2031,6 +2031,32 @@ div.agworkh:hover { background: none; }
 .vnow { flex: none; width: 68px; text-align: right; font-size: 11.5px; color: var(--ink2); }
 .vpeak { flex: none; width: 92px; text-align: right; font-size: 11px; color: var(--faint); }
 
+/* The session box while no agent runs: the saved terminal conversation over the line that
+   carries it on, the start card, and the empty agent view. */
+.restbox { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.restterm { position: relative; flex: 1; min-height: 0; }
+.restbar { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--surf); font-size: 12.5px; color: var(--mut); }
+.restbar .sp { flex: 1; }
+.restbar .linkbtn { font-size: 12.5px; }
+.restbar .rbtn { display: inline-flex; align-items: center; gap: 7px; }
+.restbar .rbtn .mono { font-size: 11px; font-weight: 400; opacity: .75; }
+.restbar .rbtn .plogo { color: inherit; }
+.startstage { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px; padding: 24px; overflow: auto; }
+.startstage > .savednote, .startstage > .savedreview { flex: none; width: min(680px, 100%); max-height: 40%; }
+.startcard { position: relative; flex: none; width: min(640px, 100%); }
+.startcard .composehead { display: block; }
+.startcard .composehead span { display: block; margin-top: 2px; font: 400 12.5px/1.5 var(--ui); color: var(--mut); }
+.startcard .composechip > span { display: inline-grid; }
+.startcard .composechip select { field-sizing: content; }
+.startcard .composefield textarea { min-height: 110px; resize: none; }
+.startcard .composecmd b { display: inline-flex; align-items: center; }
+.agscroll { position: relative; }
+.restempty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 13px; line-height: 1.55; color: var(--mut); }
+.restempty > div { max-width: 440px; }
+.restempty .plogo { display: inline-grid; width: 28px; height: 28px; margin-bottom: 10px; }
+.restempty h3 { margin: 0 0 6px; font: 600 15px/1.4 var(--ui); color: var(--ink); }
+.restempty p { margin: 0; }
+.agview .cpnote .linkbtn { flex: none; font-size: 11.5px; }
 .savednote { padding: 8px 4px 4px; color: var(--mut); font-size: 12px; }
 .savedreview { margin: 0; padding: 6px 4px 10px; overflow: auto; max-height: calc(100% - 40px);
   font-family: var(--mono);

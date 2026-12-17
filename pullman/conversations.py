@@ -726,38 +726,39 @@ def codex_entry(obj: object) -> tuple[str, str] | None:
     return (role, text) if text else None
 
 
-def codex_entries(cid: str) -> list[tuple[str, str]]:
-    """Returns a Codex conversation's `(role, text)` messages, oldest first.
+def codex_messages(cid: str) -> list[tuple[str, str, float | None]]:
+    """Returns a Codex conversation's `(role, text, time)` messages, oldest first.
 
     The rollout is only appended to. A turn taken back stays in it, followed by a record
     saying how many of the latest turns were dropped. Raises OSError as `records` does.
     """
-    entries: list[tuple[str, str]] = []
+    entries: list[tuple[str, str, float | None]] = []
     for obj in records(cid):
         rollback = _codex_payload(obj, "thread_rolled_back")
         turns = rollback.get("num_turns") if rollback else None
         if isinstance(turns, int) and turns > 0:
-            starts = [i for i, (role, _) in enumerate(entries) if role == "user"]
+            starts = [i for i, (role, *_) in enumerate(entries) if role == "user"]
             del entries[starts[-turns] if turns <= len(starts) else 0 :]
             continue
         entry = codex_entry(obj)
         if entry is not None:
-            entries.append(entry)
+            entries.append((*entry, entry_time(obj)))
     return entries
 
 
-def transcript_text(cid: str, screen: str = "", width: int = 0) -> str:
+def transcript_text(cid: str, screen: str = "", width: int = 0, live: bool = True) -> str:
     """Returns the conversation as `--resume` would reprint it, rendered for a terminal.
 
     A pty's scrollback misses the middle of long messages. Lines end in `\r\n` for a raw
-    terminal. Empty when nothing is found, so the caller can fall back.
+    terminal. Empty when nothing is found, so the caller can fall back. `live` ends it with
+    the line that parts it from the running session below.
     """
     if not cid:
         return ""
     codex = agents.of_conversation(cid) == agents.CODEX
     entries = []
     with contextlib.suppress(OSError):
-        entries = codex_entries(cid) if codex else _claude_entries(cid)
+        entries = [e[:2] for e in codex_messages(cid)] if codex else _claude_entries(cid)
     parts = [f"\x1b[1m❯ {text}\x1b[0m" if role == "user" else text for role, text in entries]
     if not parts:
         return ""
@@ -770,5 +771,6 @@ def transcript_text(cid: str, screen: str = "", width: int = 0) -> str:
         rendered = rendered[-TRANSCRIPT_TEXT_MAX:]
     # Drawn last, so the seam and the cap work on plain source without escape codes.
     rendered = render_markdown(rendered, width or 100)
-    rendered += "\n\n\x1b[2m── saved conversation above · live session below ──\x1b[0m\n"
+    if live:
+        rendered += "\n\n\x1b[2m── saved conversation above · live session below ──\x1b[0m\n"
     return rendered.replace("\n", "\r\n")

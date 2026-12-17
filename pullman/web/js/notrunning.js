@@ -1,0 +1,315 @@
+"use strict";
+/* The session box of a pull request no agent runs for. It shows the last conversation in
+   full, or where a new one starts, and opening it starts nothing by itself. The reader's
+   first message starts the session. */
+
+/* Conversations that can be brought back, and the action that does it. `review` and
+   `converge` start a fresh conversation from their own button, so they need a way back to
+   the old one. */
+const REOPENABLE = [
+  { kind: "main", action: "open" },
+  { kind: "review", action: "reopen-review" },
+  { kind: "converge", action: "reopen-converge" },
+];
+
+/* How recently a conversation must have been written to be revived just by
+   opening its pull request, so browsing does not start a Claude for old work. */
+const REVIVE_WITHIN_SECONDS = 12 * 60 * 60;
+
+/* The most recently written conversation, which is the one to carry on, or null. */
+function newestSaved(ages) {
+  return REOPENABLE.filter(r => ages[r.kind] != null)
+    .sort((a, b) => ages[a.kind] - ages[b.kind])[0] || null;
+}
+
+/* The conversation to revive on sight, when it is recent enough to be work in progress. */
+function reviveOnOpen(ages) {
+  const last = newestSaved(ages);
+  return last && ages[last.kind] <= REVIVE_WITHIN_SECONDS ? last : null;
+}
+
+const savedReview = text => `<pre class="savedreview">${esc(text)}</pre>`;
+
+/* Fills the session box of the open pull request, which has no live session. */
+async function showNoSession() {
+  const pr = PRVIEW;
+  closeTerminal();
+  const host = el("pv-term");
+  if (!host) return;
+  let saved = {};
+  try {
+    const res = await fetch(`${API}review?pr=${encodeURIComponent(pr)}`);
+    if (res.ok) saved = await res.json() || {};
+  } catch (err) { /* a new session can still be started */ }
+  // The reader may have moved on, or a terminal mounted during the fetch.
+  if (PRVIEW !== pr || shownSession() || !host.isConnected) return;
+  const ages = saved.resumable && typeof saved.resumable === "object" ? saved.resumable : {};
+  const review = saved.text && (saved.review || {}).verdict ? saved.text : "";
+
+  // Recent work is revived on sight, without a button. Once per pull request, so
+  // the poll re-running this cannot stack a second launch.
+  const revive = reviveOnOpen(ages);
+  if (revive && PRVIEW_REVIVED !== pr) {
+    PRVIEW_REVIVED = pr;
+    host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>${review ? savedReview(review) : ""}`;
+    if (!await prAction(revive.action, "", false) && PRVIEW === pr && !shownSession()) showNoSession();
+    return;
+  }
+
+  // What the box starts: the `action`, the conversation's `age` when it has one, the `modes`
+  // a new session starts in by agent, and what the reader picked.
+  const rest = { pr, review, modes: saved.modes || {}, action: "open", picks: {}, age: null, starting: false };
+  const last = newestSaved(ages);
+  if (last && await showSaved(host, Object.assign({}, rest, { action: last.action, age: ages[last.kind] }), last.kind)) return;
+  // The conversation could not be read, so a new one is all that is left to offer.
+  if (PRVIEW === pr && !shownSession() && host.isConnected) showStart(host, rest);
+}
+
+/* Shows the saved conversation of session `kind` in the view Settings chose. Returns false
+   when the board has none to show. */
+async function showSaved(host, rest, kind) {
+  const inAgent = agentViewOn();
+  const query = { pr: rest.pr, kind };
+  let term = null;
+  if (!inAgent) {
+    if (typeof Terminal === "undefined") return false;
+    host.innerHTML = `<div class="restbox"><div class="restterm" id="rest-term"></div><div class="restbar" id="rest-bar"></div></div>`;
+    openTerm(el("rest-term"), true);
+    term = TERM;
+    // The board wraps the text to the width, which is known once the font is measured.
+    await new Promise(whenFontsReady);
+    if (TERM !== term) return true;
+    fitTerminal();
+    query.cols = TERM.cols;
+  }
+  let found = null;
+  try {
+    const res = await fetch(`${API}saved?${new URLSearchParams(query)}`);
+    if (res.ok) found = await res.json();
+  } catch (err) { /* told by the view that starts a new one */ }
+  if (PRVIEW !== rest.pr || !host.isConnected || (inAgent ? shownSession() : TERM !== term)) return true;
+  if (!found) { closeTerminal(); return false; }
+  rest.agent = found.agent;
+  if (!inAgent) {
+    // The cursor is hidden, since nothing can be typed here.
+    TERM.write(`${found.text}\x1b[?25l`);
+    TERM_OBSERVER = window.ResizeObserver ? new ResizeObserver(() => fitTerminal()) : null;
+    if (TERM_OBSERVER) TERM_OBSERVER.observe(el("rest-term"));
+    restBar(host, rest);
+    return true;
+  }
+  mountAgentView(host, { session: found.session, agent: found.agent, model: found.model || "", mode: found.mode,
+    models: agentModels(found.agent, found.model), events: found.events, rest });
+  return true;
+}
+
+/* The line under a saved terminal conversation, with the button that carries it on. */
+function restBar(host, rest) {
+  const name = AGENT_SPECS[rest.agent].name;
+  const bar = el("rest-bar");
+  bar.innerHTML = `<span class="chip">not running</span><span>Last written ${esc(fmtShort(rest.age))} ago.</span>
+    <span class="sp"></span><button class="linkbtn" id="rest-new">New conversation</button>
+    <button class="rbtn go" id="rest-go" title="Brings ${esc(name)} back on this conversation">${providerLogo(rest.agent, name)}Continue <span class="mono">↵</span></button>`;
+  const go = el("rest-go");
+  const start = async () => {
+    if (go.disabled) return;
+    go.disabled = true;
+    if (!await prAction(rest.action, "", true)) go.disabled = false;
+  };
+  go.addEventListener("click", start);
+  el("rest-new").addEventListener("click", () => showStart(host, restAnew(rest)));
+  TERM.attachCustomKeyEventHandler(ev => {
+    if (ev.type === "keydown" && ev.key === "Enter") start();
+    return ev.key !== "Enter";
+  });
+  if (caretFreeFor(host)) go.focus({ preventScroll: true });
+}
+
+/* `rest` for a new conversation beside the one it shows. */
+const restAnew = rest => Object.assign({}, rest, { action: "open", age: null, picks: {}, review: "", anew: true });
+
+/* What a start sends along: the first message and what the reader picked. */
+const restPicks = (rest, text) => Object.assign({}, rest.picks, text ? { text } : {}, rest.anew ? { new: true } : {});
+
+/* Where a pull request's new session runs, as HTML. */
+function restWhere(rest) {
+  const p = prByNumber(rest.pr) || {};
+  return p.worktree && p.branch ? `in <code>${esc(p.branch)}</code>'s worktree` : "in the main checkout";
+}
+
+const restModels = rest => modelOptions(rest.picks.model, `Board default${
+  boardSetting("model") ? ` · ${modelName(boardSetting("model"))}` : ""}`);
+
+/* Takes a picked model. Returns whether another agent runs it, whose modes differ. */
+function restPickModel(rest, id) {
+  const before = modelAgent(rest.picks.model);
+  if (id) rest.picks.model = id; else delete rest.picks.model;
+  rest.agent = modelAgent(id);
+  if (rest.agent === before) return false;
+  delete rest.picks.mode;
+  return true;
+}
+
+/* Shows where a session that never ran starts: the agent view with nothing in it yet, or
+   the start card where Settings chose the terminal. */
+function showStart(host, rest) {
+  closeTerminal();
+  rest.agent = modelAgent(rest.picks.model);
+  if (!agentViewOn()) { startCard(host, rest); return; }
+  const spec = AGENT_SPECS[rest.agent];
+  mountAgentView(host, { session: `${sessionNames().pr_prefix}${rest.pr}`, agent: rest.agent, model: "",
+    mode: rest.picks.mode || rest.modes[rest.agent], models: [], rest });
+  el("agv-model").innerHTML = restModels(rest);
+  el("agv-in").placeholder = `Your first message to ${spec.name}. ${spec.sigil} for a skill.`;
+}
+
+// ---------------------------------------------------------------------------
+// In the agent view
+// ---------------------------------------------------------------------------
+/* Draws over the agent view what a session that is not running changes in it. */
+function restDraw(v) {
+  const { rest } = v, name = esc(v.spec.name), old = rest.age != null;
+  const back = rest.anew ? `<button class="linkbtn" data-agact="rest-back">Back to the last conversation</button>` : "";
+  el("agv-note").innerHTML = rest.starting
+    ? `<span class="chip accent">starting</span><span>${old ? `Bringing ${name} back` : `Starting ${name}`}…</span>`
+    : old
+    ? `<span class="chip">not running</span><span>Last written ${esc(fmtShort(rest.age))} ago. Your message brings it back and continues this conversation.</span>
+      <button class="linkbtn" data-agact="rest-new">New conversation</button>`
+    : `<span class="chip">not started</span><span>Sending starts ${name} ${restWhere(rest)}.</span>${back}`;
+  el("agv-send").disabled = rest.starting;
+  if (old) el("agv-in").placeholder = `Continue the conversation. Sending brings ${v.spec.name} back.`;
+  if (v.m.turns.length || rest.starting) return;
+  el("agv-col").innerHTML = rest.review
+    ? `<div class="savednote">The finished review's output, kept after its session ended. Your first message starts a new session.</div>${savedReview(rest.review)}`
+    : `<div class="restempty"><div>${providerLogo(rest.agent, v.spec.name)}<h3>Nothing is running on #${esc(rest.pr)}</h3>
+      <p>Your first message starts ${name} ${restWhere(rest)}. Pick its model below first if you like.</p></div></div>`;
+}
+
+/* The agent view's controls that act differently while nothing runs. Returns whether `act`
+   was one of them. */
+function restAct(act, data, v) {
+  const { rest } = v;
+  // Kept in the composer, since the first message is still on its way.
+  if (act === "send") return rest.starting;
+  if (act === "rest-new") showStart(v.host, restAnew(rest));
+  else if (act === "rest-back") showNoSession();
+  else if (act === "model" && rest.age != null) {
+    v.model = data.value;
+    if (data.value) rest.picks.model = data.value; else delete rest.picks.model;
+  } else if (act === "model") {
+    if (restPickModel(rest, data.value)) showStart(v.host, rest);
+  } else if (act === "mode") {
+    v.mode = data.value;
+    rest.picks.mode = v.spec.modeOf(data.value);
+  } else return false;
+  return true;
+}
+
+/* Starts the session of view `v` on `text`. The message waits in Up next meanwhile, where the
+   session's own view shows it until its turn starts. */
+async function restStart(v, text) {
+  const { rest } = v;
+  rest.starting = true;
+  v.queued = [text];
+  v.m = Object.assign(agentFold(v.events), { state: "starting" });
+  agentRender();
+  const ok = await prAction(rest.action, "", true, restPicks(rest, text));
+  if (ok || AGENT_VIEW !== v) return;
+  rest.starting = false;
+  v.queued = [];
+  v.m = agentFold(v.events);
+  el("agv-in").value = text;
+  agentKeepDraft();
+  agentRender();
+  agentFitComposer();
+}
+
+// ---------------------------------------------------------------------------
+// The start card, in the terminal's place
+// ---------------------------------------------------------------------------
+/* The card a terminal session starts from, built like the New work prompt. */
+function startCard(host, rest) {
+  // The command the first message starts with, without its sigil, and the marked row of the list.
+  let cmd = "", at = 0;
+  host.innerHTML = `<div class="startstage">
+    ${rest.review ? `<div class="savednote">The finished review's output, kept after its session ended.</div>${savedReview(rest.review)}` : ""}
+    <div class="composecard startcard" id="start-card">
+    <div class="composehead">Start a session on #${esc(rest.pr)}<span>Runs ${restWhere(rest)}, in the terminal</span></div>
+    <div class="composefield"><span class="composecmd" id="start-cmd" hidden><b class="mono" id="start-cmd-name"></b><button class="composecmd-x"
+        id="start-cmd-x" title="Remove the command" aria-label="Remove the command"><svg viewBox="0 0 16 16" fill="none"
+        stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></span>
+      <textarea id="start-text" rows="3"></textarea><div class="sk" id="start-skills" hidden></div></div>
+    <div class="composeprops">
+      <label class="composechip" title="Which model the session runs on"><span id="start-logo"></span><select id="start-model" aria-label="Model">${restModels(rest)}</select></label>
+      <label class="composechip" title="What the session may do without asking">${SHIELD_SVG}<select id="start-mode" aria-label="Permissions"></select></label>
+    </div>
+    <div class="composeacts composefoot"><span class="composehint">Empty starts it with nothing typed</span><span class="sp"></span>
+      ${rest.anew ? `<button class="rbtn" id="start-back">Back</button>` : ""}
+      <button class="rbtn go" id="start-go"><span id="start-word"></span> <span class="mono" data-keycap="start">${esc(shortcutLabel("start"))}</span></button></div>
+  </div></div>`;
+  const box = el("start-text"), list = el("start-skills"), go = el("start-go");
+  const spec = () => AGENT_SPECS[rest.agent];
+  const matches = () => (cmd ? null : skillMatches(composeSkills(rest.agent, STATE), spec().sigil, box.value)) || [];
+  const drawSkills = () => {
+    const found = matches();
+    list.hidden = !found.length;
+    at = Math.min(at, Math.max(0, found.length - 1));
+    if (found.length) renderSkillList(list, found, spec().sigil, at, s => `data-start-cmd="${esc(s.name)}"`);
+  };
+  const draw = () => {
+    el("start-logo").innerHTML = providerLogo(rest.agent, spec().name);
+    el("start-word").textContent = `${rest.starting ? "Starting" : "Start"} ${spec().name}`;
+    go.disabled = rest.starting;
+    box.placeholder = `First message for ${spec().name} (optional). ${spec().sigil} for a command.`;
+    el("start-cmd").hidden = !cmd;
+    el("start-cmd-name").textContent = spec().sigil + cmd;
+    // The command sits over the first line, so that line starts after it.
+    box.style.textIndent = cmd ? `${(el("start-cmd").offsetWidth || 0) + 6}px` : "";
+    drawSkills();
+  };
+  const drawModes = () => {
+    el("start-mode").innerHTML = spec().modes.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+    el("start-mode").value = spec().modeValue(rest.picks.mode || rest.modes[rest.agent]);
+  };
+  const setCmd = (name, text) => { cmd = name; box.value = text; draw(); box.focus(); };
+  const start = async () => {
+    if (rest.starting) return;
+    rest.starting = true;
+    draw();
+    const text = `${cmd ? `${spec().sigil}${cmd} ` : ""}${box.value}`.trim();
+    if (await prAction(rest.action, "", true, restPicks(rest, text))) return;
+    rest.starting = false;
+    if (box.isConnected) draw();
+  };
+  box.addEventListener("input", () => {
+    at = 0;
+    // A command typed out becomes the tag, once the agent is known to have it.
+    const typed = cmd ? null : /^[/$]([\w:-]+)\s/.exec(box.value);
+    if (typed && typed[0][0] === spec().sigil && composeSkills(rest.agent, STATE).some(s => s.name === typed[1])) {
+      setCmd(typed[1], box.value.slice(typed[0].length));
+    } else drawSkills();
+  });
+  box.addEventListener("keydown", ev => {
+    if (shortcutIs("start", ev)) { ev.preventDefault(); ev.stopPropagation(); start(); return; }
+    const found = list.hidden || ev.isComposing ? [] : matches();
+    const step = found.length && { ArrowDown: 1, ArrowUp: found.length - 1 }[ev.key];
+    if (step) { ev.preventDefault(); at = (at + step) % found.length; drawSkills(); }
+    else if (found.length && (ev.key === "Enter" || ev.key === "Tab")) { ev.preventDefault(); setCmd(found[at].name, ""); }
+    // Shuts the list, not the pull request.
+    else if (found.length && ev.key === "Escape") { ev.stopPropagation(); list.hidden = true; }
+    else if (ev.key === "Backspace" && cmd && !box.selectionStart && !box.selectionEnd) { ev.preventDefault(); setCmd("", box.value); }
+  });
+  list.addEventListener("click", ev => {
+    const row = ev.target.closest("[data-start-cmd]");
+    if (row) setCmd(row.dataset.startCmd, "");
+  });
+  el("start-cmd-x").addEventListener("click", () => setCmd("", box.value));
+  el("start-model").addEventListener("change", ev => { if (restPickModel(rest, ev.target.value)) drawModes(); draw(); });
+  el("start-mode").addEventListener("change", ev => { rest.picks.mode = spec().modeOf(ev.target.value); });
+  if (rest.anew) el("start-back").addEventListener("click", showNoSession);
+  go.addEventListener("click", start);
+  mountPathTarget(box, text => insertAtCaret(box, text));
+  drawModes();
+  draw();
+  if (caretFreeFor(host)) box.focus({ preventScroll: true });
+}

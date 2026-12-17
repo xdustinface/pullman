@@ -201,6 +201,10 @@ X-Board-Token: <the t parameter of the URL>
 | `force` | `false` | Replace the session even when it is busy |
 | `in_kind` | none | For `merge`: the live session kind to type the merge into, when it is live |
 | `cid` | none | A conversation id this session replaced earlier, to bring that conversation back |
+| `text` | none | For `open`, `reopen-review` and `reopen-converge`: the first message to start the session on. A running session gets it as a message |
+| `model` | none | For the same actions: the model to start on, as the model pickers name it. The board's default, or the one the conversation last ran on, otherwise. A running session keeps its own |
+| `mode` | none | For the same actions: the permission mode to start in, `{"permission_mode": "plan"}` for Claude, or `{"approval_policy": "on-request", "sandbox": "read-only"}` for Codex. Settings decides otherwise |
+| `new` | `false` | For `open`: start a new conversation instead of resuming the last one. The old one is kept, and `cid` brings it back |
 | `from` | none | For `converge`: the session asking, by name. When it is one of the pull request's sessions holding the worktree, the board parks it to make way instead of refusing the request |
 
 `open` attaches to the pull request's main session, starting it if needed. The other actions type the command `[actions]` names for them. `review`, `converge` and a configured button start a fresh conversation, and `fix` and `rebase` resume the one there. `merge` types into a live session of the pull request when there is one, and starts a fresh one otherwise. A session runs in the pull request's worktree when it has one, and in the main checkout otherwise. `converge` needs the worktree. `merge` and configured buttons always start in the main checkout.

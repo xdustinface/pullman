@@ -439,6 +439,19 @@ def _answer(method: str, params: dict, decision: str, answers: dict | None) -> d
     return {"decision": CODEX_DECISIONS[decision]}
 
 
+def check_mode(mode: dict) -> dict:
+    """Returns `mode` without unset values, raising `AgentError` for a setting Codex lacks."""
+    unknown = set(mode) - {"approval_policy", "sandbox"}
+    if unknown:
+        raise AgentError(f"Codex has no mode setting {sorted(unknown)[0]!r}")
+    policy, sandbox = mode.get("approval_policy"), mode.get("sandbox")
+    if policy is not None and policy not in APPROVAL_POLICIES:
+        raise AgentError(f"unknown approval policy {policy!r}")
+    if sandbox is not None and sandbox not in SANDBOXES:
+        raise AgentError(f"unknown sandbox {sandbox!r}")
+    return {key: value for key, value in mode.items() if value is not None}
+
+
 class CodexDriver(Emitter):
     """One Codex conversation driven through `codex app-server`, logged per session."""
 
@@ -652,15 +665,7 @@ class CodexDriver(Emitter):
 
     def set_mode(self, mode: dict) -> None:
         """Takes `approval_policy` and `sandbox`, applied from the next turn on."""
-        unknown = set(mode) - {"approval_policy", "sandbox"}
-        if unknown:
-            raise AgentError(f"Codex has no mode setting {sorted(unknown)[0]!r}")
-        policy, sandbox = mode.get("approval_policy"), mode.get("sandbox")
-        if policy is not None and policy not in APPROVAL_POLICIES:
-            raise AgentError(f"unknown approval policy {policy!r}")
-        if sandbox is not None and sandbox not in SANDBOXES:
-            raise AgentError(f"unknown sandbox {sandbox!r}")
-        self.mode = {key: value for key, value in mode.items() if value is not None}
+        self.mode = check_mode(mode)
         with self._meta_lock:
             self._save()
 

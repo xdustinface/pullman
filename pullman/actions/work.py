@@ -37,11 +37,11 @@ from .claude import (
 from .common import ActionError, ActionResult
 from .pr_sessions import (
     _open_in_driver,
-    awaits_rejoin,
     keep_settings,
     opens_in_driver,
     park_sessions,
     refuse_rejoining,
+    refuse_restarting,
     refuse_without_terminals,
     send_to_driver,
 )
@@ -621,12 +621,8 @@ def _send_top(subject: str, force: bool, drivers=None, want: str = "") -> Action
     if want and queued[0]["id"] != want:
         raise ActionError("that prompt has already gone, or is no longer next", 409)
     name = backlog_session(subject)
-    if drivers is not None:
-        # Marked before the check below, so a restart about to begin sees the session was used.
-        drivers.touch(name)
     # Not overridable by `force`: a prompt sent during a restart is lost.
-    if account_moves.is_moving(name) or (drivers is not None and awaits_rejoin(name, drivers)):
-        raise ActionError("that session is restarting, try again shortly", 409)
+    refuse_restarting(name, drivers, True, "that session")
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
         if not force and driver.state() in BUSY_STATES:

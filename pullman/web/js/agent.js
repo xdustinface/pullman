@@ -1459,7 +1459,7 @@ function agentKeepDraft() {
 
 /* Mounts the view in `host` for one session. `opts` carries `session`, `agent`
    (`claude` or `codex`), `model`, `mode`, the `models` it offers, and the `events`
-   logged so far. */
+   logged so far. `rest` is set while no agent runs the session, see `notrunning.js`. */
 function mountAgentView(host, opts) {
   closeTerminal();
   const spec = AGENT_SPECS[opts.agent] || AGENT_SPECS.claude;
@@ -1469,6 +1469,7 @@ function mountAgentView(host, opts) {
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
+    rest: opts.rest || null,
   };
   AGENT_VIEW.inForce = { model: AGENT_VIEW.model, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
@@ -1759,7 +1760,7 @@ function agentDraw(v) {
     ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
     : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
   el("agv-note").innerHTML += agentTasksPill(v);
-  agentFollowStatus(v, !reqs.length && !flow);
+  agentFollowStatus(v, !v.rest && !reqs.length && !flow);
   agentDrawTasks(v);
   el("agv-stop").hidden = !busy;
   agentRenderHost(v);
@@ -1769,6 +1770,7 @@ function agentDraw(v) {
   el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
   agentRenderUsage();
   upnextDraw(v);
+  if (v.rest) restDraw(v);
 }
 
 const agentJumpArrow = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -1949,6 +1951,9 @@ function setAgentSessions(found, askedAt) {
   AGENT_SESSIONS = next;
   // The view outlives its markup while another pull request view mounts.
   if (AGENT_VIEW && el("agv-old")) agentRenderHost(AGENT_VIEW);
+  // Something else started the session, such as another window.
+  const rest = AGENT_VIEW && AGENT_VIEW.rest;
+  if (rest && !rest.starting && next[AGENT_VIEW.session]) mountAgentSession(AGENT_VIEW.session);
   if (!TERM_SESSION || !AGENT_SESSIONS[TERM_SESSION]) return;
   mountAgentSession(TERM_SESSION);
 }
@@ -2049,7 +2054,7 @@ function labelViewSwitch() {
   if (!b) return;
   const session = shownSession();
   const fixed = isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session;
-  b.hidden = FIXTURE || fixed || !session;
+  b.hidden = FIXTURE || fixed || !session || !!(AGENT_VIEW && AGENT_VIEW.rest);
   if (b.hidden) return;
   const view = AGENT_SESSIONS[session] ? "terminal" : "agent";
   b.dataset.session = session;
@@ -2146,6 +2151,7 @@ function agentSubmit(text) {
   const v = AGENT_VIEW;
   text = String(text || "").trim();
   if (!v || !text) return;
+  if (v.rest) { restStart(v, text); return; }
   if (AGENT_BUSY.has(v.m.state)) {
     if (v.agent !== "codex") v.queued.push(text);
     agentCommand({ command: "steer", text });
@@ -2217,6 +2223,7 @@ function agentAct(act, data = {}) {
   if (!v) return;
   const r = data.req != null ? v.m.reqs[data.req] : null;
   if (flowAct(act, data, v) || upnextAct(act, data, v)) return;
+  if (v.rest && restAct(act, data, v)) return;
   if (act === "fold") {
     v.open.delete(data.key);
     v.open.delete(`-${data.key}`);
@@ -2338,7 +2345,10 @@ function renderSkillList(box, list, sigil, on, pick) {
    is not a skill yet. */
 function agentSkillMatches() {
   const v = AGENT_VIEW;
-  return v ? skillMatches(v.m.skills, v.spec.sigil, el("agv-in").value) : null;
+  if (!v) return null;
+  // A session that never ran listed none of its own yet.
+  const skills = v.m.skills.length ? v.m.skills : composeSkills(v.agent);
+  return skillMatches(skills, v.spec.sigil, el("agv-in").value);
 }
 
 function agentRenderSkills() {

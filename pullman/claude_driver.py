@@ -293,9 +293,10 @@ class ClaudeSession(Emitter):
         claude: tuple[str, ...] | list[str] = CLAUDE_ARGV,
         listener: Listener | None = None,
         timeout: float = REQUEST_TIMEOUT,
+        log: EventLog | None = None,
     ):
         self.session = checked_session(session)
-        self.log = EventLog(log_path(session))
+        self.log = log or EventLog(log_path(session))
         self.claude = list(claude)
         self.listener = listener
         self.timeout = timeout
@@ -649,6 +650,13 @@ class ClaudeSession(Emitter):
             self._emit(kind, **fields, **(more() if more else {}), backfill=True)
         if missed and usage:
             self._emit("usage", last=usage, context_window=self._context_window(), backfill=True)
+
+    @classmethod
+    def replay(cls, session: str, log: EventLog, conversation: str, cwd: Path) -> None:
+        """Adds the turns of `conversation` that `log` lacks to it, without running Claude."""
+        reader = cls(session, log=log)
+        reader.cwd = Path(cwd)
+        reader._backfill(conversations.claude_records(conversation))
 
     def _transcript_turns(self, records: list[dict]) -> tuple[list[list[tuple]], dict | None]:
         """Returns the turns transcript `records` hold, each as its `(kind, fields, more)` events,

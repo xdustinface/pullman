@@ -933,107 +933,6 @@ function renderVitals() {
     </div>${rows}`;
 }
 
-/* Conversations that can be brought back, and the action that does it. `main`
-   already resumes from its own button. `review` and `converge` mint a fresh
-   conversation, so they need a way back to the old one. */
-const REOPENABLE = [
-  { kind: "main", label: "Bring back Claude", action: "open" },
-  { kind: "review", label: "Bring back Review", action: "reopen-review" },
-  { kind: "converge", label: "Bring back Converge", action: "reopen-converge" },
-];
-
-/* How recently a conversation must have been written to be revived just by
-   opening its pull request, so browsing does not start a Claude for old work. */
-const REVIVE_WITHIN_SECONDS = 12 * 60 * 60;
-
-/* The conversation to revive on sight: the most recently written one, if it is
-   recent enough to be work in progress. */
-function reviveOnOpen(ages) {
-  return REOPENABLE
-    .filter(r => ages[r.kind] != null && ages[r.kind] <= REVIVE_WITHIN_SECONDS)
-    .sort((a, b) => ages[a.kind] - ages[b.kind])[0] || null;
-}
-
-// The age of the freshest conversation, which the copy describes.
-function newestAge(ages) {
-  const all = Object.keys(ages).map(k => ages[k]).filter(v => v != null);
-  return all.length ? Math.min.apply(null, all) : null;
-}
-
-function reopenButtons(ages) {
-  return REOPENABLE.filter(r => ages[r.kind] != null)
-    .map(r => `<button class="rbtn tiny" data-reopen="${r.action}"
-      title="Last written ${esc(fmtShort(ages[r.kind]))} ago">${esc(r.label)}</button>`)
-    .join(" ");
-}
-
-/* Shown in the terminal's box, where the reader looks for the session. A
-   reclaimed review shows its saved output here. */
-async function showNoSession() {
-  const pr = PRVIEW;
-  closeTerminal();
-  const host = el("pv-term");
-  if (!host) return;
-  let saved = null;
-  try {
-    const res = await fetch(`${API}review?pr=${encodeURIComponent(pr)}`);
-    if (res.ok) saved = await res.json();
-  } catch (err) { /* the plain message below still stands */ }
-  // The reader may have moved on, or a terminal mounted during the fetch.
-  if (PRVIEW !== pr || shownSession() || !host.isConnected) return;
-  const ages = saved && saved.resumable && typeof saved.resumable === "object" ? saved.resumable : {};
-  const buttons = reopenButtons(ages);
-  const savedOutput = saved && saved.text && (saved.review || {}).verdict
-    ? `<pre class="savedreview">${esc(saved.text)}</pre>` : "";
-
-  // Recent work is revived on sight, without a button. Once per pull request, so
-  // the poll re-running this cannot stack a second launch.
-  const revive = reviveOnOpen(ages);
-  if (revive && PRVIEW_REVIVED !== pr) {
-    PRVIEW_REVIVED = pr;
-    host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>${savedOutput}`;
-    const reviving = host.querySelector(".savedreview");
-    if (reviving) reviving.scrollTop = reviving.scrollHeight;
-    prAction(revive.action, "", false);
-    return;
-  }
-
-  if (savedOutput) {
-    // Offer the surviving conversation back, so Review, which replaces it, is not
-    // the only way on. Anything recent was revived above, so the note gives its age.
-    const note = buttons
-      ? `These sessions are not running. Their conversations are still here, last
-         written ${esc(fmtShort(newestAge(ages)))} ago — bring one back to ask it
-         anything, or Review and Converge each start a fresh one. ${buttons}`
-      : `The finished review's output, kept after its session was reclaimed.
-         Review starts a fresh one.`;
-    host.innerHTML = `<div class="savednote">${note}</div>
-      <pre class="savedreview">${esc(saved.text)}</pre>`;
-    const pre = host.querySelector(".savedreview");
-    if (pre) pre.scrollTop = pre.scrollHeight;
-    wireReopen(host);
-  } else if (buttons) {
-    // Not "yet": a conversation is one press away, and Converge would start a new
-    // one instead.
-    host.innerHTML = `<div class="savednote">No session is running for this pull request. Its last
-      conversation was written ${esc(fmtShort(newestAge(ages)))} ago and is still here — bring it
-      back to carry on, or Review and Converge each start a fresh one. ${buttons}</div>`;
-    wireReopen(host);
-  } else {
-    host.innerHTML = '<div style="padding:14px 4px;color:var(--mut);font-size:13px">'
-      + "No session is running for this pull request yet. "
-      + "Claude opens one, Review starts a fresh review in its own.</div>";
-  }
-}
-
-/* Wired here rather than delegated because these blocks are replaced wholesale
-   every time the view lands on a pull request with no session. */
-function wireReopen(host) {
-  host.querySelectorAll("[data-reopen]").forEach(back => {
-    back.addEventListener("click", () => prAction(back.dataset.reopen));
-  });
-}
-
 function closePRView() {
   closeView(prViewHash());
 }
@@ -2445,16 +2344,17 @@ function openSessionKind(pr) {
   return m[2] || "main";
 }
 
-/* Starts `action` on the open pull request and attaches its session. `front` false leaves the
-   reader on the tab they are on. */
-async function prAction(action, cid, front = true) {
+/* Starts `action` on the open pull request, attaches its session and returns whether it started.
+   `front` false leaves the reader on the tab they are on. `picks` carries what a start may
+   choose: the first message as `text`, `model`, `mode`, and `new` for a new conversation. */
+async function prAction(action, cid, front = true, picks = {}) {
   const pr = PRVIEW;
   const key = `${pr}:${action}`;
   // Keyed by pull request, not globally: two views are never open at once, but
   // an in-flight action must not block a different pull request's.
   if (prActionRunning(pr)) {
     toast("that pull request is already starting something — give it a moment", null, true);
-    return;
+    return false;
   }
   PR_ACTION_BUSY.add(key);
   applyPrActionBusy();
@@ -2469,6 +2369,7 @@ async function prAction(action, cid, front = true) {
         pr, action, attach: false, in_kind: openSessionKind(pr), cid: cid || "",
         // True only on the press after a refusal that allows an override.
         force: PR_ACTION_ARMED.has(key),
+        ...picks,
       }),
     });
     const body = await res.json().catch(() => ({}));
@@ -2484,7 +2385,7 @@ async function prAction(action, cid, front = true) {
     if (ok) noteSessionView(body.session, body);
     // Launching takes seconds and the reader may have opened another pull request,
     // so never mount this session under it.
-    if (PRVIEW !== pr) return;
+    if (PRVIEW !== pr) return !!ok;
     if (ok) PRVIEW_LIVE_AT = performance.now();
     // Review replaces its session, so the terminal has to follow it to the new
     // one rather than stay pointed at a session that no longer exists.
@@ -2505,8 +2406,10 @@ async function prAction(action, cid, front = true) {
         })
         .catch(() => {});
     }
+    return !!ok;
   } catch (err) {
     toast(`the board could not reach the session: ${err}`, null, true);
+    return false;
   } finally {
     // Released in `finally`, so a failed request re-enables the buttons.
     PR_ACTION_BUSY.delete(key);

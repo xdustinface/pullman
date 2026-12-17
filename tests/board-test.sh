@@ -2023,6 +2023,22 @@ PY
             pass "the review endpoint says when there is nothing to bring back" ;;
         *) fail "the review endpoint did not report resumability (got: $BODY)" ;;
     esac
+    SAVED_CID=5e55a0d1-0099-4abc-8def-000000000099
+    mkdir -p "$HOME/.claude/projects/saved"
+    printf '%s\n' "{\"cwd\":\"$HOME\",\"type\":\"user\",\"uuid\":\"u-1\",\"message\":{\"role\":\"user\",\"content\":\"Why does it stall?\"}}" \
+        > "$HOME/.claude/projects/saved/$SAVED_CID.jsonl"
+    PYTHONPATH="$BOARD" python3 -c "from pathlib import Path
+from pullman import state, workflow
+state.adopt(Path('$SERVE_STATE'))
+workflow.set_claude_id('999998', 'main', '$SAVED_CID')"
+    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main")
+    TERMINAL=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main&cols=80")
+    NONE=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=review")
+    case "$BODY|$TERMINAL|$NONE" in
+        *'"events":['*'Why does it stall?'*'"state":"exited"'*'|{"agent":"claude","text":'*'Why does it stall?'*'|{"error":"there is no saved conversation"}')
+            pass "a saved conversation is served as events or as terminal text, and one that is not there is refused" ;;
+        *) fail "the saved conversation came back wrong (got: $BODY | $TERMINAL | $NONE)" ;;
+    esac
 
     HIST=$(body -H "X-Board-Token: $TOKEN" "$URL/api/history?n=20")
     case "$HIST" in

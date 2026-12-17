@@ -361,12 +361,31 @@ class EventLog:
             event = {"seq": self.seq, "at": round(time.time(), 3), "session": session}
             event["type"] = kind
             event.update(fields)
-            with self.path.open("a", encoding="utf-8") as out:
-                out.write(json.dumps(event, separators=(",", ":")) + "\n")
+            self._keep(event)
             return event
+
+    def _keep(self, event: dict) -> None:
+        with self.path.open("a", encoding="utf-8") as out:
+            out.write(json.dumps(event, separators=(",", ":")) + "\n")
 
     def read(self, after: int = 0) -> list[dict]:
         return read_events(self.path, after)
+
+
+class LogCopy(EventLog):
+    """A log read into memory. Events added to the copy never reach the file."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+        self._events = read_events(self.path)
+        self.seq = max((event["seq"] for event in self._events), default=0)
+
+    def _keep(self, event: dict) -> None:
+        self._events.append(event)
+
+    def read(self, after: int = 0) -> list[dict]:
+        return [event for event in self._events if event["seq"] > after]
 
 
 def _parse_events(raw: bytes) -> list[dict]:

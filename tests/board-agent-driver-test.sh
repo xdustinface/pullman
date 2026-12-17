@@ -3010,6 +3010,131 @@ if started() or engine.killed or any(board.get(name) for name in names):
     raise SystemExit("a refused button started or ended something: " + repr((started(), engine.killed)))
 print("ok")'
 
+probe "open starts a session on a first message, with the model and mode picked for it, and can start a new conversation" "$LAUNCH"'
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+settings.set_model("haiku")
+settings.set_prompts("off")
+pulls.append({"number": 21, "branch": "feat/z", "base": "dev", "state": "OPEN"})
+def start(board, action="open", **picks):
+    return pr_sessions.session_action(WORK, {"pr": "21", "action": action, **picks}, cwd=WORK, engine=engine, pulls=pulls, actions=toolbox, drivers=board)
+def refused(status, **picks):
+    try:
+        start(board, **picks)
+    except ActionError as exc:
+        if exc.status == status:
+            return str(exc)
+        raise SystemExit("refused " + repr(picks) + " with " + str(exc.status) + " " + str(exc))
+    raise SystemExit("took " + repr(picks))
+board = Drivers({"claude": {"timeout": 5}})
+refused(400, action="rebase", text="hello")
+refused(400, action="reopen-review", new=True)
+refused(400, model="x; rm -rf /")
+refused(400, mode={"permission_mode": "yolo"})
+refused(400, mode={"sandbox": "read-only"})
+refused(400, mode="plan")
+if started() or workflow.claude_id("21", "main"):
+    raise SystemExit("a refused start left something behind")
+res = start(board, text="$check the diff ", model="opus", mode={"permission_mode": "plan"})
+argv = started()[0]["argv"]
+if (flag(argv, "--model"), flag(argv, "--permission-mode")) != ("opus", "plan") or said(1) != ["/check the diff"]:
+    raise SystemExit("started with " + repr(argv) + " and said " + repr(said()))
+first = workflow.claude_id("21", "main")
+settled(board.running("rocket-pr-21"), "idle")
+start(board, text="and the tests", model="haiku")
+if said(2)[-1] != "and the tests" or len(started()) != 1:
+    raise SystemExit("a message to a running session started another: " + repr(said()))
+settled(board.running("rocket-pr-21"), "idle")
+start(board, text="from scratch", new=True)
+if workflow.claude_id("21", "main") == first or first not in workflow.superseded_ids("21", "main") or said(3)[-1] != "from scratch":
+    raise SystemExit("new went on with " + repr(workflow.claude_id("21", "main")))
+board.end("rocket-pr-21")
+cid = workflow.claude_id("21", "main")
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n" + json.dumps({"type": "assistant", "message": {"id": "m", "model": "claude-sonnet-5-5", "content": []}}) + "\n")
+refused(409, model="codex:gpt-6-luna")
+start(board, text="go on")
+argv = started()[-1]["argv"]
+if flag(argv, "--resume") != cid or flag(argv, "--model") != "claude-sonnet-5-5" or said(4)[-1] != "go on":
+    raise SystemExit("carried on with " + repr(argv) + " and said " + repr(said()))
+board.end("rocket-pr-21")
+start(board, text="faster", model="haiku")
+if flag(started()[-1]["argv"], "--model") != "haiku":
+    raise SystemExit("a picked model did not win over the one it ran on: " + repr(started()[-1]["argv"]))
+board.end("rocket-pr-21")
+print("ok")'
+
+probe "a terminal session starts on a first message too, which a running one gets typed" "$LAUNCH"'
+settings.set_session_view("terminal")
+settings.set_prompts("off")
+class Terminals(Engine):
+    def __init__(self):
+        super().__init__()
+        self.lines, self.typed, self.up = [], [], False
+    def exists(self, name): return self.up
+    def ensure(self, pr, where, command, kind):
+        started, self.up = not self.up, True
+        if started: self.lines.append(command)
+        return sessions.session_name(pr, kind), started
+    def restart(self, pr, where, command, kind):
+        self.lines.append(command)
+        return sessions.session_name(pr, kind)
+    def wait_until_ready(self, name, timeout): pass
+    def send(self, name, text): self.typed.append(text)
+    def screen(self, name): return "> "
+def start(engine, **picks):
+    return pr_sessions.session_action(WORK, {"pr": "22", "action": "open", **picks}, cwd=WORK, engine=engine, pulls=pulls, actions=toolbox, drivers=Drivers({}))
+prompts = todos.state_dir() / launching.LAUNCH_PROMPTS_SUBDIR
+engine = Terminals()
+start(engine, text="/check 22", model="opus", mode={"permission_mode": "acceptEdits"})
+line = engine.lines[0]
+if "--model opus" not in line or "--permission-mode acceptEdits" not in line or "bypassPermissions" in line or engine.typed:
+    raise SystemExit("the line was " + line + " and typed " + repr(engine.typed))
+if (prompts / "22-main.txt").read_text() != "/check 22" or "22-main.txt" not in line:
+    raise SystemExit("the first message is not on the line " + line)
+start(engine, text="$and now this")
+if engine.typed != ["/and now this"] or len(engine.lines) != 1:
+    raise SystemExit("a running terminal was typed " + repr(engine.typed))
+workflow.set_claude_id("22", "main", "5e55a0d1-0022-4abc-8def-000000000022")
+engine = Terminals()
+start(engine)
+if "22-main.txt" in engine.lines[0] or engine.typed:
+    raise SystemExit("an empty start sent something: " + engine.lines[0])
+engine = Terminals()
+start(engine, text="/check 22", model="codex:gpt-6-luna", mode={"approval_policy": "never", "sandbox": "read-only"}, new=True)
+line = engine.lines[0]
+if "--ask-for-approval never --sandbox read-only" not in line or "-m gpt-6-luna" not in line or "--dangerously" in line:
+    raise SystemExit("the Codex line was " + line)
+if sorted(p.read_text() for p in prompts.glob("22-main-*.txt")) != ["$check 22"]:
+    raise SystemExit("the Codex skill call was not written its way")
+settings.set_session_view("agent")
+print("ok")'
+
+probe "a conversation nothing runs is read back in full without a process or a write" '
+from pullman.saved_events import saved_events
+cid = "5e55a0d1-0021-4abc-8def-000000000021"
+said = lambda role, text, **more: {"type": role, "message": {"role": role, "content": text}, **more}
+transcript(cid, [said("user", "Make it", uuid="u-1", promptId="p-1"),
+    {"type": "assistant", "message": {"id": "msg_1", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "Made."}]}}])
+ran = len(sent())
+events = saved_events("rocket-pr-61", cid, WORK)
+read = lambda events: [(e["type"], e.get("text") or e.get("status") or e.get("state")) for e in events]
+if read(events) != [("message", "Make it"), ("message", "Made."), ("turn.end", "completed"), ("state", "exited")]:
+    raise SystemExit("read back " + repr(read(events)))
+path = agent_driver.log_path("rocket-pr-61")
+if path.exists() or len(sent()) != ran:
+    raise SystemExit("reading it back wrote a log or ran something")
+log = agent_driver.EventLog(path)
+log.append("rocket-pr-61", "message", {"turn": "p-1", "item": "u-1", "role": "user", "text": "Make it"})
+log.append("rocket-pr-61", "state", {"state": "working"})
+before = path.read_bytes()
+events = saved_events("rocket-pr-61", cid, WORK)
+if read(events)[:2] != [("message", "Make it"), ("state", "working")] or read(events)[-1] != ("state", "exited"):
+    raise SystemExit("with a log: " + repr(read(events)))
+if path.read_bytes() != before or [e["seq"] for e in events] != list(range(1, len(events) + 1)):
+    raise SystemExit("the log was changed or the numbering broke")
+print("ok")'
+
 probe "the last words of an exited agent wait for its stderr to be read to the end" '
 import collections, threading
 proc = agent_driver.start_child([sys.executable, "-c", "import sys; sys.stderr.write(\"no such conversation\\n\")"], None)
