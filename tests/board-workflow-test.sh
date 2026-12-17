@@ -2898,9 +2898,11 @@ class Engine:
 def run(pr, **over):
     return {'pr_run': {'stop': 'needs-input', 'running': False, 'stale': False, 'at': 100.0, **over}}
 by_pr = {'1': run('1'), '2': run('2'), '3': run('3', running=True), '4': run('4', stale=True),
-         '5': run('5', stop='needs-approval'), '6': run('6'), '7': run('7'), '8': run('8'), '9': run('9')}
+         '5': run('5', stop='needs-approval'), '6': run('6'), '7': run('7'), '8': run('8'), '9': run('9'),
+         '10': run('10')}
 kinds = {'8': 'main'}
 live = [sessions.Session(name='rocket-pr-' + n, pr=n, kind=kinds.get(n, 'converge'), touched=0.0) for n in by_pr]
+facts = {s.name: (False, 0.0, '❯ yes, go ahead' if s.pr == '10' else '❯ ') for s in live}
 ended = {s.name: s.pr == '7' for s in live}
 waiting = {s.name: None if s.pr == '6' else 50.0 for s in live}
 choosing = {'rocket-pr-2'}
@@ -2911,9 +2913,11 @@ workflow_poll.agent_started = lambda server, engine, name, driver, agent, rows: 
 server = types.SimpleNamespace(drivers=Drivers())
 def poll():
     typed.clear()
-    workflow_poll.reask_lost_questions(server, Engine(), live, by_pr, ended, waiting, choosing, [])
+    workflow_poll.reask_lost_questions(server, Engine(), live, facts, by_pr, ended, waiting, choosing, [])
     return list(typed)
 print('first', poll())
+facts['rocket-pr-10'] = (False, 0.0, '❯ ')
+print('cleared', poll())
 print('again', poll())
 by_pr['1']['pr_run']['at'] = 120.0
 print('next', poll())
@@ -2921,6 +2925,7 @@ by_pr['1']['pr_run']['at'] = 200.0
 print('unrestarted', poll())
 ")
 expect "first ['rocket-pr-1']" "only an idle converge session restarted since its stop on a question, showing none, is asked again"
+expect "cleared ['rocket-pr-10']" "a session with a draft in its input box is asked once the draft is gone"
 expect "again []" "each stop is asked again only once"
 expect "next ['rocket-pr-1']" "a later stop on a question is asked again"
 expect "unrestarted []" "a stop the session's agent outlived was dismissed or answered, so it is not pressed"

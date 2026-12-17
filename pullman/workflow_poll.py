@@ -131,6 +131,7 @@ def reask_lost_questions(
     server,
     engine,
     live_sessions: list,
+    facts: dict,
     by_pr: dict,
     ended: dict,
     waiting: dict,
@@ -160,6 +161,10 @@ def reask_lost_questions(
                 continue
             agent = running_agent(sess, server.drivers)
             if agent is None:
+                continue
+            # The prompt would be sent with a draft the user is typing, so this waits until
+            # the draft is sent or cleared.
+            if sess not in driven and account_moves.typed_but_not_sent(facts[sess.name][2], agent):
                 continue
             driver = server.drivers.running(sess.name) if sess in driven else None
             rows = rows or account_moves.process_table()
@@ -307,7 +312,9 @@ def poll(server) -> dict:
         if quiet is not None and quiet >= CONVERGE_QUIET_SECONDS:
             idle.add(pr)
     server.printed_last = printing
-    reask_lost_questions(server, engine, live_sessions, by_pr, ended, waiting, choosing, driven)
+    reask_lost_questions(
+        server, engine, live_sessions, facts, by_pr, ended, waiting, choosing, driven
+    )
     # Only a merged or closed card ends its work session, so no other session is checked.
     resting = [
         s
