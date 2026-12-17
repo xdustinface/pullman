@@ -166,6 +166,7 @@ The first release will be 0.1.0. It contains everything below.
 - Status cards in the Nord theme are easy to tell apart, day and night: green, gold, red and violet backgrounds of their own in place of near-identical greys, and a clearer red and purple for text.
 - An optional native app per project around the same server, built with Tauri for macOS and Linux. `pullman app build` builds it for the repo it runs in and says what to install when a tool is missing, `pullman app open` launches it, and `pullman doctor` says whether this machine can build it.
 - On macOS the app is signed with a local identity of its own, so it keeps its permissions across rebuilds. `PULLMAN_SIGN_NAME`, `PULLMAN_SIGN_KEYCHAIN` and `PULLMAN_SIGN_PASS_FILE` keep an identity that already exists.
+- The README now walks through a pull request on the demo board and shows how to start a personal board without changing the project checkout.
 - A `pullman` command, `python3 -m pullman` and `bin/pullman`, on Python 3.11 or newer with no runtime dependencies.
 - `[actions] preset = "pullman"`, whose buttons type the plugin's skills. `pullman init` sets it, and `[work] prefix = "/pullman:pr "`, when the plugin is installed, and `pullman doctor` reports whether it is, broken when the preset needs it.
 - A contract for outside tools in `docs/contract.md`: run records, `board.lock`, `POST /api/session`, session names and environment, and the `pullman` subcommands with their exit codes.

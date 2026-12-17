@@ -1,6 +1,6 @@
 # Configuration
 
-Pullman reads one TOML file per board. This page explains every section. [`pullman/board.example.toml`](../pullman/board.example.toml) holds the same keys as a commented template you can copy.
+Pullman reads TOML settings at startup. This page explains every section. [`pullman/board.example.toml`](../pullman/board.example.toml) holds the same keys as a commented template you can copy.
 
 ## Where the file lives
 
@@ -8,10 +8,12 @@ Pullman takes the first of these that exists:
 
 1. The path `--config` names.
 2. The path `PULLMAN_CONFIG` names.
-3. `.pullman.toml` at the root of the checkout the board starts in.
+3. `.pullman.toml` at the root of the main checkout.
 4. `~/.config/pullman/<repo>.toml`, where `<repo>` is the directory name of the repo's main checkout.
 
-A file in `~/.config/pullman/` configures the main checkout it is named after, so it works from every linked worktree of that repo, and the repo itself never holds it.
+For the first three sources, Pullman then merges in `~/.config/pullman/<name>.toml`, named after the **board**. Set just the keys you want to override there. Only the project file can set `name` and `repo_root` when using overrides.
+
+With no project file, the personal file is the whole config. Its filename comes from the **main checkout directory**. All linked worktrees find the same settings.
 
 The board reads its config once, when it starts. Restart it after an edit.
 
@@ -197,7 +199,7 @@ Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
 
 What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
 
-`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so install it first (see the README). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The skills are Claude Code's, so a Codex session cannot run them. For new work, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
+`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The skills are Claude Code's, so a Codex session cannot run them. For new work, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
 
 | Key | Meaning |
 |-----|---------|
