@@ -153,6 +153,8 @@ def _read_new(path: Path, card: dict, url: re.Pattern, codex: bool, own: bool) -
             creates = b"pr create" in line or b"issue create" in line
             opens = creates or b"_thread_id" in line or (card["calls"] and result)
             said = b'"answers"' in line if result else _USER_RE.search(line)
+            if codex and b"function_call_output" in line and b'\\"answers\\"' in line:
+                said = True
             counted = own and (said or _EDIT_RE.search(line))
             if opens or counted:
                 # A record of an unknown shape is skipped, or it would stop every later scan too.
@@ -194,6 +196,11 @@ def _answers(obj: dict, text: str) -> bool:
     board sends by itself do not, though they are filed as messages.
     """
     result = obj.get("toolUseResult")
+    payload = obj.get("payload")
+    if isinstance(payload, dict) and payload.get("type") == "function_call_output":
+        # The output of any other call can be plain text, or no text at all.
+        with contextlib.suppress(ValueError, TypeError):
+            result = json.loads(payload.get("output"))
     if isinstance(result, dict) and result.get("answers"):
         return True
     raw = "".join(conversations.text_blocks(obj) or [])

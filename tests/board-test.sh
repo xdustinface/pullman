@@ -4775,9 +4775,9 @@ from pullman import account_mover
 
 talk = "80000000-0000-4000-8000-000000000000"
 talking = card(talk)
-def answered():
+def answered(who=talking):
     scan()
-    return opened_prs.counts()[talking]["answered_at"]
+    return opened_prs.counts()[who]["answered_at"]
 write(claude(talk), typed("go", 130))
 expect(answered(), BASE + 130, "a typed message answers")
 write(claude(talk), typed("<command-name>/model</command-name>\n<command-args>opus</command-args>", 131),
@@ -4792,6 +4792,15 @@ write(claude(talk), queued("go ahead", 138), queued("peer words", 139, origin={"
       queued("task words", 140, commandMode="task-notification"), queued(account_mover.REASK_PROMPT, 141))
 expect((answered(), opened_prs.counts()[talking]["turns"]), (BASE + 138, turns + 2),
        "only a message the person sent while the agent worked answers")
+thread = "d1111111-1111-7111-8111-111111111111"
+picking = card(agents.CODEX_PREFIX + thread)
+def output(text, at):
+    return {"type": "response_item", "timestamp": stamp(at),
+            "payload": {"type": "function_call_output", "call_id": "q", "output": text}}
+write(codex(thread), message("user", "go", 150), output(json.dumps({"answers": {"plan": {"answers": ["Ship it"]}}}), 151))
+expect(answered(picking), BASE + 151, "a pick on a Codex question card answers")
+write(codex(thread), output(json.dumps({"answers": {}}), 152), output('grep: "answers" not found', 153))
+expect(answered(picking), BASE + 151, "a declined Codex question or a command's output answered")
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
