@@ -1974,6 +1974,14 @@ for (const part of ["context", "subagents", "files", "turns", "prs", "stage", "s
 console.log("parts", /152k tokens<\/span><span>6 messages<\/span><span>5 subagents<\/span><span>11 files</.test(card("3")),
   html().includes('class="wq"'),
   html().includes('class="wpr'), html().includes('class="stg'), card("4").includes("Two queries"), card("4").includes("fix/slow-search"), html().includes("plogo"));
+press("menu", { workMenu: "queue" });
+const labels = () => [queueShows("labels"), queueShows("branch"), el("work-menu").innerHTML.includes('aria-checked="true" data-work-queue="labels"')].join(" ");
+console.log("queue menu", el("work-menu").hidden, labels());
+press("queue", { workQueue: "labels" });
+console.log("queue off", labels());
+press("queue", { workQueue: "labels" });
+console.log("queue on", labels());
+closeWorkMenu();
 const kept = workView();
 console.log("kept", kept.by, kept.show.prs, kept.show.context);
 const todo = c => STATE.todos.find(t => t.id[0] === c);
@@ -2066,6 +2074,9 @@ JS
 	expect "reopened Now:123|Today:4|This week:56" "a parked card opened today is in Today, however old its last message"
 	expect "menu false 7" "a menu lists what cards show"
 	expect "parts true false false false false false false" "and each part can be turned on and off"
+	expect "queue menu false true true true" "the merge queue's own menu opens with its parts on"
+	expect "queue off false true false" "a click on one turns only that part off, and its row says so"
+	expect "queue on true true true" "and a second click turns it back on"
 	expect "kept time false true" "which the board remembers"
 	expect "created Today:5|This week:421|This month:6|Older:3 true true created" \
 		"by when they were made, newest first even before a running or asking card, each aged from its making"
