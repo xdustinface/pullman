@@ -768,6 +768,119 @@ console.log("none open", el("pv-step").hidden, key("n"), PR_THREAD_AT);
 })();
 JS
     }
+    follow_thread_links() {
+        page_js - 2>&1 <<'JS'
+// Stands in for the drawn threads, which the stand-in DOM does not parse.
+let log = [], asked = [];
+document.querySelectorAll = sel => (sel !== "#pv-timeline [data-thread]" ? []
+  : [...el("pv-timeline").innerHTML.matchAll(/data-thread="([^"]+)"/g)].map(([, id]) => ({ dataset: { thread: id },
+    classList: { add: c => log.push(`${c} ${id}`) }, scrollIntoView: () => log.push(`scroll ${id}`) })));
+fetchWithin = url => new Promise(land => asked.push({ opening: url.includes("opening"), land }));
+renderPRTabs = renderPRFiles = () => {};
+showPRTab = tab => { PR_TAB = tab; };
+frontView = () => "prview";
+toast = (text, act, bad, label) => log.push(`toast ${label}`);
+const turn = () => new Promise(r => setTimeout(r, 0));
+const answer = async (body, ok = true) => {
+  asked.splice(asked.findIndex(a => !a.opening), 1)[0].land({ ok, status: ok ? 200 : 502, json: async () => body });
+  await turn();
+};
+const waiting = () => asked.filter(a => !a.opening).length;
+const said = (what) => { console.log(what, log.join(", ") || "nothing"); log = []; };
+const bot = { author: "rev", bot: true };
+const url = n => `https://github.com/o/r/pull/7#discussion_r${n}`;
+const thread = (id, review, comments, over = {}) => ({ kind: "thread", id, review, path: "a.rs", line: 1, resolved: true, outdated: true, at: 2,
+  comments: comments.map(n => ({ ...bot, id: `c${n}`, at: 2, html: `<p>words ${n}</p>`, url: url(n) })), ...over });
+const hidden = thread("hid", "A", [4]);
+hidden.comments[0].hidden = "resolved";
+const conv = { author: "dev", description: { html: "" }, timeline: [
+  { kind: "review", id: "A", ...bot, state: "COMMENTED", html: "<p>first</p>", at: 1 }, thread("done", "A", [1, 12]), hidden,
+  { kind: "comment", id: "C", author: "ann", at: 3, html: "<p>hi</p>" }, thread("alone", "gone", [3]),
+  { kind: "review", id: "B", ...bot, state: "APPROVED", html: "<p>second</p>", at: 4 }, thread("open", "B", [5], { resolved: false })] };
+const start = data => {
+  asked = []; log = [];
+  PR_CONV.clear(); PR_CONV_OPEN.clear(); PR_ROUND_LAST.clear();
+  PR_THREAD_AT = PR_THREAD_LINK = null;
+  PRVIEW = "7"; PR_TAB = "session"; el("pv-conv").dataset.conv = "7";
+  if (data) PR_CONV.set("7", { head: "", at: Date.now(), data });
+  else refreshConversation("7", null);
+};
+(async () => {
+  start(conv);
+  openThreadLink("7", url(1));
+  console.log("tab", PR_TAB, "round", PR_CONV_OPEN.has("A"));
+  said("resolved");
+  drawConversation("7");
+  said("redrawn");
+  PR_CONV_OPEN.delete("done");
+  drawConversation("7");
+  said("folded again");
+  stepThread(1);
+  said("next from there");
+  start(conv);
+  openThreadLink("7", url(12));
+  said("reply");
+  openThreadLink("7", url(3));
+  said("no round");
+  openThreadLink("7", url(4));
+  said("hidden");
+  console.log("hidden text", el("pv-timeline").innerHTML.includes("words 4"));
+
+  start();
+  openThreadLink("7", url(1));
+  asked.find(a => a.opening).land({ ok: true, json: async () => ({ ...conv, timeline: undefined }) });
+  await turn();
+  said("reading");
+  await answer(conv);
+  said("read");
+  refreshConversation("7", null, true);
+  await answer({ ...conv, reviewers: [{ author: "ann", state: "APPROVED" }] });
+  said("later read");
+
+  start({ ...conv, timeline: [] });
+  openThreadLink("7", url(1));
+  said("not held");
+  await answer(conv);
+  said("new thread");
+
+  for (const [name, ok] of [["missing", true], ["failed", false]]) {
+    start(conv);
+    openThreadLink("7", url(99));
+    await answer(ok ? conv : { error: "no" }, ok);
+    console.log(name, "reads left", waiting(), log.join(", "));
+  }
+
+  for (const [name, leave] of [["other tab", () => { PR_TAB = "files"; }], ["other pull request", () => { PRVIEW = "8"; }],
+    ["settings", () => { frontView = () => "settings"; }]]) {
+    start();
+    openThreadLink("7", url(1));
+    leave();
+    await answer(conv);
+    console.log(name, log.filter(l => /scroll|toast/.test(l)).length, PR_THREAD_LINK);
+  }
+})();
+JS
+    }
+    OUT=$(follow_thread_links)
+    expect "tab conversation round true" "a link to a thread opens Conversation and unfolds its round"
+    expect "resolved at done, scroll done" "a resolved thread is unfolded, marked and scrolled to"
+    expect "redrawn at done" "a redraw keeps the mark and does not scroll again"
+    expect "folded again nothing" "folding the thread drops the mark"
+    expect "next from there at open, scroll open" "n goes on from the linked thread"
+    expect "reply at done, scroll done" "a link to a reply finds its thread"
+    expect "no round at alone, scroll alone" "a thread outside any round is found too"
+    expect "hidden at hid, scroll hid" "so is one whose comment is hidden"
+    expect "hidden text true" "and the hidden comment is shown"
+    expect "reading nothing" "a conversation still being read keeps the link waiting"
+    expect "read at done, scroll done" "and the read shows the thread"
+    expect "later read at done" "a later read does not scroll again"
+    expect "not held nothing" "a thread newer than the last read is read for"
+    expect "new thread at done, scroll done" "and then shown"
+    expect "missing reads left 0 toast Open on GitHub" "a thread no read brings is asked for once, then offered on GitHub"
+    expect "failed reads left 0 toast Open on GitHub" "so is one whose read failed"
+    for away in "other tab" "other pull request" "settings"; do
+        expect "$away 0 null" "a reader who left for the $away is not brought back"
+    done
     OUT=$(fold_rounds)
     expect "rounds [c1 status A t1 done] hi [force_pushed c2 B t2] [C]" "a round is a bot's review with its threads and what led to it, and a person's words end it"
     expect "wordless [A t1 A2 t2] [O]" "a bot's review without words joins its round before, never another bot's"

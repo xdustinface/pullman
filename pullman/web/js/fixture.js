@@ -836,7 +836,7 @@ function makeFixture(calm) {
           { kind: "thread", id: "WT1", review: "W1", path: "web/src/sidebar.ts", line: 18, side: "RIGHT",
             resolved: true, outdated: true, at: ago(d(1) + h(8)), excerpt: [],
             comments: [
-              { author: "manki-review", bot: true, at: ago(d(1) + h(8)), body: "**Blocker** · Correctness\n\n**A width of 0 hides the sidebar for good**\n\nClamp it to the smallest width." },
+              { author: "manki-review", bot: true, at: ago(d(1) + h(8)), url: "https://github.com/acme/rocket/pull/409#discussion_r1", body: "**Blocker** · Correctness\n\n**A width of 0 hides the sidebar for good**\n\nClamp it to the smallest width." },
               { author: "dev", bot: false, at: ago(d(1) + h(3)), body: "Clamped." },
             ] },
           { kind: "thread", id: "WT2", review: "W1", path: "web/src/sidebar.ts", line: 31, side: "RIGHT",
@@ -849,7 +849,8 @@ function makeFixture(calm) {
           { kind: "commit", sha: "8e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c0d2e4f", subject: "fix(ui): clamp the stored sidebar width",
             author: "dev", checks: "passed", at: ago(d(1) + h(1)) },
           { kind: "review", id: "W2", author: "manki-review", bot: true, state: "APPROVED", at: ago(d(1)),
-            body: "**Approved.** 1 suggestion is still open, and it does not block." },
+            body: "**Approved.** 1 suggestion is still open, and it does not block.\n\n"
+              + "The blocker is fixed ([view thread](https://github.com/acme/rocket/pull/409#discussion_r1))." },
         ],
       },
     },

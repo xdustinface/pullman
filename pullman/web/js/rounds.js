@@ -5,8 +5,11 @@
 // ---------------------------------------------------------------------------
 // The newest round of each pull request when it was last drawn, by its review's id.
 const PR_ROUND_LAST = new Map();
-// The open thread the reader last stepped to.
+// The thread the reader last stepped to or followed a link to.
 let PR_THREAD_AT = null;
+// The followed link to a thread not shown yet: its pull request, its URL, and whether a read
+// that can find the thread was `asked` for.
+let PR_THREAD_LINK = null;
 
 /* Splits a timeline into rounds and single entries. A round is a bot's review with its
    threads, and the commits, pushes, bot comments and bot replies that led to it. Everything else
@@ -165,14 +168,15 @@ function foldResolved(before, conv) {
   }
 }
 
-/* Says how many threads are open and which one the reader is at, and marks that one. */
+/* Says how many threads are open and which one the reader is at, and marks that one. A resolved
+   one is marked while it is unfolded. */
 function drawThreadBar(conv) {
   const open = drawnThreads(conv).filter(t => !t.resolved);
   const at = open.findIndex(t => t.id === PR_THREAD_AT);
   el("pv-step").hidden = !open.length;
   el("pv-step-n").textContent = at < 0 ? String(open.length) : `${at + 1} of ${open.length}`;
   const card = threadCard(PR_THREAD_AT);
-  if (card && at >= 0) card.classList.add("at");
+  if (card && (at >= 0 || PR_CONV_OPEN.has(PR_THREAD_AT))) card.classList.add("at");
 }
 
 // Files changed draws the same threads, so only this tab's are looked through.
@@ -187,12 +191,51 @@ function stepThread(step) {
   const from = threads.findIndex(t => t.id === PR_THREAD_AT);
   const start = from < 0 && step < 0 ? n : from;
   const next = threads.map((_, i) => threads[(((start + step * (i + 1)) % n) + n) % n]).find(t => !t.resolved);
-  if (!next) return;
-  PR_THREAD_AT = next.id;
-  PR_CONV_OPEN.add(next.id);
+  if (next) showThread(number, next.id);
+}
+
+/* Unfolds a thread in the Conversation tab, marks it and scrolls to it. */
+function showThread(number, id) {
+  PR_THREAD_AT = id;
+  PR_CONV_OPEN.add(id);
   drawConversation(number);
-  const card = threadCard(next.id);
+  const card = threadCard(id);
   if (card) card.scrollIntoView({ block: "start" });
+}
+
+/* Shows the thread that holds the comment at `url`, once the conversation is read. */
+function openThreadLink(number, url) {
+  showPRTab("conversation");
+  PR_THREAD_LINK = { number, url, asked: false };
+  showLinkedThread(number);
+}
+
+/* Shows the thread of the followed link, or waits for a read that may bring it. A reader who
+   left the tab meanwhile is not brought back. */
+function showLinkedThread(number) {
+  const link = PR_THREAD_LINK;
+  if (!link || link.number !== number) return;
+  const here = String(PRVIEW) === number && PR_TAB === "conversation" && frontView() === "prview";
+  const { data, busy } = PR_CONV.get(number) || {};
+  const id = link.url.split("#")[1];
+  const isLinked = c => String(c.url || "").split("#")[1] === id;
+  const thread = drawnThreads(data).find(t => t.comments.some(isLinked));
+  if (here && !thread && (busy || !link.asked)) {
+    link.asked = true;
+    if (!busy) refreshConversation(number, prByNumber(number), true);
+    return;
+  }
+  PR_THREAD_LINK = null;
+  if (!here) return;
+  if (!thread) {
+    toast("The board could not find that thread.", () => openTranscriptLink(link.url), true, "Open on GitHub");
+    return;
+  }
+  const part = convRounds(data.timeline).find(p => p.round && p.round.items.includes(thread));
+  if (part) PR_CONV_OPEN.add(part.round.id);
+  const comment = thread.comments.find(isLinked);
+  if (comment.hidden) TEXT_SHOWN.add(comment.id);
+  showThread(number, thread.id);
 }
 
 /* Handles `n` and `p` in the Conversation tab. Whether it was one. */
