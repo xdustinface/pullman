@@ -219,7 +219,7 @@ def _github(cids: list[str], github) -> tuple[list[str], list[dict]]:
     lines, open_work = [], []
     for number in sorted(ours, key=int):
         it = held.get(number)
-        if it is None:
+        if not it:
             lines.append(f"#{number}: GitHub did not say how it stands")
             what = f"GitHub did not say whether #{number} is finished"
             open_work.append({"kind": "unverified", "what": what})
@@ -227,7 +227,7 @@ def _github(cids: list[str], github) -> tuple[list[str], list[dict]]:
         issue = it["state"].startswith("issue_")
         line = f"{'issue' if issue else 'pull request'} #{number} {it['title']!r}"
         line += f" is {_STATES.get(it['state'], it['state'])}"
-        for i in named[number]:
+        for i in named.get(number, []):
             state = (held.get(i) or {}).get("state", "")
             line += f", says it closes #{i} ({_STATES.get(state, 'state unknown')})"
             if it["state"] == "merged" and i not in held:

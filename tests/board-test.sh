@@ -4696,6 +4696,10 @@ expect([line for line in read.text.split("\n") if line.startswith(("issue", "pul
        ["pull request #30 'feat: it' is merged, says it closes #40 (open), says it closes #41 (closed as done)",
         "issue #31 'later' is open"], "how what it created stands")
 expect([w["kind"] for w in read.open_work], ["open-issue"], "an issue a merged pull request left open")
+for answer, want in [(GITHUB["31"], "open-issue"), ({}, "unverified")]:
+    late = {"30": {**GITHUB["30"], "body": "Closes #31"}, "31": answer}
+    slow = types.SimpleNamespace(cfg=github.cfg, outcomes=lambda numbers: {n: late[n] for n in numbers if n != "31" or "30" not in numbers})
+    expect([w["kind"] for w in digest.build([loose], slow).open_work], [want], f"an issue only the second call answered with {answer}")
 del GITHUB["40"]
 expect(list(digest.build([loose], github).open_work),
        [{"kind": "unverified", "what": "GitHub did not say whether #40 is finished, though #30 closes it"}],
