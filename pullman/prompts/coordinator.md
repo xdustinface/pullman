@@ -15,10 +15,16 @@ The board sorts each open pull request into one line (its number, its head and w
 
 ## Your directory
 
-- `state.json` is your memory: what you did to each pull request and for which head, the operator's answers as standing rulings, and the questions still open, each with enough context to act on a one-word answer. The board often restarts you in a fresh conversation, and only this file carries over. So write it before you end any turn, including one the operator started.
+- `state.json` is your memory: what you did to each pull request and for which head, the operator's standing rulings as `"rulings": [{"on": "<date>", "pr": <pr or null>, "text": "..."}]`, and the questions still open, each with enough context to act on a one-word answer. The board often restarts you in a fresh conversation, and only this file carries over. So write it before you end any turn, including one the operator started.
 - Keep `state.json` small, because every fresh conversation reads it. Delete a pull request's entry once it leaves scope, along with any ruling that was only about it.
-- `actions.log` gets one appended line per action: UTC time, pull request, what you did and why.
-- `report.json` is what the board's header shows. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "..."}], "summary": "..."}`.
+- `actions.log` gets one appended line per action: the UTC time as `2026-12-16T09:09:39Z`, then the pull request, what you did and why. The board reads only lines that start with a time in exactly that form.
+- `report.json` is what the board shows the operator. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "...", "options": ["...", "..."]}], "notes": {"<pr>": "..."}, "summary": "..."}`.
+  - `options` are up to four short answers, the one you recommend first. The operator can also answer in their own words.
+  - `notes` holds one plain sentence per pull request in scope: for a merge-ready one, why it sits where it does in the merge order, otherwise what it waits on.
+
+## The operator's messages
+
+The operator writes to you from the board, between passes or during one. An answer to one of your questions names the question. Act on it, and drop that question from `needs_you`. An answer that ends with "Keep this as a standing ruling" also goes into `rulings` in `state.json`, worded so it applies to every later case like it.
 
 ## The board's API
 

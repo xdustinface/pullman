@@ -1064,7 +1064,7 @@ class Board:
             "session": sessions.fixed_name(sessions.COORD_KIND),
             "supervisor": self.coordinator_status,
             "report": coordinator.read_report(),
-            "merge": self.cfg.coordinator.merge,
+            "merge": coordinator.merging(self.cfg.coordinator),
         }
 
     def opened_prs(self) -> dict[str, dict]:

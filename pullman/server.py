@@ -82,7 +82,7 @@ from .actions.queue import reprioritize
 from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
-from .actions.work import backlog_action, start_ask, start_coordinator, todo_action
+from .actions.work import backlog_action, start_ask, todo_action
 from .agent_driver import AgentError, LogTail, log_path
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
@@ -703,13 +703,21 @@ class BoardHandler(BaseHTTPRequestHandler):
             gh.trunk_patterns if gh else (),
         )
         prompt = coordinator.launch_message(
-            lines, todos.main_checkout(board.cfg.repo_root), merge=cfg.merge
+            lines, todos.main_checkout(board.cfg.repo_root), merge=coordinator.merging(cfg)
         )
-        result = start_coordinator(
+        result = coordinator.open_session(
             board.cfg.repo_root, prompt, fresh=bool(payload.get("fresh")), model=cfg.model
         )
         board.forget_sessions()
         self._reply(result, {"session": result.command[0]})
+
+    def _coordinator_log(self, _query: dict) -> None:
+        """The coordinator's latest passes, newest first, with the log lines each wrote."""
+        self._json(HTTPStatus.OK, {"ok": True, "passes": coordinator.read_log()})
+
+    def _coordinator_message(self, payload: dict) -> None:
+        """Types the operator's words into the coordinator session."""
+        self._reply(coordinator.tell(str(payload.get("text") or "")))
 
     def _sessions_list(self, query: dict) -> None:
         """Lists live sessions in either view, optionally for one pull request."""
@@ -1944,6 +1952,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/project.css": _project_css,
         "/board-theme.js": _board_theme_js,
         "/api/sessions": _sessions_list,
+        "/api/coordinator/log": _coordinator_log,
         "/api/workflow": _workflow,
         "/api/review": _review,
         "/api/backlog": _backlog,
@@ -2006,6 +2015,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/session": _session,
         "/api/ask": _ask,
         "/api/coordinator": _coordinator,
+        "/api/coordinator/message": _coordinator_message,
         "/api/term/input": _term_input,
         "/api/term/note": _term_note,
         "/api/term/resize": _term_resize,
