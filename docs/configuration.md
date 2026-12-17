@@ -260,6 +260,16 @@ confirm = "Mark #{pr} ready and post /self-reviewed for {head}?"
 
 A work session starts in the main checkout, so a prefix that creates its own worktree keeps the checkout clean.
 
+## `[converge]`
+
+How converge runs on this repo. `pullman context` prints it for converge to read.
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `push` | `"each-fix"` | When converge pushes its fix commits. `"each-fix"` pushes after every fix, so the pull request always shows them. `"ready"` keeps them in the worktree and pushes once, after a `READY` verdict and a passing gate |
+
+Use `"ready"` when a push runs a slow hook, such as the whole test suite: the next fix usually replaces what was pushed, so each push before the last is spent for nothing. Until that one push, the fix commits exist only in the worktree, and the pull request view marks them as not pushed. A repo with `[github.review_bot]` still pushes after every fix, because the bot reviews only what is pushed.
+
 ## `[claude]`
 
 How the board launches Claude.

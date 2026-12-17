@@ -385,6 +385,9 @@ labels = ["fast", "full"]
 
 [trunk_red]
 script = "scripts/trunk-red.py"
+
+[converge]
+push = "ready"
 EOF
 CTX_OVERLAY="$HOME/.config/pullman/probe.toml"
 printf '[gate]\nrun = "just gate --all"\n' >"$CTX_OVERLAY"
@@ -406,6 +409,7 @@ review_bot.check: Manki
 review_bot.also:
 review_bot.ci_skip: PR Hygiene
 review_bot.request: /manki review
+converge.push: ready
 sources: $CTX_ROOT/.pullman.toml, $CTX_OVERLAY"
 [ "$out" = "$want" ] && pass "from a linked worktree, key: value lines naming the main checkout" ||
     fail "context: $(printf '%s' "$out" | tr '\n' '|') wanted $(printf '%s' "$want" | tr '\n' '|')"
@@ -424,6 +428,7 @@ assert got == {
     "gate": {"run": "just gate --all", "labels": ["fast", "full"]},
     "trunk_red": {"script": "scripts/trunk-red.py"},
     "review_bot": {"repo": "acme/rocket", "login": "manki-review", "check": "Manki", "also": [], "ci_skip": ["PR Hygiene"], "request": "/manki review"},
+    "converge": {"push": "ready"},
     "sources": [root + "/.pullman.toml", overlay],
 }, got
 ' "$CTX_ROOT" "$CTX_OVERLAY" "$T/ctx-state" && pass "--json takes --config and --state-dir" ||
@@ -438,11 +443,18 @@ got = json.load(sys.stdin)
 assert got["trunk"] is None and got["trunk_patterns"] == [], got
 assert got["gate"] == {"run": None, "labels": []} and got["trunk_red"] == {"script": None}, got
 assert got["review_bot"] is None, got
+assert got["converge"] == {"push": "each-fix"}, got
 ' && pass "an unconfigured section reads as null or empty, never a made-up default" ||
     fail "context --json bare: $out"
 out="$(cd "$CTX" && pullman context 2>&1)"
 printf '%s\n' "$out" | contains -x "gate.run:" && printf '%s\n' "$out" | contains -x "trunk:" &&
     pass "and as an empty value in the text" || fail "context bare: $out"
+
+printf 'name = "bare"\n[converge]\npush = "never"\n' >"$CTX/.pullman.toml"
+out="$(cd "$CTX" && pullman context 2>&1)"
+rc=$?
+[ "$rc" = 2 ] && printf '%s' "$out" | contains -F '[converge] push must be "each-fix" or "ready"' &&
+    pass "an unknown converge push is refused" || fail "context with push = never exited $rc: $out"
 
 printf 'name = "Not A Name"\n' >"$CTX/.pullman.toml"
 out="$(cd "$CTX" && pullman context 2>&1)"

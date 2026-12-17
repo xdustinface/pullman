@@ -516,6 +516,21 @@ class WorkConfig:
     prefix: str | None = None
 
 
+# When converge publishes its fix commits: after each fixer, or once the run is ready.
+CONVERGE_PUSHES = ("each-fix", "ready")
+
+
+@dataclass(frozen=True)
+class ConvergeConfig:
+    """How converge runs on this repo. `push` is one of `CONVERGE_PUSHES`.
+
+    `ready` holds the fix commits locally until the verdict is READY and the gate passed, for a
+    repo whose push hooks are too slow to run after every fix.
+    """
+
+    push: str = "each-fix"
+
+
 # The `--permission-mode` values Claude takes. An allow-list, because the value
 # reaches the shell line a session is launched with.
 PERMISSION_MODES = ("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
@@ -589,6 +604,7 @@ class BoardConfig:
     review: ReviewConfig | None = None
     actions: ActionsConfig = field(default_factory=ActionsConfig)
     work: WorkConfig = field(default_factory=WorkConfig)
+    converge: ConvergeConfig = field(default_factory=ConvergeConfig)
     claude: ClaudeConfig = field(default_factory=ClaudeConfig)
     codex: CodexConfig = field(default_factory=CodexConfig)
 
@@ -834,6 +850,7 @@ def _build(
         review=review,
         actions=actions,
         work=_work(table.get("work"), source),
+        converge=_converge(table.get("converge"), source),
         claude=_claude(table.get("claude"), repo_root, source),
         codex=_codex(table.get("codex"), source),
     )
@@ -1063,6 +1080,18 @@ def _work(table: object, source: Path | None) -> WorkConfig:
     if prefix is not None and (not isinstance(prefix, str) or "\n" in prefix):
         raise ConfigError(f"{source or '<config>'} [work] prefix must be one line of text")
     return WorkConfig(prefix=prefix or None)
+
+
+def _converge(table: object, source: Path | None) -> ConvergeConfig:
+    if table is None:
+        return ConvergeConfig()
+    if not isinstance(table, dict):
+        raise ConfigError(f"{source or '<config>'} [converge] must be a table")
+    push = table.get("push", "each-fix")
+    if push not in CONVERGE_PUSHES:
+        wanted = " or ".join(f'"{p}"' for p in CONVERGE_PUSHES)
+        raise ConfigError(f"{source or '<config>'} [converge] push must be {wanted}")
+    return ConvergeConfig(push=push)
 
 
 def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitHubConfig | None:

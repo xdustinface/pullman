@@ -269,6 +269,17 @@ check_noise_seconds = 5.0
 # prefix = "/pullman:pr "
 
 # ---------------------------------------------------------------------------
+# Converge: when it pushes its fix commits.
+# ---------------------------------------------------------------------------
+# "each-fix" pushes after every fix. "ready" keeps the commits in the worktree
+# and pushes once, after a READY verdict and a passing gate, for a repo whose
+# push runs a slow hook such as the whole test suite. A repo with a review bot
+# always pushes after every fix, since the bot reviews only what is pushed.
+# `pullman context` prints it for converge to read.
+# [converge]
+# push = "each-fix"
+
+# ---------------------------------------------------------------------------
 # How the board launches Claude.
 # ---------------------------------------------------------------------------
 # With no `permission_mode`, sessions start with Claude's normal prompting and
