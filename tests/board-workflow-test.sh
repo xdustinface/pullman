@@ -2416,17 +2416,29 @@ print('then', moved, [r[0] for r in reopened], sorted(m.pending()['sessions']), 
 stubs['rocket-pr-3'].now = 'idle'
 poll()
 print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
-# A driver left waiting on an approval since before the login ended is stuck. It moves anyway,
-# is told to ask again, and the session at rest behind it moves next.
+# A driver waiting on an approval since before the login ended keeps it, and the stuck one
+# behind it moves though its turn is open.
 before = len(reopened)
 stubs['rocket-pr-3'].sent, stubs['rocket-pr-6'].sent = [], []
 m.owe_restart(['rocket-pr-3', 'rocket-pr-6'], login_at=6000.0)
 stale = time.time() - m.LOGIN_STUCK_SECONDS - 60
-os.utime(d / 'rocket-pr-3.jsonl', (stale, stale))
-stubs['rocket-pr-3'].now = 'waiting_approval'
-poll(); poll()
-print('stuck', [r[0] for r in reopened[before:]], sorted(m.pending()['sessions']))
-print('reask', stubs['rocket-pr-3'].sent == [account_mover.REASK_PROMPT], stubs['rocket-pr-6'].sent)
+for n in ('rocket-pr-3', 'rocket-pr-6'):
+    os.utime(d / (n + '.jsonl'), (stale, stale))
+stubs['rocket-pr-3'].now, stubs['rocket-pr-6'].now = 'waiting_approval', 'working'
+poll()
+asked = poll()
+print('stuck', [r[0] for r in reopened[before:]], sorted(m.pending()['sessions']), asked['waiting']['rocket-pr-3'])
+# The approval arrives after the verdict but before the restart.
+account_mover.move_in_background(server, live[2], d, 'claude', d / 'rocket-pr-3.jsonl', 0, d, stuck=True, driven=True)
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-3'): time.sleep(0.02)
+print('raced', len(reopened) - before, stubs['rocket-pr-3'].sent)
+# The approved command runs on without writing to the transcript.
+stubs['rocket-pr-3'].now = 'working'
+print('approved', poll()['waiting']['rocket-pr-3'], len(reopened) - before)
+stubs['rocket-pr-3'].now = 'idle'
+poll()
+print('answered', [r[0] for r in reopened[before:]], stubs['rocket-pr-3'].sent)
 ")
 expect "both work and codex-own 6" "a Codex switch joins a Claude one still under way"
 expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'previous')]" \
@@ -2439,9 +2451,11 @@ expect "codex rocket-pr-4 True" "the cut-off Codex one goes next, and is told to
 expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] []" \
 	"the terminal session and the pinned driver one move in the same switch, one per poll, with no prompt"
 expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
-expect "stuck ['rocket-pr-3', 'rocket-pr-6'] ['rocket-pr-5']" \
-	"a stuck driver session waiting on an approval moves, and does not hold up the one behind it"
-expect "reask True []" "the one that waited on an approval is told to ask again, the one at rest is not"
+expect "stuck ['rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] it waits for an approval" \
+	"a driver session waiting on an approval keeps it however long it waits, and does not hold up the one behind it"
+expect "raced 1 []" "nor is it restarted when the approval came up just before the restart"
+expect "approved it is working 1" "a command approved after a long wait is not cut off as stuck"
+expect "answered ['rocket-pr-6', 'rocket-pr-3'] []" "and the session restarts once it is at rest"
 
 echo "== another account is offered, never switched to =="
 out=$(py "
@@ -2718,12 +2732,15 @@ from pullman import account_mover, platforms, sessions, account_moves as m
 from pullman.drivers import Drivers
 from pathlib import Path
 
+# In two parts, since a board running older code takes any command line naming it for a login.
+app = '/System/Library/CoreServices/loginwindow.app/Contents/' + 'MacOS/loginwindow'
 lines = [
-    '  101     1   501 Sun Oct  4 14:25:15 2026     /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow console',
-    '  102     1     0 Sun Oct  4 15:00:00 2026     /System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow',
+    '  101     1   501 Sun Oct  4 14:25:15 2026     ' + app + ' console',
+    '  102     1     0 Sun Oct  4 15:00:00 2026     ' + app,
     '  202     1   501 Sat Oct  3 18:33:44 2026     zmx run rocket-pr-1 -d bash -lc claude',
     '  203   202   501 Sat Oct  3 18:33:45 2026     claude --model opus --resume one',
     '  404     1   501 Sun Oct  4 15:12:00 2026     zmx run rocket-pr-2 -d bash -lc claude',
+    '  505     1   501 Sun Oct  4 16:00:00 2026     python3 -c print(' + app + ')',
     '  not a row',
 ]
 m.subprocess.run = lambda *a, **k: types.SimpleNamespace(stdout=chr(10).join(lines))
@@ -2774,7 +2791,7 @@ m.process_table = lambda: None
 handler.server.login_checked_at = 0.0
 print('blind', owe(handler.server, Engine(), live), m.pending()['sessions'])
 ")
-expect "rows 5 202 1 501 zmx run rocket-pr-1 -d bash -lc claude" "the process table carries each process's owner and start, and skips a line it cannot read"
+expect "rows 6 202 1 501 zmx run rocket-pr-1 -d bash -lc claude" "the process table carries each process's owner and start, and skips a line it cannot read"
 expect "login 04 14:25:15" "the login is the operator's own login window, not another user's newer one"
 expect "outlived ['rocket-pr-1']" "only a session whose process started before the login is owed a restart, never one whose start is unknown"
 expect "nologin None" "with no login window to read, nothing is judged stale"
@@ -2835,17 +2852,17 @@ expect "notree leave" "and never when its folder is gone"
 expect "rest True False" "the last check before the kill accepts its open turn"
 expect "woke False" "but not a conversation that has grown since it was judged"
 
-echo "== a stuck session restarted at a question is told to ask it again =="
-# The restart closes the question unanswered, so the resumed session asks it again. Session 13
-# sits on the limit's own menu, with the limit on the account still in use. The prompt sent to
-# session 14 does not land.
+echo "== a session at a question is not restarted for an ended login =="
+# The restart would close the question unanswered. Session 13 sits on the limit's own menu, with
+# the limit on the account still in use. Sessions 14 and 15 were cut off on the account left, and
+# the prompt sent to 14 does not land.
 out=$(LIMIT_MENU="$LIMIT_MENU" py "
 import json, os, time, types
 from pathlib import Path
 from pullman import account_mover, account_watch, backends, sessions, workflow, account_moves as m
 from pullman.drivers import Drivers
 d = Path('$WORK/asking'); d.mkdir(exist_ok=True)
-names = ['rocket-pr-10', 'rocket-pr-11', 'rocket-pr-12', 'rocket-pr-13', 'rocket-pr-14']
+names = ['rocket-pr-10', 'rocket-pr-11', 'rocket-pr-12', 'rocket-pr-13', 'rocket-pr-14', 'rocket-pr-15']
 closed_turn = json.dumps({'type': 'assistant', 'message': {'stop_reason': 'end_turn'}}) + chr(10)
 for n in names:
     t = d / (n + '.jsonl'); t.write_text(closed_turn if n == 'rocket-pr-12' else '{}' + chr(10))
@@ -2855,7 +2872,7 @@ account_mover.conversation_file = lambda sess, where, root: d / (sess.name + '.j
 account_mover.move_conversation = lambda sess, where, root: ('cid', where)
 moved, typed = [], []
 account_mover.move_session = lambda engine, sess, *a: moved.append(sess.name)
-pid = {'rocket-pr-10': 100, 'rocket-pr-11': 200, 'rocket-pr-12': 300, 'rocket-pr-13': 400, 'rocket-pr-14': 500}
+pid = {'rocket-pr-10': 100, 'rocket-pr-11': 200, 'rocket-pr-12': 300, 'rocket-pr-13': 400, 'rocket-pr-14': 500, 'rocket-pr-15': 600}
 m.process_table = lambda: [r for n in names for r in (
     {'pid': pid[n], 'ppid': 1, 'command': 'bash', 'started': 4000.0},
     {'pid': pid[n] + 1, 'ppid': pid[n], 'command': 'claude --resume x', 'started': 4000.0})]
@@ -2868,30 +2885,36 @@ class Terms:
     def get(self, name): return None
     def close(self, name): pass
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=d), forget_sessions=lambda: None)
-watch = account_watch.Watch(limits_checked_at=time.time(), cut_off={'rocket-pr-13': account_watch.CUT_ACTIVE})
+watch = account_watch.Watch(limits_checked_at=time.time(), cut_off={
+    'rocket-pr-13': account_watch.CUT_ACTIVE,
+    'rocket-pr-14': account_watch.CUT_PREVIOUS, 'rocket-pr-15': account_watch.CUT_PREVIOUS})
 server = types.SimpleNamespace(terminals=Terms(), board=board, move_waiting={}, drivers=Drivers(),
                                account_watch=watch, login_checked_at=time.time())
 live = [sessions.Session(name=n, pr=n.rsplit('-', 1)[1], kind='converge', touched=0.0) for n in names]
-by_pr = {pr: {'pr_run': {'stop': 'needs-input', 'at': 100.0}} for pr in ('10', '11', '12', '14')}
+by_pr = {pr: {'pr_run': {'stop': 'needs-input', 'at': 100.0}} for pr in ('10', '11', '12', '14', '15')}
 menu = '  ❯ 1. Yes' + chr(10) + '    2. No' + chr(10) + 'Enter to select · Esc to cancel'
 working = '✻ Thinking… (esc to interrupt)'
 facts = {'rocket-pr-10': (False, 0.0, menu), 'rocket-pr-11': (False, 0.0, working),
          'rocket-pr-12': (False, 0.0, '❯ '), 'rocket-pr-13': (False, 0.0, os.environ['LIMIT_MENU']),
-         'rocket-pr-14': (False, 0.0, menu)}
+         'rocket-pr-14': (False, 0.0, os.environ['LIMIT_MENU']),
+         'rocket-pr-15': (False, 0.0, os.environ['LIMIT_MENU'])}
 m._path().unlink(missing_ok=True)
 m.owe_restart(names, login_at=5000.0)
+m.record_switch('work', 'home')
+m.owe_revival(['rocket-pr-14', 'rocket-pr-15'])
 for _ in names:
     account_mover.advance_account_move(server, Engine(), live, facts, {n: None for n in names}, by_pr)
     deadline = time.time() + 5
     while time.time() < deadline and any(m.is_moving(n) for n in names): time.sleep(0.02)
-print('moved', moved)
-print('typed', typed == [(n, account_mover.REASK_PROMPT) for n in ('rocket-pr-10', 'rocket-pr-14')])
-print('reasked', workflow.reasked('10'), workflow.reasked('11'), workflow.reasked('12'))
+print('moved', moved, 'held', m.pending()['sessions'])
+print('typed', typed == [(n, account_mover.CARRY_ON_PROMPT) for n in ('rocket-pr-14', 'rocket-pr-15')])
+print('reasked', *(workflow.reasked(pr) for pr in ('10', '11', '12', '15')))
 print('lost', workflow.reasked('14'), m.pending()['unprompted'])
 ")
-expect "moved ['rocket-pr-10', 'rocket-pr-11', 'rocket-pr-12', 'rocket-pr-13', 'rocket-pr-14']" "every stuck terminal session is restarted"
-expect "typed True" "only the ones at a question are told to ask it again, not the one at the usage-limit menu"
-expect "reasked 100.0 None 100.0" "the asked stop and the one whose turn had closed are recorded, so the poll presses only the one cut off mid-turn"
+expect "moved ['rocket-pr-14', 'rocket-pr-15', 'rocket-pr-11', 'rocket-pr-12', 'rocket-pr-13'] held ['rocket-pr-10']" \
+	"every stuck terminal session is restarted but the one at a question, and a limit's own menu is not one"
+expect "typed True" "only the ones cut off on the account left are told to carry on"
+expect "reasked None None 100.0 100.0" "the one told to carry on and the one whose turn had closed are recorded, so the poll presses only the one cut off mid-turn"
 expect "lost None ['rocket-pr-14']" "a stop whose prompt did not land is not recorded, so the poll asks again"
 
 echo "== a converge stopped on a question a restart closed asks it again, once =="

@@ -25,6 +25,8 @@ class Watch:
     hit_at: dict[str, float] = field(default_factory=dict)
     # The sessions any other API error stopped, by name.
     errors: dict[str, account_moves.TurnError] = field(default_factory=dict)
+    # When each session owed a move was last seen waiting on an answer, in epoch seconds.
+    asked_at: dict[str, float] = field(default_factory=dict)
 
 
 def _offers(server) -> list[dict]:
