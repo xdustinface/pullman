@@ -143,7 +143,7 @@ function sessionsRows(s, now) {
     help: "Terminal shows each session in its agent's own terminal. Agent view draws the conversation "
       + "on the page, with each approval and question as buttons. A running session keeps the view it started in.",
     control: segmented("session_view", now.session_view, Object.entries(SESSION_VIEW_LABELS)),
-    meta: ["applies next session", "with nothing set: Terminal"],
+    meta: ["applies next session", "with nothing set: Terminal, or Agent view without zmx"],
     reset: resetTo("session_view", v => SESSION_VIEW_LABELS[v]),
   }), settingRow({
     id: "editor", label: "Open worktrees in",

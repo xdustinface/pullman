@@ -2205,7 +2205,7 @@ def released(session):
     return held is not None
 '
 
-probe "Settings keeps the session view, terminal by default and never stored" '
+probe "Settings keeps the session view, terminal by default where zmx runs, and the default never stored" '
 from pullman import settings
 from pullman.actions.common import ActionError
 from pullman.actions.preferences import settings_action
@@ -2218,6 +2218,14 @@ if settings.session_view() != "agent" or settings.load().get("session_view") != 
 settings_action({"session_view": "terminal"})
 if "session_view" in settings.load():
     raise SystemExit("the default was stored")
+zmx, settings.backends.ZmxBackend.available = settings.backends.ZmxBackend.available, lambda self: False
+if settings.session_view() != "agent":
+    raise SystemExit("without zmx the default is " + settings.session_view())
+settings_action({"session_view": "terminal"})
+if settings.session_view() != "terminal":
+    raise SystemExit("a terminal chosen without zmx was dropped")
+settings.backends.ZmxBackend.available = zmx
+settings.store("session_view", None)
 try:
     settings_action({"session_view": "tui"})
     raise SystemExit("an unknown view was taken")

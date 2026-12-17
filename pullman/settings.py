@@ -15,7 +15,7 @@ import threading
 import uuid
 from pathlib import Path
 
-from . import agents, lanes, platforms, todos
+from . import agents, backends, lanes, platforms, todos
 from .providers import write_json
 
 # Claude CLI model aliases. An allow-list because the chosen value is interpolated
@@ -152,16 +152,21 @@ def set_coordinator_merge(value: object) -> bool:
 SESSION_VIEWS = ("terminal", "agent")
 
 
+def _default_session_view() -> str:
+    """Returns `terminal` where `zmx` can hold one, else `agent`, which needs no `zmx`."""
+    return "terminal" if backends.current().available() else "agent"
+
+
 def session_view() -> str:
-    """Returns how new sessions show, `terminal` when none is chosen."""
+    """Returns how new sessions show: the view chosen, or the one that works here."""
     value = load().get("session_view")
-    return value if value in SESSION_VIEWS else "terminal"
+    return value if value in SESSION_VIEWS else _default_session_view()
 
 
 def set_session_view(value: object) -> str:
     if value not in SESSION_VIEWS:
         raise ValueError(f"session view must be one of {', '.join(SESSION_VIEWS)}")
-    store("session_view", None if value == "terminal" else value)
+    store("session_view", None if value == _default_session_view() else value)
     return value
 
 
