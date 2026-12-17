@@ -21,8 +21,8 @@ def read(cards: list[dict]) -> dict[str, dict]:
     `said` is the first paragraph of the agent's last reply, `at` when the session last wrote,
     to the minute, and `context` the tokens its conversation holds. `model` is the model that
     last answered, or None before the first reply, and `agent` the agent it runs on.
-    `subagents`, `turns` and `files` are counts. A conversation with no transcript on this
-    machine is only `gone`.
+    `subagents`, `turns` and `files` are counts, and `answered_at` is when the person last
+    answered it. A conversation with no transcript on this machine is only `gone`.
     """
     try:
         counts = opened_prs.counts()

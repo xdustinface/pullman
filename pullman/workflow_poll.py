@@ -369,6 +369,7 @@ def poll(server) -> dict:
     server.board.stopped_on_error = {
         pr: error["text"] for pr, error in errors.items() if error["needs_you"]
     }
+    work_facts = server.board.work_facts()
     return {
         "workflow": snapshot,
         "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
@@ -381,8 +382,10 @@ def poll(server) -> dict:
         # still run something.
         "work_background": background_work(server, engine, resting, driver_facts, now),
         "work_folded": folded,
-        "work_cards": work_cards(snap, by_pr, finished, opened, server.board.work_facts()),
-        "work_waits": work_waits(snap.get("todos") or [], snap.get("worktrees") or [], by_pr),
+        "work_cards": work_cards(snap, by_pr, finished, opened, work_facts),
+        "work_waits": work_waits(
+            snap.get("todos") or [], snap.get("worktrees") or [], by_pr, work_facts
+        ),
         "account_move": account_move,
         "account_watch": account_watch.report(server),
         # Which sessions the page shows in the agent view, with their agent, model and mode.
@@ -480,13 +483,15 @@ def quiet_run_state(cid: str | None, now: float) -> str:
     return "running"
 
 
-def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict]) -> dict:
+def work_waits(
+    cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict], facts: dict[str, dict]
+) -> dict:
     """Returns what each work card's worktree waits on, by todo id.
 
     The worktree is the one of the branch the card's session works on, and only one with no
     open pull request counts, since that pull request's card shows it. `plan` is a plan waiting
     for approval, which the session can also have stamped before it had a worktree. `verdict`
-    and `detail` are a gate that failed in it.
+    and `detail` are a gate that failed in it. `facts` are those of `work_facts.read`.
     """
     taken = {str(p.get("branch") or "") for p in by_pr.values()}
     trees = {w["branch"]: w for w in worktrees if w.get("branch")}
@@ -494,10 +499,11 @@ def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict])
     for card in cards:
         tid = str(card.get("id") or "")
         stamp = work_stage.stamped(tid)
+        answered_at = (facts.get(tid) or {}).get("answered_at") or 0
         if (
             card.get("session")
             and stamp.get("branch") not in taken
-            and work_stage.awaits_approval(stamp)
+            and work_stage.awaits_approval(stamp, answered_at)
         ):
             out[tid] = {"plan": True}
             continue
@@ -506,7 +512,12 @@ def work_waits(cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict])
         if tree is None or branch in taken:
             continue
         run = prruns.load(tree["path"], branch, tree.get("tree_hash"), tree.get("head"))
-        if run and not run.get("dead") and run.get("phase") == "awaiting-approval":
+        if (
+            run
+            and not run.get("dead")
+            and run.get("phase") == "awaiting-approval"
+            and (run.get("at") or 0) >= answered_at
+        ):
             out[tid] = {"plan": True}
         elif tree.get("verdict") in ("failed", "mutated"):
             out[tid] = {"verdict": tree["verdict"], "detail": tree.get("verdict_detail") or ""}

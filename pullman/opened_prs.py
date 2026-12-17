@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 from . import agents, conversations, sessions, todos, workflow
+from .account_mover import CARRY_ON, REASK_PROMPT
 from .claude_driver import INTERRUPTED
 from .providers import UnreadableState, read_state, write_json
 
@@ -27,6 +28,8 @@ _USER_RE = re.compile(rb'"(?:type|role)": ?"user"')
 _EDIT_RE = re.compile(rb'"name": ?"(?:Edit|MultiEdit|Write|NotebookEdit)"|"type": ?"FileChange"')
 # What Claude files as the person's message although another session or the CLI wrote it.
 _NOT_TYPED = ("Another Claude session sent a message:", INTERRUPTED)
+# How a record starts that runs a command such as `/model` or `! ls`. A skill's starts otherwise.
+_LOCAL_COMMAND = ("<command-name>", "<bash-input>")
 # How far this machine's clock may be from GitHub's, in seconds.
 CLOCK_SLACK = 60.0
 
@@ -68,12 +71,12 @@ def scan(repo: str | None) -> dict[str, dict[str, list]]:
         if not cid:
             continue
         card = held.get(card_id) or {}
-        # A card last read before messages and files were counted, or without a repo to find pull
+        # A card last read before everything below was kept, or without a repo to find pull
         # requests in, is read again from the start. What it found is kept, since a transcript it
         # came from may be deleted by now.
-        if "turns" not in card or (repo and card.get("unlinked")):
+        if "answered_at" not in card or (repo and card.get("unlinked")):
             kept = {"prs": card.get("prs") or {}, "threads": card.get("threads") or []}
-            card = {**kept, "read": {}, "calls": {}, "turns": 0, "files": []}
+            card = {**kept, "read": {}, "calls": {}, "turns": 0, "files": [], "answered_at": 0}
         # A copy, so the comparison with `held` below sees what changed.
         cards[card_id] = card = json.loads(json.dumps(card))
         if not repo:
@@ -91,21 +94,27 @@ def created(cids: list[str], repo: str) -> dict[str, list]:
     Issues count too. The transcripts are read whole and nothing is stored, so it also answers
     for a conversation no work card holds.
     """
-    card = {"prs": {}, "threads": [], "read": {}, "calls": {}, "turns": 0, "files": []}
+    card = {"prs": {}, "threads": [], "read": {}, "calls": {}}
+    card |= {"turns": 0, "files": [], "answered_at": 0}
     link = rf"github\.com/{re.escape(repo)}/(?:pull|issues)/(\d+)"
     _read_all(cids, card, re.compile(link, re.IGNORECASE))
     return card["prs"]
 
 
-def counts() -> dict[str, dict[str, int]]:
-    """Returns the `turns` and `files` the last scan counted, per work card id.
+def counts() -> dict[str, dict[str, float]]:
+    """Returns the `turns`, `files` and `answered_at` of the last scan, per work card id.
 
-    Those are the messages the person sent the card's sessions and the files they edited,
-    without their subagents. Raises `UnreadableState` when the stored result cannot be read.
+    Those are the messages the person sent the card's sessions, the files they edited without
+    their subagents, and when the person last answered them, 0 for never. Raises
+    `UnreadableState` when the stored result cannot be read.
     """
     held = read_state(workflow.directory() / STATE_FILE, dict)
     return {
-        card_id: {"turns": card.get("turns") or 0, "files": len(card.get("files") or [])}
+        card_id: {
+            "turns": card.get("turns") or 0,
+            "files": len(card.get("files") or []),
+            "answered_at": card.get("answered_at") or 0,
+        }
         for card_id, card in held.items()
     }
 
@@ -143,7 +152,8 @@ def _read_new(path: Path, card: dict, url: re.Pattern, codex: bool, own: bool) -
             result = b'"tool_result"' in line
             creates = b"pr create" in line or b"issue create" in line
             opens = creates or b"_thread_id" in line or (card["calls"] and result)
-            counted = own and ((not result and _USER_RE.search(line)) or _EDIT_RE.search(line))
+            said = b'"answers"' in line if result else _USER_RE.search(line)
+            counted = own and (said or _EDIT_RE.search(line))
             if opens or counted:
                 # A record of an unknown shape is skipped, or it would stop every later scan too.
                 with contextlib.suppress(ValueError, TypeError, AttributeError):
@@ -166,18 +176,33 @@ def typed(obj: dict) -> str:
     return text if role == "user" and not text.startswith(_NOT_TYPED) else ""
 
 
+def _answers(obj: dict, text: str) -> bool:
+    """Whether the person answers the agent with this record, whose typed message is `text`.
+
+    A pick on a question card does, and is no message. A local command and the prompts the
+    board sends by itself do not, though they are filed as messages.
+    """
+    result = obj.get("toolUseResult")
+    if isinstance(result, dict) and result.get("answers"):
+        return True
+    raw = "".join(conversations.text_blocks(obj) or [])
+    by_board = CARRY_ON in text or REASK_PROMPT in text
+    return bool(text) and not by_board and not raw.startswith(_LOCAL_COMMAND)
+
+
 def _count(obj: dict, card: dict, codex: bool) -> None:
-    """Adds a message the person sent, or the files the session edited, to the card's counts."""
+    """Adds what the person said, or the files the session edited, to the card."""
     if obj.get("isSidechain"):
         return
     if codex:
-        role = (conversations.codex_entry(obj) or ("",))[0]
+        role, text = conversations.codex_entry(obj) or ("", "")
+        text = text if role == "user" else ""
         payload = obj.get("payload")
         item = payload.get("item") if isinstance(payload, dict) else None
         changes = item.get("changes") if isinstance(item, dict) else None
         files = list(changes) if isinstance(changes, dict) else []
     else:
-        role = "user" if typed(obj) else ""
+        text = typed(obj)
         content = (obj.get("message") or {}).get("content")
         files = [
             (block.get("input") or {}).get("file_path")
@@ -185,7 +210,10 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
             for block in (content if isinstance(content, list) else [])
             if isinstance(block, dict) and block.get("type") == "tool_use"
         ]
-    card["turns"] += role == "user"
+    card["turns"] += bool(text)
+    if _answers(obj, text):
+        # A replaced conversation is read after the one in use.
+        card["answered_at"] = max(card["answered_at"], conversations.entry_time(obj) or 0)
     card["files"] += [f for f in dict.fromkeys(files) if f and f not in card["files"]]
 
 

@@ -72,7 +72,7 @@ The phases `pullman stamp` knows, with the stage each belongs to:
 | `review`, `fix`, `gate`, `verdict` | `converge` |
 | `pushing`, `done` | `publish` |
 
-A run may use another phase name. The board shows it as written. From a run record it reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval. A work card's stage also reads `planning`, `awaiting-approval`, `implementing` and `pushing` by name, from what `pullman stamp` told the card.
+A run may use another phase name. The board shows it as written. From a run record it reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval. On a work card that ends once the user answers in the card's session, so a session that still waits after an answer stamps `awaiting-approval` again. A work card's stage also reads `planning`, `awaiting-approval`, `implementing` and `pushing` by name, from what `pullman stamp` told the card.
 
 ### Running, finished or dead
 
