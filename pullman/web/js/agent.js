@@ -740,17 +740,19 @@ function agentTurnAsk(t, spec, open) {
 }
 
 /* A turn's line: what was asked, how it is going or why it stopped short, and its facts.
-   The open turn starts unfolded, and so does the turn holding the approval card, since a
-   subagent can ask in a turn that has ended. An open turn's line is no `<button>`, since its
+   The newest two turns start unfolded, so a follow-up leaves the answer before it in sight.
+   So does the turn holding the approval card, since a subagent can ask in a turn that has
+   ended. An open turn's line is no `<button>`, since its
    prompt holds links and text to select. A turn with nothing more to show than its line has no fold. */
 function agentTurnHTML(t, m, spec, current) {
   const bare = !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
   const last = agentApprovals(m).at(-1);
-  const open = bare || agentOpen(t.id, current || (last && last.turn === t.id), t.items);
+  const at = m.turns.indexOf(t);
+  const open = bare || agentOpen(t.id, at >= m.turns.length - 2 || (last && last.turn === t.id), t.items);
   const tag = open ? "div" : "button";
   const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
-  const body = open ? agentTurnBody(t, m, spec, m.turns[m.turns.indexOf(t) - 1]) : "";
+  const body = open ? agentTurnBody(t, m, spec, m.turns[at - 1]) : "";
   const behind = t.status === "running" ? [] : agentTurnTasks(t, m);
   const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}`
     : behind.length ? `<span class="agbehind">${checkGlyph("running")}${esc(agentTaskWords(behind))} still working</span>`

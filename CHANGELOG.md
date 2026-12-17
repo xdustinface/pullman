@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- The agent view keeps the turn before the current one unfolded, so a follow-up sent just after Claude finished leaves the answer it is about in sight. Older turns still fold to a line, and a turn you fold yourself stays folded.
 - The steps between two notes in the agent view are plain lines again. A style rule for the pull request cards' steps also drew a box around each of them, over the rail and the next note.
 - A work card leaves Needs you once you answer its session's plan. "Plan to approve" used to stay until the session reported its next step, which one that only answered you never did.
 - A link to a review thread, such as the "view thread" links in a bot's review, opens that thread in the pull request's Conversation tab instead of on GitHub. Its review round and the thread unfold, and the thread is marked. A pull request's session that starts again by itself no longer switches the view to the Session tab.

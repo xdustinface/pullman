@@ -128,11 +128,14 @@ const turnB = [
   E("tool.start", { turn: "b", item: "b5", kind: "command", title: "make lint", cwd: "/w" }),
 ];
 v = mount("claude", turnA.concat(turnB));
+check("the turn before the current one starts unfolded, its work folded", past().includes('data-key="a" data-open="1"')
+  && text(past()).includes("More detail.") && !past().includes('class="tlh"'), past());
+agentAct("fold", { key: "a", open: "1" });
 const line = text(past());
 check("a finished turn's line is its ask and facts, without what it said last",
   line.includes("Turn 1") && line.includes("First ask") && !line.includes("Fixed x.") && !past().includes('class="got"')
   && line.includes("2 tools · 8.0s · $1.25") && line.includes("x.rs"), line);
-check("a finished turn starts folded", !past().includes('class="tbody"'), past());
+check("and folds on a click", !past().includes('class="tbody"'), past());
 agentAct("fold", { key: "a", open: "0" });
 check("a folded turn opens on a click, its work folded too", past().includes('class="tbody"')
   && text(past()).includes("Worked 3s Read a file, edited a file") && !past().includes('class="tlh"')
@@ -177,6 +180,9 @@ agentEvents([
 ]);
 check("a failed turn gives the error", text(open()).includes("Failed: rate limited"), text(open()));
 check("earlier turns move above the open one", (past().match(/class="agturn/g) || []).length === 2, past());
+v = mount("claude", v.events);
+check("only the newest two turns start unfolded", past().includes('data-key="a" data-open="0"')
+  && past().includes('data-key="b" data-open="1"'), past());
 
 // --- reports and the work between them -------------------------------------------
 SEQ = 0;
@@ -998,6 +1004,7 @@ for (const status of ["failed", "interrupted"]) {
 const longAsk = [E("turn.start", { turn: "l" }), E("message", { turn: "l", item: "ul", role: "user", text: "Why ".repeat(100) }),
   E("turn.end", { turn: "l", status: "interrupted" }), E("turn.start", { turn: "n" })];
 v = mount("claude", longAsk);
+agentAct("fold", { key: "l", open: "1" });
 check("a long prompt alone still folds, so its line can cut it", past().includes('data-agact="fold" data-key="l" data-open="0"'), past());
 
 // --- moving work to the background -------------------------------------------------
@@ -1208,6 +1215,7 @@ check("a path in the agent's message and in your own is a link, after a skill to
 check("an open turn's line links each path whole, outside a button",
   open().includes(`<div class="trow" role="button" tabindex="0" data-agact="fold" data-key="p" data-open="1">`)
   && open().includes(`<span class="ask">open <a class="pathlink" role="link" tabindex="0" ${pathLink}</span>`), open());
+agentAct("fold", { key: "o", open: "1" });
 check("a folded turn's line cuts each path to its file name, and a message that starts with a path links all of it",
   !open().includes(`data-path="/dev/out/V8p.mp4"`) && past().includes(`<span class="ask">V8p.mp4 won&#39;t play</span>`), open() + past());
 const onLink = { closest: sel => (sel === "[data-agact]" ? { dataset: { agact: "reveal", path: video } } : null) };
@@ -1240,6 +1248,7 @@ v = mount("claude", [
 const tripLink = `data-agact="reveal" data-path="/Users/dev/Field Trip/V8p.mp4" title="/Users/dev/Field Trip/V8p.mp4">the clip</a>`;
 check("a markdown link to a local file shows the file from an open turn's line", open().includes(tripLink), open());
 check("and from the reason of an approval", agentWhy(v.m.reqs.rp).includes(tripLink), agentWhy(v.m.reqs.rp));
+agentAct("fold", { key: "o", open: "1" });
 check("a folded turn's line keeps the link's label with no control in it, and cuts a spaced path to its file name",
   past().includes("cut the clip and <code>V9.mp4</code></span>") && !past().includes("pathlink") && !past().includes("href="), past());
 
