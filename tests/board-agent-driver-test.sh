@@ -1797,6 +1797,10 @@ for now in ("waiting_approval", "idle", "waiting_approval"):
     log.append(WORKER, "state", {"state": now})
 if asks() != {"kind": "question", "text": "Rebase first?", "more": 1}:
     raise SystemExit("a request open across an idle main thread reads " + repr(asks()))
+log.append(WORKER, "approval.resolved", {"request": "b", "decision": "answered"})
+wait_on("c", kind="file_change", title="/work/" + "deep/" * 60 + "pod.py")
+if not asks()["text"].endswith("/pod.py"):
+    raise SystemExit("an edit of a file on a long path reads " + repr(asks()))
 log.append(WORKER, "state", {"state": "exited"})
 wait_on("c", kind="command", title="rm -f x\n" + "y" * 900)
 if len(asks()["text"]) != 200 or not asks()["text"].startswith("rm -f x yy") or not asks()["titled"]:

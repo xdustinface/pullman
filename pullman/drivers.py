@@ -412,6 +412,9 @@ class Drivers:
             return ask
         said = request.get("description")
         ask.update(text=_clipped(said or request.get("title")), titled=not said)
+        if ask["titled"] and ask["kind"] == "file_change":
+            # The card shows the file's name, which clipping would cut off a long path.
+            ask["text"] = request.get("title") or ""
         if request.get("reason"):
             ask["reason"] = _clipped(request["reason"])
         return ask
