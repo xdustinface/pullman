@@ -484,8 +484,8 @@ def switch_view(
 def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:
     """Returns the launch that resumes the conversation of a session in the folder it ran in.
 
-    A session the agent view runs keeps its permission mode, and a model picked since its last
-    turn. Refused when the session has no conversation to resume yet.
+    A session the agent view runs keeps its permission mode, and a picked model that has not
+    replied yet. Refused when the session has no conversation to resume yet.
     """
     name = sessions.session_name(pr, kind)
     home = todos.main_checkout(repo_root)

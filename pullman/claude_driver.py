@@ -297,8 +297,10 @@ class ClaudeSession(Emitter):
         self.turn: str | None = None
         self.cwd: Path | None = None
         self.model: str | None = None
-        # Whether `model` was picked since the last turn started, so no reply names it yet.
+        # Whether `model` was picked and no reply came from it yet, so the transcript does not
+        # name it, and whether the running turn started after the pick.
         self._picked = False
+        self._pick_runs = False
         self.mode: dict = {}
         self.info: dict = {}
         # Set once the child is gone, whether stopped or not.
@@ -374,7 +376,7 @@ class ClaudeSession(Emitter):
         records = conversations.claude_records(conversation) if resume else []
         self._cost = _saved_cost(records)
         cid = conversation or str(uuid.uuid4())
-        # Set before Claude starts, since a turn it opens by itself ends the pick.
+        # Set before Claude starts, since a turn it opens by itself can end the pick.
         self._picked = resume and self._still_picked(cid)
         argv = [*self.claude, *STREAM_FLAGS, "--resume" if resume else "--session-id", cid]
         if self.model:
@@ -469,6 +471,8 @@ class ClaudeSession(Emitter):
         if self._alive():
             self._control({"subtype": "set_model", "model": model or None})
         self.model = model or None
+        # A reply already under way can still come from the model before.
+        self._pick_runs = False
         self._picked = True
         self._save()
 
@@ -592,7 +596,7 @@ class ClaudeSession(Emitter):
         self.exited.set()
 
     def _still_picked(self, conversation: str) -> bool:
-        """Whether the last host of `conversation` saved `model` as picked, with no turn since."""
+        """Whether the last host of `conversation` saved `model` as picked, with no reply since."""
         try:
             meta = load_meta(self.session)
         except AgentError:
@@ -813,11 +817,9 @@ class ClaudeSession(Emitter):
             self.turn = turn or str(uuid.uuid4())
             self._interrupted = False
             self._begun = False
+            self._pick_runs = self._picked
             self._emit("turn.start", turn=self.turn)
             self._settle()
-            if self._picked:
-                self._picked = False
-                self._save()
 
     def _on_system(self, message: dict) -> None:
         subtype = message.get("subtype")
@@ -977,6 +979,10 @@ class ClaudeSession(Emitter):
 
     def _on_assistant(self, message: dict, parent: str | None = None) -> None:
         msg = message.get("id") or ""
+        # Claude's own stand-in replies, such as a usage limit, come from no model.
+        if self._pick_runs and not parent and message.get("model") not in (None, "<synthetic>"):
+            self._picked = self._pick_runs = False
+            self._save()
         # Claude sends a message's blocks one line each, all with the usage of the request, which
         # is how full the context is. A subagent's requests fill a context of its own.
         if not parent and msg not in self._blocks and isinstance(message.get("usage"), dict):

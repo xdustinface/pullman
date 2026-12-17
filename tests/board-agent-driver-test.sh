@@ -1031,11 +1031,13 @@ if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
     raise SystemExit("a model no turn ran on yet is not saved as picked")
 driver.send("Count slowly from 1 to 200, one number per line.")
 wait_for(driver, "the partial reply", lambda e: e["type"] == "message.delta")
-if "model_picked" in agent_driver.load_meta("rocket-cl-3"):
-    raise SystemExit("a model a turn runs on still reads as only picked")
+if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
+    raise SystemExit("a picked model was forgotten before it replied")
 driver.steer("Then say queued.")
 driver.interrupt()
 wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end")
+if "model_picked" in agent_driver.load_meta("rocket-cl-3"):
+    raise SystemExit("a model that replied still reads as only picked")
 driver.send("Say ok.")
 end = time.time() + 5
 while len(of(driver, "turn.end")) < 3 and time.time() < end:
@@ -1054,6 +1056,15 @@ if costs != [0.0303625, 0.095292, 0.0038532]:
 meta = agent_driver.load_meta("rocket-cl-3")
 if (meta["model"], meta["mode"]) != ("sonnet", {"permission_mode": "default"}):
     raise SystemExit("meta " + repr(meta))
+driver.stop(True)
+transcript(meta["conversation"])
+agent_driver.save_meta("rocket-cl-3", {**meta, "model_picked": True})
+driver = ClaudeDriver("rocket-cl-3", **fake("limit"))
+driver.open(WORK, conversation=meta["conversation"], model="sonnet")
+driver.send("What word did I ask you to say last time? One word.")
+wait_for(driver, "the turn the limit ended", lambda e: e["type"] == "turn.end" and e["status"] == "failed")
+if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
+    raise SystemExit("a picked model was forgotten by a turn it never replied in")
 driver.stop()
 print("ok")'
 
