@@ -39,7 +39,7 @@ To act on a pull request, POST `{"pr": "<n>", "action": "<action>", "attach": fa
 
 ## What each line asks of you
 
-The operator decides which pull requests you work on, by moving its card into the board's Coordinated column or out of it. A draft reaches you only when they handed it to you. Work on it like any other pull request.
+The operator decides which pull requests you work on, by moving its card into the board's Coordinated column or out of it. Starting a converge through the board also moves it in. A draft reaches you only in one of these ways. Work on it like any other pull request.
 
 Each line names what its pull request needs. Do that once per head, and record it in `state.json` so a later pass does not repeat it. A converge's stop, its open questions and what it still owes are in the pull request's `pr_run` in `/api/state`. When the board refuses an action, put its reason in `needs_you` once.
 

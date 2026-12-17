@@ -129,6 +129,25 @@ def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] =
     return None
 
 
+def hand_over_converged(pr: str, pull: dict | None, cfg: object, now: float) -> bool:
+    """Hands over a pull request whose converge was just asked for. Returns False when unsaved.
+
+    One already in scope keeps the defaults, so it still leaves once it is drafted or dormant.
+    `pull` is None for one the board does not list yet, where only a take back counts.
+    """
+    if pull is None:
+        outside = workflow.handed(pr) is False
+    else:
+        outside = out_of_scope(pull, cfg.trunk, now, cfg.trunk_patterns) is not None
+    if not outside:
+        return True
+    try:
+        workflow.set_handed(pr, True)
+    except UnreadableState:
+        return False
+    return workflow.handed(pr) is True
+
+
 def left_alone(
     pulls: list[dict], trunk: str, now: float, patterns: tuple[str, ...] = ()
 ) -> dict[str, int]:
