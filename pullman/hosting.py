@@ -15,8 +15,9 @@ from pathlib import Path
 from . import desktop, platforms
 
 MANIFEST = Path(__file__).resolve().parent / "host" / "Cargo.toml"
-# Tests point this at a stub, so no test of the command compiles the host.
-BINARY_ENV = "PULLMAN_HOST_BINARY"
+HOST = "pullman-host"
+# Tests point these at a stub, so no test of a command compiles the crate.
+BINARY_ENVS = {HOST: "PULLMAN_HOST_BINARY"}
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
@@ -28,7 +29,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    binary = os.environ.get(BINARY_ENV) or _build()
+    binary = _binary(HOST)
     if not binary:
         return 1
     argv = [str(binary)]
@@ -56,8 +57,12 @@ def problem() -> str | None:
     return desktop.rust_problem()
 
 
-def _build() -> str | None:
-    """Compiles the host if its code changed, and returns the program's path."""
+def _binary(name: str) -> str | None:
+    """Returns the path of the crate's program `name`, compiling the crate if its code changed."""
+    return os.environ.get(BINARY_ENVS[name]) or _build(name)
+
+
+def _build(name: str) -> str | None:
     if why := problem():
         _say(f"cannot build the host: {why}")
         return None
@@ -72,7 +77,7 @@ def _build() -> str | None:
     if proc.returncode != 0:
         _say(f"the host did not compile (exit {proc.returncode})")
         return None
-    return str(MANIFEST.parent / "target" / "release" / "pullman-host")
+    return str(MANIFEST.parent / "target" / "release" / name)
 
 
 def _say(message: str) -> None:
