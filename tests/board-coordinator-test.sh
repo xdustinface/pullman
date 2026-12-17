@@ -249,7 +249,9 @@ const passes = coordPasses();
 console.log("passes", (passes.match(/cvpass open/g) || []).length, text(passes).includes("Hold #7."), text(passes).includes("no actions"));
 COORD_FOLD.set(990, false); COORD_FOLD.set(900, true);
 console.log("folded", (coordPasses().match(/cvpass open/g) || []).length, text(coordPasses()).includes("Hold #7."));
-console.log("scope", coordScope({ supervisor: { in_scope: 4, left_alone: { draft: 2, stacked: 1 } } }));
+COORD_LOG = [{ at: 800, kind: "start", woke: ["#7 conflicts with dev: rebase it"], lines: [] }];
+console.log("fresh-start", text(coordPasses()).includes("#7 conflicts with dev: rebase it"));
+console.log("scope", coordScopeLine({ in_scope: 4, left_alone: { draft: 2, stacked: 1 } }), "|", coordScopeLine({}) || "none");
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
 expect "ready Ready to merge, in this order Merging is on, so it merges these itself, one at a time, on its next pass. 1 #8 Eight Merge 2 #7 Seven Second, after #8. head abcdef123 Merge #9 is held: a staging test is owed. #5: Converging." "ready pull requests show in the merge order, each with its note, then what is held and the other notes"
@@ -266,7 +268,8 @@ expect 'plain-answer "Answer to your question: \"Start #12?\"\nMy answer: Leave 
 expect "titles Woken: #7 conflicts | Woken by 2 changes | Heartbeat | Your message | Started | Logged" "each pass is titled by what started it"
 expect "passes 1 true true" "only the newest pass starts open, and a quiet one says it did nothing"
 expect "folded 1 false" "the reader can fold the newest and open an older one"
-expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch." "the footer says what it watches and what it leaves alone"
+expect "fresh-start true" "a start that a change caused lists that change"
+expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch. | none" "the footer says what it watches and what it leaves alone, and nothing before the first read"
 
 JS="$WORK/coord-act.js"
 cat >"$JS" <<'PAGEJS'
@@ -294,6 +297,92 @@ OUT=$(page_js "$JS" 2>&1)
 expect "merged 7" "Merge merges the pull request it was pressed for, never one the reader opened meanwhile"
 expect "switched false" "the merging switch shows the new state as soon as the board takes it"
 expect "refused false" "and keeps the old one when the board refuses"
+
+JS="$WORK/coord-keys.js"
+cat >"$JS" <<'PAGEJS'
+const q = [{ pr: 7, question: "Rebase it?", options: ["Yes", "No"] }, { pr: 8, question: "Rebase it?", options: [] }];
+STATE = { coordinator: { report: { needs_you: q } } };
+// A redraw put a new question first, so the box typed in moved down one card.
+STATE.coordinator.report.needs_you = [{ pr: 9, question: "New?", options: [] }, ...q];
+COORD_OWN.set(coordKey(q[1]), "after #7");
+COORD_KEEP.add(coordKey(q[1]));
+let focused = null;
+const field = (attr, i, need) => Object.assign(document.createElement("input"), {
+  dataset: { [attr]: String(i), cokey: coordKey(need) }, focus() { focused = this; } });
+const needs = STATE.coordinator.report.needs_you;
+const owns = needs.map((n, i) => field("coown", i, n)), keeps = needs.map((n, i) => field("cokeep", i, n));
+const node = { querySelectorAll: sel => (sel === "[data-coown]" ? owns : keeps) };
+const typed = Object.assign(document.createElement("input"), { dataset: { coown: "1", cokey: coordKey(q[1]) }, selectionStart: 3, selectionEnd: 5 });
+restoreCoordInputs(node, typed);
+console.log("restored", owns.map(o => o.value || "-").join(","), keeps.map(k => !!k.checked).join(","),
+  focused === owns[2], owns[2].selectionStart, owns[2].selectionEnd);
+focused = null;
+restoreCoordInputs(node, el("cv-msg"));
+console.log("message-box", focused);
+
+// Only the board's own view is in front, with no dialog over it.
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+el("askdim").hidden = true; el("pairdim").hidden = true;
+const did = [];
+answerCoordinator = (i, text) => did.push(`answer ${i} ${text}`);
+sendCoordMessage = () => did.push("message");
+const opt = k => ({ click: () => did.push(`pick ${k}`) });
+const own = { focus: () => did.push("own") };
+const card = { querySelector: sel => (sel === "[data-coown]" ? own : (sel.match(/data-opt="(\d)"/) || [])[1] < 2 ? opt(+sel.match(/data-opt="(\d)"/)[1]) : null) };
+el("pv-coord").querySelector = sel => (sel === ".cvask" ? card : null);
+const page = { dataset: {}, closest: () => null };
+const box = { dataset: { coown: "0" }, value: "Later", closest: () => true };
+const msg = { id: "cv-msg", dataset: {}, closest: () => true };
+const press = (key, target = page, extra = {}) => {
+  did.length = 0;
+  coordKeydown({ key, target, preventDefault() {}, ...extra });
+  return did.join(",") || "none";
+};
+console.log("keys", [press("2"), press("3"), press("o"), press("Enter", box), press("Enter", msg, { metaKey: true }), press("Enter", msg)].join(" | "));
+console.log("typing", [press("1", { dataset: {}, closest: () => true }), press("1", page, { metaKey: true }), press("o", box)].join(" | "));
+console.log("composing", press("Enter", box, { isComposing: true }), press("Enter", box, { keyCode: 229 }));
+el("askdim").hidden = false;
+console.log("dialog", press("1"), press("Enter", box));
+el("askdim").hidden = true; el("settings").hidden = false;
+console.log("behind", press("1"), press("Enter", box));
+el("settings").hidden = true; el("pv-coord").hidden = true;
+console.log("terminal", press("1"));
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect "restored -,-,after #7 false,false,true true 3 5" "a redraw keeps what was typed and ticked on each question, and the caret, found by its question when the cards shift"
+expect "message-box null" "and takes no focus for a box outside the questions"
+expect "keys pick 1 | none | own | answer 0 Later | message | none" "number keys pick an answer, o goes to own words, Enter sends them, and Cmd-Enter sends the message"
+expect "typing none | none | none" "keys typed into a field or with a modifier are left alone"
+expect "composing none none" "and an Enter that ends an IME composition sends nothing"
+expect "dialog none none" "nothing is picked or sent while a dialog is open"
+expect "behind none none" "or while another view is in front"
+expect "terminal none" "or while the terminal shows instead of the briefing"
+
+JS="$WORK/coord-open.js"
+cat >"$JS" <<'PAGEJS'
+STATE = makeFixture(false);
+FIXTURE_STATE = STATE;
+el("pv-device").options = [];
+const mounted = [];
+mountTerminal = name => mounted.push(name);
+closeTerminal = () => {};
+const coord = sessionNames().coordinator;
+(async () => {
+  openWorkSession(coord);
+  toggleCoordTerm();
+  console.log("terminal", COORD_TERM, mounted.length);
+  await openPRView(412);
+  openWorkSession(coord);
+  console.log("back", COORD_TERM, mounted.length);
+  FIXTURE_STATE.coordinator_log = [{ at: 5, kind: "start", woke: [], lines: [] }];
+  openWorkSession(coord);
+  console.log("reread", COORD_LOG.length, COORD_LOG[0].kind);
+})();
+PAGEJS
+OUT=$(page_js "$JS" --search '?fixture=1' 2>&1)
+expect "terminal true 1" "the coordinator's terminal opens when asked for"
+expect "back false 1" "going to a pull request and back opens the coordinator on its briefing again"
+expect "reread 1 start" "and opening it reads its passes again, so a start it just made shows"
 
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'
@@ -613,7 +702,7 @@ import pathlib, sys
 import pullman.actions.claude
 import pullman.actions.common
 import pullman.actions.work
-from pullman import actions, sessions, state, todos, workflow
+from pullman import actions, coordinator, sessions, state, todos, workflow
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-button")
 home = work / "home-checkout"; home.mkdir(parents=True, exist_ok=True)
@@ -631,17 +720,26 @@ class Engine:
     def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return self.lands
     def kill(self, name): self.killed.append(name); self.up.discard(name)
 e = Engine()
-first = actions.work.start_coordinator(home, "go", model="sonnet", engine=e)
+first, started = actions.work.start_coordinator(home, "go", model="sonnet", engine=e)
 cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
-print("first", first.message, e.prompts, "--model sonnet" in e.calls[-1][1])
+print("first", first.message, started, e.prompts, "--model sonnet" in e.calls[-1][1])
 path = actions.claude._conversation_path(home, cid)
 path.parent.mkdir(parents=True, exist_ok=True); path.write_text("{}\n")
 e.up.clear()
-again = actions.work.start_coordinator(home, "go again", engine=e)
+actions.work.start_coordinator(home, "go again", engine=e)
 print("resumed", f"--resume {cid}" in e.calls[-1][1], e.prompts[-1])
-print("open", actions.work.start_coordinator(home, "never typed", engine=e).message, len(e.prompts))
-fresh = actions.work.start_coordinator(home, "fresh go", fresh=True, engine=e)
-print("fresh", e.calls[-1][0], cid in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND), e.prompts[-1])
+opened, started = actions.work.start_coordinator(home, "never typed", engine=e)
+print("open", opened.message, started, len(e.prompts))
+_, started = actions.work.start_coordinator(home, "fresh go", fresh=True, engine=e)
+print("fresh", e.calls[-1][0], started, cid in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND), e.prompts[-1])
+passes = lambda: [p["kind"] for p in coordinator.load().get("passes") or []]
+e.up.clear()
+coordinator.open_session(home, "opened", engine=e)
+started = passes()
+coordinator.open_session(home, "never typed", engine=e)
+running = passes()
+coordinator.open_session(home, "fresh opened", fresh=True, engine=e)
+print("recorded", started, running, passes())
 print("name", sessions.parse_name(sessions.fixed_name(sessions.COORD_KIND)), sessions.parse_name("rocket-pr-7-coordinator"))
 e.up.clear(); e.lands = False
 try:
@@ -651,10 +749,11 @@ except actions.common.ActionError:
     print("lost", e.killed == [sessions.fixed_name(sessions.COORD_KIND)], sessions.fixed_name(sessions.COORD_KIND) not in e.up)
 PY
 )
-expect "first coordinator started, running a pass ['go'] True" "the button starts it with a pass, on the configured model"
+expect "first coordinator started, running a pass True ['go'] True" "the button starts it with a pass, on the configured model"
 expect "resumed True go again" "brought back after it stopped, it resumes its conversation"
-expect "open coordinator open 2" "pressing it while it runs only opens it, and types nothing"
-expect "fresh restart True fresh go" "a fresh conversation replaces it, and the old one stays recorded"
+expect "open coordinator open False 2" "pressing it while it runs only opens it, and types nothing"
+expect "fresh restart True True fresh go" "a fresh conversation replaces it, and the old one stays recorded"
+expect "recorded ['start'] ['start'] ['start', 'start']" "opening it records a start pass only when that started it, never for one already running"
 expect "name ('coordinator', 'coordinator') None" "its name is its own, outside every pull request's namespace"
 expect "lost True True" "a start whose first pass never lands is ended, so the next tick starts it again rather than reading a bare shell as at work"
 
@@ -735,6 +834,8 @@ print("silent", *wake(now + 7600, 600, silent=3601.0),
       first in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND),
       "#8 @eeeeeeeee" in eng.prompts[-1], "Run a pass now" in eng.prompts[-1])
 print("not-a-spawn", len(coordinator.load().get("spawns") or []))
+last = coordinator.load()["passes"][-1]
+print("fresh-woke", last["kind"], last["woke"])
 s = coordinator.supervise(board, engine=eng, now=now + 7660)
 print("told", s["step"], s["pending"])
 print("costly-start", *wake(now + 9500, 900, silent=7200.0), coordinator.load().get("floor"))
@@ -752,6 +853,7 @@ expect "silent-small pass 0 False" "so is one silent past the hour but under the
 expect "delegating pass 0 False" "and one whose background agent wrote a minute ago"
 expect "silent pass 1 True True True True" "silent for an hour and past the idle limit, the next wake starts a fresh conversation, with every line"
 expect "not-a-spawn 1" "a fresh start owes no backoff, since nothing died"
+expect "fresh-woke start ['#8 @eeeeeeeee not converged yet']" "and is recorded with the changes that woke it, so they still show among its passes"
 expect "told wait 0" "and the fresh session is not told the same lines again"
 expect "costly-start pass 1 False 900.0" "a fresh conversation already past the idle limit at its first pass is kept, and measured"
 expect "not-grown pass 1 False" "and kept past both limits until it has grown by half"
@@ -843,11 +945,13 @@ print("empty", coordinator.read_log())
 d = coordinator.directory(); d.mkdir(parents=True, exist_ok=True)
 iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 memory = {}
-coordinator.remember_pass(memory, 2000.0, "pass", ["#7 conflicts with dev: rebase it"])
+coordinator.remember_pass(memory, 2000.4, "pass", ["#7 conflicts with dev: rebase it"])
 coordinator.remember_pass(memory, 3000.0, "heartbeat")
 coordinator.store(memory)
 (d / coordinator.LOG).write_text(
+    f"{iso(900)} #4 closed, dropped\n"
     f"{iso(1000)} #5 merged, dropped\n"
+    f"{iso(2000)} #7 rebase started\n"
     f"{iso(2010)} #7 rebased and pushed\n  backup kept\n"
     f"{iso(2020)} #7 converge restarted\n"
     f"{iso(3500)} #8 merge-ready\n")
@@ -882,8 +986,8 @@ PY
 )
 expect "empty []" "with no log and no passes there is nothing to show"
 expect "pass heartbeat 3000 [] ['#8 merge-ready']" "a log line belongs to the latest pass started before it"
-expect "pass pass 2000 ['#7 conflicts with dev: rebase it'] ['#7 rebased and pushed backup kept', '#7 converge restarted']" "a pass keeps what woke it and every line it wrote, a continued line joined to its own"
-expect "pass log 1000 [] ['#5 merged, dropped']" "a line older than every recorded pass stands alone"
+expect "pass pass 2000 ['#7 conflicts with dev: rebase it'] ['#7 rebase started', '#7 rebased and pushed backup kept', '#7 converge restarted']" "a pass keeps what woke it and every line it wrote, one stamped in its own second and a continued line joined to its own"
+expect "pass log 900 [] ['#4 closed, dropped', '#5 merged, dropped']" "lines older than every recorded pass share one entry"
 expect "told sent to the coordinator [('rocket-coordinator', 'Hold #8.')]" "the operator's message is typed into the coordinator"
 expect "message message ['Hold #8.'] heartbeat ['#8 merge-ready']" "and shows among its passes, so what it does next is filed under it"
 expect "blank 400 nothing to send 1" "an empty message is refused"

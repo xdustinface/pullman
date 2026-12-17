@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import re
 import shutil
 import threading
 import time
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -340,7 +342,7 @@ def read_report() -> dict | None:
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\s+(.*)$")
 
 
-def remember_pass(memory: dict, now: float, kind: str, woke: list[str] = ()) -> None:
+def remember_pass(memory: dict, now: float, kind: str, woke: Sequence[str] = ()) -> None:
     """Records a pass the board started (`start`, `pass` or `heartbeat`) and what woke it."""
     entry = {"at": now, "kind": kind, "woke": list(woke)}
     memory["passes"] = [*(memory.get("passes") or []), entry][-PASS_HISTORY:]
@@ -398,28 +400,29 @@ def _messages() -> list[dict]:
 def read_log() -> list[dict]:
     """The latest passes, newest first, each with what started it and the log lines it wrote.
 
-    A log line belongs to the latest pass or message that started before it. A line
-    older than every one the board recorded stands alone, with what started it unknown.
+    A log line belongs to the latest pass or message that started before it, or in the same
+    second, since log lines carry whole seconds. Lines older than every one the board
+    recorded share one entry, with what started them unknown.
     """
     starts = sorted([*(load().get("passes") or []), *_messages()], key=lambda p: p["at"])
     passes = [{**p, "lines": []} for p in starts]
-    loose: list[dict] = []
+    loose: dict | None = None
     for at, text in _log_lines():
         owner = None
         for entry in passes:
-            if entry["at"] <= at:
+            if math.floor(entry["at"]) <= at:
                 owner = entry
             else:
                 break
         if owner is None:
-            loose.append({"at": at, "kind": "log", "woke": [], "lines": [text]})
-        else:
-            owner["lines"].append(text)
-    merged = sorted([*loose, *passes], key=lambda p: p["at"], reverse=True)
+            loose = loose or {"at": at, "kind": "log", "woke": [], "lines": []}
+            owner = loose
+        owner["lines"].append(text)
+    merged = sorted([*([loose] if loose else []), *passes], key=lambda p: p["at"], reverse=True)
     return merged[:PASS_HISTORY]
 
 
-def start(repo_root: Path, prompt: str, **options: object) -> common.ActionResult:
+def start(repo_root: Path, prompt: str, **options: object) -> tuple[common.ActionResult, bool]:
     """Opens the coordinator with `work.start_coordinator`, under `_send_lock`.
 
     A session started here is typed its launch prompt, which must not merge with a `tell`.
@@ -431,8 +434,8 @@ def start(repo_root: Path, prompt: str, **options: object) -> common.ActionResul
 def open_session(repo_root: Path, prompt: str, **options: object) -> common.ActionResult:
     """Opens the coordinator for the operator, recording a `start` pass when that started it."""
     now = time.time()
-    result = start(repo_root, prompt, **options)
-    if result.message != "coordinator open":
+    result, started = start(repo_root, prompt, **options)
+    if started:
         with _record_lock:
             memory = load()
             remember_pass(memory, now, "start")
@@ -475,6 +478,11 @@ def tell(text: str, engine: object | None = None, now: float | None = None) -> c
 # -- the session ----------------------------------------------------------------
 
 
+def last_pass_at(memory: dict) -> float:
+    """When the session was last woken: its last pass, or its last start if that is later."""
+    return max([memory.get("passed_at") or 0.0, *(memory.get("spawns") or [])])
+
+
 def step(state: str, memory: dict, now: float, every: float, heartbeat: float, moved: bool) -> str:
     """spawn, backoff, pass or wait: what to do about the coordinator this tick.
 
@@ -486,7 +494,7 @@ def step(state: str, memory: dict, now: float, every: float, heartbeat: float, m
         return "spawn" if now >= trunkred.next_spawn_at(spawns, now) else "backoff"
     if state != "resting":
         return "wait"
-    gap = now - max([memory.get("passed_at") or 0.0, *spawns])
+    gap = now - last_pass_at(memory)
     if gap >= heartbeat or (moved and gap >= every):
         return "pass"
     return "wait"
@@ -519,7 +527,7 @@ def _merging(merge: bool) -> str:
 
 
 def launch_message(
-    lines: dict[str, str], checkout: Path, machine: list[str] = (), merge: bool = False
+    lines: dict[str, str], checkout: Path, machine: Sequence[str] = (), merge: bool = False
 ) -> str:
     ordered = [lines[pr] for pr in sorted(lines, key=int, reverse=True)]
     return (
@@ -535,7 +543,9 @@ def launch_message(
     )
 
 
-def pass_message(moved: list[str], total: int, machine: list[str] = (), merge: bool = False) -> str:
+def pass_message(
+    moved: list[str], total: int, machine: Sequence[str] = (), merge: bool = False
+) -> str:
     if not moved and machine:
         return (
             f"Coordinator machine pass.{_machine(list(machine))}\nNo pull request changed. "
@@ -684,7 +694,7 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
                 model=cfg.model,
                 engine=engine,
             )
-            remember_pass(memory, now, "start")
+            remember_pass(memory, now, "start", [*actionable, *fresh])
             memory.pop("error", None)
             state = "working"
             print("board: started the coordinator in a fresh conversation", flush=True)
@@ -707,8 +717,7 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
         "held": held_back(pulls, lines) if merge else [],
         "pending": len(actionable),
         "passed_at": memory.get("passed_at"),
-        "heartbeat_at": max([memory.get("passed_at") or 0.0, *(memory.get("spawns") or [])])
-        + heartbeat_seconds(cfg, memory, mergeable),
+        "heartbeat_at": last_pass_at(memory) + heartbeat_seconds(cfg, memory, mergeable),
         "next_spawn_at": trunkred.next_spawn_at(memory.get("spawns") or [], now),
         "error": memory.get("error"),
         "machine": live,

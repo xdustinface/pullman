@@ -68,7 +68,7 @@ function renderCoordView() {
   coordDraw("cv-needs", coordNeeds(c), node => restoreCoordInputs(node, active));
   coordDraw("cv-said", coordSaid(c, t));
   coordDraw("cv-passes", coordPasses());
-  coordDraw("cv-scope", coordScope(c));
+  coordDraw("cv-scope", esc(coordScopeLine(c.supervisor || {})));
   loadCoordLog(c);
 }
 
@@ -212,18 +212,13 @@ function coordPasses() {
       + `<span class="n">${n ? `${n} action${n === 1 ? "" : "s"}` : "no actions"}</span></button>`;
     if (!open) return row;
     const said = p.kind === "message" ? `<div class="cvyou">${mdInline(p.woke[0] || "")}</div>` : "";
-    const woke = p.kind === "pass" && p.woke.length > 1 ? `<ul class="cvwoke">${p.woke.map(w => `<li>${mdInline(w)}</li>`).join("")}</ul>` : "";
+    // A pass woken by one change already names it in its title.
+    const listed = p.kind === "start" || (p.kind === "pass" && p.woke.length > 1) ? p.woke : [];
+    const woke = listed.length ? `<ul class="cvwoke">${listed.map(w => `<li>${mdInline(w)}</li>`).join("")}</ul>` : "";
     const lines = p.lines.map(l => `<li>${mdInline(l)}</li>`).join("");
     return row + `<div class="cvpassbody">${said}${woke}${lines ? `<ul class="cvlines">${lines}</ul>` : ""}</div>`;
   }).join("");
   return head + `<div class="cvpasses">${rows}</div>`;
-}
-
-function coordScope(c) {
-  const sup = c.supervisor || {};
-  if (sup.in_scope == null) return "";
-  const alone = Object.entries(sup.left_alone || {}).map(([why, n]) => `${n} ${LEFT_ALONE[why] || why}`);
-  return `${sup.in_scope} in scope.` + (alone.length ? ` Left alone: ${esc(alone.join(", "))}.` : "");
 }
 
 /* Reads its passes again once it has passed or reported since the last read. */
@@ -364,7 +359,7 @@ document.addEventListener("input", ev => {
 
 /* Number keys pick an answer on the first waiting question, `o` goes to its own words,
    Enter sends own words, and Cmd or Ctrl with Enter sends the message box. */
-document.addEventListener("keydown", ev => {
+function coordKeydown(ev) {
   const host = el("pv-coord"), t = ev.target;
   if (!host || !t || host.hidden || frontView() !== "prview" || !el("askdim").hidden || !el("pairdim").hidden) return;
   // Safari gives the Enter that ends an IME composition only by its key code, 229.
@@ -389,4 +384,5 @@ document.addEventListener("keydown", ev => {
     const own = card.querySelector("[data-coown]");
     if (own) { ev.preventDefault(); own.focus(); }
   }
-});
+}
+document.addEventListener("keydown", coordKeydown);

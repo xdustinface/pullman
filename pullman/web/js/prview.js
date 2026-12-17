@@ -848,8 +848,6 @@ function closePRView() {
   PRVIEW_REVIVED = null;
   setViewHash("");
   closeTerminal();
-  // The coordinator opens on its briefing each time.
-  COORD_TERM = false;
 }
 
 // A link to a local file gets no `href`, which would open a board URL. `linkPaths` makes
@@ -1796,6 +1794,8 @@ function renderPRView() {
           title="Start an empty conversation here. /resume in it brings back the last one.">Fresh chat</button>
         ${coord ? `<button class="rbtn tiny" id="pv-coord-term"
           title="The coordinator's own session, where it works and where you can talk to it directly"></button>` : ""}`;
+      // The coordinator opens on its briefing each time, whatever the view showed before.
+      COORD_TERM = false;
       el("prviewbody").innerHTML = `
       <div class="rmain">
         <div class="pvdrawers"><div class="prdesc" id="pv-backlog" hidden></div></div>
