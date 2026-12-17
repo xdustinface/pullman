@@ -54,11 +54,21 @@ function workPRWord(p) {
   return ["to review", "t-mut"];
 }
 
+/* What resting on a pull request's line shows: the popup a mention has, or a plain tooltip on a
+   board that does not read GitHub. */
+function workPRHover(p) {
+  if (!readsRefs()) return ` title="#${p.number} ${esc(p.title)}"`;
+  const [owner, repo] = refBoardRepo().split("/");
+  const key = refKey({ owner, repo, number: p.number });
+  knowRef(key, p.state);
+  return ` data-ref="${esc(key)}"`;
+}
+
 /* One pull request's line. `openMention` opens one on the board here, and GitHub has the rest. */
 function workPRRow(p) {
   const [word, tone] = isOpenPR(p) ? workPRWord(p) : ["", ""];
   const url = (prByNumber(p.number) || {}).url || `https://github.com/${refBoardRepo()}/pull/${p.number}`;
-  return `<a class="wpr" href="${esc(url)}" target="_blank" rel="noopener" data-mention="${p.number}" title="#${p.number} ${esc(p.title)}">`
+  return `<a class="wpr" href="${esc(url)}" target="_blank" rel="noopener" data-mention="${p.number}"${workPRHover(p)}>`
     + `${refIcon(p.state)}<span class="mono">#${p.number}</span>`
     + `<span class="pt">${esc(p.title.replace(/^\w+(\([^)]*\))?!?: /, ""))}</span>`
     + (word ? `<span class="pw ${tone}">${word}</span>` : "") + "</a>";
