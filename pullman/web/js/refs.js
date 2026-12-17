@@ -41,6 +41,8 @@ const REF_NAMED = /\b(?:PRs?|pull requests?|issues?|part of|closes|fixes|resolve
 const REF_JOINED = /^(?:[\s,&]|and|or|to)+$/i;
 
 const refBoardRepo = () => ((STATE && STATE.project) || {}).repo || "";
+// Whether the page asks GitHub for statuses and popups.
+const readsRefs = () => FIXTURE || feature("github");
 const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
 const refKey = ref => `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase();
 
@@ -79,7 +81,7 @@ function pullState(pr) {
 function refState(key) {
   const pr = refOnBoard(key);
   if (pr) return pullState(pr);
-  if (!FIXTURE && !feature("github")) return null;
+  if (!readsRefs()) return null;
   return (REFS.get(key) || {}).state;
 }
 
@@ -207,7 +209,7 @@ async function paintRefs() {
     if (icon && icon.dataset.state !== refMark(state)) icon.outerHTML = refIcon(state);
     keys.add(key);
   }
-  if (REF_BUSY || !(FIXTURE || feature("github"))) return;
+  if (REF_BUSY || !readsRefs()) return;
   const asked = [...keys].filter(key => refDue(key) && !refOnBoard(key)).slice(0, REF_BATCH);
   if (!asked.length) return;
   REF_BUSY = true;
@@ -339,7 +341,7 @@ function refCardEscape() {
 // The mention `target` is in, when there is something to show for it.
 function refCardLink(target) {
   const link = target && target.closest && target.closest("a[data-ref]");
-  return link && (FIXTURE || feature("github")) && refState(link.dataset.ref) !== null ? link : null;
+  return link && readsRefs() && refState(link.dataset.ref) !== null ? link : null;
 }
 
 /* The mention of `key` at a point on screen. A redraw replaces the link under a pointer that
