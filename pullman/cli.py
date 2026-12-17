@@ -243,6 +243,11 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         print(f"pullman: {backends.NO_ZMX}.", file=sys.stderr)
     state.note_url(url)
     print(f"pullman: {board.cfg.name} on {url}", file=sys.stderr)
+    return _run(httpd, args, configured)
+
+
+def _run(httpd: server.LocalServer, args: argparse.Namespace, configured: str | None) -> int:
+    """Opens the page and serves until it is stopped. Raises `Restart` when the server asks for one."""
     if configured:
         print(
             f"pullman: the token comes from {TOKEN_ENV}, so this URL keeps working across "
@@ -257,7 +262,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
         )
     if not args.no_open:
         # Opening blocks on some platforms, and must not delay the first poll.
-        threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+        threading.Thread(target=webbrowser.open, args=(httpd.url,), daemon=True).start()
     if args.exit_with_parent:
         threading.Thread(target=_watch_parent, args=(httpd,), daemon=True).start()
     signal.signal(signal.SIGTERM, _terminate)

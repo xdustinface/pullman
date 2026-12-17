@@ -224,20 +224,61 @@ def content_version(state: dict) -> str:
     return hashlib.sha256(body).hexdigest()[:32]
 
 
-class BoardServer(ThreadingHTTPServer):
-    """A threading server that carries the board, the token and the page."""
+class LocalServer(ThreadingHTTPServer):
+    """A threading server on loopback that carries the token and the cookie derived from it."""
 
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address: tuple[str, int], board: Board, token: str, once: bool) -> None:
+    def __init__(
+        self,
+        address: tuple[str, int],
+        handler: type[BoardHandler],
+        name: str,
+        token: str,
+        once: bool = False,
+    ) -> None:
         # Before binding, since a refused bind calls `server_close`.
         self.closed = threading.Event()
-        super().__init__(address, BoardHandler)
-        self.board = board
+        super().__init__(address, handler)
         self.token = token
         self.once = once
         self.served = threading.Event()
+        # The argv to exec once the server stops, and what it runs.
+        self.restart: tuple[list[str], str] | None = None
+        self.restart_lock = threading.Lock()
+        # The cookie value is derived from the token, so the token never leaves in a
+        # cookie, and a stable token keeps a bookmark working across restarts.
+        self.session = hmac.new(
+            token.encode("utf-8"), b"pullman-session", hashlib.sha256
+        ).hexdigest()
+        self.cookie = session_cookie_name(name)
+
+    @property
+    def hosts(self) -> tuple[str, ...]:
+        host, port = self.server_address[0], self.server_address[1]
+        return (f"{host}:{port}", f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}")
+
+    @property
+    def origins(self) -> tuple[str, ...]:
+        return tuple(f"http://{host}" for host in self.hosts)
+
+    @property
+    def url(self) -> str:
+        host, port = self.server_address[0], self.server_address[1]
+        return f"http://{host}:{port}/?{TOKEN_PARAM}={self.token}"
+
+    def server_close(self) -> None:
+        self.closed.set()
+        super().server_close()
+
+
+class BoardServer(LocalServer):
+    """The server of one board."""
+
+    def __init__(self, address: tuple[str, int], board: Board, token: str, once: bool) -> None:
+        super().__init__(address, BoardHandler, board.cfg.name, token, once)
+        self.board = board
         self.terminals = terminals.Terminals()
         self.drivers = drivers.Drivers(
             {
@@ -269,33 +310,6 @@ class BoardServer(ThreadingHTTPServer):
         self.account_watch = account_watch.Watch()
         self.error_retry = error_retry.Watch()
         self.code_watch = code_restart.Watch()
-        # The argv the board execs once it stops serving, and what it runs.
-        self.restart: tuple[list[str], str] | None = None
-        self.restart_lock = threading.Lock()
-        # The cookie value is derived from the token, so the token never leaves in a
-        # cookie, and a stable token keeps a bookmark working across restarts.
-        self.session = hmac.new(
-            token.encode("utf-8"), b"pullman-session", hashlib.sha256
-        ).hexdigest()
-        self.cookie = session_cookie_name(board.cfg.name)
-
-    @property
-    def hosts(self) -> tuple[str, ...]:
-        host, port = self.server_address[0], self.server_address[1]
-        return (f"{host}:{port}", f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}")
-
-    @property
-    def origins(self) -> tuple[str, ...]:
-        return tuple(f"http://{host}" for host in self.hosts)
-
-    @property
-    def url(self) -> str:
-        host, port = self.server_address[0], self.server_address[1]
-        return f"http://{host}:{port}/?{TOKEN_PARAM}={self.token}"
-
-    def server_close(self) -> None:
-        self.closed.set()
-        super().server_close()
 
 
 def pull_filters(query: dict) -> dict[str, str]:
@@ -353,6 +367,8 @@ def set_text(provider, number: str, payload: dict) -> dict:
 
 class BoardHandler(BaseHTTPRequestHandler):
     server_version = "pullman"
+    # The page served at `/`.
+    page: ClassVar[Path] = PAGE
     sys_version = ""
     protocol_version = "HTTP/1.1"
 
@@ -618,9 +634,9 @@ in <code>{path}</code>.</p></main>
             self._send(HTTPStatus.FORBIDDEN, body.encode(), "text/html; charset=utf-8", csp)
             return
         try:
-            body = PAGE.read_bytes()
+            body = self.page.read_bytes()
         except OSError:
-            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"the page is missing at {PAGE}")
+            self._error(HTTPStatus.INTERNAL_SERVER_ERROR, f"the page is missing at {self.page}")
             return
         # Re-issued on every page load, so opening the board renews the cookie.
         headers = {"Content-Security-Policy": CONTENT_SECURITY_POLICY, **self._session_header()}
@@ -2260,25 +2276,36 @@ def default_ports(name: str) -> list[int]:
     return [PORT_RANGE[(start + i) % len(PORT_RANGE)] for i in range(len(PORT_RANGE))]
 
 
+def bind(
+    name: str, port: int | None, make: Callable[[tuple[str, int]], LocalServer]
+) -> LocalServer:
+    """Returns the server `make` binds on `port`, else on the first free one of `default_ports`.
+
+    With every default port taken, the last refusal is raised.
+    """
+    candidates = [port] if port is not None else default_ports(name)
+    for candidate in candidates:
+        try:
+            return make(("127.0.0.1", candidate))
+        except OSError as exc:
+            if exc.errno not in (errno.EADDRINUSE, errno.EACCES) or candidate == candidates[-1]:
+                raise
+    raise AssertionError("no port was tried")
+
+
 def serve(
     board: Board, port: int | None, *, once: bool = False, token: str | None = None
 ) -> BoardServer:
     """Binds the board to loopback on `port`, else on the first free one of `default_ports`.
 
-    The caller runs `serve_forever`. With every default port taken, the last refusal is raised.
+    The caller runs `serve_forever`. Raises `OSError` as `bind` does.
     """
     # A restart drops the lane cap, so it is taken again, without stopping a build.
     with contextlib.suppress(OSError):
         board.apply_lane_cap()
-    token = token or mint_token()
-    candidates = [port] if port is not None else default_ports(board.cfg.name)
-    for candidate in candidates:
-        try:
-            httpd = BoardServer(("127.0.0.1", candidate), board, token, once)
-            break
-        except OSError as exc:
-            if exc.errno not in (errno.EADDRINUSE, errno.EACCES) or candidate == candidates[-1]:
-                raise
+    httpd = bind(
+        board.cfg.name, port, lambda address: BoardServer(address, board, token or mint_token(), once)
+    )
     threading.Thread(
         target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True
     ).start()

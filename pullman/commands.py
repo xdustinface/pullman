@@ -259,18 +259,18 @@ def init(args: argparse.Namespace) -> int:
     if target.exists() and not args.force:
         _say(f"{target} already exists. Pass --force to overwrite it.")
         return 1
-    current = _config_read(cwd)
+    current = config_read(cwd)
     if current is not None and current.resolve() != target.resolve() and not args.force:
         _say(f"a board started here already reads {current}. Pass --force to write {target}.")
         return 1
 
     repo, trunk = _github_of(main)
-    name = _board_name(repo.split("/")[1] if repo else main.name)
+    name = board_name(repo.split("/")[1] if repo else main.name)
     mode = args.permission_mode or (
         DEFAULT_MODE if args.yes or not sys.stdin.isatty() else _ask_mode()
     )
     plugin = plugin_installed(main)
-    text = _config_text(name, repo, trunk, mode, plugin is True)
+    text = config_text(name, repo, trunk, mode, plugin is True)
     try:
         config.parse(text.encode(), target, cwd, repo=main if args.personal else None)
     except config.ConfigError as exc:
@@ -286,7 +286,7 @@ def init(args: argparse.Namespace) -> int:
     print(f"pullman: wrote {target}")
     if repo is None:
         print("pullman: found no GitHub repo, so [github] is left commented out")
-    read = _config_read(cwd)
+    read = config_read(cwd)
     if read is None:
         print(f"pullman: a board started in {cwd} does not find it until it is committed")
     elif read.resolve() != target.resolve():
@@ -304,7 +304,7 @@ def init(args: argparse.Namespace) -> int:
     return 0
 
 
-def _config_read(cwd: Path) -> Path | None:
+def config_read(cwd: Path) -> Path | None:
     """Returns the config file a board started in `cwd` reads, or None when there is none."""
     return next((p for p, _ in config.candidate_paths(None, cwd) if p.is_file()), None)
 
@@ -328,7 +328,7 @@ def _github_of(main: Path) -> tuple[str | None, str]:
     return f"{match.group(1)}/{match.group(2)}", trunk
 
 
-def _board_name(source: str) -> str:
+def board_name(source: str) -> str:
     """Returns `source` as a board name: lowercase, with hyphens for anything else."""
     name = re.sub(r"[^a-z0-9-]+", "-", source.lower()).strip("-")[:32].strip("-")
     return name if sessions.BOARD_NAME_RE.fullmatch(name) else "board"
@@ -353,7 +353,7 @@ def _ask_mode() -> str:
         print(f"  Pick a number from 1 to {len(config.PERMISSION_MODES)}, or a mode's name.")
 
 
-def _config_text(name: str, repo: str | None, trunk: str, mode: str, plugin: bool) -> str:
+def config_text(name: str, repo: str | None, trunk: str, mode: str, plugin: bool) -> str:
     if repo is None:
         github = (
             "# Add the repo to show its pull requests and the merge queue.\n"
