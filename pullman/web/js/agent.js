@@ -790,6 +790,8 @@ const agentOptNote = o => (o && typeof o === "object" && o.description) || "";
 const AGENT_OWN = "\u0000own";
 // Claude marks the option it would pick by ending its label so.
 const AGENT_RECOMMENDED = /\s*\(Recommended\)\s*$/;
+// Sometimes it opens the description with the word instead. "Recommended because…" is prose.
+const AGENT_RECOMMENDED_LEAD = /^\s*Recommended(?:[.:]\s+|[.:]?\s*$)/;
 
 /* What the reader has given request `r` so far: the tab open, the options picked per
    question, and any words of their own. */
@@ -1085,8 +1087,9 @@ function agentAskBody(r, qi) {
   const picked = a.pick[q.id] || [];
   const req = esc(r.request);
   const opts = (q.options || []).map((o, k) => {
-    const label = agentOptLabel(o), note = agentOptNote(o), key = k < 9 ? agentKeycap(k + 1) : "";
-    const rec = AGENT_RECOMMENDED.test(label) ? `<span class="rec">Recommended</span>` : "";
+    const label = agentOptLabel(o), said = agentOptNote(o), key = k < 9 ? agentKeycap(k + 1) : "";
+    const lead = AGENT_RECOMMENDED_LEAD.test(said), note = lead ? agentCap(said.replace(AGENT_RECOMMENDED_LEAD, "")) : said;
+    const rec = lead || AGENT_RECOMMENDED.test(label) ? `<span class="rec">Recommended</span>` : "";
     return `<button class="agopt${picked.includes(label) ? " on" : ""}" data-agact="pick" data-req="${req}" data-q="${qi}" data-opt="${k}">`
       + `<span class="mk">${q.multiple ? `<i class="box"></i>` : key}</span><span class="tx"><span class="l">${mdInline(label.replace(AGENT_RECOMMENDED, ""), true, rows)}</span>`
       + `${note ? `<span class="d">${mdInline(note, true, rows)}</span>` : ""}</span><span class="end">${rec}${q.multiple ? key : ""}</span></button>`;
