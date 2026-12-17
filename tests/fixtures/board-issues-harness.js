@@ -30,7 +30,11 @@ const shown = () => [...list().matchAll(/data-issue="(\d+)"/g)].map(m => m[1]).j
 const click = (name, value, more = {}) => issueClick({ target: { closest: sel => (sel === `[data-${name}]`
   ? { dataset: { [name.replace(/-(\w)/g, (_, c) => c.toUpperCase())]: value, ...more }, getBoundingClientRect: () => ({ bottom: 0, left: 0 }) } : null) } });
 const press = (key, target = { tagName: "BODY" }) => issueKey({ key, target });
-const pick = (menu, value) => { click("issue-menu", menu); click("issue-pick", value); closeIssueMenu(); };
+const pick = (menu, value) => { click("issue-menu", menu); click("issue-pick", value); };
+const filter = (dim, value) => click("issue-filter", dim, { value });
+// The sidebar's buttons as "name count", with a * in front of a picked one.
+const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpick[^>]*?(?:aria-pressed="(\w+)")?>.*?<span class="nm"[^>]*>(.*?)<\/span>(?:<span class="n">(.*?)<\/span>)?/gs)]
+  .map(([, on, name, n]) => `${on === "true" ? "*" : ""}${name} ${n || ""}`.trim());
 
 history.replaceState = (_state, _title, url) => { location.href = String(url); };
 
@@ -68,16 +72,20 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
     === JSON.stringify([["fix", ["web", "api"]], ["", ["desktop"]], ["", []]]), JSON.stringify(parsed));
 
   const filters = [["area", "web", "12 14"], ["area", "", ""], ["type", "feat", "11"], ["type", "", "13"], ["prio", "high", "11"],
-    ["label", "bug", "13"], ["milestone", "v2", "14"], ["stand", "pull", "12"], ["age", "quiet", "13"], ["age", "today", ""]];
+    ["label", "bug", "13"], ["milestone", "v2", "14"], ["stand", "pull", "12"], ["author", "ana", "11 12 14 13"], ["age", "quiet", "13"], ["age", "today", ""]];
   for (const [dim, value, want] of filters) {
-    pick(dim, value);
+    filter(dim, value);
     check(`${dim} "${value}" shows "${want}"`, shown() === want, shown());
-    click("issue-drop", dim, { value });
+    filter(dim, value);
     check(`taking ${dim} off shows everything`, shown().split(" ").length === 4, shown());
   }
-  pick("area", "web"); pick("area", "api"); pick("type", "fix");
+  filter("area", "web"); filter("area", "api"); filter("type", "fix");
   check("values of one filter widen, filters narrow", shown() === "12 14", shown());
-  check("a menu counts past its own filter", JSON.stringify(issueCounts("type")) === JSON.stringify([["fix", 2], ["feat", 1]]), JSON.stringify(issueCounts("type")));
+  check("a filter counts past itself, and keeps the values the others leave empty",
+    JSON.stringify(issueCounts("type")) === JSON.stringify([["fix", 2], ["feat", 1], ["", 0]]), JSON.stringify(issueCounts("type")));
+  check("the sidebar shows what is picked and each count",
+    ["*Open 4", "Closed 7", "*web 2", "*api 1", "*fix 2", "feat 1", "ana 2"].every(p => picks().includes(p)), picks());
+  check("the bar says how many match, and offers to clear", el("issue-sum").textContent === "2 of 4 issues" && !el("issue-clear").hidden, el("issue-sum").textContent);
   el("iq").value = "#14 date"; renderIssues();
   check("the search takes every word, number included", shown() === "14", shown());
   el("iq").value = "nothing like it"; renderIssues();
@@ -101,10 +109,10 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   check("a letter typed in a box is not a key", !press("j", { tagName: "INPUT" }) && String(ISSUE_AT) === "12");
   const account = { tagName: "DIV", closest: sel => (sel.split(", ").includes("[tabindex]") ? account : null) };
   check("Enter on a focused control is left to it", !press("Enter", account) && ISSUE_OPEN === null, ISSUE_OPEN);
-  pick("type", "feat");
+  filter("type", "feat");
   check("Enter leaves a row the filters hide", !press("Enter") && ISSUE_OPEN === null, ISSUE_OPEN);
   check("and so does x", !press("x") && !ISSUE_PICKED.size, ISSUE_PICKED.size);
-  click("issue-drop", "type", { value: "feat" });
+  filter("type", "feat");
 
   // Ticking, and what can be done with the ticked.
   const ticked = () => [...ISSUE_PICKED].sort().join(" ");
@@ -236,7 +244,7 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   STATE.todos = [{ id: "c1", prompt: "p", title: "Date card", issues: [14], session: "s1", running: true }];
   issueWorkChanged();
   check("an issue with a card shows as in Work", issueStand(issueByNumber(14)) === "work" && list().includes('data-issue-session="c1"'));
-  pick("stand", "work");
+  filter("stand", "work");
   check("and can be filtered by it", shown() === "14", shown());
   click("issues", "clear");
   check("its view opens the session instead of starting another",
@@ -385,7 +393,7 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
     await drain(); closeInnermostView();
   }
 
-  click("issue-menu", "type"); closeIssue();
+  click("issue-menu", "sort"); closeIssue();
   check("another view opening over the list closes its menu", el("issue-menu").hidden);
 
   check("a held issue's mention opens here, an unknown number does not", isIssue("14") && !isIssue("77"));
@@ -402,10 +410,10 @@ history.replaceState = (_state, _title, url) => { location.href = String(url); }
   click("issue-state", "open"); click("issue-state", "closed"); await settle();
   check("coming back to Closed reads it again",
     asked[asked.length - 1] === "/api/issues?state=closed" && shown() === "6", shown());
-  click("issue-state", "open"); pick("stand", "pull"); pick("group", "stand");
+  click("issue-state", "open"); filter("stand", "pull"); pick("group", "stand");
   click("issue-state", "closed"); await settle();
   check("where an issue stands neither filters nor splits the closed ones",
-    shown() === "6" && !list().includes("data-issue-fold") && el("issue-active").hidden && !issueMenuHTML("group").includes('"stand"'), list());
+    shown() === "6" && !list().includes("data-issue-fold") && el("issue-clear").hidden && !picks().includes("Has a pull request") && !issueMenuHTML("group").includes('"stand"'), list());
   click("issue-state", "open");
   check("the open ones keep that filter and group", shown() === "12" && list().includes('data-issue-fold="Has a pull request"'), list());
 

@@ -2,7 +2,7 @@
 
 // ---------------------------------------------------------------------------
 // The Pull requests tab: every author's pull requests, a numbered page at a time from
-// GitHub's search. Each filter becomes part of that search, so it works on a repo of
+// GitHub's search, with the filters in a sidebar. Each filter becomes part of that search, so it works on a repo of
 // any size.
 // ---------------------------------------------------------------------------
 
@@ -13,32 +13,50 @@ const PULL_DEFAULTS = { state: "open", author: "", review: "", checks: "", label
 const PULL_SHOW = { ...PULL_DEFAULTS };
 // The page shown and the answer for it. `seq` changes with every ask, so an older reply is dropped.
 let PULLS = { page: 1, pages: 1, total: null, openTotal: null, rows: [], state: "idle", error: "", open: null, seq: 0, at: 0 };
-// The open filter menu's name, or null.
-let PULL_MENU = null;
+// What the sidebar offers and how many each would show, for the filters `key` names.
+let PULL_SIDE = { key: null, state: "idle", counts: {}, viewer: "", people: [], labels: [], at: 0 };
+// Whether the sort menu is open.
+let PULL_MENU = false;
 let PULLS_TYPING = null;
 // A tab left alone this long reads its page again when shown.
 const PULLS_EVERY_MS = 120000;
 
 const PULL_STATES = [["open", "Open"], ["merged", "Merged"], ["closed", "Closed"]];
-// Each menu's label, then its values with the words for them. The first value is the default.
-const PULL_MENUS = {
-  author: ["Author", { "": "Anyone", "@me": "You", "-@me": "Everyone but you" }],
-  review: ["Review", { "": "Any", asks_you: "Asks for your review", approved: "Approved",
-    changes: "Changes requested", required: "Waiting for a review" }],
-  checks: ["Checks", { "": "Any", passed: "Passing", failed: "Failing", running: "Running" }],
-  label: ["Label", { "": "Any" }],
-  draft: ["Drafts", { "": "Shown", hide: "Hidden", only: "Only drafts" }],
-  sort: ["Sort", { updated: "Recently updated", newest: "Newest", oldest: "Oldest", comments: "Most commented" }],
+const PULL_SORTS = { updated: "Recently updated", newest: "Newest", oldest: "Oldest", comments: "Most commented" };
+// The sidebar's fixed filters: each one's values with their name and icon.
+const PULL_PICKS = {
+  review: { asks_you: ["Asks for your review", "person"], required: ["Waiting for a review", "eye", "warn"],
+    changes: ["Changes requested", "changes", "bad"], approved: ["Approved", "passed", "ok"] },
+  checks: { passed: ["Passing", "passed", "ok"], failed: ["Failing", "closed", "bad"], running: ["Running", "clock", "warn"] },
 };
-const REVIEW_WORDS = { APPROVED: ["approved", "t-ok"], CHANGES_REQUESTED: ["changes requested", "t-bad"],
-  REVIEW_REQUIRED: ["review required", "t-mut"] };
-const CHECK_DOTS = { success: ["t-ok", "Checks pass"], failure: ["t-bad", "Checks fail"], error: ["t-bad", "Checks fail"],
-  pending: ["t-warn", "Checks running"], expected: ["t-warn", "Checks expected"] };
+const PULL_REVIEWS = { APPROVED: ["Approved", "passed", "ok"], CHANGES_REQUESTED: ["Changes requested", "changes", "bad"],
+  REVIEW_REQUIRED: ["Review required", "eye", "warn"] };
+// The mark on a reviewer's picture: its tone, its drawing and what the picture's tooltip says.
+const PULL_VERDICTS = {
+  APPROVED: ["ok", '<path d="M3.5 8.5l3 3 6-7"/>', "approved"],
+  CHANGES_REQUESTED: ["bad", '<path d="M4 8h8"/>', "requested changes"],
+  REQUESTED: ["warn", '<path d="M8 4.5V8h3"/>', "was asked to review"],
+  DISMISSED: ["", '<path d="M4 8h.1M8 8h.1M12 8h.1"/>', "had their review dismissed"],
+};
+// The pictures a row has room for.
+const PULL_FACES = 3;
 
-function pullsURL(page) {
-  const query = new URLSearchParams({ page: String(page) });
-  for (const [name, value] of Object.entries(PULL_SHOW)) if (value) query.set(name, value);
-  return `/api/pulls?${query}`;
+/* The filters as a query, without those named in `leave`. */
+function pullQuery(leave, start = {}) {
+  const query = new URLSearchParams(start);
+  for (const [name, value] of Object.entries(PULL_SHOW)) if (value && !leave.includes(name)) query.set(name, value);
+  return query;
+}
+
+/* One answer of the board, or `{error}` saying why there is none. */
+async function askPulls(url) {
+  try {
+    const res = await fetch(url);
+    const body = await res.json().catch(() => ({}));
+    return res.ok && body.ok ? body : { error: body.error || `the board refused this (${res.status})` };
+  } catch (err) {
+    return { error: `the board did not answer: ${err.message || err}` };
+  }
 }
 
 /* Reads `page` of the pull requests the filters match. */
@@ -47,18 +65,10 @@ async function loadPulls(page) {
   const seq = PULLS.seq + 1;
   PULLS = { ...PULLS, page, state: "loading", error: "", open: null, seq };
   renderPulls();
-  let body;
-  try {
-    body = FIXTURE ? FIXTURE_STATE.pull_list(PULL_SHOW, page) : null;
-    if (!body) {
-      const res = await fetch(pullsURL(page));
-      body = await res.json().catch(() => ({}));
-      if (!res.ok || !body.ok) body = { error: body.error || `the board refused this (${res.status})` };
-    }
-  } catch (err) {
-    body = { error: `the board did not answer: ${err.message || err}` };
-  }
+  loadPullCounts();
+  const body = FIXTURE ? FIXTURE_STATE.pull_list(PULL_SHOW, page) : await askPulls(`/api/pulls?${pullQuery([], { page: String(page) })}`);
   if (seq !== PULLS.seq) return;
+  keepAvatars(body);
   // A page past the end, once pull requests have closed, reads the last page instead.
   const last = body.pages || 1;
   if (!body.error && page > last && !(body.results || []).length) { loadPulls(last); return; }
@@ -68,6 +78,22 @@ async function loadPulls(page) {
     ? { ...PULLS, state: "failed", error: body.error, openTotal: counted ? null : PULLS.openTotal }
     : { ...PULLS, state: "done", rows: body.results || [], total: body.total, pages: body.pages || 1, at: Date.now(),
       openTotal: counted ? body.total : PULLS.openTotal };
+  renderPulls();
+}
+
+/* Reads the sidebar's counts, unless the ones for these filters are held. They take longer
+   than a page, which does not wait for them. */
+async function loadPullCounts() {
+  const key = String(pullQuery(["sort"]));
+  const held = PULL_SIDE.key === key;
+  if (held && (PULL_SIDE.state === "loading" || (PULL_SIDE.state === "done" && Date.now() - PULL_SIDE.at < PULLS_EVERY_MS))) return;
+  PULL_SIDE = { ...PULL_SIDE, key, state: "loading" };
+  renderPulls();
+  const body = FIXTURE ? FIXTURE_STATE.pull_counts(PULL_SHOW) : await askPulls(`/api/pulls/counts?${key}`);
+  if (PULL_SIDE.key !== key) return;
+  keepAvatars(body);
+  PULL_SIDE = body.error ? { ...PULL_SIDE, state: "failed", counts: {}, error: body.error }
+    : { ...body, key, state: "done", at: Date.now() };
   renderPulls();
 }
 
@@ -92,67 +118,28 @@ function showPulls() {
   else renderPulls();
 }
 
-function pullMenuButton(menu) {
-  const [label, values] = PULL_MENUS[menu];
-  const value = PULL_SHOW[menu];
-  const shown = menu === "label" ? value : values[value] ?? value;
-  const changed = value !== PULL_DEFAULTS[menu];
-  return `<button class="rbtn tiny${changed ? " on" : ""}" data-pull-menu="${menu}" aria-haspopup="true"`
-    + ` aria-expanded="${PULL_MENU === menu}">${label}${changed || menu === "sort" ? `: ${esc(shown)}` : ""} <span class="icar">▾</span></button>`;
-}
-
-function pullMenuHTML(menu) {
-  const item = (value, html) => `<button role="menuitemradio" aria-checked="${PULL_SHOW[menu] === value}" data-pull-pick="${esc(value)}">`
-    + `<span class="tick">${PULL_SHOW[menu] === value ? "✓" : ""}</span><span>${html}</span></button>`;
-  const words = { ...PULL_MENUS[menu][1] };
-  // People and labels on the page so far, since GitHub's search cannot list them all.
-  const seen = (pick, out) => PULLS.rows.forEach(r => pick(r).forEach(v => { out[v.key] = v.html; }));
-  if (menu === "author") seen(r => (r.author ? [{ key: r.author, html: esc(r.author) }] : []), words);
-  if (menu === "label") {
-    const known = (ISSUE_OPTIONS.labels || []).map(l => ({ key: l.name, html: issueLabel(l) }));
-    known.forEach(v => { words[v.key] = v.html; });
-    seen(r => (r.labels || []).map(l => ({ key: l.name, html: issueLabel(l) })), words);
-  }
-  if (PULL_SHOW[menu] && !(PULL_SHOW[menu] in words)) words[PULL_SHOW[menu]] = esc(PULL_SHOW[menu]);
-  return Object.entries(words).map(([value, html]) => item(value, menu === "author" || menu === "label" ? html : esc(html))).join("");
-}
-
+/* Shows or hides the sort menu under its button. */
 function openPullMenu(button) {
-  const menu = button.dataset.pullMenu;
-  if (PULL_MENU === menu) { closePullMenu(); return; }
-  PULL_MENU = menu;
-  showPullMenu(button);
-  renderPullBar();
-  // The repo's labels, so a label missing from this page can be picked too.
-  if (menu === "label") {
-    loadIssueOptions().then(read => {
-      const now = document.querySelector(`[data-pull-menu="${menu}"]`);
-      if (read && PULL_MENU === menu && now) showPullMenu(now);
-    });
-  }
-}
-
-/* Draws the open menu under `button`. */
-function showPullMenu(button) {
+  if (closePullMenu()) return;
+  PULL_MENU = true;
   const pop = el("pull-menu");
-  pop.innerHTML = pullMenuHTML(PULL_MENU);
+  pop.innerHTML = Object.entries(PULL_SORTS).map(([value, name]) =>
+    `<button role="menuitemradio" aria-checked="${PULL_SHOW.sort === value}" data-pull-sort="${value}">`
+    + `<span class="tick">${PULL_SHOW.sort === value ? "✓" : ""}</span><span>${name}</span></button>`).join("");
   pop.hidden = false;
-  placeMenu(pop, button);
+  placeMenu(pop, button, true);
 }
 
 function closePullMenu() {
   if (!PULL_MENU) return false;
-  PULL_MENU = null;
+  PULL_MENU = false;
   el("pull-menu").hidden = true;
-  renderPullBar();
   return true;
 }
 
-function pickPull(value) {
-  const menu = PULL_MENU;
-  closePullMenu();
-  if (PULL_SHOW[menu] === value) return;
-  PULL_SHOW[menu] = value;
+/* Puts one filter on, or takes it off when it is on already. */
+function pickPull(name, value) {
+  PULL_SHOW[name] = PULL_SHOW[name] === value ? PULL_DEFAULTS[name] : value;
   refilterPulls(false);
 }
 
@@ -165,35 +152,108 @@ function clearPullFilters() {
 const pullsFiltered = () => Object.keys(PULL_DEFAULTS)
   .some(name => name !== "state" && name !== "sort" && PULL_SHOW[name] !== PULL_DEFAULTS[name]);
 
+// The author filter that finds who wrote a row.
+const pullAuthor = r => (r.bot ? `${r.author}[bot]` : r.author);
+
+/* The people to filter by, as `{value, bot}`. Until the counts land, and for an author picked
+   meanwhile, the ones on the page stand in. */
+function pullPeople() {
+  const people = new Map(PULL_SIDE.people.map(p => [p.value, p]));
+  const picked = PULL_SHOW.author;
+  if (!people.size) PULLS.rows.forEach(r => { if (r.author) people.set(pullAuthor(r), { value: pullAuthor(r), bot: r.bot }); });
+  if (picked && !picked.endsWith("@me") && !people.has(picked)) people.set(picked, { value: picked, bot: picked.endsWith("[bot]") });
+  return [...people.values()].filter(p => p.value !== PULL_SIDE.viewer);
+}
+
+function pullLabels() {
+  const labels = new Map(PULL_SIDE.labels.map(l => [l.name, l]));
+  if (!labels.size) PULLS.rows.forEach(r => (r.labels || []).forEach(l => labels.set(l.name, l)));
+  if (PULL_SHOW.label && !labels.has(PULL_SHOW.label)) labels.set(PULL_SHOW.label, { name: PULL_SHOW.label, color: "" });
+  return [...labels.values()];
+}
+
+function pullSideHTML() {
+  const pick = (filter, value, name, icon) => ({
+    attrs: `data-pull-filter="${filter}" data-value="${esc(value)}"`, name, icon,
+    count: (PULL_SIDE.counts[filter] || {})[value], on: PULL_SHOW[filter] === value });
+  const fixed = filter => Object.entries(PULL_PICKS[filter]).map(([value, [name, glyph, tone]]) => pick(filter, value, name, filterIcon(glyph, tone)));
+  const me = PULL_SIDE.viewer;
+  const failed = PULL_SIDE.state === "failed"
+    ? `<div class="fnote" title="${esc(PULL_SIDE.error)}">The counts could not be read. <button class="pvlink" data-pull-recount>Try again</button></div>` : "";
+  return failed
+    + filterGroup("pull-state", "", PULL_STATES.map(([state, name]) =>
+      ({ ...pick("state", state, name, refIcon(state)), attrs: `data-pull-state="${state}"` })))
+    + filterGroup("pull-review", "Review", fixed("review"))
+    + filterGroup("pull-checks", "Checks", fixed("checks"))
+    + filterGroup("pull-author", "Author", [
+      pick("author", "@me", me ? `${me} (you)` : "You", me ? pvAvatar(me, false, "xs") : filterIcon("person")),
+      ...pullPeople().map(p => { const name = p.value.replace(/\[bot\]$/, ""); return pick("author", p.value, name, pvAvatar(name, p.bot, "xs")); }),
+      pick("author", "-@me", "Everyone but you", filterIcon("people"))])
+    + filterGroup("pull-label", "Label", pullLabels().map(l => pick("label", l.name, l.name, labelDot(l.color))))
+    + (PULL_SHOW.state === "open" || PULL_SHOW.draft ? filterGroup("pull-draft", "Drafts",
+      [pick("draft", "hide", "Hide drafts", refIcon("open")), pick("draft", "only", "Only drafts", refIcon("draft"))]) : "");
+}
+
 function renderPullBar() {
-  const total = PULLS.state === "done" ? PULLS.total : null;
-  issueWrite(el("pull-state"), PULL_STATES.map(([state, name]) =>
-    `<button data-pull-state="${state}" aria-pressed="${PULL_SHOW.state === state}">${refIcon(state)}${name}`
-    + `${PULL_SHOW.state === state && total != null ? ` <span class="mono">${total}</span>` : ""}</button>`).join(""));
-  issueWrite(el("pull-filters"), ["author", "review", "checks", "label", "draft"].map(pullMenuButton).join("")
-    + (pullsFiltered() ? `<button class="pvlink" data-pull-clear>Clear filters</button>` : ""));
-  issueWrite(el("pull-order"), pullMenuButton("sort"));
+  const side = el("pull-side");
+  side.classList.toggle("reading", PULL_SIDE.state === "loading");
+  writeFilters(side, pullSideHTML());
+  const many = PULLS.total === 1 ? "1 pull request" : `${Number(PULLS.total).toLocaleString()} pull requests`;
+  issueWrite(el("pull-sum"), (PULLS.total == null || PULLS.state === "failed" ? "" : many)
+    + (pullsFiltered() ? ` <button class="pvlink" data-pull-clear>Clear filters</button>` : ""));
+  issueWrite(el("pull-order"), barButton(`data-pull-menu aria-haspopup="true" title="Sort the list"`, "sort", PULL_SORTS[PULL_SHOW.sort]));
+}
+
+/* --- rows --------------------------------------------------------------- */
+
+const rowState = ([text, glyph, tone], title = "") =>
+  `<span class="lst${tone ? ` ${tone}` : ""}"${title ? ` title="${esc(title)}"` : ""}>${filterIcon(glyph)}${text}</span>`;
+
+/* What stands between a row and its merge: a conflict first, then the review. */
+function pullReviewHTML(r) {
+  if (r.state === "open" && r.conflict) return rowState(["Merge conflict", "conflict", "bad"]);
+  if (PULL_REVIEWS[r.review] && (r.state === "open" || r.review !== "REVIEW_REQUIRED")) return rowState(PULL_REVIEWS[r.review]);
+  return r.state === "open" ? rowState(["No review required", "none", "off"]) : "";
+}
+
+function pullChecksHTML(r) {
+  const { passed = 0, failed = 0, running = 0 } = r.check_counts || {};
+  const title = `${passed} passed, ${failed} failed, ${running} running or waiting`;
+  if (["failure", "error"].includes(r.checks)) return rowState([failed ? `${failed} failing` : "Checks fail", "closed", "bad"], title);
+  if (["pending", "expected"].includes(r.checks)) {
+    return rowState([running ? `${passed + failed} of ${passed + failed + running} checks done` : "Checks running", "clock", "warn"], title);
+  }
+  if (r.checks === "success") return rowState([passed ? `${passed} check${passed === 1 ? "" : "s"} passed` : "Checks pass", "passed", "ok"], title);
+  return "";
+}
+
+function pullFacesHTML(r) {
+  const all = r.reviewers || [];
+  const faces = all.slice(0, PULL_FACES).map(who => {
+    const [tone, path, says] = PULL_VERDICTS[who.state] || PULL_VERDICTS.DISMISSED;
+    return `<span class="lface" title="${esc(who.author)} ${says}">${pvAvatar(who.author, who.bot, "xs").replace(/ title="[^"]*"/, "")}`
+      + `<b class="${tone}"><svg viewBox="0 0 16 16" aria-hidden="true">${path}</svg></b></span>`;
+  }).join("");
+  const rest = all.slice(PULL_FACES).map(who => who.author);
+  return `<span class="lfaces">${faces}${rest.length ? `<span class="t-mut" title="${esc(rest.join(", "))}">+${rest.length}</span>` : ""}</span>`;
 }
 
 /* One pull request. A row the board holds opens it, any other unfolds its description. */
 function pullRowHTML(r, open) {
   const state = r.state === "open" && r.draft ? "draft" : r.state;
-  const [review, tone] = REVIEW_WORDS[r.review] || ["", ""];
-  const [dot, checks] = CHECK_DOTS[r.checks] || ["", ""];
   const ts = Date.parse(r.closed || r.updated) / 1000;
+  const did = !r.closed ? "updated" : r.state === "merged" ? "merged" : "closed";
+  const trunk = ((STATE && STATE.project) || {}).trunk;
+  const base = r.base && r.base !== trunk ? ` → ${esc(r.base)}` : "";
   const size = r.additions == null ? ""
     : `<span class="t-ok">+${r.additions}</span> <span class="t-bad">−${r.deletions || 0}</span>`;
-  return `<div class="irow pull plrow${open ? " on" : ""}" data-pull-row="${r.number}">
-    ${refIcon(state)}<span class="mono inum">#${r.number}</span>
-    <span class="ittl" title="${esc(r.title)}">${esc(r.title)}</span>
-    <span class="ilabs">${(r.labels || []).map(issueLabel).join("")}</span>
-    <span class="plwho">${esc(r.author || "")}</span>
-    <span class="plrev ${tone}">${review}</span>
-    <span class="plck ${dot}" title="${checks}">${dot ? "●" : ""}</span>
-    <span class="mono rdiff">${size}</span>
-    <span class="icm"${r.comments ? ` title="${r.comments} comment${r.comments === 1 ? "" : "s"}"` : ""}>${r.comments ? pvIcon(PV_GLYPH.comment) + r.comments : ""}</span>
-    <span class="iago mono" title="${r.closed ? (r.state === "merged" ? "Merged" : "Closed") : "Last changed"}">${Number.isFinite(ts) ? issueAge(ts) : ""}</span>
-  </div>${open ? ghOverviewHTML(r, stageButton(r, "rbtn tiny")) : ""}`;
+  return listRow({ attrs: `data-pull-row="${r.number}"`, cls: open ? " on" : "", lead: refIcon(state),
+    title: esc(r.title), full: r.title, number: r.number, labels: r.labels || [], author: r.author || "ghost", bot: r.bot,
+    facts: [Number.isFinite(ts) && `<span>${did} ${issueAge(ts)} ago</span>`,
+      r.head && `<span class="lbranch" title="${esc(r.head)} into ${esc(r.base || "")}">${esc(r.head)}${base}</span>`],
+    side: `${pullFacesHTML(r)}<div class="lstate">${pullReviewHTML(r)}${pullChecksHTML(r)}</div>
+    <div class="lsize"><span class="mono rdiff">${size}</span>${rowComments(r.comments)}</div>`,
+  }) + (open ? ghOverviewHTML(r, stageButton(r, "rbtn tiny")) : "");
 }
 
 /* The page numbers, GitHub's way: the first, the last, and two either side of this one. */
@@ -238,9 +298,15 @@ function pullsClick(ev) {
   const t = ev.target;
   const menu = t.closest("[data-pull-menu]");
   if (menu) { openPullMenu(menu); return true; }
-  const pick = t.closest("[data-pull-pick]");
-  if (pick) { pickPull(pick.dataset.pullPick); return true; }
   closePullMenu();
+  const sort = t.closest("[data-pull-sort]");
+  if (sort) {
+    if (PULL_SHOW.sort !== sort.dataset.pullSort) { PULL_SHOW.sort = sort.dataset.pullSort; refilterPulls(false); }
+    return true;
+  }
+  const filter = t.closest("[data-pull-filter]");
+  if (filter) { pickPull(filter.dataset.pullFilter, filter.dataset.value); return true; }
+  if (t.closest("[data-pull-recount]")) { loadPullCounts(); return true; }
   const state = t.closest("[data-pull-state]");
   if (state) {
     if (PULL_SHOW.state !== state.dataset.pullState) { PULL_SHOW.state = state.dataset.pullState; refilterPulls(false); }
@@ -269,6 +335,10 @@ function pullsClick(ev) {
 
 /* Handles a key pressed in the Pull requests tab. Whether it was one. */
 function pullsKey(ev) {
+  if (ev.key === "/" && PULLS_ON && !frontView() && !ev.metaKey && !ev.ctrlKey && !ev.altKey && !isTyping(ev.target)) {
+    el("prq").focus();
+    return true;
+  }
   if (ev.key !== "Escape") return false;
   if (closePullMenu()) return true;
   if (ev.target && ev.target.id === "prq" && ev.target.value) {

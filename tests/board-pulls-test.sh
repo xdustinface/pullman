@@ -69,11 +69,18 @@ def fake(argv, timeout=None, check=True):
         raise RuntimeError("gh is down")
     if "graphql" in argv:
         return json.dumps({"data": {"q0": {"issueOrPullRequest": {"__typename": "PullRequest",
-            "reviewDecision": "APPROVED", "additions": 5, "deletions": 2,
-            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}}}})
+            "reviewDecision": "APPROVED", "additions": 5, "deletions": 2, "mergeable": "CONFLICTING",
+            "headRefName": "fix/web", "baseRefName": "main",
+            "author": {"__typename": "User", "login": "a", "avatarUrl": "https://avatars.githubusercontent.com/u/1"},
+            "latestOpinionatedReviews": {"nodes": [{"author": {"__typename": "User", "login": "b"}, "state": "APPROVED"}]},
+            "reviewRequests": {"nodes": [{"requestedReviewer": {"__typename": "User", "login": "c"}}]},
+            "commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE", "contexts": {
+                "checkRunCountsByState": [{"state": "SUCCESS", "count": 4}, {"state": "SKIPPED", "count": 1},
+                    {"state": "CANCELLED", "count": 2}, {"state": "IN_PROGRESS", "count": 1}],
+                "statusContextCountsByState": [{"state": "EXPECTED", "count": 1}, {"state": "SUCCESS", "count": 1}]}}}}]}}}}})
     return json.dumps({"total_count": 1234, "items": [
         item(1), item(2, state="closed", closed_at="2026-12-05T09:00:00Z", draft=True,
-                      user={"login": "bot", "type": "Bot"},
+                      user={"login": "bot[bot]", "type": "Bot"},
                       pull_request={"merged_at": "2026-12-05T08:00:00Z"}), {}]})
 gh.run = fake
 
@@ -90,7 +97,10 @@ print("pages", page["total"], page["page"], page["pages"], len(page["results"]))
 r1, r2 = page["results"]
 print("row", r1["number"], r1["state"], r1["author"], r1["labels"], r1["comments"], r1["url"], r1["draft"], r1["bot"])
 print("facts", r1["review"], r1["checks"], r1["additions"], r1["deletions"], r2["review"], r2["additions"])
-print("merged", r2["state"], r2["closed"], r2["draft"], r2["bot"])
+print("stands", r1["conflict"], r1["head"], r1["base"], r1["check_counts"], [(w["author"], w["state"]) for w in r1["reviewers"]],
+      "|", r2["conflict"], r2["head"], r2["check_counts"], r2["reviewers"])
+print("faces", page["avatars"])
+print("merged", r2["state"], r2["closed"], r2["draft"], r2["bot"], r2["author"])
 print("one read", len(calls))
 g.pull_list({"state": "open"}, 3)
 print("cached", len(calls))
@@ -106,11 +116,77 @@ expect "asked True True True True" "a page is asked of GitHub's search by its nu
 expect "pages 1234 3 40 2" "the page count stops at the 1000 results GitHub's search answers, and an empty item is skipped"
 expect "row 1 open a [{'name': 'web', 'color': 'ff0000'}] 3 u1 False False" "a row carries its labels' colours, comments, link and author"
 expect "facts APPROVED failure 5 2  None" "the review state, checks and size come from one GraphQL read, and one it lacks shows none"
-expect "merged merged 2026-12-05T08:00:00Z True True" "a merged pull request is dated by its merge, and a bot is marked"
+expect "merged merged 2026-12-05T08:00:00Z True True bot" "a merged pull request is dated by its merge, and a bot is marked rather than named one"
+expect "stands True fix/web main {'passed': 6, 'failed': 2, 'running': 2} [('b', 'APPROVED'), ('c', 'REQUESTED')] | False  {'passed': 0, 'failed': 0, 'running': 0} []" "a row says whether it conflicts, its branches, how its checks stand and who reviews it"
+expect "faces {'a': 'https://avatars.githubusercontent.com/u/1'}" "a page brings the pictures of the people on it"
 expect "one read 2" "a page costs one search and one read for its facts"
 expect "cached 2" "the same page asked again comes from the cache"
 expect "bounded True" "the cache is emptied once it holds its most searches"
 expect "failed None 0" "a failed read answers nothing and caches nothing"
+
+echo
+echo "== the sidebar's counts =="
+
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
+import json
+import re
+from pullman.providers import github as gh
+
+def user(login, kind="User"):
+    return {"__typename": kind, "login": login, "avatarUrl": "https://avatars.githubusercontent.com/" + login}
+
+def pull(author, *labels):
+    return {"author": author, "labels": {"nodes": [{"name": n, "color": "ff0000"} for n in labels]}}
+
+asked, states = [], []
+FAIL = False
+def fake(argv, timeout=None, check=True, stdin=None):
+    sent = json.loads(stdin)
+    if FAIL:
+        raise RuntimeError("gh is down")
+    if "$states" in sent["query"]:
+        states.append(sent["variables"]["states"])
+        return json.dumps({"data": {"viewer": user("me"), "repository": {"pullRequests": {"nodes": [
+            pull(user("me"), "web"), pull(user("ana_corp"), 'say "hi"', "api"), pull(user("ben"), "web"), pull(user("ben")),
+            pull(user("dependabot", "Bot")), pull(None)]}}}})
+    found = dict(re.findall(r'(q\d+): search\(type: ISSUE, first: 0, query: ("(?:[^"\\]|\\.)*")\)', sent["query"]))
+    asked.append([json.loads(q) for q in found.values()])
+    return json.dumps({"data": {q: {"issueCount": i} for i, q in enumerate(found)}})
+gh.run = fake
+
+class Cfg:
+    repo = "o/r"
+
+g = gh.GitHubPRProvider(Cfg())
+got = g.pull_counts({"state": "merged", "review": "approved", "q": "fix", "label": "old"})
+print("people", got["viewer"], got["people"], "|", states)
+print("labels", [(x["name"], x["color"]) for x in got["labels"]])
+print("faces", sorted(got["avatars"]))
+first = asked[0]
+print("state", first[0])
+print("review", first[4])
+print("author", first[[*got["counts"]["state"], *got["counts"]["review"], *got["counts"]["checks"],
+                       *got["counts"]["draft"], *got["counts"]["author"]].index("dependabot[bot]")])
+print("number", got["counts"]["state"], len(first) == sum(len(c) for c in got["counts"].values()))
+g.pull_counts({"state": "merged", "review": "approved", "q": "fix", "label": "old"})
+g.pull_counts({"state": "merged", "author": "zoe"})
+print("reads", len(asked), len(states))
+print("picked", "zoe" in [p["value"] for p in g.pull_counts({"state": "merged", "author": "zoe"})["people"]],
+      [p["value"] for p in g.pull_counts({"state": "merged", "author": "-@me"})["people"]])
+FAIL = True
+print("failed", gh.GitHubPRProvider(Cfg()).pull_counts({}))
+PYSRC
+)
+expect "people me [{'value': 'ben', 'bot': False}, {'value': 'ana_corp', 'bot': False}, {'value': 'dependabot[bot]', 'bot': True}] | [['MERGED']]" "the people are those behind the latest pull requests in the wanted state, the busiest first, without the reader"
+expect "labels [('web', 'ff0000'), ('api', 'ff0000'), ('old', '')]" "so are the labels, without one the search cannot name, and a picked one is there even when none of those has it"
+expect "faces ['ana_corp', 'ben', 'dependabot[bot]', 'me']" "everyone comes with a picture"
+expect 'state repo:o/r is:pr is:open review:approved sort:updated-desc label:"old" fix' "a value is counted with the other filters left on"
+expect 'review repo:o/r is:pr is:merged review:approved sort:updated-desc label:"old" fix' "and in place of its own filter's value"
+expect 'author repo:o/r is:pr is:merged review:approved sort:updated-desc author:dependabot[bot] label:"old" fix' "a bot is counted by the login the search knows"
+expect "number {'open': 0, 'merged': 1, 'closed': 2} True" "each count lands on its own value"
+expect "reads 2 1" "the same filters are counted once, and the people of a state are read once"
+expect "picked True ['ben', 'ana_corp', 'dependabot[bot]']" "a picked author is offered, and everyone but the reader is no person"
+expect "failed None" "a failed read answers nothing"
 
 echo
 echo "== the route =="
@@ -127,13 +203,16 @@ class Gh:
         pull_query("o/r", filters)
         self.asked.append((filters["state"], filters["author"], page))
         return self.page
+    def pull_counts(self, filters):
+        pull_query("o/r", filters)
+        return self.page
 
-def ask(gh, query):
+def ask(gh, query, route="_pulls"):
     got = []
     h = types.SimpleNamespace(server=types.SimpleNamespace(board=types.SimpleNamespace(github=gh)))
     h._json = lambda status, body: got.append((int(status), body))
     h._error = lambda status, msg: got.append((int(status), msg))
-    server.BoardHandler._pulls(h, query)
+    getattr(server.BoardHandler, route)(h, query)
     return got[0]
 
 gh = Gh({"total": 0, "page": 2, "pages": 1, "results": []})
@@ -143,6 +222,8 @@ print("bad", ask(gh, {"state": ["all"]}), len(gh.asked))
 print("page", ask(gh, {"page": ["0"]})[0], ask(gh, {"page": ["41"]})[0], ask(gh, {"page": ["x"]})[0], ask(gh, {"page": ["²"]})[0])
 print("nogh", ask(None, {})[0])
 print("down", ask(Gh(None), {})[0])
+counts = [ask(gh, {}, "_pull_counts")[0], ask(gh, {"state": ["all"]}, "_pull_counts")[0]]
+print("counts", *counts, ask(None, {}, "_pull_counts")[0], ask(Gh(None), {}, "_pull_counts")[0])
 PYSRC
 )
 expect "ok 200 [('merged', '-@me', 2)]" "a page is answered for the filters and page asked"
@@ -151,6 +232,7 @@ expect "bad (400, 'no such state: all')" "an unknown filter is refused with what
 expect "page 400 400 400 400" "a page outside GitHub's 1000 results, or not a number, is refused"
 expect "nogh 409" "a board reading no repository says so"
 expect "down 502" "GitHub not answering is an error, not an empty list"
+expect "counts 200 400 409 502" "the sidebar's counts are answered, refused and fail the same way"
 
 echo
 echo "== the tab =="

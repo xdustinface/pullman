@@ -28,6 +28,7 @@ const FIXED_KEYS = [
   { keys: "j  k  ↩", label: "Move and open", where: "Issues" },
   { keys: "x", label: "Select for the actions above the list", where: "Issues" },
   { keys: "/", label: "Search the issues", where: "Issues" },
+  { keys: "/", label: "Search the pull requests", where: "Pull requests" },
   { keys: "/", label: "Find a work card", where: "Work" },
   { keys: "n  p", label: "Next and previous open thread", where: "Conversation tab" },
   { keys: "1 – 9", label: "Pick an answer to the coordinator's first question", where: "Coordinator briefing" },

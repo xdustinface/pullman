@@ -7,6 +7,7 @@ A check failing in under `check_noise_seconds` is a workflow that could not star
 
 from __future__ import annotations
 
+import collections
 import datetime as dt
 import hashlib
 import json
@@ -71,10 +72,13 @@ PULL_FILTERS = {
         "comments": "sort:comments-desc",
     },
 }
+# The most people, and the most labels, the sidebar lists.
+PULL_NAMES_MAX = 12
 # What a filter asked for with no value searches for. Any other means any.
 PULL_FILTER_DEFAULTS = {"state": "open", "sort": "updated"}
-# An author filter: `@me`, a login or an app, with a leading `-` for everyone but them.
-AUTHOR = re.compile(r"-?(?:@me|app/[A-Za-z0-9-]+|[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?)")
+# An author filter: `@me`, a login or an app, with a leading `-` for everyone but them. The
+# underscore is in the logins of managed accounts.
+AUTHOR = re.compile(r"-?(?:@me|app/[A-Za-z0-9-]+|[A-Za-z0-9](?:[A-Za-z0-9_-]{0,38})(?:\[bot\])?)")
 # A qualifier in search text that would add another repository's pull requests to the results.
 OTHER_REPOS = re.compile(r"(?:^|\s)(?:repo|org|user):", re.IGNORECASE)
 # The files of one pull request with the viewer's Viewed state. The patches come
@@ -126,14 +130,6 @@ OUTCOME_FIELDS = """{ issueOrPullRequest(number: %s) {
     __typename
     ... on PullRequest { number title state isDraft createdAt mergedAt body }
     ... on Issue { number title state stateReason(enableDuplicate: true) createdAt }
-  } }"""
-# What a row of the Pull requests tab shows that GitHub's search does not answer.
-PULL_FACT_FIELDS = """{ issueOrPullRequest(number: %s) {
-    __typename
-    ... on PullRequest {
-      reviewDecision additions deletions
-      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-    }
   } }"""
 # What the popup on a mention shows, with the checks of the newest commit.
 REF_CARD_FIELDS = """{ issueOrPullRequest(number: %s) {
@@ -205,6 +201,28 @@ _REVIEWER = (
     f"{{ __typename ... on User {{ login {_AVATAR} }} ... on Bot {{ login {_AVATAR} }} "
     f"... on Mannequin {{ login {_AVATAR} }} ... on Team {{ name {_AVATAR} }} }}"
 )
+# What a row of the Pull requests tab shows that GitHub's search does not answer.
+PULL_FACT_FIELDS = (
+    "{ issueOrPullRequest(number: %s) { __typename ... on PullRequest { "
+    "reviewDecision additions deletions mergeable headRefName baseRefName "
+    f"author {_ACTOR} "
+    f"latestOpinionatedReviews(first: 10) {{ nodes {{ author {_ACTOR} state }} }} "
+    f"reviewRequests(first: 10) {{ nodes {{ requestedReviewer {_REVIEWER} }} }} "
+    "commits(last: 1) { nodes { commit { statusCheckRollup { state contexts { "
+    "checkRunCountsByState { state count } statusContextCountsByState { state count } "
+    "} } } } } } } }"
+)
+# The latest pull requests in one state, for the people and labels the sidebar lists.
+PULL_SAMPLE_QUERY = f"""
+query($owner: String!, $name: String!, $states: [PullRequestState!]) {{
+  viewer {{ __typename login {_AVATAR} }}
+  repository(owner: $owner, name: $name) {{
+    pullRequests(states: $states, first: 100, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{
+      nodes {{ author {_ACTOR} labels(first: 20) {{ nodes {{ name color }} }} }}
+    }}
+  }}
+}}
+"""
 # What `written` reads of a description, comment or review.
 _WRITTEN = "id url body bodyHTML viewerCanUpdate"
 # The kinds of text that can be hidden, and what `written` reads of them.
@@ -412,10 +430,9 @@ class GitHubPRProvider:
         wanted = " ".join(query.split())[:SEARCH_QUERY_MAX]
         if len(wanted) < SEARCH_QUERY_MIN:
             return []
-        hit = self._searches.get(wanted)
-        now = dt.datetime.now(dt.UTC).timestamp()
-        if hit is not None and now - hit[0] < SEARCH_TTL_SECONDS:
-            return hit[1]
+        held = self._held_search(wanted)
+        if held is not None:
+            return held
         with ThreadPoolExecutor(
             max_workers=len(SEARCH_KINDS), thread_name_prefix="board-search"
         ) as pool:
@@ -425,14 +442,20 @@ class GitHubPRProvider:
         found = balance_search(issues or [], pulls or [])
         # Cached only when both kinds answered, or a failed kind would stay missing.
         if issues is not None and pulls is not None:
-            self._hold_search(wanted, now, found)
+            self._hold_search(wanted, found)
         return found
 
-    def _hold_search(self, key: str, now: float, found: list | dict) -> None:
+    def _held_search(self, key: str) -> list | dict | None:
+        """Returns a cached answer younger than SEARCH_TTL_SECONDS, or None."""
+        hit = self._searches.get(key)
+        now = dt.datetime.now(dt.UTC).timestamp()
+        return hit[1] if hit is not None and now - hit[0] < SEARCH_TTL_SECONDS else None
+
+    def _hold_search(self, key: str, found: list | dict) -> None:
         """Caches one search's answer, emptying the cache first once it is full."""
         if len(self._searches) >= SEARCHES_HELD_MAX:
             self._searches = {}
-        self._searches[key] = (now, found)
+        self._searches[key] = (dt.datetime.now(dt.UTC).timestamp(), found)
 
     def _search_kind(self, kind: str, wanted: str) -> list[dict] | None:
         """Returns one kind's matches, newest first, or None if GitHub did not answer."""
@@ -656,10 +679,9 @@ class GitHubPRProvider:
         """
         query = pull_query(self.cfg.repo, filters)
         key = f"pulls\0{query}\0{page}"
-        hit = self._searches.get(key)
-        now = dt.datetime.now(dt.UTC).timestamp()
-        if hit is not None and now - hit[0] < SEARCH_TTL_SECONDS:
-            return hit[1]
+        held = self._held_search(key)
+        if held is not None:
+            return held
         argv = ["gh", "api", "-X", "GET", "search/issues", "-f", f"q={query}"]
         argv += ["-F", f"per_page={PULL_LIST_PAGE}", "-F", f"page={page}"]
         try:
@@ -678,9 +700,92 @@ class GitHubPRProvider:
             "results": [
                 self._pull_list_row(i, facts.get(k) or {}) for i, k in zip(items, keys, strict=True)
             ],
+            "avatars": avatars(facts),
         }
-        self._hold_search(key, now, listing)
+        self._hold_search(key, listing)
         return listing
+
+    def pull_counts(self, filters: dict[str, str]) -> dict | None:
+        """Returns what the Pull requests tab's sidebar offers, with how many each would show.
+
+        Each value is counted with the other filters left on, as picking it would do. The
+        people and labels are the most frequent of the 100 latest in the wanted state, and
+        the picked ones. Cached like a search, and None when GitHub did not answer.
+        """
+        key = f"counts\0{pull_query(self.cfg.repo, filters)}"
+        held = self._held_search(key)
+        if held is not None:
+            return held
+        state = filters.get("state") or PULL_FILTER_DEFAULTS["state"]
+        try:
+            sample = self._pull_sample(state)
+            people, labels = dict(sample["people"]), dict(sample["labels"])
+            author, label = filters.get("author") or "", filters.get("label") or ""
+            if author and author.lstrip("-") != "@me":
+                people.setdefault(author, author.endswith("[bot]"))
+            if label:
+                labels.setdefault(label, "")
+            offered = [
+                (n, v) for n in ("state", "review", "checks", "draft") for v in PULL_FILTERS[n]
+            ]
+            offered += [("author", v) for v in ("@me", "-@me", *people)]
+            offered += [("label", v) for v in labels]
+            searches = [pull_query(self.cfg.repo, {**filters, n: v}) for n, v in offered]
+            parts = [
+                f"q{i}: search(type: ISSUE, first: 0, query: {json.dumps(search)}) {{ issueCount }}"
+                for i, search in enumerate(searches)
+            ]
+            found = _graphql(f"{{ {' '.join(parts)} }}")
+            counts: dict[str, dict[str, int]] = {}
+            for i, (name, value) in enumerate(offered):
+                counts.setdefault(name, {})[value] = int(found[f"q{i}"]["issueCount"])
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
+            return None
+        out = {
+            "counts": counts,
+            "viewer": sample["viewer"],
+            "people": [{"value": v, "bot": bot} for v, bot in people.items()],
+            "labels": [{"name": n, "color": color} for n, color in labels.items()],
+            "avatars": sample["avatars"],
+        }
+        self._hold_search(key, out)
+        return out
+
+    def _pull_sample(self, state: str) -> dict:
+        """Returns who wrote the latest pull requests in `state` and their labels, or raises.
+
+        `people` maps each author filter to whether it is a bot, and `labels` each name to its
+        colour, the most frequent first. The viewer is left out of `people`.
+        """
+        key = f"sample\0{state}"
+        held = self._held_search(key)
+        if held is not None:
+            return held
+        owner, _, name = self.cfg.repo.partition("/")
+        data = _graphql(PULL_SAMPLE_QUERY, owner=owner, name=name, states=[state.upper()])
+        nodes = _nodes(data["repository"]["pullRequests"])
+        viewer = str((data.get("viewer") or {}).get("login") or "")
+        authors = [_who(n["author"]) for n in nodes if n.get("author")]
+        people = collections.Counter(
+            (f"{who['author']}[bot]" if who["bot"] else who["author"], who["bot"])
+            for who in authors
+            if who["author"] != viewer
+        )
+        labels = collections.Counter(
+            (lb["name"], lb.get("color") or "")
+            for n in nodes
+            for lb in _nodes(n.get("labels"))
+            # `pull_query` refuses a name with a quote.
+            if '"' not in lb["name"]
+        )
+        out = {
+            "viewer": viewer,
+            "people": dict(who for who, _ in people.most_common(PULL_NAMES_MAX)),
+            "labels": dict(label for label, _ in labels.most_common(PULL_NAMES_MAX)),
+            "avatars": avatars(data),
+        }
+        self._hold_search(key, out)
+        return out
 
     @classmethod
     def _pull_list_row(cls, item: dict, facts: dict) -> dict:
@@ -708,10 +813,17 @@ class GitHubPRProvider:
         row["closed"] = merged or item.get("closed_at") or ""
         row["draft"] = bool(item.get("draft"))
         row["bot"] = user.get("type") == "Bot"
+        # GraphQL names a bot without the suffix, and its avatar goes by that name.
+        row["author"] = row["author"].removesuffix("[bot]") if row["bot"] else row["author"]
         row["review"] = facts.get("reviewDecision") or ""
         row["checks"] = str(rollup.get("state") or "").lower()
+        row["check_counts"] = check_counts(rollup.get("contexts") or {})
         row["additions"] = facts.get("additions")
         row["deletions"] = facts.get("deletions")
+        row["conflict"] = facts.get("mergeable") == "CONFLICTING"
+        row["head"] = facts.get("headRefName") or ""
+        row["base"] = facts.get("baseRefName") or ""
+        row["reviewers"] = reviewers(facts, row["author"])
         return row
 
     def read(self) -> dict:
@@ -1747,6 +1859,15 @@ VERDICT_STATE = {
 def check_state(check: dict) -> str | None:
     """Returns `running`, `failed` or `passed` for one check, or None for any other state."""
     return VERDICT_STATE.get(run_state(check) or "")
+
+
+def check_counts(contexts: dict) -> dict[str, int]:
+    """Returns how many of a commit's checks `passed`, `failed` and are still `running`."""
+    out = {"passed": 0, "failed": 0, "running": 0}
+    for name in ("checkRunCountsByState", "statusContextCountsByState"):
+        for entry in contexts.get(name) or []:
+            out[check_state({"conclusion": entry["state"]}) or "running"] += entry["count"]
+    return out
 
 
 RUN_ID = re.compile(r"/actions/runs/(\d+)")

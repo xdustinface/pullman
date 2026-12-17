@@ -285,17 +285,21 @@
       <header>
         <div class="mtabs" role="tablist" data-at="pulls"></div>
       </header>
-      <div class="itop">
-        <div class="ibar">
-          <span class="iseg" id="pull-state"></span>
-          <input class="logfilter" id="prq" placeholder="Search pull requests…" autocomplete="off"
-            title="Search by number or words. GitHub's qualifiers work too, such as author:name or label:bug">
-          <span class="ibtns" id="pull-filters"></span>
-          <span class="sp"></span>
-          <span class="ibtns" id="pull-order"></span>
+      <div class="fwrap">
+        <aside class="fside" id="pull-side" aria-label="Filters"></aside>
+        <div class="fmain">
+          <div class="fbar">
+            <button class="fbtn fsidebtn" data-filter-side>Filters</button>
+            <label class="fsearch"><svg class="pvicon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+              <input id="prq" placeholder="Search pull requests…" autocomplete="off" aria-label="Search pull requests"
+                title="Search by number or words (/). GitHub's qualifiers work too, such as head:branch"></label>
+            <span class="fsum" id="pull-sum"></span>
+            <span class="sp"></span>
+            <span class="fbtns" id="pull-order"></span>
+          </div>
+          <div class="ilist" id="pull-list"></div>
         </div>
       </div>
-      <div class="ilist" id="pull-list"></div>
     </section>
     <div class="ipop" id="pull-menu" role="menu" hidden></div>
 
@@ -303,23 +307,27 @@
     <section class="mq issues" id="panel-issues" hidden>
       <header>
         <div class="mtabs" role="tablist" data-at="issues"></div>
-        <span class="sum" id="issue-sum"></span>
         <span class="sp"></span>
         <a class="rbtn tiny" id="issue-new" target="_blank" rel="noreferrer">New issue&nbsp;↗</a>
         <button class="rbtn tiny" data-issues="refresh" title="Read every issue from GitHub again">Refresh</button>
       </header>
-      <div class="itop">
-        <div class="ibar ibulk" id="issue-bulk" hidden></div>
-        <div class="ibar" id="issue-bar">
-          <span class="iseg" id="issue-state"></span>
-          <input class="logfilter" id="iq" placeholder="Search issues…" title="Search by number, title or label (/)" autocomplete="off">
-          <span class="ibtns" id="issue-filters"></span>
-          <span class="sp"></span>
-          <span class="ibtns" id="issue-order"></span>
+      <div class="fwrap">
+        <aside class="fside" id="issue-side" aria-label="Filters"></aside>
+        <div class="fmain">
+          <div class="ftop">
+            <div class="ibar ibulk" id="issue-bulk" hidden></div>
+            <div class="fbar" id="issue-bar">
+              <button class="fbtn fsidebtn" data-filter-side>Filters</button>
+              <label class="fsearch"><svg class="pvicon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>
+                <input id="iq" placeholder="Search issues…" title="Search by number, title or label (/)" autocomplete="off" aria-label="Search issues"></label>
+              <span class="fsum"><span id="issue-sum"></span> <button class="pvlink" id="issue-clear" data-issues="clear" hidden>Clear filters</button></span>
+              <span class="sp"></span>
+              <span class="fbtns" id="issue-order"></span>
+            </div>
+          </div>
+          <div class="ilist" id="issue-list"></div>
         </div>
-        <div class="iact" id="issue-active" hidden></div>
       </div>
-      <div class="ilist" id="issue-list"></div>
     </section>
 
     <!-- Every work prompt and the session it started, in columns. -->
@@ -405,6 +413,7 @@
 <script src="js/review.js"></script>
 <script src="js/rounds.js"></script>
 <script src="js/people.js"></script>
+<script src="js/filters.js"></script>
 <script src="js/issues.js"></script>
 <script src="js/issueact.js"></script>
 <script src="js/settings.js"></script>

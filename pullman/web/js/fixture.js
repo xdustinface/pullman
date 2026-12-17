@@ -727,8 +727,8 @@ function makeFixture(calm) {
     },
     // What `/api/pr-conversation` would answer, with every kind of timeline entry an open pull request can show.
     issues: fixtureIssues(ago),
-    // What `/api/pulls` would answer, filtered here as GitHub's search would.
-    pull_list: fixturePullList(ago),
+    // What `/api/pulls` and its counts would answer, filtered here as GitHub's search would.
+    ...fixturePulls(ago),
     issue_options: { labels: Object.entries(FIXTURE_LABELS).map(([name, color]) => ({ name, color })), milestones: ["v2.3", "v2.4"] },
     issue_details: fixtureIssueDetails(ago),
     pr_conversation: {
@@ -1157,53 +1157,71 @@ function makeFlowFixture(turn, item, started, at, done) {
 
 const FIXTURE_LABELS = { bug: "d73a4a", enhancement: "4fb3bf", epic: "8b63d9", docs: "3b82d0", "priority: high": "e0792a", "priority: low": "8a94a6" };
 
-/* Answers `/api/pulls` from every author's pull requests, ten to a page so the pages show. */
-function fixturePullList(ago) {
+/* Answers `/api/pulls`, ten to a page so the pages show, and `/api/pulls/counts`. */
+function fixturePulls(ago) {
   const H = 3600, D = 86400;
   const iso = s => new Date(ago(s) * 1000).toISOString();
   const lab = name => ({ name, color: FIXTURE_LABELS[name] || "8a94a6" });
   const P = (number, title, author, age, over) => Object.assign({
     number, title, author, state: "open", draft: false, bot: false, pull: true, review: "REVIEW_REQUIRED", asks: false,
     checks: "success", labels: [], updated: iso(age), closed: "", comments: 2, additions: 120, deletions: 30,
-    url: "#",
+    url: "#", conflict: false, base: "main", head: branch(title), reviewers: [],
+    check_counts: { success: { passed: 24 }, failure: { passed: 21, failed: 3 }, pending: { passed: 17, running: 7 } }[over.checks ?? "success"],
   }, over);
+  const branch = title => title.toLowerCase().replace(/\(.*?\)/, "").replace(/: /, "/").replace(/[^a-z0-9/]+/g, "-").split("-").slice(0, 5).join("-");
+  const by = (author, state, bot = false) => ({ author, state, bot });
   const rows = [
     P(433, "feat(web): dark mode for the invoice PDF preview", "carol", 40 * 60, { checks: "pending", labels: [lab("enhancement")] }),
-    P(431, "fix(sync): retry a stalled header download", "alice", 2 * H, { asks: true, comments: 4, additions: 96, deletions: 14 }),
-    P(432, "chore(deps): bump serde from 1.0.210 to 1.0.215", "dependabot[bot]", 6 * H, { bot: true, review: "", comments: 0, additions: 8, deletions: 8,
+    P(431, "fix(sync): retry a stalled header download", "alice", 2 * H, { asks: true, comments: 4, additions: 96, deletions: 14, reviewers: [by("dev", "REQUESTED")] }),
+    P(432, "chore(deps): bump serde from 1.0.210 to 1.0.215", "dependabot", 6 * H, { bot: true, review: "", comments: 0, additions: 8, deletions: 8,
       html: `<p>Bumps <a href="https://github.com/serde-rs/serde" target="_blank" rel="noopener">serde</a> from 1.0.210 to 1.0.215.</p>
 <details><summary>Release notes</summary><blockquote><h2>v1.0.215</h2><ul><li>Produce a warning when several fields have the same name.</li></ul></blockquote></details>
 <details><summary>Commits</summary><ul><li><code>8939af4</code> Release 1.0.215</li><li><code>fa5d58c</code> Use <code>ui</code> test syntax that does not interfere with rustfmt</li></ul></details>` }),
-    P(430, "fix(api): return 404 rather than 500 for a missing tenant", "dmitri", 9 * H, { review: "APPROVED", labels: [lab("bug")] }),
-    P(429, "feat(ios): widget for unpaid invoices", "erin", 20 * H, { checks: "failure", review: "CHANGES_REQUESTED", comments: 11, additions: 1210 }),
-    P(427, "feat(wallet): label every address it hands out", "bob", D, { asks: true, comments: 7, additions: 410, deletions: 52 }),
+    P(430, "fix(api): return 404 rather than 500 for a missing tenant", "dmitri", 9 * H, { review: "APPROVED", labels: [lab("bug")], reviewers: [by("alice", "APPROVED"), by("carol", "APPROVED")] }),
+    P(429, "feat(ios): widget for unpaid invoices", "erin", 20 * H, { checks: "failure", review: "CHANGES_REQUESTED", comments: 11, additions: 1210, reviewers: [by("bob", "CHANGES_REQUESTED"), by("manki-review", "APPROVED", true), by("frank", "REQUESTED"), by("gwen", "REQUESTED")] }),
+    P(427, "feat(wallet): label every address it hands out", "bob", D, { asks: true, comments: 7, additions: 410, deletions: 52, conflict: true, reviewers: [by("dev", "REQUESTED")] }),
     P(410, "refactor(api): share one database connection pool", "alice", D + H, { additions: 304, deletions: 288 }),
-    P(428, "docs: how a release is cut", "carol", D + 4 * H, { review: "APPROVED", labels: [lab("docs")], deletions: 0 }),
+    P(428, "docs: how a release is cut", "carol", D + 4 * H, { review: "APPROVED", labels: [lab("docs")], deletions: 0, reviewers: [by("erin", "APPROVED")] }),
     P(426, "refactor(core): split the tenant service", "dmitri", 2 * D, { draft: true, checks: "pending", review: "" }),
-    P(425, "feat(android): haptics on swipe to archive", "erin", 2 * D + 5 * H, {}),
-    P(424, "chore(deps): bump tokio from 1.40 to 1.41", "renovate[bot]", 3 * D, { bot: true, checks: "failure", review: "" }),
+    P(425, "feat(android): haptics on swipe to archive", "erin", 2 * D + 5 * H, { base: "release/2.3" }),
+    P(424, "chore(deps): bump tokio from 1.40 to 1.41", "renovate", 3 * D, { bot: true, checks: "failure", review: "" }),
     P(423, "fix(web): table header overlaps the filter row in Safari", "frank", 3 * D + 2 * H, { review: "APPROVED", labels: [lab("bug")] }),
     P(421, "feat(api): bulk export endpoint", "alice", 4 * D, { draft: true, checks: "", review: "" }),
     P(414, "feat(web): keyboard shortcuts sheet", "gwen", 11 * D, { checks: "failure", labels: [lab("enhancement")] }),
-    P(392, "feat(api): webhooks v2", "bob", 41 * D, { review: "CHANGES_REQUESTED", comments: 23, labels: [lab("priority: high")] }),
+    P(392, "feat(api): webhooks v2", "bob", 41 * D, { review: "CHANGES_REQUESTED", comments: 23, labels: [lab("priority: high")], reviewers: [by("alice", "CHANGES_REQUESTED")] }),
     P(422, "fix(api): rate limiter counts a retried request twice", "frank", 3 * H, { state: "merged", closed: iso(3 * H), review: "APPROVED", labels: [lab("bug")] }),
     P(416, "feat(web): invoices can leave as a CSV file", "carol", 2 * D, { state: "merged", closed: iso(2 * D), review: "APPROVED" }),
     P(413, "feat(api): soft delete for invoices", "alice", 3 * D, { state: "closed", closed: iso(3 * D), review: "CHANGES_REQUESTED" }),
   ];
   const REVIEW = { approved: "APPROVED", changes: "CHANGES_REQUESTED", required: "REVIEW_REQUIRED" };
   const CHECKS = { passed: "success", failed: "failure", running: "pending" };
-  return (f, page) => {
+  const matching = f => {
     const q = (f.q || "").toLowerCase();
-    const who = f.author === "@me" ? "dev" : (f.author || "").replace(/^-/, "");
-    const found = rows.filter(r => r.state === f.state
+    const who = f.author === "@me" ? "dev" : (f.author || "").replace(/^-/, "").replace("@me", "dev").replace("[bot]", "");
+    return rows.filter(r => r.state === f.state
       && (!who || (f.author.startsWith("-") ? r.author !== who : r.author === who))
       && (!f.review || (f.review === "asks_you" ? r.asks : r.review === REVIEW[f.review]))
       && (!f.checks || r.checks === CHECKS[f.checks])
       && (!f.label || r.labels.some(l => l.name === f.label))
       && (f.draft !== "hide" || !r.draft) && (f.draft !== "only" || r.draft)
       && (!q || `#${r.number} ${r.title}`.toLowerCase().includes(q)));
-    return { ok: true, total: found.length, page, pages: Math.max(1, Math.ceil(found.length / 10)),
-      results: found.slice((page - 1) * 10, page * 10) };
+  };
+  return {
+    pull_list: (f, page) => {
+      const found = matching(f);
+      return { ok: true, total: found.length, page, pages: Math.max(1, Math.ceil(found.length / 10)),
+        results: found.slice((page - 1) * 10, page * 10) };
+    },
+    pull_counts: f => {
+      const held = rows.filter(r => r.state === f.state);
+      const people = [...new Map(held.map(r => [r.author, { value: r.author + (r.bot ? "[bot]" : ""), bot: r.bot }])).values()];
+      const labels = [...new Map(held.flatMap(r => r.labels).map(l => [l.name, l])).values()];
+      const count = (name, values) => Object.fromEntries(values.map(v => [v, matching({ ...f, [name]: v }).length]));
+      return { ok: true, viewer: "dev", people, labels, avatars: {}, counts: {
+        state: count("state", ["open", "merged", "closed"]), review: count("review", ["asks_you", ...Object.keys(REVIEW)]),
+        checks: count("checks", Object.keys(CHECKS)), draft: count("draft", ["hide", "only"]),
+        author: count("author", ["@me", "-@me", ...people.map(p => p.value)]), label: count("label", labels.map(l => l.name)) } };
+    },
   };
 }
 
