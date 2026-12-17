@@ -628,13 +628,9 @@ button { font: inherit; color: inherit; }
 .acct-chip .ln .bad { color: var(--bad); }
 .accts .soon { font-weight: 600; color: var(--ink); }
 .accts .done { color: var(--ok); }
-.acct-chip .met, .agus .met { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px;
+.acct-chip .met { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px;
   color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.agus .met em { font-style: normal; font-size: 9.5px; color: var(--faint); }
-.agus .met .bar { width: 22px; flex: none; }
-.agus .met .pct.warn { color: var(--warn); }
-.agus .met .pct.bad { color: var(--bad); font-weight: 600; }
-.acct-chip .met + .met, .agus .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
+.acct-chip .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
 .acct-chip .caret { font-size: 10px; line-height: 1; color: var(--faint); }
 .acct-chip.open { border-color: color-mix(in srgb, var(--accent) 50%, var(--line2)); background: var(--accent-wash); }
 /* An exhausted active account stalls every session, so it shows on the chip. */
@@ -927,7 +923,7 @@ button { font: inherit; color: inherit; }
 .agscroll::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
 #agv-tx { flex: 1; padding: 12px 0 10px; }
 .agcol { width: calc(100% - 40px); margin: 0 auto; }
-.agdock { flex: none; padding: 10px 0 12px; border-top: 1px solid var(--line); }
+.agdock { flex: none; padding: 8px 0 12px; }
 
 .agview .block { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: var(--warn-wash); }
 .agview .blockh { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink2); }
@@ -1323,7 +1319,9 @@ div.agworkh:hover { background: none; }
 .flowsts { padding: 0 6px 6px 16px; }
 .flowst { display: flex; align-items: center; gap: 9px; padding: 3px 0; font-size: 12.5px; line-height: 18px; color: var(--mut); }
 .flowst b { flex: none; min-width: 50px; font-weight: 500; color: var(--ink2); }
-.agview .cpnote { font-size: 11.5px; color: var(--mut); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
+.agview .cpstate { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; }
+.agview .cpstate .hint { flex: none; font-size: 11px; color: var(--faint); white-space: nowrap; }
+.agview .cpnote { flex: 1; min-width: 0; font-size: 11.5px; color: var(--mut); display: flex; gap: 8px; align-items: center; }
 .agview .cpnote > span:not(.chip) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* What runs in the background: a count on the status line that opens their list above it. */
 .agview .agtaskpill { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; cursor: pointer;
@@ -1350,19 +1348,32 @@ div.agworkh:hover { background: none; }
 .agview .agtask .now code { padding: 0; background: none; font-size: inherit; color: inherit; }
 .agview .agtaskf { padding: 6px 12px 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--faint); }
 .agview .agbehind { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 500; }
-.agview .cp { position: relative; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); }
-.agview .cp:focus-within { border-color: var(--accent); }
-.agview .cp textarea { display: block; width: 100%; min-height: 46px; resize: none; padding: 10px 12px 4px;
+/* The message box, built like the New work prompt: the field, then one row for all the rest. */
+.agview .cp { position: relative; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surf); box-shadow: var(--shadow); container-type: inline-size; }
+.agview .cp textarea { display: block; width: 100%; min-height: 46px; resize: none; padding: 10px 12px;
   border: 0; background: transparent; color: var(--ink); font-family: inherit; font-size: 13.5px; line-height: 1.5; }
 .agview .cp textarea:focus { outline: none; }
-.agview .cpbar { display: flex; align-items: center; gap: 8px; padding: 5px 8px 7px; }
-.agview .cpbar select.rbtn { padding: 3px 6px; font-size: 11.5px; max-width: 190px; }
-.agview .cpbar .hint { font-size: 11px; color: var(--faint); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.agview .cpbar > :not(.hint):not(.sp) { flex-shrink: 0; }
-.agview .cpbar .rbtn.stop { display: inline-flex; align-items: center; gap: 6px; }
-.agview .cpq { padding: 6px 12px 0; display: grid; gap: 3px; }
-.agus { display: inline-flex; align-items: center; gap: 9px; }
-.agus .met { font-size: 11px; }
+.agview .cpbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; }
+.agview .cpbar > :not(.sp) { flex-shrink: 0; }
+/* Together on the next line when the row is too narrow for them. */
+.agview .cpacts { display: flex; gap: 8px; margin-left: auto; }
+/* As wide as the pick rather than the longest option. */
+.agview .cpbar select { field-sizing: content; max-width: 190px; text-overflow: ellipsis; }
+.agview .cpbar .rbtn:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; font-size: 12.5px; white-space: nowrap; }
+.agview .cpq { padding: 0 0 8px; display: grid; gap: 3px; }
+.agus { display: inline-flex; align-items: center; gap: 18px; margin-right: 10px; }
+.agus:empty { display: none; }
+.agus .lim { width: 80px; gap: 4px; line-height: 1.2; }
+.agus .lim .t b, .agus .cost > b { font-size: 12px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.agus .lim .t b.warn { color: var(--warn); } .agus .lim .t b.bad { color: var(--bad); }
+.agus .lim .bar { height: 4px; }
+.agus .lim.cost { width: auto; gap: 0; }
+/* A narrow view keeps the limits and gives up the cost and the key hints. */
+@container (max-width: 1000px) {
+  .agus { gap: 12px; }
+  .agus .lim { width: 72px; }
+  .agus .lim.cost, .agview .cpbar .kbd { display: none; }
+}
 .sk { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 30; padding: 5px; border: 1px solid var(--line2);
   border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); max-height: 50vh; overflow-y: auto; }
 .sk button { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--r-sm);

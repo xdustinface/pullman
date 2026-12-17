@@ -502,9 +502,10 @@ function makeFixture(calm) {
 
   const account = (id, email, plan, rest) => ({ id, email, plan, is_default: false, state: "ok", expires_at: null,
     subscribed_at: NOW - d(40), usage: null, error: "", checked_at: ago(m(2)), ...rest });
+  const limitId = { "5 hours": "five_hour", Weekly: "seven_day", "Weekly, Fable": "seven_day:fable" };
   const usage = (minutes, limits, reset_credits = 0) => ({ updated_at: ago(m(minutes)), reset_credits,
     credits_expire_at: null, limits: limits.map(([label, used_percentage, left, model = null]) =>
-      ({ id: label, label, used_percentage, resets_at: NOW + left, model })) });
+      ({ id: limitId[label], label, used_percentage, resets_at: NOW + left, model })) });
   const snap = {
     now: NOW, project,
     capabilities: {
