@@ -15,11 +15,11 @@ Pullman follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The 
    - `version = "X.Y.Z"` in `pyproject.toml` and `"version": "X.Y.Z"` in `plugin/.claude-plugin/plugin.json`,
    - the collected entries, and any already under `## [Unreleased]`, in `CHANGELOG.md` under a new `## [X.Y.Z] - YYYY-MM-DD` heading, with an empty `## [Unreleased]` left above it.
 
-   Title it `chore: release X.Y.Z`. Merge it once CI is green.
-4. **Tag the merge commit** on `main` and push the tag:
+   Title it `chore: release X.Y.Z`. Once CI is green, run the command from step 2 again, add the entry of any pull request merged since, and then merge. The next release only collects what is merged after this one's tag.
+4. **Tag the merge commit** of the release pull request, not whatever `main` points at by then, and push the tag:
    ```sh
    git switch main && git pull --ff-only
-   git tag -a vX.Y.Z -m "Pullman X.Y.Z"
+   git tag -a vX.Y.Z -m "Pullman X.Y.Z" MERGE_COMMIT
    git push origin vX.Y.Z
    ```
 5. **Check the release.** The tag starts the `Release` workflow, which:
