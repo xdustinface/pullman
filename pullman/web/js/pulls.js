@@ -156,13 +156,14 @@ const pullsFiltered = () => Object.keys(PULL_DEFAULTS)
 const pullAuthor = r => (r.bot ? `${r.author}[bot]` : r.author);
 
 /* The people to filter by, as `{value, bot}`. Until the counts land, and for an author picked
-   meanwhile, the ones on the page stand in. */
+   meanwhile, the ones on the page stand in. The reader has a button of their own, so their
+   login is listed only while it is picked. */
 function pullPeople() {
   const people = new Map(PULL_SIDE.people.map(p => [p.value, p]));
   const picked = PULL_SHOW.author;
   if (!people.size) PULLS.rows.forEach(r => { if (r.author) people.set(pullAuthor(r), { value: pullAuthor(r), bot: r.bot }); });
   if (picked && !picked.endsWith("@me") && !people.has(picked)) people.set(picked, { value: picked, bot: picked.endsWith("[bot]") });
-  return [...people.values()].filter(p => p.value !== PULL_SIDE.viewer);
+  return [...people.values()].filter(p => p.value !== PULL_SIDE.viewer || p.value === picked);
 }
 
 function pullLabels() {
