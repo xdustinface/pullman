@@ -695,11 +695,7 @@ function sessionEnded(hash) {
   const { ask, coordinator } = sessionNames();
   // The board starts these two again itself.
   if (!session || !STATE || session === ask || session === coordinator) return false;
-  const red = panel("trunk_red").data || {};
-  if (session === red.lead_session) {
-    const lead = (red.supervisor || {}).lead;
-    return !lead || lead === "absent";
-  }
+  if (session === (panel("trunk_red").data || {}).lead_session) return !trunkRedLead();
   const card = (STATE.todos || []).find(t => t.session === session);
   return !card || (!card.running && !card.session_unknown);
 }
