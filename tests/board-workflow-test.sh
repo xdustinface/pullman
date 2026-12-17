@@ -2884,7 +2884,7 @@ print('reasked', workflow.reasked('10'), workflow.reasked('11'))
 ")
 expect "moved ['rocket-pr-10', 'rocket-pr-11']" "both stuck terminal sessions are restarted"
 expect "typed True" "only the one at a question is told to ask it again"
-expect "reasked 100.0 100.0" "each converge's stop is recorded as asked again, so the poll presses neither"
+expect "reasked 100.0 None" "only the asked stop is recorded, so the poll still presses the one cut off mid-turn"
 
 echo "== a converge stopped on a question a restart closed asks it again, once =="
 out=$(py "

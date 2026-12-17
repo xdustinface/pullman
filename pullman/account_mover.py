@@ -345,7 +345,8 @@ def move_in_background(
     `asking` the user something loses the question in the restart, so it is told to ask again.
     `carry_on` wins over `asking`, since the menu a cut-off session shows is the limit's own.
     `stop_at` stamps the `needs-input` stop a converge run rests on, see `open_stop`. It is
-    recorded as asked again on every restart, so the poll never presses that question.
+    recorded as asked again unless a `stuck` session moved without a prompt, which may have
+    been killed mid-turn before it asked, so the poll still presses that question.
     """
     if not account_moves.claim(sess.name):
         return
@@ -383,7 +384,7 @@ def move_in_background(
                 was_asking = asking
             account_moves.settle(moved=[sess.name])
             prompt = CARRY_ON_PROMPT if carry_on else REASK_PROMPT if was_asking else None
-            if stop_at is not None:
+            if stop_at is not None and (prompt is not None or not stuck):
                 # The poll skips a recorded stop. This restart either asks the question again or
                 # caught the session at rest, with the question dismissed or answered.
                 with contextlib.suppress(UnreadableState):
