@@ -316,7 +316,7 @@ A workflow returns once, so nothing can be printed between cycles. Do not fake i
 
 Then update the body:
 
-1. Replace the body's summary, versions note and testing guide with the verdict's `whatThisDoes`, `versions` and `whatToTest`, the same fields `readyReport` printed. When `readyReport` carries a `## Follow-ups` section, add it too, verbatim.
+1. Replace the body's summary, versions note and testing guide with the verdict's `whatThisDoes`, `versions` and `whatToTest`, the same fields `readyReport` printed. When `readyReport` carries a `## Follow-ups` section, add it too, verbatim. Keep every other section, such as a changelog entry, and correct it where the fixes made it untrue.
 2. Replace any "not yet reviewed" line with one stating the verdict, the cycles spent and the gate result.
 3. Re-run the repository's pull request labeller if it has one, since the branch may have grown into a component it did not touch when it was opened.
 

@@ -190,7 +190,7 @@ A dirty working tree is not a stop. Push the commits that exist, open the pull r
    Not yet reviewed when opened.
    ```
 
-   Write it yourself. You just built the change, so you know what it does.
+   Write it yourself. You just built the change, so you know what it does. Add any section the repository's guide or pull request template asks for, such as a changelog entry.
 
    **The `Closes` line does real work.** An issue closes on a merged pull request only through the written keyword, never because the pull request happens to fix it. A pull request that resolves an issue without naming it leaves the issue open after the work shipped, and the same work gets picked up again. Prefer the keyword over a bare `#<n>`, which is only a mention.
 

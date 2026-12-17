@@ -18,6 +18,13 @@ repos:
   # The suite starts real boards and takes minutes, so it runs on push.
   - repo: local
     hooks:
+      - id: changelog
+        name: changelog edited only by a release
+        entry: bash scripts/check-changelog.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
       - id: tests
         name: tests (tests/run.sh, strict)
         entry: env PULLMAN_TEST_STRICT=1 bash tests/run.sh
