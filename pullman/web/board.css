@@ -1901,27 +1901,31 @@ div.agworkh:hover { background: none; }
 .rdiff { width: 92px; font-size: 11.5px; text-align: right; }
 
 /* --- Needs you ---------------------------------------------------------
-   The same cards, led by what they ask. Blocked asks carry the warn edge, a pull
-   request ready to land the ok edge. */
+   A group per kind of ask, each a list of rows that open what asks. */
 .bucket.needs > h3 { color: var(--warn); background: var(--warn-wash); }
-.bucket.needs .nynote { font-size: 11px; color: var(--mut); line-height: 1.4; margin: 0 2px 9px; }
-.bucket.needs .nygrp { display: flex; align-items: baseline; gap: 6px; margin: 4px 2px 6px; font-size: 10.5px;
-  font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-.bucket.needs .nygrp .c { margin-left: auto; font-family: var(--mono); letter-spacing: 0; }
-.bucket.needs .card + .nygrp { margin-top: 12px; }
+.nywhy { font-size: 12px; line-height: 1; font-weight: 400; letter-spacing: 0; text-transform: none; cursor: help; }
 .bucket.needs .empty { text-align: left; line-height: 1.45; }
-.card.needcard.nyb { border-left: 3px solid var(--warn); }
-.card.needcard.nyr { border-left: 3px solid var(--ok); }
-.card.needcard .prbranch { display: none; }
-.nyask { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; padding-bottom: 6px;
-  border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.35; color: var(--ink); }
-.nyask .q { min-width: 0; overflow-wrap: anywhere; }
-.nyask .q code { font-family: var(--mono); font-size: 11px; background: var(--surf3); padding: 0 3px; border-radius: 3px; }
-.nyask .why { display: block; margin-top: 3px; color: var(--mut); }
-.nyask .age { margin-left: auto; flex: none; font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
-.nyact { display: flex; align-items: center; gap: 8px; margin-top: 7px; font-size: 11px; color: var(--mut); min-width: 0; }
-.nyact .rbtn { white-space: nowrap; flex: none; }
-.nyact .where { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nygrp + .nygrp { margin-top: 16px; }
+.nygrp h4 { display: flex; align-items: center; gap: 7px; margin: 2px 2px 7px; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+.nygrp h4 > span:first-child { display: inline-flex; }
+.nygrp h4 .pvicon { width: 15px; height: 15px; color: inherit; }
+.nygrp h4 .c { margin-left: auto; font-weight: 500; color: var(--mut); }
+.nyrows { border: 1px solid var(--line); border-radius: var(--r); background: var(--surf2); overflow: hidden; }
+.nyrow { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 10px 10px 14px; border: 0; background: none;
+  color: var(--ink); font: 14px/1.35 var(--ui); text-align: left; cursor: pointer; }
+.nyrow + .nyrow { border-top: 1px solid var(--line); }
+.nyrow:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.nyrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nyrow .tx { flex: 1; min-width: 0; }
+.nyrow .nm { display: block; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; }
+.nyrow .num { font-weight: 400; color: var(--mut); }
+.nyrow .ask { display: flex; gap: 8px; margin-top: 2px; font-size: 12.5px; color: var(--mut); white-space: nowrap; }
+.nyrow .ask .q { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.nyrow .ask .more { flex: none; }
+.nyrow .ask code { font-family: var(--mono); font-size: 11.5px; }
+.nyrow .age { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--mut); }
+.nyrow .chev { flex: none; font-size: 16px; line-height: 1; color: var(--faint); }
+.nyrow:hover .chev { color: var(--accent); }
 
 /* --- how the board folds as it narrows ---------------------------------
    Below each width the least time-critical column moves under the queue rather
@@ -2838,11 +2842,6 @@ a.rbtn { text-decoration: none; }
   background-image: linear-gradient(color-mix(in srgb, var(--accent) 9%, transparent) 0 0);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .card[data-pr-open]:hover:not(:has(:is(a, button, .cklist, .foldwork):hover)) h5 { color: var(--accent); }
-/* The Needs you edge, drawn inside the rounded corner. */
-.card.prcard.needcard { position: relative; border-left: 1px solid var(--line); }
-.card.prcard.needcard::before { content: ""; position: absolute; left: -1px; top: 10px; bottom: 10px; width: 3px;
-  border-radius: 0 3px 3px 0; background: var(--warn); }
-.card.prcard.needcard.nyr::before { background: var(--ok); }
 .prcard .n { display: flex; align-items: center; gap: 6px; min-width: 0; font: 12px var(--ui); color: var(--faint); white-space: nowrap; }
 /* Only the names give way on a narrow card, so the counts and the pin stay inside it. */
 .prcard .n > * { flex: none; }

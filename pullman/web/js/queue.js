@@ -201,9 +201,7 @@ function passTooOld(pr) {
     && pr.behind_trunk != null && warn != null && pr.behind_trunk >= warn;
 }
 
-/* `note` is a line under the title, such as why the pull request waits on the reader. `lead`
-   heads a Needs you card with its ask, and replaces the workflow line. `act` is its action. */
-function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
+function prCard(pr, extraClass) {
   // The whole card opens the pull request. Links inside it stop the click, so they
   // still go to GitHub.
   const pinned = PINS.has(String(pr.number));
@@ -228,27 +226,23 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
   // The footer already shows the state of a work session that stopped, so the card needs no idle chip.
   const told = foldedTodos(pr.number).some(t => t.running && WORK_ATTENTION[t.id]);
   const stalled = (!told && (WFLOW[String(pr.number)] || {}).attention) || null;
-  // A card under Needs you stays there whoever has it, so only its button moves it.
-  const drags = !lead && panel("github").present && canHand(pr);
+  const drags = panel("github").present && canHand(pr);
   // The strip shows what needs the reader, and any work in progress no Review or Gate step shows.
   const steps = cardSteps(pr);
   const shown = steps.some(s => s.tone === "run" && (s.key === "review" || s.key === "gate"));
-  const strip = !lead && wf && (wf.rank === 2 || (wf.rank === 3 && !shown));
+  const strip = wf && (wf.rank === 2 || (wf.rank === 3 && !shown));
   return `<div class="card ${extraClass || ""} prcard" data-pr-open="${pr.number}"${drags ? ` draggable="true"` : ""}
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
-    ${lead}
     <div class="n">${refIcon(pullState(pr))}${prNumber(pr.number)}${authorMark(pr)}${baseChip(pr)}${conflictChip(pr)}
       <span class="sp"></span>${queueShows("size") ? diffStat(pr) : ""}<button class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
       title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_ICON}</button></div>
     <h5>${esc(pr.title)}</h5>
-    ${note ? `<div class="why">${esc(note)}</div>` : ""}
     ${branchLine(pr)}
     ${stepsRow(pr, steps)}
     ${cardChecks(pr)}
     ${strip ? wfStrip(pr.number) : ""}
-    ${act}
     <div class="foot"><span class="age" title="Last updated">${CLOCK_ICON}${ageSpan(pr.updated_ts, "", true)}</span>
-      ${stalled && !lead ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}
+      ${stalled ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}
       ${(queueShows("labels") ? cardLabels(pr) : []).slice(0, 3).map(l => `<span class="label">${esc(l)}</span>`).join("")}
       <span class="sp"></span>${extLink(pr.url, `class="ghlink" title="Open on GitHub"`, GITHUB_ICON, "")}${handButton(pr)}</div>
     ${foldedRows(pr.number)}</div>`;
