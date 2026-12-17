@@ -481,6 +481,7 @@ def doctor(args: argparse.Namespace) -> int:
     checks.append(
         {"name": "host", "state": "off" if cannot else "on", "detail": cannot or "can be built"}
     )
+    checks.append(_machine_check())
     problems = _problems(cfg)
     details = {
         "github": f"{cfg.github.repo} on {cfg.trunk}" if cfg.github else "",
@@ -518,6 +519,23 @@ def doctor(args: argparse.Namespace) -> int:
             line = f"{check['state']:<7}  {check['name']:<14} {check['detail']}"
             print(line.rstrip())
     return 0 if ok else 1
+
+
+def _machine_check() -> dict:
+    """The doctor's line for `machine.toml`, which the host reads the machine by."""
+    try:
+        machine = config.load_machine()
+    except config.ConfigError as exc:
+        return {"name": "machine", "state": "broken", "detail": str(exc)}
+    if machine is None:
+        detail = (
+            f"no {config.machine_path()}, so under a host each repo still shows its own "
+            "board's lanes and builds"
+        )
+        return {"name": "machine", "state": "off", "detail": detail}
+    pools = ", ".join(f"{p.name} ({p.kind})" for p in machine.pools) or "no pools"
+    outside = "builds outside the lanes" if machine.processes else "no process reporting"
+    return {"name": "machine", "state": "on", "detail": f"{pools}, {outside}, read by the host"}
 
 
 def _plugin_check(cfg: config.BoardConfig) -> dict:

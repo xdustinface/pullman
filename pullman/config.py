@@ -54,6 +54,12 @@ DEFAULT_FILENAME = ".pullman.toml"
 # A personal file, `<repo>.toml`, configures a repo that holds no file of its own. Over a
 # project file it is `<name>.toml`, after the board's name, and adds to that file.
 USER_CONFIG_DIR = Path("~/.config/pullman")
+# The machine's own file beside the personal ones, so no board may take its name.
+MACHINE_FILE = "machine.toml"
+MACHINE_NAME = "machine"
+# Where a lane pool the machine's file names no directory for keeps its files, under the state
+# root. A board's name never starts with a dot, so this never meets a board's directory.
+LANES_DIR = ".lanes"
 # Keys a personal file over a project file cannot set: `name` is how that personal file is
 # found, and `repo_root` is the checkout the project file belongs to.
 PROJECT_ONLY_KEYS = ("name", "repo_root")
@@ -751,6 +757,43 @@ def parse(raw: bytes, source: Path | None, cwd: Path, repo: Path | None = None) 
     return _build(_decode(raw, source), source, cwd, repo)
 
 
+@dataclass(frozen=True)
+class MachineConfig:
+    """What the host reads the machine by: `machine.toml`'s pools and process rules."""
+
+    source: Path
+    pools: tuple[PoolConfig, ...]
+    processes: ProcessConfig | None
+
+
+def machine_path() -> Path:
+    return Path(_expand(str(USER_CONFIG_DIR))) / MACHINE_FILE
+
+
+def load_machine(path: Path | None = None) -> MachineConfig | None:
+    """Reads the machine's file, or returns None when there is none.
+
+    Its `[[pools]]` and `[processes]` take a board's keys. A pool is a lane pool unless it says
+    otherwise, and a lane pool without a `dir` lives under the state root.
+    """
+    path = path or machine_path()
+    if not path.is_file():
+        return None
+    table = _decode(path.read_bytes(), path)
+    entries = table.get("pools", [])
+    if not isinstance(entries, list):
+        raise ConfigError(f"{path} [[pools]] must be a list of tables")
+    pools = []
+    for index, entry in enumerate(entries):
+        if isinstance(entry, dict):
+            entry = {"kind": "slots", **entry}
+            if entry["kind"] == "slots" and "dir" not in entry and "name" in entry:
+                entry["dir"] = str(state.state_root() / LANES_DIR / str(entry["name"]))
+        pools.append(_pool(entry, path.parent, index, path))
+    processes = _processes(_switched(table.get("processes"), "processes", path))
+    return MachineConfig(source=path, pools=tuple(pools), processes=processes)
+
+
 def _decode(raw: bytes, source: Path | None) -> dict:
     try:
         return tomllib.loads(raw.decode("utf-8"))
@@ -771,6 +814,11 @@ def _identity(table: dict, source: Path | None, cwd: Path, repo: Path | None) ->
         raise ConfigError(
             f"{source or '<config>'}: name '{name}' must be 1 to 32 lowercase letters, "
             "digits or hyphens, starting with a letter or digit. Set `name` to one."
+        )
+    if name == MACHINE_NAME:
+        raise ConfigError(
+            f"{source or '<config>'}: no board may be called '{MACHINE_NAME}', since "
+            f"{USER_CONFIG_DIR / MACHINE_FILE} is the machine's own file. Set `name` to another."
         )
     return repo_root, name
 

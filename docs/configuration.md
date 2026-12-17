@@ -470,6 +470,32 @@ Every key of the output is optional:
 
 `tone` is `ok`, `warn` or `bad`. A row's `value` is drawn as a chip in its tone, and `at` (epoch seconds) as an age. A link must be `http` or `https`. Output in any other shape is shown as a fault, not drawn.
 
+## The machine's file: `machine.toml`
+
+`pullman host` reads the machine once for every repo, from `~/.config/pullman/machine.toml`. It holds the machine's `[[pools]]` and `[processes]`, with the keys of the board sections above. Under the host, the machine line and the machine drawer show this reading instead of the repo's own board's. Without the file the host reads nothing, and each repo keeps showing its board's reading. `pullman doctor` says whether the host finds the file, which pools it lists and what is wrong with one it cannot read.
+
+```toml
+[[pools]]
+name    = "build"
+dir     = "$TMPDIR/rocket-build-slots"
+total   = 6
+reserve = 2
+
+[[pools]]
+name  = "test"
+total = 3
+
+[processes]
+extra_patterns = ["java detekt.jar"]
+```
+
+- `kind` defaults to `"slots"`, so a lane pool can leave it out. A device pool still says `kind = "leases"`.
+- A lane pool without a `dir` keeps its files in `.lanes/<name>` under the state root. A relative `dir` is read from `~/.config/pullman/`.
+- A pool's `dir` must name the directory its build script already writes. That is how the host and the boards read the same lanes. A pool copied from a board's config keeps that board's `dir`.
+- `control` and `control_pool` are not read here. A queue's order is still changed through the board of the repo on screen, and only for a pool that board also lists with the same `dir`.
+- No board may be called `machine`, since its personal file would be this one.
+- The host reads the file on every request, so an edit shows without a restart.
+
 ## Environment variables
 
 | Variable | Meaning |

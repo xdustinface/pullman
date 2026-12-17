@@ -183,6 +183,8 @@ It serves every board that has run on this machine at `http://127.0.0.1:8699/`, 
 
 The host is a small Rust program in `pullman/host/`. `pullman host` compiles it the first time, and again after it changes, so it needs Rust and a clone of Pullman. A board started on its own with `pullman` works as before.
 
+The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine line and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
+
 The desktop app can run the host for you, in a window of its own. See [One app for every repo](#one-app-for-every-repo).
 
 ## The desktop app
