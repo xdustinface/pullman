@@ -728,8 +728,8 @@ function openViewForHash(h) {
   const runner = h.match(RUNNER_HASH);
   const settings = h.match(/^settings(?:=([a-z]+))?$/);
   if (pr) { openPRView(pr[1]); if (pr[2]) showPRTab(pr[2]); }
-  else if (work && work[1] === sessionNames().ask) openAsk(false);
-  else if (work && work[1] === sessionNames().coordinator) openCoordinator(false);
+  else if (work && work[1] === sessionNames().ask) openAsk(false, h);
+  else if (work && work[1] === sessionNames().coordinator) openCoordinator(false, h);
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (settings) openSettings(settings[1]);

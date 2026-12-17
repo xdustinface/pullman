@@ -64,7 +64,7 @@ JS
   };
   FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
   const mounted = [], posted = [];
-  let asking = null;
+  let asking = null, refused = false;
   STATE = { project: { repo: "acme/rocket", sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } },
     features: { github: true }, pulls: [{ number: 1 }, { number: 2 }, { number: 3 }],
     todos: [{ id: "w", session: "rocket-work-w", running: true }] };
@@ -79,6 +79,7 @@ JS
   fetch = async url => {
     posted.push(url);
     if (url === "/api/ask" && asking) await asking;
+    if (url === "/api/ask" && refused) return { ok: false, status: 409, json: async () => ({ error: "refused" }) };
     return { ok: true, status: 200, json: async () => (url === "/api/ask" ? { session: "rocket-ask" } : { ok: true, sessions: [] }) };
   };
   const settle = () => new Promise(r => setTimeout(r, 0));
@@ -155,6 +156,17 @@ JS
   posted.length = 0; close(); answer(); await settle(); await settle();
   check("the ask session comes back through the board", `${now()} ${posted.includes("/api/ask")}`, `${at("work=rocket-ask")} true`);
   check("with the way back still under it", close(), at("pr=1"));
+  await openAsk(false); openPRView(2);
+  asking = new Promise(r => { answer = r; });
+  close(); openPRView(3); answer(); await settle();
+  check("a late answer leaves the view opened meanwhile in front", now(), at("pr=3"));
+  close(); openPRView(1); await openAsk(false); openPRView(2);
+  refused = true; close(); await settle();
+  check("a refused one goes on to the view under it", now(), at("pr=1"));
+  refused = false; close(); await openAsk(false); openPRView(2);
+  refused = true; close(); await settle();
+  check("or to the main panel when there is none", now(), " #worktab");
+  refused = false;
   await settle(); mounted.length = 0;
   openPRView(2); openPRView(3); await settle();
   check("a late answer for a view already left does nothing", mounted.join(), "none for 3");

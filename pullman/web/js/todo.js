@@ -215,14 +215,21 @@ function renderTrash() {
 }
 
 // Always opened through the server, which brings the session back when it is not running.
-function openAsk(fresh) { return openBoardSession(`${API}ask`, "ask session", fresh); }
-function openCoordinator(fresh) {
+function openAsk(fresh, hash = "") { return openBoardSession(`${API}ask`, "ask session", fresh, hash); }
+function openCoordinator(fresh, hash = "") {
   // The fixture has no server to start it, and its briefing needs none.
   if (FIXTURE) return openWorkSession(sessionNames().coordinator);
-  return openBoardSession(`${API}coordinator`, "coordinator", fresh);
+  return openBoardSession(`${API}coordinator`, "coordinator", fresh, hash);
 }
 
-async function openBoardSession(route, what, fresh) {
+/* `hash` is the view-hash a reload or a closed view is going back to. The answer then counts
+   only while the page still waits on that hash, and a failure goes on to the view under it. */
+async function openBoardSession(route, what, fresh, hash = "") {
+  const waiting = () => location.hash === `#${hash}` && !shownHash();
+  const failed = text => {
+    toast(text, null, true);
+    if (hash && waiting()) leaveView(hash);
+  };
   try {
     const res = await fetch(route, {
       method: "POST",
@@ -231,14 +238,15 @@ async function openBoardSession(route, what, fresh) {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.session) {
-      toast(body.error || `the board refused this (${res.status})`, null, true);
+      failed(body.error || `the board refused this (${res.status})`);
       return;
     }
     if (fresh) toast(body.message);
     noteSessionView(body.session, body);
+    if (hash && !waiting()) return;
     openWorkSession(body.session);
   } catch (err) {
-    toast(`the ${what} could not be opened: ${err.message || err}`, null, true);
+    failed(`the ${what} could not be opened: ${err.message || err}`);
   }
 }
 
