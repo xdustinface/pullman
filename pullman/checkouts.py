@@ -62,9 +62,10 @@ def main_of(path: Path) -> Path | None:
     """
     for folder in (path, *path.parents):
         marker = folder / ".git"
-        if marker.is_dir():
+        # `os.path` because `Path.is_dir` raises below an unreadable folder before Python 3.14.
+        if os.path.isdir(marker):
             return folder
-        if marker.is_file():
+        if os.path.isfile(marker):
             return _main_of_worktree(marker)
     return None
 
@@ -155,14 +156,14 @@ def _distinct(folders: list[Path]) -> list[Path]:
 
 def _checkouts_in(folder: Path) -> list[Path]:
     """Returns the main checkouts directly in `folder`, or one level deeper as in `owner/name`."""
-    if (folder / ".git").is_dir():
+    if os.path.isdir(folder / ".git"):
         return [folder]
     found = []
     for child in _folders_in(folder):
-        if (child / ".git").is_dir():
+        if os.path.isdir(child / ".git"):
             found.append(child)
-        elif not (child / ".git").exists():
-            found += [deeper for deeper in _folders_in(child) if (deeper / ".git").is_dir()]
+        elif not os.path.exists(child / ".git"):
+            found += [deeper for deeper in _folders_in(child) if os.path.isdir(deeper / ".git")]
     return found
 
 

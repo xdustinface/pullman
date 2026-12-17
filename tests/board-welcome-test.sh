@@ -77,6 +77,10 @@ session "$HOME/GIT/rocket/.claude/worktrees/one" c
 # A worktree that was removed still counts for its main checkout.
 session "$HOME/GIT/rocket/.claude/worktrees/gone" d
 session "$HOME/GIT/rocket" e
+# A folder nobody may enter, such as a container's data, is passed over.
+mkdir -p "$HOME/GIT/app/pgdata"
+session "$HOME/GIT/app/pgdata" f
+chmod 000 "$HOME/GIT/app/pgdata"
 
 section "finding the checkouts"
 if python3 - <<'PY'; then
@@ -111,6 +115,7 @@ PY
 else
     fail "the scan found the wrong checkouts"
 fi
+chmod 755 "$HOME/GIT/app/pgdata"
 
 section "the page"
 BOARD_LOG="$T/board.log"
