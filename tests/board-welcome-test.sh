@@ -229,7 +229,9 @@ data.providers = [{ id: "claude", label: bad, installed: true }, { id: "codex", 
 data.sign_in = { provider: "claude", account: bad, step: "failed", error: bad };
 data.setups = [{ repo: `acme/${bad}`, path: bad, step: "failed", error: bad, name: "" }];
 data.repos.list[0] = repo(`acme/${bad}`, { sessions: 1, at: [bad] });
+assert(!reposScreen().includes("Try again"), "offers to try again though nothing failed");
 data.repos.error = bad;
+assert(reposScreen().includes("Try again"), "a failed listing of the repos cannot be retried");
 picked = new Set([`acme/${bad}`]);
 menu = { kind: "place", repo: `acme/${bad}`, text: bad, error: bad };
 find = "";

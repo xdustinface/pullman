@@ -136,7 +136,8 @@ function reposScreen() {
     + `<div><div class="box"><label class="find">${FIND}<input data-field="find" value="${esc(find)}" placeholder="Find a repo" aria-label="Find a repo"></label>`
     + `<div class="list" data-scroll="repos">${list}</div></div>`
     + (busy ? `<div class="under">${BUSY}Reading your repos</div>` : "")
-    + (data.repos.error ? `<p class="note bad under">${esc(data.repos.error)}</p>` : "") + `</div>`;
+    + (data.repos.error ? `<p class="note bad under">${esc(data.repos.error)}</p>`
+      + `<button class="quiet" data-act="github" data-op="refresh">Try again</button>` : "") + `</div>`;
 }
 
 function foldersScreen() {
