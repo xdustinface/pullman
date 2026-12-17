@@ -32,7 +32,8 @@ from .providers import CommandFailed, UnreadableState, run
 
 # Names the page's cookie and picks its port, as a board's name does.
 NAME = "welcome"
-REPO_RE = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+# An owner can hold an underscore: the logins of Enterprise Managed Users end in `_shortcode`.
+REPO_RE = re.compile(r"[A-Za-z0-9_-]+/[A-Za-z0-9._-]+")
 REPO_PAGES = 3
 REPO_PAGE_SIZE = 100
 MAX_PICKED = 20

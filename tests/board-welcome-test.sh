@@ -285,6 +285,8 @@ place() { ask /api/welcome/place "{\"repo\":\"$1\",\"path\":\"$2\"}"; }
 place acme/mobile "~/GIT/rocket" | contains "is a checkout of something else" &&
     pass "another repo's checkout is refused" || fail "$(place acme/mobile "~/GIT/rocket")"
 place acme/mobile "code" | contains "must be a full path" && pass "and so is half a path" || fail "$(place acme/mobile code)"
+[ "$(place sam_acme/tool "~/GIT")" = '{"ok":true,"path":"~/GIT/tool","new":true}' ] &&
+    pass "an owner may have an underscore" || fail "$(place sam_acme/tool "~/GIT")"
 ask /api/welcome/place '{"repo":"../x","path":"~/GIT"}' | contains "not a repo" &&
     pass "a name that is no repo is refused" || fail "a bad repo name was taken"
 
