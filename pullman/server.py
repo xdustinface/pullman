@@ -271,6 +271,11 @@ class BoardServer(ThreadingHTTPServer):
         super().server_close()
 
 
+def pull_filters(query: dict) -> dict[str, str]:
+    """Returns the pull request filters of a request's query, as `pull_query` takes them."""
+    return {name: (query.get(name) or [""])[0] for name in (*PULL_FILTERS, "author", "label", "q")}
+
+
 def tick_task(provider, number: str, payload: dict) -> dict:
     """Ticks or clears the task box `payload` names through `provider`. Returns the new text."""
     index, checked = payload.get("index"), payload.get("checked")
@@ -1489,8 +1494,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         if provider is None:
             self._error(HTTPStatus.CONFLICT, "this board reads no GitHub repository")
             return
-        names = [*PULL_FILTERS, "author", "label", "q"]
-        filters = {name: (query.get(name) or [""])[0] for name in names}
+        filters = pull_filters(query)
         number = (query.get("page") or ["1"])[0]
         pages = SEARCH_CAP // PULL_LIST_PAGE
         if not (number.isascii() and number.isdigit()) or not 1 <= int(number) <= pages:
@@ -1505,6 +1509,22 @@ class BoardHandler(BaseHTTPRequestHandler):
             self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
             return
         self._json(HTTPStatus.OK, {"ok": True, **page})
+
+    def _pull_counts(self, query: dict) -> None:
+        """Returns what the pull request filters offer, with how many each would show."""
+        provider = self.server.board.github
+        if provider is None:
+            self._error(HTTPStatus.CONFLICT, "this board reads no GitHub repository")
+            return
+        try:
+            found = provider.pull_counts(pull_filters(query))
+        except ValueError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        if found is None:
+            self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, **found})
 
     def _attached_terminal(self, name: str, engine) -> terminals.Terminal:
         """Returns the session's shared pty, opening it on first view.
@@ -2016,6 +2036,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/mentionable": _mentionable,
         "/api/search": _search,
         "/api/pulls": _pulls,
+        "/api/pulls/counts": _pull_counts,
         "/api/issues": _issues,
         "/api/issue": _issue,
         "/api/issue/options": _issue_options,

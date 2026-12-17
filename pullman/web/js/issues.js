@@ -24,7 +24,7 @@ const issueKept = (() => {
 // What the list shows. A set per dimension of `ISSUE_DIMS`, empty for no filter.
 const ISSUE_SHOW = {
   state: "open", age: "", sort: issueKept.sort || "updated", group: issueKept.group || "",
-  stand: new Set(), type: new Set(), area: new Set(), prio: new Set(), label: new Set(), milestone: new Set(),
+  stand: new Set(), prio: new Set(), label: new Set(), type: new Set(), area: new Set(), author: new Set(), milestone: new Set(),
 };
 // The groups the reader folded, by name.
 const ISSUE_FOLDED = new Set();
@@ -72,13 +72,14 @@ function issuePriority(i) {
 // Each filter: its name, the values an issue has in it, and the word for having none.
 const ISSUE_DIMS = {
   stand: ["Where it stands", i => [issueStand(i)], ""],
-  type: ["Type", i => [i.type], "No type"],
-  area: ["Area", i => (i.areas.length ? i.areas : [""]), "No area"],
   prio: ["Priority", i => [issuePriority(i)], "No priority"],
   label: ["Label", i => {
     const names = i.labels.map(l => l.name).filter(n => !ISSUE_PRIORITY.test(n));
     return names.length ? names : [""];
   }, "No label"],
+  type: ["Type", i => [i.type], "No type"],
+  area: ["Area", i => (i.areas.length ? i.areas : [""]), "No area"],
+  author: ["Author", i => [i.author], "No author"],
   milestone: ["Milestone", i => [i.milestone || ""], "No milestone"],
 };
 const issueValue = (dim, value) => (dim === "stand" ? ISSUE_STANDS[value] : value) || ISSUE_DIMS[dim][2];
@@ -87,7 +88,8 @@ const ISSUE_AGES = {
   week: ["Changed this week", i => now() - i.updated < 7 * ISSUE_DAY],
   quiet: ["Quiet for 60 days", i => now() - i.updated > 60 * ISSUE_DAY],
 };
-const issueRank = i => ISSUE_PRIORITY_RANK[issuePriority(i)] ?? 3;
+const priorityRank = word => ISSUE_PRIORITY_RANK[word] ?? 3;
+const issueRank = i => priorityRank(issuePriority(i));
 const ISSUE_SORTS = {
   updated: ["Recently changed", (a, b) => b.updated - a.updated],
   created: ["Newest", (a, b) => b.number - a.number],
@@ -121,7 +123,7 @@ function isIssue(number) {
 const issueDimOn = dim => dim !== "stand" || ISSUE_SHOW.state === "open";
 const issueGroup = () => (issueDimOn(ISSUE_SHOW.group) ? ISSUE_SHOW.group : "");
 
-/* Whether the filters let `i` through. `skip` leaves one out, for the counts in its own menu. */
+/* Whether the filters let `i` through. `skip` leaves one out, for the counts beside its own values. */
 function issuePasses(i, skip) {
   const words = (el("iq").value || "").toLowerCase().split(/[\s,]+/).filter(Boolean);
   const text = words.length ? `#${i.number} ${i.title} ${i.labels.map(l => l.name).join(" ")}`.toLowerCase() : "";
@@ -150,13 +152,52 @@ function issueGroups(unfolded) {
 }
 const issuesShown = () => issueGroups(true).flatMap(([, rows]) => rows);
 
-/* How many issues each value of `dim` would show, the most first and "none" last. */
+/* Every value of `dim` with how many issues picking it would show. The order holds still while
+   other filters change: the most frequent first, or priorities by rank, and "none" last. */
 function issueCounts(dim) {
-  const counts = new Map([...ISSUE_SHOW[dim]].map(v => [v, 0]));
+  const all = new Map([...ISSUE_SHOW[dim]].map(v => [v, 0])), counts = new Map();
   for (const i of issueRows()) {
-    if (issuePasses(i, dim)) for (const v of ISSUE_DIMS[dim][1](i)) counts.set(v, (counts.get(v) || 0) + 1);
+    const passes = issuePasses(i, dim);
+    for (const v of ISSUE_DIMS[dim][1](i)) {
+      all.set(v, (all.get(v) || 0) + 1);
+      if (passes) counts.set(v, (counts.get(v) || 0) + 1);
+    }
   }
-  return [...counts].sort((a, b) => !a[0] - !b[0] || b[1] - a[1]);
+  const rank = v => (dim === "prio" ? priorityRank(v) : 0);
+  return [...all].sort((a, b) => !a[0] - !b[0] || rank(a[0]) - rank(b[0]) || b[1] - a[1])
+    .map(([v]) => [v, counts.get(v) || 0]);
+}
+
+/* The icon of one value in the sidebar. Where an issue stands is told by its icon's colour,
+   in the rows too. */
+function issueValueIcon(dim, value, colors, bots) {
+  if (dim === "stand") return `<span class="fstand ${value}">${refIcon("issue_open")}</span>`;
+  if (!value) return filterIcon("none", "faint");
+  if (dim === "label") return labelDot(colors.get(value));
+  if (dim === "author") return pvAvatar(value, bots.has(value), "xs");
+  if (dim === "prio") {
+    const rank = priorityRank(value);
+    return rank < 2 ? filterIcon("push", rank ? "warn" : "bad") : filterIcon(rank > 3 ? "low" : "medium", "faint");
+  }
+  return filterIcon({ type: "tag", area: "folder", milestone: "flag" }[dim], "faint");
+}
+
+function issueSideHTML() {
+  const open = ISSUES.complete ? ISSUES.rows.length : ISSUES.total || null;
+  const colors = new Map(issueRows().flatMap(i => i.labels.map(l => [l.name, l.color])));
+  const bots = new Set(issueRows().filter(i => i.bot).map(i => i.author));
+  const states = [["open", "Open", "issue_open", open], ["closed", "Closed", "issue_completed", ISSUES.closed || null]];
+  // A filter nothing in the repo uses, such as milestones, is left out.
+  const dims = Object.keys(ISSUE_DIMS).filter(d => (d === "stand" ? issueDimOn(d)
+    : ISSUE_SHOW[d].size || issueRows().some(i => ISSUE_DIMS[d][1](i).some(Boolean))));
+  return filterGroup("issue-state", "", states.map(([state, name, icon, count]) =>
+    ({ attrs: `data-issue-state="${state}"`, name, count, icon: refIcon(icon), on: ISSUE_SHOW.state === state })))
+    + dims.map(d => filterGroup(`issue-${d}`, ISSUE_DIMS[d][0], issueCounts(d).map(([v, count]) =>
+      ({ attrs: `data-issue-filter="${d}" data-value="${esc(v)}"`, name: issueValue(d, v), count,
+        icon: issueValueIcon(d, v, colors, bots), on: ISSUE_SHOW[d].has(v) })))).join("")
+    + filterGroup("issue-age", "Activity", Object.entries(ISSUE_AGES).map(([v, [name, test]]) =>
+      ({ attrs: `data-issue-filter="age" data-value="${v}"`, name, icon: filterIcon("clock", "faint"),
+        count: issueRows().filter(i => issuePasses(i, "age") && test(i)).length, on: ISSUE_SHOW.age === v })));
 }
 
 /* --- drawing the list --------------------------------------------------- */
@@ -177,13 +218,16 @@ function issueWorkChip(number) {
     : `<span class="chip accent" title="${esc(cardName(card))}">In Work</span>`;
 }
 
-const issueRowHTML = i => `<div class="irow ${issueStand(i)}${String(i.number) === String(ISSUE_AT) ? " at" : ""}${ISSUE_PICKED.has(i.number) ? " on" : ""}" data-issue="${i.number}">
-  ${issueBox(`data-issue-box="${i.number}"`, ISSUE_PICKED.has(i.number), `Select #${i.number}`)}${refIcon(i.state)}<span class="mono inum">#${i.number}</span>
-  <span class="ittl" title="${esc(i.title)}"><span class="ipre">${esc(i.prefix)}</span>${esc(i.text)}</span>${issueParts(i)}
-  <span class="ilabs">${i.labels.map(issueLabel).join("")}</span>
-  ${i.pull ? issuePull(i.pull, "chip ipull", `${refIcon(i.pull.state)}#${esc(i.pull.number)}`) : issueWorkChip(i.number)}${i.milestone ? `<span class="ims">${esc(i.milestone)}</span>` : ""}
-  <span class="icm"${i.comments ? ` title="${i.comments} comment${i.comments === 1 ? "" : "s"}"` : ""}>${i.comments ? pvIcon(PV_GLYPH.comment) + i.comments : ""}</span>
-  <span class="iago mono" title="${i.closed ? "Closed" : "Last changed"}">${issueAge(i.closed || i.updated)}</span></div>`;
+const issueRowHTML = i => listRow({ attrs: `data-issue="${i.number}"`,
+  cls: ` ${issueStand(i)}${String(i.number) === String(ISSUE_AT) ? " at" : ""}${ISSUE_PICKED.has(i.number) ? " on" : ""}`,
+  lead: issueBox(`data-issue-box="${i.number}"`, ISSUE_PICKED.has(i.number), `Select #${i.number}`) + refIcon(i.state),
+  title: `<span class="ipre">${esc(i.prefix)}</span>${esc(i.text)}`, full: i.title, number: i.number, labels: i.labels,
+  author: i.author, bot: i.bot,
+  facts: [`<span>${i.closed ? "closed" : "updated"} ${issueAge(i.closed || i.updated)} ago</span>`,
+    i.milestone && `<span class="lmile" title="Milestone">${pvIcon(PV_GLYPH.flag)}${esc(i.milestone)}</span>`,
+    i.parent && `<span title="${esc(i.parent.title)}">part of #${esc(i.parent.number)}</span>`],
+  side: `<div class="lstate">${i.pull ? issuePull(i.pull, "chip ipull", `${refIcon(i.pull.state)}#${esc(i.pull.number)}`) : issueWorkChip(i.number)}${
+    i.parts ? `<span class="lst">${issueParts(i)}</span>` : ""}</div><div class="lsize">${rowComments(i.comments)}</div>` });
 
 function issueListHTML() {
   const closed = ISSUE_SHOW.state === "closed";
@@ -207,11 +251,20 @@ function issueListHTML() {
   return error + (rows || none) + more;
 }
 
-const issueMenuButton = (menu, text, on) =>
-  `<button class="rbtn tiny${on ? " on" : ""}" data-issue-menu="${menu}" aria-haspopup="true">${esc(text)} <span class="icar">▾</span></button>`;
+const issueMenuButton = (menu, text) =>
+  `<button class="rbtn tiny" data-issue-menu="${menu}" aria-haspopup="true">${esc(text)} <span class="icar">▾</span></button>`;
+
+const issuesFiltered = () => !!(el("iq").value || "").trim() || !!ISSUE_SHOW.age
+  || Object.keys(ISSUE_DIMS).some(d => issueDimOn(d) && ISSUE_SHOW[d].size);
 
 function issueSummary() {
+  const read = issueRows().length;
+  if (ISSUE_SHOW.state === "closed") {
+    if (!issuesFiltered()) return manyIssues(ISSUES.closed || read);
+    return `${issueRows().filter(i => issuePasses(i)).length} of ${read} read so far`;
+  }
   if (!ISSUES.complete) return ISSUES.error ? "" : `reading ${ISSUES.rows.length} of ${ISSUES.total || "…"}`;
+  if (issuesFiltered()) return `${issueRows().filter(i => issuePasses(i)).length} of ${manyIssues(read)}`;
   const free = ISSUES.rows.filter(i => issueStand(i) === "free").length;
   const fresh = ISSUES.rows.filter(ISSUE_AGES.today[1]).length;
   return `${ISSUES.rows.length} open, ${free} not started${fresh ? `, ${fresh} new today` : ""}`;
@@ -232,28 +285,18 @@ function renderIssues() {
   const repo = refBoardRepo();
   el("issue-new").href = `https://github.com/${repo}/issues/new`;
   el("issue-sum").textContent = issueSummary();
-  issueWrite(el("issue-state"), [["open", "Open", open], ["closed", "Closed", ISSUES.closed || ""]].map(([s, name, n]) =>
-    `<button data-issue-state="${s}" aria-pressed="${ISSUE_SHOW.state === s}">${name} <span class="mono">${n}</span></button>`).join(""));
-  // A filter nothing in the repo uses, such as milestones, gets no button.
-  const dims = Object.keys(ISSUE_DIMS).filter(d => (d === "stand" ? issueDimOn(d)
-    : ISSUE_SHOW[d].size || issueRows().some(i => ISSUE_DIMS[d][1](i).some(Boolean))));
-  issueWrite(el("issue-filters"), dims.map(d => issueMenuButton(d, ISSUE_DIMS[d][0], ISSUE_SHOW[d].size)).join("")
-    + issueMenuButton("age", "Age", ISSUE_SHOW.age));
+  el("issue-clear").hidden = !issuesFiltered();
   const group = issueGroup();
-  issueWrite(el("issue-order"), issueMenuButton("group", group ? `By ${ISSUE_GROUPS[group][0].toLowerCase()}` : "Group", group)
-    + issueMenuButton("sort", (ISSUE_SORTS[ISSUE_SHOW.sort] || ISSUE_SORTS.updated)[0]));
-  const on = Object.keys(ISSUE_DIMS).filter(issueDimOn).flatMap(d => [...ISSUE_SHOW[d]].map(v => [d, v, issueValue(d, v)]));
-  if (ISSUE_SHOW.age) on.push(["age", "", ISSUE_AGES[ISSUE_SHOW.age][0]]);
-  el("issue-active").hidden = !on.length;
+  issueWrite(el("issue-order"), barButton(`data-issue-menu="group" aria-haspopup="true" title="Split the list into groups"`, "group",
+    group ? `By ${ISSUE_GROUPS[group][0].toLowerCase()}` : "Group", !!group)
+    + barButton(`data-issue-menu="sort" aria-haspopup="true" title="Sort the list"`, "sort", (ISSUE_SORTS[ISSUE_SHOW.sort] || ISSUE_SORTS.updated)[0]));
   // One closed or moved meanwhile is in no list to act on.
   const held = new Set(issueRows().map(i => i.number));
   for (const n of ISSUE_PICKED) if (!held.has(n)) ISSUE_PICKED.delete(n);
   el("issue-bar").hidden = ISSUE_PICKED.size > 0;
   el("issue-bulk").hidden = !ISSUE_PICKED.size;
   issueWrite(el("issue-bulk"), issueBulkHTML());
-  issueWrite(el("issue-active"), on.map(([d, v, text]) =>
-    `<button class="chip accent" data-issue-drop="${d}" data-value="${esc(v)}" title="Take this filter off">${esc(text)} ×</button>`).join("")
-    + `<button class="pvlink" data-issues="clear">Clear</button>`);
+  writeFilters(el("issue-side"), issueSideHTML());
   issueWrite(el("issue-list"), issueListHTML());
 }
 
@@ -278,6 +321,7 @@ async function loadIssues(fresh = false) {
     }
     const { issues, version, total, closed, reading, complete, error } = body;
     Object.assign(ISSUES, { version, total, closed, reading, complete, error });
+    keepAvatars(body);
     if (issues) ISSUES.rows = issues.map(issueRow);
   } catch (err) {
     Object.assign(ISSUES, { reading: false, error: String(err.message || err) });
@@ -304,6 +348,7 @@ async function loadClosedIssues(fresh) {
       body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `The board answered ${res.status}.`);
     }
+    keepAvatars(body);
     // One touched between two pages moves up the order and would come twice.
     const seen = new Set(read.rows.map(i => i.number));
     read.rows = read.rows.concat(body.issues.filter(i => !seen.has(i.number)).map(issueRow));
@@ -386,14 +431,7 @@ function issueMenuHTML(menu) {
     + `<span class="tick">${on ? "✓" : ""}</span><span>${html}</span>${count == null ? "" : `<span class="mono">${count}</span>`}</button>`;
   if (menu === "setlabel" || menu === "setmilestone") return issueSetMenuHTML(menu, item);
   if (menu === "sort") return Object.entries(ISSUE_SORTS).map(([v, [name]]) => item(v, name, null, ISSUE_SHOW.sort === v)).join("");
-  if (menu === "group") return Object.entries(ISSUE_GROUPS).filter(([v]) => issueDimOn(v)).map(([v, [name]]) => item(v, name, null, issueGroup() === v)).join("");
-  if (menu === "age") {
-    return Object.entries(ISSUE_AGES).map(([v, [name, test]]) =>
-      item(v, name, issueRows().filter(i => issuePasses(i, "age") && test(i)).length, ISSUE_SHOW.age === v)).join("");
-  }
-  const labels = new Map(menu === "label" ? issueRows().flatMap(i => i.labels.map(l => [l.name, l])) : []);
-  return issueCounts(menu).map(([v, n]) =>
-    item(v, labels.has(v) ? issueLabel(labels.get(v)) : esc(issueValue(menu, v)), n, ISSUE_SHOW[menu].has(v))).join("");
+  return Object.entries(ISSUE_GROUPS).filter(([v]) => issueDimOn(v)).map(([v, [name]]) => item(v, name, null, issueGroup() === v)).join("");
 }
 
 function openIssueMenu(button) {
@@ -420,19 +458,22 @@ function placeMenu(pop, button, right = false) {
   pop.style.left = `${Math.max(8, Math.min(right ? at.right - size.width : at.left, innerWidth - size.width - 8))}px`;
 }
 
-/* Applies a menu's pick. A filter's menu stays open, to tick several values. */
+/* Applies a menu's pick. */
 function pickIssueMenu(value) {
   const menu = ISSUE_MENU;
-  if (/^set/.test(menu)) { closeIssueMenu(); pickIssueSet(menu, value, ISSUE_MENU_FOR); return; }
-  if (menu === "sort" || menu === "group") {
-    ISSUE_SHOW[menu] = value;
-    try { localStorage.setItem(ISSUE_VIEW_KEY, JSON.stringify({ sort: ISSUE_SHOW.sort, group: ISSUE_SHOW.group })); } catch { /* storage may be blocked */ }
-    closeIssueMenu();
-  } else if (menu === "age") {
-    ISSUE_SHOW.age = ISSUE_SHOW.age === value ? "" : value;
-    closeIssueMenu();
-  } else if (!ISSUE_SHOW[menu].delete(value)) ISSUE_SHOW[menu].add(value);
-  if (ISSUE_MENU) el("issue-menu").innerHTML = issueMenuHTML(menu);
+  closeIssueMenu();
+  if (/^set/.test(menu)) { pickIssueSet(menu, value, ISSUE_MENU_FOR); return; }
+  ISSUE_SHOW[menu] = value;
+  try { localStorage.setItem(ISSUE_VIEW_KEY, JSON.stringify({ sort: ISSUE_SHOW.sort, group: ISSUE_SHOW.group })); } catch { /* storage may be blocked */ }
+  renderIssues();
+}
+
+/* Puts one filter on, or takes it off when it is on already. Several values of a filter show
+   the issues with any of them. */
+function pickIssueFilter(dim, value) {
+  if (dim === "age") ISSUE_SHOW.age = ISSUE_SHOW.age === value ? "" : value;
+  else if (!ISSUE_SHOW[dim].delete(value)) ISSUE_SHOW[dim].add(value);
+  el("issue-list").scrollTop = 0;
   renderIssues();
 }
 
@@ -628,7 +669,7 @@ function issueClick(ev) {
   if (pick) { pickIssueMenu(pick.dataset.issuePick); return true; }
   closeIssueMenu();
   if (issueActClick(ev)) return true;
-  const act = hit("issues"), step = hit("issue-step"), state = hit("issue-state"), drop = hit("issue-drop"), fold = hit("issue-fold");
+  const act = hit("issues"), step = hit("issue-step"), state = hit("issue-state"), filter = hit("issue-filter"), fold = hit("issue-fold");
   if (act) ISSUE_ACTS[act.dataset.issues]();
   else if (step) stepIssue(Number(step.dataset.issueStep));
   else if (state) {
@@ -636,11 +677,8 @@ function issueClick(ev) {
     ISSUE_PICKED.clear();
     if (ISSUE_SHOW.state === "closed") loadClosedIssues(true);
     else renderIssues();
-  } else if (drop) {
-    if (drop.dataset.issueDrop === "age") ISSUE_SHOW.age = "";
-    else ISSUE_SHOW[drop.dataset.issueDrop].delete(drop.dataset.value);
-    renderIssues();
-  } else if (fold) {
+  } else if (filter) pickIssueFilter(filter.dataset.issueFilter, filter.dataset.value);
+  else if (fold) {
     if (!ISSUE_FOLDED.delete(fold.dataset.issueFold)) ISSUE_FOLDED.add(fold.dataset.issueFold);
     renderIssues();
   } else {

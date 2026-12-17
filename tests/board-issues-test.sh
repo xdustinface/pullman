@@ -31,7 +31,7 @@ def node(n, state="OPEN", updated="2026-12-06T10:00:00Z", **more):
         "state": state, "stateReason": "NOT_PLANNED" if state == "CLOSED" else None,
         "__typename": "Issue", "createdAt": "2026-12-01T10:00:00Z", "updatedAt": updated,
         "closedAt": "2026-12-06T10:00:00Z" if state == "CLOSED" else None,
-        "author": {"__typename": "User", "login": "a"},
+        "author": {"__typename": "User", "login": "a", "avatarUrl": "https://avatars.githubusercontent.com/u/1"},
         "labels": {"nodes": [{"name": "web", "color": "ff0000"}]},
         "milestone": {"title": "v1"}, "comments": {"totalCount": 3}, "parent": None,
         "subIssuesSummary": {"total": 0, "completed": 0}, **more,
@@ -117,6 +117,7 @@ rows = {row["number"]: row for row in got["issues"]}
 check("a row carries what the list shows",
       (rows[1]["state"], rows[1]["author"], rows[1]["milestone"], rows[1]["comments"], rows[1]["parts"],
        rows[1]["labels"]) == ("issue_open", "a", "v1", 3, None, [{"name": "web", "color": "ff0000"}]), rows[1])
+check("the list brings its authors' pictures", got["avatars"] == {"a": "https://avatars.githubusercontent.com/u/1"}, got.get("avatars"))
 check("an issue shows the open pull request that closes it", (rows[1]["pull"] or {}).get("number") == 8, rows[1])
 check("another repo's issue with the same number does not", rows[2]["pull"] is None, rows[2])
 check("the page's own version leaves the rows out", "issues" not in p.listing(got["version"]))
@@ -173,6 +174,7 @@ page = p.closed(None)
 check("closed issues come a page at a time",
       (page["next"], page["issues"][0]["state"], page["issues"][0]["closed"] is not None)
       == ("NEXT", "issue_skipped", True), page)
+check("with their authors' pictures too", list(page["avatars"]) == ["a"], page)
 pages[:] = [RuntimeError("down")]
 check("a closed page that fails is no page", p.closed(None) is None)
 

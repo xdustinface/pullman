@@ -70,6 +70,7 @@ ROUTE_FEATURES = {
     "/api/mentionable": "github",
     "/api/search": "github",
     "/api/pulls": "github",
+    "/api/pulls/counts": "github",
     "/api/issues": "github",
     "/api/issue": "github",
     "/api/issue/state": "github",

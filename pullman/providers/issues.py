@@ -41,14 +41,14 @@ LINKS_PAGES = 5
 # Label changes by one person this close together are one entry, as GitHub shows them.
 LABELS_APART_SECONDS = 60
 
-_ROW = """
+_ROW = f"""
   number title url state stateReason createdAt updatedAt closedAt
-  author { __typename login }
-  labels(first: 20) { nodes { name color } }
-  milestone { title }
-  comments { totalCount }
-  parent { number title }
-  subIssuesSummary { total completed }
+  author {_ACTOR}
+  labels(first: 20) {{ nodes {{ name color }} }}
+  milestone {{ title }}
+  comments {{ totalCount }}
+  parent {{ number title }}
+  subIssuesSummary {{ total completed }}
 """
 LIST_QUERY = f"""
 query($owner: String!, $name: String!, $first: Int!, $after: String,
@@ -82,7 +82,6 @@ query($owner: String!, $name: String!, $number: Int!) {{
   repository(owner: $owner, name: $name) {{
     issue(number: $number) {{
       {_ROW} {_WRITTEN}
-      author {_ACTOR}
       parent {{ {_REF} stateReason }}
       subIssues(first: 100) {{ nodes {{ {_REF} stateReason }} }}
       closedByPullRequestsReferences(first: 10, includeClosedPrs: true) {{
@@ -271,6 +270,8 @@ class IssueProvider:
         # The open issues by number, and the open pull request that closes each one.
         self._rows: dict[int, dict] = {}
         self._links: dict[int, dict] = {}
+        # The avatar URL of everyone who opened one of them.
+        self._avatars: dict[str, str] = {}
         # Sent back by the page, so an unchanged list is not sent twice. It starts at the
         # clock, so that a restarted board never repeats an earlier one's.
         self._version = int(time.time() * 1000)
@@ -330,6 +331,7 @@ class IssueProvider:
                 out["issues"] = [
                     {**row, "pull": self._links.get(number)} for number, row in self._rows.items()
                 ]
+                out["avatars"] = self._avatars
             return out
 
     def _start(self, full: bool) -> None:
@@ -375,6 +377,8 @@ class IssueProvider:
             # An issue touched between two pages moves up the order and would come twice.
             found = {**part, **found}
             with self._lock:
+                # A new dict, since an answer on its way out may still hold the last one.
+                self._avatars = {**self._avatars, **avatars(page)}
                 self._closed = answer["closed"]["totalCount"]
                 if full:
                     self._total = page["totalCount"]
@@ -428,6 +432,7 @@ class IssueProvider:
             info = page["pageInfo"]
             return {
                 "issues": [to_row(node) for node in _nodes(page)],
+                "avatars": avatars(page),
                 "total": page["totalCount"],
                 "next": info["endCursor"] if info["hasNextPage"] else None,
             }
