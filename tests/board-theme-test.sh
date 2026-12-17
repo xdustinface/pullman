@@ -4,7 +4,8 @@
 #   1. Every text colour in each palette of `web/board.css` holds WCAG AA,
 #      4.5:1, on every ground and status wash it is drawn on, in both modes. A
 #      palette edit that loses that fails here rather than in somebody's eyes.
-#      A palette with its own washes also keeps the status cards apart.
+#      A palette with its own washes also keeps the status cards apart. Every
+#      merge queue column's header band shows against the column under it.
 #   2. `[theme]` reaches the page as tokens per theme, an accent only when one
 #      is set, and the page sets and clears them as the theme flips.
 #   3. The defaults are Pullman's own: system fonts and the accent the
@@ -101,12 +102,23 @@ def apart(a, b):
 AA = 4.5
 # The least two status cards may differ, in a palette that sets its own washes.
 APART = 3.0
+# The least a column's header band may differ from the column under it.
+BAND = 5.0
 # The least ink may differ from mut, so a title still leads the text around it.
 STEP = 1.6
 GROUNDS = ("bg", "canvas", "surf", "surf2", "surf3")
 TEXT = ("ink", "ink2", "mut", "faint", "accent", "ok", "warn", "bad", "merged", "idle")
 FILLS = (("accent-ink", "accent"), ("bad-ink", "bad"), ("warn-ink", "warn"))
 TERMINAL = (("term-fg", "term-bg"), ("term-fg", "term-sel"))
+
+
+# The tone of each merge queue header, by its rule. The plain `.bucket` one covers every other column.
+HEADS = {
+    selector: (tone, band)
+    for selector, tone, band in re.findall(
+        r"^([^\n{]*\.bucket[.\w]* > h3) \{[^}]*?\bcolor: var\(--(\w+)\);\s*background: var\(--(\w+)-wash\)", css, re.M
+    )
+}
 
 
 def palette(name):
@@ -121,6 +133,13 @@ def palette(name):
 
 
 print(("ok   " if PALETTES and PALETTES[0] == "pullman" else "FAIL ") + f"the palettes, Pullman first: {PALETTES}")
+want = {
+    ".bucket > h3": ("idle", "idle"),
+    ".bucket.needs > h3": ("warn", "warn"),
+    ".bucket.ready > h3": ("ok", "ok"),
+    ".buckets.coordinated .bucket.ready > h3": ("accent", "accent"),
+}
+print(("ok   " if HEADS == want else "FAIL ") + f"every merge queue column has a header band: {HEADS}")
 for name in PALETTES:
     day, night, washes = palette(name)
     for theme, tokens in (("day", day), ("night", night)):
@@ -142,6 +161,20 @@ for name in PALETTES:
                 cards[tone] = wash
         for fg, ground in FILLS + TERMINAL:
             worst.append((ratio(c[fg], c[ground]), f"{fg} on {ground}"))
+        # The Stale column is tinted with canvas, the others show the panel.
+        columns = {"panel": c["surf"], "stale": over(c["canvas"], c["surf"], 0.55)}
+        bands = []
+        for tone, _ in HEADS.values():
+            colour, share = washes[theme][tone]
+            tint = rgb(colour) if colour.startswith("#") else c[tone]
+            for column, ground in columns.items():
+                if column == "stale" and tone != "idle":
+                    continue
+                band = over(tint, ground, share / 100)
+                bands.append((apart(band, ground), f"{tone} on the {column}"))
+                worst.append((ratio(c[tone], band), f"{tone} on its header band over the {column}"))
+        faintest, where = min(bands, default=(0, "none"))
+        print(("ok   " if faintest >= BAND else "FAIL ") + f"{name} {theme}: every column header shows, the faintest {where} at {faintest:.1f}")
         low, what = min(worst)
         ok = low >= AA
         print(("ok   " if ok else "FAIL ") + f"{name} {theme}: every text colour holds {AA}:1, the lowest {what} at {low:.2f}")
