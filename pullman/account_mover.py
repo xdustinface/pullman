@@ -213,11 +213,12 @@ def adopt_outside_switch(
 
 
 def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[dict] | None):
-    """Finds the sessions a usage limit cut off, and owes a move to those on the old account.
+    """Finds the sessions an API error stopped, and owes a move to those a usage limit cut off
+    on the old account.
 
     A limit error older than the agent running now was cleared by a restart since, so the
-    session is not cut off. A driver session's limit comes from its event log. Returns the
-    process table if read.
+    session is not cut off. Any other error goes to `account_watch.errors`. A driver session's
+    error comes from its event log. Returns the process table if read.
     """
     watch = server.account_watch
     now = time.time()
@@ -227,25 +228,28 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
     repo_root = server.board.cfg.repo_root
     # Each session's agent, and when the limit cut it off.
     hits: dict[str, tuple[str, float]] = {}
+    errors: dict[str, account_moves.TurnError] = {}
     cut: dict[str, str] = {}
     for sess in live_sessions:
         driver = driver_of(server, sess.name, facts)
         if driver is not None:
-            hit = account_moves.limit_hit(log_path(sess.name), log=True)
-            if hit:
-                hits[sess.name] = (driver.agent, hit[0])
+            agent = driver.agent
+            error = account_moves.last_error(log_path(sess.name), log=True)
+        elif sess.name not in facts or facts[sess.name][0]:
             continue
-        if sess.name not in facts or facts[sess.name][0]:
-            continue
-        launched_in, _ = engine.launched(sess.name)
-        try:
-            agent = agents.of_conversation(workflow.claude_id(sess.pr, sess.kind))
-            transcript = launched_in and conversation_file(sess, launched_in, repo_root)
-        except UnreadableState:
-            continue
-        hit = transcript and account_moves.limit_hit(transcript, agent)
-        if hit:
-            hits[sess.name] = (agent, hit[0])
+        else:
+            launched_in, _ = engine.launched(sess.name)
+            try:
+                agent = agents.of_conversation(workflow.claude_id(sess.pr, sess.kind))
+                transcript = launched_in and conversation_file(sess, launched_in, repo_root)
+            except UnreadableState:
+                continue
+            error = transcript and account_moves.last_error(transcript, agent)
+        if error and error.limit:
+            hits[sess.name] = (agent, error.at)
+        elif error:
+            errors[sess.name] = error
+    watch.errors = errors
     watch.agents = {name: agent for name, (agent, _) in hits.items()}
     watch.hit_at = {name: hit_at for name, (_, hit_at) in hits.items()}
     if not hits:

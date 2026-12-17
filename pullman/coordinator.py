@@ -143,19 +143,25 @@ def held_back(pulls: list[dict], lines: dict[str, str]) -> list[dict]:
     return out
 
 
-def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ()) -> str | None:
+def classify(
+    pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = (), error: str | None = None
+) -> str | None:
     """One line saying what this pull request needs, or None when it is out of scope.
 
     The head is part of the line, so a push is a change even when the state is
     not. Distance behind the trunk is not, or every merge to it would wake the
     session for every pull request at once. Neither is a running converge's
     phase or head, which move on every step and every fix commit it makes.
+    `error` is the API error one of its sessions stopped on, which the board no
+    longer retries. It comes first, since that session holds up everything else.
     """
     if out_of_scope(pull, trunk, now, patterns):
         return None
     run = pull.get("pr_run") or {}
     head = str(pull.get("head_sha") or "")[:9] or "?"
     tag = f"#{pull.get('number')} @{head}"
+    if error:
+        return f"{tag} its session stopped on an API error the board gave up retrying: {error}"
     if pull.get("mergeable") == "CONFLICTING":
         return f"{tag} conflicts with {trunk}: rebase it"
     stop = run.get("stop")
@@ -192,12 +198,17 @@ def classify(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] = ())
 
 
 def digest(
-    pulls: list[dict], trunk: str, now: float, patterns: tuple[str, ...] = ()
+    pulls: list[dict],
+    trunk: str,
+    now: float,
+    patterns: tuple[str, ...] = (),
+    errors: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """Each in-scope pull request's line, by number."""
+    """Each in-scope pull request's line, by number. `errors` is `classify`'s, by number."""
+    errors = errors or {}
     lines = {}
     for pull in pulls:
-        line = classify(pull, trunk, now, patterns)
+        line = classify(pull, trunk, now, patterns, errors.get(str(pull.get("number"))))
         if line is not None:
             lines[str(pull.get("number"))] = line
     return lines
@@ -636,7 +647,7 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
     pulls = snap.get("pulls") or []
     trunk = repo.trunk if repo else "main"
     patterns = repo.trunk_patterns if repo else ()
-    lines = digest(pulls, trunk, now, patterns)
+    lines = digest(pulls, trunk, now, patterns, board.stopped_on_error)
     engine = engine if engine is not None else backends.current()
     told = memory.get("told") or {}
     moved = changes(told, lines)

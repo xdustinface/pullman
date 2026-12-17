@@ -151,6 +151,8 @@ class Board:
         # Written by the supervisor and coordinator threads, only read here.
         self.trunk_red_status: dict = {}
         self.coordinator_status: dict = {}
+        # The API error each pull request's session stopped on, which the board no longer retries.
+        self.stopped_on_error: dict[str, str] = {}
         self.execs = tuple(ExecProvider(p) for p in cfg.providers)
 
     def close(self) -> None:

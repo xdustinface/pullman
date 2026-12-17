@@ -19,6 +19,7 @@ let WFLOW = {};
 /* Todo id -> when its session started waiting. Keyed by the card, since the pull
    request a work session opened is a separate card with its own marker. */
 let WORK_ATTENTION = {};
+let WORK_ERRORS = {};
 // What a work card's own worktree waits on, by todo id: a plan to approve or a failed gate.
 let WORK_WAITS = {};
 // Todo ids whose session waits on a choice: a menu, an approval or a question.
@@ -285,6 +286,7 @@ async function refreshWorkflow(force) {
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                 body.pins || [], body.work_attention || {},
                                 body.work_folded || {}, body.work_waits || {}, body.work_choosing || [],
+                                body.work_errors || {},
                                 body.work_background || [], body.work_cards || {},
                                 body.account_move || null,
                                 body.account_watch || null]);
@@ -292,6 +294,7 @@ async function refreshWorkflow(force) {
   WFLOW_SIG = fresh;
   WFLOW = body.workflow || {};
   WORK_ATTENTION = body.work_attention || {};
+  WORK_ERRORS = body.work_errors || {};
   WORK_FOLDED = body.work_folded || {};
   WORK_WAITS = body.work_waits || {};
   WORK_CARDS = body.work_cards || {};
@@ -375,6 +378,12 @@ function deviceWait(number) {
   return null;
 }
 
+/* When the board next prompts a session an API error stopped, or that it already has. */
+function apiRetryWhen(err) {
+  const tried = err.tries ? `, tried ${err.tries} time${err.tries === 1 ? "" : "s"}` : "";
+  return (err.retry_at ? `retrying in ${fmtShort(err.retry_at - now())}` : "told to carry on") + tried;
+}
+
 function wfDisplay(number) {
   const wf = WFLOW[String(number)];
   if (!wf) return null;
@@ -412,6 +421,13 @@ function wfDisplay(number) {
     return { tone: "warn", label: "converge: waiting on a decision — answer in its session", ticks, rank: 2 };
   if (parked === "needs-approval")
     return { tone: "warn", label: "converge: cycle budget spent — approve more or take over", ticks, rank: 2 };
+  // The board prompts a session an API error stopped to carry on. Only an error no retry clears,
+  // or one that outlasted the retries, waits on the reader.
+  const err = wf.api_error;
+  if (err && err.needs_you)
+    return { tone: "bad", label: `stopped on an API error: ${esc(err.text)}`, ticks, rank: 2 };
+  if (err)
+    return { tone: "warn", label: `stopped on an API error, ${apiRetryWhen(err)}`, ticks, rank: 2, word: "retrying" };
   // A dead agent leaves a dirty tree, which reads as stale, so only a commit past the run clears it.
   const failed = cv && !cv.moved
     && ((cv.gate_kind === "ci" && CONVERGE_FAILED_CI[cv.stop]) || CONVERGE_FAILED[cv.stop]);
@@ -452,7 +468,8 @@ function wfDisplay(number) {
   // server, since the session waits at its prompt while the workflow works.
   if (cs === "stalled") {
     const where = cv && (wfPhase(cv) || cv.stage) || "its run";
-    return { tone: "warn", label: `converge at ${esc(where)} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2 };
+    return { tone: "warn", label: `converge at ${esc(where)} has stopped moving${wfStampAge(cv)}`, ticks, rank: 2,
+      word: "stalled" };
   }
   if (cs === "idle")
     return { tone: "idle", label: "converge session open, not running", ticks, rank: 4 };
