@@ -308,6 +308,9 @@ def session_action(
     # During an account move the session's name is briefly gone, so opening it
     # would create a duplicate.
     name = sessions.session_name(pr, spec["kind"])
+    if send and drivers is not None:
+        # Marked before the check below, so a restart about to begin sees the session was used.
+        drivers.touch(name)
     if account_moves.is_moving(name):
         raise ActionError(f"#{pr}'s session is restarting, try again shortly", 409)
     replacing = spec["fresh"] or bool(wanted_cid)

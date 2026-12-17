@@ -2279,7 +2279,7 @@ board.end("rocket-pr-7-review")
 print("ok")'
 
 probe "a queued prompt runs in a driver session, and waits while it is busy unless forced" "$LAUNCH"'
-from pullman import backlog
+from pullman import account_moves, backlog
 class Stub:
     agent, session, listener = "claude", "rocket-pr-7", None
     def __init__(self): self.calls, self.now = [], "working"
@@ -2297,7 +2297,18 @@ try:
 except ActionError as exc:
     if "it is working" not in str(exc) or stub.calls:
         raise SystemExit("the refusal was " + str(exc))
+account_moves.claim("rocket-pr-7")
+try:
+    working.backlog_action({"action": "run", "subject": "pr-7", "force": True}, board)
+    raise SystemExit("a restarting session took a queued prompt")
+except ActionError as exc:
+    if "restarting" not in str(exc) or stub.calls:
+        raise SystemExit("the refusal was " + str(exc))
+account_moves.release("rocket-pr-7")
+board.add("rocket-pr-7", stub, time.time() - 60)
 working.backlog_action({"action": "run", "subject": "pr-7", "force": True}, board)
+if time.time() - board.live()[0].touched > 30:
+    raise SystemExit("a queued prompt did not count the session as heard from")
 stub.now = "idle"
 working.backlog_action({"action": "run", "subject": "pr-7"}, board)
 if stub.calls != [("steer", "first"), ("send", "second")] or backlog.load("pr-7")["items"]:
@@ -2557,9 +2568,9 @@ server.code_watch.code = code
 account_mover.WORK_QUIET_SECONDS = 5
 os.utime(saved, (time.time() - 60, time.time() - 60))
 board.add(name, old, time.time() - 60)
-stale = board.facts(time.time())
-board.touch(name)
-refuse("after a message its agent has not logged yet", facts=stale)
+old.check_host = lambda: board.touch(name)
+refuse("over a message that came while the new code was tried")
+del old.check_host
 account_mover.WORK_QUIET_SECONDS = 0
 
 host, before = old.host_pid(), len(started())

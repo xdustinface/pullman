@@ -461,6 +461,12 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     if not queued:
         raise ActionError("there is nothing queued to run")
     name = backlog_session(subject)
+    if drivers is not None:
+        # Marked before the check below, so a restart about to begin sees the session was used.
+        drivers.touch(name)
+    # Not overridable by `force`: a prompt sent during a restart is lost.
+    if account_moves.is_moving(name):
+        raise ActionError("that session is restarting, try again shortly", 409)
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
         if not force and driver.state() in BUSY_STATES:
@@ -479,9 +485,6 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     if not any(s.name == name for s in engine.live()):
         # Never started as a side effect of sending a prompt.
         raise ActionError("that session is not open — open it first, then run this", 409)
-    # Not overridable by `force`: a prompt sent during a restart is lost.
-    if account_moves.is_moving(name):
-        raise ActionError("that session is restarting, try again shortly", 409)
     if not force:
         pr, kind = sessions.parse_name(name)
         ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))

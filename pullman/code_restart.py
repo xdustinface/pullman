@@ -103,20 +103,26 @@ def _restart(server, engine, sess: sessions.Session, stop_at: float | None) -> N
         watch: Watch = server.code_watch
         ending = False
         try:
-            # Read under the claim. A message from the page marks the session as heard from
-            # before it waits for the claim, so it is seen here or reaches the new host.
+            driver = server.drivers.running(sess.name)
+            if driver is None:
+                return
+            # Marked before the check, so code that does not load is not tried on every poll.
+            watch.tried.add(sess.name)
+            launch = resume_launch(
+                server.board.cfg.repo_root, sess.pr, sess.kind, engine, server.drivers
+            )
+            driver.check_host()
+            # Judged last, since the check can take a while. Whoever sends a prompt marks the
+            # session as heard from before looking for the claim, so the prompt is seen here or
+            # held back from the old host.
             now = time.time()
             facts = server.drivers.facts(now)
             rows = account_moves.process_table()
             if facts.get(sess.name, ("",))[0] != "idle" or _runs_something(
                 server, engine, sess, facts, rows, now
             ):
+                watch.tried.discard(sess.name)
                 return
-            watch.tried.add(sess.name)
-            launch = resume_launch(
-                server.board.cfg.repo_root, sess.pr, sess.kind, engine, server.drivers
-            )
-            server.drivers.running(sess.name).check_host()
             ending = True
             pending = reopen(launch, "agent", engine, server.drivers)
             if pending is not None:
