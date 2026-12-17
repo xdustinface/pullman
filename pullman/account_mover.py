@@ -117,6 +117,10 @@ def advance_account_move(
             else:
                 running, busy_below = account_moves.agent_under(rows or [], root, agent)
                 command = running and running["command"]
+            # Claude's subagents and workflows run inside its process. A usage limit stops those
+            # of a session it cut off.
+            if driver is not None and name not in cut_off:
+                busy_below = busy_below or server.drivers.runs_background(name)
             term = server.terminals.get(name)
             try:
                 found = launched_in and move_conversation(sess, launched_in, repo_root)
@@ -392,6 +396,8 @@ def move_in_background(
                     return
                 if state in BUSY_STATES and not stuck:
                     return
+                if not (stuck or carry_on) and server.drivers.runs_background(sess.name):
+                    return
                 at_rest = state not in BUSY_STATES
                 launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)
                 pending = reopen(launch, "agent", engine, server.drivers)
@@ -515,7 +521,7 @@ def runs_unseen(
         return True
     if name in driver_facts:
         # A Codex subagent's steps show only in the driver's log.
-        if driver_facts[name][1] < WORK_QUIET_SECONDS or server.drivers.runs_workflow(name):
+        if driver_facts[name][1] < WORK_QUIET_SECONDS or server.drivers.runs_background(name):
             return True
         root = server.drivers.root(name)
         if root is None:

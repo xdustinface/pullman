@@ -2414,6 +2414,14 @@ print('codex', reopened[-1][0], stubs['rocket-pr-4'].sent == [account_mover.CARR
 poll(); poll()
 print('then', moved, [r[0] for r in reopened], sorted(m.pending()['sessions']), sorted(m.pending()['moved']), stubs['rocket-pr-6'].sent)
 stubs['rocket-pr-3'].now = 'idle'
+log = agent_driver.EventLog(agent_driver.log_path('rocket-pr-3'))
+def held(kind, fields):
+    log.append('rocket-pr-3', kind, fields)
+    return poll()['waiting'].get('rocket-pr-3')
+print('workflow', held('workflow', {'run': 'wf_1', 'status': 'running'}))
+log.append('rocket-pr-3', 'workflow', {'run': 'wf_1', 'status': 'completed'})
+print('subagent', held('tasks', {'tasks': [{'item': 'a', 'kind': 'agent', 'title': 'Review'}]}), [r[0] for r in reopened].count('rocket-pr-3'))
+log.append('rocket-pr-3', 'tasks', {'tasks': []})
 poll()
 print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
 # A driver waiting on an approval since before the login ended keeps it, and the stuck one
@@ -2450,7 +2458,9 @@ expect "reopened [('rocket-pr-2', 'cid-2', 'agent')] True" \
 expect "codex rocket-pr-4 True" "the cut-off Codex one goes next, and is told to carry on"
 expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] []" \
 	"the terminal session and the pinned driver one move in the same switch, one per poll, with no prompt"
-expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
+expect "workflow it is still running something in the background" "one at its prompt waits for the workflow it started"
+expect "subagent it is still running something in the background 0" "and for a background subagent"
+expect "idle rocket-pr-3 []" "and the working one moves once its turn and what it started end"
 expect "stuck ['rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] it waits for an approval" \
 	"a driver session waiting on an approval keeps it however long it waits, and does not hold up the one behind it"
 expect "raced 1 []" "nor is it restarted when the approval came up just before the restart"
