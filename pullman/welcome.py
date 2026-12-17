@@ -500,10 +500,16 @@ class WelcomeHandler(server.BoardHandler):
     def _open(self, payload: dict) -> None:
         """Turns this process into the board of the repo in `payload`.
 
-        The reply sets that board's cookie, so the page only has to load again.
+        The reply sets that board's cookie, so the page only has to load again. When a board
+        of that repo already runs, the reply has its `url` and this process stays the setup.
         """
         one, path = self.server.welcome.checkout(payload.get("repo"))
         restart.preflight(launcher(), cwd=path)
+        held = _await(path, 0.0)
+        if held is not None:
+            body = {"ok": True, "message": f"{one.repo} has a running board", "url": held["url"]}
+            self._json(HTTPStatus.OK, body)
+            return
         with self.server.restart_lock:
             if self.server.restart is not None:
                 raise ActionError("the board is already starting", HTTPStatus.SERVICE_UNAVAILABLE)

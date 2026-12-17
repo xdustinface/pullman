@@ -314,11 +314,21 @@ done
 [ "$up" = '{"ok":true,"project":"rocket"}' ] && pass "the same address and cookie now answer as the board" ||
     fail "healthz says $up, the log: $(cat "$BOARD_LOG")"
 kill -0 "$BOARD_PID" 2>/dev/null && pass "in the same process" || fail "the process went away"
-kill "$BOARD_PID" 2>/dev/null
-wait "$BOARD_PID" 2>/dev/null
 
+running="$BOARD_PID"
+on_exit 'kill $running 2>/dev/null'
 start "$HOME/empty" setup
 contains "setup on http" <"$BOARD_LOG" && pass "pullman setup opens it on request" || fail "$(cat "$BOARD_LOG")"
+ROOT_URL="${URL%%/\?*}"
+curl -sS -L -b "$JAR" -c "$JAR" -o /dev/null "$URL"
+setup '{"repos":[{"repo":"acme/rocket","path":"~/GIT/rocket"}]}' >/dev/null
+until_is '[s["step"] for s in d["setups"]]' "['ready']"
+ask /api/welcome/open '{"repo":"acme/rocket"}' | contains '"url":"http://127.0.0.1:' &&
+    [ "$(ask /api/healthz)" = '{"ok":true,"project":null}' ] &&
+    pass "a repo whose board already runs leads to that board, and the setup stays" ||
+    fail "opening a running board ended the setup: $(cat "$BOARD_LOG")"
+kill "$running"
+wait "$running" 2>/dev/null
 kill "$BOARD_PID"
 wait "$BOARD_PID" 2>/dev/null
 [ $? = 143 ] && pass "and a TERM ends it" || fail "TERM left the setup running"

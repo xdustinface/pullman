@@ -327,13 +327,15 @@ function setUp() {
   return ask("/api/welcome/setup", { repos: picks().map(r => ({ repo: r.repo, path: placeOf(r).path })) });
 }
 
-/* This process becomes the board, so the same address answers as the board a moment later. */
+/* The setup's process becomes the board, so the same address answers as the board a moment later.
+   A board that already runs has an address of its own. */
 async function openBoard() {
   const first = firstSetup();
   opening = true;
   draw();
   try {
-    await post("/api/welcome/open", { repo: first.repo });
+    const { url } = await post("/api/welcome/open", { repo: first.repo });
+    if (url) { location.replace(url); return; }
   } catch (err) {
     opening = false;
     say(err.message);
