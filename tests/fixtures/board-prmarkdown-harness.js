@@ -108,11 +108,13 @@ for (const [name, body, want] of [
 const boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
 let opened = [];
 openPRView = (n) => { opened.push(n); };
+openThreadLink = (n, url) => { opened.push(`thread ${n} ${url}`); };
 STATE.pulls = [{ number: 7 }];
 STATE.review_pulls = [{ number: 8 }];
-function clickMention(n, extra = {}) {
+const threadUrl = "https://github.com/acme/rocket/pull/7#discussion_r5";
+function clickMention(n, extra = {}, href = "") {
   opened = [];
-  const a = { dataset: { mention: String(n) } };
+  const a = { dataset: { mention: String(n) }, href, hash: href.replace(/^[^#]*/, "") };
   let prevented = false;
   const ev = Object.assign({ type: "click", button: 0, preventDefault: () => { prevented = true; },
     target: { closest: (sel) => sel === "a[data-mention]" || sel === "a[href]" ? a : null } }, extra);
@@ -127,11 +129,19 @@ for (const [name, got, want] of [
   ["a number the board does not hold goes to GitHub", clickMention(9), { opened: "", prevented: false }],
   ["a cmd-click goes to GitHub", clickMention(7, { metaKey: true }), { opened: "", prevented: false }],
   ["a middle click goes to GitHub", clickMention(7, { button: 1 }), { opened: "", prevented: false }],
+  ["a link to a thread opens the view, then the thread", clickMention(7, {}, threadUrl), { opened: `7,thread 7 ${threadUrl}`, prevented: true }],
+  ["a cmd-click on one goes to GitHub", clickMention(7, { metaKey: true }, threadUrl), { opened: "", prevented: false }],
+  ["so does one the board does not hold", clickMention(9, {}, threadUrl), { opened: "", prevented: false }],
 ]) check(name, JSON.stringify(got), JSON.stringify(want));
 viewHost.hidden = false;
 PRVIEW = "7";
 check("the open pull request's own mention stays put",
   JSON.stringify(clickMention(7)), JSON.stringify({ opened: "", prevented: true }));
+check("a link to one of its threads shows the thread",
+  JSON.stringify(clickMention(7, {}, threadUrl)), JSON.stringify({ opened: `thread 7 ${threadUrl}`, prevented: true }));
+STATE.pulls = [];
+check("also once the board has dropped it",
+  JSON.stringify(clickMention(7, {}, threadUrl)), JSON.stringify({ opened: `thread 7 ${threadUrl}`, prevented: true }));
 PRVIEW = null;
 viewHost.hidden = true;
 STATE = null;

@@ -3372,6 +3372,7 @@ if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
     if OUT=$(page_js - 2>&1 <<'JS'
+const showNoSessionPage = showNoSession;
 let mounted = null, sessions = [], pulls = {};
 setViewHash = () => {};
 renderPRView = () => {};
@@ -3398,6 +3399,18 @@ const check = (name, got, want) => {
               { name: "rocket-pr-7", kind: "main", touched: 2 }];
   await openPRView(7);
   check("and a review just started still lands first", mounted, "rocket-pr-7-review");
+  const tabs = [];
+  showPRTab = tab => tabs.push(tab);
+  fetch = async url => ({ ok: true, json: async () => (url.startsWith("/api/review") ? { resumable: { review: 60 } }
+    : { ok: true, session: "rocket-pr-7-review", sessions: [] }) });
+  shownSession = () => "";
+  el("pv-term").isConnected = true;
+  mounted = null;
+  await showNoSessionPage();
+  await new Promise(r => setTimeout(r, 0));
+  check("a session brought back by itself leaves the reader's tab", `${mounted} ${tabs}`, "rocket-pr-7-review ");
+  await prAction("review");
+  check("and one the reader starts comes to the front", String(tabs), "session");
   process.exit(fails ? 1 : 0);
 })();
 JS

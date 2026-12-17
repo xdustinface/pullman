@@ -811,7 +811,7 @@ async function showNoSession() {
     host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>${savedOutput}`;
     const reviving = host.querySelector(".savedreview");
     if (reviving) reviving.scrollTop = reviving.scrollHeight;
-    prAction(revive.action);
+    prAction(revive.action, "", false);
     return;
   }
 
@@ -891,18 +891,21 @@ function mdInline(t, mentions = true, rows = numberedRows(t)) {
   return mentions ? markRefs(html, rows) : html;
 }
 
-// Whether a click on a mention of this repo opened that pull request's or issue's view. Any
-// other number, or a click asking for a new tab, follows the link to GitHub.
+// Whether a click on a mention of this repo opened that pull request's or issue's view, at the
+// review thread the link names. Any other number, or a click asking for a new tab, follows the
+// link to GitHub.
 function openMention(ev) {
   const a = ev.target.closest("a[data-mention]");
   if (!a || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return false;
   const number = a.dataset.mention;
-  const pull = !!prByNumber(number);
+  // A merged pull request can leave the board while its view is open.
+  const pull = !!prByNumber(number) || PRVIEW === number;
   if (!pull && !isIssue(number)) return false;
   ev.preventDefault();
   if (!pull) { openIssue(number); return true; }
   closeIssue();
   if (el("prview").hidden || PRVIEW !== number) openPRView(number);
+  if (/^#discussion_r\d+$/.test(a.hash)) openThreadLink(number, a.href);
   return true;
 }
 
@@ -1193,6 +1196,7 @@ async function refreshConversation(number, pr, force = false) {
     renderPRFiles();
   }
   if (entry.again) refreshConversation(number, prByNumber(number), true);
+  showLinkedThread(number);
 }
 
 // GitHub signs a private file's URL anew for each read. A signature expires after a few minutes.
@@ -2112,7 +2116,9 @@ function openSessionKind(pr) {
   return m[2] || "main";
 }
 
-async function prAction(action, cid) {
+/* Starts `action` on the open pull request and attaches its session. `front` false leaves the
+   reader on the tab they are on. */
+async function prAction(action, cid, front = true) {
   const pr = PRVIEW;
   const key = `${pr}:${action}`;
   // Keyed by pull request, not globally: two views are never open at once, but
@@ -2155,7 +2161,7 @@ async function prAction(action, cid) {
     // The reader may have changed tabs while it launched, so bring the session's tab
     // forward or the new session would wait for input unseen.
     if (ok && body.session) {
-      showPRTab("session");
+      if (front) showPRTab("session");
       mountTerminal(body.session, true);
     }
     // Refresh the session chip at once after an action.

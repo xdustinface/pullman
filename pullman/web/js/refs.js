@@ -111,10 +111,11 @@ function refChip(state) {
   return `<span class="stblock ${REF_TONES[state] || ""}">${refIcon(state)}${word}</span>`;
 }
 
-/* A mention's attributes. `rest` is what its URL holds after the number. Only a plain mention
-   of the board's own repo gets `data-mention`, which `openMention` opens in the board. */
+/* A mention's attributes. `rest` is what its URL holds after the number. A plain mention of the
+   board's own repo and a link to a review thread there get `data-mention`, which `openMention`
+   opens in the board. */
 function refAttrs(ref, rest) {
-  const own = !rest.replace(/^\/$/, "") && sameName(`${ref.owner}/${ref.repo}`, refBoardRepo());
+  const own = /^\/?(#discussion_r\d+)?$/.test(rest) && sameName(`${ref.owner}/${ref.repo}`, refBoardRepo());
   return ` data-ref="${esc(refKey(ref))}"${own ? ` data-mention="${ref.number}"` : ""}`;
 }
 
