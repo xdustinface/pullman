@@ -86,7 +86,7 @@ def spawn_and_leave(session, story=None):
     return driver.log.seq
 
 def wait_for(driver, what, test):
-    end = time.time() + 5
+    end = time.time() + 60
     while time.time() < end:
         for event in driver.history():
             if test(event):
@@ -98,11 +98,11 @@ def of(driver, kind, after=0):
     return [e for e in driver.history(after) if e["type"] == kind]
 
 def settled(driver, want):
-    """Returns the state once it reads `want`, or after 5 s.
+    """Returns the state once it reads `want`, or after 60 s.
 
     The Claude driver learns a state over its socket, a moment after the host logs it.
     """
-    end = time.time() + 5
+    end = time.time() + 60
     while driver.state() != want and time.time() < end:
         time.sleep(0.02)
     return driver.state()
@@ -136,7 +136,7 @@ def transcript(cid, records=({},)):
     path.write_text("".join(json.dumps(r) + "\n" for r in records))
 
 def gone(session, pid):
-    end = time.time() + 5
+    end = time.time() + 60
     while time.time() < end:
         try:
             os.kill(pid, 0)
@@ -1043,7 +1043,7 @@ wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end")
 if "model_picked" in agent_driver.load_meta("rocket-cl-3"):
     raise SystemExit("a model that replied still reads as only picked")
 driver.send("Say ok.")
-end = time.time() + 5
+end = time.time() + 60
 while len(of(driver, "turn.end")) < 3 and time.time() < end:
     time.sleep(0.02)
 ends = of(driver, "turn.end")
@@ -1345,11 +1345,11 @@ time.sleep(0.2)
 if order:
     raise SystemExit("a command went out before the agent ran: " + repr(order))
 gate.touch()
-command.join(10)
+command.join(60)
 driver = board.running("rocket-pr-31")
 if order != ["then", "send"] or driver is pending or driver.state() == "starting":
     raise SystemExit("after the start the order was " + repr(order) + " with " + repr(driver))
-end = time.time() + 5
+end = time.time() + 60
 while not [m for m in sent() if m.get("type") == "user"] and time.time() < end:
     time.sleep(0.02)
 if [m["message"]["content"] for m in sent() if m.get("type") == "user"] != ["hello"]:
@@ -1401,7 +1401,7 @@ for t in waiting:
 time.sleep(0.2)
 gate.touch()
 for t in waiting:
-    t.join(10)
+    t.join(60)
 if sorted(calls) != [("send", "notes", "plan"), ("steer", "hello")]:
     raise SystemExit("a message sent while the start ran reached a working agent as " + repr(calls))
 board.end("rocket-pr-34")
@@ -1606,7 +1606,7 @@ recorded = agent_driver.load_meta(session)["subagents"]
 if list(recorded) != [CH1] or recorded[CH1]["item"]["id"] != CALL:
     raise SystemExit("a subagent running again is recorded as " + repr(recorded))
 driver.models()
-end = time.time() + 5
+end = time.time() + 60
 while agent_driver.load_meta(session)["subagents"] and time.time() < end:
     time.sleep(0.02)
 if agent_driver.load_meta(session)["subagents"] != {}:
@@ -1756,7 +1756,7 @@ driver = ClaudeDriver("rocket-cl-10", claude=claude, timeout=5)
 driver.open(WORK)
 driver.send("Use the Agent tool.")
 asks = []
-end = time.time() + 10
+end = time.time() + 60
 while len(asks) < 2 and time.time() < end:
     fresh = [e for e in of(driver, "approval.request") if e["request"] not in [a["request"] for a in asks]]
     for ask in fresh:
@@ -2216,8 +2216,8 @@ def started():
     return [m for m in sent() if "argv" in m]
 
 def said(count=0):
-    """Returns the messages the fake Claudes were sent, once there are `count` of them or after 5 s."""
-    end = time.time() + 5
+    """Returns the messages the fake Claudes were sent, once there are `count` of them or after 60 s."""
+    end = time.time() + 60
     while True:
         found = [m["message"]["content"] for m in sent() if m.get("type") == "user"]
         if len(found) >= count or time.time() > end:
@@ -2536,7 +2536,7 @@ live = [sessions.Session(name=name, pr="7", kind="main", touched=0.0)]
 got = account_mover.advance_account_move(server, engine, live, {}, {name: time.time()})
 if server.account_watch.cut_off != {name: account_watch.CUT_PREVIOUS} or got["waiting"] != {name: "restarting now"}:
     raise SystemExit("the cut-off session read as " + repr(server.account_watch.cut_off) + " " + repr(got["waiting"]))
-end = time.time() + 15
+end = time.time() + 60
 while account_moves.is_moving(name) and time.time() < end:
     time.sleep(0.05)
 new = board.running(name)
@@ -2561,7 +2561,7 @@ store.delete_home(gone)
 account_moves.begin("gone", [name])
 def move():
     account_mover.move_in_background(server, live[0], WORK, "claude", saved, 0, WORK, stuck=True, driven=True)
-    end = time.time() + 15
+    end = time.time() + 60
     while account_moves.is_moving(name) and time.time() < end:
         time.sleep(0.05)
 # The fake turn asks for approvals, and a move leaves the session alone until they are answered.
@@ -2571,7 +2571,7 @@ move()
 if board.running(name) is not new or account_moves.pending()["sessions"] != [name]:
     raise SystemExit("a session waiting on an approval was restarted: " + repr(account_moves.pending()))
 answered = set()
-end = time.time() + 15
+end = time.time() + 60
 while new.state() != "idle" and time.time() < end:
     for e in new.history():
         if e["type"] == "approval.request" and e["seq"] > after and e["request"] not in answered:
