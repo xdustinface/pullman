@@ -170,9 +170,10 @@ done
 unset _pullman_tool
 chmod +x "$PULLMAN_TEST_HOME"/bin/*
 
-# The real zmx, codex and claude are taken off PATH, not just shadowed: a
+# The real zmx, codex, claude and cargo are taken off PATH, not just shadowed: a
 # directory that holds one is replaced by a mirror of its other entries. A test
-# must never reach a real session, an agent's login or its quota.
+# must never reach a real session, an agent's login or its quota, or compile
+# anything it did not ask for.
 _PULLMAN_MIRRORS=""
 _pullman_path="$PULLMAN_TEST_HOME/bin"
 _pullman_seen=":"
@@ -182,7 +183,7 @@ for _pullman_dir in "${_pullman_dirs[@]}"; do
     _pullman_seen="$_pullman_seen$_pullman_dir:"
     [ -n "$_pullman_dir" ] || continue
     _pullman_mirror=""
-    for _pullman_tool in zmx codex claude; do
+    for _pullman_tool in zmx codex claude cargo; do
         [ -x "$_pullman_dir/$_pullman_tool" ] || continue
         _pullman_var="_PULLMAN_REAL_$_pullman_tool"
         [ -n "${!_pullman_var:-}" ] || printf -v "$_pullman_var" %s "$_pullman_dir/$_pullman_tool"
@@ -281,7 +282,7 @@ _pullman_using_real() {
 }
 assert_isolated
 
-# Puts the real <tool> (zmx, codex or claude) on PATH ahead of the fakes, or
+# Puts the real <tool> (zmx, codex, claude or cargo) on PATH ahead of the fakes, or
 # skips with <reason> and returns non-zero when the machine does not have it.
 # The real zmx is also skipped unless its own `version` reports the sandbox's
 # socket and log dirs.

@@ -1,0 +1,358 @@
+//! The host's routes: every board's page under `/b/<name>/`, and the boards' list.
+
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use http_body_util::{BodyExt, Full, Limited};
+use hyper::body::Incoming;
+use hyper::header::{self, HeaderMap, HeaderValue};
+use hyper::{Method, Request, Response, StatusCode};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::auth::{self, Secrets, TOKEN_HEADER, TOKEN_PARAM};
+use crate::boards::{self, Board};
+use crate::proxy::{self, Body, Upstream};
+
+/// How long a board the host started may take to claim its lock before it is started again.
+const START_GRACE: Duration = Duration::from_secs(30);
+const MAX_BODY_BYTES: usize = 4096;
+/// The host's own pages draw no script and load nothing.
+const PAGE_POLICY: &str =
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'";
+
+pub(crate) struct Host {
+    pub(crate) state_root: PathBuf,
+    pub(crate) port: u16,
+    pub(crate) secrets: Secrets,
+    pub(crate) client: Upstream,
+    pub(crate) python: String,
+    /// Where a started board's output goes.
+    pub(crate) logs: PathBuf,
+    /// When the host last started each board.
+    pub(crate) started: Mutex<HashMap<String, Instant>>,
+}
+
+pub(crate) async fn handle(
+    req: Request<Incoming>,
+    host: Arc<Host>,
+) -> Result<Response<Body>, Infallible> {
+    Ok(answer(req, &host).await)
+}
+
+async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let headers = req.headers();
+    if !auth::host_ok(text(headers, header::HOST.as_str()), host.port) {
+        return error(StatusCode::FORBIDDEN, "unexpected Host header");
+    }
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("").to_string();
+    let query_token = param(&query, TOKEN_PARAM);
+    let admitted = host.secrets.admits(
+        text(headers, TOKEN_HEADER),
+        query_token,
+        text(headers, header::COOKIE.as_str()),
+    );
+    if !admitted {
+        return if wants_html(headers) {
+            locked()
+        } else {
+            error(StatusCode::UNAUTHORIZED, "missing or wrong host token")
+        };
+    }
+    // The URL token is swapped for the cookie, so the secret leaves the address bar and history.
+    if query_token.is_some_and(|t| host.secrets.is_token(t)) && req.method() == Method::GET {
+        let rest = without(&query, TOKEN_PARAM);
+        let mut res = redirect(StatusCode::FOUND, &with_query(&path, &rest));
+        insert(
+            res.headers_mut(),
+            header::SET_COOKIE,
+            &host.secrets.set_cookie(),
+        );
+        return res;
+    }
+    let reads = matches!(*req.method(), Method::GET | Method::HEAD);
+    if !reads && !auth::origin_ok(text(headers, header::ORIGIN.as_str()), host.port) {
+        return error(StatusCode::FORBIDDEN, "that Origin is not this host");
+    }
+    match (req.method(), path.as_str()) {
+        (&Method::GET, "/") => home(host),
+        (&Method::GET, "/host/api/boards") => json_response(
+            StatusCode::OK,
+            &json!({ "boards": boards::scan(&host.state_root) }),
+        ),
+        (&Method::POST, "/host/api/start") => start_route(req, host).await,
+        _ => match path.strip_prefix("/b/").map(|rest| rest.split_once('/')) {
+            // The page loads its files relative to its own path, so that path ends in a slash.
+            Some(None) => redirect(
+                StatusCode::PERMANENT_REDIRECT,
+                &with_query(&format!("{path}/"), &query),
+            ),
+            Some(Some((name, rest))) => {
+                let (name, tail) = (name.to_string(), with_query(&format!("/{rest}"), &query));
+                board_route(req, host, &name, &tail).await
+            }
+            None => error(StatusCode::NOT_FOUND, "no such route on the host"),
+        },
+    }
+}
+
+fn with_query(path: &str, query: &str) -> String {
+    if query.is_empty() {
+        path.to_string()
+    } else {
+        format!("{path}?{query}")
+    }
+}
+
+/// Opens the first running board, or says that none runs.
+fn home(host: &Host) -> Response<Body> {
+    let boards = boards::scan(&host.state_root);
+    if let Some(board) = boards.iter().find(|b| b.running) {
+        return redirect(StatusCode::FOUND, &format!("/b/{}/", board.name));
+    }
+    let list: String = boards
+        .iter()
+        .map(|b| format!("<li><a href=\"/b/{0}/\">{0}</a></li>", escape(&b.name)))
+        .collect();
+    let body = if list.is_empty() {
+        "<p>No board has run on this machine yet. Start one with <code>pullman</code> in a repo's checkout.</p>".to_string()
+    } else {
+        format!("<p>No board is running. Open one to start it:</p><ul>{list}</ul>")
+    };
+    page(StatusCode::OK, "Pullman", &body)
+}
+
+async fn board_route(
+    req: Request<Incoming>,
+    host: &Host,
+    name: &str,
+    tail: &str,
+) -> Response<Body> {
+    let Some(board) = find(host, name) else {
+        return error(
+            StatusCode::NOT_FOUND,
+            &format!("no board called {name} has run on this machine"),
+        );
+    };
+    let Some(live) = &board.live else {
+        // Opening a stopped board's page starts it, and the page reloads until it answers.
+        if req.method() == Method::GET && tail == "/" && wants_html(req.headers()) {
+            return match start(host, &board) {
+                Ok(()) => starting(name),
+                Err(why) => page(
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    "Pullman",
+                    &format!("<p>{}</p>", escape(&why)),
+                ),
+            };
+        }
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            &format!("the {name} board is not running"),
+        );
+    };
+    match proxy::forward(&host.client, req, name, live, tail).await {
+        Ok(res) => res,
+        Err(why) => error(StatusCode::BAD_GATEWAY, &why),
+    }
+}
+
+#[derive(Deserialize)]
+struct StartRequest {
+    name: String,
+}
+
+async fn start_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    // A form cannot send JSON without a preflight, so a page elsewhere cannot start a board.
+    if text(req.headers(), header::CONTENT_TYPE.as_str())
+        .and_then(|t| t.split(';').next())
+        .map(str::trim)
+        != Some("application/json")
+    {
+        return error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "a POST to the host must be application/json",
+        );
+    }
+    let Ok(body) = Limited::new(req.into_body(), MAX_BODY_BYTES)
+        .collect()
+        .await
+    else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "the request body is too large or cut off",
+        );
+    };
+    let Ok(StartRequest { name }) = serde_json::from_slice(&body.to_bytes()) else {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "the request body must be {\"name\": \"<board>\"}",
+        );
+    };
+    let Some(board) = find(host, &name) else {
+        return error(
+            StatusCode::NOT_FOUND,
+            &format!("no board called {name} has run on this machine"),
+        );
+    };
+    if board.running {
+        return json_response(StatusCode::OK, &json!({ "ok": true, "running": true }));
+    }
+    match start(host, &board) {
+        Ok(()) => json_response(
+            StatusCode::ACCEPTED,
+            &json!({ "ok": true, "running": false }),
+        ),
+        Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+fn find(host: &Host, name: &str) -> Option<Board> {
+    boards::scan(&host.state_root)
+        .into_iter()
+        .find(|b| b.name == name)
+}
+
+/// Starts `board` unless the host started it moments ago and it is still coming up.
+fn start(host: &Host, board: &Board) -> Result<(), String> {
+    let mut started = host
+        .started
+        .lock()
+        .map_err(|_| "the host's start record is broken".to_string())?;
+    if started
+        .get(&board.name)
+        .is_some_and(|at| at.elapsed() < START_GRACE)
+    {
+        return Ok(());
+    }
+    boards::start(
+        board,
+        &host.python,
+        &host.logs.join(format!("{}.log", board.name)),
+    )?;
+    started.insert(board.name.clone(), Instant::now());
+    Ok(())
+}
+
+fn starting(name: &str) -> Response<Body> {
+    let mut res = page(
+        StatusCode::ACCEPTED,
+        "Pullman",
+        &format!("<p>Starting the {} board…</p>", escape(name)),
+    );
+    insert(res.headers_mut(), header::REFRESH, "2");
+    res
+}
+
+fn locked() -> Response<Body> {
+    page(
+        StatusCode::UNAUTHORIZED,
+        "Pullman needs its link once",
+        "<p>This browser does not have the host's cookie yet. Open the URL <code>pullman host</code> printed when it started, \
+         and this address keeps working from then on.</p>",
+    )
+}
+
+fn page(status: StatusCode, title: &str, body: &str) -> Response<Body> {
+    let html = format!(
+        "<!doctype html><meta charset=utf-8><title>{title}</title>\
+         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}}</style>\
+         <h1>{title}</h1>{body}"
+    );
+    let mut res = respond(status, "text/html; charset=utf-8", html.into_bytes());
+    insert(
+        res.headers_mut(),
+        header::CONTENT_SECURITY_POLICY,
+        PAGE_POLICY,
+    );
+    res
+}
+
+fn error(status: StatusCode, message: &str) -> Response<Body> {
+    json_response(status, &json!({ "error": message }))
+}
+
+fn json_response(status: StatusCode, value: &serde_json::Value) -> Response<Body> {
+    respond(status, "application/json", value.to_string().into_bytes())
+}
+
+fn redirect(status: StatusCode, to: &str) -> Response<Body> {
+    let mut res = respond(status, "text/plain; charset=utf-8", Vec::new());
+    insert(res.headers_mut(), header::LOCATION, to);
+    res
+}
+
+fn respond(status: StatusCode, kind: &str, body: Vec<u8>) -> Response<Body> {
+    let mut res = Response::new(
+        Full::new(Bytes::from(body))
+            .map_err(|never| match never {})
+            .boxed(),
+    );
+    *res.status_mut() = status;
+    insert(res.headers_mut(), header::CONTENT_TYPE, kind);
+    insert(res.headers_mut(), header::CACHE_CONTROL, "no-store");
+    res
+}
+
+fn insert(headers: &mut HeaderMap, name: header::HeaderName, value: &str) {
+    if let Ok(value) = HeaderValue::from_str(value) {
+        headers.insert(name, value);
+    }
+}
+
+fn text<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers.get(name).and_then(|v| v.to_str().ok())
+}
+
+fn wants_html(headers: &HeaderMap) -> bool {
+    text(headers, header::ACCEPT.as_str()).is_some_and(|a| a.contains("text/html"))
+}
+
+/// Returns the raw value of query parameter `name`. Tokens and board names are URL-safe.
+fn param<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+    query
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+}
+
+fn without(query: &str, name: &str) -> String {
+    query
+        .split('&')
+        .filter(|pair| !pair.is_empty() && pair.split('=').next() != Some(name))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_token_is_read_from_the_query_and_dropped_from_it() {
+        assert_eq!(param("pr=4&t=abc", "t"), Some("abc"));
+        assert_eq!(param("tt=abc", "t"), None);
+        assert_eq!(param("", "t"), None);
+        assert_eq!(without("t=abc&pr=4&theme=night", "t"), "pr=4&theme=night");
+        assert_eq!(without("t=abc", "t"), "");
+    }
+
+    #[test]
+    fn a_board_name_is_escaped_in_the_host_pages() {
+        assert_eq!(
+            escape("<a href=\"x\">&"),
+            "&lt;a href=&quot;x&quot;&gt;&amp;"
+        );
+    }
+}

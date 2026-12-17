@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The `pullman` subcommands (commands.py): init, doctor, context, locate, open, stop, restart,
-# request and app.
+# request, app and host.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -954,6 +954,21 @@ out="$(cd "$REPO" && PATH="$NO_CARGO" pullman app build 2>&1)"
 out="$(cd "$REPO" && PATH="$NO_CARGO" pullman doctor 2>&1)"
 printf '%s\n' "$out" | contains -E '^off +app +Rust is not installed' &&
     pass "and doctor reports the app as off" || fail "doctor without cargo: $out"
+printf '%s\n' "$out" | contains -E '^off +host +Rust is not installed' &&
+    pass "and the host as off too" || fail "doctor's host without cargo: $out"
+out="$(cd "$REPO" && PATH="$NO_CARGO" pullman host --no-open 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains -F "cannot build the host: Rust is not installed" &&
+    pass "without cargo the host refuses, and says why" || fail "host without cargo: $out"
+cat >"$T/host-stub" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" "\$PULLMAN_PYTHON" >"$T/host-ran"
+EOF
+chmod +x "$T/host-stub"
+out="$(cd "$REPO" && PULLMAN_HOST_BINARY="$T/host-stub" pullman host --port 9001 --no-open 2>&1)"
+[ "$(sed -n 1p "$T/host-ran" 2>/dev/null)" = "--port 9001 --no-open" ] &&
+    [ -x "$(sed -n 2p "$T/host-ran")" ] &&
+    pass "pullman host runs the host with its options, and the interpreter boards start on" ||
+    fail "pullman host: $out / $(cat "$T/host-ran" 2>/dev/null)"
 
 export PATH="$APPBIN:$PATH"
 touch "$T/no-tauri"
