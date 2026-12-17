@@ -4682,8 +4682,8 @@ def question(item, text, at):
 def ended(text, at):
     entry = said(text, at)
     return {**entry, "message": {**entry["message"], "stop_reason": "end_turn"}}
-def queued(text, **more):
-    return {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": text, **more}}
+def queued(text, at=111, **more):
+    return {"type": "attachment", "timestamp": stamp(at), "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": text, **more}}
 loose, earlier = (f"{n}0000000-0000-4000-8000-000000000000" for n in "45")
 write(claude(earlier), typed("first session", 1), ended("First report", 2))
 write(claude(loose),
@@ -4787,6 +4787,11 @@ write(claude(talk), typed("<command-name>/model</command-name>\n<command-args>op
 expect(answered(), BASE + 130, "a local command, a prompt of the board's own or a declined question answered")
 write(claude(talk), typed("<command-message>pr</command-message>\n<command-name>/pr</command-name>", 137))
 expect(answered(), BASE + 137, "a skill the person runs answers")
+turns = opened_prs.counts()[talking]["turns"]
+write(claude(talk), queued("go ahead", 138), queued("peer words", 139, origin={"kind": "peer"}),
+      queued("task words", 140, commandMode="task-notification"), queued(account_mover.REASK_PROMPT, 141))
+expect((answered(), opened_prs.counts()[talking]["turns"]), (BASE + 138, turns + 2),
+       "only a message the person sent while the agent worked answers")
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then

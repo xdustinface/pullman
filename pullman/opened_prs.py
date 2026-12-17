@@ -24,7 +24,7 @@ from .providers import UnreadableState, read_state, write_json
 STATE_FILE = "opened-prs.json"
 
 _CREATE_RE = re.compile(r"\bgh\b[^\n|;&]*\b(?:pr|issue)\s+create\b")
-_USER_RE = re.compile(rb'"(?:type|role)": ?"user"')
+_USER_RE = re.compile(rb'"(?:type|role)": ?"(?:user|queued_command)"')
 _EDIT_RE = re.compile(rb'"name": ?"(?:Edit|MultiEdit|Write|NotebookEdit)"|"type": ?"FileChange"')
 # What Claude files as the person's message although another session or the CLI wrote it.
 _NOT_TYPED = ("Another Claude session sent a message:", INTERRUPTED)
@@ -205,6 +205,7 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
     """Adds what the person said, or the files the session edited, to the card."""
     if obj.get("isSidechain"):
         return
+    message = obj
     if codex:
         role, text = conversations.codex_entry(obj) or ("", "")
         text = text if role == "user" else ""
@@ -213,7 +214,8 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
         changes = item.get("changes") if isinstance(item, dict) else None
         files = list(changes) if isinstance(changes, dict) else []
     else:
-        text = typed(obj)
+        message = sent_mid_turn(obj) or obj
+        text = typed(message)
         content = (obj.get("message") or {}).get("content")
         files = [
             (block.get("input") or {}).get("file_path")
@@ -222,7 +224,7 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
             if isinstance(block, dict) and block.get("type") == "tool_use"
         ]
     card["turns"] += bool(text)
-    if _answers(obj, text):
+    if _answers(message, text):
         # A replaced conversation is read after the one in use.
         card["answered_at"] = max(card["answered_at"], conversations.entry_time(obj) or 0)
     card["files"] += [f for f in dict.fromkeys(files) if f and f not in card["files"]]
