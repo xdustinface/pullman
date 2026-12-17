@@ -744,7 +744,7 @@ function isTyping(target) {
    whose plan waits for approval, and one with a workflow or a build in the background. */
 function mayBeWorking(t) {
   return !!(t.running || t.session_unknown)
-    && (!WORK_ATTENTION[t.id] || WORK_CHOOSING.has(t.id) || WORK_BACKGROUND.has(t.id)
+    && (!WORK_ATTENTION[t.id] || WORK_CHOOSING[t.id] || WORK_BACKGROUND.has(t.id)
       || !!(WORK_WAITS[t.id] || {}).plan);
 }
 

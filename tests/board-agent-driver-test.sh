@@ -585,6 +585,34 @@ if any("result" in m for m in sent()):
 driver.detach()
 print("ok")'
 
+probe "a restarted board resolves the request the last one left open, and its card names the one Codex waits on" '
+from pullman.drivers import Drivers
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+at = lambda part: next(i for i, line in enumerate(lines) if part in line)
+listed, limits = at("thread/turns/list"), at("account/rateLimits/read")
+resumed = json.loads(lines[listed - 1])
+resumed["msg"]["result"]["thread"]["status"] = {"type": "active", "activeFlags": ["waitingOnApproval"]}
+missed = next(line for line in lines if json.loads(line)["dir"] == "in" and json.loads(line)["msg"].get("id") == 3)
+script = home / "reattach-waiting.ndjson"
+asking = lines[at("item/fileChange/requestApproval")]
+script.write_text("\n".join(lines[: listed - 1] + [json.dumps(resumed), asking, lines[listed], missed] + lines[limits : limits + 2]) + "\n")
+session = "rocket-pr-61"
+left_by_a_board(session)
+log = agent_driver.EventLog(agent_driver.log_path(session))
+for key, state_left in (("older-0", "exited"), ("old-0", "waiting_approval")):
+    log.append(session, "approval.request", {"request": key, "kind": "command", "title": "rm -f " + key})
+    seen = log.append(session, "state", {"state": state_left})["seq"]
+board = Drivers({"codex": argvs(script)})
+driver = board.reattach(session)
+resolved = [(e["request"], e["decision"]) for e in of(driver, "approval.resolved", seen)]
+if resolved != [("old-0", None)] or driver.state() != "waiting_approval":
+    raise SystemExit("resolved " + repr(resolved) + " in " + driver.state())
+new, asked = of(driver, "approval.request", seen)[0], board.asked(session)
+if (asked["kind"], asked["at"], asked["text"]) != ("file_change", new["at"], new["title"]):
+    raise SystemExit("the card says " + repr(asked) + " of " + repr(new))
+driver.stop()
+print("ok")'
+
 probe "the WebSocket handshake matches the RFC, and the reader takes every frame size, unmasks, answers a ping and stops at close" '
 import types
 from pullman.agent_driver import Pipe
@@ -1730,6 +1758,9 @@ if settled(httpd.drivers.get("rocket-pr-2"), "waiting_approval") != "waiting_app
     raise SystemExit("a session waiting on an approval leaves its card " + repr(card("2")))
 if not card("2").get("choosing"):
     raise SystemExit("an approval is a choice, so the card must say so: " + repr(card("2")))
+asked, request = card("2")["choosing"], live[-1]
+if asked != {"session": "main", "kind": "file_change", "at": request["at"], "text": request["title"], "titled": True, "reason": request["reason"]}:
+    raise SystemExit("the card says " + repr(asked) + " of " + repr(request))
 
 class Stub:
     agent, session, listener = "codex", "rocket-pr-3", None
@@ -1745,8 +1776,35 @@ if card("3").get("attention") or card("3").get("choosing"):
 work = Stub()
 work.now = "waiting_approval"
 httpd.drivers.add(sessions.session_name("1a2b3c4d5e6f", sessions.WORK_KIND), work)
-if workflow_poll.poll(httpd)["work_choosing"] != ["1a2b3c4d5e6f"]:
-    raise SystemExit("a work session at an approval is not named as waiting on a choice")
+WORKER = sessions.session_name("1a2b3c4d5e6f", sessions.WORK_KIND)
+log = agent_driver.EventLog(agent_driver.log_path(WORKER))
+def asks():
+    found = workflow_poll.poll(httpd)["work_choosing"].get("1a2b3c4d5e6f") or {}
+    return {k: v for k, v in found.items() if k != "at"}
+def wait_on(key, **fields):
+    log.append(WORKER, "approval.request", {"request": key, **fields})
+if list(workflow_poll.poll(httpd)["work_choosing"]) != ["1a2b3c4d5e6f"] or asks():
+    raise SystemExit("a work session at an approval its log does not hold is named " + repr(asks()))
+wait_on("a", kind="command", title="rm -f x\n" + "y" * 900, description="Clear  the\nshots", reason="It deletes")
+wait_on("b", kind="question", title="Order", questions=[{"question": "Rebase first?"}, {"question": "Then?"}])
+if asks() != {"kind": "command", "text": "Clear the shots", "titled": False, "reason": "It deletes"}:
+    raise SystemExit("the oldest request reads " + repr(asks()))
+log.append(WORKER, "approval.resolved", {"request": "a", "decision": "accept"})
+if asks() != {"kind": "question", "text": "Rebase first?", "more": 1}:
+    raise SystemExit("the next request reads " + repr(asks()))
+# A subagent still waits on its request after the main turn ended.
+for now in ("waiting_approval", "idle", "waiting_approval"):
+    log.append(WORKER, "state", {"state": now})
+if asks() != {"kind": "question", "text": "Rebase first?", "more": 1}:
+    raise SystemExit("a request open across an idle main thread reads " + repr(asks()))
+log.append(WORKER, "approval.resolved", {"request": "b", "decision": "answered"})
+wait_on("c", kind="file_change", title="/work/" + "deep/" * 60 + "pod.py")
+if not asks()["text"].endswith("/pod.py"):
+    raise SystemExit("an edit of a file on a long path reads " + repr(asks()))
+log.append(WORKER, "state", {"state": "exited"})
+wait_on("c", kind="command", title="rm -f x\n" + "y" * 900)
+if len(asks()["text"]) != 200 or not asks()["text"].startswith("rm -f x yy") or not asks()["titled"]:
+    raise SystemExit("a request left open by an ended process, or a script in full: " + repr(asks()))
 work.now = "working"
 if workflow_poll.poll(httpd)["work_choosing"]:
     raise SystemExit("a working work session still reads as waiting on a choice")

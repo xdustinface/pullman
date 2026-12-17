@@ -217,7 +217,7 @@ fetch = async (url, opts) => {
   // A session that may still be working says so, and Remove both turns red.
   for (const [what, set, reset] of [
     ["working", () => { WORK_ATTENTION = {}; }, () => { WORK_ATTENTION = { w1: 50 }; }],
-    ["waiting on a question or an approval", () => { WORK_CHOOSING = new Set(["w1"]); }, () => { WORK_CHOOSING = new Set(); }],
+    ["waiting on a question or an approval", () => { WORK_CHOOSING = { w1: { at: 50 } }; }, () => { WORK_CHOOSING = {}; }],
     ["running something in the background", () => { WORK_BACKGROUND = new Set(["w1"]); }, () => { WORK_BACKGROUND = new Set(); }],
     ["holding a plan for approval", () => { WORK_WAITS = { w1: { plan: true } }; }, () => { WORK_WAITS = {}; }],
   ]) {

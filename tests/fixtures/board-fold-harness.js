@@ -110,13 +110,13 @@ check("a session in the footer has one state at a time", () => {
     setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [{ ...RUN, ...run }] });
     set();
     const row = foldedRows(7);
-    WORK_CHOOSING = new Set();
+    WORK_CHOOSING = {};
     return ["Working", "Idle", "Retrying", "Waits for you", "Checking…", "Ended"].filter(w => row.includes(`</i><span>${w}`)).join()
       + (row.includes("Resume<svg") ? ", Resume" : ", Open");
   };
   eq(state({}), "Working, Open", "a running session");
   eq(state({}, () => { WORK_ATTENTION = { [RUN.id]: 50 }; }), "Idle, Open", "a session at its prompt");
-  eq(state({}, () => { WORK_ATTENTION = { [RUN.id]: 50 }; WORK_CHOOSING = new Set([RUN.id]); }), "Waits for you, Open", "a session on a menu");
+  eq(state({}, () => { WORK_ATTENTION = { [RUN.id]: 50 }; WORK_CHOOSING = { [RUN.id]: { at: 50 } }; }), "Waits for you, Open", "a session on a menu");
   eq(state({}, () => { WORK_ERRORS = { [RUN.id]: { text: "Connection error", at: 50, tries: 1, retry_at: 60, needs_you: false } }; }), "Retrying, Open", "a session the board retries after an API error");
   eq(state({ running: false, session_unknown: true }), "Checking…, Open", "a session list not read yet");
   eq(state({ running: false }), "Ended, Resume", "an ended session");
@@ -174,11 +174,11 @@ check("a question is asked on the open pull request, and by the run itself once 
   for (const [state, asked] of [["OPEN", false], ["MERGED", true]]) {
     setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
     STATE.pulls = [{ number: 7, state }];
-    WORK_CHOOSING = new Set([RUN.id]);
+    WORK_CHOOSING = { [RUN.id]: { at: 50 } };
     eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
     eq(panelHtml().includes("Waiting on a choice."), true, "its card in Work hid the question");
   }
-  WORK_CHOOSING = new Set();
+  WORK_CHOOSING = {};
 });
 
 check("an API error is asked on the open pull request, and by the run itself once that merged", () => {

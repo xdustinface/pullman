@@ -36,6 +36,8 @@ from .codex_driver import CodexDriver
 # not started again, and a Codex thread is resumed through the shared daemon.
 REJOIN = {agents.CLAUDE: ClaudeDriver.rejoin, agents.CODEX: CodexDriver.reattach}
 DRIVERS = {agents.CLAUDE: ClaudeDriver, agents.CODEX: CodexDriver}
+# The most characters a card is sent of a request's words, since a command can be a whole script.
+ASK_CHARS = 200
 # How long a failed start waits for its Claude host to exit, so the board may log the failure.
 FAILED_START_WAIT = 2.0
 
@@ -73,6 +75,40 @@ class Starting:
         return getattr(self.started(), name)
 
 
+class Followed:
+    """What a session's log says still runs or waits, read on from where the last read stopped."""
+
+    def __init__(self, path: Path):
+        self._tail = LogTail(path)
+        # The background workflows that have not ended.
+        self.runs: set[str] = set()
+        # The requests nobody has answered, by key, oldest first.
+        self.requests: dict[str, dict] = {}
+
+    def read(self) -> Followed:
+        for event in self._tail.read():
+            kind, state = event.get("type"), event.get("state")
+            if kind == "workflow":
+                (self.runs.add if event.get("status") == "running" else self.runs.discard)(
+                    event["run"]
+                )
+            elif kind == "approval.request":
+                self.requests[event["request"]] = event
+            elif kind == "approval.resolved":
+                self.requests.pop(event["request"], None)
+            elif kind == "state" and state in ("starting", "exited"):
+                # Both end with their process, which may have had no time to log that.
+                self.runs.clear()
+                self.requests.clear()
+        return self
+
+
+def _clipped(text: object) -> str:
+    """Returns `text` on one line of at most `ASK_CHARS` characters."""
+    line = " ".join(str(text or "").split())
+    return line if len(line) <= ASK_CHARS else line[: ASK_CHARS - 1].rstrip() + "…"
+
+
 class Drivers:
     """The driver sessions the board holds, by session name."""
 
@@ -84,8 +120,7 @@ class Drivers:
         # When each session last logged an event, and how many events woke its readers.
         self._last: dict[str, float] = {}
         self._version: dict[str, int] = {}
-        # Each session's log as far as it was read for workflows, and the runs not yet ended there.
-        self._workflows: dict[str, tuple[LogTail, set[str]]] = {}
+        self._followed: dict[str, Followed] = {}
 
     def reattach_all(self) -> None:
         """Joins every session the state directory holds that did not end."""
@@ -353,14 +388,36 @@ class Drivers:
         The state says nothing about it, since the conversation is idle meanwhile.
         """
         with self._changed:
-            tail, runs = self._workflows.setdefault(session, (LogTail(log_path(session)), set()))
-            for event in tail.read():
-                if event.get("type") == "workflow":
-                    (runs.add if event.get("status") == "running" else runs.discard)(event["run"])
-                elif event.get("type") == "state" and event.get("state") in ("starting", "exited"):
-                    # A run ends with its process, which may have had no time to log that.
-                    runs.clear()
-            return bool(runs)
+            return bool(self._follow(session).runs)
+
+    def _follow(self, session: str) -> Followed:
+        return self._followed.setdefault(session, Followed(log_path(session))).read()
+
+    def asked(self, session: str) -> dict | None:
+        """Returns the request `session` has waited on longest, for its card, or None.
+
+        `kind` is the request's kind, `at` when it was made, and `text` a question in full, what
+        a command is said to do, or else the request's title. `titled` marks that last case.
+        `reason` says why it was asked, and `more` counts a form's further questions.
+        """
+        with self._changed:
+            request = next(iter(self._follow(session).requests.values()), None)
+        if request is None:
+            return None
+        ask = {"kind": request.get("kind"), "at": request["at"]}
+        questions = request.get("questions") or []
+        if questions:
+            ask["text"] = questions[0].get("question") or _clipped(request.get("title"))
+            ask["more"] = len(questions) - 1
+            return ask
+        said = request.get("description")
+        ask.update(text=_clipped(said or request.get("title")), titled=not said)
+        if ask["titled"] and ask["kind"] == "file_change":
+            # The card shows the file's name, which clipping would cut off a long path.
+            ask["text"] = request.get("title") or ""
+        if request.get("reason"):
+            ask["reason"] = _clipped(request["reason"])
+        return ask
 
     def version(self, session: str) -> int:
         with self._changed:

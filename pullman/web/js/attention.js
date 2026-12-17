@@ -73,10 +73,23 @@ const NEED_KINDS = {
   approval: { tier: "blocked", lead: "Cycle budget spent.", verb: "Approve more" },
   contested: { tier: "blocked", lead: "Converge contested.", verb: "Take over" },
   menu: { tier: "blocked", lead: "Waiting on a choice.", verb: "Choose" },
+  command: { tier: "blocked", lead: "Approve a command:", verb: "Choose" },
+  file_change: { tier: "blocked", lead: "Approve an edit:", verb: "Choose" },
+  permissions: { tier: "blocked", lead: "Approve:", verb: "Choose" },
   error: { tier: "blocked", lead: "Stopped on an error.", verb: "Open" },
   plan: { tier: "blocked", lead: "Plan to approve.", verb: "Review plan" },
   merge: { tier: "ready", lead: "Ready to merge.", verb: "Merge…" },
 };
+
+/* What a session stopped on a choice asks, from the board's `asked`. A terminal's menu has no
+   `kind`, since the board only knows that one is open. */
+function choiceNeed(asked) {
+  const { kind, at, text, titled, reason, more } = asked;
+  if (kind === "question") return { kind, since: at, ask: agentAskSplit(text).ask, more };
+  if (!NEED_KINDS[kind]) return { kind: "menu", since: at, ask: "Its session stopped on a menu, an approval or a question." };
+  return { kind, since: at, ask: kind === "file_change" ? shortPath(text) : text, raw: true,
+    code: kind === "command" && titled, reason };
+}
 
 /* What an open pull request waits on the reader for, or null. A converge's own stop comes
    first, since it says what it asks. `session` is the session kind to open for it. A stacked
@@ -84,7 +97,7 @@ const NEED_KINDS = {
 function prNeed(pr) {
   const wf = WFLOW[String(pr.number)] || {};
   const cv = wf.converge && !wf.converge.stale ? wf.converge : {};
-  // The converge artifact's stamp dates only its own stop. A menu has no clock unless every session waits.
+  // The converge artifact's stamp dates only its own stop.
   const since = wf.attention || cv.at || null;
   if (cv.stop === "needs-input") {
     const asks = cv.questions || [];
@@ -106,9 +119,8 @@ function prNeed(pr) {
       ask: err.text };
   }
   if (wf.choosing) {
-    const work = workAsking(wf.choosing, t => WORK_CHOOSING.has(t.id));
-    return { kind: "menu", since: wf.attention || null, session: wf.choosing, todo: work ? work.id : "",
-      ask: "A session stopped on a menu, an approval or a question." };
+    const { session } = wf.choosing, work = workAsking(session, t => WORK_CHOOSING[t.id]);
+    return { ...choiceNeed(wf.choosing), session, todo: work ? work.id : "" };
   }
   const shown = wfDisplay(pr.number);
   if (shown && shown.rank === 0 && !isStacked(pr))
@@ -119,9 +131,8 @@ function prNeed(pr) {
 /* What a work card's session waits on the reader for, or null. */
 function workAsk(t) {
   if (ENDING_WORK.has(t.id)) return null;
+  if (WORK_CHOOSING[t.id]) return choiceNeed(WORK_CHOOSING[t.id]);
   const since = WORK_ATTENTION[t.id] || null;
-  if (WORK_CHOOSING.has(t.id))
-    return { kind: "menu", since, ask: "Its session stopped on a menu, an approval or a question." };
   const err = WORK_ERRORS[t.id];
   if (err && err.needs_you) return { kind: "error", since: since || err.at, ask: err.text };
   if ((WORK_WAITS[t.id] || {}).plan)
@@ -132,7 +143,7 @@ function workAsk(t) {
 /* The same for Needs you, where a pull request's card may already ask it. */
 function workNeed(t) {
   const ask = workAsk(t);
-  return ask && (ask.kind === "menu" || ask.kind === "error") && askedOnPR(t.id) ? null : ask;
+  return ask && ask.kind !== "plan" && askedOnPR(t.id) ? null : ask;
 }
 
 // Blocked before ready, then the longest waiting first. An ask with no clock goes last.
@@ -141,9 +152,15 @@ function needOrder(a, b) {
   return tier(a.need) - tier(b.need) || (a.need.since || Infinity) - (b.need.since || Infinity);
 }
 
-// The line a Needs you card leads with: what is asked, and for how long.
+// What is asked. A `raw` ask is a tool's own words rather than markdown.
+function askWords(need) {
+  return need.code ? `<code>${esc(need.ask)}</code>` : need.raw ? esc(need.ask) : mdInline(need.ask);
+}
+
+// The line a Needs you card leads with: what is asked, why, and for how long.
 function needAsk(need) {
-  return `<div class="nyask"><span class="q"><b>${esc(NEED_KINDS[need.kind].lead)}</b> ${mdInline(need.ask)}</span>${
+  const why = need.reason ? `<span class="why">${esc(need.reason)}</span>` : "";
+  return `<div class="nyask"><span class="q"><b>${esc(NEED_KINDS[need.kind].lead)}</b> ${askWords(need)}${why}</span>${
     need.since ? `<span class="age">${ageSpan(need.since, "", true)}</span>` : ""}</div>`;
 }
 

@@ -270,9 +270,13 @@ def poll(server) -> dict:
         if s.kind == sessions.WORK_KIND and waiting[s.name] is not None
     }
     choosing = {s.name for s in live_sessions if watch.choosing(s.name, now)}
-    work_choosing = sorted(
-        s.pr for s in live_sessions if s.kind == sessions.WORK_KIND and s.name in choosing
-    )
+    # What each of those asks. A terminal's menu is only known to be open, and since when.
+    asks = {name: server.drivers.asked(name) or {"at": waiting[name]} for name in choosing}
+    work_choosing = {
+        s.pr: asks[s.name]
+        for s in live_sessions
+        if s.kind == sessions.WORK_KIND and s.name in choosing
+    }
     # Todo id to the pull requests its sessions opened, so the page can fold the work card into
     # them. An absent id means "keep the work card where it is". A card whose session is parked
     # keeps its links, and so does a live session whose card was just removed.
@@ -291,8 +295,8 @@ def poll(server) -> dict:
     errors: dict[str, dict] = {}
     work_errors: dict[str, dict] = {}
     # A pull request with any session at a menu, which waits on the reader however busy the rest,
-    # to the kind of the session at the menu.
-    pr_choosing: dict[str, str] = {}
+    # to what that session asks and its kind.
+    pr_choosing: dict[str, dict] = {}
     for sess in live_sessions:
         pr = folded.get(sess.pr, [None])[0] if sess.kind == sessions.WORK_KIND else sess.pr
         error = server.error_retry.report(sess.name, now)
@@ -305,7 +309,7 @@ def poll(server) -> dict:
             errors[pr] = {**error, "session": sess.kind}
         pr_waiting.setdefault(pr, []).append(waiting[sess.name])
         if sess.name in choosing:
-            pr_choosing.setdefault(pr, sess.kind)
+            pr_choosing.setdefault(pr, {**asks[sess.name], "session": sess.kind})
         quiet = quiet_for[sess.name]
         # Zero means the output grew since the last poll.
         if not ended[sess.name] and quiet == 0.0:
@@ -375,7 +379,7 @@ def poll(server) -> dict:
         "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
         "busy": sorted(busy),
         "work_attention": work_attention,
-        # Todo ids whose work session waits on a choice: a menu, an approval or a question.
+        # Todo id to what its work session asks, for one at a menu, an approval or a question.
         "work_choosing": work_choosing,
         "work_errors": work_errors,
         # Todo ids on a merged or closed card whose work session rests at its prompt but may
