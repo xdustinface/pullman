@@ -389,8 +389,8 @@ function renderPRFiles(full = false) {
   // A pull request outside the board's read starts no read, so `PR_FILES` can hold the one viewed before.
   const mine = PR_FILES && PR_FILES.number === String(PRVIEW);
   if (!mine || (PR_FILES.loading && !PR_FILES.files)) {
-    const why = mine || prByNumber(PRVIEW) ? "Reading the files from GitHub…" : "This pull request is not in the board's current read.";
-    pane.innerHTML = `<div class="pvnarrow"><div class="empty">${why}</div></div>`;
+    pane.innerHTML = `<div class="pvnarrow">${mine || prByNumber(PRVIEW) || pullsPending() ? waitBlock("Reading the files from GitHub")
+      : NO_PULL}</div>`;
     return;
   }
   const files = PR_FILES.files;

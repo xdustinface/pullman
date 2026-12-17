@@ -320,11 +320,11 @@ fetchWithin = async url => {
   cards["up/x#2"] = { ...cards["up/x#1"], title: "second" };
   cards["up/x#3"] = { ...cards["up/x#1"], title: "third", author: "renovate", bot: true, avatars: {} };
   await hover(mention("up/x#2"));
-  check("until the answer it shows empty lines", /class="wait"/.test(pop.innerHTML), true);
+  check("until the answer it says GitHub is asked", /Asking GitHub/.test(pop.innerHTML), true);
   await hover(mention("up/x#3"));
   waiting.shift()();
   await settled();
-  check("a late answer does not land in another mention's popup", /class="wait"/.test(pop.innerHTML), true);
+  check("a late answer does not land in another mention's popup", /Asking GitHub/.test(pop.innerHTML), true);
   waiting.shift()();
   await settled();
   check("whose own answer does", text().includes("third"), true);

@@ -1124,18 +1124,18 @@ JS
     }
     OUT=$(draw_opening)
     expect "asked opening conversation" "a first read asks for the opening beside the whole conversation"
-    expect "early early | ann | Reading the reviews and timeline… null" "the description and reviewers show while the timeline is read"
+    expect "early early | ann | Reading the reviews and timeline null" "the description and reviewers show while the timeline is read"
     expect "then whole | ann | timeline" "and the whole read replaces them"
     expect "again conversation" "a read after a whole one asks for no opening"
     expect "late whole | ann | timeline" "an opening that lands after the whole read is dropped"
-    expect "no opening Reading the description… | Reading… | Reading the reviews and timeline…" "an opening that cannot be read says nothing"
+    expect "no opening Reading the description | Reading | Reading the reviews and timeline" "an opening that cannot be read says nothing"
     expect "no opening then whole | ann | timeline" "and the whole read draws as ever"
     expect "cut off early | ann | The reviews and timeline could not be read: GitHub did not answer." "a timeline that cannot be read leaves the description"
     expect "cut off then opening conversation early | ann | The reviews and timeline could not be read: GitHub did not answer." "also over the next try, which reads the opening again"
     expect "edited edited" "and the newer opening replaces the held one"
     expect "left other" "an opening that lands after another pull request was opened draws nothing there"
-    expect "ticked ticked | ann | Reading the reviews and timeline…" "a task of the description can be ticked before the timeline is there"
-    expect "overtaken ticked | ann | Reading the reviews and timeline… opening conversation" "and a read that began before the tick does not undo it"
+    expect "ticked ticked | ann | Reading the reviews and timeline" "a task of the description can be ticked before the timeline is there"
+    expect "overtaken ticked | ann | Reading the reviews and timeline opening conversation" "and a read that began before the tick does not undo it"
     expect "overtaken opening cleared" "nor does an opening that began before it"
 fi
 

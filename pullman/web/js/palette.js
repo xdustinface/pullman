@@ -177,7 +177,7 @@ async function readDescription(r, redraw) {
 function ghDescriptionHTML(number) {
   const { text, error } = GH_TEXTS.get(number) || {};
   if (error) return `<em>The description could not be read: ${esc(error)}.</em>`;
-  if (!text) return `<em>Reading the description…</em>`;
+  if (!text) return waitLine("Reading the description");
   // Task boxes are written from the pull request's or issue's own view only.
   return pvSaid(text) ? pvBody(text).replace(/ data-ghtask="\d+"/g, " disabled") : `<em>No description.</em>`;
 }
@@ -195,7 +195,7 @@ function ghOverviewHTML(r, acts = "") {
 function ghResultsHTML(query) {
   if (GH_SEARCH.state === "loading" || GH_SEARCH.query !== query) {
     return `<div class="ghnote"><span>Nothing on the board matches <b>${esc(query)}</b></span>
-      <span class="sp"></span><span class="mono" style="font-size:10.5px">asking GitHub…</span></div>`;
+      <span class="sp"></span>${waitLine("asking GitHub")}</div>`;
   }
   if (!GH_SEARCH.results.length) {
     return `<div class="ghnote"><span>Nothing matches <b>${esc(query)}</b>, here or on GitHub</span></div>`;

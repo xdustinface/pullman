@@ -48,7 +48,8 @@ document.querySelectorAll = sel => sel === "[data-pull-count]" ? [tab] : [];
   showDeck("pulls");
   check("opening the tab asks for the first page of the open ones",
     asked.length === 1 && asked[0].url === "/api/pulls?page=1&state=open&sort=updated", asked[0] && asked[0].url);
-  check("while asking, it says so", list().includes("Asking GitHub"));
+  check("while asking, it says so, undimmed",
+    /class="ghwait"/.test(list()) && !el("pull-list").classList.contains("reading"), list());
 
   answer(0, { ok: true, total: 60, page: 1, pages: 3, results: [row(1), row(2, { draft: true, review: "" }), row(7)] });
   await settle();

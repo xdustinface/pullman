@@ -240,12 +240,13 @@ function issueListHTML() {
       + `<button data-issue-fold="${esc(name)}" aria-expanded="${!shut}"><span class="icar">${shut ? "▸" : "▾"}</span>${esc(name)}<span class="mono">${list.length}</span></button></div>`
       + (shut ? "" : list.map(issueRowHTML).join(""));
   }).join("");
-  const none = reading ? `<div class="empty">Reading the issues from GitHub…</div>`
+  const none = reading ? waitBlock("Reading the issues from GitHub")
     : read.error ? ""
     : read.rows.length ? `<div class="empty">No issue matches. <button class="pvlink" data-issues="clear">Clear the search and filters</button></div>`
     : `<div class="empty">This repo has no ${closed ? "closed" : "open"} issues.</div>`;
   const more = closed && read.next && read.state !== "loading"
-    ? `<button class="rbtn closedmore" data-issues="more">Load more</button><div class="empty">The search and filters look at the ${read.rows.length} read so far.</div>` : "";
+    ? `<button class="rbtn closedmore" data-issues="more">Load more</button><div class="empty">The search and filters look at the ${read.rows.length} read so far.</div>`
+    : closed && reading && rows ? `<div class="empty">${waitLine("Reading more from GitHub")}</div>` : "";
   return error + (rows || none) + more;
 }
 
@@ -608,7 +609,8 @@ function renderIssueBar() {
   el("iv-title").title = i ? i.title : "";
   el("iv-gh").href = `https://github.com/${refBoardRepo()}/issues/${ISSUE_OPEN}`;
   issueWrite(el("iv-meta"), i ? refChip(i.state)
-    + `<span>opened ${issueAge(i.created)} ago by ${esc(i.author)}, ${i.comments} comment${i.comments === 1 ? "" : "s"}</span>` : "");
+    + `<span>opened ${issueAge(i.created)} ago by ${esc(i.author)}, ${i.comments} comment${i.comments === 1 ? "" : "s"}</span>`
+    : (ISSUE_READS.get(ISSUE_OPEN) || {}).error ? "" : waitLine("Reading the issue"));
   issueWrite(el("iv-acts"), i ? issueActsHTML(i) : "");
   // An issue opened from a mention may not be in the list.
   el("iv-step").hidden = !ISSUES_ON || !issuesShown().some(o => String(o.number) === ISSUE_OPEN);
@@ -622,7 +624,8 @@ function drawIssue() {
   const text = data && data.description;
   const head = i ? `${pvWho(i)} opened this issue ${pvAgo(i.created)}` : "<b>Description</b>";
   const body = text && (pvSaid(text) || TEXT_EDITING.has(text.id)) ? pvText(text)
-    : `<div class="empty">${text ? "This issue has no description." : error ? "The description could not be read." : "Reading the description…"}</div>`;
+    : !text && !error ? waitBlock("Reading the description")
+    : `<div class="empty">${text ? "This issue has no description." : "The description could not be read."}</div>`;
   const section = (name, html) => (html ? `<section><h4>${name}</h4>${html}</section>` : "");
   const links = refs => refs.map(ref => `<div class="pvsr">${issueLink(ref)}</div>`).join("");
   const pulls = data ? data.pulls : i && i.pull ? [i.pull] : [];
@@ -630,15 +633,16 @@ function drawIssue() {
   const children = (data && data.children) || [];
   const done = children.filter(c => c.state !== "issue_open").length;
   writeTexts(el("iv-tl"), `<div class="pvit">${pvAvatar((i && i.author) || "?", i && i.bot)}<div class="pvcard desc"><div class="pvcard-h">${head}${pvMore(text)}</div><div class="pvcard-b">${body}</div></div></div>
-      ${error ? `<div class="pvtlnote">${esc(error)}</div>` : data ? "" : `<div class="pvtlnote">Reading the timeline…</div>`}
+      ${error ? `<div class="pvtlnote">${esc(error)}</div>` : data ? "" : `<div class="pvtlnote">${waitLine("Reading the timeline")}</div>`}
       ${((data && data.timeline) || []).map(issueTimelineItem).join("")}`);
   drawIssueSay(i);
   focusDraft(caret);
+  const none = (read, words) => (read || error ? `<span class="t-mut">${words}</span>` : waitLine("Reading"));
   const edit = menu => ` <button class="pvlink" data-issue-menu="${menu}" data-issue-one="${ISSUE_OPEN}" aria-haspopup="true">Edit</button>`;
-  issueWrite(el("iv-side"), `${section("Pull requests", links(pulls) || `<div class="t-mut">None yet.</div>`)}
+  issueWrite(el("iv-side"), `${section("Pull requests", links(pulls) || none(data, "None yet."))}
       ${section("Work", i && issueWork(i.number) && `<div class="pvsr">${issueWorkChip(i.number)} ${esc(cardName(issueWork(i.number)))}</div>`)}
-      ${section(`Labels${edit("setlabel")}`, `<div class="pvchips">${((i && i.labels) || []).map(issueLabel).join("") || `<span class="t-mut">None yet.</span>`}</div>`)}
-      ${section(`Milestone${edit("setmilestone")}`, (i && i.milestone && esc(i.milestone)) || `<span class="t-mut">None.</span>`)}
+      ${section(`Labels${edit("setlabel")}`, `<div class="pvchips">${((i && i.labels) || []).map(issueLabel).join("") || none(i, "None yet.")}</div>`)}
+      ${section(`Milestone${edit("setmilestone")}`, (i && i.milestone && esc(i.milestone)) || none(i, "None."))}
       ${section("Part of", data && data.parent && links([data.parent]))}
       ${section(`Parts, ${done} of ${children.length} done`, links(children))}
       ${section("Looks related", near.length && links(near) + `<div class="t-faint">Same type and area.</div>`)}`);
