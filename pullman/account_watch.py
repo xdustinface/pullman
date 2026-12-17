@@ -23,6 +23,8 @@ class Watch:
     # The agent each of them runs, and when it hit its limit, in epoch seconds.
     agents: dict[str, str] = field(default_factory=dict)
     hit_at: dict[str, float] = field(default_factory=dict)
+    # The sessions any other API error stopped, by name.
+    errors: dict[str, account_moves.TurnError] = field(default_factory=dict)
 
 
 def _offers(server) -> list[dict]:

@@ -230,6 +230,58 @@ run("a stalled run says it stopped moving, and where",
          console.log("      expected: warn, rank 2"); console.log("      got:      " + d.tone + ", " + d.rank); }
 })();
 
+// A session an API error stopped. The board retries it, so it waits on nobody until no retry can
+// clear it, and the card never says "needs you" for a session with nothing to answer.
+(function () {
+  const offline = "API Error: Can't reach the API server (ENOTFOUND)";
+  const stuck = { stage: "converge", running: true, phase: "fix", at: NOW - 15 * 3600 };
+  const check = (name, ok, got) => {
+    if (ok) { console.log("  ok  " + name); return; }
+    fails++; console.log("  FAIL " + name); console.log("      got:      " + JSON.stringify(got));
+  };
+  run("a session an API error stopped says so, and when the board prompts it next",
+    { converge_session: "stalled", converge: stuck,
+      api_error: { text: offline, at: NOW - 120, tries: 1, retry_at: NOW + 180, needs_you: false } },
+    "stopped on an API error, retrying in 3m, tried 1 time");
+  run("and once prompted, that it was told to carry on",
+    { converge_session: "stalled", converge: stuck,
+      api_error: { text: offline, at: NOW - 120, tries: 2, retry_at: null, needs_you: false } },
+    "stopped on an API error, told to carry on, tried 2 times");
+  run("one no retry clears names the error",
+    { converge_session: "stalled", converge: stuck,
+      api_error: { text: "Not logged in · Please run /login", at: NOW - 120, tries: 0, retry_at: null, needs_you: true } },
+    "stopped on an API error: Not logged in · Please run /login");
+  WFLOW = { "1": { converge_session: "stalled", converge: stuck,
+                   api_error: { text: offline, at: NOW - 120, tries: 3, retry_at: null, needs_you: true } } };
+  check("and its strip escapes the error text once",
+    wfStrip(1) === `<div class="wfstrip t-bad">stopped on an API error: API Error: Can&#39;t reach the API server (ENOTFOUND)</div>`,
+    wfStrip(1));
+  const pr = { number: 1, state: "OPEN" };
+  WFLOW = { "1": { converge_session: "stalled", converge: stuck,
+                   api_error: { text: offline, at: NOW - 120, tries: 1, retry_at: NOW + 180, needs_you: false } } };
+  let step = reviewStep(pr);
+  check("its Review step reads retrying, not needs you", step.word === "retrying" && step.tone === "warn", step);
+  check("and it stays out of Needs you", prNeed(pr) === null, prNeed(pr));
+  WFLOW = { "1": { converge_session: "stalled", converge: stuck, attention: NOW - 600, api_error: {
+    text: "Not logged in · Please run /login", at: NOW - 120, tries: 0, retry_at: null, needs_you: true, session: "converge" } } };
+  const need = prNeed(pr);
+  check("an error no retry clears goes to Needs you with its text, opening the session it stopped",
+    need && need.kind === "error" && need.ask === "Not logged in · Please run /login"
+      && need.session === "converge" && need.since === NOW - 600, need);
+  step = reviewStep(pr);
+  check("and its Review step reads stopped", step.word === "stopped" && step.tone === "bad", step);
+  WFLOW = { "1": { converge_session: "stalled", converge: stuck } };
+  step = reviewStep(pr);
+  check("a run gone quiet with no error reads stalled, not needs you", step.word === "stalled", step);
+  WORK_ERRORS = { t1: { text: "Not logged in", at: NOW - 120, needs_you: true } };
+  const work = workAsk({ id: "t1" });
+  check("a work card's session stopped on such an error asks too",
+    work && work.kind === "error" && work.ask === "Not logged in" && work.since === NOW - 120, work);
+  WORK_ERRORS = { t1: { text: offline, at: NOW - 120, needs_you: false } };
+  check("but not while the board still retries it", workAsk({ id: "t1" }) === null, workAsk({ id: "t1" }));
+  WORK_ERRORS = {};
+})();
+
 // A run queued for a device holds no build lane, so the card names the wait.
 (function () {
   STATE.pulls = [{ number: 1, worktree: "/repo/wt/one" }];

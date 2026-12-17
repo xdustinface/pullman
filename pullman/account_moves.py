@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 from . import agents, attention, conversations, sessions, todos
 from .agent_driver import BUSY_STATES, is_number, last_turn
@@ -423,7 +424,8 @@ def turn_open(path: Path, agent: str = agents.CLAUDE) -> bool | None:
                 continue
             # Claude holds its queue until a usage limit resets, so nothing queued behind
             # one starts a turn.
-            if queued > 0 and not (kind == "assistant" and _limit_error(entry)):
+            limited = kind == "assistant" and _LIMIT_TEXT.match(_api_error(entry) or "")
+            if queued > 0 and not limited:
                 return True
             if text.startswith(_INTERRUPTED):
                 return False
@@ -437,17 +439,25 @@ def turn_open(path: Path, agent: str = agents.CLAUDE) -> bool | None:
 # resets 6am" or "You've reached your Fable limit". Login and network failures read differently.
 _LIMIT_TEXT = re.compile(r"you[’']ve (hit|reached) your\b.*\blimit\b", re.IGNORECASE)
 
+
+class TurnError(NamedTuple):
+    """An API error that ended a conversation's latest turn: when, its text, and whether it is
+    the account's usage limit."""
+
+    at: float
+    text: str
+    limit: bool
+
+
 # Each transcript's last answer, keyed by path and holding its size and change time.
-_limit_seen: dict[str, tuple[tuple[int, int], tuple[float, str] | None]] = {}
+_error_seen: dict[str, tuple[tuple[int, int], TurnError | None]] = {}
 
 
-def limit_hit(
-    path: Path, agent: str = agents.CLAUDE, log: bool = False
-) -> tuple[float, str] | None:
-    """Returns when and how a usage limit cut the conversation off, or None.
+def last_error(path: Path, agent: str = agents.CLAUDE, log: bool = False) -> TurnError | None:
+    """Returns the API error that ended the conversation, or None.
 
     `path` is a Claude transcript, or a Codex rollout when `agent` is Codex. With `log` it is a
-    driver session's event log, of either agent. Counts only when the limit error is the
+    driver session's event log, of either agent. Counts only when the error is the
     conversation's last word, so an answer after it clears it. Remembered per file until it
     changes.
     """
@@ -456,30 +466,36 @@ def limit_hit(
     except OSError:
         return None
     key = (stat.st_size, stat.st_mtime_ns)
-    seen = _limit_seen.get(str(path))
+    seen = _error_seen.get(str(path))
     if seen is not None and seen[0] == key:
         return seen[1]
-    if log:
-        read = _driver_limit
-    else:
-        read = _last_codex_limit if agent == agents.CODEX else _last_limit_error
+    read = _driver_error if log else _last_codex_error if agent == agents.CODEX else _last_api_error
     try:
         found = read(path)
     except OSError:
         return None
-    _limit_seen[str(path)] = (key, found)
+    _error_seen[str(path)] = (key, found)
     return found
 
 
-def _limit_error(entry: dict) -> str | None:
-    """Returns the text of an assistant entry that is a usage-limit error, or None."""
+def limit_hit(
+    path: Path, agent: str = agents.CLAUDE, log: bool = False
+) -> tuple[float, str] | None:
+    """Returns when and how a usage limit cut the conversation off, or None."""
+    found = last_error(path, agent, log)
+    return (found.at, found.text) if found and found.limit else None
+
+
+def _api_error(entry: dict) -> str | None:
+    """Returns the text of an assistant entry the CLI wrote for a failed request, or None."""
+    if not entry.get("isApiErrorMessage"):
+        return None
     content = (entry.get("message") or {}).get("content")
     first = content[0] if isinstance(content, list) and content else {}
-    text = str(first.get("text", "")) if isinstance(first, dict) else ""
-    return text if entry.get("isApiErrorMessage") and _LIMIT_TEXT.match(text) else None
+    return str(first.get("text", "")) if isinstance(first, dict) else ""
 
 
-def _last_limit_error(path: Path) -> tuple[float, str] | None:
+def _last_api_error(path: Path) -> TurnError | None:
     for entry in entries_from_end(path):
         kind = entry.get("type")
         if kind not in ("user", "assistant"):
@@ -489,29 +505,28 @@ def _last_limit_error(path: Path) -> tuple[float, str] | None:
             if entry.get("isMeta") or _user_text(message).startswith(_LOCAL_COMMAND_PREFIXES):
                 continue
             return None
-        text = _limit_error(entry)
+        text = _api_error(entry)
         if text is None:
             return None
         at = conversations.entry_time(entry)
         # Without a time it cannot be told apart from an error before the last restart.
-        return None if at is None else (at, text)
+        return None if at is None else TurnError(at, text, bool(_LIMIT_TEXT.match(text)))
     return None
 
 
-def _driver_limit(path: Path) -> tuple[float, str] | None:
-    """Returns when and how a usage limit ended a driver session's latest turn, or None.
+def _driver_error(path: Path) -> TurnError | None:
+    """Returns the error that ended a driver session's latest turn, or None.
 
     Claude names its limit in the turn's error. Codex's wording cannot be relied on, so a failed
-    turn whose `usage` events show a window used up counts too.
+    turn whose `usage` events show a window used up counts as a limit too.
     """
     events = last_turn(path)
     end = next((e for e in reversed(events) if e.get("type") == "turn.end"), None)
     if end is None or end.get("status") != "failed" or not is_number(end.get("at")):
         return None
     error = str(end.get("error") or "")
-    if _LIMIT_TEXT.match(error) or _used_up(events, end["at"]):
-        return float(end["at"]), error
-    return None
+    limit = bool(_LIMIT_TEXT.match(error)) or _used_up(events, end["at"])
+    return TurnError(float(end["at"]), error, limit)
 
 
 def _used_up(events: list[dict], at: float) -> bool:
@@ -530,11 +545,12 @@ def _used_up(events: list[dict], at: float) -> bool:
 _CODEX_WENT_ON = frozenset({"user_message", "agent_message", "task_started"})
 
 
-def _last_codex_limit(path: Path) -> tuple[float, str] | None:
-    """Returns when and how Codex's usage limit ended its rollout, or None.
+def _last_codex_error(path: Path) -> TurnError | None:
+    """Returns the error that ended Codex's rollout, or None.
 
-    Codex files the limit as an `error` event. Its `rate_limit_reached_type` cannot be relied
-    on, so `codex_error_info` decides. Bookkeeping after it, such as `task_complete`, is skipped.
+    Codex files a failed turn as an `error` event. Its `rate_limit_reached_type` cannot be
+    relied on, so `codex_error_info` tells the usage limit. Bookkeeping after it, such as
+    `task_complete`, is skipped.
     """
     for entry in entries_from_end(path):
         if entry.get("type") == "response_item":
@@ -547,10 +563,9 @@ def _last_codex_limit(path: Path) -> tuple[float, str] | None:
             return None
         if kind != "error":
             continue
-        if payload.get("codex_error_info") != "usage_limit_exceeded":
-            return None
         at = conversations.entry_time(entry)
-        return None if at is None else (at, str(payload.get("message") or ""))
+        limit = payload.get("codex_error_info") == "usage_limit_exceeded"
+        return None if at is None else TurnError(at, str(payload.get("message") or ""), limit)
     return None
 
 

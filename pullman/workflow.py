@@ -410,13 +410,15 @@ def snapshot(
     work_sessions: dict[str, str] | None = None,
     attention_since: dict[str, float] | None = None,
     choosing: dict[str, str] | None = None,
+    errors: dict[str, dict] | None = None,
 ) -> dict:
     """Returns workflow state per pull request number, for the page.
 
     `live_reviews` maps a number to its running review pane's text. `converge_sessions` and
     `work_sessions` map a number to its session's state (`running`, `idle`, `stalled` or
     `ended`). `choosing` maps a number with a session waiting on a choice, such as a menu, to
-    that session's kind.
+    that session's kind. `errors` maps a number with a session an API error stopped to what
+    `error_retry` reports about it.
     A pull request with nothing going on is absent.
     """
     converge_sessions = converge_sessions or {}
@@ -495,6 +497,8 @@ def snapshot(
             entry["attention"] = stalled
         if pr in choosing:
             entry["choosing"] = choosing[pr]
+        if errors and pr in errors:
+            entry["api_error"] = errors[pr]
 
         run = pull.get("pr_run") or {}
         if run:

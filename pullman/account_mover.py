@@ -34,10 +34,13 @@ LOGIN_CHECK_SECONDS = 30.0
 # Polls follow each other at once, so transcripts are checked for a usage limit less often.
 LIMIT_CHECK_SECONDS = 10.0
 
+CARRY_ON = (
+    "Check where you were and carry on with what was interrupted, restarting any subagent"
+    " or workflow that died with it."
+)
 CARRY_ON_PROMPT = (
     "Your last turn was cut off by the account's usage limit. You are on a fresh account"
-    " now. Check where you were and carry on with what was interrupted, restarting any subagent"
-    " or workflow that died with it."
+    f" now. {CARRY_ON}"
 )
 
 
@@ -80,7 +83,7 @@ def advance_account_move(
                 held[name] = "restarting now"
                 continue
             sess = by_name.get(name)
-            driver = _driver(server, name, facts)
+            driver = driver_of(server, name, facts)
             if sess is None or (driver is None and name not in facts):
                 # Whatever reopens it starts a new agent, which reads the new login.
                 done.append(name)
@@ -210,11 +213,12 @@ def adopt_outside_switch(
 
 
 def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[dict] | None):
-    """Finds the sessions a usage limit cut off, and owes a move to those on the old account.
+    """Finds the sessions an API error stopped, and owes a move to those a usage limit cut off
+    on the old account.
 
     A limit error older than the agent running now was cleared by a restart since, so the
-    session is not cut off. A driver session's limit comes from its event log. Returns the
-    process table if read.
+    session is not cut off. Any other error goes to `account_watch.errors`. A driver session's
+    error comes from its event log. Returns the process table if read.
     """
     watch = server.account_watch
     now = time.time()
@@ -224,25 +228,28 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
     repo_root = server.board.cfg.repo_root
     # Each session's agent, and when the limit cut it off.
     hits: dict[str, tuple[str, float]] = {}
+    errors: dict[str, account_moves.TurnError] = {}
     cut: dict[str, str] = {}
     for sess in live_sessions:
-        driver = _driver(server, sess.name, facts)
+        driver = driver_of(server, sess.name, facts)
         if driver is not None:
-            hit = account_moves.limit_hit(log_path(sess.name), log=True)
-            if hit:
-                hits[sess.name] = (driver.agent, hit[0])
+            agent = driver.agent
+            error = account_moves.last_error(log_path(sess.name), log=True)
+        elif sess.name not in facts or facts[sess.name][0]:
             continue
-        if sess.name not in facts or facts[sess.name][0]:
-            continue
-        launched_in, _ = engine.launched(sess.name)
-        try:
-            agent = agents.of_conversation(workflow.claude_id(sess.pr, sess.kind))
-            transcript = launched_in and conversation_file(sess, launched_in, repo_root)
-        except UnreadableState:
-            continue
-        hit = transcript and account_moves.limit_hit(transcript, agent)
-        if hit:
-            hits[sess.name] = (agent, hit[0])
+        else:
+            launched_in, _ = engine.launched(sess.name)
+            try:
+                agent = agents.of_conversation(workflow.claude_id(sess.pr, sess.kind))
+                transcript = launched_in and conversation_file(sess, launched_in, repo_root)
+            except UnreadableState:
+                continue
+            error = transcript and account_moves.last_error(transcript, agent)
+        if error and error.limit:
+            hits[sess.name] = (agent, error.at)
+        elif error:
+            errors[sess.name] = error
+    watch.errors = errors
     watch.agents = {name: agent for name, (agent, _) in hits.items()}
     watch.hit_at = {name: hit_at for name, (_, hit_at) in hits.items()}
     if not hits:
@@ -250,7 +257,7 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         return rows
     rows = rows or account_moves.process_table()
     for name, (agent, hit_at) in hits.items():
-        driver = _driver(server, name, facts)
+        driver = driver_of(server, name, facts)
         started, previous = _started(server, engine, name, driver, agent, rows)
         if started is None:
             cut[name] = account_watch.CUT_UNKNOWN
@@ -355,7 +362,7 @@ def move_in_background(
                 term_manager.close(sess.name)
                 move_session(engine, sess, repo_root, launched_in, agent_command)
             account_moves.settle(moved=[sess.name])
-            if carry_on and not _carry_on(server, engine, sess.name, driven):
+            if carry_on and not prompt_to_carry_on(server, engine, sess.name, driven):
                 account_moves.note_unprompted(sess.name)
         except (ActionError, AgentError, sessions.SessionError, OSError) as exc:
             account_moves.settle(left={sess.name: f"the restart failed: {exc}"})
@@ -366,19 +373,21 @@ def move_in_background(
     threading.Thread(target=run, name="board-account-move", daemon=True).start()
 
 
-def _carry_on(server, engine, name: str, driven: bool) -> bool:
-    """Tells a restarted session to carry on with its cut-off turn. Whether the prompt landed."""
+def prompt_to_carry_on(
+    server, engine, name: str, driven: bool, text: str = CARRY_ON_PROMPT
+) -> bool:
+    """Tells a session to carry on with its cut-off turn. Whether the prompt landed."""
     if not driven:
         engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-        return engine.send_prompt(name, CARRY_ON_PROMPT)
+        return engine.send_prompt(name, text)
     try:
-        send_to_driver(server.drivers.running(name), CARRY_ON_PROMPT)
+        send_to_driver(server.drivers.running(name), text)
     except (ActionError, AgentError):
         return False
     return True
 
 
-def _driver(server, name: str, facts: dict):
+def driver_of(server, name: str, facts: dict):
     """Returns the driver running the session `name`, or None for a terminal session.
 
     A session open in both views is read from its terminal, as the poll reads it.

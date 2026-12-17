@@ -43,6 +43,7 @@ The operator decides which pull requests you work on, by moving its card into th
 
 Each line names what its pull request needs. Do that once per head, and record it in `state.json` so a later pass does not repeat it. A converge's stop, its open questions and what it still owes are in the pull request's `pr_run` in `/api/state`. When the board refuses an action, put its reason in `needs_you` once.
 
+- **its session stopped on an API error the board gave up retrying**: the board prompts a session an API error stopped to carry on, a few times over about two hours. When the error is the network or the API failing, your own pass shows the API answers again, so message that session to carry on with its interrupted turn. When it is the login, the account, billing or a conversation too long to send, put it in `needs_you` with the error.
 - **conflicts with** the trunk: ask the board to rebase it. When the board refuses because another of its sessions holds the worktree, message that session to rebase onto the trunk and push. Once the rebase is pushed, start its converge again, because nobody has reviewed the rebased code.
 - **not converged yet**: start its converge through the board.
 - **converging**, or **converge waits on a red** trunk: leave it. The board restarts the second one once the trunk is fixed.

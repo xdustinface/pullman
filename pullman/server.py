@@ -44,6 +44,7 @@ from . import (
     conversations,
     coordinator,
     drivers,
+    error_retry,
     features,
     restart,
     sessions,
@@ -238,6 +239,7 @@ class BoardServer(ThreadingHTTPServer):
         self.background: dict[str, bool] = {}
         self.background_checked_at = 0.0
         self.account_watch = account_watch.Watch()
+        self.error_retry = error_retry.Watch()
         # The argv the board execs once it stops serving, and what it runs.
         self.restart: tuple[list[str], str] | None = None
         self.restart_lock = threading.Lock()
@@ -701,6 +703,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             gh.trunk if gh else "main",
             time.time(),
             gh.trunk_patterns if gh else (),
+            board.stopped_on_error,
         )
         prompt = coordinator.launch_message(
             lines, todos.main_checkout(board.cfg.repo_root), merge=coordinator.merging(cfg)

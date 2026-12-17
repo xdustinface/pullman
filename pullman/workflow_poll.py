@@ -17,6 +17,7 @@ from . import (
     backends,
     backlog,
     conversations,
+    error_retry,
     labels,
     merged_cards,
     opened_prs,
@@ -167,6 +168,9 @@ def poll(server) -> dict:
         )
     )
     live_sessions = [s for s in live_sessions if s.name not in gone]
+    # A session the board is getting going again after an API error waits on nobody.
+    for name in error_retry.advance(server, engine, live_sessions, facts, waiting, now):
+        waiting[name] = None
     work_attention = {
         s.pr: waiting[s.name]
         for s in live_sessions
@@ -190,13 +194,22 @@ def poll(server) -> dict:
     linked = {n for c in started for n in (*labelled_prs(c), *(opened.get(c) or {}))}
     finished = server.board.finished_prs(linked, set(by_pr))
     pr_waiting: dict[str, list[float | None]] = {}
+    # The API error each pull request's or work card's session stopped on, by number or todo id.
+    errors: dict[str, dict] = {}
+    work_errors: dict[str, dict] = {}
     # A pull request with any session at a menu, which waits on the reader however busy the rest,
     # to the kind of the session at the menu.
     pr_choosing: dict[str, str] = {}
     for sess in live_sessions:
         pr = folded.get(sess.pr, [None])[0] if sess.kind == sessions.WORK_KIND else sess.pr
+        error = server.error_retry.report(sess.name, now)
+        if error and sess.kind == sessions.WORK_KIND:
+            work_errors[sess.pr] = error
         if pr not in by_pr:
             continue
+        # One that waits on the reader outranks one the board still retries.
+        if error and (pr not in errors or error["needs_you"]):
+            errors[pr] = {**error, "session": sess.kind}
         pr_waiting.setdefault(pr, []).append(waiting[sess.name])
         if sess.name in choosing:
             pr_choosing.setdefault(pr, sess.kind)
@@ -254,7 +267,12 @@ def poll(server) -> dict:
         and all(h is not None for h in held)
         and not trunkred.waiting_on_trunk(by_pr.get(pr))
     }
-    snapshot = workflow.snapshot(pulls, live, converge, idle, work, attention_by_pr, pr_choosing)
+    snapshot = workflow.snapshot(
+        pulls, live, converge, idle, work, attention_by_pr, pr_choosing, errors
+    )
+    server.board.stopped_on_error = {
+        pr: error["text"] for pr, error in errors.items() if error["needs_you"]
+    }
     return {
         "workflow": snapshot,
         "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
@@ -262,6 +280,7 @@ def poll(server) -> dict:
         "work_attention": work_attention,
         # Todo ids whose work session waits on a choice: a menu, an approval or a question.
         "work_choosing": work_choosing,
+        "work_errors": work_errors,
         # Todo ids on a merged or closed card whose work session rests at its prompt but may
         # still run something.
         "work_background": background_work(server, engine, resting, driver_facts, now),

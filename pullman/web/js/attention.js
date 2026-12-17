@@ -73,6 +73,7 @@ const NEED_KINDS = {
   approval: { tier: "blocked", lead: "Cycle budget spent.", verb: "Approve more" },
   contested: { tier: "blocked", lead: "Converge contested.", verb: "Take over" },
   menu: { tier: "blocked", lead: "Waiting on a choice.", verb: "Choose" },
+  error: { tier: "blocked", lead: "Stopped on an error.", verb: "Open" },
   plan: { tier: "blocked", lead: "Plan to approve.", verb: "Review plan" },
   merge: { tier: "ready", lead: "Ready to merge.", verb: "Merge…" },
 };
@@ -94,11 +95,18 @@ function prNeed(pr) {
     return { kind: "approval", since, session: "converge", ask: "Approve more cycles, or take the branch over." };
   if (cv.stop === "not-converging")
     return { kind: "contested", since, session: "converge", ask: "Its fixes keep being undone. Decide it yourself rather than re-run it." };
+  // A work session folded into this card is not one of the pull request's own sessions, so
+  // its card is what opens it. The server files a work session under its first pull request only.
+  const workAsking = (session, asks) => session === "work"
+    && foldedTodos(pr.number).find(t => asks(t) && workPRs(t.id)[0] === String(pr.number));
+  const err = wf.api_error;
+  if (err && err.needs_you) {
+    const work = workAsking(err.session, t => (WORK_ERRORS[t.id] || {}).needs_you);
+    return { kind: "error", since: wf.attention || err.at, session: err.session || "", todo: work ? work.id : "",
+      ask: err.text };
+  }
   if (wf.choosing) {
-    // A work session folded into this card is not one of the pull request's own sessions, so
-    // its card is what opens it. The server files a work session under its first pull request only.
-    const work = wf.choosing === "work"
-      && foldedTodos(pr.number).find(t => WORK_CHOOSING.has(t.id) && workPRs(t.id)[0] === String(pr.number));
+    const work = workAsking(wf.choosing, t => WORK_CHOOSING.has(t.id));
     return { kind: "menu", since: wf.attention || null, session: wf.choosing, todo: work ? work.id : "",
       ask: "A session stopped on a menu, an approval or a question." };
   }
@@ -114,6 +122,8 @@ function workAsk(t) {
   const since = WORK_ATTENTION[t.id] || null;
   if (WORK_CHOOSING.has(t.id))
     return { kind: "menu", since, ask: "Its session stopped on a menu, an approval or a question." };
+  const err = WORK_ERRORS[t.id];
+  if (err && err.needs_you) return { kind: "error", since: since || err.at, ask: err.text };
   if ((WORK_WAITS[t.id] || {}).plan)
     return { kind: "plan", since, ask: "The plan is written and waits for your approval." };
   return null;
@@ -122,7 +132,7 @@ function workAsk(t) {
 /* The same for Needs you, where a pull request's card may already ask it. */
 function workNeed(t) {
   const ask = workAsk(t);
-  return ask && ask.kind === "menu" && askedOnPR(t.id) ? null : ask;
+  return ask && (ask.kind === "menu" || ask.kind === "error") && askedOnPR(t.id) ? null : ask;
 }
 
 // Blocked before ready, then the longest waiting first. An ask with no clock goes last.
@@ -151,7 +161,7 @@ function needAct(need, attrs) {
 function needsColumn(items) {
   if (!items.length) {
     return `<div class="empty"><b>Nothing needs you.</b><br>A question, a permission prompt,
-      a plan to approve or a pull request ready to land shows up here.</div>`;
+      a plan to approve, an error the board cannot retry, or a pull request ready to land shows up here.</div>`;
   }
   const card = ({ pr, todo, need }) => {
     const tier = NEED_KINDS[need.kind].tier === "ready" ? "nyr" : "nyb";

@@ -92,6 +92,9 @@ print("dormant-running", line(updated_ts=now - 8 * 86400, pr_run={"running": Tru
 print("stacked", line(base="feat/parent"), line(base="feat/parent", handed=True), "|", line(base=None))
 print("conflict", line(mergeable="CONFLICTING"))
 print("died", line(pr_run={"dead": True}))
+stopped = "API Error: Can't reach the API server (ENOTFOUND)"
+print("erred", coordinator.classify(pull(1, pr_run={"running": True}), "dev", now, error=stopped))
+print("erred-digest", coordinator.digest([pull(1), pull(2)], "dev", now, errors={"2": stopped}))
 print("asks", line(pr_run={"stop": "needs-input", "questions": ["Widen it?"]}))
 print("red", line(pr_run={"stop": "base-broken"}))
 print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdict="blocked"))
@@ -116,6 +119,7 @@ every = [line(mergeable="CONFLICTING"), line(pr_run={"dead": True}),
          line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}),
          line(pr_run={"verdict": "READY"}), line(pr_run={"verdict": "READY"}, bucket="green"),
          line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}), line(),
+         coordinator.classify(pull(1), "dev", now, error=stopped),
          *coordinator.changes({"9": "#9 gone"}, {})]
 brief = (pathlib.Path(coordinator.__file__).parent / "prompts" / "coordinator.md").read_text()
 section = brief.split("## What each line asks of you")[1].split("\n## ")[0]
@@ -134,6 +138,10 @@ expect "dormant-running #1 converging" "unless a converge is running on it"
 expect "stacked None None | #1 @abcdef123 not converged yet" "a stacked pull request is out of scope even when handed over, and one whose base is unknown is not stacked"
 expect "conflict #1 @abcdef123 conflicts with dev: rebase it" "a conflict asks for a rebase"
 expect "died #1 @abcdef123 converge died mid-run: restart it" "a dead converge asks for a restart"
+expect "erred #1 @abcdef123 its session stopped on an API error the board gave up retrying: API Error: Can't reach the API server (ENOTFOUND)" \
+	"an API error the board gave up retrying is carried in its line, over the converge it stopped that still reads running"
+expect "erred-digest {'1': '#1 @abcdef123 not converged yet', '2': \"#2 @abcdef123 its session stopped on an API error the board gave up retrying: API Error: Can't reach the API server (ENOTFOUND)\"}" \
+	"and only the pull request whose session it stopped gets that line"
 expect "asks #1 @abcdef123 converge asks: Widen it?" "a converge's question is carried in its line"
 expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it once fixed" "a converge waiting on dev is left to the board"
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
