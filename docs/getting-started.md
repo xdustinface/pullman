@@ -9,10 +9,10 @@ This guide takes you from nothing to a running board for one repo. The examples 
 - **The [GitHub CLI](https://cli.github.com/)**, logged in with `gh auth login`. The merge queue reads your pull requests through it.
 - **macOS or Linux.**
 
-For sessions, the part of Pullman that runs Claude for you:
+For coding agent sessions, install the agent you want to use.
 
 - **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session in a terminal, so a session outlives the board and the browser tab. Only the terminal view needs it: with **Agent view** chosen under Session view in Settings, sessions run without zmx.
-- **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)**, the `claude` command, logged in. Codex is optional: once it is installed, its models join the model picker.
+- **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** or **[Codex](https://github.com/openai/codex)**, installed and signed in. Choose the model for a session on the board.
 
 Without zmx the board still shows everything it reads, and sessions run once you choose **Agent view** in Settings. A terminal launch refuses.
 
@@ -33,7 +33,9 @@ The rest of this guide writes `pullman`. Read it as `python3 ~/pullman` if you d
 
 ## Your first config
 
-In the root of your checkout, create `.pullman.toml`:
+From the project you want to watch, run `pullman init --personal` to detect the repository and default branch and write `~/.config/pullman/rocket.toml`. Press Enter to keep the default Claude permission prompts. Run `pullman doctor` to check your setup.
+
+To share the config with your team, use `pullman init` without `--personal` instead. You can also write a minimal `.pullman.toml` in the root of the main checkout yourself.
 
 ```toml
 name = "rocket"
@@ -50,10 +52,10 @@ Commit the file if your team shares it, or keep it out of the repo. Pullman look
 
 1. The file `--config` names.
 2. The file `PULLMAN_CONFIG` names.
-3. `.pullman.toml` at the root of the checkout you start it in.
+3. `.pullman.toml` at the root of the main checkout.
 4. `~/.config/pullman/<repo>.toml`, where `<repo>` is the directory name of the repo's main checkout, here `~/.config/pullman/rocket.toml`.
 
-A personal file in `~/.config/pullman/` configures the main checkout it is named after, so a board started from any linked worktree of that repo finds it too.
+When a shared config exists, Pullman merges [personal overrides](configuration.md#where-the-file-lives) over it. A standalone personal file in `~/.config/pullman/` configures the main checkout it is named after, so a board started from any linked worktree of that repo finds it too.
 
 [`pullman/board.example.toml`](../pullman/board.example.toml) lists every key with its default and what it does. [Configuration](configuration.md) explains each section.
 
@@ -109,9 +111,9 @@ Which pull requests count as ready depends on the verdict source, `[github] verd
 
 ## Sessions
 
-A session is a Claude Code conversation that the board starts and zmx holds. Every pull request gets one long-lived session, named `<name>-pr-<number>`, that you open from its card. Work you start from a prompt gets a session of its own, `<name>-work-<id>`, in the main checkout. Ask is a single standing session, `<name>-ask`, for quick questions.
+A session is a conversation with a coding agent. The board can display it in a terminal or in Agent view. Every pull request gets one long-lived session, named `<name>-pr-<number>`, that you open from its card. Work you start from a prompt gets a session of its own, `<name>-work-<id>`, in the main checkout. Ask is a single standing session, `<name>-ask`, for quick questions.
 
-The terminal for a session opens inside the page. On macOS the board can also open it in an iTerm window. On Linux, name your terminal emulator in `[sessions] terminal` to get the same.
+In Terminal view, zmx keeps the session alive when you close the board. The terminal opens inside the page. On macOS the board can also open it in an iTerm window. On Linux, name your terminal emulator in `[sessions] terminal` to get the same.
 
 By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
 
@@ -134,7 +136,15 @@ preset = "pullman"
 prefix = "/pullman:pr "
 ```
 
-A button types its command into the pull request's session exactly as written, so the commands must exist for the agent you run. The `pullman` preset needs the plugin, which you install from your clone:
+A button types its command into the pull request's session exactly as written, so the commands must exist for the agent you run. The `pullman` preset needs the plugin.
+
+To turn a feature off again without deleting its section, set `enabled = false` in it. See [Configuration](configuration.md) for every section.
+
+## Pull request skills
+
+### Claude Code
+
+Install the plugin from your clone. Its skills use the `/pullman:` namespace.
 
 ```bash
 claude plugin marketplace add ~/pullman
@@ -143,7 +153,17 @@ claude plugin install pullman@pullman
 
 `pullman init` sets the preset and that work prefix when the plugin is already installed, and `pullman doctor` says whether it is. You can also name your own commands instead, one per button, such as `review = "/check {pr}"`. `{pr}`, `{base}` and `{branch}` are filled in from the pull request.
 
-To turn a feature off again without deleting its section, set `enabled = false` in it. See [Configuration](configuration.md) for every section.
+The skills read the project's trunk and gate with `pullman context --json`, so they need a `pullman` command on your `PATH` (`pipx install ~/pullman` or the [launcher link](#install)).
+
+The install is a copy. After you pull a new Pullman, run `claude plugin marketplace update pullman` and `claude plugin update pullman@pullman`.
+
+### Codex
+
+In a Pullman checkout, Codex discovers the pull request skill through `.agents/skills/pr`. Type `$pr` in a Codex session to use it.
+
+The board shares one `[work] prefix` across both agents. For Codex, Pullman replaces the leading `/` with `$` and keeps the rest. Use `"/pr "` for a Codex-only board. The Claude plugin uses `"/pullman:pr "`, which becomes `$pullman:pr` in Codex. On a mixed board, leave the prefix unset and choose the skill for each prompt.
+
+To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
 
 ## Several boards
 

@@ -60,4 +60,4 @@ The board restarted, so it has a new token and the old cookie no longer matches.
 
 ## How do I see the page without a running board?
 
-Open `pullman/web/index.html?fixture=1` straight from disk. It shows a made-up board, the same one in the README's screenshot. Add `&scenario=calm` for a quieter one.
+Open `pullman/web/index.html?fixture=1` straight from disk. It shows the fictional repository from the [README tour](../README.md), including simulated failures you can explore. Add `&scenario=calm` for a quieter one.
