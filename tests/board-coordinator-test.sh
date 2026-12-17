@@ -225,59 +225,88 @@ echo "== its briefing =="
 JS="$WORK/coord-view.js"
 cat >"$JS" <<'PAGEJS'
 fmtShort = s => Math.round(s) + "s";
-mdInline = t => String(t);
-STATE = { now: 1000, features: { merge: true }, pulls: [{ number: 7, title: "Seven", head_sha: "abcdef1234567" }, { number: 8, title: "Eight" }] };
-const text = html => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").replace(/ ([,.])/g, "$1").trim();
+STATE = { now: 1000, project: { repo: "acme/rocket" }, features: { merge: true, github: true }, coordinated: [7, 8, 4, 6],
+  pulls: [{ number: 7, title: "Seven" }, { number: 8, title: "Eight" }, { number: 4, title: "Four", pr_run: { running: true } }, { number: 6, title: "Six" }] };
+const text = html => html.replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/\s+/g, " ").replace(/ ([,.])/g, "$1").trim();
 const c = {
   merge: true,
-  supervisor: { state: "resting", passed_at: 900, heartbeat_at: 1600, held: [{ pr: 9, why: "a staging test is owed" }] },
+  supervisor: { state: "resting", passed_at: 900, heartbeat_at: 1600, held: [{ pr: 9, why: "a staging test is owed" }],
+    machine: { problems: [{ text: "swap is full" }] } },
   report: { merge_ready: [7, 8], merge_order: [8, 3, 7], notes: { 7: "Second, after #8.", 5: "Converging." },
-    needs_you: [{ pr: 8, question: "Fix it first?", options: ["Yes", "No"] }, { pr: null, question: "Start #12?", options: [] }] },
+    summary: "#3 merged\n- #8 became ready.",
+    needs_you: [{ pr: 6, question: "Fix it first? It breaks #8.", options: ["Yes", "No"] }, { pr: null, question: "Start #12?", options: [] }] },
 };
 console.log("ready", text(coordReady(c)));
-console.log("off", text(coordReady({ ...c, merge: false })).split(" Merging")[1].split(".")[0].trim());
-console.log("none", text(coordReady({ merge: true, report: {} })));
+console.log("off", text(coordReady({ ...c, merge: false })).includes("Merging is off, so these wait for you"));
+console.log("none", JSON.stringify(coordReady({ merge: true, report: {} })));
+console.log("way", text(coordUnderWay(c)), "|", [...coordUnderWay(c).matchAll(/cvdot (\w*)/g)].map(m => m[1] || "-").join(","));
+console.log("news", text(coordNews(c)), "|", coordNews(c).includes("long"), JSON.stringify(coordNews({})));
+const prose = coordNews({ report: { summary: "#3 was merged as you asked. Everything else that is still open waits on the red trunk and nothing can move." } });
+console.log("prose", (prose.match(/cvnew"/g) || []).length, prose.includes("cvnews long"));
 console.log("status", text(coordStatus(c, 1000)));
-console.log("dead", text(coordStatus({ merge: false, supervisor: { state: "ended", next_spawn_at: 1030 } }, 1000)));
+console.log("dead", text(coordStatus({ supervisor: { state: "ended", next_spawn_at: 1030, error: "no claude" } }, 1000)));
+console.log("unread", text(coordStatus({ supervisor: { error: "gh failed" } }, 1000)));
+console.log("facts", text(coordFacts(c)), "|", text(coordFacts({ merge: false })));
+const q = t => { const a = coordQuestion(t); return `${a.ask} / ${a.ctx.join(" ")}`; };
+console.log("split", q("Both change it. Rebase it? Recommended: yes."), "|", q("It asks three things. Cap it. Drop it."), "|", q("Start #12?"));
 const needs = coordNeeds(c);
-console.log("asks", (needs.match(/data-coact="answer"/g) || []).length, (needs.match(/Recommended/g) || []).length, (needs.match(/data-coown/g) || []).length);
+console.log("asks", (needs.match(/data-coact="tab"/g) || []).length, (needs.match(/data-coact="answer"/g) || []).length, (needs.match(/Recommended/g) || []).length, (needs.match(/data-coown/g) || []).length);
+console.log("card", text(needs));
+COORD_TAB = coordKey(c.report.needs_you[1]);
+console.log("second", text(coordNeeds(c)).includes("Not about one pull request Start #12"));
+COORD_TAB = null;
 COORD_ANSWERED.set(coordKey(c.report.needs_you[0]), "Yes");
-console.log("answered", text(coordNeeds(c)).includes("Answered: Yes"), text(coordNeeds(c)).includes("1 waiting"));
-const twin = { report: { needs_you: [{ pr: 7, question: "Fix it first?", options: [] }, ...c.report.needs_you] } };
-console.log("twin", text(coordNeeds(twin)).includes("2 waiting"));
+console.log("next", text(coordNeeds(c)).startsWith("Needs you 1 ✓ #6 2 General Not about one pull request"));
+COORD_TAB = coordKey(c.report.needs_you[0]);
+console.log("answered", text(coordNeeds(c)).includes("✓ You answered: Yes"), coordNeeds(c).includes('data-coact="answer"'));
+COORD_TAB = null;
+const twin = { report: { needs_you: [{ pr: 7, question: c.report.needs_you[0].question, options: [] }, ...c.report.needs_you] } };
+console.log("twin", text(coordNeeds(twin)).startsWith("Needs you 2 "));
 c.report.needs_you = c.report.needs_you.slice(1);
-coordNeeds(c);
-console.log("forgotten", COORD_ANSWERED.size);
+console.log("alone", coordNeeds(c).includes('class="tabs"'), COORD_ANSWERED.size);
 console.log("answer", JSON.stringify(coordAnswerText({ pr: 8, question: "Fix it first?" }, "Yes", true)));
 console.log("plain-answer", JSON.stringify(coordAnswerText({ pr: null, question: "Start #12?" }, "Leave it", false)));
-console.log("titles", [{ kind: "pass", woke: ["#7 conflicts"] }, { kind: "pass", woke: ["a", "b"] }, { kind: "heartbeat", woke: [] },
-  { kind: "message", woke: ["hi"] }, { kind: "start", woke: [] }, { kind: "log", woke: [] }].map(coordPassTitle).join(" | "));
-COORD_LOG = [{ at: 990, kind: "message", woke: ["Hold #7."], lines: ["#7 held."] }, { at: 900, kind: "heartbeat", woke: [], lines: [] }];
+console.log("titles", [{ kind: "pass", woke: ["#7 @abcdef123 conflicts"] }, { kind: "pass", woke: ["a", "b"] }, { kind: "heartbeat", woke: [] },
+  { kind: "message", woke: ["hi\nthere"] }, { kind: "message", woke: [coordAnswerText({ pr: 8, question: "Which?\nNow?" }, "Yes", true)] },
+  { kind: "start", woke: [] }, { kind: "log", woke: [] }].map(coordPassTitle).join(" | "));
+const quiet = at => ({ at, kind: "heartbeat", woke: [], lines: [] });
+COORD_LOG = [quiet(995), { at: 990, kind: "message", woke: ["Hold #7.\nUntil Monday."], lines: ["#7 held."] }, quiet(900), quiet(890), { at: 880, kind: "message", woke: ["ok"], lines: [] }];
 const passes = coordPasses();
-console.log("passes", (passes.match(/cvpass open/g) || []).length, text(passes).includes("Hold #7."), text(passes).includes("no actions"));
-COORD_FOLD.set(990, false); COORD_FOLD.set(900, true);
-console.log("folded", (coordPasses().match(/cvpass open/g) || []).length, text(coordPasses()).includes("Hold #7."));
+console.log("passes", (passes.match(/cvpass open/g) || []).length, text(passes).includes("Until Monday."), [...text(passes).matchAll(/(A pass|\d passes) with nothing to do/g)].map(m => m[1]).join(","), text(passes).includes("You ok"));
+COORD_FOLD.set(990, false); COORD_FOLD.set(880, true);
+console.log("folded", (coordPasses().match(/cvpass open/g) || []).length, text(coordPasses()).includes("Until Monday."));
 COORD_LOG = [{ at: 800, kind: "start", woke: ["#7 conflicts with dev: rebase it"], lines: [] }];
 console.log("fresh-start", text(coordPasses()).includes("#7 conflicts with dev: rebase it"));
 console.log("scope", coordScopeLine({ in_scope: 4, left_alone: { draft: 2, stacked: 1 } }), "|", coordScopeLine({}) || "none");
+console.log("short", text(coordMd("#7 and other/repo#7")));
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
-expect "ready Ready to merge, in this order Merging is on, so it merges these itself, one at a time, on its next pass. 1 #8 Eight Merge 2 #7 Seven Second, after #8. head abcdef123 Merge #9 is held: a staging test is owed. #5: Converging." "ready pull requests show in the merge order, each with its note, then what is held and the other notes"
-expect "off is off, so these wait for you" "with merging off it says they wait for the operator"
-expect "none Ready to merge Nothing is ready to merge." "and says when nothing is ready"
-expect "status Resting since its pass 100s ago · next heartbeat in 600s · merging is on Turn off" "the status says it rests, when it wakes next and whether it merges"
-expect "dead Not running, starts again in 30s · merging is off Turn on" "and when it is down, when it starts again"
-expect "asks 2 1 2" "each question offers its answers, the first marked recommended, and a field for own words"
-expect "answered true true" "an answered question folds to its answer and stops counting as waiting"
+expect "ready Ready to merge 2 It merges these itself, one at a time 1 #8 Eight Merge 2 #7 Seven Second, after #8. Merge" "ready pull requests show in the merge order, each with its note"
+expect "off true" "with merging off it says they wait for the operator"
+expect 'none ""' "and the section goes away when nothing is ready"
+expect "way Still under way 4 #9 Cannot merge: a staging test is owed #5 Converging. #4 Four #6 Six Waits on your answer | warn,-,run,warn" "every other pull request it has shows with what it waits on, and a mark for one that runs or waits on the operator"
+expect 'news Last pass #3 merged #8 became ready | false ""' "its last pass is one short item per line of its summary"
+expect "prose 2 true" "and a summary written as prose shows a sentence each, one under the other"
+expect "status resting Last pass 100s ago, next one in 600s or when something changes" "the line over the message box says it rests and when it wakes next"
+expect "dead not running Last start failed: no claude. Starts again in 30s" "and when it is down, why and when it starts again"
+expect "unread stuck Cannot read pull requests: gh failed" "and that it cannot read GitHub"
+expect "facts Merges by itself Swap is full | You merge" "the row under the message box has the merging switch and any machine problem"
+expect "split Rebase it? / Both change it. Recommended: yes. | It asks three things. / Cap it. Drop it. | Start #12? / " "a question leads with the sentence that asks, or with its first one when none does, and the rest is its background"
+expect "asks 2 2 1 1" "several questions get a tab each, with only the open one's answers, the first marked recommended, and a field for own words"
+expect "card Needs you 2 1 #6 2 General #6 Six Fix it first? It breaks #8. 1 Yes Recommended 2 No o ↩ send Keep as a standing ruling Your pick is sent at once" "the first waiting question is open, under the pull request it is about"
+expect "second true" "a click on a tab opens its question"
+expect "next true" "an answered question stops counting as waiting, and the next one opens"
+expect "answered true false" "and its tab shows the answer it was given"
 expect "twin true" "the same question about another pull request still waits"
-expect "forgotten 0" "and is forgotten once the coordinator drops it"
+expect "alone false 0" "a single question has no tabs, and an answer is forgotten once the coordinator drops its question"
 expect 'answer "Answer to your question on #8: \"Fix it first?\"\nMy answer: Yes\nKeep this as a standing ruling."' "an answer carries its question, and a kept one asks for a standing ruling"
 expect 'plain-answer "Answer to your question: \"Start #12?\"\nMy answer: Leave it"' "and one about no pull request says so by naming none"
-expect "titles Woken: #7 conflicts | Woken by 2 changes | Heartbeat | Your message | Started | Logged" "each pass is titled by what started it"
-expect "passes 1 true true" "only the newest pass starts open, and a quiet one says it did nothing"
+expect "titles #7 conflicts | 2 changes | Routine check | hi | Answered: Yes | Started | Logged" "each pass is titled by what started it, and an answer by the answer alone"
+expect "passes 1 true A pass,2 passes true" "only the newest pass that did something starts open, and passes that did nothing in a row are one line"
 expect "folded 1 false" "the reader can fold the newest and open an older one"
 expect "fresh-start true" "a start that a change caused lists that change"
-expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch. | none" "the footer says what it watches and what it leaves alone, and nothing before the first read"
+expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch. | none" "the tooltip says what it watches and what it leaves alone, and nothing before the first read"
+expect "short #7 and other/repo#7" "the board's own pull requests are named by number alone, another repo's in full"
 
 JS="$WORK/coord-act.js"
 cat >"$JS" <<'PAGEJS'
@@ -313,16 +342,15 @@ STATE = { coordinator: { report: { needs_you: q } } };
 // A redraw put a new question first, so the box typed in moved down one card.
 STATE.coordinator.report.needs_you = [{ pr: 9, question: "New?", options: [] }, ...q];
 COORD_OWN.set(coordKey(q[1]), "after #7");
-COORD_KEEP.add(coordKey(q[1]));
 let focused = null;
 const field = (attr, i, need) => Object.assign(document.createElement("input"), {
   dataset: { [attr]: String(i), cokey: coordKey(need) }, focus() { focused = this; } });
 const needs = STATE.coordinator.report.needs_you;
-const owns = needs.map((n, i) => field("coown", i, n)), keeps = needs.map((n, i) => field("cokeep", i, n));
-const node = { querySelectorAll: sel => (sel === "[data-coown]" ? owns : keeps) };
+const owns = needs.map((n, i) => field("coown", i, n));
+const node = { querySelectorAll: () => owns };
 const typed = Object.assign(document.createElement("input"), { dataset: { coown: "1", cokey: coordKey(q[1]) }, selectionStart: 3, selectionEnd: 5 });
 restoreCoordInputs(node, typed);
-console.log("restored", owns.map(o => o.value || "-").join(","), keeps.map(k => !!k.checked).join(","),
+console.log("restored", owns.map(o => o.value || "-").join(","),
   focused === owns[2], owns[2].selectionStart, owns[2].selectionEnd);
 focused = null;
 restoreCoordInputs(node, el("cv-msg"));
@@ -336,7 +364,8 @@ answerCoordinator = (i, text) => did.push(`answer ${i} ${text}`);
 sendCoordMessage = () => did.push("message");
 const opt = k => ({ click: () => did.push(`pick ${k}`) });
 const own = { focus: () => did.push("own") };
-const card = { querySelector: sel => (sel === "[data-coown]" ? own : (sel.match(/data-opt="(\d)"/) || [])[1] < 2 ? opt(+sel.match(/data-opt="(\d)"/)[1]) : null) };
+openCoordAsk = i => did.push(`tab ${i}`);
+const card = { dataset: { q: "1" }, querySelector: sel => (sel === "[data-coown]" ? own : (sel.match(/data-opt="(\d)"/) || [])[1] < 2 ? opt(+sel.match(/data-opt="(\d)"/)[1]) : null) };
 el("pv-coord").querySelector = sel => (sel === ".cvask" ? card : null);
 const page = { dataset: {}, closest: () => null };
 const box = { dataset: { coown: "0" }, value: "Later", closest: () => true };
@@ -346,7 +375,7 @@ const press = (key, target = page, extra = {}) => {
   coordKeydown({ key, target, preventDefault() {}, ...extra });
   return did.join(",") || "none";
 };
-console.log("keys", [press("2"), press("3"), press("o"), press("Enter", box), press("Enter", msg, { metaKey: true }), press("Enter", msg)].join(" | "));
+console.log("keys", [press("2"), press("3"), press("o"), press("Enter", box), press("Enter", msg), press("Enter", msg, { shiftKey: true }), press("ArrowRight"), press("ArrowLeft")].join(" | "));
 console.log("typing", [press("1", { dataset: {}, closest: () => true }), press("1", page, { metaKey: true }), press("o", box)].join(" | "));
 console.log("composing", press("Enter", box, { isComposing: true }), press("Enter", box, { keyCode: 229 }));
 el("askdim").hidden = false;
@@ -357,9 +386,9 @@ el("settings").hidden = true; el("pv-coord").hidden = true;
 console.log("terminal", press("1"));
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
-expect "restored -,-,after #7 false,false,true true 3 5" "a redraw keeps what was typed and ticked on each question, and the caret, found by its question when the cards shift"
+expect "restored -,-,after #7 true 3 5" "a redraw keeps what was typed on each question, and the caret, found by its question when the cards shift"
 expect "message-box null" "and takes no focus for a box outside the questions"
-expect "keys pick 1 | none | own | answer 0 Later | message | none" "number keys pick an answer, o goes to own words, Enter sends them, and Cmd-Enter sends the message"
+expect "keys pick 1 | none | own | answer 0 Later | message | none | tab 2 | tab 0" "number keys pick an answer, o goes to own words, Enter sends them or the message, Shift-Enter starts a new line, and the arrows move between questions"
 expect "typing none | none | none" "keys typed into a field or with a modifier are left alone"
 expect "composing none none" "and an Enter that ends an IME composition sends nothing"
 expect "dialog none none" "nothing is picked or sent while a dialog is open"
@@ -977,11 +1006,12 @@ messages = {
 }
 for kind, text in messages.items():
     named = '"from": "rocket-coordinator"' in text
-    print("fields", kind, '"options"' in text, '"notes"' in text, named)
+    short = "`summary` is one line" in text
+    print("fields", kind, '"options"' in text, '"notes"' in text, named, short)
 PY
 )
 for kind in launch changed heartbeat machine; do
-	expect "fields $kind True True True" "the $kind message asks for answers to each question, a note per pull request and the session name in each request"
+	expect "fields $kind True True True True" "the $kind message asks for answers to each question, a note per pull request, the session name in each request and a short summary"
 done
 
 echo "== the merging switch =="

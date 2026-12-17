@@ -42,6 +42,6 @@ setInterval(() => { if (!FIXTURE && feature("appruns") && !el("runner").hidden) 
 mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));
 // The other prompts Claude reads are rendered, so one mount on the document covers each draw.
 mountPathTarget(document, (text, box) => { if (box.isConnected) insertAtCaret(box, text); },
-  "#bl-new, [data-bl-box], #issue-form textarea[name=prompt]");
+  "#bl-new, [data-bl-box], #cv-msg, [data-coown], #issue-form textarea[name=prompt]");
 window.addEventListener("focus", focusSession);
 for (const type of ["dragover", "drop"]) window.addEventListener(type, refuseStrayFile);

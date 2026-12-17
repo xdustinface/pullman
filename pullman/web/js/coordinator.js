@@ -4,8 +4,8 @@
 // The coordinator's briefing
 // ---------------------------------------------------------------------------
 // The coordinator opens on a briefing built from its own files, not on its terminal:
-// what is ready and in which order, what it asks, what it said and its recent passes.
-// The terminal stays one click away.
+// what changed, what it asks, what is ready and in which order, what is under way and its
+// recent passes, over a message box docked as in a session. The terminal is one click away.
 let COORD_TERM = false;
 // Its recent passes, newest first, and the report they were read for.
 let COORD_LOG = null;
@@ -18,7 +18,9 @@ const COORD_ANSWERED = new Map();
 // The board answers only once the paste shows on screen, so a second click would send twice.
 const COORD_SENDING = new Set();
 const COORD_MSG = "message";
-// What the reader typed or ticked on a question card, by `coordKey`. Kept out of the
+// The question whose tab is open, by `coordKey`, or null for the first one still waiting.
+let COORD_TAB = null;
+// What the reader typed or kept on a question card, by `coordKey`. Kept out of the
 // drawn markup, so typing never causes a redraw. A redraw still replaces the inputs,
 // so `restoreCoordInputs` puts this back, with the focus and caret.
 const COORD_OWN = new Map();
@@ -36,20 +38,23 @@ const coordKey = need => `${need.pr}|${need.question}`;
 function coordViewHTML() {
   for (const id of Object.keys(COORD_DRAWN)) delete COORD_DRAWN[id];
   return `
-    <div class="coordview" id="pv-coord"${COORD_TERM ? " hidden" : ""}>
-      <div class="cvcol">
-        <div class="cvstatus" id="cv-status"></div>
-        <section id="cv-ready"></section>
+    <div class="coordview" id="pv-coord"${COORD_TERM ? " hidden" : ""}><div class="agview">
+      <div class="agscroll"><div class="agcol">
+        <section id="cv-news" hidden></section>
         <section id="cv-needs" hidden></section>
-        <section id="cv-said" hidden></section>
+        <section id="cv-ready" hidden></section>
+        <section id="cv-way" hidden></section>
         <section id="cv-passes"></section>
-        <div class="cvcompose">
-          <textarea id="cv-msg" rows="2" placeholder="Tell the coordinator something. It reads it now, or after its current pass."></textarea>
-          <button class="rbtn go" data-coact="send">Send</button>
+      </div></div>
+      <div class="agdock"><div class="agcol">
+        <div class="cpstate"><div class="cpnote" id="cv-state"></div><span class="hint">↩ send · ⇧↩ new line</span></div>
+        <div class="cp">
+          <div class="composefield"><textarea id="cv-msg" rows="2" placeholder="Message the coordinator"></textarea></div>
+          <div class="cpbar"><span class="cvfacts" id="cv-facts"></span><span class="sp"></span>
+            <span class="cpacts"><button class="rbtn tiny go" data-coact="send">Send</button></span></div>
         </div>
-        <div class="cvscope" id="cv-scope"></div>
-      </div>
-    </div>
+      </div></div>
+    </div></div>
     <div class="rlogwrap term" id="pv-termwrap"${COORD_TERM ? "" : " hidden"}>
       <div id="pv-term" class="pvterm"></div>
     </div>`;
@@ -61,15 +66,31 @@ function renderCoordView() {
   const host = el("pv-coord");
   const c = coordState();
   if (!host || COORD_TERM || !c) return;
-  const t = now();
-  coordDraw("cv-status", coordStatus(c, t));
-  coordDraw("cv-ready", coordReady(c));
+  coordDraw("cv-state", coordStatus(c, now()));
+  coordDraw("cv-facts", coordFacts(c));
+  coordDraw("cv-news", coordNews(c));
   const active = document.activeElement;
   coordDraw("cv-needs", coordNeeds(c), node => restoreCoordInputs(node, active));
-  coordDraw("cv-said", coordSaid(c, t));
+  coordDraw("cv-ready", coordReady(c));
+  coordDraw("cv-way", coordUnderWay(c));
   coordDraw("cv-passes", coordPasses());
-  coordDraw("cv-scope", esc(coordScopeLine(c.supervisor || {})));
   loadCoordLog(c);
+}
+
+/* Names the board's own pull requests by number alone, since every one on this page is the board's. */
+const coordShort = html => html.replaceAll(`>${esc(refBoardRepo().split("/").pop())}#`, ">#");
+const coordMd = (text, mentions = true) => coordShort(mdInline(text, mentions));
+const coordRef = pr => coordMd(`#${pr}`);
+const coordPRTitle = pr => esc((prByNumber(pr) || {}).title || "");
+const coordHead = (title, count = "", note = "") => `<div class="cvhead"><h3>${title}</h3>`
+  + `${count === "" ? "" : `<span class="cvcount">${count}</span>`}<span class="sp"></span><span class="cvsub">${note}</span></div>`;
+
+/* A question as `{ask, ctx}`, its headline and its background, split as a session's questions
+   are. One that asks nothing outright leads with its first sentence, which names the matter. */
+function coordQuestion(text) {
+  if (text.includes("?")) return agentAskSplit(text);
+  const [ask = "", ...rest] = agentSentences(text.trim());
+  return { ask, ctx: rest.length ? [rest.join(" ")] : [] };
 }
 
 /* Replaces a section only when its markup changed, so a poll leaves a card being typed in alone. */
@@ -82,16 +103,12 @@ function coordDraw(id, html, after) {
   if (after) after(node);
 }
 
-/* Puts back what the reader typed and ticked. The own-words box `active` was typed in
-   gets its focus and caret back, found by its question, since a new question can
-   shift the cards. */
+/* Puts back what the reader typed. The own-words box `active` was typed in gets its focus
+   and caret back, found by its question, since a new question can shift the cards. */
 function restoreCoordInputs(node, active) {
   const needs = ((coordState() || {}).report || {}).needs_you || [];
   node.querySelectorAll("[data-coown]").forEach(input => {
     input.value = COORD_OWN.get(coordKey(needs[+input.dataset.coown])) || "";
-  });
-  node.querySelectorAll("[data-cokeep]").forEach(box => {
-    box.checked = COORD_KEEP.has(coordKey(needs[+box.dataset.cokeep]));
   });
   const key = active && active.dataset ? active.dataset.cokey : null;
   if (key == null) return;
@@ -101,59 +118,96 @@ function restoreCoordInputs(node, active) {
   back.setSelectionRange(active.selectionStart, active.selectionEnd);
 }
 
+/* What it is doing, for the line over the message box. */
 function coordStatus(c, t) {
   const sup = c.supervisor || {};
+  const passed = sup.passed_at ? `Last pass ${fmtShort(t - sup.passed_at)} ago` : "No pass yet";
+  const next = sup.heartbeat_at > t ? `, next one in ${fmtShort(sup.heartbeat_at - t)} or when something changes` : "";
   const STATES = {
-    resting: ["", `<b>Resting</b>${sup.passed_at ? ` since its pass ${fmtShort(t - sup.passed_at)} ago` : ""}`],
-    working: ["run", "<b>Working on a pass</b>"],
-    asking: ["warn", "<b>It has a menu open.</b> Open it in the terminal to answer."],
-    moving: ["idle", "<b>Moving accounts</b>"],
-    ended: ["bad", "<b>Not running</b>"],
-    absent: ["bad", "<b>Not running</b>"],
+    resting: ["idle", "resting", passed + next],
+    working: ["accent", "working", "On a pass. It reads your message once that ends"],
+    asking: ["warn", "waiting", "It has a menu open. Open it in the terminal to answer"],
+    moving: ["idle", "moving", "Moving accounts"],
+    ended: ["bad", "not running", ""],
+    absent: ["bad", "not running", ""],
   };
   // A status with an error and no state is a GitHub read that failed, not a failed start.
-  const unread = !sup.state && sup.error;
-  let [dot, words] = unread ? ["bad", `<b>Cannot read pull requests</b>: ${esc(sup.error)}`]
-    : STATES[sup.state] || ["idle", "<b>Starting</b>"];
-  if (dot === "bad" && sup.next_spawn_at > t) words += `, starts again in ${fmtShort(sup.next_spawn_at - t)}`;
-  const bits = [`<span class="cvdot ${dot}"></span><span>${words}</span>`];
-  if (sup.state === "resting" && sup.heartbeat_at > t) bits.push(`<span>next heartbeat in ${fmtShort(sup.heartbeat_at - t)}</span>`);
-  bits.push(`<span>merging is <b>${c.merge ? "on" : "off"}</b></span>`
-    + `<button class="rbtn tiny" data-coact="merging">${c.merge ? "Turn off" : "Turn on"}</button>`);
-  const chips = ((sup.machine || {}).problems || []).map(p => `<span class="chip warn">${esc(capFirst(p.text))}</span>`);
-  if (sup.error && !unread) chips.push(`<span class="chip bad">Last start failed: ${esc(sup.error)}</span>`);
-  return `<div class="cvline">${bits.join(`<span class="sep">·</span>`)}</div>`
-    + (chips.length ? `<div class="cvline">${chips.join("")}</div>` : "");
+  let [tone, word, words] = !sup.state && sup.error ? ["bad", "stuck", `Cannot read pull requests: ${sup.error}`]
+    : STATES[sup.state] || ["idle", "starting", ""];
+  if (word === "not running") {
+    words = [sup.error ? `Last start failed: ${sup.error}` : "", sup.next_spawn_at > t ? `Starts again in ${fmtShort(sup.next_spawn_at - t)}` : ""]
+      .filter(Boolean).join(". ");
+  }
+  return `<span class="chip ${tone}">${word}</span><span title="${esc(words)}">${esc(words)}</span>`;
 }
 
+/* The merging switch and any machine problem, for the row under the message box. */
+function coordFacts(c) {
+  const problems = (((c.supervisor || {}).machine || {}).problems || []);
+  return `<button class="cvswitch" role="switch" aria-checked="${!!c.merge}" data-coact="merging"`
+    + ` title="Whether the coordinator merges what is ready by itself, one at a time"><i></i>${c.merge ? "Merges by itself" : "You merge"}</button>`
+    + problems.map(p => `<span class="cvwarn">${esc(capFirst(p.text))}</span>`).join("");
+}
+
+// Items up to this many characters share a line. Longer ones take one each.
+const COORD_SHORT = 50;
+
+/* What its last pass changed, one short item each. A report written as prose shows a
+   sentence each. */
+function coordNews(c) {
+  const summary = ((c.report || {}).summary || "").trim();
+  if (!summary) return "";
+  const items = summary.includes("\n") ? summary.split("\n").map(s => s.replace(/^\s*[-*]\s+/, "").trim()).filter(Boolean)
+    : agentSentences(summary);
+  return `<div class="cvnews${items.some(s => s.length > COORD_SHORT) ? " long" : ""}"><span class="cvsub">Last pass</span>`
+    + items.map(s => `<span class="cvnew">${coordMd(s.replace(/\.$/, ""))}</span>`).join("") + `</div>`;
+}
+
+/* The pull requests ready to merge, in its merge order. */
+function coordReadyNums(c) {
+  const ready = (c.report || {}).merge_ready || [];
+  const order = ((c.report || {}).merge_order || []).filter(n => ready.includes(n));
+  return [...order, ...ready.filter(n => !order.includes(n))];
+}
+
+const coordRow = (mark, pr, note, end = "") => `<div class="cvrow">${mark}`
+  + `<div class="t">${coordRef(pr)} <b title="${coordPRTitle(pr)}">${coordPRTitle(pr)}</b></div>`
+  + `<div class="cvwhy">${note ? coordMd(note) : ""}</div>${end}</div>`;
+
 function coordReady(c) {
-  const r = c.report || {};
-  const readyNums = r.merge_ready || [];
-  const order = (r.merge_order || []).filter(n => readyNums.includes(n));
-  const ready = [...order, ...readyNums.filter(n => !order.includes(n))];
-  const notes = r.notes || {};
-  const head = `<div class="cvhead"><h3>Ready to merge${ready.length > 1 ? ", in this order" : ""}</h3></div>`;
-  const sub = !ready.length ? "Nothing is ready to merge."
-    : c.merge ? "Merging is on, so it merges these itself, one at a time, on its next pass."
-    : "Merging is off, so these wait for you.";
-  const rows = ready.map((n, i) => {
-    const pr = prByNumber(n) || {};
-    const merge = feature("merge") ? `<button class="rbtn${i ? "" : " go"}" data-coact="merge" data-pr="${n}">Merge</button>` : "";
-    return `<div class="cvrow"><span class="pos">${i + 1}</span><div class="tx">`
-      + `<div class="t">${mdInline(`#${n}`)} ${esc(pr.title || "")}</div>`
-      + (notes[n] ? `<div class="d">${mdInline(notes[n])}</div>` : "")
-      + (pr.head_sha ? `<div class="m">head ${esc(String(pr.head_sha).slice(0, 9))}</div>` : "")
-      + `</div>${merge}</div>`;
+  const ready = coordReadyNums(c);
+  if (!ready.length) return "";
+  const notes = (c.report || {}).notes || {};
+  const rows = ready.map((n, i) => coordRow(`<span class="pos">${i + 1}</span>`, n, notes[n],
+    feature("merge") ? `<button class="rbtn${i ? "" : " go"}" data-coact="merge" data-pr="${n}">Merge</button>` : "")).join("");
+  return coordHead("Ready to merge", ready.length, c.merge ? "It merges these itself, one at a time" : "Merging is off, so these wait for you")
+    + `<div class="cvlist">${rows}</div>`;
+}
+
+/* Every other pull request it works on, with what each waits on. */
+function coordUnderWay(c) {
+  const ready = coordReadyNums(c).map(String);
+  const notes = (c.report || {}).notes || {};
+  const held = new Map(((c.supervisor || {}).held || []).map(h => [String(h.pr), h.why]));
+  const asked = ((c.report || {}).needs_you || []).filter(n => n.pr && !COORD_ANSWERED.has(coordKey(n))).map(n => String(n.pr));
+  const nums = [...new Set([...held.keys(), ...Object.keys(notes), ...((STATE && STATE.coordinated) || []).map(String)])]
+    .filter(n => !ready.includes(n));
+  if (!nums.length) return "";
+  const rows = nums.map(n => {
+    const run = (prByNumber(n) || {}).pr_run || {};
+    const tone = held.has(n) || asked.includes(n) ? "warn" : run.running ? "run" : "";
+    const note = held.has(n) ? `Cannot merge: ${held.get(n)}` : notes[n] || (asked.includes(n) ? "Waits on your answer" : "");
+    return coordRow(`<span class="cvdot ${tone}"></span>`, n, note);
   }).join("");
-  const held = (c.supervisor || {}).held || [];
-  const heldNums = held.map(h => String(h.pr));
-  const others = [
-    ...held.map(h => `#${h.pr} is held: ${h.why}.`),
-    ...Object.entries(notes).filter(([n]) => !ready.includes(+n) && !heldNums.includes(n)).map(([n, note]) => `#${n}: ${note}`),
-  ];
-  return head + `<p class="cvsub">${sub}</p>`
-    + (rows ? `<div class="cvlist">${rows}</div>` : "")
-    + (others.length ? `<ul class="cvothers">${others.map(o => `<li>${mdInline(o)}</li>`).join("")}</ul>` : "");
+  return coordHead("Still under way", nums.length) + `<div class="cvlist">${rows}</div>`;
+}
+
+/* The question whose tab is open: the reader's pick while it is still asked, else the first
+   one waiting, else the first. */
+function coordOpenAsk(needs) {
+  const picked = needs.findIndex(n => coordKey(n) === COORD_TAB);
+  if (picked >= 0) return picked;
+  return Math.max(needs.findIndex(n => !COORD_ANSWERED.has(coordKey(n))), 0);
 }
 
 function coordNeeds(c) {
@@ -161,64 +215,86 @@ function coordNeeds(c) {
   for (const k of [...COORD_ANSWERED.keys()]) if (!needs.some(n => coordKey(n) === k)) COORD_ANSWERED.delete(k);
   if (!needs.length) return "";
   const waiting = needs.filter(n => !COORD_ANSWERED.has(coordKey(n))).length;
-  const cards = needs.map((n, i) => {
-    const about = n.pr ? `${mdInline(`#${n.pr}`)} ${esc((prByNumber(n.pr) || {}).title || "")}` : "Not about one pull request";
-    const sent = COORD_ANSWERED.get(coordKey(n));
-    if (sent != null) {
-      return `<div class="cvanswered"><span class="ok">✓</span><span>${about}</span>`
-        + `<span class="a">Answered: ${esc(sent)}</span></div>`;
-    }
-    const opts = (n.options || []).map((o, k) => `<button class="agopt" data-coact="answer" data-q="${i}" data-opt="${k}">`
-      + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${mdInline(o, false)}</span></span>`
-      + `<span class="end">${k === 0 && n.options.length > 1 ? `<span class="rec">Recommended</span>` : ""}</span></button>`).join("");
-    const own = `<label class="agopt own"><span class="mk">${agentKeycap("o")}</span><span class="tx">`
-      + `<input data-coown="${i}" data-cokey="${esc(coordKey(n))}" type="text" placeholder="${(n.options || []).length ? "Write your own answer" : "Your answer"}"></span>`
-      + `<span class="end">${agentKeycap("↩")} send</span></label>`;
-    return `<div class="agask cvask" data-q="${i}">`
-      + `<div class="head"><span>${about}</span><span class="hint">Your pick is sent at once</span></div>`
-      + `<div class="ask">${mdInline(n.question)}</div>`
-      + `<div class="opts">${opts}${own}</div>`
-      + `<label class="cvkeep"><input type="checkbox" data-cokeep="${i}"> Keep this as a standing ruling, so it stops asking about cases like this</label>`
-      + `</div>`;
-  }).join("");
-  return `<div class="cvhead"><h3>Needs you</h3><span class="cvcount">${waiting ? `${waiting} waiting` : "all answered"}</span></div>${cards}`;
+  const i = coordOpenAsk(needs), n = needs[i];
+  const tabs = needs.length < 2 ? "" : `<div class="tabs" role="tablist">${needs.map((q, k) => {
+    const done = COORD_ANSWERED.has(coordKey(q));
+    return `<button class="tab${k === i ? " cur" : ""}${done ? " done" : ""}" role="tab" aria-selected="${k === i}" data-coact="tab" data-q="${k}">`
+      + `<span class="mk">${done ? "✓" : k + 1}</span>${q.pr ? `#${q.pr}` : "General"}</button>`;
+  }).join("")}</div>`;
+  const about = n.pr ? `${coordRef(n.pr)} <span>${coordPRTitle(n.pr)}</span>` : "Not about one pull request";
+  const { ask, ctx } = coordQuestion(n.question);
+  const words = `<div><div class="ask">${coordMd(ask)}</div>`
+    + `${ctx.length ? `<div class="ctx">${coordShort(ctx.map(x => agentAskProse(x)).join(""))}</div>` : ""}</div>`;
+  const sent = COORD_ANSWERED.get(coordKey(n));
+  return coordHead("Needs you", waiting || "", waiting ? "" : "All answered")
+    + `<div class="agask cvask" data-q="${i}">${tabs}<div class="cvabout">${about}</div><div class="cvsplit">${words}`
+    + `<div>${sent != null ? `<div class="cvsent">✓ You answered: ${esc(sent)}</div>` : coordAnswers(n, i)}</div></div></div>`;
 }
 
-function coordSaid(c, t) {
-  const r = c.report || {};
-  if (!r.summary) return "";
-  const when = r.at ? `<span class="cvcount">${fmtShort(t - r.at)} ago</span>` : "";
-  return `<div class="cvhead"><h3>What it said</h3>${when}</div><p class="cvsaid">${mdInline(r.summary)}</p>`;
+/* The answers to pick from, the reader's own words last, and whether to keep the answer. */
+function coordAnswers(n, i) {
+  const options = n.options || [], kept = COORD_KEEP.has(coordKey(n));
+  const opts = options.map((o, k) => `<button class="agopt" data-coact="answer" data-q="${i}" data-opt="${k}">`
+    + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${coordMd(o, false)}</span></span>`
+    + `<span class="end">${k === 0 && options.length > 1 ? `<span class="rec">Recommended</span>` : ""}</span></button>`).join("");
+  const own = `<label class="agopt own"><span class="mk">${agentKeycap("o")}</span><span class="tx">`
+    + `<input data-coown="${i}" data-cokey="${esc(coordKey(n))}" type="text" placeholder="${options.length ? "Write your own answer" : "Your answer"}"></span>`
+    + `<span class="end">${agentKeycap("↩")} send</span></label>`;
+  return `<div class="opts">${opts}${own}</div><div class="cvfoot">`
+    + `<button class="cvkeep" aria-pressed="${kept}" data-coact="keep" data-q="${i}" title="It answers cases like this one by itself from then on">`
+    + `${kept ? "✓ Kept as a standing ruling" : "Keep as a standing ruling"}</button>`
+    + `<span class="sp"></span>${options.length ? "<span>Your pick is sent at once</span>" : ""}</div>`;
 }
 
-const COORD_KINDS = { start: "Started", heartbeat: "Heartbeat", message: "Your message", log: "Logged" };
+const COORD_KINDS = { start: "Started", heartbeat: "Routine check", log: "Logged" };
 
+/* What started a pass. A message shows its own words, an answer only the answer. */
 function coordPassTitle(p) {
+  const woke = p.woke || [];
+  if (p.kind === "message") return String(woke[0] || "").replace(/^Answer to your question[\s\S]*?\nMy answer: /, "Answered: ").split("\n")[0];
   if (p.kind !== "pass") return COORD_KINDS[p.kind] || p.kind;
-  return (p.woke || []).length === 1 ? `Woken: ${p.woke[0]}` : `Woken by ${(p.woke || []).length} changes`;
+  return woke.length === 1 ? woke[0].replace(/ @[0-9a-f]{7,40}\b/, "") : `${woke.length} changes`;
+}
+
+/* The log with each run of passes that did nothing as one entry holding their `count`. */
+function coordFoldQuiet(log) {
+  const out = [];
+  for (const p of log) {
+    const quiet = !p.lines.length && (p.kind === "pass" || p.kind === "heartbeat");
+    const last = out[out.length - 1];
+    if (quiet && last && last.count) last.count += 1;
+    else out.push(quiet ? { at: p.at, count: 1 } : p);
+  }
+  return out;
 }
 
 function coordPasses() {
-  const head = `<div class="cvhead"><h3>Recent passes</h3></div>`;
+  const head = coordHead("What it did");
   if (COORD_LOG == null) return `${head}<p class="cvsub">Reading its log…</p>`;
   if (!COORD_LOG.length) return `${head}<p class="cvsub">Nothing logged yet.</p>`;
-  const rows = COORD_LOG.map((p, i) => {
-    const open = COORD_FOLD.has(p.at) ? COORD_FOLD.get(p.at) : i === 0;
+  const log = coordFoldQuiet(COORD_LOG);
+  const newest = log.findIndex(p => !p.count);
+  const rows = log.map((p, i) => {
+    const when = `<span class="when">${sameDay(p.at, now()) ? "" : `${fmtDay(p.at)} `}${fmtClock(p.at)}</span>`;
+    if (p.count) {
+      return `<div class="cvpass quiet"><span class="chev"></span>${when}`
+        + `<span class="what">${p.count === 1 ? "A pass" : `${p.count} passes`} with nothing to do</span></div>`;
+    }
+    const open = COORD_FOLD.has(p.at) ? COORD_FOLD.get(p.at) : i === newest;
     const n = p.lines.length;
-    const day = sameDay(p.at, now()) ? "" : `${fmtDay(p.at)} `;
     const row = `<button class="cvpass${open ? " open" : ""}" data-coact="fold" data-at="${p.at}">`
-      + `<span class="chev">›</span><span class="when">${day}${fmtClock(p.at)}</span>`
-      + `<span class="what">${mdInline(coordPassTitle(p), false)}</span>`
-      + `<span class="n">${n ? `${n} action${n === 1 ? "" : "s"}` : "no actions"}</span></button>`;
+      + `<span class="chev">›</span>${when}`
+      + `<span class="what">${p.kind === "message" ? "<em>You</em> " : ""}${coordMd(coordPassTitle(p), false)}</span>`
+      + `<span class="n">${n ? `${n} action${n === 1 ? "" : "s"}` : ""}</span></button>`;
     if (!open) return row;
-    const said = p.kind === "message" ? `<div class="cvyou">${mdInline(p.woke[0] || "")}</div>` : "";
+    const said = p.kind === "message" ? `<div class="cvyou">${coordMd(p.woke[0] || "")}</div>` : "";
     // A pass woken by one change already names it in its title.
     const listed = p.kind === "start" || (p.kind === "pass" && p.woke.length > 1) ? p.woke : [];
-    const woke = listed.length ? `<ul class="cvwoke">${listed.map(w => `<li>${mdInline(w)}</li>`).join("")}</ul>` : "";
-    const lines = p.lines.map(l => `<li>${mdInline(l)}</li>`).join("");
+    const woke = listed.length ? `<ul class="cvwoke">${listed.map(w => `<li>${coordMd(w)}</li>`).join("")}</ul>` : "";
+    const lines = p.lines.map(l => `<li>${coordMd(l)}</li>`).join("");
     return row + `<div class="cvpassbody">${said}${woke}${lines ? `<ul class="cvlines">${lines}</ul>` : ""}</div>`;
   }).join("");
-  return head + `<div class="cvpasses">${rows}</div>`;
+  return head + `<div class="cvlist">${rows}</div>`;
 }
 
 /* Reads its passes again once it has passed or reported since the last read. */
@@ -286,6 +362,8 @@ async function answerCoordinator(index, answer) {
   COORD_ANSWERED.set(key, answer.trim());
   COORD_OWN.delete(key);
   COORD_KEEP.delete(key);
+  // On to the next question still waiting.
+  COORD_TAB = null;
   renderCoordView();
 }
 
@@ -295,10 +373,19 @@ async function sendCoordMessage() {
   const text = box.value.trim();
   COORD_SENDING.add(COORD_MSG);
   try {
-    if (await tellCoordinator(text) && box.value.trim() === text) box.value = "";
+    if (await tellCoordinator(text) && box.value.trim() === text) {
+      box.value = "";
+      coordFitBox();
+    }
   } finally {
     COORD_SENDING.delete(COORD_MSG);
   }
+}
+
+/* Sizes the message box to its text, up to a third of the view's height. */
+function coordFitBox() {
+  const host = el("pv-coord");
+  if (host && host.clientHeight) growBox(el("cv-msg"), host.clientHeight / 3);
 }
 
 async function toggleCoordMerging() {
@@ -321,6 +408,14 @@ function toggleCoordTerm() {
   renderCoordView();
 }
 
+/* Opens the tab of the question at `index`. */
+function openCoordAsk(index) {
+  const need = (((coordState() || {}).report || {}).needs_you || [])[index];
+  if (!need) return;
+  COORD_TAB = coordKey(need);
+  renderCoordView();
+}
+
 async function mergeFromCoordinator(pr) {
   // The merge runs in the pull request's own session, which comes to the front.
   await openPRView(pr);
@@ -339,6 +434,13 @@ document.addEventListener("click", ev => {
   else if (act === "answer") {
     const need = (((coordState() || {}).report || {}).needs_you || [])[+b.dataset.q];
     if (need) answerCoordinator(+b.dataset.q, need.options[+b.dataset.opt] || "");
+  } else if (act === "tab") openCoordAsk(+b.dataset.q);
+  else if (act === "keep") {
+    const need = (((coordState() || {}).report || {}).needs_you || [])[+b.dataset.q];
+    if (!need) return;
+    const key = coordKey(need);
+    if (!COORD_KEEP.delete(key)) COORD_KEEP.add(key);
+    renderCoordView();
   } else if (act === "fold") {
     const at = +b.dataset.at;
     COORD_FOLD.set(at, !b.classList.contains("open"));
@@ -349,16 +451,16 @@ document.addEventListener("click", ev => {
 document.addEventListener("input", ev => {
   const t = ev.target;
   if (!t.closest || !t.closest("#pv-coord")) return;
+  if (t.id === "cv-msg") { coordFitBox(); return; }
   const needs = ((coordState() || {}).report || {}).needs_you || [];
   if (t.dataset.coown != null && needs[+t.dataset.coown]) COORD_OWN.set(coordKey(needs[+t.dataset.coown]), t.value);
-  if (t.dataset.cokeep != null && needs[+t.dataset.cokeep]) {
-    const key = coordKey(needs[+t.dataset.cokeep]);
-    if (t.checked) COORD_KEEP.add(key); else COORD_KEEP.delete(key);
-  }
 });
 
-/* Number keys pick an answer on the first waiting question, `o` goes to its own words,
-   Enter sends own words, and Cmd or Ctrl with Enter sends the message box. */
+window.addEventListener("resize", coordFitBox);
+
+/* Number keys pick an answer to the open question, `o` goes to its own words, and the left
+   and right arrows move between questions. Enter sends own words and the message box, where
+   Shift with Enter starts a new line. */
 function coordKeydown(ev) {
   const host = el("pv-coord"), t = ev.target;
   if (!host || !t || host.hidden || frontView() !== "prview" || !el("askdim").hidden || !el("pairdim").hidden) return;
@@ -369,7 +471,7 @@ function coordKeydown(ev) {
     answerCoordinator(+t.dataset.coown, t.value);
     return;
   }
-  if (t.id === "cv-msg" && ev.key === "Enter" && (ev.metaKey || ev.ctrlKey)) {
+  if (t.id === "cv-msg" && ev.key === "Enter" && !ev.shiftKey) {
     ev.preventDefault();
     sendCoordMessage();
     return;
@@ -383,6 +485,9 @@ function coordKeydown(ev) {
   } else if (ev.key === "o") {
     const own = card.querySelector("[data-coown]");
     if (own) { ev.preventDefault(); own.focus(); }
+  } else if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
+    ev.preventDefault();
+    openCoordAsk(+card.dataset.q + (ev.key === "ArrowRight" ? 1 : -1));
   }
 }
 document.addEventListener("keydown", coordKeydown);
