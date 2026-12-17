@@ -5,18 +5,24 @@ Pullman follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The 
 ## Cut a release
 
 1. **Pick the number.** In the 0.x series a release that changes config keys or behaviour a user relies on bumps the minor version. A release of fixes only bumps the patch version.
-2. **Open a release pull request** from a branch named `chore/release-X.Y.Z` with:
+2. **Collect the changelog entries** from the descriptions of the pull requests merged since the last release. For the first release, leave out `--search`.
+   ```sh
+   gh pr list --state merged --base main --limit 1000 --json number,body \
+     --search "merged:>$(git log -1 --format=%cI vLAST)" \
+     --jq '.[] | .number as $n | .body | gsub("\r"; "") | split("\n## Changelog\n")[1] // empty | split("\n## ")[0] | gsub("(?s)<!--.*?-->"; "") | select(test("\\S")) | "#\($n)\n\(.)"'
+   ```
+3. **Open a release pull request** from a branch named `chore/release-X.Y.Z`, the only kind of branch the pre-push hook lets edit `CHANGELOG.md`, with:
    - `version = "X.Y.Z"` in `pyproject.toml` and `"version": "X.Y.Z"` in `plugin/.claude-plugin/plugin.json`,
-   - the `## [Unreleased]` entries in `CHANGELOG.md` moved under a new `## [X.Y.Z] - YYYY-MM-DD` heading, with an empty `## [Unreleased]` left above it.
+   - the collected entries, and any already under `## [Unreleased]`, in `CHANGELOG.md` under a new `## [X.Y.Z] - YYYY-MM-DD` heading, with an empty `## [Unreleased]` left above it.
 
    Title it `chore: release X.Y.Z`. Merge it once CI is green.
-3. **Tag the merge commit** on `main` and push the tag:
+4. **Tag the merge commit** on `main` and push the tag:
    ```sh
    git switch main && git pull --ff-only
    git tag -a vX.Y.Z -m "Pullman X.Y.Z"
    git push origin vX.Y.Z
    ```
-4. **Check the release.** The tag starts the `Release` workflow, which:
+5. **Check the release.** The tag starts the `Release` workflow, which:
    - fails when the tag does not match the version in `pyproject.toml`,
    - builds the sdist and the wheel with `python -m build`,
    - installs the wheel and runs `pullman --help` from outside the checkout, so missing package data fails the release,
