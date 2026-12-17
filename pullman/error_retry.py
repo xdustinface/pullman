@@ -47,15 +47,20 @@ class Stop:
     tries: int = 0
     # When the last prompt was sent.
     sent_at: float = 0.0
+    # When the board first held back a due prompt, since the session could not take one.
+    held_since: float = 0.0
     retry: bool = True
 
     def needs_a_person(self, now: float) -> bool:
-        """Whether no retry clears it, or the retries ran out.
+        """Whether no retry clears it, the retries ran out, or the session could not be prompted.
 
         The last prompt counts as failed once a later error ends its turn, or once the session
         sits on the old error the longest wait after it, which means the prompt never landed.
+        A session held back from its due prompt for the longest wait is handed over too.
         """
         if not self.retry or NEEDS_A_PERSON.search(self.text):
+            return True
+        if self.held_since and now - self.held_since >= RETRY_AFTER[-1]:
             return True
         if self.tries < len(RETRY_AFTER):
             return False
@@ -138,22 +143,29 @@ def advance(
     for name in watch.current:
         stop = watch.stops[name]
         due = stop.retry_at()
-        if due is None or now < due or name not in at_rest or account_moves.is_moving(name):
+        if due is None or now < due:
             continue
         driver = driver_of(server, name, facts)
-        if driver is not None:
-            if driver.state() != "idle":
-                continue
-        else:
-            screen = facts[name][2]
-            agent = running_agent(by_name[name]) or agents.CLAUDE
-            ready, _ = attention.ready_for_a_prompt(screen, agent)
-            if not ready or account_moves.typed_but_not_sent(screen, agent):
-                continue
+        if not _takes_a_prompt(name, by_name[name], driver, facts, at_rest):
+            stop.held_since = stop.held_since or now
+            continue
         stop.tries += 1
         stop.sent_at = now
+        stop.held_since = 0.0
         _send(server, engine, name, driver is not None, prompt(stop.text))
     return watch.retrying(now)
+
+
+def _takes_a_prompt(name: str, sess, driver, facts: dict, at_rest: set[str]) -> bool:
+    """Whether the session can take a prompt now: at rest, not moving, and its box empty."""
+    if name not in at_rest or account_moves.is_moving(name):
+        return False
+    if driver is not None:
+        return driver.state() == "idle"
+    screen = facts[name][2]
+    agent = running_agent(sess) or agents.CLAUDE
+    ready, _ = attention.ready_for_a_prompt(screen, agent)
+    return ready and not account_moves.typed_but_not_sent(screen, agent)
 
 
 def _send(server, engine, name: str, driven: bool, text: str) -> None:

@@ -190,6 +190,9 @@ print("retrying", sorted(retrying))
 print("sent", [name for name, _ in sent])
 print("prompt", sent[0][1])
 print("once", sorted(error_retry.advance(server, Engine(), live, facts, waiting, now + 5)), len(sent))
+held = now + error_retry.RETRY_AFTER[-1]
+print("held", sorted(error_retry.advance(server, Engine(), live, facts, waiting, held)),
+      server.error_retry.report("rocket-pr-3", held)["needs_you"])
 PY
 )
 expect "errors ['rocket-coordinator', 'rocket-pr-1', 'rocket-pr-2', 'rocket-pr-3', 'rocket-pr-4'] {}" \
@@ -201,6 +204,8 @@ expect "sent ['rocket-pr-1']" \
 expect "prompt Your last turn stopped on an error: API Error: Can't reach the API server (ENOTFOUND). Check where you were and carry on with what was interrupted, restarting any subagent or workflow that died with it." \
 	"the prompt names the error and asks it to carry on"
 expect "once ['rocket-pr-1', 'rocket-pr-3', 'rocket-pr-4'] 1" "a prompted session is not prompted again before its next wait"
+expect "held ['rocket-pr-1', 'rocket-pr-4'] True" \
+	"a session the board could not prompt for the longest wait goes to the reader"
 
 rm -rf "$WORK"
 finish
