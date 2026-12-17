@@ -63,7 +63,7 @@ function settingRow({ id, label, help, control = "", wide = "", meta = [], reset
 }
 
 function segmented(key, value, options) {
-  return `<div class="seg" role="radiogroup">` + options.map(([id, label]) =>
+  return `<div class="choices" role="radiogroup">` + options.map(([id, label]) =>
     `<button class="rtab" role="radio" data-settings="pick" data-key="${key}" data-value="${id}"`
     + ` aria-checked="${id === value}" aria-selected="${id === value}">${esc(label)}</button>`).join("")
     + `</div>`;
