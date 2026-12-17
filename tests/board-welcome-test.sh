@@ -360,6 +360,22 @@ kill "$BOARD_PID"
 wait "$BOARD_PID" 2>/dev/null
 [ $? = 143 ] && pass "and a TERM ends it" || fail "TERM left the setup running"
 
+section "an installed Pullman"
+mkdir -p "$T/shadow"
+echo 'raise SystemExit("the repo ran its own queue.py")' >"$T/shadow/queue.py"
+if (cd "$T/shadow" && python3 -P -) <<'PY'; then
+import subprocess
+from pathlib import Path
+from pullman import restart, welcome
+
+restart.home = lambda: Path("/nowhere")
+subprocess.run([*welcome.launcher(), "--help"], check=True, stdout=subprocess.DEVNULL)
+PY
+    pass "never imports a module from the repo it starts in"
+else
+    fail "a repo's files shadow the board's modules"
+fi
+
 section "the repos GitHub does not list"
 make_checkout "$HOME/stuff/rover" "https://github.com/acme/rover.git"
 make_checkout "$HOME/old/website" "https://github.com/acme/website.git"

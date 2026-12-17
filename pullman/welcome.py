@@ -470,11 +470,12 @@ def launcher() -> list[str]:
     """Returns the command that runs this Pullman from any folder.
 
     Not the words it was launched with, which can be relative to the folder it started in.
+    It runs in the repo's folder, and `-P` keeps the modules there from being imported.
     """
     home = restart.home()
     if (home / "__main__.py").is_file():
         return [sys.executable, str(home)]
-    return [sys.executable, "-m", "pullman"]
+    return [sys.executable, "-P", "-m", "pullman"]
 
 
 class WelcomeServer(server.LocalServer):
