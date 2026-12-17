@@ -322,6 +322,8 @@ print("ok")'
 
 probe "Codex lists the enabled skills of the conversation's directory once each, and again when they change" '
 driver = CodexDriver("rocket-sk-1", **argvs("skills"))
+saved = []
+driver.listener = lambda e: e["type"] == "skills" and saved.append(agent_driver.offered_skills().get("codex"))
 driver.open(pathlib.Path("/work/rocket"))
 wait_for(driver, "the changed list", lambda e: e["type"] == "skills" and e["skills"][0]["name"] == "changelog")
 skill = lambda name, said: {"name": name, "description": said, "kind": "skill"}
@@ -330,6 +332,9 @@ first = [skill("release-notes", "Draft release notes from the merged pull reques
 second = [skill("changelog", "Write the changelog entry for the change."), skill("plan", "Plan a change the way this repo does."), first[0], *rest]
 if [e["skills"] for e in of(driver, "skills")] != [first, second]:
     raise SystemExit("listed " + repr(of(driver, "skills")))
+# The list is saved before the event, so a listener reacting to it reads the new list.
+if saved != [first, second]:
+    raise SystemExit("saved " + repr(saved))
 if asked("skills/list") != [{"cwds": ["/work/rocket"]}] * 2:
     raise SystemExit("asked " + repr(sent()))
 # The board keeps the last list for the new prompt dialog, and skips one it cannot read.

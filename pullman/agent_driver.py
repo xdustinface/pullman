@@ -560,10 +560,11 @@ class Emitter:
     def _set_skills(self, skills: list[dict]) -> None:
         if skills != self._skills:
             self._skills = skills
-            self._emit("skills", skills=skills)
+            # Written first, so whoever reacts to the event reads the new list.
             # A list the board cannot keep only leaves the new prompt dialog without it.
             with contextlib.suppress(OSError):
                 write_json(skills_path(self.agent), skills)
+            self._emit("skills", skills=skills)
 
 
 class Replies:
