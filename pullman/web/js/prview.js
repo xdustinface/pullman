@@ -279,8 +279,12 @@ async function refreshWorkflow(force) {
     WFLOW_NEXT_AT = performance.now() + Math.min(WFLOW_MAX_GAP_MS, took);
   }
   firstWorkflowDone();
-  if (!body) return;
-  setAgentSessions(body.agent_sessions, startedAt);
+  if (body) applyWorkflow(body, startedAt);
+}
+
+/* Takes a `/api/workflow` answer asked for at `askedAt` and draws what it changed. */
+function applyWorkflow(body, askedAt) {
+  setAgentSessions(body.agent_sessions, askedAt);
   // The whole answer, not just the workflow: which pull requests are busy changes
   // on its own.
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],

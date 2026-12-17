@@ -67,7 +67,7 @@ grep -qF 'pvDismiss.hidden = !gone || exitWithheld(PRVIEW)' "$HTML" ||
 
 grep -qF 'body.busy || []' "$HTML" ||
   fail "the page does not read the busy set out of the answer"
-awk '/async function refreshWorkflow/,/^\}/' "$HTML" | contains -F 'WFLOW_SIG' ||
+awk '/^function applyWorkflow/,/^\}/' "$HTML" | contains -F 'WFLOW_SIG' ||
   fail "the redraw compares the workflow alone, so a change in busy is discarded"
 pass "the exit is withheld while a session is printing"
 
