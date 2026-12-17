@@ -6,15 +6,15 @@ This guide takes you from nothing to a running board for one repo. The examples 
 
 - **Python 3.11 or newer.** Pullman uses only the standard library.
 - **git.**
-- **The [GitHub CLI](https://cli.github.com/)**, logged in with `gh auth login`. The merge queue reads your pull requests through it.
+- **The [GitHub CLI](https://cli.github.com/)**. The setup logs it in for you, or run `gh auth login` yourself. The merge queue reads your pull requests through it.
 - **macOS or Linux.**
 
 For coding agent sessions, install the agent you want to use.
 
-- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session in a terminal, so a session outlives the board and the browser tab. Only the terminal view needs it: with **Agent view** chosen under Session view in Settings, sessions run without zmx.
+- **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session in a terminal, so a session outlives the board and the browser tab. Only the terminal view needs it: the agent view, under Session view in Settings, runs sessions without zmx.
 - **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** or **[Codex](https://github.com/openai/codex)**, installed and signed in. Choose the model for a session on the board. Sessions run on an account you add to Pullman in Settings, Accounts, or with `pullman accounts add claude` or `add codex`, never on the login your terminal has.
 
-Without zmx the board still shows everything it reads, and sessions run once you choose **Agent view** in Settings. A terminal launch refuses.
+Without zmx, sessions open in the agent view unless you choose the terminal in Settings. A terminal launch refuses.
 
 ## Install
 
@@ -31,9 +31,22 @@ That is all Pullman needs. You can run it straight from the clone with `python3 
 
 The rest of this guide writes `pullman`. Read it as `python3 ~/pullman` if you did neither.
 
-## Your first config
+## The guided setup
 
-From the project you want to watch, run `pullman init --personal` to detect the repository and default branch and write `~/.config/pullman/rocket.toml`. Press Enter to keep the default Claude permission prompts. Run `pullman doctor` to check your setup.
+Run `pullman` in a folder that no config covers, and it opens the setup in your browser, one question at a time:
+
+1. **GitHub.** It uses the login the GitHub CLI has. Without one, it shows the code GitHub asks for and opens the page to enter it on.
+2. **Repos.** Pick the ones you work on. Those you had Claude or Codex sessions in lately are picked already.
+3. **Folders.** It looks for checkouts and fills in what it finds. A repo that is not on your machine is checked out into a folder you choose. A checkout that is there stays as it is.
+4. **Accounts.** It shows your Claude and Codex logins, and signs you in to one that is logged out.
+
+Each repo gets a personal config in `~/.config/pullman/`, so nothing is written into the repo. The setup then becomes the first repo's board, at the same address, and starts the others when you ask for them. Sessions on those boards start in Claude's default permission mode, which asks before it acts. Change `permission_mode` under `[claude]` in the config for another.
+
+`pullman setup` opens the same setup at any time, for example to add a repo. A repo that has a config keeps it.
+
+## Write the config yourself
+
+You can also skip the setup. From the project you want to watch, run `pullman init --personal` to detect the repository and default branch and write `~/.config/pullman/rocket.toml`. Press Enter to keep the default Claude permission prompts. Run `pullman doctor` to check your setup.
 
 To share the config with your team, use `pullman init` without `--personal` instead. You can also write a minimal `.pullman.toml` in the root of the main checkout yourself.
 
@@ -231,7 +244,7 @@ The pop-out button on a repo's bar opens that repo in a window of its own, which
 
 ## Troubleshooting
 
-**`no board config found`.** Pullman lists every path it tried. Create `.pullman.toml` in the checkout, or pass `--config`.
+**`no board config found`.** The file that `--config` or `PULLMAN_CONFIG` names does not exist, or you ran a command such as `--dump-state` that cannot open the setup. Pullman lists every path it tried. Run `pullman setup`, or create `.pullman.toml` in the checkout.
 
 **`port 8839 is not available`.** Another board or program has the port you chose with `--port` or `port`. Pass `--port` with another number, or `--port 0`. A port the board derived itself never stops it: it moves on to the next free one.
 

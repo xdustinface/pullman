@@ -323,6 +323,16 @@ def holder(state_dir: Path) -> dict | None:
     return None
 
 
+def last_root(name: str) -> str | None:
+    """Returns the main checkout the board called `name` last ran for, or None when unknown."""
+    try:
+        held = json.loads((default_dir(name) / LOCK_FILE).read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    root = held.get("root") if isinstance(held, dict) else None
+    return root if isinstance(root, str) else None
+
+
 def note_url(url: str) -> None:
     """Records the URL the holder serves, which is known only after the lock is taken."""
     if _LOCK_FD is None:

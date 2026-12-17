@@ -423,9 +423,12 @@ class BoardHandler(BaseHTTPRequestHandler):
                 return value
         return ""
 
-    def _session_header(self) -> dict:
-        """Returns the `Set-Cookie` header for the cookie that replaces the URL token."""
-        return {"Set-Cookie": set_cookie(self.server.cookie, self.server.session)}
+    def _session_header(self, name: str | None = None) -> dict:
+        """Returns the `Set-Cookie` header for the cookie that replaces the URL token.
+
+        `name` is the cookie to set, by default this server's own.
+        """
+        return {"Set-Cookie": set_cookie(name or self.server.cookie, self.server.session)}
 
     def _from_app(self, key: str | None) -> bool:
         """Whether the page is asked for by the desktop app, or by the host in front of it.
@@ -2304,7 +2307,9 @@ def serve(
     with contextlib.suppress(OSError):
         board.apply_lane_cap()
     httpd = bind(
-        board.cfg.name, port, lambda address: BoardServer(address, board, token or mint_token(), once)
+        board.cfg.name,
+        port,
+        lambda address: BoardServer(address, board, token or mint_token(), once),
     )
     threading.Thread(
         target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True

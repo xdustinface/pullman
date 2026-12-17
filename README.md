@@ -34,17 +34,18 @@ In the **Merge queue**, each change has its own review, checks, and discussion. 
 
 ## Quick start
 
-On **macOS or Linux**, use Python 3.11+, Git, and the [GitHub CLI](https://cli.github.com/) signed in with `gh auth login`. The board uses the Python standard library. You can browse issues and review pull requests without installing an agent.
+On **macOS or Linux**, use Python 3.11+, Git, and the [GitHub CLI](https://cli.github.com/). The board uses the Python standard library. You can browse issues and review pull requests without installing an agent.
 
-Run these commands from the **project checkout**. If the project already has a Pullman config, skip the `init` line.
+Run these commands from the **project checkout**.
 
 ```bash
 git clone https://github.com/xdustinface/pullman.git ~/pullman
-python3 ~/pullman init --personal
 python3 ~/pullman
 ```
 
-Pullman detects the repository and default branch, saves your settings under `~/.config/pullman/`, and opens the board in your browser. Choose **Merge queue** and open a pull request to see its checks. Press `Ctrl+C` in the terminal to stop the board.
+The first time, Pullman opens a short setup in your browser. It connects GitHub, lets you pick your repositories, finds or makes their checkouts, and offers to sign in to Claude and Codex. It saves your settings under `~/.config/pullman/` and then opens the board. If the project already has a Pullman config, the board opens right away. To add a repository later, run `python3 ~/pullman setup`.
+
+Choose **Merge queue** and open a pull request to see its checks. Press `Ctrl+C` in the terminal to stop the board.
 
 To try the demo after cloning, open `~/pullman/pullman/web/index.html` in your browser and append `?fixture=1` to the address. The demo uses fictional data and works without a server or GitHub login.
 

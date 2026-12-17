@@ -17,8 +17,10 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
+from pathlib import Path
 
-from . import backends, commands, config, restart, server, state, todos
+from . import backends, commands, config, restart, server, state, todos, welcome
 from .snapshot import Board
 
 
@@ -36,12 +38,7 @@ def build_parser() -> argparse.ArgumentParser:
         f"one derived from the board's name in {server.PORT_RANGE[0]}-{server.PORT_RANGE[-1]}, "
         "or the next free one there)",
     )
-    parser.add_argument("--no-open", action="store_true", help="do not open a browser")
-    parser.add_argument(
-        "--exit-with-parent",
-        action="store_true",
-        help="stop when the process that started this one goes away (used by the native shell)",
-    )
+    _add_serving_args(parser)
     parser.add_argument(
         "--dump-state",
         action="store_true",
@@ -56,14 +53,45 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _add_serving_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--no-open", action="store_true", help="do not open a browser")
+    parser.add_argument(
+        "--exit-with-parent",
+        action="store_true",
+        help="stop when the process that started this one goes away (used by the native shell)",
+    )
+
+
+def build_setup_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="pullman setup",
+        description="Set Pullman up in the browser: GitHub, the repos to work on and the accounts. "
+        "`pullman` opens it by itself in a folder nothing configures.",
+    )
+    parser.add_argument("--port", type=int, help="port to bind on loopback, 0 for any free one")
+    _add_serving_args(parser)
+    return parser
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == commands.SETUP:
+        args = build_setup_parser().parse_args(argv[1:])
+        restart.adopt()
+        # It names one file for every repo, and each repo picked gets a config of its own.
+        os.environ.pop(config.CONFIG_ENV, None)
+        return _set_up(args)
     if argv and argv[0] in commands.NAMES:
         return commands.main(argv)
     args = build_parser().parse_args(argv)
     restart.adopt()
     try:
         cfg = config.load(args.config)
+    except config.NoConfig as exc:
+        if args.dump_state or args.once:
+            print(f"pullman: {exc}", file=sys.stderr)
+            return 2
+        return _set_up(args)
     except config.ConfigError as exc:
         print(f"pullman: {exc}", file=sys.stderr)
         return 2
@@ -116,13 +144,52 @@ def main(argv: list[str] | None = None) -> int:
             print(f"pullman: the board could not restart: {exc}", file=sys.stderr)
         return 1
     except _Terminated:
-        signal.signal(signal.SIGTERM, signal.SIG_DFL)
-        board.close()
-        # A normal exit would wait for every read in flight, which can outlast `pullman stop`.
-        os.kill(os.getpid(), signal.SIGTERM)
-        return 1
+        return _die(board.close)
     finally:
         board.close()
+
+
+def _set_up(args: argparse.Namespace) -> int:
+    """Serves the guided setup until it becomes the first repo's board."""
+    try:
+        configured = _configured_token()
+    except ValueError as exc:
+        print(f"pullman: {exc}", file=sys.stderr)
+        return 2
+    try:
+        httpd = welcome.serve(args.port, configured, Path.cwd())
+    except OSError as exc:
+        print(f"pullman: no port for the setup page ({exc.strerror})", file=sys.stderr)
+        return 2
+    print(f"pullman: setup on {httpd.url}", file=sys.stderr)
+    try:
+        return _run(httpd, args, configured)
+    except restart.Restart as again:
+        httpd.welcome.close()
+        try:
+            os.chdir(httpd.folder)
+            again.env[restart.LAUNCH_ENV] = json.dumps(welcome.launcher())
+            if args.exit_with_parent:
+                again.argv.append("--exit-with-parent")
+            restart.replace(again)
+        except OSError as exc:
+            print(f"pullman: the board could not start: {exc}", file=sys.stderr)
+        return 1
+    except _Terminated:
+        return _die(httpd.welcome.close)
+    finally:
+        httpd.welcome.close()
+
+
+def _die(close: Callable[[], None]) -> int:
+    """Ends on the `SIGTERM` that arrived, after `close`.
+
+    A normal exit would wait for every read in flight, which can outlast `pullman stop`.
+    """
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    close()
+    os.kill(os.getpid(), signal.SIGTERM)
+    return 1
 
 
 # A stable token keeps one bookmarkable URL across restarts.
@@ -247,7 +314,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
 
 
 def _run(httpd: server.LocalServer, args: argparse.Namespace, configured: str | None) -> int:
-    """Opens the page and serves until it is stopped. Raises `Restart` when the server asks for one."""
+    """Opens the page and serves until stopped. Raises `Restart` when the server asks."""
     if configured:
         print(
             f"pullman: the token comes from {TOKEN_ENV}, so this URL keeps working across "

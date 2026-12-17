@@ -1,5 +1,5 @@
-"""The `pullman` subcommands: `init`, `doctor`, `context`, `locate`, `open`, `stop`, `restart`,
-`request`, `stamp`, `accounts` and `app`.
+"""The `pullman` subcommands, all but `setup`: `init`, `doctor`, `context`, `locate`, `open`,
+`stop`, `restart`, `request`, `stamp`, `accounts` and `app`.
 
 Each finds the board the way serving it does, from the same config and state directory.
 """
@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import (
     backends,
+    checkouts,
     config,
     conversations,
     desktop,
@@ -40,7 +41,10 @@ from . import (
 from .accounts import PROVIDERS
 from .accounts import command as accounts_command
 
+# `cli` serves `setup` itself, since it is the one command that runs a server.
+SETUP = "setup"
 NAMES = (
+    SETUP,
     "init",
     "doctor",
     "context",
@@ -97,8 +101,6 @@ INSTALLED_PLUGINS = Path(".claude") / "plugins" / "installed_plugins.json"
 PLUGIN_WORK_PREFIX = "/pullman:pr "
 # Install scopes that hold for one project only, named by an entry's `projectPath`.
 PROJECT_SCOPES = ("project", "local")
-
-GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
 
 def add_config_args(parser: argparse.ArgumentParser) -> None:
@@ -264,7 +266,7 @@ def init(args: argparse.Namespace) -> int:
         _say(f"a board started here already reads {current}. Pass --force to write {target}.")
         return 1
 
-    repo, trunk = _github_of(main)
+    repo, trunk = github_of(main)
     name = board_name(repo.split("/")[1] if repo else main.name)
     mode = args.permission_mode or (
         DEFAULT_MODE if args.yes or not sys.stdin.isatty() else _ask_mode()
@@ -309,7 +311,7 @@ def config_read(cwd: Path) -> Path | None:
     return next((p for p, _ in config.candidate_paths(None, cwd) if p.is_file()), None)
 
 
-def _github_of(main: Path) -> tuple[str | None, str]:
+def github_of(main: Path) -> tuple[str | None, str]:
     """Returns the repo as `owner/name` and its default branch, from `gh` or the remote."""
     raw = _output(["gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef"], main)
     if raw:
@@ -320,7 +322,7 @@ def _github_of(main: Path) -> tuple[str | None, str]:
         except (ValueError, KeyError, TypeError):
             pass
     url = _output(["git", "remote", "get-url", "origin"], main) or ""
-    match = GITHUB_REMOTE_RE.search(url)
+    match = checkouts.GITHUB_REMOTE_RE.search(url)
     if match is None:
         return None, "main"
     head = _output(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], main) or ""
@@ -763,7 +765,7 @@ def restart_board(args: argparse.Namespace) -> int:
     deadline = time.monotonic() + RESTART_WAIT_SECONDS
     try:
         # A board in the middle of a restart holds no lock, so it is waited for.
-        held = _await_board(state_dir, min(deadline, time.monotonic() + RESTART_GAP_SECONDS))
+        held = await_board(state_dir, min(deadline, time.monotonic() + RESTART_GAP_SECONDS))
         if held is None:
             _say(f"no board named {cfg.name} is running, so there is nothing to restart")
             return NO_BOARD
@@ -772,13 +774,13 @@ def restart_board(args: argparse.Namespace) -> int:
         if not ok and (reply is None or reply.get("retry") is True):
             # Another restart got there first, and its exec drops a request still in flight
             # without a reply. Ask again once that one is back.
-            held = _await_board(state_dir, deadline, newer_than=held.get("started_at"))
+            held = await_board(state_dir, deadline, newer_than=held.get("started_at"))
             if held is not None:
                 ok, text = _post(held["url"], "/api/restart", body)
         if not ok:
             _say(f"the board refused to restart: {_reply_field(text, 'error') or text}")
             return 1
-        back = _await_board(state_dir, deadline, newer_than=held.get("started_at"))
+        back = await_board(state_dir, deadline, newer_than=held.get("started_at"))
     except OSError as exc:
         _say(f"the board lock could not be read: {exc}")
         return 1
@@ -792,7 +794,7 @@ def restart_board(args: argparse.Namespace) -> int:
     return 0
 
 
-def _await_board(state_dir: Path, deadline: float, newer_than: object = None) -> dict | None:
+def await_board(state_dir: Path, deadline: float, newer_than: object = None) -> dict | None:
     """Returns the board's lock once it serves, and started after `newer_than` when given.
 
     Returns None at `deadline`.

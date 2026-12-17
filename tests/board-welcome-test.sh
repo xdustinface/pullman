@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+# The guided first setup: what it finds on the machine, the GitHub login it runs, the
+# checkouts and configs it makes, and the board it becomes.
+# A `~` in quotes is sent to the server as typed, which expands it.
+# shellcheck disable=SC2088
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+export PYTHONPATH="$BOARD"
+
+T="$PULLMAN_TEST_HOME/work"
+mkdir -p "$T" "$HOME/GIT" "$HOME/empty"
+export GH_STATE="$T/gh"
+# Linux copies with `wl-copy` only where it finds a Wayland display.
+export WAYLAND_DISPLAY=test
+mkdir -p "$GH_STATE"
+
+# A `gh` that knows a login once $GH_STATE/login exists, and clones from $GH_STATE/remotes.
+cat >"$PULLMAN_TEST_HOME/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >>"$GH_STATE/asked"
+case "$1 $2" in
+"api user")
+    [ -f "$GH_STATE/offline" ] && { echo "error connecting to api.github.com" >&2; exit 1; }
+    [ -f "$GH_STATE/login" ] && { cat "$GH_STATE/login"; exit 0; }
+    echo "To get started with GitHub CLI, please run:  gh auth login" >&2
+    exit 4
+    ;;
+"api user/repos"*)
+    cat "$GH_STATE/repos"
+    ;;
+"auth login")
+    printf '\n! First copy your one-time code: AB12-CD34\n' >&2
+    printf 'Open this URL to continue in your web browser: https://github.com/login/device\n' >&2
+    for _ in $(seq 200); do
+        [ -f "$GH_STATE/denied" ] && { echo "error: the code expired" >&2; exit 1; }
+        [ -f "$GH_STATE/granted" ] && { echo sam >"$GH_STATE/login"; exit 0; }
+        sleep 0.05
+    done
+    exit 1
+    ;;
+"repo clone")
+    git clone --quiet "$GH_STATE/remotes/$3" "$4" || exit 1
+    git -C "$4" remote set-url origin "https://github.com/$3.git"
+    ;;
+*) exit 1 ;;
+esac
+EOF
+chmod +x "$PULLMAN_TEST_HOME/bin/gh"
+
+# make_checkout <dir> <remote url>
+make_checkout() {
+    git init -q "$1" && git -C "$1" remote add origin "$2" && git -C "$1" commit -q --allow-empty -m one
+}
+make_checkout "$HOME/GIT/rocket" "git@github.com:acme/rocket.git"
+make_checkout "$HOME/GIT/website" "github-work:acme/website.git"
+make_checkout "$HOME/GIT/other" "https://example.org/acme/other.git"
+mkdir -p "$HOME/GIT/acme"
+make_checkout "$HOME/GIT/acme/deep" "https://github.com/acme/deep"
+git -C "$HOME/GIT/rocket" worktree add -q "$HOME/GIT/rocket/.claude/worktrees/one" -b one
+make_checkout "$GH_STATE/remotes/acme/mobile" "unused"
+cat >"$GH_STATE/repos" <<'EOF'
+[{"repo":"acme/rocket","private":true,"archived":false,"trunk":"dev","pushed_at":"2026-12-01T00:00:00Z"},
+ {"repo":"acme/mobile","private":true,"archived":false,"trunk":"main","pushed_at":"2026-12-02T00:00:00Z"},
+ {"repo":"acme/old","private":false,"archived":true,"trunk":"main","pushed_at":"2020-01-01T00:00:00Z"},
+ {"repo":"rival/rocket","private":false,"archived":false,"trunk":"main","pushed_at":"2026-11-01T00:00:00Z"}]
+EOF
+# session <folder it ran in> <id>
+session() {
+    local dir="$HOME/.claude/projects/${1//[^A-Za-z0-9]/-}"
+    mkdir -p "$dir"
+    printf '{"type":"summary"}\n{"type":"user","cwd":"%s"}\n' "$1" >"$dir/$2.jsonl"
+}
+session "$HOME/GIT/website" a
+session "$HOME/GIT/website" b
+session "$HOME/GIT/rocket/.claude/worktrees/one" c
+# A worktree that was removed still counts for its main checkout.
+session "$HOME/GIT/rocket/.claude/worktrees/gone" d
+session "$HOME/GIT/rocket" e
+
+section "finding the checkouts"
+if python3 - <<'PY'; then
+import os, time
+from pathlib import Path
+from pullman import checkouts
+
+home = Path(os.environ["HOME"]).resolve()
+session = home / ".claude/projects"
+old = next(session.glob("*website/b.jsonl"))
+os.utime(old, (time.time() - 60 * 86400,) * 2)
+found = {c.path.name: c for c in checkouts.scan()}
+assert set(found) == {"rocket", "website", "deep"}, found
+assert found["rocket"].sessions == 3, found["rocket"]
+assert found["website"].sessions == 1, "a session from two months ago counted"
+assert found["website"].repos == ("acme/website",), "an SSH host alias was not read"
+assert found["deep"].sessions == 0
+assert checkouts.usual_folder(list(found.values())) == home / "GIT"
+assert checkouts.main_of(home / "GIT/rocket/.claude/worktrees/one") == home / "GIT/rocket"
+assert checkouts.main_of(home / "empty") is None
+for url, repo in {
+    "https://github.com/a/b.git": ("a", "b"),
+    "ssh://git@github.com/a/b": ("a", "b"),
+    "git@github-work:a/b.c.git": ("a", "b.c"),
+    "git@gitlab.com:a/b.git": None,
+    "https://example.org/github/a/b": None,
+}.items():
+    match = checkouts.GITHUB_REMOTE_RE.search(url)
+    assert (match and match.groups()) == repo, (url, match)
+PY
+    pass "sessions, worktrees, SSH aliases and nested folders lead to the main checkouts"
+else
+    fail "the scan found the wrong checkouts"
+fi
+
+section "the page"
+BOARD_LOG="$T/board.log"
+start() {
+    : >"$BOARD_LOG"
+    (cd "$1" && shift && exec python3 "$BOARD" "$@" --no-open --port 0 2>"$BOARD_LOG") &
+    BOARD_PID=$!
+    URL=""
+    for _ in $(seq 100); do
+        URL="$(grep -o 'http://127.0.0.1:[^ ]*' "$BOARD_LOG" | head -1)"
+        [ -n "$URL" ] && return 0
+        sleep 0.1
+    done
+    fail "nothing served: $(cat "$BOARD_LOG")"
+    finish
+}
+on_exit 'kill $BOARD_PID 2>/dev/null'
+on_exit 'pkill -P $BOARD_PID 2>/dev/null'
+JAR="$T/jar"
+ask() { curl -sS -b "$JAR" -c "$JAR" -H 'Content-Type: application/json' "$ROOT_URL$1" ${2:+-d "$2"}; }
+# field <python expression over d>, read from /api/welcome
+field() { ask /api/welcome | python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
+until_is() {
+    local got=""
+    for _ in $(seq 150); do
+        got="$(field "$1" 2>/dev/null)"
+        [ "$got" = "$2" ] && return 0
+        sleep 0.1
+    done
+    fail "$1 stayed '$got', not '$2'"
+    return 1
+}
+
+(cd "$HOME/empty" && python3 "$BOARD" --dump-state >/dev/null 2>"$T/dump")
+[ $? = 2 ] && contains "no board config found" <"$T/dump" &&
+    pass "--dump-state still fails without a config" || fail "--dump-state: $(cat "$T/dump")"
+(cd "$HOME/empty" && python3 "$BOARD" --config "$T/none.toml" --no-open >/dev/null 2>"$T/named")
+[ $? = 2 ] && contains "no board config found" <"$T/named" &&
+    pass "and so does a config that was named but is missing" || fail "--config: $(cat "$T/named")"
+
+start "$HOME/GIT/rocket"
+ROOT_URL="${URL%%/\?*}"
+contains "setup on http" <"$BOARD_LOG" && pass "a folder nothing configures gets the setup" ||
+    fail "the log says $(cat "$BOARD_LOG")"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$ROOT_URL/api/welcome")" = 401 ] &&
+    pass "it wants the token, as a board does" || fail "the setup answered without a token"
+curl -sS -L -b "$JAR" -c "$JAR" "$URL" | contains 'js/welcome.js' && pass "it serves the setup page" ||
+    fail "no setup page at $URL"
+[ "$(ask /js/welcome.js | head -c 2)" = "//" ] && pass "and its script" || fail "no welcome.js"
+[ "$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$ROOT_URL/api/state")" = 404 ] &&
+    pass "but none of the board's endpoints" || fail "the setup answers /api/state"
+
+section "the screens"
+if page_js - --page welcome.html <<'JS'; then
+const assert = require("assert");
+const repo = (name, more) => ({ repo: name, private: false, pushed_at: null, here: false, sessions: 0, at: [], ...more });
+data = {
+  github: { state: "ok", login: "sam" }, looked: false, base: "~/GIT", accounts: null, providers: [], setups: [], sign_in: null,
+  repos: { state: "ready", list: [
+    repo("acme/a", { sessions: 1, at: ["~/GIT/a", "~/old/a"] }), repo("acme/b", { sessions: 9 }), repo("acme/c", { sessions: 5 }),
+    repo("acme/d", { sessions: 3 }), repo("acme/e", { here: true }), repo("acme/f"),
+  ] },
+};
+const names = () => [...picked].map(short).sort().join("");
+prepick();
+assert.equal(names(), "", "picked before it looked for checkouts");
+data.looked = true;
+prepick();
+assert.equal(names(), "bcde", "not the repo it was started in and the three used most");
+step = "repos";
+ACTS.pick({ dataset: { repo: "acme/b" } });
+ACTS.pick({ dataset: { repo: "acme/a" } });
+prepick();
+assert.equal(names(), "acde", "a later reading undid the user's picks");
+
+const [a] = repos(), f = repos()[5];
+assert.deepEqual({ ...placeOf(a) }, { path: "~/GIT/a", new: false });
+assert.deepEqual({ ...placeOf(f) }, { path: "~/GIT/f", new: true });
+base = "~/code";
+assert.equal(placeOf(f).path, "~/code/f", "a chosen folder for new checkouts was not used");
+placed.set("acme/a", { path: "~/old/a", new: false });
+assert.equal(placeOf(a).path, "~/old/a");
+
+// Everything shown came from a machine or from GitHub, so none of it may become markup.
+const bad = `<img src=x>"'`;
+data.github = { state: "out", error: bad };
+data.accounts = [{ provider: "claude", id: bad, email: bad, plan: "", state: "ok", error: "" }];
+data.providers = [{ id: "claude", label: bad, installed: true }, { id: "codex", label: "Codex", installed: false }];
+data.sign_in = { provider: "claude", account: bad, step: "failed", error: bad };
+data.setups = [{ repo: `acme/${bad}`, path: bad, step: "failed", error: bad, name: "" }];
+data.repos.list[0] = repo(`acme/${bad}`, { sessions: 1, at: [bad] });
+data.repos.error = bad;
+picked = new Set([`acme/${bad}`]);
+menu = { kind: "place", repo: `acme/${bad}`, text: bad, error: bad };
+find = "";
+for (const [name, html] of [...Object.entries(SCREENS).map(([n, draws]) => [n, draws()]), ["menu", menuHTML()]]) {
+  assert(!html.includes("<img"), `${name} drew markup from what it was given`);
+  assert(!/ on[a-z]+=/.test(html.replace(/&#\d+;/g, "")), `${name} has an inline handler`);
+}
+step = "accounts";
+assert(footer().includes("Set it up"), "a signed-in account is not enough");
+data.accounts = [];
+assert(footer().includes("Continue without one"), "no way on without an account");
+// The page asks for news for as long as it is open.
+process.exit(0);
+JS
+    pass "it picks by itself until the user does, fills in the folders and escapes what it shows"
+else
+    fail "the setup page's own logic is wrong"
+fi
+
+section "logging in to GitHub"
+until_is 'd["github"]["state"]' out && pass "nobody is logged in yet"
+ask /api/welcome/github '{"op":"login"}' >/dev/null
+until_is 'd["github"].get("code")' AB12-CD34 && [ "$(field 'd["github"]["url"]')" = https://github.com/login/device ] &&
+    pass "it shows the code and the page GitHub asks for it on" || fail "no code"
+for tool in pbcopy wl-copy; do
+    printf '#!/bin/sh\ncat >"$GH_STATE/copied"\n' >"$PULLMAN_TEST_HOME/bin/$tool" && chmod +x "$PULLMAN_TEST_HOME/bin/$tool"
+done
+ask /api/clipboard '{"text":"AB12-CD34"}' >/dev/null
+[ "$(cat "$GH_STATE/copied" 2>/dev/null)" = AB12-CD34 ] && pass "and copies it through this machine's clipboard" ||
+    fail "the code was not copied"
+touch "$GH_STATE/denied"
+until_is 'd["github"].get("error")' "error: the code expired" && pass "a login that failed says why"
+rm "$GH_STATE/denied"
+ask /api/welcome/github '{"op":"login"}' >/dev/null
+until_is 'd["github"].get("code")' AB12-CD34
+ask /api/welcome/github '{"op":"cancel"}' >/dev/null
+until_is 'd["github"]["state"]' out && pass "a login can be cancelled"
+ask /api/welcome/github '{"op":"login"}' >/dev/null
+touch "$GH_STATE/granted"
+until_is 'd["github"].get("login")' sam && pass "once granted, it says who is logged in"
+
+section "the repos"
+until_is 'd["repos"]["state"]' ready
+until_is 'd["looked"]' True
+[ "$(field '[r["repo"] for r in d["repos"]["list"]]')" = "['acme/rocket', 'acme/mobile', 'rival/rocket', 'acme/website']" ] &&
+    pass "archived ones are left out, and one only worked on locally is added" ||
+    fail "repos: $(field '[r["repo"] for r in d["repos"]["list"]]')"
+[ "$(field 'next((r["here"], r["sessions"], r["at"]) for r in d["repos"]["list"] if r["repo"]=="acme/rocket")')" = "(True, 3, ['~/GIT/rocket'])" ] &&
+    pass "each comes with where it is, and how much was done there" || fail "rocket: $(field 'd["repos"]["list"][0]')"
+[ "$(field 'd["base"]')" = "~/GIT" ] && pass "new checkouts go where the others are" || fail "base: $(field 'd["base"]')"
+
+place() { ask /api/welcome/place "{\"repo\":\"$1\",\"path\":\"$2\"}"; }
+[ "$(place acme/mobile "~/GIT")" = '{"ok":true,"path":"~/GIT/mobile","new":true}' ] &&
+    pass "a folder of checkouts gets the new one inside it" || fail "$(place acme/mobile "~/GIT")"
+[ "$(place acme/mobile "~/empty")" = '{"ok":true,"path":"~/empty","new":true}' ] &&
+    pass "an empty folder is used as it is" || fail "$(place acme/mobile "~/empty")"
+[ "$(place acme/rocket "~/GIT/rocket/.claude/worktrees/one")" = '{"ok":true,"path":"~/GIT/rocket","new":false}' ] &&
+    pass "a linked worktree leads to its main checkout" || fail "$(place acme/rocket "~/GIT/rocket/.claude/worktrees/one")"
+place acme/mobile "~/GIT/rocket" | contains "is a checkout of something else" &&
+    pass "another repo's checkout is refused" || fail "$(place acme/mobile "~/GIT/rocket")"
+place acme/mobile "code" | contains "must be a full path" && pass "and so is half a path" || fail "$(place acme/mobile code)"
+ask /api/welcome/place '{"repo":"../x","path":"~/GIT"}' | contains "not a repo" &&
+    pass "a name that is no repo is refused" || fail "a bad repo name was taken"
+
+section "the accounts"
+until_is 'd["accounts"] is not None' True
+[ "$(field '[(p["id"], p["installed"]) for p in d["providers"]]')" = "[('claude', False), ('codex', False)]" ] &&
+    pass "an agent that is not installed is said to be missing" || fail "$(field 'd["providers"]')"
+printf '#!/bin/sh\n[ "$1 $2" = "auth status" ] && echo "{\\"loggedIn\\":false}"\nexit 1\n' >"$PULLMAN_TEST_HOME/bin/claude"
+chmod +x "$PULLMAN_TEST_HOME/bin/claude"
+ask /api/welcome/account '{"op":"refresh"}' >/dev/null
+until_is 'd["providers"][0]["installed"] and [a["provider"] for a in d["accounts"]]' "['claude']" &&
+    pass "and is found once it is installed"
+ask /api/welcome/account '{"op":"remove","provider":"claude","account":"claude"}' | contains "unknown account action" &&
+    pass "the setup removes no account" || fail "an account could be removed"
+
+section "setting up"
+setup() { ask /api/welcome/setup "$1"; }
+setup '{"repos":[]}' | contains "pick between" && pass "nothing picked is refused" || fail "an empty setup was taken"
+setup '{"repos":[{"repo":"acme/rocket","path":"~/GIT/rocket"},{"repo":"acme/mobile","path":"~/GIT/mobile"},{"repo":"rival/rocket","path":"~/rival/rocket"}]}' >/dev/null
+until_is '[s["step"] for s in d["setups"]]' "['ready', 'ready', 'failed']" &&
+    pass "a repo GitHub could not hand out fails by itself" || fail "$(field 'd["setups"]')"
+[ ! -e "$HOME/GIT/rocket/.pullman.toml" ] && [ -z "$(git -C "$HOME/GIT/rocket" status --porcelain --untracked-files=no)" ] &&
+    pass "nothing is written into a repo" || fail "the setup changed the repo"
+grep -q '^repo = "acme/rocket"' "$HOME/.config/pullman/rocket.toml" && grep -q '^trunk = "dev"' "$HOME/.config/pullman/rocket.toml" &&
+    pass "its personal config names the repo and its default branch" || fail "$(cat "$HOME/.config/pullman/rocket.toml")"
+[ -d "$HOME/GIT/mobile/.git" ] && git -C "$HOME/GIT/mobile" config credential.https://github.com.helper | contains "gh auth git-credential" &&
+    pass "a missing one is checked out, and can push with the same login" || fail "mobile was not checked out"
+make_checkout "$GH_STATE/remotes/rival/rocket" "unused"
+before="$(cat "$HOME/.config/pullman/rocket.toml")"
+setup '{"repos":[{"repo":"acme/rocket","path":"~/GIT/rocket"},{"repo":"rival/rocket","path":"~/rival/rocket"}]}' >/dev/null
+until_is '[s["step"] for s in d["setups"]]' "['ready', 'failed']" &&
+    field 'd["setups"][1]["error"]' | contains "another repo named like this one" && [ "$before" = "$(cat "$HOME/.config/pullman/rocket.toml")" ] &&
+    pass "a second repo in a folder of the same name never takes over the first one's config" || fail "$(field 'd["setups"]')"
+setup '{"repos":[{"repo":"acme/rocket","path":"~/GIT/rocket"},{"repo":"rival/rocket","path":"~/rival/rocket2"}]}' >/dev/null
+until_is '[(s["step"], s["name"]) for s in d["setups"]]' "[('ready', 'rocket'), ('ready', 'rival-rocket')]" &&
+    pass "in another folder it gets a board name of its own"
+
+section "becoming the board"
+ask /api/welcome/open '{"repo":"acme/mobile"}' | contains "not set up yet" &&
+    pass "a repo that was not set up cannot be opened" || fail "an unknown repo was opened"
+ask /api/welcome/open '{"repo":"acme/rocket"}' | contains "starting the board" || fail "the board did not start"
+up=""
+for _ in $(seq 200); do
+    up="$(ask /api/healthz 2>/dev/null)"
+    [ "$up" = '{"ok":true,"project":"rocket"}' ] && break
+    sleep 0.1
+done
+[ "$up" = '{"ok":true,"project":"rocket"}' ] && pass "the same address and cookie now answer as the board" ||
+    fail "healthz says $up, the log: $(cat "$BOARD_LOG")"
+kill -0 "$BOARD_PID" 2>/dev/null && pass "in the same process" || fail "the process went away"
+kill "$BOARD_PID" 2>/dev/null
+wait "$BOARD_PID" 2>/dev/null
+
+start "$HOME/empty" setup
+contains "setup on http" <"$BOARD_LOG" && pass "pullman setup opens it on request" || fail "$(cat "$BOARD_LOG")"
+kill "$BOARD_PID"
+wait "$BOARD_PID" 2>/dev/null
+[ $? = 143 ] && pass "and a TERM ends it" || fail "TERM left the setup running"
+finish

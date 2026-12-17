@@ -78,6 +78,11 @@ def adopt(claude_command: str, codex_command: str) -> None:
     _CACHE.clear()
 
 
+def forget() -> None:
+    """Makes the next `installed` look again, such as after the user installed an agent."""
+    _CACHE.clear()
+
+
 def command(agent: str) -> str:
     """Returns the command the board runs `agent` with."""
     return _COMMANDS[agent]

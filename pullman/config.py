@@ -70,6 +70,10 @@ class ConfigError(Exception):
     """A config file that is missing, unreadable, or internally inconsistent."""
 
 
+class NoConfig(ConfigError):
+    """Nothing configures the folder, and no file was asked for by name either."""
+
+
 # Where a pull request's verdict comes from. `artifacts` reads the local gate
 # artifacts `[gate] labels` name, `checks` reads the pull request's GitHub checks,
 # and `none` gives no verdict, so the board sorts by review state alone.
@@ -708,10 +712,11 @@ def load(explicit: str | None = None, cwd: Path | None = None) -> BoardConfig:
                 return _build(table, path, cwd, repo)
             return _overlaid(table, path, cwd)
     listed = "\n  ".join(str(path) for path, _ in tried)
-    raise ConfigError(
+    kind = ConfigError if explicit or os.environ.get(CONFIG_ENV) else NoConfig
+    raise kind(
         "no board config found. Tried:\n  "
         + listed
-        + "\n\nRun `pullman init` to write one, or copy "
+        + "\n\nRun `pullman setup` to be guided through it, `pullman init` to write one, or copy "
         f"{Path(__file__).resolve().parent / 'board.example.toml'} to the repo "
         f"root as {DEFAULT_FILENAME} and edit it, or point at one with --config."
     )
