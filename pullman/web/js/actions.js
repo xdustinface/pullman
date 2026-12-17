@@ -436,16 +436,13 @@ document.addEventListener("click", ev => {
   if (pvRun) {
     const running = prViewRun();
     if (running) { stopRun(running.platform); return; }
-    // Read the PR before closing, which clears it.
-    const number = PRVIEW;
     const picked = (el("pv-device") || {}).value;
     if (!picked) { toast("no device is available to run on", null, true); return; }
     const lane = deviceLane(picked);
     RUN_DEVICE[lane] = picked;
-    RUNNER_FROM_PR = number;
     RUNNER_DEV = lane;
     // `choosePR` starts the run, and the PR view stays open.
-    choosePR(number);
+    choosePR(PRVIEW);
     return;
   }
   const checks = ev.target.closest("[data-checks]");

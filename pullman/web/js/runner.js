@@ -181,24 +181,14 @@ function openRunner() {
   const runs = appRuns();
   if (!runs.length) return;
   if (!RUNNER_DEV || !runs.some(r => r.platform === RUNNER_DEV)) RUNNER_DEV = runs[0].platform;
-  // Where Close goes back to. A reload on the runner's own hash records nothing.
-  const from = location.hash.replace(/^#/, "");
-  RUNNER_RETURN = from && !RUNNER_HASH.test(from) ? from : null;
-  // Close the session view first: it is later in the document and would paint over
-  // the runner. `closePRView` also closes its terminal stream.
-  if (!el("prview").hidden) closePRView();
+  enterView(`runner=${RUNNER_DEV}`);
   el("runner").hidden = false;
-  setViewHash(`runner=${RUNNER_DEV}`);
   renderRunner(true);
   if (!FIXTURE) fetchDevices(true);
 }
 function closeRunner() {
   el("runner").hidden = true;
-  // Back to whatever it was opened over. `RUNNER_FROM_PR` covers a run started from
-  // a pull request, where the runner itself never opened.
-  if (RUNNER_RETURN) { const h = RUNNER_RETURN; RUNNER_RETURN = null; openViewForHash(h); }
-  else if (RUNNER_FROM_PR) { const pr = RUNNER_FROM_PR; RUNNER_FROM_PR = null; openPRView(pr); }
-  else setViewHash(!el("prview").hidden && PRVIEW ? prViewHash() : "");
+  leaveView("runner");
 }
 
 /* A redraw destroys any selection in the runner, so nothing is redrawn while one

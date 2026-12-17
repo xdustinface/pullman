@@ -162,7 +162,11 @@ function loadPage({ search = "" } = {}) {
     clearTimeout, clearInterval,
     document,
     location,
-    history: { replaceState() {}, pushState() {}, back() {} },
+    history: {
+      state: null,
+      replaceState(state, _title, url) { this.state = structuredClone(state); if (url) location.href = String(url); },
+      pushState() {}, back() {},
+    },
     localStorage: makeStorage(),
     sessionStorage: makeStorage(),
     navigator: { platform: "MacIntel", userAgent: "node", clipboard: { writeText: async () => {} } },

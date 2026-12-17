@@ -149,11 +149,12 @@ viewHost.hidden = true;
 STATE = { project: { sessions: { ask: "rocket-ask", coordinator: "rocket-coordinator" } }, pulls: [{ number: 7 }], review_pulls: [],
   todos: [{ id: "c1", session: "rocket-work-a1" }],
   panels: { trunk_red: { data: { lead_session: "rocket-trunk-red", supervisor: { lead: "working" } } } } };
-const real = { todoAction, openViewForHash, openIssue, toast, closePRView, showPRTab };
+const real = { todoAction, openViewForHash, openIssue, toast, hidePRView, showPRTab };
 todoAction = (kind, id) => { opened.push(`${kind} ${id}`); };
-openViewForHash = h => { opened.push(`view ${h}`); };
+// A link opens a view anew, never as a step back, which would drop a late answer from the board.
+openViewForHash = (h, back = true) => { opened.push(`view ${h}${back ? " back" : ""}`); };
 openIssue = n => { opened.push(`issue ${n}`); };
-closePRView = () => { opened.push("close"); };
+hidePRView = () => { if (PRVIEW) opened.push("close"); };
 showPRTab = tab => { opened.push(`tab ${tab}`); };
 toast = text => { opened.push(text); };
 window.open = uri => { opened.push(`browser ${uri}`); };
@@ -194,7 +195,9 @@ document.documentElement.classList.remove("shell");
 PRVIEW = "7";
 viewHost.hidden = false;
 check("the open pull request's own link only switches its tab", clickLink(`${HERE}#pr=7/files`), "tab files");
+history.replaceState({ under: ["issue=12"] }, "", location.href);
 check("a panel tab closes the view that covers it", clickLink(`${HERE}#pulls`), "close,view pulls");
+check("and leaves no way back", JSON.stringify(viewsUnder()), "[]");
 check("an issue leaves it open underneath", clickLink(`${HERE}#issue=12`), "issue 12");
 PRVIEW = null;
 viewHost.hidden = true;
@@ -203,7 +206,7 @@ for (const [name, uri, want] of [
   ["any other goes to the browser", "https://example.test/x", "browser https://example.test/x"],
   ["and a script URL nowhere", "javascript:alert(1)", ""],
 ]) { opened = []; openTranscriptLink(uri); check(name, opened.join(","), want); }
-({ todoAction, openViewForHash, openIssue, toast, closePRView, showPRTab } = real);
+({ todoAction, openViewForHash, openIssue, toast, hidePRView, showPRTab } = real);
 STATE = null;
 
 function check(name, got, want) {

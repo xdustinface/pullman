@@ -593,10 +593,6 @@ function foldedRows(number) {
   });
   return rows.length ? `<div class="foldwork">${rows.join("")}</div>` : "";
 }
-// The PR view the runner was opened from, so closing it returns there.
-let RUNNER_FROM_PR = null;
-// The view-hash the runner was opened over, so Close lands back on it.
-let RUNNER_RETURN = null;
 
 // Every button but Claude types the command `[actions]` gives it, and is not
 // drawn on a board whose config gives it none.
@@ -635,15 +631,75 @@ function prByNumber(number) {
 }
 
 /* The open view lives in the URL hash so a refresh returns to it. `replaceState`
-   keeps it out of the back button's history. */
-function setViewHash(hash) {
+   keeps it out of the back button's history. `under` goes into the page's state. */
+function setViewHash(hash, under = viewsUnder()) {
   const url = new URL(location.href);
   url.hash = hash || (REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
-  history.replaceState(null, "", url);
+  history.replaceState({ under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
 }
 
-/* Opens the view a view-hash names. Shared by a reload and by closing the runner,
-   which returns to the hash it was opened over. */
+/* The view-hashes closing the open view goes back through, the last one first. Each view
+   is listed once. The page's state holds them, so they survive a reload. */
+function viewsUnder() {
+  return (history.state || {}).under || [];
+}
+
+/* The part of a view-hash that names the view, without a PR's tab, the runner's device
+   or the section of Settings. */
+function viewId(hash) {
+  return hash.replace(/^(runner|settings)=.*/, "$1").replace(/\/.*/, "");
+}
+
+/* The view-hash of the view in front, or "" when only the main panel shows. A sheet over
+   a view does not count. */
+function shownHash() {
+  const shown = id => !el(id).hidden;
+  if (shown("settings")) return `settings=${SETTINGS_SECTION}`;
+  if (shown("runner")) return `runner=${RUNNER_DEV}`;
+  if (ISSUE_OPEN && shown("issueview")) return `issue=${ISSUE_OPEN}`;
+  return PRVIEW && shown("prview") ? prViewHash() : "";
+}
+
+/* Called before a view opens, while the one it opens from still shows. Closing the new view
+   returns to that one. Settings opens over any view and an issue over a pull request. Any
+   other view is hidden. */
+function enterView(hash) {
+  const from = shownHash(), id = viewId(hash);
+  // A reload opens the view its hash already names, with nothing shown yet.
+  setViewHash(hash, from ? [...viewsUnder(), from] : viewId(location.hash.slice(1)) === id ? viewsUnder() : []);
+  if (id === "settings") return;
+  hideSettings();
+  if (id === "runner") hidePRView();
+  else el("runner").hidden = true;
+  if (!id.startsWith("issue=")) hideIssue();
+}
+
+/* Called once the view `hash` names is hidden. Goes back to the view it was opened from,
+   or only forgets it when another view is in front. */
+function leaveView(hash) {
+  const at = location.hash.slice(1);
+  const under = viewsUnder().filter(h => viewId(h) !== viewId(hash));
+  if (viewId(at) !== viewId(hash)) { setViewHash(at, under); return; }
+  const shown = h => viewId(h) === viewId(shownHash());
+  let back = under.pop();
+  while (back && !shown(back) && sessionEnded(back)) back = under.pop();
+  if (back && !shown(back)) openViewForHash(back);
+  // The ask session and the coordinator show only once the board has answered.
+  setViewHash(shownHash() || back || "", under);
+}
+
+/* Whether a view-hash names a session the board does not know to be running. Attaching to
+   an ended one would start an empty shell in its place. */
+function sessionEnded(hash) {
+  const session = (hash.match(/^work=(.+)$/) || [])[1];
+  const { ask, coordinator } = sessionNames();
+  // The board starts these two again itself.
+  if (!session || !STATE || session === ask || session === coordinator) return false;
+  if (session === (panel("trunk_red").data || {}).lead_session) return !trunkRedLead();
+  const card = (STATE.todos || []).find(t => t.session === session);
+  return !card || (!card.running && !card.session_unknown);
+}
+
 // The runner hash carries its tab so a reload returns to that device. A bare
 // `runner` is still accepted.
 const RUNNER_HASH = /^runner(?:=([A-Za-z0-9_.-]+))?$/;
@@ -661,21 +717,23 @@ function prViewHash() {
 // The hashes of the main panel's tabs, and none, which names no tab.
 const DECK_HASHES = ["", "issues", "review", "pulls", "worktab"];
 
-function openViewForHash(h) {
+/* Opens the view a view-hash names, for a reload and for going back to it. `back` is false
+   for a view opened anew, whose answer then counts wherever the page is by then. */
+function openViewForHash(h, back = true) {
   const pr = h.match(PR_HASH);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
   const settings = h.match(/^settings(?:=([a-z]+))?$/);
   if (pr) { openPRView(pr[1]); if (pr[2]) showPRTab(pr[2]); }
-  else if (work && work[1] === sessionNames().ask) openAsk(false);
-  else if (work && work[1] === sessionNames().coordinator) openCoordinator(false);
+  else if (work && work[1] === sessionNames().ask) openAsk(false, back ? h : "");
+  else if (work && work[1] === sessionNames().coordinator) openCoordinator(false, back ? h : "");
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (settings) openSettings(settings[1]);
   else if (h === "issues" || h === "review" || h === "pulls") showDeck(h);
   // Never `#work`, which is the id of the cards' element and would scroll to it.
   else if (h === "worktab") showDeck("work");
-  else if (/^issue=\d+$/.test(h)) { showDeck("issues"); openIssue(h.slice(6)); }
+  else if (/^issue=\d+$/.test(h)) openIssue(h.slice(6));
   else if (h === "todo") todoAction("open");
   else setViewHash("");
 }
@@ -685,16 +743,22 @@ function openViewForHash(h) {
 function restoreView() {
   const h = location.hash.replace(/^#/, "");
   let deck = null;
-  try { deck = sessionStorage.getItem(DECK_KEY); } catch { /* storage may be blocked */ }
-  if (!DECK_HASHES.includes(h) && deck) showDeck(deck);
+  try {
+    // Without a hash the panel opens on the merge queue, so an older tab must not come back later.
+    if (!h) sessionStorage.removeItem(DECK_KEY);
+    deck = sessionStorage.getItem(DECK_KEY);
+  } catch { /* storage may be blocked */ }
+  if (!DECK_HASHES.includes(h)) {
+    if (deck || /^issue=/.test(h)) showDeck(deck || "issues");
+    setViewHash(h);
+  }
   openViewForHash(h);
 }
 
 /* `kind` names the session to attach first, such as the one a Needs you row asks from. */
 async function openPRView(number, kind = "") {
+  enterView(`pr=${number}`);
   PRVIEW = String(number);
-  closeIssue();
-  setViewHash(`pr=${PRVIEW}`);
   el("prview").hidden = false;
   renderPRView();
   // `?agent=claude` or `?agent=codex` opens the fixture's agent view, for screenshots.
@@ -704,6 +768,7 @@ async function openPRView(number, kind = "") {
   try {
     const res = await fetch(`${API}sessions?pr=${encodeURIComponent(number)}`);
     const body = await res.json();
+    if (PRVIEW !== String(number)) return;
     const running = !!(((prByNumber(number) || {}).pr_run || {}).running);
     const rank = s => (kind && s.kind === kind ? 2 : running && s.kind === "converge" ? 1 : 0);
     for (const s of body.sessions || []) noteSessionView(s.name, s);
@@ -711,8 +776,8 @@ async function openPRView(number, kind = "") {
       .sort((a, b) => rank(b) - rank(a) || b.touched - a.touched);
     PRVIEW_LIVE = live.map(s => s.kind);
     renderPRView();
-    if (live.length && PRVIEW === String(number)) mountTerminal(live[0].name, true);
-    else if (!live.length) showNoSession();
+    if (live.length) mountTerminal(live[0].name, true);
+    else showNoSession();
   } catch (err) { /* the buttons still work */ }
 }
 
@@ -886,6 +951,18 @@ function wireReopen(host) {
 }
 
 function closePRView() {
+  closeView(prViewHash());
+}
+
+/* Closes the pull request or work session `hash` names. One waiting under another view is
+   only forgotten, so going back does not reopen it. */
+function closeView(hash) {
+  if (PRVIEW && viewId(prViewHash()) === viewId(hash)) hidePRView();
+  leaveView(hash);
+}
+
+function hidePRView() {
+  if (!PRVIEW) return;
   el("prview").hidden = true;
   // An armed override stays with its view, so it never fires on a pull request
   // nobody is looking at.
@@ -897,7 +974,6 @@ function closePRView() {
   REVIEW_POP.open = false;
   hidePeople();
   PRVIEW_REVIVED = null;
-  setViewHash("");
   closeTerminal();
 }
 
@@ -937,8 +1013,8 @@ function openMention(ev) {
   if (!pull && !isIssue(number)) return false;
   ev.preventDefault();
   if (!pull) { openIssue(number); return true; }
-  closeIssue();
   if (el("prview").hidden || PRVIEW !== number) openPRView(number);
+  else enterView(prViewHash());
   if (/^#discussion_r\d+$/.test(a.hash)) openThreadLink(number, a.href);
   return true;
 }
@@ -958,7 +1034,7 @@ function openBoardLink(href) {
   const card = session && ((STATE && STATE.todos) || []).find(t => t.session === session);
   // Session names are unique to a board, so they hold when the app takes a new port at its next start.
   if (card) { todoAction("opensession", card.id); return true; }
-  if (session && [names.ask, names.coordinator, trunkRedLead()].includes(session)) { openViewForHash(hash); return true; }
+  if (session && [names.ask, names.coordinator, trunkRedLead()].includes(session)) { openViewForHash(hash, false); return true; }
   if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
   // Attaching to a session that is not there would create an empty one under its name.
   if (session) { toast("That work card is not on this board.", null, true); return true; }
@@ -968,9 +1044,15 @@ function openBoardLink(href) {
   const [, pr, tab] = PR_HASH.exec(hash) || [];
   if (pr && PRVIEW === pr) { closeIssue(); showPRTab(tab || "session"); return true; }
   if (pr && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
-  closeIssue();
-  if (DECK_HASHES.includes(hash) && !el("prview").hidden) closePRView();
-  openViewForHash(hash);
+  // A tab of the main panel lies under every view, so they all close and leave no way back.
+  if (DECK_HASHES.includes(hash)) {
+    hideIssue();
+    hidePRView();
+    hideSettings();
+    el("runner").hidden = true;
+    setViewHash("", []);
+  }
+  openViewForHash(hash, false);
   return true;
 }
 

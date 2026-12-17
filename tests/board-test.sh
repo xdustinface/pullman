@@ -3557,7 +3557,7 @@ JS
     fi
 fi
 PAGE_JS="$PAGE_SRC"
-[ "$(grep -c 'setViewHash(`runner=${RUNNER_DEV}`);' "$PAGE_JS")" = 2 ] \
+[ "$(grep -cE '(enterView|setViewHash)\(`runner=\$\{RUNNER_DEV\}`\);' "$PAGE_JS")" = 2 ] \
     && pass "opening the runner and switching its tab both record the tab" \
     || fail "the runner does not record its tab on open and on every switch"
 
@@ -3629,6 +3629,7 @@ decks = [];
 location.hash = "";
 restoreView();
 check("and so does a hash naming none, which is the merge queue", decks.join(",") + " " + WORK_ON, " false");
+check("which forgets the kept tab", sessionStorage.getItem(DECK_KEY), null);
 sessionStorage.setItem(DECK_KEY, "work");
 decks = [];
 location.hash = "#todo";

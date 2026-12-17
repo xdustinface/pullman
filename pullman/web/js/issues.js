@@ -31,8 +31,6 @@ const ISSUE_FOLDED = new Set();
 // The row the keyboard is on, and the issue open in the view, by number.
 let ISSUE_AT = null;
 let ISSUE_OPEN = null;
-// The view hash the issue was opened over, put back when it closes.
-let ISSUE_UNDER = "";
 // Each opened issue as last read, by number.
 const ISSUE_READS = new Map();
 
@@ -485,12 +483,13 @@ function clearIssueFilters() {
 
 /* --- one issue ---------------------------------------------------------- */
 
-function openIssue(number) {
-  if (el("issueview").hidden) ISSUE_UNDER = location.hash.replace(/^#/, "");
+/* `step` shows it in place of the open issue, so closing it does not go back to that one. */
+function openIssue(number, step = false) {
+  if (step) setViewHash(`issue=${number}`);
+  else enterView(`issue=${number}`);
   ISSUE_OPEN = String(number);
   ISSUE_AT = ISSUE_OPEN;
   closeIssueMenu();
-  setViewHash(`issue=${ISSUE_OPEN}`);
   el("issueview").hidden = false;
   el("iv-body").scrollTop = 0;
   drawIssue();
@@ -499,13 +498,18 @@ function openIssue(number) {
 }
 
 function closeIssue() {
+  const open = ISSUE_OPEN;
+  hideIssue();
+  if (open) leaveView(`issue=${open}`);
+}
+
+function hideIssue() {
   closeIssueMenu();
   if (!ISSUE_OPEN) return;
   ISSUE_OPEN = null;
   // The draft can change while the view is closed, so the next open draws the box from it again.
   delete el("iv-say").dataset.drawn;
   el("issueview").hidden = true;
-  setViewHash(/^issue/.test(ISSUE_UNDER) ? "" : ISSUE_UNDER);
 }
 
 /* Reads one issue when it was never read or the last read is a minute old. */
@@ -648,7 +652,7 @@ function stepIssue(by) {
   if (!list.length) return;
   const at = list.findIndex(i => String(i.number) === String(ISSUE_AT));
   const to = list[Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + by))].number;
-  if (ISSUE_OPEN) { if (String(to) !== ISSUE_OPEN) openIssue(to); }
+  if (ISSUE_OPEN) { if (String(to) !== ISSUE_OPEN) openIssue(to, true); }
   else { ISSUE_AT = to; renderIssues(); }
   const row = document.querySelector("#issue-list .irow.at");
   if (row) row.scrollIntoView({ block: "nearest" });

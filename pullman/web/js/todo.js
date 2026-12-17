@@ -215,14 +215,21 @@ function renderTrash() {
 }
 
 // Always opened through the server, which brings the session back when it is not running.
-function openAsk(fresh) { return openBoardSession(`${API}ask`, "ask session", fresh); }
-function openCoordinator(fresh) {
+function openAsk(fresh, hash = "") { return openBoardSession(`${API}ask`, "ask session", fresh, hash); }
+function openCoordinator(fresh, hash = "") {
   // The fixture has no server to start it, and its briefing needs none.
   if (FIXTURE) return openWorkSession(sessionNames().coordinator);
-  return openBoardSession(`${API}coordinator`, "coordinator", fresh);
+  return openBoardSession(`${API}coordinator`, "coordinator", fresh, hash);
 }
 
-async function openBoardSession(route, what, fresh) {
+/* `hash` is the view-hash a reload or a closed view is going back to. The answer then counts
+   only while the page still waits on that hash, and a failure goes on to the view under it. */
+async function openBoardSession(route, what, fresh, hash = "") {
+  const waiting = () => location.hash === `#${hash}` && !shownHash();
+  const failed = text => {
+    toast(text, null, true);
+    if (hash && waiting()) leaveView(hash);
+  };
   try {
     const res = await fetch(route, {
       method: "POST",
@@ -231,26 +238,25 @@ async function openBoardSession(route, what, fresh) {
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.session) {
-      toast(body.error || `the board refused this (${res.status})`, null, true);
+      failed(body.error || `the board refused this (${res.status})`);
       return;
     }
     if (fresh) toast(body.message);
     noteSessionView(body.session, body);
+    if (hash && !waiting()) return;
     openWorkSession(body.session);
   } catch (err) {
-    toast(`the ${what} could not be opened: ${err.message || err}`, null, true);
+    failed(`the ${what} could not be opened: ${err.message || err}`);
   }
 }
 
 function openWorkSession(session) {
   el("compose").hidden = true;
-  if (!el("settings").hidden) closeSettings();
   composeReset();
+  enterView(`work=${session}`);
   PRVIEW = "work:" + session;
   // Opening it can start it, which records a pass the briefing has not read yet.
   if (isCoordSession(session)) COORD_LOG_KEY = null;
-  closeIssue();
-  setViewHash(`work=${session}`);
   el("prview").hidden = false;
   renderPRView();
   // The coordinator shows its briefing, and its terminal only once asked for.
@@ -494,7 +500,7 @@ async function todoAction(kind, id, confirmed = null) {
     box.setSelectionRange(box.value.length, box.value.length);
     return;
   }
-  if (kind === "close") { el("compose").hidden = true; composeReset(); setViewHash(""); return; }
+  if (kind === "close") { el("compose").hidden = true; composeReset(); setViewHash(shownHash()); return; }
   if (Object.hasOwn(COMPOSE_CMD_ACTS, kind)) { COMPOSE_CMD_ACTS[kind](id); return; }
   if (kind === "trash") { renderTrash(); el("trashdim").hidden = false; return; }
   if (kind === "trashclose") { el("trashdim").hidden = true; return; }
@@ -533,7 +539,7 @@ async function todoAction(kind, id, confirmed = null) {
     box.value = "";
     el("compose").hidden = true;
     composeReset();
-    setViewHash("");
+    setViewHash(shownHash());
   } else if (kind === "rename") {
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item) { toast("that card is not on the board any more", null, true); return; }
@@ -596,7 +602,7 @@ async function parkPR(number) {
     if (!res.ok || !body.ok) { toast(body.error || `that did not work (${res.status})`, null, true); return; }
     toast(body.message || `#${number} parked`);
     // The session was just ended, so the view closes rather than show a dead pane.
-    if (String(PRVIEW) === String(number)) closePRView();
+    closeView(`pr=${number}`);
     ETAG = null;
     await poll();
     render(true);
@@ -799,7 +805,8 @@ function dismissPR(number, work = []) {
     work,
   });
   work.forEach(id => ENDING_WORK.set(id, null));
-  if (PRVIEW === key) closePRView();
+  ((STATE && STATE.todos) || []).filter(t => work.includes(t.id)).forEach(t => closeView(`work=${t.session}`));
+  closeView(`pr=${key}`);
   render();
   const gone = !work.length ? "" : work.length === 1 ? " and its session" : " and its sessions";
   const stay = !kept ? "" : kept === 1 ? ", its session stays" : ", its sessions stay";
