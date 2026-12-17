@@ -225,7 +225,10 @@ def reasked(pr: str) -> float | None:
 
 
 def set_reasked(pr: str, stamp: float | None) -> None:
-    """Records that the converge stop stamped `stamp` had its question asked again."""
+    """Records that the converge stop stamped `stamp` had its question asked again.
+
+    None forgets the stop recorded last.
+    """
     record = _load(pr)
     record["reasked"] = stamp
     _store(pr, record)

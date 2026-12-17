@@ -6,9 +6,11 @@ the board is open.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 from . import (
     account_moves,
@@ -143,6 +145,7 @@ def reask_lost_questions(
     user. Only a session whose agent started after the stop can have lost it that way. The
     account mover records each converge it restarts, so this covers restarts by other means.
     Those cannot tell a closed question from a dismissed one, so both are asked again, once.
+    A prompt that did not land does not count, so a later poll sends it again.
     """
     rows = None
     for sess in live_sessions:
@@ -175,7 +178,15 @@ def reask_lost_questions(
         except UnreadableState:
             continue
         label = "the prompt to ask its question again"
-        error_retry.send_claimed(server, engine, sess.name, sess in driven, REASK_PROMPT, label)
+        error_retry.send_claimed(
+            server,
+            engine,
+            sess.name,
+            sess in driven,
+            REASK_PROMPT,
+            label,
+            on_failure=partial(_forget_reask, sess.pr),
+        )
 
 
 def _claim_reask(sess: sessions.Session, at: float) -> bool:
@@ -194,6 +205,12 @@ def _claim_reask(sess: sessions.Session, at: float) -> bool:
         if not recorded:
             account_moves.release(sess.name)
     return recorded
+
+
+def _forget_reask(pr: str) -> None:
+    """Drops the record `_claim_reask` made, so the next poll can ask again."""
+    with contextlib.suppress(UnreadableState):
+        workflow.set_reasked(pr, None)
 
 
 def poll(server) -> dict:

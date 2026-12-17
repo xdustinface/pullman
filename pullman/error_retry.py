@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import account_moves, agents, attention, sessions
@@ -173,19 +174,33 @@ def _takes_a_prompt(name: str, sess, driver, facts: dict, at_rest: set[str]) -> 
     return ready and not account_moves.typed_but_not_sent(screen, agent)
 
 
-def send_claimed(server, engine, name: str, driven: bool, text: str, label: str) -> None:
+def send_claimed(
+    server,
+    engine,
+    name: str,
+    driven: bool,
+    text: str,
+    label: str,
+    on_failure: Callable[[], None] | None = None,
+) -> None:
     """Sends a prompt in the background, since a terminal waits to see it land.
 
     The caller has claimed the session with `account_moves.claim`. The claim is released once
-    the prompt landed or failed. `label` names the prompt in the board's log.
+    the prompt landed or failed. `label` names the prompt in the board's log. `on_failure`
+    runs before the release when the prompt did not land.
     """
 
     def run() -> None:
+        landed = False
         try:
-            if not prompt_to_carry_on(server, engine, name, driven, text):
-                print(f"board: {label} did not reach {name}", flush=True)
-        except (ActionError, AgentError, sessions.SessionError, OSError) as exc:
-            print(f"board: {label} could not be sent to {name}: {exc}", flush=True)
+            try:
+                landed = prompt_to_carry_on(server, engine, name, driven, text)
+                if not landed:
+                    print(f"board: {label} did not reach {name}", flush=True)
+            except (ActionError, AgentError, sessions.SessionError, OSError) as exc:
+                print(f"board: {label} could not be sent to {name}: {exc}", flush=True)
+            if not landed and on_failure is not None:
+                on_failure()
         finally:
             account_moves.release(name)
 

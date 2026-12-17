@@ -363,10 +363,10 @@ def move_in_background(
     `asking` the user something loses the question in the restart, so it is told to ask again.
     `carry_on` wins over `asking`, since the menu a cut-off session shows is the limit's own.
     `stop_at` stamps the `needs-input` stop a converge run rests on, see `open_stop`. It is
-    recorded as asked again unless a `stuck` session moved without a prompt while not
-    `settled`, which means its turn was still open. Such a session may have been killed
-    mid-turn before it asked, so the poll still presses that question. A driven session's
-    `settled` is read from its driver just before the restart.
+    recorded as asked again unless the prompt did not land, or a `stuck` session moved without
+    a prompt while not `settled`, which means its turn was still open. Such a session may have
+    been killed mid-turn before it asked. In both cases the poll still presses that question. A
+    driven session's `settled` is read from its driver just before the restart.
     """
     if not account_moves.claim(sess.name):
         return
@@ -406,13 +406,13 @@ def move_in_background(
                 at_rest = settled
             account_moves.settle(moved=[sess.name])
             prompt = CARRY_ON_PROMPT if carry_on else REASK_PROMPT if was_asking else None
-            if stop_at is not None and (prompt is not None or not stuck or at_rest):
-                # The poll skips a recorded stop. This restart either asks the question again or
+            if prompt and not prompt_to_carry_on(server, engine, sess.name, driven, prompt):
+                account_moves.note_unprompted(sess.name)
+            elif stop_at is not None and (prompt is not None or not stuck or at_rest):
+                # The poll skips a recorded stop. This restart either asked the question again or
                 # caught the session at rest, with the question dismissed or answered.
                 with contextlib.suppress(UnreadableState):
                     workflow.set_reasked(sess.pr, stop_at)
-            if prompt and not prompt_to_carry_on(server, engine, sess.name, driven, prompt):
-                account_moves.note_unprompted(sess.name)
         except (ActionError, AgentError, sessions.SessionError, OSError) as exc:
             account_moves.settle(left={sess.name: f"the restart failed: {exc}"})
         finally:
