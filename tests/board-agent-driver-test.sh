@@ -2651,13 +2651,27 @@ new.host_argv = current
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn", "--refuse", "no login")["claude"])))
 if not poll() or board.running(name) is not None or not server.code_watch.failed:
     raise SystemExit("a start that failed was not noticed")
-# A message reopens the session this way, in the mode it had before the failed start.
+# A message and Open both reopen the session in the mode it had before the failed start.
 settings.set_prompts("off")
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
-pr_sessions.switch_view(WORK, name, "agent", engine, board)
+for reopened in (lambda: pr_sessions.switch_view(WORK, name, "agent", engine, board), lambda: press("open", board=board)):
+    board.end(name)
+    reopened()
+    args = started()[-1]["argv"]
+    if board.running(name) is None or flag(args, "--resume") != cid or flag(args, "--permission-mode") != "plan":
+        raise SystemExit("after the failed start the session reopened with " + repr(args))
+# So does the start of a parked work card.
+card = todos.add("Rename the flag to --fast.")
+_, work = working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
+working.todo_action(WORK, {"action": "park", "id": card["id"]}, drivers=board)
+ran = workflow.claude_id(card["id"], "work")
+launching._conversation_path(WORK, ran).write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+agent_driver.save_meta(work, {**agent_driver.load_meta(work), "mode": {"permission_mode": "plan"}})
+working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
 args = started()[-1]["argv"]
-if board.running(name) is None or flag(args, "--resume") != cid or flag(args, "--permission-mode") != "plan":
-    raise SystemExit("after the failed start the session reopened with " + repr(args))
+if flag(args, "--resume") != ran or flag(args, "--permission-mode") != "plan":
+    raise SystemExit("the parked work card reopened with " + repr(args))
+board.end(work)
 # Prompts turned on leave a running session in its mode, and hold for one that ended.
 never = {"permission_mode": "bypassPermissions"}
 settings.set_prompts("on")
@@ -2714,7 +2728,12 @@ pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board, force=True)
 back = board.running("rocket-ask")
 if back is None or flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--append-system-prompt-file") != brief:
     raise SystemExit("the ask came back to the agent view as " + repr(started()[-1]["argv"]))
-back.stop()
+board.end("rocket-ask")
+agent_driver.save_meta("rocket-ask", {**agent_driver.load_meta("rocket-ask"), "mode": {"permission_mode": "plan"}})
+working.start_ask(WORK, engine=term, drivers=board)
+if flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--permission-mode") != "plan":
+    raise SystemExit("the ended ask reopened with " + repr(started()[-1]["argv"]))
+board.end("rocket-ask")
 print("ok")'
 
 probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'

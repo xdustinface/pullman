@@ -324,6 +324,7 @@ def session_action(
     launch = None
     if driven and (replacing or drivers.running(name) is None):
         launch = plan_launch(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
+        launch = launch if replacing else keep_settings(launch, drivers)
     try:
         if replacing:
             refuse_busy_replace(
@@ -485,22 +486,28 @@ def switch_view(
 def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:
     """Returns the launch that resumes the conversation of a session in the folder it ran in.
 
-    A session the agent view runs, or ran last, keeps its permission mode, and a picked model
-    that has not replied yet. One that ended keeps no mode that never asks, since prompts may be
-    on by now. Refused when the session has no conversation to resume yet.
+    A session the agent view runs, or ran last, keeps what `keep_settings` says. Refused when the
+    session has no conversation to resume yet.
     """
     name = sessions.session_name(pr, kind)
     home = todos.main_checkout(repo_root)
-    running = drivers.running(name) is not None
-    in_terminal = not running and engine.exists(name)
+    in_terminal = drivers.running(name) is None and engine.exists(name)
     # A driver's saved directory outlives its process, so an exited driver still resumes there.
     where = engine.launched(name)[0] if in_terminal else drivers.launched(name)
     launch = plan_launch(pr, kind, where or home, False, home, brief=_brief(kind))
     # A launch on any other id would start a new conversation rather than move this one.
     if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
         raise ActionError("that session has no conversation to move yet", 409)
-    if in_terminal:
-        return launch
+    return launch if in_terminal else keep_settings(launch, drivers)
+
+
+def keep_settings(launch: Launch, drivers) -> Launch:
+    """Returns `launch` with the permission mode its conversation last had in the agent view, and
+    with a picked model that has not replied yet.
+
+    A session that ended keeps no mode that never asks, since prompts may be on by now.
+    """
+    name = sessions.session_name(launch.pr, launch.kind)
     try:
         meta = load_meta(name)
     except AgentError as exc:
@@ -509,7 +516,7 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
         return launch
     model = meta.get("model") if meta.get("model_picked") else launch.model
     mode = meta.get("mode")
-    if mode and not running and never_asks(mode):
+    if mode and never_asks(mode) and drivers.running(name) is None:
         # Without a mode of its own, the launch follows the prompts setting.
         mode = None
     return replace(launch, model=model, mode=mode)

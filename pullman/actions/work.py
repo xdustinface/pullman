@@ -33,6 +33,7 @@ from .claude import (
 from .common import ActionError, ActionResult
 from .pr_sessions import (
     _open_in_driver,
+    keep_settings,
     opens_in_driver,
     park_sessions,
     refuse_without_terminals,
@@ -233,10 +234,8 @@ def _todo_start(
             started = drivers.running(name) is None
             if started:
                 model = item.get("model")
-                launch_driver(
-                    drivers,
-                    plan_launch(item["id"], "work", home, False, model=model, prompt=prompt),
-                )
+                launch = plan_launch(item["id"], "work", home, False, model=model, prompt=prompt)
+                launch_driver(drivers, keep_settings(launch, drivers) if resuming else launch)
         else:
             refuse_without_terminals(engine)
             work_command, work_home, record = _launch_command(
@@ -325,6 +324,7 @@ def start_ask(
             started = fresh or drivers.running(name) is None
             if started:
                 launch = plan_launch(sessions.ASK_ID, sessions.ASK_KIND, home, fresh, brief=brief)
+                launch = launch if fresh else keep_settings(launch, drivers)
                 _open_in_driver(name, launch, None, None, engine, drivers)
         else:
             refuse_without_terminals(engine)
