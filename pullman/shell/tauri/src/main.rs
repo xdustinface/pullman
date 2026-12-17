@@ -21,7 +21,9 @@ use signal_hook::iterator::Signals;
 use tauri::TitleBarStyle;
 use tauri::ipc::CapabilityBuilder;
 use tauri::webview::NewWindowResponse;
-use tauri::{App, AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
+};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
@@ -254,12 +256,32 @@ fn page_script() -> String {
     script
 }
 
-fn build_window(app: &App) -> tauri::Result<()> {
-    let opener = app.handle().clone();
-    let popups = app.handle().clone();
-    let blank = Url::parse("about:blank").expect("a valid URL");
-    let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(blank))
-        .title(&app.package_info().name)
+/// The window in front, which menu actions and the quit hold act on.
+#[cfg(target_os = "macos")]
+pub(crate) fn front_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.webview_windows()
+        .into_values()
+        .find(|w| w.is_focused().unwrap_or(false))
+        .or_else(|| app.get_webview_window(WINDOW))
+}
+
+/// Opens window `label` on `url`. A window of one repo carries `repo` in its title.
+pub(crate) fn build_window<M: Manager<Wry>>(
+    manager: &M,
+    label: &str,
+    repo: &str,
+    url: Url,
+) -> tauri::Result<WebviewWindow> {
+    let opener = manager.app_handle().clone();
+    let popups = manager.app_handle().clone();
+    let name = &manager.package_info().name;
+    let title = if repo.is_empty() {
+        name.clone()
+    } else {
+        format!("{name} · {repo}")
+    };
+    let builder = WebviewWindowBuilder::new(manager, label, WebviewUrl::External(url))
+        .title(title)
         .inner_size(1440.0, 900.0)
         // The board drives real work, so its page must not come back from a store
         // that outlives the server whose token authorised it.
@@ -288,8 +310,7 @@ fn build_window(app: &App) -> tauri::Result<()> {
     let builder = builder
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true);
-    builder.build()?;
-    Ok(())
+    builder.build()
 }
 
 /// Routes `SIGTERM` and `SIGINT` through the normal quit, whose default action
@@ -333,7 +354,8 @@ fn main() {
         .on_menu_event(macos::on_menu_event);
     builder
         .setup(|app| {
-            build_window(app)?;
+            let blank = Url::parse("about:blank").expect("a valid URL");
+            build_window(app, WINDOW, "", blank)?;
             trap_termination_signals(app.handle().clone())?;
             #[cfg(target_os = "macos")]
             macos::watch_quit(app.handle().clone());
