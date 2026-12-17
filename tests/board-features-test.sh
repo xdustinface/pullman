@@ -1727,6 +1727,11 @@ renderQueueColumns();
 console.log("queue asking", el("buckets").classList.contains("asking"), asks(column("mq-wait")),
   ["b-ready", "b-active", "b-stale"].every(id => column(id) === ""), JSON.stringify(counts[0].textContent));
 console.log("known", /Send rate-limit headers/.test(column("b-needs")));
+const otherNeeds = otherRepoNeeds;
+otherRepoNeeds = () => [{ repo: "cursors", need: { kind: "question", since: 0 }, html: `<div data-other-repo="cursors"></div>` }];
+renderQueueColumns();
+console.log("other repos", column("b-needs").includes('data-other-repo="cursors"'));
+otherRepoNeeds = otherNeeds;
 workNeed = needOfWork;
 STATE.todos = [];
 renderQueueColumns();
@@ -1763,6 +1768,7 @@ JS
 	expect "review failed false false true" "a first answer that failed shows its error, without the wait or a claim"
 	expect 'queue asking true true true ""' "so does the merge queue, with no column called empty and no count"
 	expect "known true" "while a work card that needs you still shows"
+	expect "other repos true" "and so do the asks of the other repos on its host"
 	expect 'no claim ""' "and without one, Needs you does not say nothing needs you"
 	expect "queue failed false true true" "a failed first read ends the wait, shows its error and still calls no column empty"
 	expect "failed search launch panel true" "and a search that matches nothing then still asks GitHub"

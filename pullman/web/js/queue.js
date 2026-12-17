@@ -708,8 +708,8 @@ function renderMergeQueue() {
   renderWork();
 }
 
-/* The queue before GitHub has answered once. Only the work cards under Needs you are known,
-   so no column says it is empty. `#mq-wait` shows only while `#buckets` is `asking`. */
+/* The queue before GitHub has answered once. Only the work cards and other repos' asks under
+   Needs you are known, so no column says it is empty. `#mq-wait` shows only while `#buckets` is `asking`. */
 function drawQueueWait(readyHtml, needs) {
   document.querySelectorAll("[data-queue-count]").forEach(n => { n.textContent = ""; });
   for (const column of ["needs", "ready", "active", "stale"]) el(`c-${column}`).textContent = "";
@@ -816,6 +816,7 @@ function renderQueueColumns() {
 
   const wscores = todoScores((el("mqq") || {}).value || "");
   const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)));
+  const asks = needs.concat(otherRepoNeeds());
   let readyHtml = panelNotes(gh);
   // Nothing on the board matched in any column, so GitHub is asked. Checked against
   // the score map, or a pull request in Stale would still send the reader to GitHub.
@@ -829,7 +830,7 @@ function renderQueueColumns() {
     GH_SEARCH = { query: "", state: "idle", results: [], open: null };
     clearTimeout(GH_SEARCH_TIMER);
   }
-  if (unread) { drawQueueWait(readyHtml, needs); return; }
+  if (unread) { drawQueueWait(readyHtml, asks); return; }
   const ready = green.filter(p => readyNumbers.has(p.number))
     .sort((a, b) => (a.behind_trunk ?? 1e9) - (b.behind_trunk ?? 1e9) || a.number - b.number);
 
@@ -839,7 +840,6 @@ function renderQueueColumns() {
   // The column holds the workflow cards too, so they count.
   el("c-ready").textContent = shown.settled.length + shown.green.length + merged.length + shown.rest.length;
   el("c-active").textContent = shown.active.length;
-  const asks = needs.concat(otherRepoNeeds());
   el("c-needs").textContent = asks.length;
   // This repo's count on the bar follows its own asks.
   if (HOSTED) drawSysbar();
