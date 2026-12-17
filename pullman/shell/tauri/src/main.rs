@@ -19,13 +19,16 @@ use std::time::{Duration, Instant};
 
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
+#[cfg(target_os = "macos")]
+use tauri::TitleBarStyle;
 use tauri::ipc::CapabilityBuilder;
+#[cfg(target_os = "macos")]
+use tauri::utils::config::LogicalPosition;
+use tauri::utils::config::WindowConfig;
 use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
 };
-#[cfg(target_os = "macos")]
-use tauri::{LogicalPosition, TitleBarStyle};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
@@ -46,7 +49,7 @@ const HOST_NOT_CONFIGURED: &str = "This build is missing its Python interpreter.
 
 /// Where the macOS window buttons sit in a host build, centred in the page's system bar.
 #[cfg(target_os = "macos")]
-const SYSBAR_BUTTONS: LogicalPosition<f64> = LogicalPosition::new(16.0, 23.0);
+const SYSBAR_BUTTONS: LogicalPosition = LogicalPosition { x: 16.0, y: 23.0 };
 
 /// What `build.sh` bakes in at compile time. A double-clicked app gets no
 /// arguments, no useful working directory and launchd's bare `PATH`, which hides
@@ -281,6 +284,24 @@ pub(crate) fn front_window(app: &AppHandle) -> Option<WebviewWindow> {
         .or_else(|| app.get_webview_window(WINDOW))
 }
 
+/// What every page of the app shares, for page `label` on `url`.
+fn page_config(label: &str, url: Url) -> WindowConfig {
+    WindowConfig {
+        label: label.to_string(),
+        url: WebviewUrl::External(url),
+        // The board drives real work, so its page must not come back from a store
+        // that outlives the server whose token authorised it.
+        incognito: true,
+        // The board is a deck of buttons glanced at while working elsewhere, so
+        // the click that brings the window forward also presses what it hit.
+        accept_first_mouse: true,
+        // Tauri's own drop handler takes a dropped file before the page sees it,
+        // and the page is what types the file's path.
+        drag_drop_enabled: false,
+        ..WindowConfig::default()
+    }
+}
+
 /// Opens window `label` on `url`. A window of one repo carries `repo` in its title.
 pub(crate) fn build_window<M: Manager<Wry>>(
     manager: &M,
@@ -296,19 +317,24 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     } else {
         format!("{name} · {repo}")
     };
-    let builder = WebviewWindowBuilder::new(manager, label, WebviewUrl::External(url))
-        .title(title)
-        .inner_size(1440.0, 900.0)
-        // The board drives real work, so its page must not come back from a store
-        // that outlives the server whose token authorised it.
-        .incognito(true)
-        // The board is a deck of buttons glanced at while working elsewhere, so
-        // the click that brings the window forward also presses what it hit.
-        .accept_first_mouse(true)
+    let config = WindowConfig {
+        title,
+        width: 1440.0,
+        height: 900.0,
+        ..page_config(label, url)
+    };
+    // The page runs the full height of the window and paints behind the title
+    // bar, so the theme follows the page. The frame stays, keeping the traffic
+    // lights and the drag region. A config places them on the window itself.
+    #[cfg(target_os = "macos")]
+    let config = WindowConfig {
+        title_bar_style: TitleBarStyle::Overlay,
+        hidden_title: true,
+        traffic_light_position: host_build().then_some(SYSBAR_BUTTONS),
+        ..config
+    };
+    WebviewWindowBuilder::from_config(manager, &config)?
         .initialization_script(page_script())
-        // Tauri's own drop handler takes a dropped file before the page sees it,
-        // and the page is what types the file's path.
-        .disable_drag_drop_handler()
         .on_navigation(move |url| {
             stays_in_window(url) || {
                 hand_off(&opener, url);
@@ -318,21 +344,8 @@ pub(crate) fn build_window<M: Manager<Wry>>(
         .on_new_window(move |url, _| {
             hand_off(&popups, &url);
             NewWindowResponse::Deny
-        });
-    // The page runs the full height of the window and paints behind the title
-    // bar, so the theme follows the page. The frame stays, keeping the traffic
-    // lights and the drag region.
-    #[cfg(target_os = "macos")]
-    let builder = builder
-        .title_bar_style(TitleBarStyle::Overlay)
-        .hidden_title(true);
-    #[cfg(target_os = "macos")]
-    let builder = if host_build() {
-        builder.traffic_light_position(SYSBAR_BUTTONS)
-    } else {
-        builder
-    };
-    builder.build()
+        })
+        .build()
 }
 
 /// Routes `SIGTERM` and `SIGINT` through the normal quit, whose default action
