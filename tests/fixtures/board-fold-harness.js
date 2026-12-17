@@ -30,6 +30,7 @@ function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
   WFLOW = {};
   WORK_ATTENTION = {};
   WORK_WAITS = {};
+  WORK_ERRORS = {};
   WORK_FOLDED = folded;
   ENDING_WORK.clear();
   FOLD_HOSTS = new Set(hosts.map(String));
@@ -108,12 +109,13 @@ check("a session in the footer has one state at a time", () => {
     set();
     const row = foldedRows(7);
     WORK_CHOOSING = new Set();
-    return ["Working", "Idle", "Waits for you", "Checking…", "Ended"].filter(w => row.includes(`</i><span>${w}`)).join()
+    return ["Working", "Idle", "Retrying", "Waits for you", "Checking…", "Ended"].filter(w => row.includes(`</i><span>${w}`)).join()
       + (row.includes("Resume<svg") ? ", Resume" : ", Open");
   };
   eq(state({}), "Working, Open", "a running session");
   eq(state({}, () => { WORK_ATTENTION = { [RUN.id]: 50 }; }), "Idle, Open", "a session at its prompt");
   eq(state({}, () => { WORK_ATTENTION = { [RUN.id]: 50 }; WORK_CHOOSING = new Set([RUN.id]); }), "Waits for you, Open", "a session on a menu");
+  eq(state({}, () => { WORK_ERRORS = { [RUN.id]: { text: "Connection error", at: 50, tries: 1, retry_at: 60, needs_you: false } }; }), "Retrying, Open", "a session the board retries after an API error");
   eq(state({ running: false, session_unknown: true }), "Checking…, Open", "a session list not read yet");
   eq(state({ running: false }), "Ended, Resume", "an ended session");
 });
