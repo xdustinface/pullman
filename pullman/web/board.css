@@ -1382,6 +1382,8 @@ div.agworkh:hover { background: none; }
 .fwrow:hover { background: var(--surf3); }
 .fwopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px 9px var(--cx); border: 0;
   background: none; color: var(--mut); font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+/* Inset, because `.foldwork` clips an outline drawn outside the button. */
+.fwopen:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .fwopen > svg, .fwopen > .plogo { flex: none; width: 18px; height: 18px; }
 .fwlines { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .fwlines > span { overflow: hidden; text-overflow: ellipsis; }
@@ -2760,8 +2762,8 @@ a.rbtn { text-decoration: none; }
 .bucket.ready .prcard:not(.plain) { background: color-mix(in srgb, var(--ok) 5%, var(--surf2)); border-color: color-mix(in srgb, var(--ok) 22%, var(--line)); }
 .bucket.ready .prcard.blocked { background: color-mix(in srgb, var(--bad) 6%, var(--surf2)); border-color: color-mix(in srgb, var(--bad) 32%, var(--line)); }
 .bucket.ready .prcard.regate { background: color-mix(in srgb, var(--warn) 6%, var(--surf2)); border-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
-/* Lights up what a click opens the pull request from: the card less its footer and its controls.
-   A layer over the background, so it shows on every tint. */
+/* Highlights the card while a click would open the pull request, so not over its footer or its
+   controls. The tint is a background image, so it shows over every column's colour. */
 .card[data-pr-open]:hover:not(:has(:is(a, button, .cklist, .foldwork):hover)) {
   background-image: linear-gradient(color-mix(in srgb, var(--accent) 9%, transparent) 0 0);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
