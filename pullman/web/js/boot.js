@@ -21,7 +21,10 @@ if (FIXTURE) {
   document.head.append(fixture);
 } else {
   startSysbar();
-  poll().then(() => FIRST_WORKFLOW).then(bootViews);
+  // A repo opened from another repo's page draws what that page had read, and the poll checks it.
+  const handed = takeHandoff();
+  const first = poll();
+  if (handed) bootViews(); else first.then(() => FIRST_WORKFLOW).then(bootViews);
   setInterval(poll, 2000);
 }
 setInterval(tickAges, 1000);

@@ -4217,6 +4217,9 @@ const wflow = WFLOW;
   console.log("shown again", otherRepoNeeds().map(i => i.repo).sort().join(" "));
   openRepo("cursors", "pr=88");
   console.log("went", location.href);
+  const left = JSON.parse(sessionStorage.getItem("pullman-handoff"));
+  console.log("left", left.repo, JSON.stringify(left.state) === JSON.stringify(REPO_READS.get("cursors").state),
+    JSON.stringify(left.workflow) === JSON.stringify(REPO_READS.get("cursors").workflow));
 })();
 '
 OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -4230,6 +4233,42 @@ expect_bar "column true" "the Needs you column draws them with this repo's"
 expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"
 expect_bar "shown again acme-web cursors" "and comes back with its asks once shown again"
 expect_bar "went /b/cursors/#pr=88" "opening one shows its repo on that view"
+expect_bar "left cursors true true" "and leaves that repo's last answers for its page"
+
+section "a repo opened from another repo's page draws what that page had read"
+HANDOFF_JS='
+setInterval = () => 0;
+const fx = makeFixture(false);
+const entry = (repo, extra = {}) => JSON.stringify(Object.assign(
+  { repo, at: 1000, state: fx, workflow: fx.workflow_api, tags: { state: "\"s1\"" } }, extra));
+const take = raw => {
+  if (raw !== null) sessionStorage.setItem("pullman-handoff", raw);
+  return `${takeHandoff()}:${sessionStorage.getItem("pullman-handoff") === null}`;
+};
+(async () => {
+  const bad = [null, "{", "[]", entry("acme-web"), entry("rocket", { workflow: null }), entry("rocket", { at: "x" })];
+  console.log("refused", bad.map(take).join(" "), STATE === null);
+  console.log("taken", take(entry("rocket")), STATE.pulls.length === fx.pulls.length, ETAG, FETCHED_AT,
+    el("deck").hidden, JSON.stringify(WFLOW) === JSON.stringify(fx.workflow_api.workflow || {}));
+  console.log("once", take(null));
+  const asked = [];
+  fetchWithin = async (url, init) => {
+    asked.push(`${url} ${(init.headers || {})["If-None-Match"] || ""}`);
+    return url.endsWith("api/state") ? { ok: true, status: 304 } : { ok: false, status: 503 };
+  };
+  const drawn = STATE;
+  await poll();
+  console.log("checked", asked.filter(a => a.includes("api/state")).join(), STATE === drawn, el("deck").hidden, CONNECTION.message);
+})();
+'
+OUT=$(printf '%s' "$HANDOFF_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "refused false:true false:true false:true false:true false:true false:true true" \
+    "a missing, unreadable or incomplete entry, or one for another repo, is dropped and draws nothing"
+expect_bar 'taken true:true true "s1" 1000 false true' \
+    "the repo's own entry draws its state and workflow, with the ages from when they were read"
+expect_bar "once false:true" "and is used once"
+expect_bar 'checked /b/rocket/api/state "s1" true false up to date' \
+    "the first poll checks it by its tag, and a 304 leaves the board drawn"
 OUT=$(printf '%s' "${NEEDS_JS/hosted=1/}" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
 printf '%s\n' "$OUT" | contains -xF "rows " \
     && pass "a window of one repo keeps the other repos' asks out of its column" \

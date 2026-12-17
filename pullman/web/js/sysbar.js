@@ -15,6 +15,8 @@ const HOSTED = (() => {
 // A window that shows one repo, for another screen. It keeps the bar, with its repo pinned.
 const PINNED = Boolean(HOSTED) && qs("window") === "pinned";
 const POPPED_KEY = "pullman-popped";
+// What a page leaves for the repo it opens next in the same window, read once.
+const HANDOFF_KEY = "pullman-handoff";
 const HOST_POLL_MS = 10000;
 const START_POLL_MS = 1000;
 const START_WAIT_MS = 90000;
@@ -163,6 +165,7 @@ async function readRepo(name) {
       if (!res.ok) return;
       read[part] = await res.json();
       read.tags[part] = res.headers.get("ETag");
+      if (part === "state") read.at = Date.now() / 1000;
     }
   } catch { return; }
   if (read.state && read.workflow) REPO_READS.set(name, read);
@@ -324,7 +327,42 @@ function openRepo(name, hash = "") {
     return;
   }
   if (poppedRepos().has(name)) { popOut(name, hash); return; }
+  handOff(name);
   location.href = url;
+}
+
+/* Leaves the last answers read of repo `name` for its page, which draws them before the
+   board answers it. */
+function handOff(name) {
+  const read = REPO_READS.get(name);
+  if (!read) return;
+  const { at, state, workflow, tags } = read;
+  try {
+    sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({ repo: name, at, state, workflow, tags }));
+  } catch { /* storage full or blocked: the page reads the board instead */ }
+}
+
+/* Draws the answers the page before this one left for this repo, and returns whether it did.
+   An entry is read once, and one that is unreadable or names another repo is dropped. */
+function takeHandoff() {
+  let left = null;
+  try {
+    const raw = sessionStorage.getItem(HANDOFF_KEY);
+    sessionStorage.removeItem(HANDOFF_KEY);
+    left = JSON.parse(raw);
+  } catch { return false; }
+  const usable = HOSTED && left && left.repo === HOSTED.name && typeof left.at === "number"
+    && left.state && typeof left.state === "object" && left.workflow && typeof left.workflow === "object";
+  if (!usable) return false;
+  // The tag makes the first poll a 304 while nothing changed, and `at` keeps the ages right.
+  ETAG = (left.tags && left.tags.state) || null;
+  STATE = left.state;
+  FETCHED_AT = left.at;
+  PAGE_VERSION = STATE.page_version || null;
+  drawState();
+  applyWorkflow(left.workflow, null);
+  firstWorkflowDone();
+  return true;
 }
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
