@@ -11,6 +11,7 @@ The first release will be 0.1.0. It contains everything below.
 ### Added
 
 - The steps between two notes in the agent view are plain lines again. A style rule for the pull request cards' steps also drew a box around each of them, over the rail and the next note.
+- A work card leaves Needs you once you answer its session's plan. "Plan to approve" used to stay until the session reported its next step, which one that only answered you never did.
 - A link to a review thread, such as the "view thread" links in a bot's review, opens that thread in the pull request's Conversation tab instead of on GitHub. Its review round and the thread unfold, and the thread is marked. A pull request's session that starts again by itself no longer switches the view to the Session tab.
 - The coordinator's questions come with answers to pick from, and each pull request it calls ready to merge says why it sits where it does in the order. Both were missing on a board whose coordinator had resumed an older conversation, or reads its own brief from `[claude] brief_dir`. The board now asks for them on every pass.
 - A pull request's description in the Pull requests tab, and any result GitHub finds for the merge queue's search, is drawn as GitHub renders it, whole and without a scrollbar of its own. A Dependabot description used to show its raw HTML tags and stop partway. It is read when you open the row.

@@ -101,7 +101,7 @@ def _claude_exchange(cid: str) -> list[tuple[str, str]]:
     for rec in conversations.records(cid):
         if rec.get("isSidechain") or rec.get("isApiErrorMessage"):
             continue
-        sent = _sent_mid_turn(rec)
+        sent = opened_prs.sent_mid_turn(rec)
         text = opened_prs.typed(sent or rec)
         if text:
             if unclosed and not sent:
@@ -133,17 +133,6 @@ def _claude_exchange(cid: str) -> list[tuple[str, str]]:
         said.append((REPORT, unclosed))
     said += [(REPORT, f"Asked the user, with no answer yet: {q}") for q in asked.values() if q]
     return said
-
-
-def _sent_mid_turn(rec: dict) -> dict | None:
-    """Returns a message the person sent while the agent worked as a record of its own, or None."""
-    held = rec.get("attachment")
-    if rec.get("type") != "attachment" or not isinstance(held, dict):
-        return None
-    if held.get("type") != "queued_command" or held.get("commandMode") != "prompt":
-        return None
-    message = {"content": held.get("prompt")}
-    return {"type": "user", "message": message, **{k: held.get(k) for k in ("origin", "isMeta")}}
 
 
 def _questions(asked: object) -> str:

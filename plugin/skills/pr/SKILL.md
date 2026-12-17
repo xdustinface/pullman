@@ -45,6 +45,8 @@ Leave `--root` out while there is no worktree yet. The stamp then reaches the wo
 
 Stamp `awaiting-approval` only when you have actually stopped to wait. A run that judged its plan free of decisions and went straight to work was never waiting, and the stamp would show the card as blocked on the user while the branch is being written.
 
+Any answer from the user ends that wait on the board. When you have replied to it and still wait, such as after a question about the plan, stamp `awaiting-approval` again.
+
 Below, "stamp `done --stop <reason>`" means `--phase done --stop <reason>`. The stop reasons this skill uses are `pr-opened`, `ready-to-push`, `nothing-committed` and `needs-input`. If `pullman` is not on `PATH` or the stamp fails, say so once and carry on. Bookkeeping never stops the run.
 
 ## Step 1: Name the branch and its base

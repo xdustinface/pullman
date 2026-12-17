@@ -38,11 +38,16 @@ def prune(reachable_cards: set[str]) -> None:
                 path.unlink()
 
 
-def awaits_approval(stamp: dict) -> bool:
-    """Whether a live session waits on the user to approve its plan."""
+def awaits_approval(stamp: dict, answered_at: float) -> bool:
+    """Whether a live session waits on the user to approve its plan.
+
+    `answered_at` is when the user last answered the session. A stamp from before it no longer
+    waits, since a session can read the answer and never stamp again.
+    """
     return (
         stamp.get("phase") == "awaiting-approval"
         and not stamp.get("stop")
+        and (stamp.get("at") or 0) >= answered_at
         and pid_alive(stamp.get("owner_pid")) is True
     )
 

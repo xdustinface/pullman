@@ -4408,19 +4408,25 @@ if attribute(work, branchy) is not None:
 import json, os
 tree = pathlib.Path(tempfile.mkdtemp())
 (tree / ".pr-runs").mkdir()
-def stamp(phase):
+def stamp(phase, **fields):
     (tree / ".pr-runs" / "feat__plan.json").write_text(json.dumps(
-        {"schema": 1, "branch": "feat/plan", "stage": "pr", "phase": phase, "stop": None,
+        {"schema": 1, "branch": "feat/plan", "stage": "pr", "phase": phase, "stop": None, **fields,
          "owner_pid": os.getpid(), "tree_hash": "t1"}))
 cards = [{"id": work.pr, "session": work.name}, {"id": "ffffffffffff", "session": None}]
 def worktree(verdict):
     return [{"path": str(tree), "branch": "feat/plan", "tree_hash": "t1", "verdict": verdict,
              "verdict_detail": "the `lint` gate exited 1"}]
-waits = workflow_poll.work_waits
+def waits(cards, worktrees, by_pr, answered_at=0):
+    return workflow_poll.work_waits(cards, worktrees, by_pr, {work.pr: {"answered_at": answered_at}})
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/plan\ntopic=t\n")
 stamp("awaiting-approval")
 if waits(cards, worktree("verified"), {}) != {work.pr: {"plan": True}}:
     raise SystemExit("a /pr plan waiting for approval must reach its work card")
+stamp("awaiting-approval", updated_at="1970-01-01T00:08:20Z")
+failed = {work.pr: {"verdict": "failed", "detail": "the `lint` gate exited 1"}}
+for answered_at, want in [(400, {work.pr: {"plan": True}}), (600, failed)]:
+    if waits(cards, worktree("failed"), {}, answered_at) != want:
+        raise SystemExit(f"a worktree's plan waits until the user answers: {answered_at}")
 stamp("implementing")
 if waits(cards, worktree("failed"), {}) != {work.pr: {"verdict": "failed", "detail": "the `lint` gate exited 1"}}:
     raise SystemExit("a failed gate in the card's worktree must reach the card, with its detail")
@@ -4443,6 +4449,8 @@ def says(**fields):
 says(phase="awaiting-approval")
 if waits(cards, [], {}) != {work.pr: {"plan": True}}:
     raise SystemExit("a plan stamped before there is a worktree must reach the card")
+if waits(cards, [], {}, 400) != {work.pr: {"plan": True}} or waits(cards, [], {}, 600):
+    raise SystemExit("a stamped plan waits until the user answers, and again once stamped after that")
 says(phase="awaiting-approval", branch="feat/plan")
 if waits(cards, [], {}) != {work.pr: {"plan": True}} or waits(cards, [], {"9": {"number": 9, "branch": "feat/plan"}}):
     raise SystemExit("a stamped plan must wait until its branch has an open pull request, and no longer")
@@ -4638,14 +4646,15 @@ write(claude(main), typed("do it", 100), typed("bookkeeping", 100, isMeta=True),
       typed('Another Claude session sent a message:\n<teammate-message teammate_id="a">hi</teammate-message>', 100),
       typed([{"type": "text", "text": "[Request interrupted by user for tool use]"}], 100), edits("/a", 101), edits("/a", 102),
       edits("/b", 103), edits("/c", 104, isSidechain=True), typed("and now?", 105),
+      {**result("pick", "answered", 108), "toolUseResult": {"answers": {"Ship it?": "Yes"}}},
       said("## Done\n\nIt is\nfixed. " + "x" * 400 + "\n\nMore.", 106), said("a subagent", 107, "claude-haiku-4-5", isSidechain=True),
       said("API Error: no network", 108, "<synthetic>", isApiErrorMessage=True))
-def message(role, text):
-    return {"type": "response_item", "payload": {"type": "message", "role": role, "content": [{"type": "text", "text": text}]}}
+def message(role, text, at=0):
+    return {"type": "response_item", "timestamp": stamp(at), "payload": {"type": "message", "role": role, "content": [{"type": "text", "text": text}]}}
 write(codex(threads[0]), {"type": "turn_context", "payload": {"model": "gpt-6-luna"}},
-      message("user", "hello"), message("assistant", "Hi from Codex."),
+      message("user", "hello", 110), message("assistant", "Hi from Codex.", 111),
       {"payload": {"item": {"type": "FileChange", "changes": {"/x": {}, "/y": {}}}}})
-write(codex(threads[1]), message("user", "a subagent's task"))
+write(codex(threads[1]), message("user", "a subagent's task", 112))
 found = scan()
 cards = [{"id": c, "session": "s"} for c in (worker, lead, lost)] + [{"id": "unstarted", "session": None}]
 facts = work_facts.read(cards)
@@ -4655,8 +4664,8 @@ expect((mine["said"][:15], len(mine["said"]), mine["context"], mine["turns"], mi
 expect((mine["agent"], mine["model"]), ("claude", "claude-opus-5-5"),
        "the model of its own last reply, not a subagent's or a failed request's")
 expect(mine["at"] % 60 == 0 and mine["at"] > 0, True, "when it was last used, to the minute")
-expect({k: facts[lead][k] for k in ("said", "turns", "files", "agent", "model")},
-       {"said": "Hi from Codex.", "turns": 1, "files": 2, "agent": "codex", "model": "gpt-6-luna"},
+expect({k: facts[lead][k] for k in ("said", "turns", "files", "answered_at", "agent", "model")},
+       {"said": "Hi from Codex.", "turns": 1, "files": 2, "answered_at": BASE + 110, "agent": "codex", "model": "gpt-6-luna"},
        "the facts of a Codex session")
 expect((facts[lost], "unstarted" in facts), ({"gone": True}, False), "a lost conversation and a card with none")
 for reply, want in [("#415 is open.\n\nMerge it?", "#415 is open."), ("## Done\nThe export works.", "The export works."),
@@ -4673,8 +4682,8 @@ def question(item, text, at):
 def ended(text, at):
     entry = said(text, at)
     return {**entry, "message": {**entry["message"], "stop_reason": "end_turn"}}
-def queued(text, **more):
-    return {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": text, **more}}
+def queued(text, at=111, **more):
+    return {"type": "attachment", "timestamp": stamp(at), "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": text, **more}}
 loose, earlier = (f"{n}0000000-0000-4000-8000-000000000000" for n in "45")
 write(claude(earlier), typed("first session", 1), ended("First report", 2))
 write(claude(loose),
@@ -4742,24 +4751,56 @@ path = workflow.directory() / opened_prs.STATE_FILE
 path.unlink()
 cache = types.SimpleNamespace(get=lambda key, ttl, read, **_: types.SimpleNamespace(value=read()))
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(github=None), cache=cache)
-expect((snapshot.Board.opened_prs(board)[worker], opened_prs.counts()[worker]), ({}, {"turns": 2, "files": 2}),
+expect((snapshot.Board.opened_prs(board)[worker], opened_prs.counts()[worker]), ({}, {"turns": 2, "files": 2, "answered_at": BASE + 108}),
        "a scan without a repo")
 board.cfg.github = types.SimpleNamespace(repo="o/r")
 snapshot.Board.opened_prs(board)
-expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}), "the first scan with a repo")
+expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2, "answered_at": BASE + 108}), "the first scan with a repo")
 held = json.loads(path.read_text())
 for card_held in held.values():
-    del card_held["turns"], card_held["files"]
+    del card_held["answered_at"]
 path.write_text(json.dumps(held))
 claude(old).unlink()
-expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2}),
-       "a scan from before the counts is read again and keeps the links of a deleted transcript")
+expect((scan(), opened_prs.counts()[worker]), (found, {"turns": 2, "files": 2, "answered_at": BASE + 108}),
+       "a scan from before the answers were kept is read again and keeps the links of a deleted transcript")
 
 # What was found outlives the transcript, and nothing is read twice.
 claude(main).unlink()
 expect(work_facts.read(cards)[worker], {"gone": True}, "a transcript deleted while the board runs")
 conversations._TRANSCRIPTS.clear()
 expect(scan(), found, "a deleted transcript took its links along")
+
+# What counts as the person answering a session, such as one that waits for approval.
+from pullman import account_mover
+
+talk = "80000000-0000-4000-8000-000000000000"
+talking = card(talk)
+def answered(who=talking):
+    scan()
+    return opened_prs.counts()[who]["answered_at"]
+write(claude(talk), typed("go", 130))
+expect(answered(), BASE + 130, "a typed message answers")
+write(claude(talk), typed("<command-name>/model</command-name>\n<command-args>opus</command-args>", 131),
+      typed("<bash-input>ls</bash-input>", 132), typed("Your last turn stopped. " + account_mover.CARRY_ON, 133),
+      typed(account_mover.REASK_PROMPT, 134), typed("notice", 135, origin={"kind": "task-notification"}),
+      {**result("no", "declined", 136), "toolUseResult": {"answers": {}}})
+expect(answered(), BASE + 130, "a local command, a prompt of the board's own or a declined question answered")
+write(claude(talk), typed("<command-message>pr</command-message>\n<command-name>/pr</command-name>", 137))
+expect(answered(), BASE + 137, "a skill the person runs answers")
+turns = opened_prs.counts()[talking]["turns"]
+write(claude(talk), queued("go ahead", 138), queued("peer words", 139, origin={"kind": "peer"}),
+      queued("task words", 140, commandMode="task-notification"), queued(account_mover.REASK_PROMPT, 141))
+expect((answered(), opened_prs.counts()[talking]["turns"]), (BASE + 138, turns + 2),
+       "only a message the person sent while the agent worked answers")
+thread = "d1111111-1111-7111-8111-111111111111"
+picking = card(agents.CODEX_PREFIX + thread)
+def output(text, at):
+    return {"type": "response_item", "timestamp": stamp(at),
+            "payload": {"type": "function_call_output", "call_id": "q", "output": text}}
+write(codex(thread), message("user", "go", 150), output(json.dumps({"answers": {"plan": {"answers": ["Ship it"]}}}), 151))
+expect(answered(picking), BASE + 151, "a pick on a Codex question card answers")
+write(codex(thread), output(json.dumps({"answers": {}}), 152), output('grep: "answers" not found', 153))
+expect(answered(picking), BASE + 151, "a declined Codex question or a command's output answered")
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
@@ -5072,7 +5113,7 @@ if "not been read" in judged["feat/plan"]["verdict_detail"]:
     bad.append("the work card's worktree was judged without its cleanliness")
 if labels.work_branch(idle) or labels.work_branch({"id": card["id"]}):
     bad.append("a card with no session must name no branch")
-if workflow_poll.work_waits(snap["todos"], snap["worktrees"], {}):
+if workflow_poll.work_waits(snap["todos"], snap["worktrees"], {}, {}):
     bad.append("an unverified worktree must put nothing on the card")
 if bad:
     sys.exit("; ".join(bad))
