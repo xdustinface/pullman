@@ -395,7 +395,8 @@ expect "reread 1 start" "and opening it reads its passes again, so a start it ju
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'
 import pathlib, sys, time, types
-from pullman import config, server, snapshot, state, workflow
+from pullman import config, drivers, server, snapshot, state, workflow
+from pullman.actions import common
 from pullman.actions.common import ActionError
 from pullman.model import Worktree
 work = pathlib.Path(sys.argv[1])
@@ -424,6 +425,41 @@ print("moved", held(), sent)
 hand(pr="2", handed=None)
 hand(pr="1", handed=None)
 print("dropped", held(), workflow.handed("1"), workflow.handed("2"))
+handler.server.drivers = drivers.Drivers()
+handler._pull_worktree = lambda _board, number: pathlib.Path(f"/w/{number}")
+handler._reply = lambda result, extra: sent.append(result.message)
+def session(pr, action="converge", **fields):
+    server.BoardHandler._session(handler, {"pr": pr, "action": action, **fields})
+    return sent[-1]
+def refuse(*_args, **_kw):
+    raise ActionError("busy")
+hand(pr="1", handed=False)
+server.session_action = refuse
+try:
+    session("1")
+except ActionError:
+    print("converge refused", held(), workflow.handed("1"))
+server.session_action = lambda _root, payload, **_kw: common.ActionResult(True, 0, payload["action"], ["s"])
+session("1", "review")
+print("reviewed", held())
+session("1", **{"from": "rocket-coordinator"})
+print("converged by the coordinator", held(), workflow.handed("1"))
+session("1")
+session("2")
+print("converged", sorted(held()))
+hand(pr="1", handed=False)
+print("taken back after", held())
+hand(pr="1", handed=None)
+hand(pr="2", handed=None)
+session("1")
+print("converged in scope", held(), workflow.handed("1"))
+workflow.set_handed("77", False)
+session("77")
+session("78")
+print("converged unlisted", workflow.handed("77"), workflow.handed("78"))
+workflow.directory().chmod(0o500)
+print("converged unsaved", session("2"))
+workflow.directory().chmod(0o700)
 hand(pr="4", handed=True)
 def based_on(base):
     entry.value["pulls"][3]["baseRefName"] = base
@@ -452,6 +488,14 @@ PY
 expect "default [1]" "a pull request up for review with a worktree starts with the coordinator, a draft does not"
 expect "moved [2] [{'ok': True, 'handed': True}, {'ok': True, 'handed': False}]" "the operator's choice beats both defaults, and the next poll shows it"
 expect "dropped [1] None None" "a null drops the choice, so the defaults hold again"
+expect "converge refused [] False" "a converge the board refused hands nothing over"
+expect "reviewed []" "and neither does another action"
+expect "converged by the coordinator [] False" "nor does a converge the coordinator starts, so a take back during its pass holds"
+expect "converged [1, 2]" "a converge hands over one that was taken back, and a draft"
+expect "taken back after [2]" "and a take back during it still wins"
+expect "converged in scope [1] None" "one already in scope keeps the defaults, so drafting it later still takes it out"
+expect "converged unlisted True None" "a take back of one the board does not list yet is lifted, and nothing else about it is stored"
+expect "converged unsaved converge, but it could not be handed to the coordinator" "a hand over that was not written is said, though the converge runs"
 expect "retargeted [False, True, True, False]" "a stacked one that was handed over joins the coordinator only while it targets the trunk or a trunk pattern"
 expect "unwritten 500 the choice could not be saved" "a take back that was not written is reported, never taken as done"
 expect "unreadable []" "one whose record cannot be read is left alone, since the operator may have taken it back"
@@ -578,6 +622,7 @@ for section in Machine Merging; do
 	grep -qx "## $section" "$PKG/prompts/coordinator.md" && pass "the brief has the $section section its messages name" || fail "the brief lacks a $section section"
 done
 grep -q "Delete a pull request's entry once it leaves scope" "$PKG/prompts/coordinator.md" && pass "the brief keeps state.json to the pull requests in scope" || fail "the brief never says to drop a pull request from state.json"
+grep -qF '"from": "<your session name>"' "$PKG/prompts/coordinator.md" && pass "the brief has the coordinator name itself in its requests" || fail "the brief never has the coordinator send its session name"
 # The coordinator hands branch work to each pull request's session and never does it itself.
 grep -q "Never change a branch yourself" "$PKG/prompts/coordinator.md" && ! grep -qiE "rebase it yourself|^- \*\*.*: push " "$PKG/prompts/coordinator.md" && pass "the brief forbids the coordinator to rebase or push a branch itself" || fail "the brief lets the coordinator change a branch itself"
 expect "named True" "under the name other sessions reply to, never one Claude derives per start"
@@ -931,11 +976,12 @@ messages = {
     "machine": coordinator.pass_message([], 1, ["swap is full"]),
 }
 for kind, text in messages.items():
-    print("fields", kind, '"options"' in text, '"notes"' in text)
+    named = '"from": "rocket-coordinator"' in text
+    print("fields", kind, '"options"' in text, '"notes"' in text, named)
 PY
 )
 for kind in launch changed heartbeat machine; do
-	expect "fields $kind True True" "the $kind message asks for answers to each question and a note per pull request"
+	expect "fields $kind True True True" "the $kind message asks for answers to each question, a note per pull request and the session name in each request"
 done
 
 echo "== the merging switch =="

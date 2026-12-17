@@ -1158,7 +1158,7 @@ print('broken', resolve(None, broken, '431'))
 seen = []
 server.session_action = lambda root, payload, cwd=None, pulls=None, **_: (
     seen.append(cwd) or types.SimpleNamespace(ok=True, message='', command=['pr-431-converge']))
-fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None)
+fresh.cfg = types.SimpleNamespace(repo_root=pathlib.Path('/tmp'), actions=None, coordinator=None)
 fresh.forget_sessions = lambda: None
 asked_again = []
 fresh.cache = types.SimpleNamespace(expire=asked_again.append)

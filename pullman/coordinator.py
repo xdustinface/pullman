@@ -129,6 +129,25 @@ def out_of_scope(pull: dict, trunk: str, now: float, patterns: tuple[str, ...] =
     return None
 
 
+def hand_over_converged(pr: str, pull: dict | None, cfg: object, now: float) -> bool:
+    """Hands over a pull request whose converge was just asked for. Returns False when unsaved.
+
+    One already in scope keeps the defaults, so it still leaves once it is drafted or dormant.
+    `pull` is None for one the board does not list yet, where only a take back counts.
+    """
+    if pull is None:
+        outside = workflow.handed(pr) is False
+    else:
+        outside = out_of_scope(pull, cfg.trunk, now, cfg.trunk_patterns) is not None
+    if not outside:
+        return True
+    try:
+        workflow.set_handed(pr, True)
+    except UnreadableState:
+        return False
+    return workflow.handed(pr) is True
+
+
 def left_alone(
     pulls: list[dict], trunk: str, now: float, patterns: tuple[str, ...] = ()
 ) -> dict[str, int]:
@@ -545,6 +564,15 @@ def _merging(merge: bool) -> str:
     return f"\n{MERGING}" if merge else ""
 
 
+def _reminders() -> str:
+    """Returns what every message repeats, whatever the coordinator's brief says."""
+    name = sessions.fixed_name(sessions.COORD_KIND)
+    return (
+        f'{REPORT_FIELDS} Send `"from": "{name}"` in every POST to `/api/session`: without it, '
+        "a converge you start undoes the operator's take back."
+    )
+
+
 def launch_message(
     lines: dict[str, str], checkout: Path, machine: Sequence[str] = (), merge: bool = False
 ) -> str:
@@ -559,7 +587,7 @@ def launch_message(
         + _lines(ordered)
         + _machine(list(machine))
         + _merging(merge)
-        + f"\n{REPORT_FIELDS}"
+        + f"\n{_reminders()}"
     )
 
 
@@ -569,7 +597,7 @@ def pass_message(
     if not moved and machine:
         return (
             f"Coordinator machine pass.{_machine(list(machine))}\nNo pull request changed. "
-            f"Report it, refresh {directory() / REPORT}, then end your turn. {REPORT_FIELDS}"
+            f"Report it, refresh {directory() / REPORT}, then end your turn. {_reminders()}"
         )
     unchanged = total - len([m for m in moved if "left scope" not in m])
     head = (
@@ -580,7 +608,7 @@ def pass_message(
     return (
         f"{head}\n{_lines(moved)}\n{max(unchanged, 0)} other pull requests are as you last saw "
         f"them.{_machine(list(machine))}{_merging(merge)}\nAct on what changed, refresh "
-        f"{directory() / REPORT}, then end your turn. {REPORT_FIELDS}"
+        f"{directory() / REPORT}, then end your turn. {_reminders()}"
     )
 
 
