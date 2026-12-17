@@ -239,7 +239,10 @@ for (const [name, html] of [...Object.entries(SCREENS).map(([n, draws]) => [n, d
 }
 step = "accounts";
 assert(footer().includes("Set it up"), "a signed-in account is not enough");
+data.providers = [{ id: "claude", label: "Claude", installed: true }];
+assert(!accountsScreen().includes("Look again"), "offers to look again with nothing missing");
 data.accounts = [];
+assert(accountsScreen().includes("Look again"), "an agent installed meanwhile cannot be signed in");
 assert(footer().includes("Continue without one"), "no way on without an account");
 // The page asks for news for as long as it is open.
 process.exit(0);

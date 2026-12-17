@@ -184,7 +184,7 @@ function accountsScreen() {
     const mine = p.installed ? data.accounts.filter(a => a.provider === p.id) : [];
     return (mine.length ? mine : [null]).map(a => accountRow(p, a)).join("");
   }).join("");
-  const missing = data.providers.some(p => !p.installed);
+  const missing = data.providers.some(p => !p.installed || !data.accounts.some(a => a.provider === p.id));
   return head + `<div><div class="box">${rows}</div><div class="under"><span>You can add more accounts later, in Settings.</span><span class="sp"></span>`
     + (missing ? `<button class="quiet" data-act="account" data-op="refresh">Look again</button>` : "") + `</div></div>`;
 }
