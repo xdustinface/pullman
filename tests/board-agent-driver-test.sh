@@ -891,6 +891,7 @@ if [a for a, b in zip(runs, runs[1:]) if {**a, "seq": 0, "at": 0} == {**b, "seq"
 doing = [e["text"] for e in of(driver, "workflow.now")]
 if doing != ["echo one", "Read /work/rocket/a.rs"]:
     raise SystemExit("doing " + repr(doing))
+wait_for(driver, "the message that it ended", lambda e: e["type"] == "message" and e.get("origin") == "task")
 told = [e["text"] for e in of(driver, "message") if e.get("origin") == "task"]
 if told != ["Dynamic workflow \"probe\" completed"]:
     raise SystemExit("an agent of the workflow reached the session: " + repr(told))

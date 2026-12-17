@@ -257,7 +257,11 @@ function pullsClick(ev) {
   if (row) {
     const n = Number(row.dataset.pullRow);
     if (prByNumber(n)) openPRView(n);
-    else { PULLS.open = PULLS.open === n ? null : n; renderPulls(); }
+    else {
+      PULLS.open = PULLS.open === n ? null : n;
+      if (PULLS.open) readDescription(PULLS.rows.find(r => r.number === n), renderPulls);
+      renderPulls();
+    }
     return true;
   }
   return false;

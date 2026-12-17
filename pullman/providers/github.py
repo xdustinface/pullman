@@ -29,12 +29,11 @@ FIELDS = (
 MERGED_FIELDS = (
     "number,title,url,headRefName,headRefOid,baseRefName,author,createdAt,updatedAt,state"
 )
-SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url,body"
+SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url"
 SEARCH_LIMIT = 12
 # Searched separately, because with `--include-prs` pull requests win every
 # recency ranking: each push bumps them.
 SEARCH_KINDS = ("issues", "prs")
-SEARCH_BODY_MAX = 6000
 # Shorter queries match most of the repository and are not sent.
 SEARCH_QUERY_MIN = 3
 SEARCH_QUERY_MAX = 120
@@ -464,7 +463,6 @@ class GitHubPRProvider:
 
     @staticmethod
     def _search_row(row: dict) -> dict:
-        body = str(row.get("body") or "")
         return {
             "number": row.get("number"),
             "title": row.get("title") or "",
@@ -475,8 +473,6 @@ class GitHubPRProvider:
             "updated": row.get("updatedAt") or "",
             "comments": row.get("commentsCount") or 0,
             "url": row.get("url") or "",
-            "body": body[:SEARCH_BODY_MAX],
-            "truncated": len(body) > SEARCH_BODY_MAX,
         }
 
     def refs(self, wanted: list[str]) -> dict[str, str | None]:
