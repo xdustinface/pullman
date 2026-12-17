@@ -1464,6 +1464,13 @@ function mountAgentView(host, opts) {
   if (caretFreeFor(host) && focusComposer()) box.setSelectionRange(box.value.length, box.value.length);
 }
 
+/* Sizes a text box to its text, up to `limit` pixels. Past that it scrolls. */
+function growBox(box, limit) {
+  // A box at its old height reports at least that height, so it could never shrink.
+  box.style.height = "auto";
+  box.style.height = `${Math.min(box.scrollHeight, Math.floor(limit))}px`;
+}
+
 /* Sizes the composer to its text, up to half the view's height. Past that it scrolls. */
 function agentFitComposer() {
   const v = AGENT_VIEW;
@@ -1472,11 +1479,7 @@ function agentFitComposer() {
   // A hidden box, or one in a hidden tab, reports no height, so it is sized when it shows again.
   if (!v || !cp || cp.hidden || !v.host.clientHeight) return;
   const box = el("agv-in");
-  agentPinned(el("agv-tx"), () => {
-    // A box at its old height reports at least that height, so it could never shrink.
-    box.style.height = "auto";
-    box.style.height = `${Math.min(box.scrollHeight, Math.floor(v.host.clientHeight / 2))}px`;
-  });
+  agentPinned(el("agv-tx"), () => growBox(box, v.host.clientHeight / 2));
 }
 
 window.addEventListener("resize", agentFitComposer);
