@@ -40,6 +40,9 @@ function promptWords(prompt) {
   return (words + prompt.slice(at)).replace(/\s+/g, " ").trim() || name || prompt;
 }
 
+// A pull request's title without its conventional prefix, such as `feat(web): `.
+const bareTitle = title => title.replace(/^\w+(\([^)]*\))?!?: /, "");
+
 /* The name the person typed, else the automatic title, else the prompt, truncated. */
 function cardName(t) {
   if (t.title || t.auto_title) return t.title || t.auto_title;
