@@ -14,7 +14,7 @@ let FILES_CLOCK = 0;
 const VIEWED_TICKS = new Map();
 const tickKey = (number, path) => `${number} ${path}`;
 // What the reader chose in the tab. Reset when another pull request opens.
-const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), active: null };
+const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), closed: new Set(), active: null };
 // A file with more diff lines than this opens folded, so a big pull request stays quick.
 const FILES_BIG = 400;
 // Longer than the server gives `gh` for one page of Viewed states and the patches, or for a tick.
@@ -35,6 +35,7 @@ function resetFilesUI(number) {
   Object.assign(FILES_UI, { number, filter: "", active: null });
   FILES_UI.fold = new Set();
   FILES_UI.shown = new Set();
+  FILES_UI.closed = new Set();
   PR_FILES = null;
 }
 
@@ -349,9 +350,13 @@ function fileTreeHTML(files) {
       [[name, sub]] = sub.dirs;
     }
     const path = parent + up + name;
-    return `<div class="pvtr dir" style="--d:${depth}" title="${esc(path)}">${pvIcon(FILE_ICONS.folder)}<span class="nm">${
+    // A filter shows every match, so every folder stays open and its button is disabled.
+    const filtered = !!FILES_UI.filter.trim();
+    const open = filtered || !FILES_UI.closed.has(path);
+    return `<button class="pvtr dir${open ? " open" : ""}" style="--d:${depth}" data-pvf="dir" data-path="${esc(path)}" title="${esc(path)}"
+      aria-expanded="${open}"${filtered ? " disabled" : ""}>${pvIcon(FILE_ICONS.chev)}${pvIcon(FILE_ICONS.folder)}<span class="nm">${
       up ? `<span class="up">${esc(up.slice(0, -1))}</span><span class="leaf">/${esc(name)}</span>` : `<span class="leaf">${esc(name)}</span>`
-    }</span></div>${walk(sub, depth + 1, `${path}/`)}`;
+    }</span></button>${open ? walk(sub, depth + 1, `${path}/`) : ""}`;
   };
   const walk = (nd, depth, parent) => [...nd.dirs].map(([name, sub]) => dirRow(name, sub, depth, parent)).join("")
     + nd.files.map(f => `<button class="pvtr file${f.viewed ? " viewed" : ""}${FILES_UI.active === f.path ? " on" : ""}" style="--d:${depth}"
@@ -548,6 +553,11 @@ function wireFilesPane(pane) {
     } else if (act === "tree") {
       FILES_UI.tree = !FILES_UI.tree;
       renderPRFiles(true);
+    } else if (act === "dir") {
+      if (FILES_UI.filter.trim()) return;
+      if (FILES_UI.closed.has(path)) FILES_UI.closed.delete(path);
+      else FILES_UI.closed.add(path);
+      redrawTree(pane);
     } else if (act === "goto") {
       FILES_UI.fold.delete(path);
       renderPRFiles(true);
@@ -567,7 +577,12 @@ function wireFilesPane(pane) {
       const f = PR_FILES.files.find(x => x.path === sec.dataset.file);
       sec.hidden = !f || !fileMatches(f);
     }
-    pane.querySelector(".pvtreelist").innerHTML = fileTreeHTML(PR_FILES.files);
-    trackActiveFile();
+    redrawTree(pane);
   });
+}
+
+/* Redraws the tree alone, so the diffs keep their scroll. */
+function redrawTree(pane) {
+  pane.querySelector(".pvtreelist").innerHTML = fileTreeHTML(PR_FILES.files);
+  trackActiveFile();
 }
