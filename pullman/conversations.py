@@ -647,13 +647,25 @@ def _records(path: Path):
                 continue
 
 
+def records(cid: str):
+    """Yields the records of a conversation's transcript, oldest first.
+
+    Raises OSError when there is no transcript or it cannot be read.
+    """
+    path = _transcript(cid)
+    if path is None:
+        raise FileNotFoundError(f"no transcript of {cid}")
+    for obj in _records(path):
+        if isinstance(obj, dict):
+            yield obj
+
+
 def claude_records(cid: str) -> list[dict]:
     """Returns the records of a Claude conversation's transcript, oldest first, or none."""
-    path = _transcript(cid) if CONVERSATION_RE.fullmatch(cid) else None
-    if path is None:
+    if not CONVERSATION_RE.fullmatch(cid):
         return []
     try:
-        return [obj for obj in _records(path) if isinstance(obj, dict)]
+        return list(records(cid))
     except OSError:
         return []
 
@@ -703,29 +715,23 @@ def codex_entry(obj: object) -> tuple[str, str] | None:
     return (role, text) if text else None
 
 
-def _codex_entries(cid: str) -> list[tuple[str, str]]:
+def codex_entries(cid: str) -> list[tuple[str, str]]:
     """Returns a Codex conversation's `(role, text)` messages, oldest first.
 
     The rollout is only appended to. A turn taken back stays in it, followed by a record
-    saying how many of the latest turns were dropped.
+    saying how many of the latest turns were dropped. Raises OSError as `records` does.
     """
-    path = _transcript(cid)
-    if path is None:
-        return []
     entries: list[tuple[str, str]] = []
-    try:
-        for obj in _records(path):
-            rollback = _codex_payload(obj, "thread_rolled_back")
-            turns = rollback.get("num_turns") if rollback else None
-            if isinstance(turns, int) and turns > 0:
-                starts = [i for i, (role, _) in enumerate(entries) if role == "user"]
-                del entries[starts[-turns] if turns <= len(starts) else 0 :]
-                continue
-            entry = codex_entry(obj)
-            if entry is not None:
-                entries.append(entry)
-    except OSError:
-        return []
+    for obj in records(cid):
+        rollback = _codex_payload(obj, "thread_rolled_back")
+        turns = rollback.get("num_turns") if rollback else None
+        if isinstance(turns, int) and turns > 0:
+            starts = [i for i, (role, _) in enumerate(entries) if role == "user"]
+            del entries[starts[-turns] if turns <= len(starts) else 0 :]
+            continue
+        entry = codex_entry(obj)
+        if entry is not None:
+            entries.append(entry)
     return entries
 
 
@@ -738,7 +744,9 @@ def transcript_text(cid: str, screen: str = "", width: int = 0) -> str:
     if not cid:
         return ""
     codex = agents.of_conversation(cid) == agents.CODEX
-    entries = _codex_entries(cid) if codex else _claude_entries(cid)
+    entries = []
+    with contextlib.suppress(OSError):
+        entries = codex_entries(cid) if codex else _claude_entries(cid)
     parts = [f"\x1b[1m❯ {text}\x1b[0m" if role == "user" else text for role, text in entries]
     if not parts:
         return ""

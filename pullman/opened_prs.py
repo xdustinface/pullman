@@ -137,6 +137,17 @@ def _read_new(path: Path, card: dict, url: re.Pattern, codex: bool, own: bool) -
     card["read"][path.name] = at
 
 
+def typed(obj: dict) -> str:
+    """Returns the message the person typed in a Claude record, or "" for any other record."""
+    origin = obj.get("origin")
+    if isinstance(origin, dict) and origin.get("kind", "human") != "human":
+        return ""
+    if obj.get("isSidechain") or obj.get("isCompactSummary"):
+        return ""
+    role, text = conversations.entry_text(obj) or ("", "")
+    return text if role == "user" and not text.startswith(_NOT_TYPED) else ""
+
+
 def _count(obj: dict, card: dict, codex: bool) -> None:
     """Adds a message the person sent, or the files the session edited, to the card's counts."""
     if obj.get("isSidechain"):
@@ -148,9 +159,7 @@ def _count(obj: dict, card: dict, codex: bool) -> None:
         changes = item.get("changes") if isinstance(item, dict) else None
         files = list(changes) if isinstance(changes, dict) else []
     else:
-        role, text = conversations.entry_text(obj) or ("", "")
-        if obj.get("isCompactSummary") or text.startswith(_NOT_TYPED):
-            role = ""
+        role = "user" if typed(obj) else ""
         content = (obj.get("message") or {}).get("content")
         files = [
             (block.get("input") or {}).get("file_path")

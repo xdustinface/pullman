@@ -338,7 +338,7 @@ TRANSCRIPT_TAIL_BYTES = 1 << 20
 
 # `stop_sequence` marks a dangling turn Claude closed itself. Any other stop reason,
 # or none, is a turn still going.
-_TURN_CLOSED = frozenset({"end_turn", "stop_sequence"})
+TURN_CLOSED = frozenset({"end_turn", "stop_sequence"})
 
 # User entries a local slash command such as `/model` files. The model never answers them.
 _LOCAL_COMMAND_PREFIXES = (
@@ -429,7 +429,7 @@ def turn_open(path: Path, agent: str = agents.CLAUDE) -> bool | None:
                 return True
             if text.startswith(_INTERRUPTED):
                 return False
-            return not (kind == "assistant" and message.get("stop_reason") in _TURN_CLOSED)
+            return not (kind == "assistant" and message.get("stop_reason") in TURN_CLOSED)
     except OSError:
         return None
     return None
