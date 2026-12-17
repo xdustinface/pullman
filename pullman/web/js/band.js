@@ -355,13 +355,14 @@ function accountMoveText(move) {
   }
   const unprompted = move.unprompted || [];
   if (unprompted.length) {
-    line += ` ${unprompted.length} restarted after a usage limit but did not take the prompt to carry on,`
-      + ` so ${unprompted.length === 1 ? "it waits" : "they wait"} for one.`;
+    const one = unprompted.length === 1;
+    line += ` ${unprompted.length} restarted but did not take the prompt ${one ? "it was" : "they were"} sent,`
+      + ` so ${one ? "it waits" : "they wait"} for one.`;
   }
   const tip = [
     ...waiting.map(([name, why]) => `${name}: ${why}`),
     ...left.map(l => `${l.name}: not moved, ${l.reason}`),
-    ...unprompted.map(name => `${name}: restarted, but the prompt to carry on did not land`),
+    ...unprompted.map(name => `${name}: restarted, but the prompt it was sent did not land`),
   ].join("\n");
   return { line, tip, remaining };
 }

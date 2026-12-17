@@ -285,7 +285,10 @@ def owe_revival(
 
 
 def note_unprompted(name: str) -> None:
-    """Records that a revived session restarted but the prompt to carry on did not land."""
+    """Records that a revived session restarted but the prompt it was sent did not land.
+
+    The prompt either tells it to carry on after a usage limit or to ask its question again.
+    """
     with _record_lock:
         record = _read()
         if record is None:
