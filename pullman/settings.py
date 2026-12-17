@@ -373,14 +373,37 @@ WORK_PARTS = frozenset(
 )
 
 
+# The parts of a pull request's card that can be turned on and off, its work session's included.
+QUEUE_PARTS = frozenset(
+    (
+        "branch",
+        "size",
+        "labels",
+        "model",
+        "title",
+        "prompt",
+        "said",
+        "started",
+        "context",
+        "turns",
+    )
+)
+
+
+def _clean_show(value: dict, parts: frozenset[str]) -> dict[str, bool] | None:
+    """Returns which card parts `value["show"]` turns on or off, or `None` when one is unknown."""
+    show = value.get("show")
+    if not isinstance(show, dict) or not parts.issuperset(show):
+        return None
+    return {part: bool(on) for part, on in show.items()}
+
+
 def clean_work_view(value: object) -> dict | None:
     """Returns `{by, show}` as the Work tab sends it, or `None` when it is not one."""
     if not isinstance(value, dict) or value.get("by") not in WORK_COLUMNS:
         return None
-    show = value.get("show")
-    if not isinstance(show, dict) or not WORK_PARTS.issuperset(show):
-        return None
-    return {"by": value["by"], "show": {part: bool(on) for part, on in show.items()}}
+    show = _clean_show(value, WORK_PARTS)
+    return None if show is None else {"by": value["by"], "show": show}
 
 
 def work_view() -> dict:
@@ -393,6 +416,25 @@ def set_work_view(value: object) -> dict:
     if chosen is None:
         raise ValueError("the Work tab has no such column or card part")
     store("work_view", chosen)
+    return chosen
+
+
+def clean_queue_view(value: object) -> dict | None:
+    """Returns `{show}` as the merge queue sends it, or `None` when it is not one."""
+    show = _clean_show(value, QUEUE_PARTS) if isinstance(value, dict) else None
+    return None if show is None else {"show": show}
+
+
+def queue_view() -> dict:
+    """Returns the parts of the merge queue's cards moved off their default."""
+    return clean_queue_view(load().get("queue_view")) or {"show": {}}
+
+
+def set_queue_view(value: object) -> dict:
+    chosen = clean_queue_view(value)
+    if chosen is None:
+        raise ValueError("the merge queue's cards have no such part")
+    store("queue_view", chosen)
     return chosen
 
 

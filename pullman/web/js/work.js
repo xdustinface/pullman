@@ -145,12 +145,18 @@ function workModel(t) {
   return t.model ? `<span title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">${esc(modelName(t.model))}</span>` : "";
 }
 
-/* The card's prompt under its title, in two lines until clicked, or "" when the prompt only
-   repeats the title. A leading command, case and closing punctuation do not count. */
-function workPrompt(t) {
+/* The card's prompt, or "" when the card has no title or the prompt only repeats it. A leading
+   command, case and closing punctuation do not count. */
+function promptBesideTitle(t) {
   const name = t.title || t.auto_title, words = promptWords(t.prompt || "");
   const plain = text => text.toLowerCase().replace(/[\s.,!?]+$/, "");
-  if (!workShows("prompt") || !name || plain(words.replace(/^[/$]\S+\s*/, "")) === plain(name)) return "";
+  return !name || plain(words.replace(/^[/$]\S+\s*/, "")) === plain(name) ? "" : words;
+}
+
+/* The card's prompt under its title, in two lines until clicked. */
+function workPrompt(t) {
+  const words = promptBesideTitle(t);
+  if (!workShows("prompt") || !words) return "";
   const open = WORK_PROMPTS_OPEN.has(t.id);
   return `<button class="wq" data-todo="workprompt" data-id="${esc(t.id)}" aria-expanded="${open}"`
     + ` title="${open ? "Fold your prompt" : "Your prompt. Click to read it all"}"><span class="tx">${esc(words)}</span>`
@@ -520,7 +526,8 @@ document.addEventListener("pointerdown", endWorkDrag);
 
 /* --- menus, clicks and keys ---------------------------------------------- */
 
-// The open menu: "show", or the id of the card whose actions it lists.
+// The open menu: "show" or "queue" for what the Work tab's or the merge queue's cards show, or
+// the id of the card whose actions it lists.
 let WORK_MENU = null;
 
 function closeWorkMenu() {
@@ -530,10 +537,17 @@ function closeWorkMenu() {
   return true;
 }
 
+/* A "Cards show" menu's rows. `attr` is what a click on one is read by. */
+function showRows(parts, shows, attr) {
+  return Object.entries(parts).map(([part, [name]]) => `<button role="menuitemcheckbox" aria-checked="${shows(part)}" ${attr}="${part}">`
+    + `<span class="tick">${shows(part) ? "✓" : ""}</span><span>${name}</span></button>`).join("");
+}
+
 function workMenuHTML() {
-  if (WORK_MENU === "show") {
-    return Object.entries(WORK_PARTS).map(([part, [name]]) => `<button role="menuitemcheckbox" aria-checked="${workShows(part)}" data-work-show="${part}">`
-      + `<span class="tick">${workShows(part) ? "✓" : ""}</span><span>${name}</span></button>`).join("");
+  if (WORK_MENU === "show") return showRows(WORK_PARTS, workShows, "data-work-show");
+  if (WORK_MENU === "queue") {
+    return Object.entries(QUEUE_PARTS).map(([group, parts]) =>
+      `<div class="ipop-h">${group}</div>${showRows(parts, queueShows, "data-work-queue")}`).join("");
   }
   const t = ((STATE && STATE.todos) || []).find(c => c.id === WORK_MENU);
   if (!t) return "";
@@ -546,7 +560,7 @@ function workMenuHTML() {
 }
 
 function openWorkMenu(button) {
-  const menu = button.dataset.workMenu === "card" ? button.dataset.id : "show";
+  const menu = button.dataset.workMenu === "card" ? button.dataset.id : button.dataset.workMenu;
   if (WORK_MENU === menu) { closeWorkMenu(); return; }
   WORK_MENU = menu;
   const pop = el("work-menu");
@@ -555,14 +569,20 @@ function openWorkMenu(button) {
   placeMenu(pop, button);
 }
 
-/* Handles a click on the Work tab's bar or menus. Whether it was one. A card's own actions
-   are `todoAction`'s. */
+/* Handles a click on the Work tab's bar, or on its or the merge queue's menus. Whether it was one.
+   A card's own actions are `todoAction`'s. */
 function workClick(ev) {
   const hit = name => ev.target.closest(`[data-work-${name}]`);
   const menu = hit("menu"), show = hit("show"), by = hit("by"), place = hit("place"), cat = ev.target.closest("[data-cat]");
   if (menu) { openWorkMenu(menu); return true; }
   if (show) {
     keepWorkView({ show: { ...workView().show, [show.dataset.workShow]: !workShows(show.dataset.workShow) } });
+    el("work-menu").innerHTML = workMenuHTML();
+    return true;
+  }
+  const part = hit("queue");
+  if (part) {
+    showInQueue(part.dataset.workQueue);
     el("work-menu").innerHTML = workMenuHTML();
     return true;
   }
