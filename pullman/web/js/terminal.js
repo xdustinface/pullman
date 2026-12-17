@@ -577,7 +577,7 @@ async function copySelection(text, name) {
 // web view cannot mark a drag region, so a press asks the shell to start a drag.
 // Controls keep their clicks, and the strip above a bar counts, but not the gaps
 // below it.
-const WINDOW_DRAG_BARS = ".band, .runnerbar";
+const WINDOW_DRAG_BARS = ".sysbar, .band, .runnerbar";
 const WINDOW_DRAG_KEEPS = "button, select, input, textarea, a, label, summary, .accts, .link, .rtabs";
 const WINDOW_DRAG_SURFACES = ".deck, .runner";
 

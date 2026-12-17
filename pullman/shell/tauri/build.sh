@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build the board's Tauri shell for one project: a double-clickable .app on
-# macOS, a .deb and an AppImage on Linux.
+# Build the board's Tauri shell for one project, or with `--host` the one app
+# for every repo: a double-clickable .app on macOS, a .deb and an AppImage on Linux.
 #
-#   pullman/shell/tauri/build.sh [--dry-run] [<repo>]
+#   pullman/shell/tauri/build.sh [--dry-run] [--host | <repo>]
 #
-# <repo> and `PULLMAN_APP_BUNDLE_ID` are described in `../app.sh`, which resolves
-# what the app is. `--dry-run` prints what would be built and stops before compiling.
+# <repo>, `--host` and `PULLMAN_APP_BUNDLE_ID` are described in `../app.sh`, which
+# resolves what the app is. `--dry-run` prints what would be built and stops before compiling.
 # `PULLMAN_APP_DISABLE_DMABUF=1` bakes `WEBKIT_DISABLE_DMABUF_RENDERER=1` into a
 # Linux build, for the blank window some NVIDIA drivers give.
 #
@@ -18,7 +18,6 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../app.sh
 source "$here/../app.sh"
 board_app_resolve "$here/build" "$@" || exit
-binary="pullman-$name"
 target_dir="${CARGO_TARGET_DIR:-$here/target}"
 
 case "$(uname -s)" in
@@ -57,9 +56,10 @@ stamp_file="$out_dir/.$binary.build-stamp"
 stamp=$(
     {
         cd "$here"
-        find build.rs build.sh Cargo.toml Cargo.lock Info.plist tauri.conf.json icons src -type f | sort | xargs cat
+        # The app compiles the host in, so the host's sources are the app's too.
+        find build.rs build.sh Cargo.toml Cargo.lock Info.plist tauri.conf.json icons src ../../host/Cargo.toml ../../host/src -type f | sort | xargs cat
         cat "$here/../app.sh" "$here/../signing.sh"
-        printf '%s\0' "$repo_root" "$pullman_home" "$python_bin" "$board_path" "$bundle_id" "$app_name" "$dmabuf"
+        printf '%s\0' "$repo_root" "$pullman_home" "$python_bin" "$board_path" "$bundle_id" "$app_name" "$dmabuf" "$host"
         printf '%s\0' "${PULLMAN_SIGN_NAME:-}" "${PULLMAN_SIGN_KEYCHAIN:-}" "${PULLMAN_SIGN_PASS_FILE:-}"
         rustc --version
         cargo tauri --version
@@ -106,7 +106,8 @@ PY
 echo "board-app: building $bundles for $(uname -m)"
 (
     cd "$here"
-    PULLMAN_SHELL_REPO_ROOT="$repo_root" \
+    PULLMAN_SHELL_HOST="$host" \
+        PULLMAN_SHELL_REPO_ROOT="$repo_root" \
         PULLMAN_SHELL_HOME="$pullman_home" \
         PULLMAN_SHELL_PYTHON="$python_bin" \
         PULLMAN_SHELL_PATH="$board_path" \
@@ -143,7 +144,7 @@ printf '%s' "$stamp" >"$stamp_file"
 for product in "${products[@]}"; do
     echo "board-app: built $product"
 done
-echo "board-app: repo root baked in: $repo_root"
+[ -n "$host" ] || echo "board-app: repo root baked in: $repo_root"
 echo "board-app: pullman baked in:   $pullman_home"
 echo "board-app: python baked in:    $python_bin ($("$python_bin" -V 2>&1))"
 echo "board-app: PATH baked in:      $board_path"

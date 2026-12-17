@@ -2,8 +2,10 @@
 //!
 //! The board itself is untouched: this spawns `python3 <pullman clone>` in the
 //! project's checkout, as running it by hand does, and shows the page it serves.
-//! The server lives exactly as long as the app.
+//! The server lives exactly as long as the app. A host build instead runs one
+//! host for every repo in-process, see `host`.
 
+mod host;
 #[cfg(target_os = "macos")]
 mod macos;
 
@@ -17,11 +19,13 @@ use std::time::{Duration, Instant};
 
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
-#[cfg(target_os = "macos")]
-use tauri::TitleBarStyle;
 use tauri::ipc::CapabilityBuilder;
 use tauri::webview::NewWindowResponse;
-use tauri::{App, AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
+};
+#[cfg(target_os = "macos")]
+use tauri::{LogicalPosition, TitleBarStyle};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
@@ -37,6 +41,12 @@ const TAIL: usize = 8 * 1024;
 
 const NOT_CONFIGURED: &str = "This build is missing its repo root, its Pullman clone or its Python \
     interpreter. Rebuild it with `pullman/shell/tauri/build.sh <repo>`.";
+const HOST_NOT_CONFIGURED: &str = "This build is missing its Python interpreter. Rebuild it with \
+    `pullman app build --host`.";
+
+/// Where the macOS window buttons sit in a host build, centred in the page's system bar.
+#[cfg(target_os = "macos")]
+const SYSBAR_BUTTONS: LogicalPosition<f64> = LogicalPosition::new(16.0, 23.0);
 
 /// What `build.sh` bakes in at compile time. A double-clicked app gets no
 /// arguments, no useful working directory and launchd's bare `PATH`, which hides
@@ -49,13 +59,21 @@ struct Baked {
 }
 
 fn baked() -> Option<Baked> {
-    let set = |value: Option<&'static str>| value.filter(|v| !v.is_empty());
     Some(Baked {
         repo_root: set(option_env!("PULLMAN_SHELL_REPO_ROOT"))?,
         home: set(option_env!("PULLMAN_SHELL_HOME"))?,
         python: set(option_env!("PULLMAN_SHELL_PYTHON"))?,
         path: set(option_env!("PULLMAN_SHELL_PATH")),
     })
+}
+
+fn set(value: Option<&'static str>) -> Option<&'static str> {
+    value.filter(|v| !v.is_empty())
+}
+
+/// Whether this is the one app for every repo, which runs the host rather than one board.
+fn host_build() -> bool {
+    option_env!("PULLMAN_SHELL_HOST") == Some("1")
 }
 
 /// The board server child process, owned by this app.
@@ -216,7 +234,7 @@ fn show_board(app: &AppHandle, url: Url) -> tauri::Result<()> {
     }
 }
 
-fn fatal(app: &AppHandle, title: &str, message: &str) {
+pub(crate) fn fatal(app: &AppHandle, title: &str, message: &str) {
     let quit = app.clone();
     app.dialog()
         .message(message)
@@ -254,12 +272,32 @@ fn page_script() -> String {
     script
 }
 
-fn build_window(app: &App) -> tauri::Result<()> {
-    let opener = app.handle().clone();
-    let popups = app.handle().clone();
-    let blank = Url::parse("about:blank").expect("a valid URL");
-    let builder = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::External(blank))
-        .title(&app.package_info().name)
+/// The window in front, which menu actions and the quit hold act on.
+#[cfg(target_os = "macos")]
+pub(crate) fn front_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.webview_windows()
+        .into_values()
+        .find(|w| w.is_focused().unwrap_or(false))
+        .or_else(|| app.get_webview_window(WINDOW))
+}
+
+/// Opens window `label` on `url`. A window of one repo carries `repo` in its title.
+pub(crate) fn build_window<M: Manager<Wry>>(
+    manager: &M,
+    label: &str,
+    repo: &str,
+    url: Url,
+) -> tauri::Result<WebviewWindow> {
+    let opener = manager.app_handle().clone();
+    let popups = manager.app_handle().clone();
+    let name = &manager.package_info().name;
+    let title = if repo.is_empty() {
+        name.clone()
+    } else {
+        format!("{name} · {repo}")
+    };
+    let builder = WebviewWindowBuilder::new(manager, label, WebviewUrl::External(url))
+        .title(title)
         .inner_size(1440.0, 900.0)
         // The board drives real work, so its page must not come back from a store
         // that outlives the server whose token authorised it.
@@ -288,8 +326,13 @@ fn build_window(app: &App) -> tauri::Result<()> {
     let builder = builder
         .title_bar_style(TitleBarStyle::Overlay)
         .hidden_title(true);
-    builder.build()?;
-    Ok(())
+    #[cfg(target_os = "macos")]
+    let builder = if host_build() {
+        builder.traffic_light_position(SYSBAR_BUTTONS)
+    } else {
+        builder
+    };
+    builder.build()
 }
 
 /// Routes `SIGTERM` and `SIGINT` through the normal quit, whose default action
@@ -315,6 +358,13 @@ fn main() {
         // SAFETY: no other thread exists yet.
         unsafe { env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1") };
     }
+    // The host starts boards itself, and they need the tools on the user's `PATH`.
+    if host_build()
+        && let Some(path) = set(option_env!("PULLMAN_SHELL_PATH"))
+    {
+        // SAFETY: no other thread exists yet.
+        unsafe { env::set_var("PATH", path) };
+    }
 
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_window_state::Builder::default().build())
@@ -326,18 +376,32 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
-        .manage(Server::default());
+        .manage(Server::default())
+        .manage(host::HostUrl::default())
+        .invoke_handler(tauri::generate_handler![
+            host::pop_out,
+            host::show_repo,
+            host::popped_repos
+        ]);
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(macos::menu)
         .on_menu_event(macos::on_menu_event);
     builder
         .setup(|app| {
-            build_window(app)?;
+            let blank = Url::parse("about:blank").expect("a valid URL");
+            build_window(app, WINDOW, "", blank)?;
             trap_termination_signals(app.handle().clone())?;
             #[cfg(target_os = "macos")]
             macos::watch_quit(app.handle().clone());
-            if let Err(err) = app.state::<Server>().start(app.handle()) {
+            #[cfg(target_os = "macos")]
+            macos::stay_awake();
+            if host_build() {
+                match set(option_env!("PULLMAN_SHELL_PYTHON")) {
+                    Some(python) => host::start(app.handle(), python),
+                    None => fatal(app.handle(), "Pullman could not start", HOST_NOT_CONFIGURED),
+                }
+            } else if let Err(err) = app.state::<Server>().start(app.handle()) {
                 fatal(app.handle(), "The board could not start", &err);
             }
             Ok(())

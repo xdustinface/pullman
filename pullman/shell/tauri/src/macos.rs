@@ -11,10 +11,11 @@ use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::runtime::Sel;
 use objc2_app_kit::{NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
+use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Wry};
 
-use crate::WINDOW;
+use crate::front_window;
 
 /// Draws the strip that shows ⌘Q being held. Injected with the page script.
 pub(crate) const QUIT_HOLD_SCRIPT: &str = include_str!("quit-hold.js");
@@ -102,7 +103,7 @@ pub(crate) fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         QUIT => app.exit(0),
         RELOAD => {
-            if let Some(window) = app.get_webview_window(WINDOW) {
+            if let Some(window) = front_window(app) {
                 let _ = window.reload();
             }
         }
@@ -128,6 +129,18 @@ struct Hold {
     generation: u64,
     counting: bool,
     began: Option<Instant>,
+}
+
+/// Keeps macOS from napping the app while it runs. A napped app gets almost no CPU
+/// once its windows are out of sight, so the host it serves stops taking connections
+/// and a quit signal waits for the window to come back.
+pub(crate) fn stay_awake() {
+    let activity = NSProcessInfo::processInfo().beginActivityWithOptions_reason(
+        NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
+        &NSString::from_str("Pullman serves its boards"),
+    );
+    // The activity lasts as long as its token, which is the life of the app.
+    mem::forget(activity);
 }
 
 /// Watches for ⌘Q by hand, because quitting has to be held rather than pressed.
@@ -240,7 +253,7 @@ fn quit_keys_down() -> bool {
 }
 
 fn strip(app: &AppHandle, call: &str) {
-    if let Some(window) = app.get_webview_window(WINDOW) {
+    if let Some(window) = front_window(app) {
         let _ = window.eval(format!(
             "window.__pullmanQuitHold && window.__pullmanQuitHold.{call}"
         ));

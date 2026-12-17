@@ -1,6 +1,7 @@
 """`pullman app build` and `pullman app open`: this repo's board as a desktop app.
 
-The build is `shell/tauri/build.sh`, run for the repo the command runs in.
+The build is `shell/tauri/build.sh`, run for the repo the command runs in. With `--host` it
+builds the one app for every repo instead, which runs the host and opens a window per repo.
 """
 
 from __future__ import annotations
@@ -28,6 +29,11 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     opener = actions.add_parser("open", help="open the app built for the repo this runs in")
     for command in (build, opener):
         command.add_argument(
+            "--host",
+            action="store_true",
+            help="the one app for every repo on this machine, instead of this repo's",
+        )
+        command.add_argument(
             "--out",
             help="the directory the app is built into (default: $PULLMAN_APP_OUT, else a "
             "build directory beside the build script)",
@@ -40,9 +46,11 @@ def run(args: argparse.Namespace) -> int:
     env.setdefault("PULLMAN_PYTHON", sys.executable)
     if args.out:
         env["PULLMAN_APP_OUT"] = str(Path(args.out).expanduser().resolve())
+    # What the build script builds: this repo's app, or the host's.
+    target = "--host" if args.host else str(Path.cwd())
     if args.app_command == "build":
-        return _build(env, args.open)
-    return _open_built(env)
+        return _build(env, target, args.open)
+    return _open_built(env, target)
 
 
 def _say(message: str) -> None:
@@ -91,11 +99,11 @@ def _succeeds(argv: list[str], cwd: Path | None = None) -> bool:
     return proc.returncode == 0
 
 
-def _app_path(env: dict[str, str]) -> Path | None:
-    """Where the build puts this repo's app, read from the build script's dry run."""
+def _app_path(env: dict[str, str], target: str) -> Path | None:
+    """Where the build puts the app, read from the build script's dry run."""
     try:
         proc = subprocess.run(  # noqa: S603 - the shipped build script
-            ["bash", str(script()), "--dry-run", str(Path.cwd())],
+            ["bash", str(script()), "--dry-run", target],
             env=env,
             capture_output=True,
             text=True,
@@ -115,17 +123,17 @@ def _app_path(env: dict[str, str]) -> Path | None:
     return None
 
 
-def _build(env: dict[str, str], then_open: bool) -> int:
+def _build(env: dict[str, str], target: str, then_open: bool) -> int:
     problem = build_problem()
     if problem:
         _say(f"cannot build the app: {problem}")
         return 1
-    app = _app_path(env)
+    app = _app_path(env, target)
     if app is None:
         return 1
     try:
         proc = subprocess.run(  # noqa: S603 - the shipped build script
-            ["bash", str(script()), str(Path.cwd())], env=env, check=False
+            ["bash", str(script()), target], env=env, check=False
         )
     except OSError as exc:
         _say(f"cannot run {script()}: {exc}")
@@ -140,12 +148,13 @@ def _build(env: dict[str, str], then_open: bool) -> int:
     return _launch(app) if then_open else 0
 
 
-def _open_built(env: dict[str, str]) -> int:
-    app = _app_path(env)
+def _open_built(env: dict[str, str], target: str) -> int:
+    app = _app_path(env, target)
     if app is None:
         return 1
     if not _launchable(app).exists():
-        _say(f"{app} is not built yet. Run `pullman app build`.")
+        build = "pullman app build --host" if target == "--host" else "pullman app build"
+        _say(f"{app} is not built yet. Run `{build}`.")
         return 1
     return _launch(app)
 

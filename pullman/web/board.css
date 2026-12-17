@@ -499,6 +499,9 @@ html.shell .deck { padding-top: 38px; }
 html.shell .runner { padding-top: 28px; }
 html.shell .composedim { padding-top: 52px; }
 html.shell .palette { padding-top: calc(11vh + 28px); }
+/* Under a host the system bar is the title bar row instead, with the window buttons at its left. */
+html.shell .deck.hosted { padding-top: 10px; }
+html.shell .sysbar { padding-left: 84px; }
 a { color: inherit; }
 button { font: inherit; color: inherit; }
 
