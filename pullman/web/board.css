@@ -1967,13 +1967,12 @@ div.agworkh:hover { background: none; }
 .wname { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: 600 12.5px/1.3 var(--ui); color: var(--ink);
   text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .wt .pp { font-size: 10px; }
-/* The prompt quoted like the reader's own message: two lines that unfold on a click. */
-.wq { display: block; width: 100%; margin: 1px 0; padding: 1px 0 1px 9px; border: 0; border-left: 2px solid var(--line2);
-  background: none; text-align: left; font: 11.5px/1.45 var(--ui); color: var(--ink2); overflow-wrap: anywhere; cursor: pointer; }
-.wq:hover { border-left-color: var(--accent); }
+/* The prompt quoted like the reader's own message: two lines, and a button that shows the rest. */
+.wq { margin: 1px 0; padding: 1px 0 1px 9px; border-left: 2px solid var(--line2);
+  font: 11.5px/1.45 var(--ui); color: var(--ink2); overflow-wrap: anywhere; }
 .wq .tx { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.wq[aria-expanded="true"] .tx { display: block; }
-.wq .more { display: none; margin-top: 2px; font-size: 10.5px; color: var(--faint); }
+.wq.open .tx { display: block; }
+.wq .more { display: none; margin-left: -6px; padding: 3px 6px; font-weight: 600; }
 .wq.long .more { display: block; }
 .wt .age { font: 10.5px var(--mono); color: var(--mut); white-space: nowrap; }
 .wmore { padding: 0 3px; border: 0; border-radius: 4px; background: none; color: var(--faint); font-size: 14px; line-height: 1; cursor: pointer; }

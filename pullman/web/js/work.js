@@ -153,14 +153,14 @@ function promptBesideTitle(t) {
   return !name || plain(words.replace(/^[/$]\S+\s*/, "")) === plain(name) ? "" : words;
 }
 
-/* The card's prompt under its title, in two lines until clicked. */
+/* The card's prompt under its title, in two lines until its button shows it all. */
 function workPrompt(t) {
   const words = promptBesideTitle(t);
   if (!workShows("prompt") || !words) return "";
   const open = WORK_PROMPTS_OPEN.has(t.id);
-  return `<button class="wq" data-todo="workprompt" data-id="${esc(t.id)}" aria-expanded="${open}"`
-    + ` title="${open ? "Fold your prompt" : "Your prompt. Click to read it all"}"><span class="tx">${esc(words)}</span>`
-    + `<span class="more">${open ? "Show less" : "Show all"}</span></button>`;
+  return `<div class="wq${open ? " open" : ""}"><span class="tx">${esc(words)}</span>`
+    + `<button class="pvlink more" data-todo="workprompt" data-id="${esc(t.id)}" aria-expanded="${open}">`
+    + `${open ? "Show less ▴" : "Show all ▾"}</button></div>`;
 }
 
 /* Marks each prompt longer than its two lines, so only those offer to show it all. */

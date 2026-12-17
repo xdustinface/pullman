@@ -1944,7 +1944,8 @@ console.log("model", /class="plogo claude[^]*?<\/svg><\/span>Opus 5\.5<\/span>/.
   card("5").includes(">Opus</span>"), card("6").includes("plogo"), sessionModelName("claude", "claude-haiku-4-5-20251001"));
 console.log("act", card("1").includes('data-todo="park"'), card("4").includes('data-todo="park"'), card("5").includes('data-todo="start"'),
   card("5").startsWith('" data-todo="edit"'));
-console.log("prompt", card("4").includes('data-todo="workprompt" data-id="4d5e6f708192" aria-expanded="false"'),
+console.log("prompt", card("4").split(">")[0].includes('data-todo="opensession"') && card("4").includes('<div class="wq">')
+  && /<button [^>]*data-todo="workprompt" data-id="4d5e6f708192" aria-expanded="false">Show all/.test(card("4")),
   card("4").includes('<span class="tx">why is this page so slow??</span>'), card("1").includes('class="wq"'));
 const six = STATE.todos.find(t => t.id[0] === "6"), was = { ...six };
 Object.assign(six, { title: "Docs move", prompt: "/pr docs move." }); renderWork();
@@ -1952,9 +1953,15 @@ console.log("repeated", card("6").includes('class="wq"'));
 Object.assign(six, { prompt: "/pr docs move, from the issue" }); renderWork();
 console.log("contains", card("6").includes('<span class="tx">/pr docs move, from the issue</span>'));
 Object.assign(six, was);
-todoAction("workprompt", "4d5e6f708192");
-console.log("unfold", card("4").includes('aria-expanded="true"'), card("4").includes("Show less"));
-todoAction("workprompt", "4d5e6f708192");
+const boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
+const pressFold = () => {
+  const [, todo, id] = card("4").match(/<button [^>]*data-todo="(workprompt)" data-id="(\w+)"/);
+  const target = { dataset: { todo, id }, closest: q => (q === "[data-todo]" ? target : null) };
+  boardClick({ target });
+};
+pressFold();
+console.log("unfold", card("4").includes('<div class="wq open">'), card("4").includes('aria-expanded="true"'), card("4").includes("Show less"));
+pressFold();
 console.log("fold", card("4").includes('aria-expanded="false"'));
 for (const query of ["415", "#371", "CSV rows", "database that is down", "invoice", "nothing like it"]) {
   el("wq").value = query; renderWork();
@@ -2056,11 +2063,11 @@ JS
 	expect "facts true false true false" "it names its branch until a pull request is open, and a lost conversation, and no size until asked to"
 	expect "model true true true true false Haiku 4.5" "a card names the provider and model that last answered, or the model it overrides before that"
 	expect "act true false true true" "a running card can be parked, and one not started can be started or opens its prompt"
-	expect "prompt true true false" "a card with an automatic title quotes its prompt under it, and one named by its prompt does not"
+	expect "prompt true true false" "a card with an automatic title quotes its prompt under it, with a button to show it all, and one named by its prompt does not"
 	expect "repeated false" "nor does one whose prompt only repeats its title"
 	expect "contains true" "but one whose prompt says more than its title does"
-	expect "unfold true true" "a click shows the whole prompt"
-	expect "fold true" "and another folds it again"
+	expect "unfold true true true" "Show all shows the whole prompt"
+	expect "fold true" "and Show less folds it again"
 	expect "find 415 In review:3" "a card is found by a pull request's number"
 	expect "find #371 In review:3" "a merged one's too"
 	expect "find CSV rows In review:3" "by its title"
