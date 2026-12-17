@@ -4983,7 +4983,7 @@ fi
 section "the costly reads all happen off the request thread"
 # The worktree read is slow on a large repo, so it runs off the poll.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
-import pathlib, sys, time
+import pathlib, sys, threading, time
 from pullman import config, state
 from pullman.snapshot import Board
 
@@ -4992,27 +4992,24 @@ state.adopt(state.default_dir(cfg.name))
 board = Board(cfg)
 
 slow = {"calls": 0}
+returned = threading.Event()
 def read():
     slow["calls"] += 1
-    time.sleep(0.6)
+    returned.wait(10)
     return {"worktrees": [{"path": "/w", "branch": "b", "head": "h", "detached": False}]}
 board.worktrees.read = read
 
 bad = []
-started = time.monotonic()
 board.snapshot()
-took = time.monotonic() - started
-if took > 0.4:
-    bad.append(f"a cold snapshot took {took:.2f}s, so something costly is still on the thread")
 # The read is still running when the snapshot that started it is handed back.
 entry = board.cache.peek("worktrees")
 if entry is not None and entry.value is not None:
     bad.append("the snapshot waited for the worktree read before answering")
+returned.set()
 
 deadline = time.monotonic() + 5
-while time.monotonic() < deadline and not (board.cache.peek("worktrees") or {}) :
+while time.monotonic() < deadline and ((entry := board.cache.peek("worktrees")) is None or entry.value is None):
     time.sleep(0.05)
-entry = board.cache.peek("worktrees")
 if entry is None or entry.value is None:
     bad.append("the background read never landed")
 if slow["calls"] == 0:
