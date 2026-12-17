@@ -782,12 +782,15 @@ v = mount("claude", [
   E("approval.request", { request: "r7", turn: "m", item: "m1", kind: "question", choices: ["accept", "decline"],
     questions: [{ id: "Which should I file?", header: "Issues", multiple: true, other: true, secret: false,
       question: "Three things came up. Which should I file?",
-      options: [{ label: "Flake (Recommended)", description: "Windows" }, { label: "Docs" }, { label: "Test" }] }] }),
+      options: [{ label: "Flake (Recommended)", description: "Windows" }, { label: "Docs", description: "Not recommended. Slow" },
+        { label: "Test", description: "Recommended. Small" }, { label: "Lint", description: "Recommended: quick" },
+        { label: "Types", description: "Recommended because strict" }, { label: "Spelling", description: "Recommended." }] }] }),
   E("state", { state: "waiting_input" }),
 ]);
 check("the question stands apart from what it rests on",
   open().includes('<div class="ask">Which should I file? <span class="any">Pick any</span></div><div class="ctx"><p>Three things came up.</p></div>'), open());
-check("a recommended option is marked, not labelled so", text(open()).includes("Flake Windows Recommended 1") && !text(open()).includes("(Recommended)"), text(open()));
+check("a recommended option is marked, not labelled so", text(open()).includes("Flake Windows Recommended 1 Docs Not recommended. Slow 2 "
+  + "Test Small Recommended 3 Lint Quick Recommended 4 Types Recommended because strict 5 Spelling Recommended 6") && !text(open()).includes("(Recommended)"), text(open()));
 key("1"); key("3"); key("2"); key("2");
 check("numbers toggle a question taking several answers, and send nothing", !sent.length && (open().match(/agopt on/g) || []).length === 2, open());
 check("a lone question taking several answers ends on Send", open().includes('data-agact="asksend"') && !open().includes('class="tabs"'), open());
