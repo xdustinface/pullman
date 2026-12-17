@@ -17,12 +17,13 @@ import sys
 ROOT_LITERALS = (".local/state/pullman",)
 ENV_KNOB = "PULLMAN_STATE_ROOT"
 
-# Where naming the real root is the point: its definition, help text, the
-# example config and this guard.
+# Where naming the real root is the point: its definitions in the board and the
+# host, help text, the example config and this guard.
 root = pathlib.Path(os.environ["ROOT"])
 board = pathlib.Path(os.environ["PKG"]).relative_to(root)
 ALLOWED = {
     (board / "state.py").as_posix(),
+    (board / "host" / "src" / "main.rs").as_posix(),
     (board / "commands.py").as_posix(),
     (board / "board.example.toml").as_posix(),
     "tests/board-state-root-test.sh",
