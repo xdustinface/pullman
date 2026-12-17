@@ -425,7 +425,7 @@ function wfDisplay(number) {
   // or one that outlasted the retries, waits on the reader.
   const err = wf.api_error;
   if (err && err.needs_you)
-    return { tone: "bad", label: `stopped on an API error: ${esc(err.text)}`, ticks, rank: 2 };
+    return { tone: "bad", label: `stopped on an API error: ${err.text}`, ticks, rank: 2 };
   if (err)
     return { tone: "warn", label: `stopped on an API error, ${apiRetryWhen(err)}`, ticks, rank: 2, word: "retrying" };
   // A dead agent leaves a dirty tree, which reads as stale, so only a commit past the run clears it.

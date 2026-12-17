@@ -251,6 +251,11 @@ run("a stalled run says it stopped moving, and where",
     { converge_session: "stalled", converge: stuck,
       api_error: { text: "Not logged in · Please run /login", at: NOW - 120, tries: 0, retry_at: null, needs_you: true } },
     "stopped on an API error: Not logged in · Please run /login");
+  WFLOW = { "1": { converge_session: "stalled", converge: stuck,
+                   api_error: { text: offline, at: NOW - 120, tries: 3, retry_at: null, needs_you: true } } };
+  check("and its strip escapes the error text once",
+    wfStrip(1) === `<div class="wfstrip t-bad">stopped on an API error: API Error: Can&#39;t reach the API server (ENOTFOUND)</div>`,
+    wfStrip(1));
   const pr = { number: 1, state: "OPEN" };
   WFLOW = { "1": { converge_session: "stalled", converge: stuck,
                    api_error: { text: offline, at: NOW - 120, tries: 1, retry_at: NOW + 180, needs_you: false } } };
