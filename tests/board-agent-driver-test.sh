@@ -585,6 +585,34 @@ if any("result" in m for m in sent()):
 driver.detach()
 print("ok")'
 
+probe "a restarted board resolves the request the last one left open, and its card names the one Codex waits on" '
+from pullman.drivers import Drivers
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+at = lambda part: next(i for i, line in enumerate(lines) if part in line)
+listed, limits = at("thread/turns/list"), at("account/rateLimits/read")
+resumed = json.loads(lines[listed - 1])
+resumed["msg"]["result"]["thread"]["status"] = {"type": "active", "activeFlags": ["waitingOnApproval"]}
+missed = next(line for line in lines if json.loads(line)["dir"] == "in" and json.loads(line)["msg"].get("id") == 3)
+script = home / "reattach-waiting.ndjson"
+asking = lines[at("item/fileChange/requestApproval")]
+script.write_text("\n".join(lines[: listed - 1] + [json.dumps(resumed), asking, lines[listed], missed] + lines[limits : limits + 2]) + "\n")
+session = "rocket-pr-61"
+left_by_a_board(session)
+log = agent_driver.EventLog(agent_driver.log_path(session))
+for key, state_left in (("older-0", "exited"), ("old-0", "waiting_approval")):
+    log.append(session, "approval.request", {"request": key, "kind": "command", "title": "rm -f " + key})
+    seen = log.append(session, "state", {"state": state_left})["seq"]
+board = Drivers({"codex": argvs(script)})
+driver = board.reattach(session)
+resolved = [(e["request"], e["decision"]) for e in of(driver, "approval.resolved", seen)]
+if resolved != [("old-0", None)] or driver.state() != "waiting_approval":
+    raise SystemExit("resolved " + repr(resolved) + " in " + driver.state())
+new, asked = of(driver, "approval.request", seen)[0], board.asked(session)
+if (asked["kind"], asked["at"], asked["text"]) != ("file_change", new["at"], new["title"]):
+    raise SystemExit("the card says " + repr(asked) + " of " + repr(new))
+driver.stop()
+print("ok")'
+
 probe "the WebSocket handshake matches the RFC, and the reader takes every frame size, unmasks, answers a ping and stops at close" '
 import types
 from pullman.agent_driver import Pipe

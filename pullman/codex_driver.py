@@ -543,6 +543,8 @@ class CodexDriver(Emitter):
         # Read before the thread opens, since a subagent it reports live is recorded at once.
         self._running = self._recorded(agents.CODEX_PREFIX + thread_id) if conversation else {}
         self._left_open = self._open_steps() if conversation else {}
+        if conversation:
+            self._end_left_requests()
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         # The reader drops messages for any other thread, so it must know the new id before it
         # reads what follows the reply. A subagent it records meanwhile saves this directory.
@@ -1220,6 +1222,22 @@ class CodexDriver(Emitter):
             for e in events
             if e.get("type") == "tool.start" and e.get("parent") and e.get("item") not in ended
         }
+
+    def _end_left_requests(self) -> None:
+        """Resolves the requests the log holds open since its last `exited`.
+
+        Their keys belong to a closed connection. Codex asks again for what it still waits on.
+        """
+        left: dict[str, None] = {}
+        for event in self.log.read():
+            if event.get("type") == "approval.request":
+                left[event["request"]] = None
+            elif event.get("type") == "approval.resolved":
+                left.pop(event["request"], None)
+            elif event.get("type") == "state" and event.get("state") == "exited":
+                left.clear()
+        for key in left:
+            self._emit("approval.resolved", request=key, decision=None)
 
     def _shown(self) -> set:
         """Returns the ids of the tool calls started since the last `exited` in the log.
