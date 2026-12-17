@@ -16,9 +16,11 @@ from pathlib import Path
 
 from . import agents, conversations
 
-# GitHub's own host, or an SSH host alias named after it, such as `github-work:owner/name`.
+# GitHub's own host, or an SSH host alias named after it, such as `github-work:owner/name` or
+# `github.com-work:owner/name`.
 GITHUB_REMOTE_RE = re.compile(
-    r"(?:github\.com[:/]|^(?:[^@/:]+@)?[^/:.]*github[^/:.]*:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$"
+    r"(?:github\.com(?:-[^/:]+)?[:/]|^(?:[^@/:]+@)?[^/:.]*github[^/:.]*:)"
+    r"([^/\s]+)/([^/\s]+?)(?:\.git)?/?$"
 )
 # Where people keep their checkouts, under the home folder.
 USUAL_FOLDERS = (

@@ -105,6 +105,7 @@ for url, repo in {
     "https://github.com/a/b.git": ("a", "b"),
     "ssh://git@github.com/a/b": ("a", "b"),
     "git@github-work:a/b.c.git": ("a", "b.c"),
+    "git@github.com-work:a/b.git": ("a", "b"),
     "git@gitlab.com:a/b.git": None,
     "https://example.org/github/a/b": None,
 }.items():
