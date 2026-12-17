@@ -204,6 +204,17 @@ prepick();
 assert.equal([...picked].join(" "), "sam/a acme/b", "a fork and its upstream were both picked for one folder");
 data.repos.list = listed;
 
+picked = new Set();
+placed.clear();
+data.setups = [{ repo: "acme/a", path: "~/GIT/a", step: "ready" }, { repo: "acme/f", path: "~/else/f", step: "failed" }];
+resume();
+prepick();
+let sent = null;
+post = async (_, body) => { sent = body; throw new Error("not asked in this test"); };
+ACTS.again();
+assert.equal(JSON.stringify(sent.repos), `[{"repo":"acme/a","path":"~/GIT/a"},{"repo":"acme/f","path":"~/else/f"}]`,
+  "trying again after a reload set up other repos or folders");
+
 // Everything shown came from a machine or from GitHub, so none of it may become markup.
 const bad = `<img src=x>"'`;
 data.github = { state: "out", error: bad };

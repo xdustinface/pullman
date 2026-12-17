@@ -59,6 +59,15 @@ function prepick() {
   picked = new Set([...rows.filter(r => r.here), ...used].map(r => r.repo));
 }
 
+/* Takes the picks and folders from the setup on the server, after the page was loaded again. */
+function resume() {
+  const found = new Set(repos().flatMap(r => r.at));
+  step = "done";
+  chosen = true;
+  picked = new Set(data.setups.map(s => s.repo));
+  for (const s of data.setups) placed.set(s.repo, { path: s.path, new: s.step !== "ready" && !found.has(s.path) });
+}
+
 function ago(when) {
   const days = Math.floor((Date.now() - Date.parse(when)) / 86400000);
   if (!(days >= 0)) return "";
@@ -308,8 +317,7 @@ async function load() {
   const res = await fetch("/api/welcome");
   if (!res.ok) throw new Error(`the setup answered ${res.status}`);
   data = await res.json();
-  // A page loaded again picks up the setup where it stands.
-  if (step === "hello" && data.setups.length) step = "done";
+  if (step === "hello" && data.setups.length) resume();
   prepick();
   draw();
 }
