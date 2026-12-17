@@ -173,7 +173,7 @@ A second board for the same `name` refuses to start, and says which process hold
 
 ## Every repo on one page
 
-This is a preview of one Pullman for every repo on the machine ([#356](https://github.com/xdustinface/pullman/issues/356)). Today it puts each board under one address. The bar that switches repos and shows the machine once comes next.
+This is a preview of one Pullman for every repo on the machine ([#356](https://github.com/xdustinface/pullman/issues/356)). It puts each board under one address, with a bar across the top of the page: the repos at its left, and the Claude account, the machine line and Settings at its right, drawn once for every repo. The button beside the repos opens the one on screen in a window of its own, for another screen. That window keeps the bar.
 
 ```bash
 pullman host

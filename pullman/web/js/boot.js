@@ -12,6 +12,7 @@ if (FIXTURE) {
   fixture.src = "js/fixture.js";
   fixture.addEventListener("load", () => {
     FIXTURE_STATE = makeFixture(SCENARIO === "calm");
+    startSysbar();
     // Ages are frozen so two screenshots of the fixture are comparable.
     FETCHED_AT = Date.now() / 1000;
     poll().then(() => FIRST_WORKFLOW).then(bootViews);
@@ -19,6 +20,7 @@ if (FIXTURE) {
   fixture.addEventListener("error", () => showBootError("the fixture script did not load"));
   document.head.append(fixture);
 } else {
+  startSysbar();
   poll().then(() => FIRST_WORKFLOW).then(bootViews);
   setInterval(poll, 2000);
 }

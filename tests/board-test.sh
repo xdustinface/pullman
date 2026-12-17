@@ -3939,6 +3939,61 @@ fi
     && pass "and no script names a route from the root" \
     || fail "a script names a route from the root: $(grep -nE "[\"'\`]/api/" "$PKG"/web/js/*.js | grep -vE ':[0-9]+:\s*(//|/\*|\*)' | head -1)"
 
+section "the system bar: one host's repos, then the machine"
+SYSBAR_JS='
+setInterval = () => 0;
+const asked = [];
+fetchWithin = async url => { asked.push(url); return { ok: true, json: async () => ({ boards: [
+  { name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: false }] }) }; };
+const win = { location: { href: "about:blank" }, focus() { win.focused = true; } };
+const opened = [];
+open = (...args) => { opened.push(args); return win; };
+// As the markup has it.
+el("sysbar").hidden = true;
+(async () => {
+  startSysbar();
+  await new Promise(r => setTimeout(r, 0));
+  const html = el("repo-segs").innerHTML;
+  console.log("shown", !el("sysbar").hidden, el("deck").classList.contains("hosted"), !el("popout").hidden);
+  console.log("moved", ["accounts", "machinesum", "settingsbtn"].every(id => el(id).parentNode === el("sysmach")));
+  console.log("asked", asked.join(" "));
+  console.log("html", html);
+  if (HOSTED && !PINNED) {
+    location = { href: "" };
+    openRepo("sandbox");
+    console.log("went", location.href);
+    openRepo("acme-web");
+    console.log("popped", opened.map(a => a[1]).join(" "), win.location.href, Boolean(win.focused));
+  } else if (PINNED) {
+    console.log("pinned", window.name, localStorage.getItem("pullman-popped"));
+  }
+})();
+'
+OUT=$(printf '%s' "localStorage.setItem('pullman-popped', '[\"acme-web\"]');$SYSBAR_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar() {
+    if printf '%s\n' "$OUT" | contains -F -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+expect_bar "shown true true true" "under a host the bar shows above the band, with the button that pops a repo out"
+expect_bar "moved true" "and the account, the machine line and Settings move into it, so they are drawn once"
+expect_bar "asked /host/api/boards" "the repos come from the host's list, beside the repo's path"
+expect_bar '<span class="seg" aria-current="page">rocket</span>' "the repo on screen is marked as the current one"
+expect_bar 'data-repo="sandbox" title="sandbox is not running. Opening it starts it.">sandbox' "a stopped repo says opening it starts it"
+expect_bar 'class="seg stopped"' "and is drawn as stopped"
+expect_bar '<span class="away" aria-hidden="true">⧉</span>' "a repo open in its own window is marked"
+expect_bar "went /b/sandbox/" "picking another repo opens it in this window"
+expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
+OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
+expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
+expect_bar '<span class="seg pinned" aria-current="page" title="This window shows only rocket.">rocket<span class="this">this window</span></span>' \
+    "and leads with its repo, pinned"
+expect_bar '<button class="seg other" data-repo="acme-web"' "with the others shown in the main window"
+expect_bar 'pinned pullman-rocket ["rocket"]' "and records that its repo is open in a window of its own"
+OUT=$(printf '%s' "$SYSBAR_JS" | page_js - 2>&1)
+expect_bar "moved false" "a board on its own keeps the machine in its band"
+expect_bar "asked " "and never asks for a host's list"
+printf '%s\n' "$OUT" | contains -xF "asked " && ! printf '%s\n' "$OUT" | contains -F "shown true" \
+    && pass "and shows no bar" || fail "a board on its own drew the bar: $OUT"
+
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&
     grep -q 'await fetchWithin(`${API}state`' "$PAGE_JS" &&

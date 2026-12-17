@@ -693,6 +693,13 @@ function makeFixture(calm) {
       work("6f708192a3b4", "Move the changelog into the docs site", { started_at: ago(d(4)), category: "c3d4e5" }),
       work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus", issues: [386] }),
     ],
+    // What a host's `/host/api/boards` would answer, with `?hosted=1`.
+    host_boards: [
+      { name: "acme-web", root: "/src/acme-web", running: true },
+      { name: "cursors", root: "/src/cursors", running: true },
+      { name: "rocket", root: "/src/rocket", running: true },
+      { name: "sandbox", root: "/src/sandbox", running: false },
+    ],
     // What `/api/refs` would answer, one of each status.
     refs: {
       "acme/rocket#398": "issue_open", "acme/rocket#371": "merged", "acme/rocket#355": "closed",
