@@ -96,8 +96,9 @@ function prNeed(pr) {
     return { kind: "contested", since, session: "converge", ask: "Its fixes keep being undone. Decide it yourself rather than re-run it." };
   if (wf.choosing) {
     // A work session folded into this card is not one of the pull request's own sessions, so
-    // its card is what opens it.
-    const work = foldedTodos(pr.number).find(t => WORK_CHOOSING.has(t.id));
+    // its card is what opens it. The server files a work session under its first pull request only.
+    const work = wf.choosing === "work"
+      && foldedTodos(pr.number).find(t => WORK_CHOOSING.has(t.id) && workPRs(t.id)[0] === String(pr.number));
     return { kind: "menu", since: wf.attention || null, session: wf.choosing, todo: work ? work.id : "",
       ask: "A session stopped on a menu, an approval or a question." };
   }
