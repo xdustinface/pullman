@@ -721,15 +721,16 @@ function prViewHash() {
 // The hashes of the main panel's tabs, and none, which names no tab.
 const DECK_HASHES = ["", "issues", "review", "pulls", "worktab"];
 
-/* Opens the view a view-hash names, for a reload and for going back to it. */
-function openViewForHash(h) {
+/* Opens the view a view-hash names, for a reload and for going back to it. `back` is false
+   for a view opened anew, whose answer then counts wherever the page is by then. */
+function openViewForHash(h, back = true) {
   const pr = h.match(PR_HASH);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
   const settings = h.match(/^settings(?:=([a-z]+))?$/);
   if (pr) { openPRView(pr[1]); if (pr[2]) showPRTab(pr[2]); }
-  else if (work && work[1] === sessionNames().ask) openAsk(false, h);
-  else if (work && work[1] === sessionNames().coordinator) openCoordinator(false, h);
+  else if (work && work[1] === sessionNames().ask) openAsk(false, back ? h : "");
+  else if (work && work[1] === sessionNames().coordinator) openCoordinator(false, back ? h : "");
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
   else if (settings) openSettings(settings[1]);
@@ -1037,7 +1038,7 @@ function openBoardLink(href) {
   const card = session && ((STATE && STATE.todos) || []).find(t => t.session === session);
   // Session names are unique to a board, so they hold when the app takes a new port at its next start.
   if (card) { todoAction("opensession", card.id); return true; }
-  if (session && [names.ask, names.coordinator, trunkRedLead()].includes(session)) { openViewForHash(hash); return true; }
+  if (session && [names.ask, names.coordinator, trunkRedLead()].includes(session)) { openViewForHash(hash, false); return true; }
   if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
   // Attaching to a session that is not there would create an empty one under its name.
   if (session) { toast("That work card is not on this board.", null, true); return true; }
@@ -1047,9 +1048,15 @@ function openBoardLink(href) {
   const [, pr, tab] = PR_HASH.exec(hash) || [];
   if (pr && PRVIEW === pr) { closeIssue(); showPRTab(tab || "session"); return true; }
   if (pr && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
-  closeIssue();
-  if (DECK_HASHES.includes(hash) && !el("prview").hidden) closePRView();
-  openViewForHash(hash);
+  // A tab of the main panel lies under every view, so they all close and leave no way back.
+  if (DECK_HASHES.includes(hash)) {
+    hideIssue();
+    hidePRView();
+    hideSettings();
+    el("runner").hidden = true;
+    setViewHash("", []);
+  }
+  openViewForHash(hash, false);
   return true;
 }
 
