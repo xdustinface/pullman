@@ -6,6 +6,10 @@ license = "Apache-2.0"
 edition = "2024"
 publish = false
 
+[lib]
+name = "pullman_host"
+path = "src/lib.rs"
+
 [[bin]]
 name = "pullman-host"
 path = "src/main.rs"
