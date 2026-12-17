@@ -33,6 +33,18 @@ python3 ~/src/pullman            # the clone's root __main__.py
 
 `?fixture=1` on the page URL loads made-up demo data, so the page also opens straight from disk without a server.
 
+### Refresh the README tour
+
+With [uv](https://docs.astral.sh/uv/) and Google Chrome installed, run this from the Pullman clone.
+
+```sh
+uv run scripts/record-readme.py
+```
+
+The script runs Playwright in a fresh, offline Chrome session against the local fixture. It shows the busy queue with a successful GitHub refresh and normal memory pressure. No GitHub login, agent, or running board is needed. uv installs the recording tools in an isolated environment.
+
+Open [the still](assets/board.png) and [the loop](assets/tour.gif) before committing them. Follow demo PR #412 from the queue to the conversation, checks and search diff, then look for the Work tab. If a control moves, update the selectors and hold times in `TOUR` and run the same command again.
+
 ### Running a pull request on your own board
 
 A board for Pullman's own repo can run a pull request's code: Run on the card restarts that board in place on the pull request's head, and Stop puts it back on the code it was launched with. The board keeps its process, port and token, so the app window and the open page carry on, and the page reloads on the new code. Add this to the board's config, such as `~/.config/pullman/pullman.toml`:
