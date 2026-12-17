@@ -114,6 +114,16 @@ check("a question is asked on the open pull request, and by the run itself once 
   WORK_CHOOSING = new Set();
 });
 
+check("an API error is asked on the open pull request, and by the run itself once that merged", () => {
+  for (const [state, asked] of [["OPEN", false], ["MERGED", true]]) {
+    setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
+    STATE.pulls = [{ number: 7, state }];
+    WORK_ERRORS = { [RUN.id]: { text: "Not logged in", at: 50, needs_you: true } };
+    eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
+  }
+  WORK_ERRORS = {};
+});
+
 check("a link from a board server older than the page still links the run", () => {
   setUp({ folded: { [RUN.id]: "7" }, hosts: [7] });
   eq(foldedRows(7).includes(RUN.title), true, "a single number was not read");

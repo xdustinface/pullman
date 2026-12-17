@@ -128,7 +128,7 @@ function workAsk(t) {
 /* The same for Needs you, where a pull request's card may already ask it. */
 function workNeed(t) {
   const ask = workAsk(t);
-  return ask && ask.kind === "menu" && askedOnPR(t.id) ? null : ask;
+  return ask && (ask.kind === "menu" || ask.kind === "error") && askedOnPR(t.id) ? null : ask;
 }
 
 // Blocked before ready, then the longest waiting first. An ask with no clock goes last.
