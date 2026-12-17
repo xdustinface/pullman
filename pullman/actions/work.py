@@ -361,11 +361,12 @@ def start_coordinator(
     fresh: bool = False,
     model: str | None = None,
     engine: object | None = None,
-) -> ActionResult:
+) -> tuple[ActionResult, bool]:
     """Opens the coordinator, starting it with `prompt` when it is not running.
 
     Resumed by default, because the operator answers its questions in this
-    conversation. `prompt` is typed only into a session started here.
+    conversation. `prompt` is typed only into a session started here. Returns the
+    result and whether this call started the session.
     """
     engine = engine if engine is not None else backends.current()
     if not engine.available():
@@ -390,7 +391,7 @@ def start_coordinator(
         else:
             name, started = engine.ensure(sessions.COORD_ID, where, command, sessions.COORD_KIND)
         if not started:
-            return ActionResult(True, 0, "coordinator open", [name])
+            return ActionResult(True, 0, "coordinator open", [name]), False
         _brief_kept_session(engine, name, prompt, "the coordinator")
     except sessions.SessionError as exc:
         raise ActionError(f"the coordinator could not be started: {exc}", 409) from exc
@@ -399,7 +400,7 @@ def start_coordinator(
         if fresh
         else ("coordinator started, running a pass")
     )
-    return ActionResult(True, 0, message, [name])
+    return ActionResult(True, 0, message, [name]), True
 
 
 BACKLOG_ACTIONS = ("add", "edit", "remove", "move", "run", "restore")

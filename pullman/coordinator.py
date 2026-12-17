@@ -419,7 +419,7 @@ def read_log() -> list[dict]:
     return merged[:PASS_HISTORY]
 
 
-def start(repo_root: Path, prompt: str, **options: object) -> common.ActionResult:
+def start(repo_root: Path, prompt: str, **options: object) -> tuple[common.ActionResult, bool]:
     """Opens the coordinator with `work.start_coordinator`, under `_send_lock`.
 
     A session started here is typed its launch prompt, which must not merge with a `tell`.
@@ -431,8 +431,8 @@ def start(repo_root: Path, prompt: str, **options: object) -> common.ActionResul
 def open_session(repo_root: Path, prompt: str, **options: object) -> common.ActionResult:
     """Opens the coordinator for the operator, recording a `start` pass when that started it."""
     now = time.time()
-    result = start(repo_root, prompt, **options)
-    if result.message != "coordinator open":
+    result, started = start(repo_root, prompt, **options)
+    if started:
         with _record_lock:
             memory = load()
             remember_pass(memory, now, "start")

@@ -613,7 +613,7 @@ import pathlib, sys
 import pullman.actions.claude
 import pullman.actions.common
 import pullman.actions.work
-from pullman import actions, sessions, state, todos, workflow
+from pullman import actions, coordinator, sessions, state, todos, workflow
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-button")
 home = work / "home-checkout"; home.mkdir(parents=True, exist_ok=True)
@@ -631,17 +631,26 @@ class Engine:
     def send_prompt(self, name, text, prefix=""): self.prompts.append(text); return self.lands
     def kill(self, name): self.killed.append(name); self.up.discard(name)
 e = Engine()
-first = actions.work.start_coordinator(home, "go", model="sonnet", engine=e)
+first, started = actions.work.start_coordinator(home, "go", model="sonnet", engine=e)
 cid = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
-print("first", first.message, e.prompts, "--model sonnet" in e.calls[-1][1])
+print("first", first.message, started, e.prompts, "--model sonnet" in e.calls[-1][1])
 path = actions.claude._conversation_path(home, cid)
 path.parent.mkdir(parents=True, exist_ok=True); path.write_text("{}\n")
 e.up.clear()
-again = actions.work.start_coordinator(home, "go again", engine=e)
+actions.work.start_coordinator(home, "go again", engine=e)
 print("resumed", f"--resume {cid}" in e.calls[-1][1], e.prompts[-1])
-print("open", actions.work.start_coordinator(home, "never typed", engine=e).message, len(e.prompts))
-fresh = actions.work.start_coordinator(home, "fresh go", fresh=True, engine=e)
-print("fresh", e.calls[-1][0], cid in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND), e.prompts[-1])
+opened, started = actions.work.start_coordinator(home, "never typed", engine=e)
+print("open", opened.message, started, len(e.prompts))
+_, started = actions.work.start_coordinator(home, "fresh go", fresh=True, engine=e)
+print("fresh", e.calls[-1][0], started, cid in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND), e.prompts[-1])
+passes = lambda: [p["kind"] for p in coordinator.load().get("passes") or []]
+e.up.clear()
+coordinator.open_session(home, "opened", engine=e)
+started = passes()
+coordinator.open_session(home, "never typed", engine=e)
+running = passes()
+coordinator.open_session(home, "fresh opened", fresh=True, engine=e)
+print("recorded", started, running, passes())
 print("name", sessions.parse_name(sessions.fixed_name(sessions.COORD_KIND)), sessions.parse_name("rocket-pr-7-coordinator"))
 e.up.clear(); e.lands = False
 try:
@@ -651,10 +660,11 @@ except actions.common.ActionError:
     print("lost", e.killed == [sessions.fixed_name(sessions.COORD_KIND)], sessions.fixed_name(sessions.COORD_KIND) not in e.up)
 PY
 )
-expect "first coordinator started, running a pass ['go'] True" "the button starts it with a pass, on the configured model"
+expect "first coordinator started, running a pass True ['go'] True" "the button starts it with a pass, on the configured model"
 expect "resumed True go again" "brought back after it stopped, it resumes its conversation"
-expect "open coordinator open 2" "pressing it while it runs only opens it, and types nothing"
-expect "fresh restart True fresh go" "a fresh conversation replaces it, and the old one stays recorded"
+expect "open coordinator open False 2" "pressing it while it runs only opens it, and types nothing"
+expect "fresh restart True True fresh go" "a fresh conversation replaces it, and the old one stays recorded"
+expect "recorded ['start'] ['start'] ['start', 'start']" "opening it records a start pass only when that started it, never for one already running"
 expect "name ('coordinator', 'coordinator') None" "its name is its own, outside every pull request's namespace"
 expect "lost True True" "a start whose first pass never lands is ended, so the next tick starts it again rather than reading a bare shell as at work"
 
