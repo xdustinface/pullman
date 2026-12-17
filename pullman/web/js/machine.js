@@ -264,9 +264,14 @@ function leaseQueue(p) {
     + waiters.map(w => waiterRow(w, "", prs)).join("");
 }
 
+// The panels of the machine's lanes, devices and builds.
+function machinePanel(name) {
+  return panel(name);
+}
+
 // Builds the lane cap never saw, which can load the machine while the lanes look calm.
 function darkMatter() {
-  const p = panel("processes");
+  const p = machinePanel("processes");
   if (!p.present) return "";
   const d = p.data || {};
   let html = `<div class="grouph">Outside the lanes ${panelChip(p)}</div>` + panelNotes(p);
@@ -361,7 +366,7 @@ function control(poolName) {
 
 // Every slots pool after the primary, compact. An empty pool still draws.
 function extraLanes(laneActs, prs) {
-  const extra = panel("lanes_extra");
+  const extra = machinePanel("lanes_extra");
   if (!extra.present) return "";
   return (extra.data || []).map(pool => {
     const d = pool.data || {};
@@ -413,7 +418,7 @@ const OUTSIDE_WORDS = { calm: "calm outside", strained: "strain outside the lane
 /* The machine in one line: a cell per main lane, then its state in words, the worst first.
    `tone` is bad when a lane in any pool is wedged or the machine outside the lanes is in alarm. */
 function machineSummary() {
-  const lanes = panel("lanes"), procs = panel("processes");
+  const lanes = machinePanel("lanes"), procs = machinePanel("processes");
   const data = (lanes.present && lanes.data) || {};
   const laneActs = (procs.data || {}).lane_activity || {};
   const acts = laneActs[lanes.title] || {};
@@ -463,8 +468,8 @@ function renderMachine() {
   layoutDeck();
   if (!feature("machine")) return;
   renderMachineSummary();
-  const lanes = panel("lanes");
-  const pools = panel("pools");
+  const lanes = machinePanel("lanes");
+  const pools = machinePanel("pools");
   el("machine-chip").innerHTML = lanes.present && lanes.data
     ? `${(lanes.data.slots || []).filter(s => s.occupied && s.alive !== false).length}/${
         (lanes.data.slots || []).length} lanes`
@@ -482,11 +487,11 @@ function renderMachine() {
       + `${esc(data.dir || "the lane directory")} does not exist, so every lane is free by definition rather than by observation.</div>`;
   }
   html += `<div class="grouph">Build lanes ${panelChip(lanes)}</div>`;
-  const laneActs = (panel("processes").data || {}).lane_activity || {};
-  const typicals = (panel("history").data || {}).typical || {};
+  const laneActs = (machinePanel("processes").data || {}).lane_activity || {};
+  const typicals = (machinePanel("history").data || {}).typical || {};
   const prs = (STATE && STATE.branch_prs) || {};
   const acts = laneActs[lanes.title] || {};
-  const human = ((panel("processes").data || {}).interactive || []).slice();
+  const human = ((machinePanel("processes").data || {}).interactive || []).slice();
   html += (data.slots || []).map(s => {
     const act = acts[String(s.n)];
     // The snapshot's order, so this agrees with the outside-the-lanes panel.
@@ -501,7 +506,7 @@ function renderMachine() {
   // The queue sits right under the lanes. An alarming outside-the-lanes panel
   // comes next, above the other pools.
   const dm = darkMatter();
-  const loud = (panel("processes").data || {}).level === "alarm";
+  const loud = (machinePanel("processes").data || {}).level === "alarm";
   html += `<div class="grouph">Waiting for a lane</div>` + queueRows(data, control(data.name));
   if (loud) html += dm;
   html += extraLanes(laneActs, prs);

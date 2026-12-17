@@ -341,8 +341,7 @@ function refreshStamps() {
     const p = by[node.getAttribute("data-stamp")];
     if (p) node.outerHTML = panelChip(p);
   });
-  const lanes = (STATE.panels || {}).lanes;
-  if (lanes && el("panel-machine")) dim("panel-machine", lanes);
+  if (el("panel-machine")) dim("panel-machine", machinePanel("lanes"));
   renderBand();
 }
 

@@ -376,7 +376,7 @@ function wfPhaseWait(cv, number) {
 function deviceWait(number) {
   const pull = pullByNumber(number);
   if (!pull || !pull.worktree) return null;
-  for (const pool of panel("pools").data || []) {
+  for (const pool of machinePanel("pools").data || []) {
     const w = ((pool.data || {}).waiters || []).find(t => t.alive && t.worktree === pull.worktree);
     if (w) return w.arrival != null ? `${pool.title} ${fmtShort(now() - w.arrival)}` : pool.title;
   }
