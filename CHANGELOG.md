@@ -10,6 +10,7 @@ The first release will be 0.1.0. It contains everything below.
 
 ### Added
 
+- Choose on a pull request's "Waiting on a choice" card opens the work session that is waiting, when that session opened the pull request. It used to open the pull request's own session, such as its converge, which had nothing to ask, so the question or permission prompt that put the card there never showed.
 - A work card names the provider and model its session last answered with, after the provider's mark, such as Opus 5.5 or a Codex model. Before the first reply it still names only a model the card overrides. Turn it off under Cards show, Provider and model.
 - The popup on a pull request or issue mention shows who opened it, with their GitHub picture, ahead of when. A bot is marked as one.
 - The agent view's message box grows as you type, up to half the view's height, and scrolls inside past that. It shrinks back once the message is sent. It used to stop at a few lines.

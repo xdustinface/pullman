@@ -1775,6 +1775,13 @@ renderMergeQueue();
 const alone = el("work").innerHTML;
 console.log("alone", alone.includes("Waiting on a choice."), alone.includes("Plan to approve."));
 STATE.panels.github = gh;
+WORK_FOLDED = Object.assign({}, api.work_folded, { "4d5e6f708192": ["407"] });
+renderMergeQueue();
+const chose = el("b-needs").innerHTML;
+console.log("choose", needs.includes('data-need-pr="407" data-need-session="work">Choose</button>'),
+  chose.includes('data-todo="opensession" data-id="4d5e6f708192">Choose</button>'), chose.includes('data-need-pr="407"'),
+  (chose.match(/Waiting on a choice\./g) || []).length);
+WORK_FOLDED = api.work_folded;
 WFLOW["409"] = { review: "ready", gate: "passed" };
 renderMergeQueue();
 const ready = el("b-needs").innerHTML;
@@ -1795,6 +1802,8 @@ JS
 	expect "ask true true true true" "each card leads with what it asks, and its button opens the session that asked"
 	expect "left false" "a pull request in Needs you is not drawn in its own column too"
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
+	expect "choose true true false 1" \
+		"a menu in a work session folded into the card opens that work session, which the pull request's own sessions leave out"
 	expect "work 2 true false" "a work card waiting on the reader is marked in Work too, which shows in the merge queue's place"
 	expect "search slow queries true false" "a search that finds only a work card waiting on the reader points at Needs you"
 	expect "search changelog into the docs false true" "and one that finds a card only the Work tab draws asks GitHub"
