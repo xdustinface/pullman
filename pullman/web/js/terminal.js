@@ -775,6 +775,8 @@ function refuseStrayFile(ev) {
 /* `node` carries `data-attaching` while its files are on their way, so the wait
    shows. A count, since a second file can land before the first is done. */
 async function handOffFiles(node, dt, deliver, pasted) {
+  // A prompt field shows the wait on the file itself.
+  if (node.attach) { await node.attach(dt, pasted); return; }
   const attaching = step => {
     const left = Number(node.dataset.attaching || 0) + step;
     if (left > 0) node.dataset.attaching = String(left);
@@ -820,21 +822,35 @@ async function transferPaths(dt, pasted) {
 }
 
 /* Send one file's bytes to the board and return the path it wrote. A raw body
-   rather than base64 in JSON, since a photo is megabytes. */
+   rather than base64 in JSON, since a photo is megabytes. `onProgress` gets the share
+   sent so far, which `fetch` cannot tell, and `signal` stops it. */
+function sendFile(file, { onProgress, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = new XMLHttpRequest();
+    req.open("POST", `${API}drop?name=${encodeURIComponent(file.name || "file")}`);
+    req.setRequestHeader("Content-Type", "application/octet-stream");
+    req.upload.onprogress = ev => { if (onProgress && ev.lengthComputable) onProgress(ev.loaded / ev.total); };
+    req.onload = () => {
+      let body = {};
+      try { body = JSON.parse(req.responseText) || {}; } catch (e) { /* the status says what it can */ }
+      if (req.status === 200 && body.path) resolve(body.path);
+      else reject(new Error(body.error || `that file did not reach the board (${req.status})`));
+    };
+    req.onerror = () => reject(new Error("that file did not reach the board"));
+    req.onabort = () => reject(new Error("sending was stopped"));
+    if (signal) signal.addEventListener("abort", () => req.abort());
+    req.send(file);
+  });
+}
+
+/* Returns the path the board stored `file` at, or null once it has said why not. */
 async function storeFile(file) {
   try {
-    const res = await fetch(`${API}drop?name=${encodeURIComponent(file.name || "file")}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: file,
-    });
-    const body = await res.json().catch(() => ({}));
-    if (res.ok && body.path) return body.path;
-    toast(body.error || `that file did not reach the board (${res.status})`, null, true);
+    return await sendFile(file);
   } catch (err) {
-    toast(`that file did not reach the board: ${err}`, null, true);
+    toast(err.message, null, true);
+    return null;
   }
-  return null;
 }
 
 /* What the system pasteboard says is being pasted, or nothing. Failures are
@@ -871,6 +887,7 @@ function insertAtCaret(box, text) {
 
 /* Types `text` into `box`, which has the focus, over any selection. */
 function insertText(box, text) {
+  if (box.insert) { box.insert(text); return; }
   // `insertText` puts the edit on the box's undo stack. Assigning `value` would
   // wipe that stack, so ⌘Z could no longer take back what was typed before.
   if (document.execCommand("insertText", false, text)) return;

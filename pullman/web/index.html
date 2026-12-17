@@ -70,7 +70,7 @@
           title="Pick the command this prompt is typed after"></button><button class="composecmd-x" data-todo="cmdclear"
           title="Send the prompt as written" aria-label="Remove the command"><svg viewBox="0 0 16 16" fill="none"
           stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></span>
-        <textarea id="todo-prompt" placeholder="Describe the work."></textarea>
+        <prompt-field id="todo-prompt" placeholder="Describe the work."></prompt-field>
         <div class="sk" id="todo-skills" hidden></div>
       </div>
       <!-- Only while editing a card whose session already exists. -->
@@ -85,12 +85,14 @@
           viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path
           d="M2 4.5c0-.6.4-1 1-1h3.2l1.4 1.5H13c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z"/></svg><select
           id="todo-category" aria-label="Category"></select></label>
+        <button class="attachbtn" data-todo="attach" title="Attach a file at the cursor"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path
+          d="M12.6 7.4l-4.9 4.9a2.9 2.9 0 0 1-4.1-4.1l5.3-5.3a1.9 1.9 0 0 1 2.7 2.7l-5.2 5.2a.9.9 0 0 1-1.3-1.3l4.6-4.5"/></svg>File</button>
       </div>
       <div class="composeacts composefoot">
         <span class="composehint">Esc to close</span>
         <span class="sp"></span>
         <button class="rbtn" id="todo-save" data-todo="add">Save</button>
-        <button class="rbtn go" data-todo="addstart">Start <span class="mono" data-keycap="start"></span></button>
+        <button class="rbtn go" id="todo-start" data-todo="addstart">Start <span class="mono" data-keycap="start"></span></button>
       </div>
     </div>
   </div>
@@ -405,6 +407,9 @@
 <!-- The popup on a pull request or issue mention, drawn by `drawRefCard`. -->
 <div class="refcard" id="refcard" role="tooltip" hidden></div>
 
+<!-- A look at a file in a prompt or a message, drawn by `showPeek`. -->
+<div class="refcard filepeek" id="filepeek" role="tooltip" hidden></div>
+
 <!-- The people an `@` in a comment box completes to, drawn by `settlePeople`. -->
 <div class="people" id="people" role="listbox" aria-label="People to mention" hidden></div>
 <div class="pvta" id="people-ruler" aria-hidden="true"></div>
@@ -437,6 +442,7 @@
 <script src="js/settings.js"></script>
 <script src="js/accounts.js"></script>
 <script src="js/terminal.js"></script>
+<script src="js/promptfield.js"></script>
 <script src="js/agent.js"></script>
 <script src="js/agentflow.js"></script>
 <script src="js/palette.js"></script>

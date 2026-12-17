@@ -26,7 +26,7 @@ WANT = {
         "/api/pr-detail", "/api/pr-commits", "/api/pr-opening", "/api/pr-conversation", "/api/pr-files", "/api/devices", "/api/adb-pair", "/api/term",
         "/api/term/history", "/api/state", "/api/history", "/api/refs", "/api/ref", "/api/search", "/api/pulls", "/api/pulls/counts",
         "/api/issues", "/api/issue", "/api/issue/options",
-        "/api/mentionable", "/api/clipboard/files", "/api/healthz", "/api/agent", "/api/coordinator/log",
+        "/api/mentionable", "/api/clipboard/files", "/api/drop", "/api/drop/look", "/api/healthz", "/api/agent", "/api/coordinator/log",
     },
     "POST_ROUTES": {
         "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin", "/api/pr/hand",

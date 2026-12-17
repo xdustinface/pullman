@@ -1,0 +1,652 @@
+"use strict";
+
+// ---------------------------------------------------------------------------
+// The prompt field: text with files in it.
+//
+// `<prompt-field>` stands in for a `<textarea>` where a prompt is written. It has the same
+// `value`, `selectionStart` and `setSelectionRange`, and shows a file as a chip in the line.
+// In `value` a chip is the quoted path the agent reads. A file still on its way has no path
+// yet, so it counts as nothing until it lands.
+// ---------------------------------------------------------------------------
+
+// Where `store_drop` puts a file. Its names hold no character a shell would need quoted.
+const DROP_PATH = String.raw`\/drops\/\d+-[0-9a-f]{8}\/[\w.-]*\w`;
+const DROP_PATH_RE = new RegExp(`${DROP_PATH}$`);
+const DROP_IN_TEXT_RE = new RegExp(String.raw`'[^'\n]*${DROP_PATH}'|[~/][^\s'"\x60()<>\[\]]*${DROP_PATH}`, "g");
+const CHIP_IMAGE_RE = /\.(?:png|jpe?g|gif|webp)$/i;
+// How long a file may take before its chip says how far along it is.
+const CHIP_SLOW_MS = 250;
+// A file this large counts its megabytes, since a percent would hardly move.
+const CHIP_LARGE_BYTES = 20e6;
+const UNDO_PAUSE_MS = 1000;
+const UNDO_MAX = 100;
+
+// Files attached from where they are, such as one copied in the Finder. Remembered, because
+// nothing in such a path says it was attached rather than typed.
+const ATTACHED_KEY = "board.attached";
+const ATTACHED_MAX = 200;
+let ATTACHED = null;
+function attachedPaths() {
+  if (!ATTACHED) {
+    try { ATTACHED = JSON.parse(localStorage.getItem(ATTACHED_KEY) || "[]"); } catch (e) { /* no memory, then */ }
+    if (!Array.isArray(ATTACHED)) ATTACHED = [];
+  }
+  return ATTACHED;
+}
+
+function noteAttached(path) {
+  if (DROP_PATH_RE.test(path)) return;
+  ATTACHED = [...attachedPaths().filter(p => p !== path), path].slice(-ATTACHED_MAX);
+  try { localStorage.setItem(ATTACHED_KEY, JSON.stringify(ATTACHED)); } catch (e) { /* forgotten on reload */ }
+}
+
+/* The attached files `text` names, in order, as `{ start, end, path }`. The bounds take in
+   the quotes around a path. */
+function attachedIn(text) {
+  const found = [...text.matchAll(DROP_IN_TEXT_RE)].map(m => (
+    { start: m.index, end: m.index + m[0].length, path: m[0].replace(/^'|'$/g, "") }));
+  for (const path of attachedPaths()) {
+    const raw = shellQuote(path);
+    for (let at = text.indexOf(raw); at >= 0; at = text.indexOf(raw, at + raw.length)) {
+      const end = at + raw.length;
+      // Part of a longer path is another file.
+      if (!/[\w/.~-]/.test(text[at - 1] || "") && !/^(?:[\w/-]|\.\w)/.test(text.slice(end))) found.push({ start: at, end, path });
+    }
+  }
+  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  return found.filter((f, i) => !found.slice(0, i).some(o => o.end > f.start));
+}
+
+/* A file's name as its chip shows it. A pasted picture's name says only when that was. */
+function fileLabel(path) {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const pasted = /^pasted-\d{4}-\d\d-\d\d-(\d\d)(\d\d)\d\d\.\w+$/.exec(name);
+  return pasted ? `Screenshot ${pasted[1]}:${pasted[2]}` : name;
+}
+
+const chipSvg = d => `<svg class="fcicon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const CHIP_FILE_SVG = chipSvg(`<path d="M9.2 1.8H4.5c-.6 0-1 .4-1 1v10.4c0 .6.4 1 1 1h7c.6 0 1-.4 1-1V5.1z"/><path d="M9.2 1.8v3.3h3.3M5.8 8.2h4.4M5.8 10.8h3"/>`);
+const CHIP_IMAGE_SVG = chipSvg(`<rect x="2" y="3" width="12" height="10" rx="1.2"/><circle cx="5.6" cy="6.4" r="1.1"/><path d="M2.4 11.6l3.3-2.7 2.2 1.7 2.7-2.9 3 3.1"/>`);
+
+// Only what the board stored can be shown. It serves no file from anywhere else.
+const showsImage = path => !FIXTURE && DROP_PATH_RE.test(path) && CHIP_IMAGE_RE.test(path);
+const dropUrl = path => `/api/drop?${new URLSearchParams({ path })}`;
+const chipIcon = name => (CHIP_IMAGE_RE.test(name) ? CHIP_IMAGE_SVG : CHIP_FILE_SVG);
+
+/* The inside of a chip. A long name is cut in the middle, since its end tells two files apart. */
+function chipInner(label, path = "", note = "") {
+  const cut = Math.max(0, label.length - 10);
+  const icon = showsImage(path) ? `<img src="${esc(dropUrl(path))}" alt="">` : chipIcon(path || label);
+  return `${icon}<span class="fcname"><span>${esc(label.slice(0, cut))}</span><span>${esc(label.slice(cut))}</span></span>${note}`;
+}
+
+/* `html` with every attached file it names drawn as a chip. `html` must be built from
+   `esc`-ed text, as for `linkPaths`. With `open` a chip shows its file when clicked. */
+function chipPaths(html, open = false) {
+  const reveal = path => (open && desktopCan("reveal") ? ` role="link" tabindex="0" data-agact="reveal" data-path="${esc(path)}"` : "");
+  return html.split(/(<[^>]*>)/).map((part, i) => {
+    if (i % 2 || !part) return part;
+    const text = unesc(part), files = attachedIn(text);
+    if (!files.length) return part;
+    let at = 0, out = "";
+    for (const { start, end, path } of files) {
+      out += `${esc(text.slice(at, start))}<span class="filechip" data-file="${esc(path)}"${reveal(path)}>${chipInner(fileLabel(path), path)}</span>`;
+      at = end;
+    }
+    return out + esc(text.slice(at));
+  }).join("");
+}
+
+// ---------------------------------------------------------------------------
+// The field's contents
+// ---------------------------------------------------------------------------
+// `raw` is what the chip stands for in `value`, so reading a text back never changes it.
+const chipHTML = (path, raw, id = "") =>
+  `<span class="filechip" contenteditable="false" data-chip="${esc(id)}" data-file="${esc(path)}" data-raw="${esc(raw)}">${chipInner(fileLabel(path), path)}</span>`;
+
+function promptHTML(text) {
+  // An element for each line break. WebKit puts no caret after one that is part of a text.
+  const plain = part => esc(part).replace(/\n/g, "<br>");
+  let at = 0, out = "";
+  for (const { start, end, path } of attachedIn(text)) {
+    out += plain(text.slice(at, start)) + chipHTML(path, text.slice(start, end));
+    at = end;
+  }
+  return out + plain(text.slice(at));
+}
+
+// A file put in here on this page, as a step of the undo history holds it. Its path can come later.
+const CHIP_MARK_RE = /\u0001(\d+)\u0002/;
+const chipMark = id => `\u0001${id}\u0002`;
+
+const isChip = node => !!node.dataset && node.dataset.chip !== undefined;
+
+/* What `node` holds, as text. With `marks` a file with a chip id is that id's mark, whether or
+   not it has landed. */
+function fieldText(node, marks = false) {
+  let out = "";
+  for (const n of node.childNodes) {
+    if (n.nodeType === 3) out += n.data;
+    else if (isChip(n)) out += marks && n.dataset.chip ? chipMark(n.dataset.chip) : n.dataset.raw || "";
+    else if (n.nodeName === "BR") out += "\n";
+    else {
+      // The browser starts a block only for a new line.
+      if (out && !out.endsWith("\n") && /^(?:DIV|P)$/.test(n.nodeName)) out += "\n";
+      out += fieldText(n, marks);
+    }
+  }
+  return out.replace(/\u00a0/g, " ");
+}
+
+/* The place in `node` that `offset` characters of its text come before, as a range's
+   container and offset. `offset` is an object counted down as the text passes. */
+function fieldPoint(node, offset) {
+  for (let i = 0; i < node.childNodes.length; i++) {
+    const n = node.childNodes[i];
+    if (n.nodeType === 3 && offset.left <= n.data.length) return [n, offset.left];
+    if (n.nodeType === 3) { offset.left -= n.data.length; continue; }
+    if (!offset.left) return [node, i];
+    if (isChip(n) || n.nodeName === "BR") {
+      offset.left = Math.max(0, offset.left - (isChip(n) ? (n.dataset.raw || "").length : 1));
+      if (!offset.left) return [node, i + 1];
+      continue;
+    }
+    const inside = fieldPoint(n, offset);
+    if (inside) return inside;
+  }
+  return null;
+}
+
+/* Returns the row on screen that each of the caret positions `points` in `field` sits on,
+   counting the rows a long line wraps into. */
+function textRowTops(field, points) {
+  const line = parseFloat(getComputedStyle(field).lineHeight), size = field.value.length;
+  return points.map(p => {
+    // The character after the caret says its row, since the browser draws a caret where a line
+    // wraps on the lower one. The last character says it at the end.
+    const from = p < size ? p : Math.max(0, p - 1), range = field.rangeOf(from, from + 1);
+    const box = range.getBoundingClientRect();
+    return Math.floor((box.top + box.bottom) / 2 / line);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Files on their way
+// ---------------------------------------------------------------------------
+// The files put into a field on this page, by chip id, as `{ file, field, state, done, error, path }`.
+// `state` is "sending", "failed" or "landed". A chip an undo brings back finds its file here.
+const CHIPS = new Map();
+let CHIP_SEQ = 0;
+
+function chipNote(c) {
+  if (c.state === "failed") return `<span class="fcnote">Did not arrive</span><button type="button" class="fcretry" data-chipact="retry">Retry</button>`;
+  if (c.state !== "sending" || !c.slow) return "";
+  // Never all of it, since the board still has to write the file.
+  const share = Math.min(.99, c.done);
+  return `<span class="fcnote">${c.file.size > CHIP_LARGE_BYTES
+    ? `${Math.floor(share * c.file.size / 1e6)} of ${fileSize(c.file.size)}` : `${Math.floor(share * 100)}%`}</span>`;
+}
+
+function fileSize(bytes) {
+  if (bytes < 1000) return `${bytes} B`;
+  if (bytes < 1e6) return `${Math.round(bytes / 1000)} KB`;
+  return `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+}
+
+const chipName = file => (!file.name || file.name === "image.png" ? "Screenshot" : file.name);
+
+/* Brings the file of chip `id` to the board. */
+async function sendChip(id) {
+  const c = CHIPS.get(id);
+  const stop = new AbortController();
+  Object.assign(c, { state: "sending", done: 0, error: "", slow: false, stop });
+  setTimeout(() => { c.slow = true; c.field.drawChip(id); }, CHIP_SLOW_MS);
+  c.field.drawChip(id);
+  try {
+    const path = await sendFile(c.file, { signal: stop.signal, onProgress: done => { c.done = done; c.field.drawChip(id); } });
+    landChip(id, path);
+  } catch (err) {
+    Object.assign(c, { state: "failed", error: err.message });
+    c.field.drawChip(id);
+    c.field.filesMoved();
+  }
+}
+
+function landChip(id, path) {
+  const c = CHIPS.get(id);
+  noteAttached(path);
+  Object.assign(c, { state: "landed", path, file: null });
+  c.field.drawChip(id);
+  // The text has the file's path now, so whatever keeps or reads the text looks again.
+  if (c.field.chip(id)) c.field.dispatchEvent(new Event("input", { bubbles: true }));
+  c.field.filesMoved();
+}
+
+class PromptField extends HTMLElement {
+  connectedCallback() {
+    if (this.wired) return;
+    this.wired = true;
+    this.caret = null;
+    this.held = null;
+    this.past = [];
+    this.future = [];
+    this.setAttribute("contenteditable", "true");
+    this.setAttribute("role", "textbox");
+    this.setAttribute("aria-multiline", "true");
+    this.setAttribute("aria-label", this.getAttribute("placeholder") || "");
+    this.value = this.textContent;
+    this.addEventListener("beforeinput", ev => this.beforeInput(ev));
+    this.addEventListener("input", ev => { if (!ev.isComposing) this.settle(ev.inputType); });
+    this.addEventListener("compositionend", () => this.settle("insertText"));
+    this.addEventListener("keydown", ev => this.undoKey(ev));
+    this.addEventListener("copy", ev => this.copyOut(ev));
+    this.addEventListener("cut", ev => { if (this.copyOut(ev)) this.insertHTML(""); });
+    this.addEventListener("click", ev => this.chipClick(ev));
+    mountPathTarget(this, () => {});
+    this.addEventListener("paste", ev => {
+      // Files were taken by the path target.
+      if (ev.defaultPrevented) return;
+      ev.preventDefault();
+      this.insert(ev.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n"));
+    });
+    this.onSelection = () => { this.range(); };
+    document.addEventListener("selectionchange", this.onSelection);
+  }
+
+  disconnectedCallback() {
+    document.removeEventListener("selectionchange", this.onSelection);
+    this.stopSending(() => true);
+  }
+
+  // The last line break only holds the caret's line open.
+  contents(marks) {
+    const text = fieldText(this, marks);
+    return this.lastChild && this.lastChild.nodeName === "BR" ? text.slice(0, -1) : text;
+  }
+
+  get value() { return this.contents(false); }
+
+  // Starts a new undo history, as a text box does.
+  set value(text) {
+    const here = this.range();
+    this.show(String(text == null ? "" : text));
+    this.past = [];
+    this.future = [];
+    // At the end, as in a text box. The browser would leave it at the start.
+    if (here) this.setSelectionRange(this.value.length, this.value.length);
+  }
+
+  /* Draws `text`, which can hold the marks of `contents(true)`. */
+  show(text) {
+    this.innerHTML = text.split(CHIP_MARK_RE).map((part, i) => (i % 2 ? chipHTML("", "", part) : promptHTML(part))).join("")
+      + (text.endsWith("\n") ? "<br>" : "");
+    this.caret = null;
+    this.now = null;
+    this.settle();
+  }
+
+  // -- the caret ----------------------------------------------------------
+
+  /* The caret's range: where it is, or where it last was while the focus is elsewhere. Null
+     when it was never in here or its place is gone. */
+  range() {
+    const at = getSelection();
+    if (at && at.rangeCount && this.contains(at.anchorNode)) {
+      this.caret = at.getRangeAt(0).cloneRange();
+      // A selection that ends inside a chip takes all of it.
+      const chipAt = node => (node.nodeType === 3 ? node.parentNode : node).closest("[data-chip]");
+      const from = chipAt(this.caret.startContainer), to = chipAt(this.caret.endContainer);
+      if (from) this.caret.setStartBefore(from);
+      if (to) this.caret.setEndAfter(to);
+    }
+    return this.caret && this.contains(this.caret.startContainer) ? this.caret : null;
+  }
+
+  offsetOf(container, offset) {
+    const before = document.createRange();
+    before.setStart(this, 0);
+    before.setEnd(container, offset);
+    return fieldText(before.cloneContents()).length;
+  }
+
+  get selectionStart() { const r = this.range(); return r ? this.offsetOf(r.startContainer, r.startOffset) : this.value.length; }
+
+  get selectionEnd() { const r = this.range(); return r ? this.offsetOf(r.endContainer, r.endOffset) : this.value.length; }
+
+  rangeOf(start, end) {
+    const range = document.createRange();
+    range.setStart(...(fieldPoint(this, { left: start }) || [this, this.childNodes.length]));
+    range.setEnd(...(fieldPoint(this, { left: end }) || [this, this.childNodes.length]));
+    return range;
+  }
+
+  setSelectionRange(start, end) { this.select(this.rangeOf(start, end)); }
+
+  select(range) {
+    this.caret = range;
+    const at = getSelection();
+    at.removeAllRanges();
+    at.addRange(range);
+  }
+
+  // The browser would put the caret at the start, where a text box puts it back.
+  focus(options) {
+    const size = this.value.length, range = (this.range() || this.rangeOf(size, size)).cloneRange();
+    super.focus(options);
+    this.select(range);
+  }
+
+  // -- editing ------------------------------------------------------------
+
+  /* Types `text` over the selection, with the files it names as chips. */
+  insert(text) { this.insertHTML(promptHTML(text)); }
+
+  insertHTML(html) {
+    if (document.activeElement !== this) this.focus();
+    const size = this.value.length, range = this.range() || this.rangeOf(size, size);
+    range.deleteContents();
+    const added = range.createContextualFragment(html);
+    const last = added.lastChild;
+    range.insertNode(added);
+    range.collapse(false);
+    // Joins the text around it again, and drops empty pieces.
+    this.normalize();
+    // A line break at the end opens a line only with something after it.
+    if (last && last.nodeName === "BR" && last === this.lastChild) last.after(document.createElement("br"));
+    this.select(range);
+    this.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  /* Keeps the field to plain text and chips. */
+  beforeInput(ev) {
+    if (/^(?:format|history|insertFromDrop$|insertParagraph$|insertLineBreak$)/.test(ev.inputType)) ev.preventDefault();
+    // WebKit asks once for each of its own steps, and all of them are one press here.
+    if (/^history/.test(ev.inputType) && !this.stepped) {
+      this.stepped = true;
+      setTimeout(() => { this.stepped = false; });
+      this.step(ev.inputType === "historyUndo");
+    }
+    if (/^insert(?:Paragraph|LineBreak)$/.test(ev.inputType)) this.insert("\n");
+    // Chrome would take a line break along with a chip at the start of its line.
+    const chip = ev.inputType === "deleteContentBackward" ? this.chipBefore() : null;
+    if (chip) { ev.preventDefault(); this.removeChip(chip); }
+    if (ev.inputType === "insertFromDrop" && ev.dataTransfer) {
+      const at = ev.getTargetRanges()[0];
+      if (at) this.setSelectionRange(this.offsetOf(at.startContainer, at.startOffset), this.offsetOf(at.endContainer, at.endOffset));
+      this.insert(ev.dataTransfer.getData("text/plain"));
+    }
+  }
+
+  copyOut(ev) {
+    const range = this.range();
+    if (!range || range.collapsed) return false;
+    ev.preventDefault();
+    ev.clipboardData.setData("text/plain", fieldText(range.cloneContents()));
+    return true;
+  }
+
+  /* Puts what follows from the contents right after they changed. `kind` is the input event's. */
+  settle(kind) {
+    for (const node of this.chips()) if (node.dataset.chip) this.drawChip(node.dataset.chip);
+    this.toggleAttribute("data-empty", !this.chips().length && !this.value);
+    if (this.stopSending(id => !this.chip(id))) this.release();
+    this.record(kind);
+  }
+
+  /* Keeps the field's own undo history. The browser's cannot tell a chip that changed while its
+     file was sent from one the writer edited. Typing without a pause is one step. */
+  record(kind) {
+    const text = this.contents(true), at = Date.now(), was = this.now;
+    if (was && was.text === text) { was.caret = this.selectionStart; return; }
+    this.now = { text, caret: this.selectionStart, kind, at };
+    if (!was) return;
+    const typing = /^(?:insertText|delete)/.test(kind || "") && kind === was.kind && at - was.at < UNDO_PAUSE_MS;
+    if (!typing) this.past = [...this.past, was].slice(-UNDO_MAX);
+    this.future = [];
+  }
+
+  /* Goes one step back in the history, or forward again. */
+  step(back) {
+    const from = back ? this.past : this.future, to = back ? this.future : this.past;
+    if (!from.length) return;
+    to.push(this.now);
+    const next = from.pop();
+    this.show(next.text);
+    this.now = { ...next, kind: "" };
+    this.setSelectionRange(next.caret, next.caret);
+    this.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  // A desktop window's Edit menu would otherwise undo in the browser's own history.
+  undoKey(ev) {
+    if (String(ev.key).toLowerCase() !== "z" || ev.altKey || !(ev.metaKey || ev.ctrlKey)) return;
+    ev.preventDefault();
+    this.step(!ev.shiftKey);
+  }
+
+  // -- files --------------------------------------------------------------
+
+  chips() { return [...this.querySelectorAll("[data-chip]")]; }
+
+  chip(id) { return this.chips().find(node => node.dataset.chip === id) || null; }
+
+  /* The files in here that are in `state`. */
+  files(state) { return this.chips().map(node => CHIPS.get(node.dataset.chip)).filter(c => c && c.state === state); }
+
+  /* Takes the files of a drop or a paste. Each shows at once, at the caret, and then goes to
+     the board. */
+  async attach(dt, pasted) {
+    const named = uriListPaths(dt);
+    if (named.length) {
+      named.forEach(noteAttached);
+      insertAtCaret(this, named.map(shellQuote).join(" ") + " ");
+      return;
+    }
+    // Before any wait: the browser empties a paste's data once its event has ended.
+    const ids = Array.from(dt.files || []).map(file => {
+      const id = String(++CHIP_SEQ);
+      CHIPS.set(id, { file, field: this, state: "sending", done: 0 });
+      return id;
+    });
+    if (!ids.length) { toast("that drop had no file in it", null, true); return; }
+    const at = this.selectionStart, apart = at && !/\s/.test(this.value[at - 1]) ? " " : "";
+    this.insertHTML(apart + ids.map(id => chipHTML("", "", id)).join(" ") + " ");
+    // A copied file reaches the page as its icon, so the board is asked what was copied.
+    const copied = pasted ? await clipboardPaths() : [];
+    if (copied.length) { this.landCopied(ids, copied); return; }
+    for (const id of ids) if (CHIPS.get(id).state === "sending") await sendChip(id);
+  }
+
+  /* Gives the chips of a paste the paths the board found. The page can have been handed
+     fewer files than were copied, or more. */
+  landCopied(ids, paths) {
+    const last = this.chip(ids[ids.length - 1]);
+    if (last) last.insertAdjacentHTML("afterend", paths.slice(ids.length).map(p => ` ${chipHTML(p, shellQuote(p))}`).join(""));
+    paths.slice(ids.length).forEach(noteAttached);
+    ids.forEach((id, i) => {
+      if (paths[i]) { landChip(id, paths[i]); return; }
+      const node = this.chip(id);
+      if (node) node.remove();
+    });
+    this.settle();
+  }
+
+  drawChip(id) {
+    const node = this.chip(id), c = CHIPS.get(id);
+    if (!node || !c) return;
+    if (c.state === "landed") Object.assign(node.dataset, { file: c.path, raw: shellQuote(c.path) });
+    node.dataset.state = c.state;
+    node.title = c.error || "";
+    node.style.setProperty("--done", c.state === "sending" ? c.done : 1);
+    const html = chipInner(c.path ? fileLabel(c.path) : chipName(c.file), c.path, chipNote(c));
+    if (node.dataset.drawn === html) return;
+    node.dataset.drawn = html;
+    node.innerHTML = html;
+  }
+
+  chipClick(ev) {
+    const node = ev.target.closest("[data-chip]");
+    if (node && ev.target.closest("[data-chipact=retry]")) sendChip(node.dataset.chip);
+  }
+
+  // The chip the caret is right after.
+  chipBefore() {
+    const r = this.range();
+    if (!r || !r.collapsed) return null;
+    const { startContainer: at, startOffset } = r;
+    const before = at.nodeType === 3 ? (startOffset ? null : at.previousSibling) : at.childNodes[startOffset - 1];
+    return before && isChip(before) ? before : null;
+  }
+
+  removeChip(node) {
+    const range = document.createRange();
+    range.selectNode(node);
+    this.focus();
+    this.select(range);
+    this.insertHTML("");
+  }
+
+  /* Stops bringing the files `gone` picks by id, and says whether there were any. */
+  stopSending(gone) {
+    let stopped = false;
+    for (const [id, c] of CHIPS) {
+      if (c.field !== this || c.state !== "sending" || !gone(id)) continue;
+      stopped = true;
+      c.state = "failed";
+      if (c.stop) c.stop.abort();
+    }
+    return stopped;
+  }
+
+  // -- sending a prompt whose files are on their way ------------------------
+
+  /* Whether the prompt has to wait. `go` is called once every file has landed, and until then
+     `button` says so. Pressed again, it calls the wait off. */
+  holdFor(button, go) {
+    const again = this.held && this.held.button === button;
+    this.release();
+    if (again) return true;
+    if (this.files("failed").length) {
+      toast("A file did not arrive. Retry it or remove it first.", null, true);
+      return true;
+    }
+    const left = this.files("sending").length;
+    if (!left) return false;
+    this.held = { button, go, label: button.innerHTML };
+    button.textContent = `Waiting for ${left === 1 ? "the file" : `${left} files`}. Cancel`;
+    return true;
+  }
+
+  release() {
+    if (this.held) this.held.button.innerHTML = this.held.label;
+    this.held = null;
+  }
+
+  // A file landed or failed, so a prompt held back for it may go.
+  filesMoved() {
+    if (!this.held || this.files("sending").length) return;
+    const { go } = this.held;
+    this.release();
+    go();
+  }
+}
+customElements.define("prompt-field", PromptField);
+
+/* Opens the file picker for `field`. */
+function pickFiles(field) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.multiple = true;
+  input.addEventListener("change", () => field.attach({ files: input.files }, false));
+  input.click();
+}
+
+// A picture the board no longer has, since it keeps a dropped file for a week.
+document.addEventListener("error", ev => {
+  const img = ev.target;
+  if (img.tagName === "IMG" && img.closest(".filechip")) img.outerHTML = CHIP_IMAGE_SVG;
+}, true);
+
+// ---------------------------------------------------------------------------
+// A look at a file, on hover
+// ---------------------------------------------------------------------------
+const PEEK_OPEN_MS = 350;
+const PEEK_CLOSE_MS = 150;
+const PEEK = { node: null, timer: 0 };
+// What the board said of each file, by path. Such a file never changes.
+const FILE_LOOKS = new Map();
+
+async function fileLook(path) {
+  if (FIXTURE || !DROP_PATH_RE.test(path)) return null;
+  if (!FILE_LOOKS.has(path)) {
+    const res = await fetch(`/api/drop/look?${new URLSearchParams({ path })}`).catch(() => null);
+    if (!res) return null;
+    FILE_LOOKS.set(path, res.ok ? await res.json() : { gone: true });
+  }
+  return FILE_LOOKS.get(path);
+}
+
+const lookLine = line =>
+  `<span class="${/\b(?:E\/|error|fatal|panic)/i.test(line) ? "t-bad" : /\b(?:W\/|warn)/i.test(line) ? "t-warn" : ""}">${esc(line)}</span>`;
+
+/* The popup's contents. `look` is null for a file the board did not store. */
+function peekHTML(path, look, inField) {
+  const facts = look && !look.gone
+    ? [look.lines != null ? `${look.lines.toLocaleString("en")} line${look.lines === 1 ? "" : "s"}` : "", fileSize(look.size)].filter(Boolean).join(" · ")
+    : "";
+  const body = look && look.gone ? `<p>The board keeps a dropped file for a week, so this one is gone.</p>`
+    : showsImage(path) ? `<img src="${esc(dropUrl(path))}" alt="">`
+    : look && look.tail ? `<pre>${look.tail.map(lookLine).join("\n")}</pre>`
+    : look ? "" : `<p class="mono">${esc(path)}</p>`;
+  return `<div class="top"><b>${esc(fileLabel(path))}</b><span>${facts}</span>${
+    inField ? `<button type="button" data-chipact="remove">Remove</button>` : ""}</div>${body}`;
+}
+
+async function showPeek(node) {
+  const path = node.dataset.file, look = await fileLook(path);
+  if (PEEK.node !== node || !node.isConnected) return;
+  const box = el("filepeek");
+  box.innerHTML = peekHTML(path, look, isChip(node));
+  box.hidden = false;
+  const place = () => {
+    const at = node.getBoundingClientRect(), above = at.top - box.offsetHeight - 8;
+    box.style.left = `${Math.max(10, Math.min(at.left, innerWidth - box.offsetWidth - 10))}px`;
+    box.style.top = `${above > 8 ? above : at.bottom + 8}px`;
+  };
+  place();
+  // A picture has its height only once it has loaded.
+  const img = box.querySelector("img");
+  if (img) img.addEventListener("load", place);
+}
+
+function hidePeek() {
+  clearTimeout(PEEK.timer);
+  PEEK.node = null;
+  el("filepeek").hidden = true;
+}
+
+document.addEventListener("mouseover", ev => {
+  const node = ev.target.closest && ev.target.closest(".filechip");
+  const shown = !el("filepeek").hidden;
+  if (shown && (el("filepeek").contains(ev.target) || (node && node === PEEK.node))) {
+    clearTimeout(PEEK.timer);
+    return;
+  }
+  if (node && node.dataset.file) {
+    hidePeek();
+    PEEK.node = node;
+    PEEK.timer = setTimeout(() => showPeek(node), PEEK_OPEN_MS);
+  } else if (PEEK.node) {
+    clearTimeout(PEEK.timer);
+    PEEK.timer = setTimeout(hidePeek, PEEK_CLOSE_MS);
+  }
+});
+// Typing, or scrolling what the chip is in, moves it from under the popup.
+document.addEventListener("keydown", () => { if (PEEK.node) hidePeek(); }, true);
+document.addEventListener("scroll", ev => { if (PEEK.node && ev.target.contains(PEEK.node)) hidePeek(); }, true);
+el("filepeek").addEventListener("click", ev => {
+  const node = PEEK.node;
+  if (!node || !ev.target.closest("[data-chipact=remove]")) return;
+  hidePeek();
+  node.closest("prompt-field").removeChip(node);
+});

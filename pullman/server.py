@@ -135,6 +135,14 @@ ASSET_TYPES = {
     ".js": "text/javascript; charset=utf-8",
 }
 ASSET_DIRS = ("", "js", "vendor")
+# The pictures a prompt can show. No SVG, which can carry script.
+DROP_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+}
 # Inline style stays allowed: the page and xterm.js set `style` attributes and
 # xterm injects `<style>`.
 CONTENT_SECURITY_POLICY = (
@@ -342,10 +350,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        for key, value in (extra or {}).items():
+        for key, value in {"Cache-Control": "no-store", **(extra or {})}.items():
             self.send_header(key, value)
         self.end_headers()
         if self.command != "HEAD":
@@ -1997,6 +2004,25 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _clipboard(self, payload: dict) -> None:
         self._reply(set_clipboard(payload))
 
+    def _stored_drop(self, query: dict) -> Path:
+        path = state.stored_drop((query.get("path") or [""])[0])
+        if path is None:
+            raise ActionError("the board holds no such file", status=HTTPStatus.NOT_FOUND)
+        return path
+
+    def _drop_image(self, query: dict) -> None:
+        """Serves a picture the board stored. Any other file is refused, so none can run here."""
+        path = self._stored_drop(query)
+        content_type = DROP_IMAGE_TYPES.get(path.suffix.lower())
+        if content_type is None:
+            raise ActionError("that file is not a picture", status=HTTPStatus.NOT_FOUND)
+        # Kept by the browser, since a stored file never changes and each redraw asks again.
+        cache = {"Cache-Control": "private, max-age=604800, immutable"}
+        self._send(HTTPStatus.OK, path.read_bytes(), content_type, cache)
+
+    def _drop_look(self, query: dict) -> None:
+        self._json(HTTPStatus.OK, state.look_at_drop(self._stored_drop(query)))
+
     def _reveal(self, payload: dict) -> None:
         self._reply(reveal_path(payload))
 
@@ -2083,6 +2109,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/issue": _issue,
         "/api/issue/options": _issue_options,
         "/api/clipboard/files": _clipboard_files,
+        "/api/drop": _drop_image,
+        "/api/drop/look": _drop_look,
         "/api/healthz": _healthz,
     }
     # Handed the parsed JSON body.

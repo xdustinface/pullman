@@ -91,6 +91,10 @@ class FakeElement {
   blur() {}
   click() { this.dispatchEvent({ type: "click", target: this }); }
   select() {}
+  // A prompt field with no file in it, which has nothing to wait for.
+  holdFor() { return false; }
+  release() {}
+  rangeOf() { return this; }
   setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
   setRangeText(text, start, end) {
     const value = this.value || "";
@@ -170,12 +174,16 @@ function loadPage({ search = "" } = {}) {
     localStorage: makeStorage(),
     sessionStorage: makeStorage(),
     navigator: { platform: "MacIntel", userAgent: "node", clipboard: { writeText: async () => {} } },
-    getComputedStyle: () => ({ getPropertyValue: () => "", visibility: "visible" }),
+    getComputedStyle: () => ({ getPropertyValue: () => "", visibility: "visible", lineHeight: "20px" }),
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: fn => setTimeout(fn, 0),
     cancelAnimationFrame: clearTimeout,
     fetch: async () => { throw new Error("fetch is not stubbed in this harness"); },
     EventSource: class { close() {} },
+    Event,
+    HTMLElement: class {},
+    customElements: { define() {} },
+    XMLHttpRequest: class { constructor() { throw new Error("XMLHttpRequest is not stubbed in this harness"); } },
     open: () => null,
     getSelection: () => null,
     devicePixelRatio: 1,

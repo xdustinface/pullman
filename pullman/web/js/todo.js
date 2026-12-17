@@ -335,6 +335,7 @@ function openWorkSession(session) {
 /* Put the compose sheet back to writing a new prompt. Called from every path that
    closes it, since a sheet dismissed mid-edit would otherwise save over that card. */
 function composeReset() {
+  el("todo-prompt").release();
   TODO_EDITING = null;
   const head = el("compose-head");
   if (head) head.innerHTML = `New work prompt<span class="mono" data-keycap="new">${esc(shortcutLabel("new"))}</span>`;
@@ -446,6 +447,7 @@ function renderCompose() {
 }
 
 const COMPOSE_CMD_ACTS = {
+  attach() { pickFiles(el("todo-prompt")); },
   cmdpick() {
     TODO_SKILLS_ALL = !TODO_SKILLS_ALL;
     const list = composeSkillMatches() || [];
@@ -591,6 +593,7 @@ async function todoAction(kind, id, confirmed = null) {
   let editedId = null;
   if (kind === "add" || kind === "addstart") {
     const box = el("todo-prompt");
+    if (box.holdFor(el(kind === "add" ? "todo-save" : "todo-start"), () => todoAction(kind))) return;
     const { prompt, plain } = composePrompt(box.value || "");
     if (!prompt) { toast("write the prompt first", null, true); return; }
     const model = (el("todo-model") || { value: "" }).value || null;

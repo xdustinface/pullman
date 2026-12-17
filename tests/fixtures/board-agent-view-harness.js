@@ -1635,25 +1635,3 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentRender();
   check("without a selection the transcript follows new output to its bottom", tx.scrollTop === held + 20, tx.scrollTop);
 }
-
-// --- a dropped file ----------------------------------------------------------
-// The upload answers after the drop's event has ended, so these wait for it.
-(async () => {
-  const box = el("agv-in");
-  const drop = () => box.dispatchEvent({ type: "drop", preventDefault() {}, stopPropagation() {},
-    dataTransfer: { files: [], getData: type => (type === "text/uri-list" ? "file:///Users/me/notes%20one.txt" : "") } });
-  const settled = () => new Promise(done => setTimeout(done, 5));
-  // The stand-in keeps one element per id, so earlier mounts left their listeners on it.
-  const fresh = extra => { box.listeners = {}; mount("claude", base, extra); box.value = ""; box.setSelectionRange(0, 0); };
-
-  fresh();
-  drop();
-  await settled();
-  check("a file dropped on the composer types its path", box.value === "'/Users/me/notes one.txt' ", box.value);
-
-  fresh();
-  drop();
-  fresh({ session: "other" });
-  await settled();
-  check("a path that arrives after the view moved to another session is not typed", box.value === "", box.value);
-})();

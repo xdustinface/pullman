@@ -2047,6 +2047,23 @@ PY
         esac
     fi
 
+    printf '\211PNG' >"$WORK/shot.png"
+    SHOT=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
+        --data-binary "@$WORK/shot.png" "$URL/api/drop?name=shot.png" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
+    OUT=$(curl -s -D - -o "$WORK/shot.back" -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$SHOT" "$URL/api/drop" | tr -d '\r')
+    if cmp -s "$WORK/shot.png" "$WORK/shot.back" && echo "$OUT" | grep -qix 'content-type: image/png' \
+        && [ "$(echo "$OUT" | grep -ic '^cache-control:')" = "1" ] && echo "$OUT" | grep -qi '^cache-control: private.*immutable'; then
+        pass "a stored picture is served back, for the browser to keep"
+    else
+        fail "a stored picture was not served: $OUT"
+    fi
+    [ "$(code -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$STORED" "$URL/api/drop")" = "404" ] \
+        && [ "$(code -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=/etc/hosts" "$URL/api/drop/look")" = "404" ] \
+        && pass "no other kind of file is served, and none the board did not store" \
+        || fail "the board served a file it should refuse"
+    body -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$STORED" "$URL/api/drop/look" | contains -F '"the log line that matters"' \
+        && pass "a look at a stored log shows its last lines" || fail "a look at a stored log shows nothing"
+
     # The drop's name reaches a filesystem, so a traversal is refused.
     RESP=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
         --data-binary 'x' "$URL/api/drop?name=..%2F..%2F..%2Fescaped.txt")
@@ -2221,6 +2238,32 @@ print('ok')
 [ "$OUT" = "ok" ] \
     && pass "every dropped name lands inside the drops directory, named and bounded" \
     || fail "drop naming: $OUT"
+
+OUT=$(PYTHONPATH="$BOARD" python3 -c "
+import pathlib
+from pullman import state
+root = pathlib.Path('$STATE_HOME/drops-look')
+state.adopt(root)
+path = state.store_drop('a.log', [''.join(f'line {i}\n' for i in range(30)).encode()])
+binary = state.store_drop('a.bin', [b'a\0b'])
+(state.DROPS_DIR / 'loose.txt').write_text('x')
+(root / 'secret.txt').write_text('x')
+(path.parent / 'link.txt').symlink_to(root / 'secret.txt')
+outside = [root / 'secret.txt', state.DROPS_DIR / 'loose.txt', path.parent, path.parent / 'gone.log',
+           path.parent / '..' / '..' / 'secret.txt', path.parent / 'link.txt', '', 'a\0b']
+print('held', state.stored_drop(str(path)) == path.resolve(), [p for p in outside if state.stored_drop(str(p))])
+look = state.look_at_drop(path)
+print('look', look['size'], look['lines'], len(look['tail']), look['tail'][-1])
+print('binary', state.look_at_drop(binary))
+state.DROP_LOOK_MAX_BYTES = 10
+print('large', state.look_at_drop(path))
+" 2>&1)
+[ "$(echo "$OUT" | sed -n 1p)" = "held True []" ] \
+    && pass "only a file the board stored can be read back" || fail "stored drop: $OUT"
+[ "$(echo "$OUT" | sed -n '2,$p')" = "look 230 30 12 line 29
+binary {'size': 3}
+large {'size': 230}" ] \
+    && pass "a look at a log is its size, its line count and its last lines" || fail "a look at a drop: $OUT"
 
 # A drop older than the TTL goes on the next drop, since nothing else visits the directory.
 OUT=$(PYTHONPATH="$BOARD" python3 -c "
@@ -3235,9 +3278,21 @@ else
         fail "paste: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
     fi
 fi
-grep -q 'mountPathTarget(el("todo-prompt"), text => insertAtCaret(el("todo-prompt"), text));' "$PAGE_SRC" \
-    && pass "the new work prompt box takes pasted and dropped files" \
-    || fail "the new work prompt box no longer takes pasted files"
+if command -v node >/dev/null 2>&1; then
+    if OUT=$(page_js "$FIXTURES/board-prompt-field-harness.js" 2>&1); then
+        echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
+        pass "a file in a prompt is a chip that shows its upload, and the prompt waits for it"
+    else
+        fail "prompt field: $(echo "$OUT" | grep -A2 -E 'FAIL|Error' | head -6 | tr '\n' ' ')"
+    fi
+fi
+grep -A 2 '^\.filechip {' "$PKG/web/board.css" | contains -F 'vertical-align: baseline' \
+    && grep '^\.fcname {' "$PKG/web/board.css" | contains -F 'align-self: baseline' \
+    && pass "a chip's name sits on the baseline of the text around it, whatever its icon" \
+    || fail "a chip is no longer lined up by its name, so its icon or picture moves it"
+grep -q '<prompt-field id="todo-prompt"' "$PKG/web/index.html" && grep -q '<prompt-field id="agv-in"' "$PKG/web/js/agent.js" \
+    && pass "the new work prompt and the message box show a file as a chip" \
+    || fail "the new work prompt or the message box is not a prompt field"
 grep -A 5 -F 'mountPathTarget(el("agv-tx")' "$PKG/web/js/agent.js" | contains -F '}, "[data-agown]");' \
     && pass "a question's own answer takes pasted and dropped files" \
     || fail "a question's own answer no longer takes pasted files"
