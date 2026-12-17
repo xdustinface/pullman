@@ -361,6 +361,7 @@ fetch = async (url, opts) => {
   PRVIEW = "999999";
   renderPRFiles(true);
   console.log("unknown", pane.innerHTML.includes("not in the board's current read"), pane.innerHTML.includes("docs/a.md"));
+  STATE.panels.github.error = null;
   STATE.panels.github.data.loading = true;
   renderPRFiles(true);
   console.log("pending", /class="ghwait"/.test(pane.innerHTML), pane.innerHTML.includes("current read"));

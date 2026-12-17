@@ -516,7 +516,7 @@ async function refreshHistory(pr) {
   const key = `${number}:${(pr.local_head || {}).sha || ""}:${(pr.remote_head || {}).sha || ""}`;
   if (key === PR_HISTORY_HEAD) return;
   PR_HISTORY_HEAD = key;
-  if (!host.innerHTML) host.innerHTML = waitBlock("Reading the commits");
+  if (!host.innerHTML || host.innerHTML === NO_PULL) host.innerHTML = waitBlock("Reading the commits");
   let body;
   try {
     if (FIXTURE) body = { commits: ((FIXTURE_STATE && FIXTURE_STATE.pr_commits) || {})[number] || null, limit: 30 };

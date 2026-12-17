@@ -643,9 +643,15 @@ renderPRView();
     renderPRView();
     return el("pv-labels").innerHTML.replace(/<[^>]+>/g, "");
   };
-  const unread = { ts: null, data: { ...gh.data, loading: true } };
+  const commits = [];
+  Object.defineProperty(el("pv-history"), "innerHTML", { get: () => commits.at(-1) || "", set: html => commits.push(html) });
+  PR_HISTORY_HEAD = null;
+  el("pv-conv").innerHTML = "a comment being typed";
+  const unread = { ts: null, error: null, data: { ...gh.data, loading: true } };
   console.log("labels", [labels(unread, []), labels({ ...unread, error: "gh is down" }, []),
     labels({}, pulls.map(p => ({ ...p, labels: ["perf"] })))].join(" | "));
+  console.log("pane kept", el("pv-conv").innerHTML === "a comment being typed");
+  console.log("commits", commits.slice(0, 3).map(html => /class="ghwait"/.test(html) ? "wait" : html === NO_PULL ? "none" : "list").join(" "));
 })();
 JS
     }
@@ -674,6 +680,8 @@ JS
         "a text is drawn as GitHub rendered it, and from markdown only without that"
     expect "no issues true true" "a failed read of the linked issues leaves the timeline drawing"
     expect "labels Reading | None yet. | perf" "the labels stop waiting once the board's read fails, and fill in when a later one succeeds"
+    expect "pane kept true" "filling them in leaves a comment being typed alone"
+    expect "commits wait none wait" "the Commits tab waits again once a later read brings the pull request"
 
     fold_rounds() {
         page_js - --search '?fixture=1' 2>&1 <<'JS'

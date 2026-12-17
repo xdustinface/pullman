@@ -1585,10 +1585,19 @@ function drawConversation(number) {
    threads, comments and events under it, with reviewers, labels, linked issues
    and the stack beside it. The stack is drawn on every visit, since merging a
    parent re-points its child at the trunk. */
+// Draws the labels and the stack, which come from the board's read of the pull requests.
+function drawPullSide(number) {
+  const pr = prByNumber(number);
+  el("pv-conv").dataset.pulls = pullsRead();
+  const labels = (pr && pr.labels) || [];
+  el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
+    || (!pr && pullsPending() ? waitLine("Reading") : `<div class="t-mut">None yet.</div>`);
+  renderStack(number);
+}
+
 async function renderConversation(number) {
   const host = el("pv-conv");
   if (!host) return;
-  const pr = prByNumber(number);
   const fresh = host.dataset.built !== number;
   if (fresh) {
     host.dataset.built = number;
@@ -1615,11 +1624,7 @@ async function renderConversation(number) {
     host.onchange = ev => taskChange(ev);
     drawConversation(number);
   }
-  host.dataset.pulls = pullsRead();
-  const labels = (pr && pr.labels) || [];
-  el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
-    || (!pr && pullsPending() ? waitLine("Reading") : `<div class="t-mut">None yet.</div>`);
-  renderStack(number);
+  drawPullSide(number);
   if (!fresh) return;
   try {
     const detail = await prDetail(number);
@@ -2144,9 +2149,9 @@ function renderPRView() {
   // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
   if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr) + diffBlocks(pr);
-  // The labels and stack are drawn once, so again when the read of the pull requests moved on.
+  // Only the labels and stack, since a full redraw would take the caret out of a comment being typed.
   const drawnAt = el("pv-conv").dataset.pulls;
-  if (drawnAt && drawnAt !== pullsRead()) renderConversation(String(PRVIEW));
+  if (drawnAt && drawnAt !== pullsRead()) drawPullSide(String(PRVIEW));
   renderPRChecks(gone ? [] : (pr && pr.check_list) || []);
   renderPRTabs(pr);
   // Redrawn on every poll, since samples keep arriving while the view is open.
