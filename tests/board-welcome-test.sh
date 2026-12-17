@@ -194,6 +194,16 @@ assert.equal(placeOf(f).path, "~/code/f", "a chosen folder for new checkouts was
 placed.set("acme/a", { path: "~/old/a", new: false });
 assert.equal(placeOf(a).path, "~/old/a");
 
+const listed = data.repos.list;
+chosen = false;
+data.repos.list = [
+  repo("sam/a", { here: true, sessions: 2, at: ["~/GIT/a"] }), repo("acme/a", { here: true, sessions: 2, at: ["~/GIT/a"] }),
+  repo("acme/b", { sessions: 1, at: ["~/GIT/b"] }),
+];
+prepick();
+assert.equal([...picked].join(" "), "sam/a acme/b", "a fork and its upstream were both picked for one folder");
+data.repos.list = listed;
+
 // Everything shown came from a machine or from GitHub, so none of it may become markup.
 const bad = `<img src=x>"'`;
 data.github = { state: "out", error: bad };

@@ -48,11 +48,15 @@ const picks = () => repos().filter(r => picked.has(r.repo));
 const newHome = repo => `${base || data.base}/${short(repo)}`;
 const placeOf = r => placed.get(r.repo) || (r.at.length ? { path: r.at[0], new: false } : { path: newHome(r.repo), new: true });
 
-/* Picks the repo Pullman was started in and those with the most past sessions. */
+/* Picks the repo Pullman was started in and those with the most past sessions. A fork and its
+   upstream can share a checkout, and only one of them is picked since each folder gets one board. */
 function prepick() {
   if (chosen || !data || !data.looked) return;
-  const used = repos().filter(r => r.sessions).sort((a, b) => b.sessions - a.sessions).slice(0, PREPICKED);
-  picked = new Set([...repos().filter(r => r.here), ...used].map(r => r.repo));
+  const seen = new Set();
+  const alone = r => !r.at.length || (!seen.has(r.at[0]) && seen.add(r.at[0]));
+  const rows = [...repos()].sort((a, b) => b.here - a.here || b.sessions - a.sessions).filter(alone);
+  const used = rows.filter(r => r.sessions).sort((a, b) => b.sessions - a.sessions).slice(0, PREPICKED);
+  picked = new Set([...rows.filter(r => r.here), ...used].map(r => r.repo));
 }
 
 function ago(when) {
