@@ -444,7 +444,8 @@ class Launch:
 
     `conversation` is the id resumed, or the id a new Claude conversation starts under. A new
     Codex conversation has none until Codex names it. `model` is the card's model, or the one
-    a resumed Claude conversation already ran on. `record` is what to record once it runs.
+    a resumed Claude conversation already ran on. `mode` is the mode a driver opens it in, or
+    None for the board's prompts setting. `record` is what to record once it runs.
     """
 
     pr: str
@@ -457,6 +458,7 @@ class Launch:
     brief: Path | None = None
     prompt: str | None = None
     record: Callable[[], None] | None = None
+    mode: dict | None = None
 
 
 def plan_launch(
@@ -641,7 +643,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
             launch.cwd,
             launch.conversation,
             model,
-            driver_mode(launch.agent),
+            driver_mode(launch.agent) if launch.mode is None else launch.mode,
             then=started,
             **args,
         )

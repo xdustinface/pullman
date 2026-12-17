@@ -297,6 +297,8 @@ class ClaudeSession(Emitter):
         self.turn: str | None = None
         self.cwd: Path | None = None
         self.model: str | None = None
+        # Whether `model` was picked since the last turn started, so no reply names it yet.
+        self._picked = False
         self.mode: dict = {}
         self.info: dict = {}
         # Set once the child is gone, whether stopped or not.
@@ -465,6 +467,7 @@ class ClaudeSession(Emitter):
         if self._alive():
             self._control({"subtype": "set_model", "model": model or None})
         self.model = model or None
+        self._picked = True
         self._save()
 
     def set_mode(self, mode: dict) -> None:
@@ -597,6 +600,7 @@ class ClaudeSession(Emitter):
                 "cwd": str(self.cwd),
                 "model": self.model,
                 "mode": self.mode,
+                **({"model_picked": True} if self._picked else {}),
             },
         )
 
@@ -800,6 +804,9 @@ class ClaudeSession(Emitter):
             self._begun = False
             self._emit("turn.start", turn=self.turn)
             self._settle()
+            if self._picked:
+                self._picked = False
+                self._save()
 
     def _on_system(self, message: dict) -> None:
         subtype = message.get("subtype")

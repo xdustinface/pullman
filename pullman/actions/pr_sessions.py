@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 from .. import account_moves, agents, attention, backends, sessions, settings, todos, workflow
-from ..agent_driver import BUSY_STATES, AgentError
+from ..agent_driver import BUSY_STATES, AgentError, load_meta
 from ..config import ActionsConfig, expand, template_fields
 from ..drivers import Starting
 from ..model import find_pull
@@ -482,7 +483,8 @@ def switch_view(
 def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:
     """Returns the launch that resumes the conversation of a session in the folder it ran in.
 
-    Refused when the session has no conversation to resume yet.
+    A session the agent view runs keeps its permission mode, and a model picked since its last
+    turn. Refused when the session has no conversation to resume yet.
     """
     name = sessions.session_name(pr, kind)
     home = todos.main_checkout(repo_root)
@@ -493,7 +495,14 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
     # A launch on any other id would start a new conversation rather than move this one.
     if not launch.conversation or launch.conversation != workflow.claude_id(pr, kind):
         raise ActionError("that session has no conversation to move yet", 409)
-    return launch
+    if drivers.running(name) is None:
+        return launch
+    try:
+        meta = load_meta(name)
+    except AgentError as exc:
+        raise ActionError(str(exc), 409) from exc
+    model = meta.get("model") if meta.get("model_picked") else launch.model
+    return replace(launch, model=model, mode=meta.get("mode"))
 
 
 def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | None:

@@ -1027,8 +1027,12 @@ for bad in (lambda: driver.set_model("codex"), lambda: driver.set_model("gpt-6-l
 driver.set_model("sonnet")
 driver.set_mode({"permission_mode": "plan"})
 driver.set_mode({"permission_mode": "default"})
+if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
+    raise SystemExit("a model no turn ran on yet is not saved as picked")
 driver.send("Count slowly from 1 to 200, one number per line.")
 wait_for(driver, "the partial reply", lambda e: e["type"] == "message.delta")
+if "model_picked" in agent_driver.load_meta("rocket-cl-3"):
+    raise SystemExit("a model a turn runs on still reads as only picked")
 driver.steer("Then say queued.")
 driver.interrupt()
 wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end")
@@ -2356,12 +2360,16 @@ pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board)
 if len(started()) != before + 1:
     raise SystemExit("a session already in the agent view was started again")
 host = back.host_pid()
+# The fake Claude takes no such command, so this is what picking both on the page leaves.
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "mode": {"permission_mode": "plan"}, "model": "claude-haiku-5-5", "model_picked": True})
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
 back = board.running("rocket-pr-7")
 if len(started()) != before + 2 or back is None or back.host_pid() in (None, host) or back.conversation != cid:
     raise SystemExit("the restart left " + repr((host, back and back.host_pid(), back and back.conversation)))
 if flag(started()[-1]["argv"], "--resume") != cid or term.order[-1][0] != "ended":
     raise SystemExit("the restart resumed " + repr(started()[-1]["argv"]))
+if flag(started()[-1]["argv"], "--permission-mode") != "plan" or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
+    raise SystemExit("the restart dropped the picked mode or model: " + repr(started()[-1]["argv"]))
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
