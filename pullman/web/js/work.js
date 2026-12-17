@@ -353,6 +353,38 @@ async function askCategories(action) {
   return null;
 }
 
+// The cards whose session Claude is reading for what it left.
+const WHATS_LEFT = new Set();
+const LEFT_KINDS = {
+  decision: "Waits for your decision", unanswered: "You asked for it", promised: "The agent said it would",
+  unverified: "Not checked yet", "open-pr": "Pull request", "open-issue": "Issue",
+};
+
+/* Whether there is a conversation to read, and no turn under way that would read as unfinished. */
+const canAskWhatsLeft = t => !!t.session && !(t.running && !WORK_ATTENTION[t.id]) && !(workFacts(t).gone && !t.running);
+
+/* Has Claude read a card's session for anything unfinished, and shows what it found. */
+async function askWhatsLeft(id) {
+  const t = ((STATE && STATE.todos) || []).find(c => c.id === id);
+  if (!t || WHATS_LEFT.has(id)) return;
+  if (FIXTURE) { toast("Fixture, so nothing ran."); return; }
+  WHATS_LEFT.add(id);
+  toast("Claude is reading the session…");
+  try {
+    const res = await fetch("/api/whats-left", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }) });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.ok) { toast(body.error || `that did not work (${res.status})`, null, true); return; }
+    const name = `“${cardName(t)}”`;
+    if (body.verdict === "done") { toast(`Nothing is left in ${name}`); return; }
+    const first = body.items.filter(i => i.kind === "decision");
+    const list = [...first, ...body.items.filter(i => i.kind !== "decision")].map(i => ({
+      name: i.what, note: [LEFT_KINDS[i.kind], i.evidence && `“${i.evidence}”`].filter(Boolean).join(": ") }));
+    if (await askConfirm(`Left in ${name}`, { ok: "Open session", cancel: "Close", list })) todoAction("opensession", id);
+  } catch { toast("the board did not answer", null, true); }
+  finally { WHATS_LEFT.delete(id); }
+}
+
 async function suggestCategories() {
   if (CAT_SUGGESTING) return;
   CAT_SUGGESTING = true;
@@ -505,7 +537,8 @@ function workMenuHTML() {
   }
   const t = ((STATE && STATE.todos) || []).find(c => c.id === WORK_MENU);
   if (!t) return "";
-  return [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"], ["remove", "Remove"]]
+  return [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"],
+    canAskWhatsLeft(t) && ["whatsleft", "What's left?"], ["remove", "Remove"]].filter(Boolean)
     .map(([act, name]) => `<button role="menuitem" data-todo="${act}" data-id="${esc(t.id)}">${name}</button>`).join("")
     + (workCategories().length ? `<hr>${[...workCategories(), { id: "", name: "Unsorted" }].map(c =>
       `<button role="menuitemradio" aria-checked="${workCategory(t) === c.id}" data-work-place="${esc(c.id)}" data-id="${esc(t.id)}">`

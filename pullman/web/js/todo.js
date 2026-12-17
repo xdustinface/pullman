@@ -453,6 +453,7 @@ async function postTodo(payload) {
 
 async function todoAction(kind, id, confirmed = null) {
   if (kind === "workprs") { toggleWorkFold(WORK_UNFOLDED, id); return; }
+  if (kind === "whatsleft") { askWhatsLeft(id); return; }
   if (kind === "workprompt") { toggleWorkFold(WORK_PROMPTS_OPEN, id); return; }
   if (kind === "open") {
     // Reset here too: the sheet can be dismissed without a close, by a session opened

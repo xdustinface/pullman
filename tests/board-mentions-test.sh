@@ -97,6 +97,11 @@ before = asks()
 g.pulls([str(n) for n in range(1, gh.PULLS_BATCH + 2)])
 print("batches", asks() - before, g.pulls([]), asks() - before)
 
+done = {**issue("CLOSED")["issueOrPullRequest"], "title": "i", "createdAt": "1970-01-01T00:01:40Z"}
+says({"q0": pull(1, body="Closes #2", mergedAt="1970-01-01T00:03:20Z"), "q1": {"issueOrPullRequest": done}, "q2": None, "q3": None},
+     [{"type": "NOT_FOUND", "path": ["q2"]}, {"type": "SOMETHING", "path": ["q3"]}])
+print("outcomes", {n: list(o.values()) or {} for n, o in g.outcomes(["1", "2", "3", "4"]).items()})
+
 def check(name, conclusion, took=60, **more):
     return {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": conclusion,
             "startedAt": "2026-01-01T00:00:00Z", "completedAt": f"2026-01-01T00:{took // 60:02}:{took % 60:02}Z",
@@ -154,6 +159,8 @@ expect "partial {'Acme/a#1': 'merged', 'acme/b#2': None, 'acme/c#3': None, 'acme
     "a missing number or repo hides only itself, and an unexplained one is left out"
 expect "pulls {'1': {'number': 1, 'title': 't', 'state': 'MERGED', 'draft': False, 'created_ts': 100.0, 'branch': 'feat/a'}, '2': {}, '3': {}} 1" \
     "the pull requests a work card opened are read in one query, an issue and a missing one as empty, an unanswered one left out"
+expect "outcomes {'1': ['merged', 't', 100.0, 200.0, 'Closes #2'], '2': ['issue_completed', 'i', 100.0, None, ''], '3': {}}" \
+	"how a pull request and an issue stand, with one that is missing empty and one not answered left out"
 expect "batches 2 {} 2" "a long list is split into queries of a hundred, and none asks nothing"
 expect "one read 1 True True True False" "every reference goes into one query, its names as variables"
 expect "again {'ACME/d#4': 'open', 'acme/a#1': 'merged', 'acme/b#2': None} 1" \

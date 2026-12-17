@@ -404,6 +404,10 @@ if any(h in t for h in hidden):
     raise SystemExit("leaked " + repr([h for h in hidden if h in t]))
 if t.count("the first ask") != 1 or "saved conversation above" not in t or "\n" in t.replace("\r\n", ""):
     raise SystemExit("not drawn for the terminal: " + repr(t))
+from pullman import digest
+got = digest.exchange(cid)
+if got != [("user", "the first ask"), ("agent", "the **first** answer"), ("user", "#5192 needs a look"), ("agent", "the last word")]:
+    raise SystemExit("digested as " + repr(got))
 for bad in (agents.CODEX_PREFIX + str(uuid.uuid4()), "codex:../../etc/passwd", "codex:"):
     if conversations.transcript_text(bad) != "":
         raise SystemExit("rendered " + repr(bad))
