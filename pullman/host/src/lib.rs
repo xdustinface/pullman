@@ -30,6 +30,7 @@ use tokio::net::TcpListener;
 use crate::auth::Secrets;
 pub use crate::auth::TOKEN_PARAM;
 use crate::machine::Machine;
+pub use crate::machine::lane_main;
 use crate::server::Host;
 
 /// Below the range boards take their ports from (8700 to 8849), so the host never takes one's.

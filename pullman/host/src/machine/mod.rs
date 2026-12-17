@@ -6,6 +6,7 @@
 //! reads nothing, and each repo's page keeps its own board's reading.
 
 mod config;
+mod lane;
 mod leases;
 mod panels;
 mod platform;
@@ -22,6 +23,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
+pub use crate::machine::lane::main as lane_main;
 use crate::machine::processes::PsReading;
 use crate::machine::slots::HistoryReading;
 

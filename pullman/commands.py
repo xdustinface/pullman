@@ -54,6 +54,7 @@ NAMES = (
     *PROVIDERS,
     "app",
     "host",
+    "lane",
 )
 
 # How long `stop` waits for the board to let go of its lock.
@@ -204,6 +205,9 @@ def main(argv: list[str]) -> int:
     # Before argparse, which would take the agent's own flags for Pullman's.
     if argv and argv[0] in PROVIDERS:
         return accounts_command.run_agent(argv[0], argv[1:])
+    # `pullman-lane` reads its own arguments, which include the command it runs.
+    if argv and argv[0] == "lane":
+        return hosting.run_lane(argv[1:])
     args = build_parser().parse_args(argv)
     return {
         "init": init,

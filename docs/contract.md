@@ -357,6 +357,16 @@ pullman app open [--out <dir>]
 | `1` | A tool or the build script is missing, the config does not load, the build failed, the app is not built yet, or it could not be opened |
 | `2` | No action was given |
 
+### `pullman lane`
+
+```
+pullman lane run --pool <name> [--label <text>] [--priority high|normal] [--wait <seconds>] [--lanes <n>] [--supersede] -- <command...>
+pullman lane status [--pool <name>] [--history [<lines>]]
+pullman lane reprioritize --pool <name> --pid <pid> --arrival <epoch> --priority high|normal
+```
+
+`run` waits for a lane of a [lane pool](#build-lanes), runs the command in it and exits with the command's code. Its own exit codes and its options are in [the machine's file](configuration.md#running-a-command-in-a-lane-pullman-lane). `reprioritize` takes the arguments a pool's `control` script takes, exits `0` once the ticket is rewritten, `1` when the waiter cannot be moved, and `64` for a bad argument.
+
 ### `pullman stamp`
 
 Writes the branch's [run record](#run-records) in a worktree. In a work session of a board it also tells the session's work card the phase and the branch, which is where the card's stage comes from before a pull request exists. Without `--root` it tells only the card, so a run can say it is planning before it has a worktree.
@@ -479,9 +489,13 @@ These are part of version 1 too, but no plugin skill reads or writes them yet. T
 
 A `kind = "slots"` pool is a directory your build script manages. The board reads it without taking the script's lock, so every file must parse while half written, and an unreadable lane counts as held.
 
-- `slot-<n>`, for `n` from 1 to `total`, exists while lane `n` is held. Its lines: holder pid, start epoch, label, worktree, branch. The last two may be empty. A label starting `board: lane cap` is a lane the board holds back on purpose.
-- `wait-<pid>` is a queued build. Its lines: pid, arrival epoch, label, priority, worktree, branch, the lane cap the waiter sees, `v=2` when the waiter re-reads its priority, and optionally the epoch it ranks from. Priority is `trunk-red`, `high` or `normal`, or `2`, `1` or `0`.
-- `history.log` gets one line per event: `<YYYY-MM-DDTHH:MM:SS> <event> key=value ...`, local time. A `label=` runs to the end of the line, or to a following ` branch=`. Values like `90s` read as seconds. The board reads `release` events for each label's typical hold.
+- `slot-<n>`, for `n` from 1 to `total`, exists while lane `n` is held. Its lines: holder pid, start epoch, label, worktree, branch, the holder's share of compile jobs, and its kind (`agent`, `human` or `app`). Every line after the second may be empty. A label starting `board: lane cap` is a lane the board holds back on purpose.
+- `wait-<pid>` is a queued build. Its lines: pid, arrival epoch, label, priority, worktree, branch, the lane cap the waiter sees, `v=2` when the waiter re-reads its priority, optionally the epoch it ranks from, and optionally `supersede` when a newer run of the same work may replace it. Priority is `trunk-red`, `high` or `normal`, or `2`, `1` or `0`. A writer stores the digit. A newer format would change the marker, and `pullman lane` refuses a marker it does not know rather than misread the queue.
+- `history.log` gets one line per event: `<YYYY-MM-DDTHH:MM:SS> <event> key=value ...`, local time. A `label=` runs to the end of the line, or to a following ` branch=`. Values like `90s` read as seconds. The board reads `release` events for each label's typical hold. `pullman lane` writes `acquire`, `release`, `giveup`, `superseded` and `reprioritize`.
+- `.lock/` is the pool's mutex, taken with `mkdir`. Its holder writes `ts`, `nonce` and then `pid`, and anything that writes a lane or a ticket holds it. A lock whose holder died, or that never got a `pid` and is over 120 seconds old, is removed under the second mutex `.lock-steal/`, and only if it still names the same pid and nonce.
+- Files are written whole under a name outside `slot-*` and `wait-*`, such as `.publish-<pid>`, then renamed into place.
+
+`pullman lane run` (see [the machine's file](configuration.md#running-a-command-in-a-lane-pullman-lane)) queues and claims lanes by these files, as a build script does, so both can share a pool.
 
 With `control`, the board calls `<control> reprioritize [--pool <control_pool>] --pid <pid> --arrival <epoch> --priority <priority>` to reorder the queue, and shows its last output line. It offers this only when the script's text contains `reprioritize`, and for a second pool only when it also takes `--pool`.
 

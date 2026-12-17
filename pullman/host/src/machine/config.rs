@@ -10,7 +10,7 @@ use toml::{Table, Value};
 
 /// Where a slots pool nobody gave a directory keeps its files, under the state root.
 /// A board's name never starts with a dot, so this never meets a board's own directory.
-const LANES_DIR: &str = ".lanes";
+pub(super) const LANES_DIR: &str = ".lanes";
 
 const DEFAULT_PATTERNS: &[&str] = &[
     "rustc",

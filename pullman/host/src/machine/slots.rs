@@ -22,11 +22,13 @@ pub(super) const HISTORY_TTL: f64 = 5.0;
 // `slot-N`: pid, epoch, label, worktree root, branch.
 const SLOT_FIELDS: usize = 5;
 // `wait-PID`: pid, arrival epoch, label, priority, worktree root, branch, the cap the
-// waiter sees, `v=2` when it re-reads its priority, then the epoch it ranks from.
-const TICKET_FIELDS: usize = 9;
-const TICKET_MARKER: &str = "v=2";
+// waiter sees, `v=2` when it re-reads its priority, the epoch it ranks from, then
+// `supersede` when a newer run of the same work may replace it.
+const TICKET_FIELDS: usize = 10;
+pub(super) const TICKET_VERSION: u8 = 2;
+pub(super) const SUPERSEDE_MARK: &str = "supersede";
 /// The label of a lane a board holds to lower the number of lanes. Nothing runs in it.
-const HOLD_LABEL: &str = "board: lane cap";
+pub(super) const HOLD_LABEL: &str = "board: lane cap";
 
 // The widest slowest-to-fastest ratio a median still summarises. A cold and a warm
 // build fit inside it. A wider spread means one label covers different kinds of work.
@@ -40,8 +42,8 @@ pub(super) struct Slot {
     pub(super) pid: Option<i64>,
     pub(super) since: Option<f64>,
     pub(super) label: Option<String>,
-    worktree: Option<String>,
-    branch: Option<String>,
+    pub(super) worktree: Option<String>,
+    pub(super) branch: Option<String>,
     pub(super) alive: Option<bool>,
     pub(super) reserved: bool,
     malformed: Option<String>,
@@ -64,6 +66,8 @@ pub(super) struct Waiter {
     pub(super) malformed: Option<String>,
     pub(super) cap_note: Option<String>,
     pub(super) deadline: Option<f64>,
+    #[serde(skip)]
+    pub(super) supersede: bool,
 }
 
 impl Waiter {
@@ -83,6 +87,7 @@ impl Waiter {
             malformed: None,
             cap_note: None,
             deadline: None,
+            supersede: false,
         }
     }
 }
@@ -96,7 +101,7 @@ pub(super) struct Lanes {
     reserve: i64,
     long_hold_seconds: f64,
     pub(super) slots: Vec<Slot>,
-    waiters: Vec<Waiter>,
+    pub(super) waiters: Vec<Waiter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,7 +173,7 @@ fn priority_name(raw: &str) -> &'static str {
 }
 
 /// The admission order of a priority. An unknown one ranks as normal, as the lane script does.
-fn priority_rank(name: &str) -> u8 {
+pub(super) fn priority_rank(name: &str) -> u8 {
     match name {
         "trunk-red" => 0,
         "high" => 1,
@@ -196,12 +201,21 @@ fn waiter(cfg: &PoolConfig, path: &Path) -> Option<Waiter> {
     }
     w.cap = as_int(&lines[6]);
     w.cap_note = cap_note(cfg, w.cap);
-    w.format_version = if lines[7] == TICKET_MARKER { 2 } else { 1 };
+    w.format_version = format_version(&lines[7]);
+    w.supersede = lines[9] == SUPERSEDE_MARK;
     w.malformed = (!notes.is_empty()).then(|| notes.join(", "));
     w.label = some(&lines[2]);
     w.worktree = some(&lines[4]);
     w.branch = some(&lines[5]);
     Some(w)
+}
+
+/// The format a ticket's marker names. A ticket without one is the first format.
+fn format_version(marker: &str) -> u8 {
+    marker
+        .strip_prefix("v=")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1)
 }
 
 /// Why a waiter queues while lanes are free: its lane script worked out a smaller cap,
@@ -478,7 +492,7 @@ mod tests {
             .unwrap();
         };
         ticket(i64::from(me), "200", "0", "3", "");
-        ticket(1, "300", "1", "1", "");
+        ticket(1, "300", "1", "1", "290\nsupersede\n");
         ticket(2_000_000_000, "100", "2", "3", "");
         let found = waiters(&pool(&dir, 4, 1));
         let order: Vec<_> = found.iter().map(|w| (w.pid, w.rank, w.priority)).collect();
@@ -496,6 +510,13 @@ mod tests {
         );
         assert_eq!(found[1].cap_note, None);
         assert_eq!(found[0].format_version, 2);
+        assert_eq!(found[0].rank_arrival, Some(290.0));
+        assert!(found[0].supersede && !found[1].supersede);
+        assert_eq!(
+            ["v=2", "", "v=3", "x"].map(format_version),
+            [2, 1, 3, 1],
+            "a marker names its format, and a missing one is the first"
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 

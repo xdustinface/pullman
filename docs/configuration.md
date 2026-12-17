@@ -496,6 +496,37 @@ extra_patterns = ["java detekt.jar"]
 - No board may be called `machine`, since its personal file would be this one.
 - The host reads the file on every request, so an edit shows without a restart.
 
+### Running a command in a lane: `pullman lane`
+
+`pullman lane run` makes heavy work wait for a free lane of a lane pool, whichever repo it comes from, then runs it in that lane:
+
+```bash
+pullman lane run --pool test --label "test suite" -- bash tests/run.sh
+```
+
+It queues by the files a build script's pool holds (see [Build lanes](contract.md#build-lanes)), so it can share a pool with a script that already manages one. A board's lane-cap holds count as busy lanes. A pool `machine.toml` does not declare has `--lanes N` lanes, or one, in `.lanes/<name>` under the state root. A declared pool's `total` always wins over `--lanes`. The line a run prints when it takes its lane says how many lanes the pool has and which of the two that number came from.
+
+- `--priority high` puts the run ahead of `normal` ones. The queue is ordered by priority, then by when each run joined.
+- A run with `CLAUDECODE` set is an agent's, and may use `total - reserve` lanes. Anything else may use all of them.
+- `--wait SECONDS` gives up when no lane came free in time. Without it the run waits as long as it takes.
+- `--supersede` lets a newer run of the same work replace this one while it waits. The same work means the same pool, worktree and label, with `--supersede` on both. The newer run takes the older one's place in the queue. A waiting run with `--supersede` also leaves when its worktree's `HEAD` moves, since it would then test other files than it was started for. A run that has taken its lane is never stopped.
+- While it waits, a run prints its place in the queue and who holds the lanes, at the start and every 30 seconds.
+- `INT`, `TERM` and `HUP` are passed on to the command's process group, and the lane is given back once the command has exited. If the run itself is killed outright, a small guard process stops the command's process group, and the next run takes the lane.
+- The command sees `PULLMAN_LANE_HELD=<pool>:<lane>`. A `pullman lane run` inside it runs straight through instead of waiting for a second lane.
+
+`pullman lane status [--pool NAME]` lists each lane's holder and the queue in order, for every pool `machine.toml` declares or for the one named. `--history [LINES]` prints the end of the pool's log. `pullman lane reprioritize --pool NAME --pid PID --arrival EPOCH --priority high|normal` moves a waiting run to another priority. It takes the arguments a pool's `control` script takes.
+
+`pullman lane` is the Rust program `pullman-lane` in `pullman/host/`. Like `pullman host`, it is compiled the first time it runs and after it changes, so it needs Rust and a clone of Pullman. Its exit code is the command's, or one of its own, after which the command did not run:
+
+| Exit | Meaning |
+|------|---------|
+| `64` | A bad argument, an unknown pool name or a `machine.toml` that does not load |
+| `65` | A queue ticket is in a newer format than this `pullman-lane` reads |
+| `70` | It could not queue, such as when the pool's lock stays held by a stuck process for 15 minutes |
+| `71` | A newer run of the same work arrived, or `HEAD` moved, while it waited (`--supersede`) |
+| `76` | `--wait` ran out |
+| `126`, `127` | The command could not be started, or was not found |
+
 ## Environment variables
 
 | Variable | Meaning |
@@ -506,3 +537,4 @@ extra_patterns = ["java detekt.jar"]
 | `PULLMAN_TRACE` | `1` records every terminal stream byte for byte under the temp directory, for debugging. Off by default, because it records any secret shown in a terminal |
 | `PULLMAN_PYTHON` | The interpreter the desktop app is built with |
 | `PULLMAN_APP_OUT` | Where the desktop app is built |
+| `PULLMAN_LANE_POLL_SECONDS` | How often a run waiting in [`pullman lane run`](#running-a-command-in-a-lane-pullman-lane) looks at the queue. Default 2 |

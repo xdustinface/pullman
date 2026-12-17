@@ -1,7 +1,7 @@
-"""`pullman host`: every repo's board on one page.
+"""`pullman host`, every repo's board on one page, and `pullman lane`, a command run in a lane.
 
-The host is the Rust program in `host/`, compiled with cargo the first time it runs and again
-whenever its code changed. It needs a clone of Pullman and Rust, as the desktop app does.
+Both are Rust programs of the crate in `host/`, compiled with cargo the first time one runs and
+again whenever its code changed. They need a clone of Pullman and Rust, as the desktop app does.
 """
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ from . import desktop, platforms
 
 MANIFEST = Path(__file__).resolve().parent / "host" / "Cargo.toml"
 HOST = "pullman-host"
+LANE = "pullman-lane"
 # Tests point these at a stub, so no test of a command compiles the crate.
-BINARY_ENVS = {HOST: "PULLMAN_HOST_BINARY"}
+BINARY_ENVS = {HOST: "PULLMAN_HOST_BINARY", LANE: "PULLMAN_LANE_BINARY"}
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
@@ -43,6 +44,19 @@ def run(args: argparse.Namespace) -> int:
     try:
         # Replaces this process, so a signal reaches the host itself.
         os.execve(binary, argv, env)  # noqa: S606 - the host this clone builds
+    except OSError as exc:
+        _say(f"cannot run {binary}: {exc}")
+    return 1
+
+
+def run_lane(argv: list[str]) -> int:
+    """Runs `pullman-lane` with `argv`, the words after `pullman lane`."""
+    binary = _binary(LANE)
+    if not binary:
+        return 1
+    try:
+        # Replaces this process, so the queue ticket and the lane name the runner's own pid.
+        os.execv(binary, [binary, *argv])  # noqa: S606 - the runner this clone builds
     except OSError as exc:
         _say(f"cannot run {binary}: {exc}")
     return 1
