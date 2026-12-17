@@ -39,7 +39,11 @@ SEARCH_BODY_MAX = 6000
 SEARCH_QUERY_MIN = 3
 SEARCH_QUERY_MAX = 120
 SEARCH_TTL_SECONDS = 120
-CLOSED_PAGE = 20
+# The search cache is emptied at this size, since every query and page is a new key.
+SEARCHES_HELD_MAX = 200
+# The Pull requests tab's page, and the most results GitHub's search answers for a query.
+PULL_LIST_PAGE = 25
+SEARCH_CAP = 1000
 # The open list's REST page, GitHub's largest.
 PROBE_PAGE = 100
 # Open pull requests whose check runs are probed each time, newest first.
@@ -48,8 +52,30 @@ PROBE_CHECKS_MAX = 8
 # which `gh pr list --author` reads, can take a while to list a new pull request.
 PROBE_RETRIES = 24
 HEADER_END = re.compile(r"\r?\n\r?\n")
-# The search qualifier for each filter the closed list offers.
-CLOSED_FILTERS = {"all": "", "merged": " is:merged", "closed": " is:unmerged"}
+# The search qualifiers for each value of the Pull requests tab's filters.
+PULL_FILTERS = {
+    "state": {"open": "is:open", "merged": "is:merged", "closed": "is:closed is:unmerged"},
+    "review": {
+        "asks_you": "review-requested:@me",
+        "approved": "review:approved",
+        "changes": "review:changes_requested",
+        "required": "review:required",
+    },
+    "checks": {"passed": "status:success", "failed": "status:failure", "running": "status:pending"},
+    "draft": {"hide": "draft:false", "only": "draft:true"},
+    "sort": {
+        "updated": "sort:updated-desc",
+        "newest": "sort:created-desc",
+        "oldest": "sort:created-asc",
+        "comments": "sort:comments-desc",
+    },
+}
+# What a filter asked for with no value searches for. Any other means any.
+PULL_FILTER_DEFAULTS = {"state": "open", "sort": "updated"}
+# An author filter: `@me`, a login or an app, with a leading `-` for everyone but them.
+AUTHOR = re.compile(r"-?(?:@me|app/[A-Za-z0-9-]+|[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?)")
+# A qualifier in search text that would add another repository's pull requests to the results.
+OTHER_REPOS = re.compile(r"(?:^|\s)(?:repo|org|user):", re.IGNORECASE)
 # The files of one pull request with the viewer's Viewed state. The patches come
 # from REST, since GraphQL has none.
 FILES_QUERY = """
@@ -93,6 +119,14 @@ PULLS_BATCH = 100
 PULL_FIELDS = """{ issueOrPullRequest(number: %s) {
     __typename
     ... on PullRequest { number title state isDraft createdAt headRefName }
+  } }"""
+# What a row of the Pull requests tab shows that GitHub's search does not answer.
+PULL_FACT_FIELDS = """{ issueOrPullRequest(number: %s) {
+    __typename
+    ... on PullRequest {
+      reviewDecision additions deletions
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    }
   } }"""
 # What the popup on a mention shows, with the checks of the newest commit.
 REF_CARD_FIELDS = """{ issueOrPullRequest(number: %s) {
@@ -152,22 +186,6 @@ RESOLVE_MUTATIONS = {
 }
 # The events a review is submitted with, as GitHub names them.
 REVIEW_EVENTS = ("COMMENT", "APPROVE", "REQUEST_CHANGES")
-# GitHub search cannot sort by closing time, so the latest touched come first.
-CLOSED_QUERY = """
-query($q: String!, $first: Int!, $after: String) {
-  search(type: ISSUE, query: $q, first: $first, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes {
-      ... on PullRequest {
-        number title state url updatedAt closedAt mergedAt body
-        author { login }
-        labels(first: 4) { nodes { name } }
-        comments { totalCount }
-      }
-    }
-  }
-}
-"""
 # A conversation is read again after this long even when the head has not moved,
 # since comments arrive without a push.
 CONVERSATION_TTL_SECONDS = 30
@@ -398,8 +416,14 @@ class GitHubPRProvider:
         found = balance_search(issues or [], pulls or [])
         # Cached only when both kinds answered, or a failed kind would stay missing.
         if issues is not None and pulls is not None:
-            self._searches[wanted] = (now, found)
+            self._hold_search(wanted, now, found)
         return found
+
+    def _hold_search(self, key: str, now: float, found: list | dict) -> None:
+        """Caches one search's answer, emptying the cache first once it is full."""
+        if len(self._searches) >= SEARCHES_HELD_MAX:
+            self._searches = {}
+        self._searches[key] = (now, found)
 
     def _search_kind(self, kind: str, wanted: str) -> list[dict] | None:
         """Returns one kind's matches, newest first, or None if GitHub did not answer."""
@@ -596,50 +620,70 @@ class GitHubPRProvider:
                 out[key] = None
         return out
 
-    def closed(self, which: str, after: str | None) -> dict | None:
-        """Returns one page of merged or closed pull requests and the cursor for the next.
+    def pull_list(self, filters: dict[str, str], page: int) -> dict | None:
+        """Returns one numbered page of every author's pull requests matching `filters`.
 
-        `which` is a key of `CLOSED_FILTERS`. The author filter follows the open list.
+        `filters` is what `pull_query` takes. The board's own `author` setting does not apply.
         Cached like a search, and None when GitHub did not answer, which caches nothing.
         """
-        query = f"repo:{self.cfg.repo} is:pr is:closed sort:updated-desc"
-        query += CLOSED_FILTERS[which]
-        if self.cfg.author:
-            query += f" author:{self.cfg.author}"
-        key = f"closed\0{query}\0{after or ''}"
+        query = pull_query(self.cfg.repo, filters)
+        key = f"pulls\0{query}\0{page}"
         hit = self._searches.get(key)
         now = dt.datetime.now(dt.UTC).timestamp()
         if hit is not None and now - hit[0] < SEARCH_TTL_SECONDS:
             return hit[1]
-        argv = ["gh", "api", "graphql", "-f", f"query={CLOSED_QUERY}", "-f", f"q={query}"]
-        argv += ["-F", f"first={CLOSED_PAGE}"]
-        if after:
-            argv += ["-f", f"after={after}"]
+        argv = ["gh", "api", "-X", "GET", "search/issues", "-f", f"q={query}"]
+        argv += ["-F", f"per_page={PULL_LIST_PAGE}", "-F", f"page={page}"]
         try:
-            found = json.loads(run(argv, timeout=30))["data"]["search"]
-            nodes = [n for n in found["nodes"] if isinstance(n, dict) and n.get("number")]
-            more = found["pageInfo"]
+            found = json.loads(run(argv, timeout=30))
+            items = [i for i in found["items"] if isinstance(i, dict) and i.get("number")]
+            total = int(found["total_count"])
         except (RuntimeError, ValueError, OSError, KeyError, TypeError):
             return None
-        page = {
-            "results": [self._closed_row(n) for n in nodes],
-            "next": more.get("endCursor") if more.get("hasNextPage") else None,
+        keys = [f"{self.cfg.repo}#{i['number']}" for i in items]
+        facts = self._read_refs(keys, PULL_FACT_FIELDS) if keys else {}
+        shown = min(total, SEARCH_CAP)
+        listing = {
+            "total": total,
+            "page": page,
+            "pages": max(1, -(-shown // PULL_LIST_PAGE)),
+            "results": [
+                self._pull_list_row(i, facts.get(k) or {}) for i, k in zip(items, keys, strict=True)
+            ],
         }
-        self._searches[key] = (now, page)
-        return page
+        self._hold_search(key, now, listing)
+        return listing
 
     @classmethod
-    def _closed_row(cls, node: dict) -> dict:
-        """Returns a search row, plus when the pull request was merged or closed."""
+    def _pull_list_row(cls, item: dict, facts: dict) -> dict:
+        """Returns a search row, plus what the Pull requests tab adds to it."""
+        user = item.get("user") or {}
+        merged = (item.get("pull_request") or {}).get("merged_at")
+        commits = (facts.get("commits") or {}).get("nodes") or [{}]
+        rollup = ((commits[-1] or {}).get("commit") or {}).get("statusCheckRollup") or {}
         row = cls._search_row(
             {
-                **node,
+                **item,
                 "isPullRequest": True,
-                "labels": (node.get("labels") or {}).get("nodes"),
-                "commentsCount": (node.get("comments") or {}).get("totalCount"),
+                "state": "merged" if merged else item.get("state"),
+                "author": {"login": user.get("login")},
+                "updatedAt": item.get("updated_at"),
+                "commentsCount": item.get("comments"),
+                "url": item.get("html_url"),
             }
         )
-        row["closed"] = node.get("mergedAt") or node.get("closedAt") or ""
+        row["labels"] = [
+            {"name": lb.get("name"), "color": lb.get("color") or ""}
+            for lb in (item.get("labels") or [])
+            if lb.get("name")
+        ][:4]
+        row["closed"] = merged or item.get("closed_at") or ""
+        row["draft"] = bool(item.get("draft"))
+        row["bot"] = user.get("type") == "Bot"
+        row["review"] = facts.get("reviewDecision") or ""
+        row["checks"] = str(rollup.get("state") or "").lower()
+        row["additions"] = facts.get("additions")
+        row["deletions"] = facts.get("deletions")
         return row
 
     def read(self) -> dict:
@@ -1233,6 +1277,38 @@ def _who(node: object) -> dict:
     node = node if isinstance(node, dict) else {}
     login = node.get("login") or node.get("name") or "ghost"
     return {"author": str(login), "bot": node.get("__typename") == "Bot"}
+
+
+def pull_query(repo: str, filters: dict[str, str]) -> str:
+    """Returns the GitHub search for the Pull requests tab's filters, or raises ValueError.
+
+    Each of `PULL_FILTERS` takes one of its values, `author` matches `AUTHOR`, `label` is a
+    label's name and `q` is free text that adds no other repository. A missing or empty
+    filter means any.
+    """
+    parts = [f"repo:{repo}", "is:pr"]
+    for name, values in PULL_FILTERS.items():
+        value = filters.get(name) or PULL_FILTER_DEFAULTS.get(name, "")
+        if value and value not in values:
+            raise ValueError(f"no such {name}: {value}")
+        if value:
+            parts.append(values[value])
+    author = filters.get("author") or ""
+    if author:
+        if not AUTHOR.fullmatch(author):
+            raise ValueError(f"not a GitHub login: {author}")
+        parts.append(f"-author:{author[1:]}" if author.startswith("-") else f"author:{author}")
+    label = filters.get("label") or ""
+    if label:
+        if '"' in label or len(label) > 100:
+            raise ValueError(f"not a label: {label}")
+        parts.append(f'label:"{label}"')
+    text = " ".join((filters.get("q") or "").split())[:SEARCH_QUERY_MAX]
+    if OTHER_REPOS.search(text):
+        raise ValueError(f"the search stays in {repo}: {text}")
+    if text:
+        parts.append(text)
+    return " ".join(parts)
 
 
 def _graphql(query: str, **variables: object) -> dict:

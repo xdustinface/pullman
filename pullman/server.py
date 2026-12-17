@@ -87,7 +87,15 @@ from .agent_driver import AgentError, LogTail, log_path
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
-from .providers.github import CLOSED_FILTERS, HIDE_REASONS, MENTION_TYPED, REF, REFS_MAX
+from .providers.github import (
+    HIDE_REASONS,
+    MENTION_TYPED,
+    PULL_FILTERS,
+    PULL_LIST_PAGE,
+    REF,
+    REFS_MAX,
+    SEARCH_CAP,
+)
 from .providers.issues import CLOSE_REASONS
 from .snapshot import HISTORY_LIMIT, Board, branch_history
 
@@ -1424,17 +1432,24 @@ class BoardHandler(BaseHTTPRequestHandler):
         text = set_text(self.server.board.issues, pr_number(payload.get("number")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
-    def _closed(self, query: dict) -> None:
-        """Returns one page of merged or closed pull requests, newest touched first."""
-        which = (query.get("state") or ["all"])[0]
-        if which not in CLOSED_FILTERS:
-            self._error(HTTPStatus.BAD_REQUEST, f"no such filter: {which}")
-            return
+    def _pulls(self, query: dict) -> None:
+        """Returns one numbered page of every author's pull requests, filtered as asked."""
         provider = self.server.board.github
         if provider is None:
             self._error(HTTPStatus.CONFLICT, "this board reads no GitHub repository")
             return
-        page = provider.closed(which, (query.get("after") or [""])[0] or None)
+        names = [*PULL_FILTERS, "author", "label", "q"]
+        filters = {name: (query.get(name) or [""])[0] for name in names}
+        number = (query.get("page") or ["1"])[0]
+        pages = SEARCH_CAP // PULL_LIST_PAGE
+        if not (number.isascii() and number.isdigit()) or not 1 <= int(number) <= pages:
+            self._error(HTTPStatus.BAD_REQUEST, f"no such page: {number}")
+            return
+        try:
+            page = provider.pull_list(filters, int(number))
+        except ValueError as exc:
+            self._error(HTTPStatus.BAD_REQUEST, str(exc))
+            return
         if page is None:
             self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
             return
@@ -1948,7 +1963,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/ref": _ref_card,
         "/api/mentionable": _mentionable,
         "/api/search": _search,
-        "/api/closed": _closed,
+        "/api/pulls": _pulls,
         "/api/issues": _issues,
         "/api/issue": _issue,
         "/api/issue/options": _issue_options,

@@ -2105,7 +2105,7 @@ console.log("calm", line());
 STATE.panels.processes.ts = null;
 console.log("unread", line());
 // The stand-in shows every element, and each of these views sits in front of the drawer.
-["issuedlg", "compose", "catdim", "trashdim", "closeddim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
+["issuedlg", "compose", "catdim", "trashdim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
 showMachine(true);
 console.log("open", el("panel-machine").hidden, el("machine-scrim").hidden, el("machinesum").getAttribute("aria-expanded"),
   frontView());

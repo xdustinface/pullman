@@ -680,7 +680,6 @@ function renderQueueColumns() {
   el("mq-caveat").textContent = gh.present ? verdictCaveat() : "";
   el("mq-why").hidden = !el("mq-caveat").textContent;
   if (el("mq-why").hidden) el("mq-caveat").hidden = true;
-  el("closed-btn").hidden = !gh.present;
   el("mq-fresh").innerHTML = panelChip(gh);
   if (!gh.present) {
     el("b-ready").innerHTML = "";

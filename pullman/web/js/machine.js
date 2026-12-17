@@ -392,11 +392,12 @@ function layoutDeck() {
   el("machinesum").hidden = !machine;
   if (!machine) showMachine(false);
   if (!feature("to_review")) REVIEW_ON = false;
-  el("panel-mq").hidden = !queue || REVIEW_ON || ISSUES_ON || WORK_ON;
+  el("panel-mq").hidden = !queue || REVIEW_ON || PULLS_ON || ISSUES_ON || WORK_ON;
   el("panel-review").hidden = !queue || !REVIEW_ON;
+  el("panel-pulls").hidden = !queue || !PULLS_ON;
   el("panel-issues").hidden = !queue || !ISSUES_ON;
   el("panel-work").hidden = !workShown();
-  document.querySelectorAll('[data-deck="queue"], [data-deck="issues"]').forEach(b => { b.hidden = !queue; });
+  document.querySelectorAll('[data-deck="queue"], [data-deck="pulls"], [data-deck="issues"]').forEach(b => { b.hidden = !queue; });
   document.querySelectorAll('[data-deck="review"]').forEach(b => { b.hidden = !queue || !feature("to_review"); });
 }
 

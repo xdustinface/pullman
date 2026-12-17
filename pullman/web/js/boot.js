@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 // Boot
 // ---------------------------------------------------------------------------
+drawDeckTabs();
 // The view restore waits for the first snapshot, which the views render from, and for the
 // first workflow answer, which says which sessions open in the agent view.
 // The fixture honours the hash too, so `?fixture=1#pr=<n>` opens that pull request.

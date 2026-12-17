@@ -308,10 +308,9 @@ function fixtureIssueSend(route, payload) {
 
 /* --- labels and milestones ---------------------------------------------- */
 
-/* Reads what the open menu offers, then draws it again under `button`. */
-async function readIssueOptions(button) {
-  if (ISSUE_OPTIONS.at && !ISSUE_OPTIONS.error && Date.now() - ISSUE_OPTIONS.at < ISSUE_OPTIONS_MS) return;
-  const menu = ISSUE_MENU;
+/* Reads the repo's labels and milestones into `ISSUE_OPTIONS` unless a recent read holds them. Whether it read them. */
+async function loadIssueOptions() {
+  if (ISSUE_OPTIONS.at && !ISSUE_OPTIONS.error && Date.now() - ISSUE_OPTIONS.at < ISSUE_OPTIONS_MS) return false;
   try {
     let body = FIXTURE && FIXTURE_STATE.issue_options;
     if (!body) {
@@ -323,7 +322,13 @@ async function readIssueOptions(button) {
   } catch (err) {
     ISSUE_OPTIONS = { ...ISSUE_OPTIONS, at: Date.now(), error: String(err.message || err) };
   }
-  if (ISSUE_MENU !== menu) return;
+  return true;
+}
+
+/* Reads what the open menu offers, then draws it again under `button`. */
+async function readIssueOptions(button) {
+  const menu = ISSUE_MENU;
+  if (!await loadIssueOptions() || ISSUE_MENU !== menu) return;
   // The issue view may have been redrawn meanwhile, with a new button in place of this one.
   const now = button.isConnected ? button
     : [...document.querySelectorAll(`[data-issue-menu="${menu}"]`)].find(b => b.dataset.issueOne === button.dataset.issueOne);

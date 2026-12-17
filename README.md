@@ -84,6 +84,7 @@ Every feature but the core is a config section. A feature whose section is absen
 | Feature | What you get | Section |
 |---------|--------------|---------|
 | Merge queue | Open pull requests sorted into Review and In progress, with their checks, distance from trunk, conflicts and staleness | `[github]` |
+| Pull requests | Every author's pull requests, open, merged or closed, a page at a time, filtered by author, review, checks, label and drafts | `[github]` |
 | Pull request view | The PR's details, checks, commits and its session terminal, plus the buttons below | `[github]` |
 | Session buttons | Review, Fix, Converge, Rebase, Merge and buttons of your own, each typing a command into the PR's session | `[actions]` |
 | Work | Saved prompts that start as sessions, with an optional prefix such as a planning command | `[work]` |

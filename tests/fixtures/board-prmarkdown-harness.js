@@ -128,16 +128,6 @@ for (const [name, got, want] of [
   ["a cmd-click goes to GitHub", clickMention(7, { metaKey: true }), { opened: "", prevented: false }],
   ["a middle click goes to GitHub", clickMention(7, { button: 1 }), { opened: "", prevented: false }],
 ]) check(name, JSON.stringify(got), JSON.stringify(want));
-const closedDialog = el("closeddim");
-for (const [name, number, hidden] of [
-  ["a mention in the Closed pull requests dialog closes it, so the view shows", 7, true],
-  ["and one that goes to GitHub leaves it open", 9, false],
-]) {
-  closedDialog.hidden = false;
-  clickMention(number);
-  check(name, closedDialog.hidden, hidden);
-}
-closedDialog.hidden = true;
 viewHost.hidden = false;
 PRVIEW = "7";
 check("the open pull request's own mention stays put",
