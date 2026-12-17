@@ -28,7 +28,7 @@ Pullman follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The 
    - installs the wheel and runs `pullman --help` from outside the checkout, so missing package data fails the release,
    - creates the GitHub release for the tag with both files attached and the version's `CHANGELOG.md` section as its notes.
 
-If the workflow fails, fix the cause on `main` with a pull request, delete the tag locally and on GitHub, and tag the new merge commit. Never move a tag that has a published release.
+If the workflow fails, fix the cause on `main` with a pull request from another `chore/release-X.Y.Z-*` branch. Right before merging it, run the command from step 2 again and add the entry of any pull request merged since the release pull request to the `## [X.Y.Z]` section. Then delete the tag locally and on GitHub, and tag the new merge commit. Never move a tag that has a published release.
 
 ## PyPI
 
