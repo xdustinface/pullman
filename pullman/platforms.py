@@ -37,7 +37,7 @@ GB = 1024**3
 
 # The macOS login session process. It is replaced on each login, so its start time
 # is when the current login began.
-LOGIN_WINDOW = "/loginwindow.app/Contents/MacOS/loginwindow"
+LOGIN_WINDOW = "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow"
 
 HOMEBREW_ANDROID = Path("/opt/homebrew/share/android-commandlinetools")
 
@@ -213,12 +213,16 @@ def orphan_parents(rows: Iterable[dict]) -> frozenset[int]:
 
 
 def login_started(rows: Iterable[dict]) -> float | None:
-    """When the operator's current macOS login began, or None (always None off macOS)."""
+    """When the operator's current macOS login began, or None (always None off macOS).
+
+    Only a command that starts with the path counts, since any other process can name it in
+    its arguments.
+    """
     uid = os.getuid()
     starts = [
         row["started"]
         for row in rows
-        if row.get("uid") == uid and row.get("started") and LOGIN_WINDOW in row["command"]
+        if row.get("uid") == uid and row.get("started") and row["command"].startswith(LOGIN_WINDOW)
     ]
     return max(starts) if starts else None
 

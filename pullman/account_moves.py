@@ -287,7 +287,7 @@ def owe_revival(
 def note_unprompted(name: str) -> None:
     """Records that a revived session restarted but the prompt it was sent did not land.
 
-    The prompt either tells it to carry on after a usage limit or to ask its question again.
+    The prompt tells it to carry on after a usage limit.
     """
     with _record_lock:
         record = _read()
@@ -599,15 +599,25 @@ def still_at_rest(path: Path, size: int, stuck: bool = False, agent: str = agent
     return now == size and (stuck or turn_open(path, agent) is False)
 
 
-def stuck(record: dict, name: str, transcript: Path | None, now: float | None = None) -> bool:
-    """Whether a session owed a restart for an ended login has stopped for good."""
+def stuck(
+    record: dict,
+    name: str,
+    transcript: Path | None,
+    now: float | None = None,
+    asked_at: float = 0.0,
+) -> bool:
+    """Whether a session owed a restart for an ended login has stopped for good.
+
+    `asked_at` is when it was last seen waiting on an answer. That wait is the user's, and an
+    approved command can write nothing until it ends, so the time counts from there.
+    """
     if name not in record.get("login_owed", []) or transcript is None:
         return False
     try:
         written = transcript.stat().st_mtime
     except OSError:
         return False
-    return (time.time() if now is None else now) - written >= LOGIN_STUCK_SECONDS
+    return (time.time() if now is None else now) - max(written, asked_at) >= LOGIN_STUCK_SECONDS
 
 
 def typed_but_not_sent(screen: str, agent: str = agents.CLAUDE) -> bool:

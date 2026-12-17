@@ -2298,10 +2298,26 @@ store.save(gone)
 store.use(gone)
 store.delete_home(gone)
 account_moves.begin("gone", [name])
-account_mover.move_in_background(server, live[0], WORK, "claude", saved, 0, WORK, stuck=True, driven=True)
+def move():
+    account_mover.move_in_background(server, live[0], WORK, "claude", saved, 0, WORK, stuck=True, driven=True)
+    end = time.time() + 15
+    while account_moves.is_moving(name) and time.time() < end:
+        time.sleep(0.05)
+# The fake turn asks for approvals, and a move leaves the session alone until they are answered.
+if settled(new, "waiting_approval") != "waiting_approval":
+    raise SystemExit("the resumed session reads " + new.state())
+move()
+if board.running(name) is not new or account_moves.pending()["sessions"] != [name]:
+    raise SystemExit("a session waiting on an approval was restarted: " + repr(account_moves.pending()))
+answered = set()
 end = time.time() + 15
-while account_moves.is_moving(name) and time.time() < end:
+while new.state() != "idle" and time.time() < end:
+    for e in new.history():
+        if e["type"] == "approval.request" and e["seq"] > after and e["request"] not in answered:
+            answered.add(e["request"])
+            new.approve(e["request"], "accept")
     time.sleep(0.05)
+move()
 why = [entry["reason"] for entry in account_moves.pending()["left"]]
 if board.running(name) is not new or len(why) != 1 or "could not be set up" not in why[0]:
     raise SystemExit("a move to an account without a folder ended the session: " + repr(why))
