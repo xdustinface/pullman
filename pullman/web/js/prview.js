@@ -688,11 +688,20 @@ function leaveView(hash) {
   setViewHash(shownHash() || back || "", under);
 }
 
-/* Whether a view-hash names a work card's session that ended. Attaching to one would
-   start an empty shell in its place. */
+/* Whether a view-hash names a session the board does not know to be running. Attaching to
+   an ended one would start an empty shell in its place. */
 function sessionEnded(hash) {
-  const card = ((STATE && STATE.todos) || []).find(t => t.session && hash === `work=${t.session}`);
-  return !!card && !card.running && !card.session_unknown;
+  const session = (hash.match(/^work=(.+)$/) || [])[1];
+  const { ask, coordinator } = sessionNames();
+  // The board starts these two again itself.
+  if (!session || !STATE || session === ask || session === coordinator) return false;
+  const red = panel("trunk_red").data || {};
+  if (session === red.lead_session) {
+    const lead = (red.supervisor || {}).lead;
+    return !lead || lead === "absent";
+  }
+  const card = (STATE.todos || []).find(t => t.session === session);
+  return !card || (!card.running && !card.session_unknown);
 }
 
 // The runner hash carries its tab so a reload returns to that device. A bare

@@ -137,6 +137,17 @@ JS
   STATE.todos[0].running = false;
   check("a session that ended meanwhile is skipped", close(), at("pr=1"));
   close();
+  STATE.todos[0].running = true;
+  openPRView(1); openWorkSession("rocket-work-w"); openPRView(2);
+  STATE.todos = [];
+  check("so is one whose card is gone", close(), at("pr=1"));
+  const supervisor = { lead: "working" };
+  STATE.panels = { trunk_red: { data: { lead_session: "rocket-trunk-red", supervisor } } };
+  openWorkSession("rocket-trunk-red"); openPRView(2);
+  check("the trunk-red lead has no card and comes back while it runs", close(), at("work=rocket-trunk-red"));
+  openPRView(2); supervisor.lead = "absent";
+  check("and is skipped once it is gone", close(), at("pr=1"));
+  close();
 
   openPRView(1); await openAsk(false); openPRView(2);
   let answer;
