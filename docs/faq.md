@@ -38,6 +38,8 @@ Yes, one per repo. Give each a different `name` (the default is the directory na
 
 Not directly. The server listens on loopback only, by design, because the board can run commands as you. If you need it elsewhere, reach it through a tunnel you already trust, such as SSH port forwarding, and keep the token secret.
 
+The [phone remote proposal](mobile-remote-control.md) describes a possible way to see waiting cards and answer agent questions from a phone. It is still a plan.
+
 ## Where are my saved prompts?
 
 In the state directory, `~/.local/state/pullman/<name>/todos.json`. A removed prompt goes to `todos-removed.json` first, so you can undo the removal.
