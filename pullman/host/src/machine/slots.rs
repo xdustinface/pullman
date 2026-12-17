@@ -420,23 +420,11 @@ mod tests {
     use std::process;
 
     use super::*;
-    use crate::machine::config::Kind;
 
     fn pool(dir: &Path, total: i64, reserve: i64) -> PoolConfig {
         PoolConfig {
-            kind: Kind::Slots,
-            name: "build".to_string(),
-            dir: dir.to_path_buf(),
-            total,
             reserve,
-            key: "key".to_string(),
-            fields: Vec::new(),
-            queue_dir: None,
-            queue_fields: Vec::new(),
-            queue_kind: None,
-            long_hold_seconds: 1800.0,
-            typical_samples: 8,
-            history_lines: 5000,
+            ..PoolConfig::slots("build".to_string(), dir.to_path_buf(), total)
         }
     }
 

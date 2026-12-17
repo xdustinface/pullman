@@ -77,6 +77,27 @@ pub(super) struct PoolConfig {
     pub(super) history_lines: usize,
 }
 
+impl PoolConfig {
+    /// A slots pool of `total` lanes in `dir`, with no reserve and every other key at its default.
+    pub(super) fn slots(name: String, dir: PathBuf, total: i64) -> Self {
+        Self {
+            kind: Kind::Slots,
+            name,
+            dir,
+            total,
+            reserve: 0,
+            key: "key".to_string(),
+            fields: Vec::new(),
+            queue_dir: None,
+            queue_fields: Vec::new(),
+            queue_kind: None,
+            long_hold_seconds: 1800.0,
+            typical_samples: 8,
+            history_lines: 5000,
+        }
+    }
+}
+
 pub(super) struct InteractiveApp {
     pub(super) name: String,
     pub(super) matches: Vec<String>,
@@ -181,20 +202,19 @@ fn pool(entry: &Value, at: &str, base: &Path, state_root: &Path) -> Result<PoolC
     if reserve < 0 || reserve >= total.max(1) {
         return Err(format!("{at}: reserve must be between 0 and total - 1"));
     }
+    let defaults = PoolConfig::slots(name, dir, total);
     Ok(PoolConfig {
         kind,
-        name,
-        dir,
-        total,
         reserve,
-        key: text(t, "key", at)?.unwrap_or_else(|| "key".to_string()),
+        key: text(t, "key", at)?.unwrap_or(defaults.key.clone()),
         fields: strings(t, "fields", at)?.unwrap_or_default(),
         queue_dir: queue_dir.map(|d| resolve(&d, base)),
         queue_fields: strings(t, "queue_fields", at)?.unwrap_or_default(),
         queue_kind: text(t, "queue_kind", at)?.filter(|k| !k.is_empty()),
-        long_hold_seconds: number(t, "long_hold_seconds", 1800.0, at)?,
-        typical_samples: count(t, "typical_samples", 8, at)?,
-        history_lines: count(t, "history_lines", 5000, at)?,
+        long_hold_seconds: number(t, "long_hold_seconds", defaults.long_hold_seconds, at)?,
+        typical_samples: count(t, "typical_samples", defaults.typical_samples, at)?,
+        history_lines: count(t, "history_lines", defaults.history_lines, at)?,
+        ..defaults
     })
 }
 
