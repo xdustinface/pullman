@@ -1265,7 +1265,7 @@ check("a limit near its end reads as the accounts row reads it, and one past its
 // --- the limits of the account in use --------------------------------------------
 const usageText = () => text(el("agv-usage").innerHTML);
 const limit = (id, label, used_percentage, model = null) => ({ id, label, used_percentage, resets_at: now() + 86400, model });
-const accounts = (agent, limits, updated_at) => ({ present: true, ok: true, data: { providers: [{ id: agent, label: agent, in_use: "b", accounts: [
+const accounts = (agent, limits, updated_at, switched_at = null) => ({ present: true, ok: true, data: { providers: [{ id: agent, label: agent, in_use: "b", switched_at, accounts: [
   { id: "a", state: "ok", usage: { updated_at, limits: [limit("five_hour", "5 hours", 50)] } },
   { id: "b", state: "ok", usage: limits && { updated_at, limits } }] }] } });
 SEQ = 0;
@@ -1291,6 +1291,14 @@ agentRenderUsage();
 check("a Claude session never shows a Codex account's limits", usageText() === "5 hours 30% Weekly 41%", usageText());
 mount("codex", []);
 check("a Codex session shows its account's limits before it reports any", usageText() === "Weekly 13%", usageText());
+SEQ = 0;
+STATE.panels.accounts = accounts("claude", [weekly, fable], 500, 2000);
+mount("claude", [E("state", { state: "starting" }), E("usage", { limits: { seven_day: { used_percentage: 95, resets_at: null } } })]);
+check("a session started before the account switch shows only what it reported", usageText() === "Weekly 95%", usageText());
+agentEvents([E("state", { state: "starting", at: 2100 })]);
+check("once started again it shows the new account's limits, not its reading of the old one", usageText() === "Weekly 40% Fable 92%", usageText());
+agentEvents([E("usage", { at: 2200, limits: { seven_day: { used_percentage: 43, resets_at: null } } })]);
+check("and its newer reading of the new account counts", usageText() === "Weekly 43% Fable 92%", usageText());
 STATE.panels.accounts = ACCOUNTS;
 
 for (const agent of ["claude", "codex"]) {

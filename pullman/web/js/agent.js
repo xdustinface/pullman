@@ -90,7 +90,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
+  const m = { state: "idle", startedAt: 0, turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
   const tools = {}, msgs = {};
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -112,6 +112,7 @@ function agentFold(events, sent) {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
       m.state = ev.state;
+      if (ev.state === "starting") m.startedAt = ev.at;
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
@@ -1140,14 +1141,19 @@ function agentAskCard(r) {
 // The limit windows a session reports by their short name and their label, shortest first.
 const AGENT_WINDOWS = [["5h", "five_hour", "5 hours"], ["wk", "seven_day", "Weekly"]];
 
-/* The limits of the account the view's sessions run on, a model's own among them, each as
+/* The limits of the account the view's session runs on, a model's own among them, each as
    `accountView` gives it with `stale`. The account says which limits exist, since a plan can
    lack one and a session never names a model's own. The newer reading of the session and the
    account counts. Without an account's numbers these are the ones the session reported. */
 function agentLimits(v) {
-  const t = now(), live = v.m.limits || {}, data = panel("accounts").data;
+  const t = now(), data = panel("accounts").data;
   const provider = ((data && data.providers) || []).find(p => p.id === v.agent);
-  const account = provider && provider.accounts.find(a => a.id === provider.in_use);
+  const switched = (provider && provider.switched_at) || 0;
+  // A session keeps the account it started on, so one older than the switch is not on `in_use`.
+  const current = v.m.startedAt >= switched;
+  const account = provider && current && provider.accounts.find(a => a.id === provider.in_use);
+  // After a switch, what it reported before its last start can be the previous account's.
+  const live = (!(switched && current && v.m.limitsAt < v.m.startedAt) && v.m.limits) || {};
   const own = account ? accountView(account, provider.in_use, t) : { limits: [] };
   if (!own.limits.length) {
     return AGENT_WINDOWS.filter(([, name]) => live[name])

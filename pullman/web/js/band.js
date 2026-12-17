@@ -549,6 +549,7 @@ async function switchAccount(to) {
     setTimeout(() => { ACCOUNT_LANDED = null; ACCOUNT_HTML = null; if (STATE) renderAccounts(); }, 1000);
     // Set locally, so polls before the next snapshot do not flash the old account.
     own.in_use = to;
+    own.switched_at = now();
     // They were made about the account just left.
     if (ACCOUNT_WATCH) {
       ACCOUNT_WATCH = { ...ACCOUNT_WATCH, offers: (ACCOUNT_WATCH.offers || []).filter(o => o.provider !== own.id) };
