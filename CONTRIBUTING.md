@@ -79,6 +79,8 @@ pytest tests -k routes                 # select by name
 
 A missing tool, such as `node`, `zmx` or `codex`, makes a check skip. `PULLMAN_TEST_STRICT=1` turns every skip into a failure, and CI runs that way. `pytest tests` and the pre-push hook always run strict, so they pass only with node, zmx and Codex installed. `bash tests/run.sh` without `PULLMAN_TEST_STRICT` is the only run that skips a missing tool.
 
+The whole suite loads a machine heavily, so `bash tests/run.sh` with no script named takes one of three slots shared by every worktree of the clone. A fourth whole-suite run, such as another worktree's push, waits and says whose runs it waits for. A killed run frees its slot at once. `SLOTS` in `tests/suite_lock.py` sets the number.
+
 ## Lint
 
 pre-commit runs `ruff check`, `ruff format --check` and `shellcheck` on each commit, and the whole test suite on push. Run everything CI runs before you open a pull request:
