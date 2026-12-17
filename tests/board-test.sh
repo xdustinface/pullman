@@ -2945,6 +2945,9 @@ JS
     expect 'opens /pr true shut' "a new prompt opens typed after the work prefix, with the command list shut"
     expect 'default Board default · Opus true' "the board default names the model it stands for, beside its agent's logo"
     expect 'default Board default' "and only Board default when the board sets no model"
+    grep -qF '#todo-model-logo { display: contents; }' "$PKG/web/board.css" \
+        && pass "and the chip centres that logo itself, not a line of text around it" \
+        || fail "the model chip's logo sits in a box of its own, which puts it above the chip's middle"
     expect 'prefix "fix the bug" plain=false' "and saves as a work-prefix prompt, as before"
     expect 'prefix alone refused' "the work prefix alone is not a prompt"
     expect 'removed none + /pr "why is it slow?" plain=true' "Backspace at the start removes the command, offers it back, and the prompt is sent as written"
