@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `pullman-lane run`: a command waits for a lane of a machine pool, runs in it and gives it
 # back, by the files the bash lane script writes, so both share one pool. Also its `status`
-# and `reprioritize`. Run standalone:
+# and `reprioritize`, and `tests/run.sh` queueing the suite through it. Run standalone:
 #
 #   bash tests/board-lane-run-test.sh
 set -uo pipefail
@@ -340,5 +340,28 @@ for pid in "${pids[@]}"; do wait "$pid" || ok=0; done
 unset LIMIT
 rm "$HOME/.config/pullman/machine.toml"
 rm -f "$GO"/*
+
+section "the test suite queues through pullman-lane"
+S="$T/suite"
+mkdir -p "$S/tests"
+cp "$TESTS/run.sh" "$TESTS/suite_lock.py" "$S/tests/"
+# shellcheck disable=SC2016 # expands when the stand-in test runs.
+printf '#!/usr/bin/env bash\necho "${PULLMAN_LANE_HELD:-none}" >>"%s"\n' "$T/suite-ran" >"$S/tests/board-a-test.sh"
+git init -q -b main "$S"
+git -C "$S" add -A
+git -C "$S" commit -qm one
+out=$(cd "$S" && PULLMAN_LANE_BINARY="$LANE" bash tests/run.sh 2>&1)
+rc=$?
+[ "$rc" = 0 ] && [ "$(cat "$T/suite-ran")" = test:1 ] &&
+    printf '%s' "$out" | contains -F "queues for a lane through $LANE" &&
+    grep -q "acquire pid=[0-9]* slot=1 .* label=test suite branch=main" "$POOL/history.log" &&
+    grep -qs "main in " "$S/.git/pullman-test-suite".*.lock &&
+    pass "a whole-suite run takes a lane of the test pool and the suite lock inside it" ||
+    fail "suite through the lane: exit $rc, $out"
+printf '%s' "$out" | contains -F "takes lane 1 of pool 'test' (3 lanes from --lanes)" &&
+    pass "and the test pool has three lanes when machine.toml does not declare it" || fail "suite lanes: $out"
+out=$(cd "$S" && bash tests/run.sh 2>&1)
+printf '%s' "$out" | contains "suite lock only" &&
+    pass "without pullman-lane built it says the suite takes the suite lock only" || fail "no lane: $out"
 
 finish

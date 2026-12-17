@@ -81,6 +81,8 @@ A missing tool, such as `node`, `zmx` or `codex`, makes a check skip. `PULLMAN_T
 
 The whole suite loads a machine heavily, so `bash tests/run.sh` with no script named takes one of three slots shared by every worktree of the clone. A fourth whole-suite run, such as another worktree's push, waits and says whose runs it waits for. A killed run frees its slot at once. `SLOTS` in `tests/suite_lock.py` sets the number.
 
+When `pullman-lane` is built, in this worktree's or the main checkout's `pullman/host/target/release`, or named by `PULLMAN_LANE_BINARY`, a whole-suite run first queues for a lane of the machine's `test` pool with [`pullman lane run --supersede`](docs/configuration.md#running-a-command-in-a-lane-pullman-lane), and takes a slot inside it. A waiting run then leaves the queue with exit 71 when a newer run of the same worktree arrives, or when the worktree's `HEAD` moves, which stops that push. `tests/run.sh` never compiles `pullman-lane`, and says on its first line which of the two the suite runs through. `pullman host` or `pullman lane status` in the main checkout builds it.
+
 ## Lint
 
 pre-commit runs `ruff check`, `ruff format --check` and `shellcheck` on each commit, and the whole test suite on push. Run everything CI runs before you open a pull request:

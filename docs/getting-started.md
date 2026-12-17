@@ -185,6 +185,8 @@ The host is a small Rust program in `pullman/host/`. `pullman host` compiles it 
 
 The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine line and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
 
+`pullman lane run` makes a command wait for a free lane of one of the machine's pools, whichever repo it comes from, and runs it there. Pullman's own test suite runs through it once it is built. See [Running a command in a lane](configuration.md#running-a-command-in-a-lane-pullman-lane).
+
 The desktop app can run the host for you, in a window of its own. See [One app for every repo](#one-app-for-every-repo).
 
 ## The desktop app
