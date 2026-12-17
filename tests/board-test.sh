@@ -951,6 +951,8 @@ if dump "$WORK/two-pools.toml" "$WORK/two-pools.out"; then
         "a queue the control script cannot name offers no reordering"
     check "$WORK/two-pools.out" "'control_pool' in (${Q}['reason'] or '')" \
         "and says what is missing rather than leaving the control quietly absent"
+    check "$WORK/two-pools.out" "[q['dir'] for q in d['capabilities']['queues']] == ['$PSLOTS', '$ASLOTS']" \
+        "each queue names its pool's directory, so a page under a host finds this board's controls"
 fi
 
 # Given a `--pool` argument and the pool's name, the same queue becomes reorderable.
@@ -3994,6 +3996,59 @@ expect_bar "moved false" "a board on its own keeps the machine in its band"
 expect_bar "asked " "and never asks for a host's list"
 printf '%s\n' "$OUT" | contains -xF "asked " && ! printf '%s\n' "$OUT" | contains -F "shown true" \
     && pass "and shows no bar" || fail "a board on its own drew the bar: $OUT"
+
+section "under a host the machine line and drawer read the host's machine"
+MACHINE_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+const own = { name: "lanes", title: "build lanes", present: true, ok: true, ts: 1,
+  data: { dir: "/board/slots", exists: true, total: 1, reserve: 0, slots: [{ n: 1, occupied: false }], waiters: [] } };
+STATE = { panels: { lanes: own }, features: {}, worktrees: [], capabilities: { queues: [
+  { name: "build lanes", dir: "/m/build", control: { reprioritize: true, reason: null } }] } };
+let answer = null;
+const asked = [];
+fetchWithin = async url => { asked.push(url); return { ok: true, json: async () =>
+  url.endsWith("host/api/machine") ? { machine: answer } : { boards: [] } }; };
+const waiter = { pid: 7, alive: true, arrival: 1, priority: "normal", format_version: 2, rank: 1, label: "suite" };
+const lanes = { name: "lanes", title: "build", present: true, ok: true, ts: 1, data: { dir: "/m/build", exists: true,
+  total: 2, reserve: 0, slots: [{ n: 1, occupied: true, alive: true, pid: 5 }, { n: 2, occupied: false }], waiters: [waiter] } };
+(async () => {
+  startSysbar();
+  await settle();
+  console.log("asked", asked.filter(u => u.includes("machine")).join(" "));
+  console.log("none", machinePanel("lanes") === own, machineShown());
+  answer = { panels: { lanes } };
+  await readMachine();
+  console.log("hosted", machinePanel("lanes").title, machineShown(), machineSummary().words.join(", "));
+  console.log("control", JSON.stringify(control(lanes.data)));
+  console.log("other", JSON.stringify(control({ dir: "/elsewhere" })));
+  console.log("drawn", el("machine").innerHTML.includes("data-pool=\"build lanes\""), el("machinesum").hidden);
+  answer = { panels: {
+    lanes: { name: "lanes", title: "build lanes", present: true, ok: false, ts: null, error: "machine.toml: bad", data: null },
+    processes: { name: "processes", title: "outside the lanes", present: true, ok: false, ts: null, error: "machine.toml: bad", data: null } } };
+  await readMachine();
+  const s = machineSummary();
+  console.log("broken", s.tone, s.words.join(", "), el("machine").innerHTML.includes("machine.toml: bad"),
+    el("machine").innerHTML.includes("No build has run"), el("machine").innerHTML.includes("Reading the process table"));
+})();
+'
+OUT=$(printf '%s' "$MACHINE_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_machine() {
+    if printf '%s\n' "$OUT" | contains -xF -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+expect_machine "asked /host/api/machine" "under a host the page asks the host for the machine"
+expect_machine "none true false" "a host without machine.toml leaves the board's own panels in place"
+expect_machine "hosted build true 1 of 2 lanes busy, 1 waiting" \
+    "with one, the machine line draws the host's lanes, even for a board that reads none"
+expect_machine 'control {"reprioritize":true,"reason":null,"pool":"build lanes"}' \
+    "a pool this board runs keeps its queue controls, found by its directory and sent under the board's name"
+expect_machine "other {\"reprioritize\":false,\"reason\":\"This repo's board does not run this pool.\"}" \
+    "and a pool it does not run has none"
+expect_machine "drawn true false" "the drawer draws the host's queue with the board's controls"
+expect_machine "broken bad lanes not read true false false" \
+    "a machine.toml the host cannot read turns the line bad and names the error, claiming nothing else"
+OUT=$(printf '%s' "$MACHINE_JS" | page_js - 2>&1)
+expect_machine "asked " "a board on its own never asks a host for the machine"
 
 section "in the desktop app the shell opens each repo's window"
 SHELL_JS='

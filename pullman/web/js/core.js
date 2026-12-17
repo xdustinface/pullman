@@ -282,11 +282,12 @@ function panelChip(p) {
   return `<span class="chip ${stale ? "warn" : ""} mono"${key}>as of ${ageSpan(p.ts, "", true)} ago</span>`;
 }
 
-/* Every panel in the snapshot by name, nested pool panels included. */
+/* Every panel in the snapshot by name, nested pool panels included, with the host's machine
+   panels in place of the board's. */
 function panelsByName() {
   const out = {};
   const add = p => { if (p && p.name) out[p.name] = p; };
-  const panels = (STATE && STATE.panels) || {};
+  const panels = { ...((STATE && STATE.panels) || {}), ...((HOST_MACHINE && HOST_MACHINE.panels) || {}) };
   for (const key of Object.keys(panels)) {
     const panel = panels[key];
     add(panel);
@@ -341,8 +342,7 @@ function refreshStamps() {
     const p = by[node.getAttribute("data-stamp")];
     if (p) node.outerHTML = panelChip(p);
   });
-  const lanes = (STATE.panels || {}).lanes;
-  if (lanes && el("panel-machine")) dim("panel-machine", lanes);
+  if (el("panel-machine")) dim("panel-machine", machinePanel("lanes"));
   renderBand();
 }
 

@@ -257,6 +257,25 @@ assert report["permission_mode"] == "plan", report["permission_mode"]
 ' "$CFG" "$OVERLAY" && pass "--json lists both in merge order" || fail "doctor --json: $out"
 rm "$OVERLAY"
 
+MACHINE="$HOME/.config/pullman/machine.toml"
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E "^off +machine +no $MACHINE, so under a host each repo still shows its own board's lanes and builds" &&
+    pass "without machine.toml the doctor says the host reads no machine" || fail "machine off: $out"
+printf '[[pools]]\nname = "test"\ntotal = 3\n\n[[pools]]\nkind = "leases"\nname = "sims"\ndir = "sims"\n\n[processes]\n' >"$MACHINE"
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E '^on +machine +test \(slots\), sims \(leases\), builds outside the lanes, read by the host' &&
+    pass "with it, the doctor lists the pools the host reads" || fail "machine on: $out"
+printf '[[pools]]\nname = "test"\n' >"$MACHINE"
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+rc=$?
+[ "$rc" = 1 ] && printf '%s\n' "$out" | contains -E "^broken +machine +$MACHINE \[\[pools\]\] #1: a slots pool needs total >= 1" &&
+    pass "and names what is wrong with a file it cannot read" || fail "machine broken ($rc): $out"
+rm "$MACHINE"
+printf 'name = "machine"\n' >"$T/machine-board.toml"
+out="$(cd "$REPO" && pullman doctor --config "$T/machine-board.toml" 2>&1)"
+printf '%s\n' "$out" | contains -F "no board may be called 'machine'" &&
+    pass "no board may take the machine's name, since its personal file would be machine.toml" || fail "name: $out"
+
 out="$(cd "$GHREPO" && PATH="$(path_without_zmx)" pullman doctor 2>&1)"
 rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$out" | contains -E '^off +terminal_view +zmx is not on PATH, which only the terminal view needs' &&

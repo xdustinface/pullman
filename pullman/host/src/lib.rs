@@ -4,6 +4,7 @@
 
 mod auth;
 mod boards;
+mod machine;
 mod proxy;
 mod server;
 
@@ -28,12 +29,15 @@ use tokio::net::TcpListener;
 
 use crate::auth::Secrets;
 pub use crate::auth::TOKEN_PARAM;
+use crate::machine::Machine;
 use crate::server::Host;
 
 /// Below the range boards take their ports from (8700 to 8849), so the host never takes one's.
 const DEFAULT_PORT: u16 = 8699;
 /// The host's own directory under the state root. A board's name never starts with a dot.
 const HOST_DIR: &str = ".host";
+/// What the host reads the machine by, beside every board's personal config file.
+const MACHINE_CONFIG: &str = ".config/pullman/machine.toml";
 
 /// What claiming the host found: this process now serves, or another host already does.
 pub enum Claim {
@@ -55,7 +59,8 @@ pub struct Started {
 /// Claims the host's lock and binds its port, or finds the host that already runs.
 /// `port` is the one asked for, else 8699, else any free one. `python` starts a stopped board.
 pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
-    let state_root = state_root()?;
+    let home = home()?;
+    let state_root = state_root(&home);
     let dir = state_root.join(HOST_DIR);
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut lock = match hold(&dir.join("host.lock"))? {
@@ -68,6 +73,7 @@ pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
     let url = format!("http://127.0.0.1:{port}/?{}={}", TOKEN_PARAM, secrets.token);
     note(&mut lock, &url).map_err(|e| format!("the host's lock file: {e}"))?;
     let host = Arc::new(Host {
+        machine: Arc::new(Machine::new(home.join(MACHINE_CONFIG), state_root.clone())),
         state_root,
         port,
         secrets,
@@ -107,18 +113,23 @@ impl Started {
     }
 }
 
+fn home() -> Result<PathBuf, String> {
+    env::var("HOME")
+        .map(PathBuf::from)
+        .map_err(|_| "HOME is not set".to_string())
+}
+
 /// The root every board's state directory sits under, as the boards themselves find it.
-fn state_root() -> Result<PathBuf, String> {
-    let home = env::var("HOME").map_err(|_| "HOME is not set".to_string())?;
+fn state_root(home: &Path) -> PathBuf {
     let root = env::var("PULLMAN_STATE_ROOT")
         .ok()
         .filter(|r| !r.is_empty());
-    Ok(match root {
+    match root {
         Some(r) => r
             .strip_prefix("~/")
-            .map_or_else(|| PathBuf::from(&r), |rest| PathBuf::from(&home).join(rest)),
-        None => PathBuf::from(home).join(".local/state/pullman"),
-    })
+            .map_or_else(|| PathBuf::from(&r), |rest| home.join(rest)),
+        None => home.join(".local/state/pullman"),
+    }
 }
 
 /// Claims the host's lock, or returns the URL of the host that holds it.

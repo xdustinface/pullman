@@ -1,0 +1,254 @@
+//! The machine, read once for every repo: the lane pools, the device pools and the builds
+//! running outside the lanes, served at `/host/api/machine` in the shape a board's snapshot
+//! gives its `lanes`, `history`, `lanes_extra`, `pools` and `processes` panels.
+//!
+//! What to read comes from `~/.config/pullman/machine.toml`. Without that file the host
+//! reads nothing, and each repo's page keeps its own board's reading.
+
+mod config;
+mod leases;
+mod panels;
+mod platform;
+mod processes;
+mod slots;
+
+use std::collections::HashMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value, json};
+
+use crate::machine::processes::PsReading;
+use crate::machine::slots::HistoryReading;
+
+/// Reads the machine for the host, caching what is slow to read.
+pub(crate) struct Machine {
+    config: PathBuf,
+    state_root: PathBuf,
+    ps: Arc<Mutex<Cached<PsReading>>>,
+    // Keyed by the pool's directory and how many lines it reads.
+    history: Mutex<HashMap<(PathBuf, usize), Cached<HistoryReading>>>,
+}
+
+impl Machine {
+    pub(crate) fn new(config: PathBuf, state_root: PathBuf) -> Self {
+        Self {
+            config,
+            state_root,
+            ps: Arc::new(Mutex::new(Cached::default())),
+            history: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Returns `{"machine": null}` without a `machine.toml`, else the machine's panels.
+    /// Reads files and may wait on a lock, so it runs off the async workers.
+    pub(crate) fn read(&self) -> Value {
+        let now = epoch();
+        let cfg = match config::load(&self.config, &self.state_root) {
+            Ok(None) => return json!({ "machine": null }),
+            Ok(Some(cfg)) => cfg,
+            Err(why) => return json!({ "machine": { "panels": panels::unreadable(&why) } }),
+        };
+        let ps = cfg.processes.as_ref().map(|p| self.ps_entry(p.ttl, now));
+        let panels = panels::build(&cfg, ps.as_ref(), |pool| self.history_entry(pool, now), now);
+        json!({ "machine": { "panels": panels } })
+    }
+
+    /// The process table, refreshed off the request when older than `ttl`.
+    /// `ps` can take seconds on a loaded machine, which is when this reading matters.
+    fn ps_entry(&self, ttl: f64, now: f64) -> Entry<PsReading> {
+        let mut cached = self.ps.lock().unwrap_or_else(PoisonError::into_inner);
+        if cached.expired(ttl, now) && !cached.refreshing {
+            cached.refreshing = true;
+            let slot = self.ps.clone();
+            thread::spawn(move || {
+                let read = processes::read();
+                let mut cached = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                cached.store(read, epoch());
+                cached.refreshing = false;
+            });
+        }
+        cached.entry()
+    }
+
+    fn history_entry(&self, pool: &config::PoolConfig, now: f64) -> Entry<HistoryReading> {
+        let mut all = self.history.lock().unwrap_or_else(PoisonError::into_inner);
+        let cached = all
+            .entry((pool.dir.clone(), pool.history_lines))
+            .or_default();
+        if cached.expired(slots::HISTORY_TTL, now) {
+            cached.store(slots::read_history(&pool.dir, pool.history_lines), now);
+        }
+        cached.entry()
+    }
+}
+
+/// A reading kept between requests, with when it was taken and why its last refresh failed.
+struct Cached<T> {
+    value: Option<Arc<T>>,
+    ts: Option<f64>,
+    error: Option<String>,
+    refreshing: bool,
+}
+
+impl<T> Default for Cached<T> {
+    fn default() -> Self {
+        Self {
+            value: None,
+            ts: None,
+            error: None,
+            refreshing: false,
+        }
+    }
+}
+
+impl<T> Cached<T> {
+    fn expired(&self, ttl: f64, now: f64) -> bool {
+        self.error.is_some() || self.ts.is_none_or(|ts| now - ts >= ttl)
+    }
+
+    /// Keeps the last good value when a refresh fails, so a failure shows as stale data.
+    fn store(&mut self, read: Result<T, String>, now: f64) {
+        match read {
+            Ok(value) => {
+                self.value = Some(Arc::new(value));
+                self.ts = Some(now);
+                self.error = None;
+            }
+            Err(why) => self.error = Some(why),
+        }
+    }
+
+    fn entry(&self) -> Entry<T> {
+        Entry {
+            value: self.value.clone(),
+            ts: self.ts,
+            error: self.error.clone(),
+            stale: self.value.is_some() && (self.refreshing || self.error.is_some()),
+        }
+    }
+}
+
+/// One cached reading as a panel shows it.
+struct Entry<T> {
+    value: Option<Arc<T>>,
+    ts: Option<f64>,
+    error: Option<String>,
+    stale: bool,
+}
+
+fn epoch() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// Returns up to `count` trimmed lines, padded with empties, or None when unreadable.
+/// Pool files are read without the writers' lock, so a half-written one must still parse.
+fn read_lines(path: &Path, count: usize) -> Option<Vec<String>> {
+    let raw = fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&raw);
+    let mut lines: Vec<String> = text
+        .split('\n')
+        .take(count)
+        .map(|l| l.trim().to_string())
+        .collect();
+    lines.resize(count, String::new());
+    Some(lines)
+}
+
+/// Whether `pid` names a live process, or None when there is no pid.
+/// A process of another user, which refuses the signal, is still alive.
+fn pid_alive(pid: Option<i64>) -> Option<bool> {
+    let pid = pid?;
+    let Ok(raw) = libc::pid_t::try_from(pid) else {
+        return Some(false);
+    };
+    if raw <= 0 {
+        return Some(false);
+    }
+    if unsafe { libc::kill(raw, 0) } == 0 {
+        return Some(true);
+    }
+    Some(io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH))
+}
+
+fn as_int(value: &str) -> Option<i64> {
+    value.trim().parse().ok()
+}
+
+fn as_float(value: &str) -> Option<f64> {
+    value.trim().parse().ok()
+}
+
+/// Returns `value` rounded to `places` decimals, as Python's `round` does.
+fn round_to(value: f64, places: usize) -> f64 {
+    format!("{value:.places$}").parse().unwrap_or(value)
+}
+
+/// The files under `dir` whose names start with `prefix`, sorted by name.
+fn files_with_prefix(dir: &Path, prefix: &str) -> Vec<PathBuf> {
+    let Ok(read) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<PathBuf> = read
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with(prefix))
+        .map(|e| e.path())
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::process;
+
+    use super::*;
+
+    #[test]
+    fn rounding_matches_python() {
+        assert_eq!(round_to(2.675, 2), 2.67);
+        assert_eq!(round_to(0.05, 1), 0.1);
+        assert_eq!(round_to(12.0, 1), 12.0);
+    }
+
+    #[test]
+    fn a_half_written_file_reads_as_padded_lines() {
+        let dir = env::temp_dir().join(format!("pullman-lines-{}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("slot-1");
+        fs::write(&path, " 42 \n17").unwrap();
+        assert_eq!(read_lines(&path, 3).unwrap(), ["42", "17", ""]);
+        assert!(read_lines(&dir.join("missing"), 3).is_none());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_pid_is_alive_only_while_its_process_runs() {
+        assert_eq!(pid_alive(None), None);
+        assert_eq!(pid_alive(Some(i64::from(process::id()))), Some(true));
+        assert_eq!(pid_alive(Some(0)), Some(false));
+        assert_eq!(pid_alive(Some(i64::MAX)), Some(false));
+    }
+
+    #[test]
+    fn a_failed_refresh_keeps_the_last_reading_as_stale() {
+        let mut cached = Cached::default();
+        assert!(cached.expired(10.0, 100.0));
+        cached.store(Ok(7), 100.0);
+        assert!(!cached.expired(10.0, 105.0));
+        let fresh = cached.entry();
+        assert_eq!((fresh.ts, fresh.stale), (Some(100.0), false));
+        cached.store(Err("ps failed".to_string()), 120.0);
+        let failed = cached.entry();
+        assert_eq!(failed.value.as_deref(), Some(&7));
+        assert_eq!((failed.ts, failed.stale), (Some(100.0), true));
+        assert_eq!(failed.error.as_deref(), Some("ps failed"));
+    }
+}
