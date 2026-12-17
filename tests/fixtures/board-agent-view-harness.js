@@ -1238,7 +1238,7 @@ const tripLink = `data-agact="reveal" data-path="/Users/dev/Field Trip/V8p.mp4" 
 check("a markdown link to a local file shows the file from an open turn's line", open().includes(tripLink), open());
 check("and from the reason of an approval", agentWhy(v.m.reqs.rp).includes(tripLink), agentWhy(v.m.reqs.rp));
 check("a folded turn's line keeps the link's label with no control in it, and cuts a spaced path to its file name",
-  past().includes(">the clip</a> and <code>V9.mp4</code></span>") && !past().includes("pathlink") && !past().includes("href="), past());
+  past().includes("cut the clip and <code>V9.mp4</code></span>") && !past().includes("pathlink") && !past().includes("href="), past());
 
 // --- Codex's usage, the fixture and Settings -------------------------------------
 SEQ = 0;
