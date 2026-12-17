@@ -327,6 +327,9 @@ class ClaudeSession(Emitter):
         self._listed: list[dict] = []
         self._task_items: dict[str, str] = {}
         self._tasks: list[dict] | None = None
+        # The messages sent while a turn ran, by uuid, and the uuids of those Claude has queued.
+        self._steered: dict[str, str] = {}
+        self._queued: list[str] = []
 
     # -- the contract ---------------------------------------------------------
 
@@ -374,17 +377,27 @@ class ClaudeSession(Emitter):
     def send(self, text: str, skill: str | None = None) -> None:
         if skill:
             text = f"/{skill} {text}".rstrip()
-        content = agents.skill_call(text, agents.CLAUDE)
-        message = {"role": "user", "content": content}
-        self._send(
-            {"type": "user", "session_id": "", "message": message, "parent_tool_use_id": None}
-        )
+        self._say(text)
 
     def steer(self, text: str) -> None:
-        """Queues `text` as the next message, which Claude takes once the running turn ends."""
+        """Queues `text`, which Claude takes between two steps or once the running turn ends."""
         if not self.turn:
             raise AgentError("no turn is running to steer")
-        self.send(text)
+        item = str(uuid.uuid4())
+        # Held before it is sent, since Claude can report on it before this thread goes on.
+        self._steered[item] = text
+        try:
+            self._say(text, uuid=item)
+        except AgentError:
+            self._steered.pop(item, None)
+            raise
+
+    def unqueue(self, item: str) -> None:
+        if item not in self._steered:
+            raise AgentError("that message is no longer queued")
+        answer = self._control({"subtype": "cancel_async_message", "message_uuid": item})
+        if not answer.get("cancelled"):
+            raise AgentError("Claude already took that message")
 
     def interrupt(self) -> None:
         if self.turn:
@@ -507,6 +520,12 @@ class ClaudeSession(Emitter):
             channel.send(json.dumps(message, separators=(",", ":")))
         except OSError as exc:
             raise AgentError("Claude is gone") from exc
+
+    def _say(self, text: str, **fields) -> None:
+        """Sends `text` as the person's message."""
+        message = {"role": "user", "content": agents.skill_call(text, agents.CLAUDE)}
+        line = {"type": "user", "session_id": "", "message": message, "parent_tool_use_id": None}
+        self._send({**line, **fields})
 
     def _control(self, request: dict, timeout: float | None = None) -> dict:
         """Sends a control request and returns Claude's answer to it."""
@@ -699,6 +718,9 @@ class ClaudeSession(Emitter):
         if kind == "rate_limit_event":
             self._on_rate_limit(message.get("rate_limit_info") or {})
             return
+        if kind == "command_lifecycle":
+            self._on_lifecycle(message.get("command_uuid"), message.get("state"))
+            return
         self._settle_workflows()
         parent = message.get("parent_tool_use_id")
         # A turn Claude started for a background task has no prompt to replay, and its first
@@ -727,6 +749,26 @@ class ClaudeSession(Emitter):
             self._on_user(message)
         elif kind == "result":
             self._on_result(message)
+
+    def _on_lifecycle(self, item: str | None, state: str | None) -> None:
+        """Logs the messages Claude has queued when the one called `item` joins or leaves them.
+
+        Claude joins the messages it takes together into one prompt, so a message's replay
+        cannot tell which of them left the queue.
+        """
+        if item not in self._steered:
+            return
+        if state != "queued":
+            self._steered.pop(item)
+            if item not in self._queued:
+                return
+            self._queued.remove(item)
+        elif item in self._queued:
+            return
+        else:
+            self._queued.append(item)
+        messages = [{"item": held, "text": self._steered[held]} for held in self._queued]
+        self._emit("queued", messages=messages)
 
     def _wake(self) -> None:
         """Marks the running turn as begun and logs the held notices as a user message of it."""
@@ -933,6 +975,10 @@ class ClaudeSession(Emitter):
         content = (message.get("message") or {}).get("content")
         # Claude replays a prompt as it takes it, so a queued one shows where it ran.
         if message.get("isReplay"):
+            # Messages Claude joins into one prompt are first replayed on their own, between two
+            # turns and while still queued. Only the joined prompt runs.
+            if self.turn is None and message.get("uuid") in self._queued:
+                return
             self._start_turn(message.get("uuid"))
             entry = conversations.entry_text(message)
             if entry is not None:
@@ -1308,6 +1354,9 @@ class ClaudeDriver:
 
     def steer(self, text: str) -> None:
         self._call("steer", text=text)
+
+    def unqueue(self, item: str) -> None:
+        self._call("unqueue", item=item)
 
     def interrupt(self) -> None:
         self._call("interrupt")

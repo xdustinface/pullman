@@ -35,6 +35,7 @@ Every event is one JSON object with the same envelope:
 | `workflow` | `turn`, `item`, `run`, `name`, `status`, `started`, `ended`, `earlier`, `outcome`, `phases`, `steps`, `findings`?, `budget`?, `bot`? | Where a background workflow stands (see [Background workflows](#background-workflows)). The latest for a `run` replaces any before it. |
 | `workflow.now` | `turn`, `item`, `run`, `text` | The latest tool call of one of the workflow's agents, in a few words. |
 | `tasks` | `tasks` | What still runs in the background, each `{item, kind, title, started}`: the tool call that started it (null until the agent says which), `agent`, `command` or `task`, its description, and when it started. The latest replaces any before it, and an empty list says nothing runs. A workflow has its own `workflow` events and is not listed. The page counts the list on the status line, opens it upwards with each one's step and Stop, and says on the line of the turn that started them how many still work. An `exited` state ends them all. |
+| `queued` | `messages` | The messages sent while a turn runs that the agent has not taken yet, oldest first, each `{item, text}`. The latest replaces any before it, and an empty list says none waits. The page lists them above the composer, each with Remove. An `exited` state drops them all. |
 
 The states are:
 
@@ -87,6 +88,7 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 | `open` | `cwd`, `conversation`?, `model`?, `mode`? | Starts a conversation in `cwd`, or resumes `conversation`. Answers the conversation id, in the board's form (`codex:<id>` for Codex). |
 | `send` | `text`, `skill`? | Starts a turn on `text`. A named `skill` is called the way the agent calls skills (`$name` for Codex, `/name` for Claude), and so is text that already starts with one. |
 | `steer` | `text` | Adds `text` to the running turn. |
+| `unqueue` | `item` | Withdraws one message of the last `queued` event, so it never runs. Refused once the agent has taken it. Codex refuses it. |
 | `interrupt` | | Stops the running turn. |
 | `background` | | Moves the running turn's commands and subagents to the background, as Ctrl+B does in Claude's terminal. The turn goes on, and each call ends with a result saying it was moved. Codex refuses it. |
 | `stop_workflow` | `item` | Stops the background workflow the tool call `item` started. What its agents had in hand is lost. Does nothing once the run has ended. Codex refuses it. |
@@ -108,7 +110,7 @@ The contract keeps these differences instead of hiding them:
 - **Background.** Claude can move a running command or subagent to the background, where it keeps running and Claude is told when it ends. Codex has no such request, so its driver refuses `background`.
 - **Workflows.** Only Claude runs background workflows, so Codex sends no `workflow` events and its driver refuses `stop_workflow`.
 - **Background tasks.** Only Claude lists what runs in the background, so Codex sends no `tasks` events and its driver refuses `stop_task`.
-- **Steering.** Codex adds `steer` text to the running turn. Claude queues it as the next message, and its `message` is logged when Claude takes it, in the turn that runs it. Both refuse a `steer` while no turn runs.
+- **Steering.** Codex adds `steer` text to the running turn. Claude queues it and takes it between two steps or once the turn ends, and its `message` is logged then, in the turn that runs it. Claude joins messages it takes together at a turn's end into one prompt, so they are logged once, as one `message` with the text of all and the last one's id. Only Claude has a queue, so Codex sends no `queued` events and its driver refuses `unqueue`. Both refuse a `steer` while no turn runs.
 
 ## The event log
 
@@ -129,7 +131,7 @@ A Claude conversation is logged by its host, which runs on while no board listen
 Two routes serve the page, behind the same guards as every other route: the board's token or cookie, and for a POST a JSON body and no foreign `Origin`.
 
 - `GET /api/agent?session=<name>&after=<seq>` streams the session's events as server-sent events. It sends the logged events after `after`, then each new one as it is logged. Every event is one `data:` line with the event's JSON, and its `id:` is the event's `seq`, so a browser that reconnects sends `Last-Event-ID` and gets what it missed. The stream reads the log itself, so it holds every event once and in order, including those of a session no driver runs.
-- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `interrupt`, `background`, `stop_workflow`, `stop_task`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back. `move` with `view` set to `terminal` or `agent` moves the session to that view (see [Moving between views](#moving-between-views)) and answers with the view it shows in now. `restart` does the same for a session already in the agent view: its host ends and the conversation resumes in a new one.
+- `POST /api/agent` with `{"session", "command", ...}` runs `send`, `steer`, `unqueue`, `interrupt`, `background`, `stop_workflow`, `stop_task`, `approve`, `set_model`, `set_mode` or `stop` on the session's driver and answers `{"ok": true, "result": ...}`. A refused command, another command, or a session with no agent running is answered 409 with the reason. A `send` to a session whose agent exited first resumes its saved conversation through a driver, as a launch would, so a message in the agent view brings it back. `move` with `view` set to `terminal` or `agent` moves the session to that view (see [Moving between views](#moving-between-views)) and answers with the view it shows in now. `restart` does the same for a session already in the agent view: its host ends and the conversation resumes in a new one.
 
 The page follows a session through `GET /api/agent` and sends each command through `POST /api/agent`. A stream the browser gave up on is opened again after the last event the page holds. The workflow poll names the sessions the page shows in the agent view, with their agent, model and mode, in `agent_sessions`, with `outdated` set when a Claude host runs older code than the board's package (see [Claude](#claude)), and with `commands`, the page's commands a Claude host takes. So do `/api/sessions` and the answer to a launch, with `view` set to `agent` or `terminal`.
 
@@ -220,12 +222,13 @@ The host writes the event log itself and serves `agents/<session>.sock` in the s
 | Claude message | Contract |
 | --- | --- |
 | `control_request` `initialize` | sent on starting, answered with the models, the version and the slash commands, which become the first `skills`. Each is described by its `menuDescription`, else by its `description` without the `descriptionEnding` that names where it comes from. |
-| a `user` line | `send`, and `steer` while a turn runs |
-| `control_request` `interrupt`, `background_tasks`, `stop_task`, `set_model`, `set_permission_mode` | `interrupt`, `background`, `stop_workflow` and `stop_task`, `set_model`, `set_mode` |
+| a `user` line | `send`, and `steer` while a turn runs, which gives the line a `uuid` |
+| `control_request` `interrupt`, `cancel_async_message`, `background_tasks`, `stop_task`, `set_model`, `set_permission_mode` | `interrupt`, `unqueue`, `background`, `stop_workflow` and `stop_task`, `set_model`, `set_mode` |
+| `command_lifecycle` | `queued`, when a message sent with a `uuid` joins Claude's queue or leaves it |
 | closing stdin | `stop` |
 | `system/init` | `turn.start`, since Claude sends it as each turn begins. Its `uuid` is the turn's id. The first is checked for `capabilities`. Its `skills` and `slash_commands` give each entry of `skills` its `kind`. |
 | `system/commands_changed` | `skills`, from its `commands` |
-| a replayed `user` message (`isReplay`) | `message` with role `user` |
+| a replayed `user` message (`isReplay`) | `message` with role `user`. Claude first replays the parts of a joined prompt on their own, before its turn starts, and those are skipped. |
 | `system/task_notification` | `message` with role `user` and `origin` `task`, from its `summary`. Claude sends it only when a task ends, so a live turn started by an event of a running Monitor carries no user message. It comes before the turn Claude starts for the task, and Claude replays no prompt for that turn, so the message is logged in that turn once its first other message arrives. A notice from before a turn whose prompt is replayed started no turn of its own and is dropped. One that arrives between `system/init` and the replayed prompt is logged after the prompt. A notice for a tool call still waiting for its result, such as a foreground subagent, is skipped, since the result reports its end. In a transcript a task that ended or reported is a `<task-notification>` user entry, whose `summary` and any `event` become the text. |
 | the `tool_use_result` of a `Workflow` call, with `taskType` `local_workflow` | the first `workflow` of its run |
 | `system/task_progress` for that call | `workflow` when it carries `workflow_progress`, and `workflow.now` when it counts an agent's tool calls. The agents' answers come from the run's `journal.jsonl`, and the tool call from the end of the agent's transcript, since the stream holds neither. |
@@ -256,6 +259,7 @@ The control protocol is not documented as public. The first `system/init` lists 
 - `turn.ndjson`: a new conversation with two turns, a command approved and a command declined, and a rate limit event per turn. The second, nearing the five-hour limit, is made up, since the account recorded on has no five-hour window.
 - `ask.ndjson`: a question answered.
 - `interrupt.ndjson`: `set_model`, `set_permission_mode`, a message queued while a turn runs, an interrupt, and the queued message running next.
+- `queue.ndjson`: four messages queued while a turn runs, one of them withdrawn with `cancel_async_message`, and the other three taken as one prompt when the turn ends, recorded from Claude Code 2.1.351.
 - `resume.ndjson`: resuming the conversation from `turn.ndjson` for one more turn.
 - `wake.ndjson`: a command run in the background, and the turn Claude starts by itself when it ends, recorded from Claude Code 2.1.346.
 - `background.ndjson`: a command approved and then moved to the background while it runs, recorded from Claude Code 2.1.346.

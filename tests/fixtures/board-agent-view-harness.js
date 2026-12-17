@@ -968,7 +968,7 @@ sent.length = 0;
 agentSubmit("   ");
 check("an empty message sends nothing", !sent.length, sent);
 agentEvents([E("state", { state: "working" })]);
-check("a busy Claude composer queues", el("agv-send").textContent === "Queue" && el("agv-hint").textContent === "Sent when this turn ends"
+check("a busy Claude composer queues", el("agv-send").textContent === "Queue" && el("agv-hint").textContent === "Sent at Claude's next step"
   && !el("agv-stop").hidden, el("agv-send").textContent);
 agentSubmit("and the docs");
 check("a message to a busy Claude is sent to wait its turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"and the docs"}');
@@ -978,6 +978,38 @@ check("a turn the queued message started never says Claude started it",
   text(open()).includes("No prompt recorded.") && !text(open()).includes("on its own"), open());
 agentEvents([E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
 check("the queued message leaves once Claude takes it", el("agv-queued").hidden && !v.queued.length, v.queued);
+
+// --- removing a queued message ------------------------------------------------------
+const waiting = () => el("agv-queued").innerHTML.split('<div class="agquiet">').slice(1).map(text);
+const listQueued = (...messages) => agentEvents([E("queued", { messages })]);
+const [m1, m2, m3] = [["m1", "again"], ["m2", "again"], ["m3", "<b>last</b>"]].map(([item, said]) => ({ item, text: said }));
+agentSubmit("again");
+check("a message Claude has not listed yet cannot be removed", waiting().join("|") === "Queued: again", waiting());
+listQueued(m1);
+check("Claude's list takes over the view's own copy", waiting().join("|") === "Queued: again Remove" && !v.queued.length, waiting());
+agentSubmit("again");
+agentSubmit("<b>last</b>");
+listQueued(m1, m2);
+listQueued(m1, m2, m3);
+check("each listed message has its own Remove", waiting().length === 3 && !v.queued.length
+  && ["m1", "m2", "m3"].every(item => el("agv-queued").innerHTML.includes(`data-agact="unqueue" data-item="${item}"`)), el("agv-queued").innerHTML);
+check("a queued message is escaped", el("agv-queued").innerHTML.includes("&lt;b&gt;last&lt;/b&gt;"), el("agv-queued").innerHTML);
+sent.length = 0;
+agentAct("unqueue", { item: "m1" });
+check("Remove asks for that one message, at once", JSON.stringify(sent) === '[{"command":"unqueue","item":"m1"}]', sent);
+check("it stays until Claude drops it", waiting().length === 3, waiting());
+listQueued(m2, m3);
+check("only the removed one of two equal messages leaves", waiting().length === 2 && el("agv-queued").innerHTML.includes('data-item="m2"'), waiting());
+agentEvents([E("message", { turn: "j", item: "m3", role: "user", text: "again\n<b>last</b>" })]);
+check("messages Claude joins stay until its list drops them", waiting().length === 2, waiting());
+v = mount("claude", v.events);
+check("the queue is back after the view is mounted again", waiting().length === 2, waiting());
+listQueued();
+check("and leaves with Claude's list", el("agv-queued").hidden, waiting());
+listQueued(m1);
+agentSubmit("unlisted");
+agentEvents([E("state", { state: "exited" })]);
+check("a session that exits has nothing queued", el("agv-queued").hidden && !v.queued.length, waiting());
 
 // --- a turn with nothing in it ------------------------------------------------------
 SEQ = 0;

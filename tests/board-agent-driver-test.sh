@@ -161,7 +161,7 @@ class Stub:
 stub = Stub()
 for command in (
     {"command": "send", "text": "fix it", "skill": "check"},
-    {"command": "steer", "text": "faster"},
+    {"command": "steer", "text": "faster"}, {"command": "unqueue", "item": "m1"},
     {"command": "approve", "request": "0", "decision": "accept_session", "answers": {"q": "yes"}},
     {"command": "open", "cwd": "/work/rocket", "conversation": "codex:x"},
     {"command": "history", "after": 4},
@@ -172,14 +172,14 @@ for command in (
 ):
     agent_driver.dispatch(stub, command)
 want = [
-    ("send", "fix it", "check"), ("steer", "faster"), ("approve", "0", "accept_session", {"q": "yes"}),
+    ("send", "fix it", "check"), ("steer", "faster"), ("unqueue", "m1"), ("approve", "0", "accept_session", {"q": "yes"}),
     ("open", pathlib.Path("/work/rocket"), "codex:x", None, None), ("history", 4), ("set_model", "codex"),
     ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("stop_workflow", "toolu_1"), ("stop_task", "toolu_2"),
     ("detach",), ("stop",),
 ]
 if stub.calls != want:
     raise SystemExit(repr(stub.calls))
-for bad in ({"command": "fly"}, {"command": "send"}, {"command": "stop_workflow"}, {"command": "stop_task"}, {"command": "approve", "request": "0", "decision": "maybe"}, {}):
+for bad in ({"command": "fly"}, {"command": "send"}, {"command": "unqueue"}, {"command": "stop_workflow"}, {"command": "stop_task"}, {"command": "approve", "request": "0", "decision": "maybe"}, {}):
     try:
         agent_driver.dispatch(stub, bad)
     except AgentError:
@@ -1032,6 +1032,60 @@ if (meta["model"], meta["mode"]) != ("sonnet", {"permission_mode": "default"}):
 driver.stop()
 print("ok")'
 
+probe "a queued message is withdrawn by its id, the rest leave as Claude takes them, and one it took is refused" '
+def queue(session, script):
+    """Runs `script` up to four queued messages and returns its driver and their items by text."""
+    driver = ClaudeDriver(session, **script)
+    driver.open(WORK)
+    driver.send("Write a 300 word story about a lighthouse.")
+    wait_for(driver, "the partial reply", lambda e: e["type"] == "message.delta")
+    for what in ("apple", "banana", "cherry", "date"):
+        driver.steer("Say " + what + ".")
+    full = wait_for(driver, "the full queue", lambda e: e["type"] == "queued" and len(e["messages"]) == 4)
+    return driver, {m["text"]: m["item"] for m in full["messages"]}
+
+def refused(driver, item):
+    try:
+        driver.unqueue(item)
+    except AgentError as exc:
+        return str(exc)
+    raise SystemExit("withdrew " + item)
+
+def lists(driver):
+    return [" ".join(m["text"][4:-1] for m in e["messages"]) for e in of(driver, "queued")]
+
+driver, items = queue("rocket-cl-33", fake("queue"))
+if refused(driver, "nobody") != "that message is no longer queued" or controls("cancel_async_message"):
+    raise SystemExit("asked Claude for a message nobody queued")
+driver.unqueue(items["Say banana."])
+wait_for(driver, "the empty queue", lambda e: e["type"] == "queued" and not e["messages"])
+if [c["message_uuid"] for c in controls("cancel_async_message")] != [items["Say banana."]]:
+    raise SystemExit("asked " + repr(controls("cancel_async_message")))
+# Claude joins what it takes together into one prompt, so the last one never comes back under its own text.
+if lists(driver) != ["apple", "apple banana", "apple banana cherry", "apple banana cherry date", "apple cherry date", "cherry date", "date", ""]:
+    raise SystemExit("listed " + repr(lists(driver)))
+wait_for(driver, "the second turn to end", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
+users = [(e["text"], e["turn"]) for e in of(driver, "message") if e["role"] == "user"]
+prompts = ["Write a 300 word story about a lighthouse.", "Say apple.\nSay cherry.\nSay date."]
+if users != list(zip(prompts, [e["turn"] for e in of(driver, "turn.end")])):
+    raise SystemExit("the prompts ran as " + repr(users))
+if refused(driver, items["Say date."]) != "that message is no longer queued":
+    raise SystemExit("a taken message reads as queued")
+driver.stop()
+
+# The recording again, with Claude taking the message just before it is asked to drop it.
+script = home / "queue-taken.ndjson"
+text = (CLAUDE / "queue.ndjson").read_text()
+script.write_text(text.replace("\"cancelled\":true", "\"cancelled\":false").replace("\"state\":\"cancelled\"", "\"state\":\"started\""))
+claude = fake("queue")
+claude["claude"][2] = str(script)
+driver, items = queue("rocket-cl-34", claude)
+if refused(driver, items["Say banana."]) != "Claude already took that message" or "apple cherry date" not in lists(driver):
+    raise SystemExit("a message taken first left " + repr(lists(driver)))
+driver.stop()
+refused(CodexDriver("rocket-cl-35", **argvs("turn")), "x")
+print("ok")'
+
 probe "a resume passes --resume, the models come from Claude, and a Claude that dies reads as exited" '
 transcript(SID)
 driver = ClaudeDriver("rocket-cl-4", **fake("resume", "--then-die", "API Error: the connection broke"))
@@ -1829,7 +1883,7 @@ stub.now = "waiting_input"
 if not card("3").get("attention") or not card("3").get("choosing"):
     raise SystemExit("a session waiting on an answer leaves its card " + repr(card("3")))
 commands = [
-    {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "interrupt"}, {"command": "background"},
+    {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "unqueue", "item": "m1"}, {"command": "interrupt"}, {"command": "background"},
     {"command": "stop_workflow", "item": "toolu_1"}, {"command": "stop_task", "item": "toolu_2"},
     {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}}, {"command": "stop"},

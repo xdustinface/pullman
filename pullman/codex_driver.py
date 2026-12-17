@@ -599,6 +599,9 @@ class CodexDriver(Emitter):
             },
         )
 
+    def unqueue(self, item: str) -> None:
+        raise AgentError(f"Codex queues no message {item}")
+
     def interrupt(self) -> None:
         if self.turn:
             self._request("turn/interrupt", {"threadId": self._thread(), "turnId": self.turn})
