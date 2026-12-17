@@ -515,7 +515,11 @@ class Board:
                     "reprioritize": (lanes_data.get("control") or {}),
                     # Per pool, since a control script may reorder one queue only.
                     "queues": [
-                        {"name": panel.title, "control": (panel.data or {}).get("control") or {}}
+                        {
+                            "name": panel.title,
+                            "dir": (panel.data or {}).get("dir"),
+                            "control": (panel.data or {}).get("control") or {},
+                        }
                         for panel in [panels["lanes"], *extra_lane_panels]
                         if panel.present
                     ],

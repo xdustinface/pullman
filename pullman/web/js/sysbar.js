@@ -16,6 +16,7 @@ const HOSTED = (() => {
 const PINNED = Boolean(HOSTED) && qs("window") === "pinned";
 const POPPED_KEY = "pullman-popped";
 const HOST_POLL_MS = 10000;
+const MACHINE_POLL_MS = 2000;
 // The boards the host knows, as `/host/api/boards` lists them.
 let HOST_BOARDS = [];
 let SEGS_DRAWN = "";
@@ -23,6 +24,11 @@ let SEGS_DRAWN = "";
 const REPO_READS = new Map();
 // Each other repo's Needs you, each item with its row drawn while that repo's answers were in place.
 let REPO_NEEDS = new Map();
+
+// The machine as the host reads it, or null while it reads none and the board's own is drawn.
+let HOST_MACHINE = null;
+// The last reading drawn, without its times, so an unchanged one only refreshes the ages.
+let MACHINE_DRAWN = "";
 
 // The repos the desktop app has windows for, as it last said.
 let SHELL_POPPED = new Set();
@@ -78,7 +84,26 @@ function startSysbar() {
   });
   drawSysbar();
   readBoards();
-  if (!FIXTURE) setInterval(readBoards, HOST_POLL_MS);
+  if (FIXTURE) return;
+  setInterval(readBoards, HOST_POLL_MS);
+  readMachine();
+  setInterval(readMachine, MACHINE_POLL_MS);
+}
+
+/* Reads the machine from the host, which reads it once for every repo. */
+async function readMachine() {
+  try {
+    const res = await fetchWithin(`${HOSTED.root}host/api/machine`, { cache: "no-store" }, POLL_TIMEOUT_MS);
+    if (!res.ok) return;
+    HOST_MACHINE = (await res.json()).machine || null;
+  } catch { return; }
+  if (!STATE) return;
+  const drawn = JSON.stringify(HOST_MACHINE, (key, value) => (key === "ts" ? undefined : value));
+  if (drawn === MACHINE_DRAWN) { refreshStamps(); return; }
+  // Drawn again on the next reading when a selection holds it back now.
+  if (selectionLive()) return;
+  MACHINE_DRAWN = drawn;
+  renderMachine();
 }
 
 async function readBoards() {

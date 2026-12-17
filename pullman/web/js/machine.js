@@ -171,14 +171,13 @@ function humanLaneRow(lane, build, compact) {
 }
 
 function queueRows(data, control) {
-  control = control || (STATE.capabilities && STATE.capabilities.reprioritize) || {};
   const prs = (STATE && STATE.branch_prs) || {};
   const waiters = data.waiters || [];
   if (!waiters.length) {
     return `<div class="qrow"><span class="p">–</span><div><b class="t-mut">Nobody is waiting</b>
       <div class="sub">every build that asked for a lane got one</div></div><span></span><span></span></div>`;
   }
-  const rows = waiters.map(w => waiterRow(w, waiterControls(w, control, data.name), prs)).join("");
+  const rows = waiters.map(w => waiterRow(w, waiterControls(w, control, control.pool), prs)).join("");
   return rows + queueNote(waiters, control);
 }
 
@@ -264,9 +263,15 @@ function leaseQueue(p) {
     + waiters.map(w => waiterRow(w, "", prs)).join("");
 }
 
-// The panels of the machine's lanes, devices and builds.
+// The panels of the machine's lanes, devices and builds: the host's reading when it has one.
 function machinePanel(name) {
-  return panel(name);
+  if (!HOST_MACHINE) return panel(name);
+  return HOST_MACHINE.panels[name] || { present: false, reason: "not reported" };
+}
+
+// Whether the machine line and drawer show: the host reads a machine, or this board does.
+function machineShown() {
+  return Boolean(HOST_MACHINE) || feature("machine");
 }
 
 // Builds the lane cap never saw, which can load the machine while the lanes look calm.
@@ -275,13 +280,13 @@ function darkMatter() {
   if (!p.present) return "";
   const d = p.data || {};
   let html = `<div class="grouph">Outside the lanes ${panelChip(p)}</div>` + panelNotes(p);
+  if (p.error && d.heavy_count == null) return html;
   if (p.ts == null) {
     // No zero before the first read: "nothing" and "not looked yet" differ.
     return html + `<div class="note">Reading the process table. `
       + `<code>ps</code> takes a few seconds on a machine that is already loaded, `
       + `which is exactly when this matters.</div>`;
   }
-  if (p.error && d.heavy_count == null) return html;
   if (!d.lanes_known) {
     return html + `<div class="note"><b>Cannot tell slotted from unslotted.</b> `
       + `The build lanes are not being read, so there is nothing to compare `
@@ -357,11 +362,19 @@ function fmtMb(mb) {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
-// A queue's own control capability, since a script may reorder only its default pool.
-function control(poolName) {
-  const queues = ((STATE.capabilities || {}).queues) || [];
-  const found = queues.find(q => q.name === poolName);
-  return found ? found.control : ((STATE.capabilities || {}).reprioritize || {});
+/* A queue's own control capability, since a script may reorder only its default pool, with
+   the name this board knows the pool by. Under a host the pool is found by its directory,
+   since the machine's file may name it differently, and only this board's pools have controls. */
+function control(pool) {
+  const caps = STATE.capabilities || {};
+  const queues = caps.queues || [];
+  if (HOST_MACHINE) {
+    const found = queues.find(q => q.dir && q.dir === pool.dir);
+    return found ? { ...found.control, pool: found.name }
+      : { reprioritize: false, reason: "This repo's board does not run this pool." };
+  }
+  const found = queues.find(q => q.name === pool.name);
+  return { ...(found ? found.control : caps.reprioritize || {}), pool: pool.name };
 }
 
 // Every slots pool after the primary, compact. An empty pool still draws.
@@ -385,7 +398,7 @@ function extraLanes(laneActs, prs) {
     }).join("");
     if ((d.waiters || []).length) {
       out += `<div class="qhead">Waiting for ${esc(pool.title)}</div>`
-        + queueRows(d, control(pool.title));
+        + queueRows(d, control(d));
     }
     return out;
   }).join("");
@@ -393,7 +406,7 @@ function extraLanes(laneActs, prs) {
 
 /* Shows the panel of the tab picked. Without a merge queue, Work is all there is. */
 function layoutDeck() {
-  const machine = feature("machine"), queue = feature("github");
+  const machine = machineShown(), queue = feature("github");
   el("machinesum").hidden = !machine;
   if (!machine) showMachine(false);
   if (!feature("to_review")) REVIEW_ON = false;
@@ -434,10 +447,11 @@ function machineSummary() {
   const condition = (procs.data || {}).condition;
   const wedged = Object.entries(laneActs).flatMap(([pool, byLane]) => Object.entries(byLane)
     .filter(([, a]) => a.wedged).map(([n]) => (pool === lanes.title ? `lane ${n}` : `${pool} ${n}`) + " wedged"));
-  const bad = [...wedged, ...(outside === "alarm" ? ["heavy load outside the lanes"] : [])];
+  const unread = lanes.present && !lanes.data && lanes.error ? ["lanes not read"] : [];
+  const bad = [...unread, ...wedged, ...(outside === "alarm" ? ["heavy load outside the lanes"] : [])];
   const facts = [
     open.length ? `${busy} of ${open.length} lane${open.length === 1 ? "" : "s"} busy` : null,
-    lanes.present ? (waiting ? `${waiting} waiting` : "nobody waiting") : null,
+    lanes.present && lanes.data ? (waiting ? `${waiting} waiting` : "nobody waiting") : null,
     outside && outside !== "alarm" ? OUTSIDE_WORDS[condition] || null : null,
   ].filter(Boolean);
   const words = [...bad, ...facts];
@@ -466,7 +480,7 @@ function leaseSection(pools) {
 
 function renderMachine() {
   layoutDeck();
-  if (!feature("machine")) return;
+  if (!machineShown()) return;
   renderMachineSummary();
   const lanes = machinePanel("lanes");
   const pools = machinePanel("pools");
@@ -476,8 +490,8 @@ function renderMachine() {
     : "";
   dim("panel-machine", lanes);
 
-  if (!lanes.present) {
-    el("machine").innerHTML = darkMatter() + providerPanels() + leaseSection(pools);
+  if (!lanes.present || !lanes.data) {
+    el("machine").innerHTML = panelNotes(lanes) + darkMatter() + providerPanels() + leaseSection(pools);
     return;
   }
   const data = lanes.data || {};
@@ -507,7 +521,7 @@ function renderMachine() {
   // comes next, above the other pools.
   const dm = darkMatter();
   const loud = (machinePanel("processes").data || {}).level === "alarm";
-  html += `<div class="grouph">Waiting for a lane</div>` + queueRows(data, control(data.name));
+  html += `<div class="grouph">Waiting for a lane</div>` + queueRows(data, control(data));
   if (loud) html += dm;
   html += extraLanes(laneActs, prs);
   if (!loud) html += dm;
