@@ -95,14 +95,18 @@ function prNeed(pr) {
     return { kind: "approval", since, session: "converge", ask: "Approve more cycles, or take the branch over." };
   if (cv.stop === "not-converging")
     return { kind: "contested", since, session: "converge", ask: "Its fixes keep being undone. Decide it yourself rather than re-run it." };
+  // A work session folded into this card is not one of the pull request's own sessions, so
+  // its card is what opens it. The server files a work session under its first pull request only.
+  const workAsking = (session, asks) => session === "work"
+    && foldedTodos(pr.number).find(t => asks(t) && workPRs(t.id)[0] === String(pr.number));
   const err = wf.api_error;
-  if (err && err.needs_you)
-    return { kind: "error", since: wf.attention || err.at, session: err.session || "", ask: err.text };
+  if (err && err.needs_you) {
+    const work = workAsking(err.session, t => (WORK_ERRORS[t.id] || {}).needs_you);
+    return { kind: "error", since: wf.attention || err.at, session: err.session || "", todo: work ? work.id : "",
+      ask: err.text };
+  }
   if (wf.choosing) {
-    // A work session folded into this card is not one of the pull request's own sessions, so
-    // its card is what opens it. The server files a work session under its first pull request only.
-    const work = wf.choosing === "work"
-      && foldedTodos(pr.number).find(t => WORK_CHOOSING.has(t.id) && workPRs(t.id)[0] === String(pr.number));
+    const work = workAsking(wf.choosing, t => WORK_CHOOSING.has(t.id));
     return { kind: "menu", since: wf.attention || null, session: wf.choosing, todo: work ? work.id : "",
       ask: "A session stopped on a menu, an approval or a question." };
   }

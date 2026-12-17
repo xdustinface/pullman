@@ -121,6 +121,8 @@ check("an API error is asked on the open pull request, and by the run itself onc
     WORK_ERRORS = { [RUN.id]: { text: "Not logged in", at: 50, needs_you: true } };
     eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
   }
+  WFLOW = { 7: { api_error: { text: "Not logged in", at: 50, needs_you: true, session: "work" } } };
+  eq(prNeed({ number: 7 }).todo, RUN.id, "the pull request's card did not open the work session");
   WORK_ERRORS = {};
 });
 
