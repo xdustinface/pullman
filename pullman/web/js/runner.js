@@ -123,7 +123,7 @@ async function startPairing() {
   el("pair-again").hidden = true;
   pairStatus("Drawing a code…");
   try {
-    const res = await fetch("/api/adb-pair", {
+    const res = await fetch(`${API}adb-pair`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "start" }),
@@ -149,7 +149,7 @@ function pollPairing(id) {
   if (!PAIRING || PAIRING.id !== id) return;
   PAIRING.timer = setTimeout(async () => {
     try {
-      const res = await fetch(`/api/adb-pair?id=${encodeURIComponent(id)}`,
+      const res = await fetch(`${API}adb-pair?id=${encodeURIComponent(id)}`,
         { cache: "no-store" });
       const body = await res.json().catch(() => ({}));
       if (!PAIRING || PAIRING.id !== id) return;
@@ -168,7 +168,7 @@ function closePairing(keepOpen) {
     clearTimeout(PAIRING.timer);
     const id = PAIRING.id;
     PAIRING = null;
-    fetch("/api/adb-pair", {
+    fetch(`${API}adb-pair`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "cancel", id }),

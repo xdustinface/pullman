@@ -119,7 +119,7 @@ function ghSearchFor(query) {
   clearTimeout(GH_SEARCH_TIMER);
   GH_SEARCH_TIMER = setTimeout(async () => {
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(wanted)}`);
+      const res = await fetch(`${API}search?q=${encodeURIComponent(wanted)}`);
       const body = await res.json().catch(() => ({}));
       // The box may have moved on while this was in flight.
       if (GH_SEARCH.query !== wanted) return;
@@ -162,7 +162,7 @@ async function readDescription(r, redraw) {
   try {
     if (FIXTURE) entry.text = { html: r.html || "" };
     else {
-      const res = await fetchWithin(`/api/${r.pull ? "pr-opening" : "issue"}?number=${r.number}`,
+      const res = await fetchWithin(`${API}${r.pull ? "pr-opening" : "issue"}?number=${r.number}`,
         { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
@@ -269,7 +269,7 @@ async function startRun(target, label) {
   rememberDevice(platform, RUN_DEVICE[platform]);
   toast(`starting ${label} on ${runLabel(platform)}\u2026`);
   try {
-    const res = await fetch("/api/run", {
+    const res = await fetch(`${API}run`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ platform, ...target,

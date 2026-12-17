@@ -218,7 +218,7 @@ async function setIssuesState(numbers, state, reason, comment) {
   const closing = state === "closed";
   holdIssues(numbers, true);
   const { done, failed } = await issueEach(numbers, closing ? "Closing" : "Reopening",
-    number => issueSend("/api/issue/state", { number: String(number), state, reason, comment }))
+    number => issueSend(`${API}issue/state`, { number: String(number), state, reason, comment }))
     .finally(() => holdIssues(numbers, false));
   const changed = done.map(([number]) => number);
   // What was written under the issue went out with the close.
@@ -251,7 +251,7 @@ async function makeIssueCards(groups, start, prompt, titleOf = issueFullTitle) {
   }));
   holdIssues(groups.flat(), true);
   const { done, failed } = await issueEach(groups, start ? "Starting" : "Adding",
-    numbers => issueSend("/api/todo", sends.get(numbers)));
+    numbers => issueSend(`${API}todo`, sends.get(numbers)));
   pickIssues(done.flatMap(([numbers]) => numbers), false);
   ETAG = null;
   // Held until the new cards are known, which is what then stops another one.
@@ -269,7 +269,7 @@ async function makeIssueCards(groups, start, prompt, titleOf = issueFullTitle) {
 }
 
 async function removeIssueCards(ids) {
-  const { failed } = await issueEach(ids, "Removing", id => issueSend("/api/todo", { action: "remove", id }));
+  const { failed } = await issueEach(ids, "Removing", id => issueSend(`${API}todo`, { action: "remove", id }));
   ETAG = null;
   await poll();
   render(true);
@@ -280,17 +280,17 @@ async function removeIssueCards(ids) {
 /* What the board would answer, on the fixture's own data. */
 function fixtureIssueSend(route, payload) {
   const f = FIXTURE_STATE.issues, id = `made-${FIXTURE_STATE.todos.length}`;
-  if (route === "/api/issue/state") {
+  if (route === `${API}issue/state`) {
     const [from, to] = payload.state === "closed" ? ["issues", "closed_issues"] : ["closed_issues", "issues"];
     const row = f[from].find(i => String(i.number) === payload.number);
     f[from] = f[from].filter(i => i !== row);
     if (row) f[to] = [{ ...row, state: payload.state === "open" ? "issue_open" : payload.reason === "completed" ? "issue_completed" : "issue_skipped", closed: now() }, ...f[to]];
     Object.assign(f, { total: f.issues.length, closed: f.closed_issues.length });
-  } else if (route === "/api/issue/edit") {
+  } else if (route === `${API}issue/edit`) {
     const row = f.issues.concat(f.closed_issues).find(i => String(i.number) === payload.number);
     if ("label" in payload) row.labels = row.labels.filter(l => l.name !== payload.label).concat(payload.on ? FIXTURE_STATE.issue_options.labels.filter(l => l.name === payload.label) : []);
     else row.milestone = payload.milestone;
-  } else if (route === "/api/issue/comment") {
+  } else if (route === `${API}issue/comment`) {
     const details = FIXTURE_STATE.issue_details, held = details[payload.number] || {};
     details[payload.number] = { ...held, timeline: (held.timeline || []).concat({ kind: "comment", ...myComment(payload.body) }) };
   } else if (payload.action === "remove") STATE.todos = STATE.todos.filter(t => t.id !== payload.id);
@@ -314,7 +314,7 @@ async function loadIssueOptions() {
   try {
     let body = FIXTURE && FIXTURE_STATE.issue_options;
     if (!body) {
-      const res = await fetchWithin("/api/issue/options", { cache: "no-store" }, ISSUE_WRITE_TIMEOUT_MS);
+      const res = await fetchWithin(`${API}issue/options`, { cache: "no-store" }, ISSUE_WRITE_TIMEOUT_MS);
       body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
     }
@@ -372,7 +372,7 @@ async function editIssues(edits, undoable) {
   // Only for a pick, since an issue can be in no loaded list by the time of an Undo.
   const back = undoable && new Map(edits.map(e => [e, "label" in e ? { ...e, on: !e.on } : { ...e, milestone: issuesFor([e.number])[0].milestone || null }]));
   holdIssues(numbers, true);
-  const { done, failed } = await issueEach(edits, "Changing", e => issueSend("/api/issue/edit", { ...e, number: String(e.number) }))
+  const { done, failed } = await issueEach(edits, "Changing", e => issueSend(`${API}issue/edit`, { ...e, number: String(e.number) }))
     .finally(() => holdIssues(numbers, false));
   for (const [e] of done) {
     const row = issueByNumber(e.number);
@@ -413,7 +413,7 @@ async function postIssueComment(number) {
   ISSUE_SAYING.add(number);
   drawIssueSay(issueData());
   let failed = null;
-  try { await issueSend("/api/issue/comment", { number, body }); }
+  try { await issueSend(`${API}issue/comment`, { number, body }); }
   catch (err) { failed = String(err.message || err); }
   ISSUE_SAYING.delete(number);
   if (!failed) {
@@ -434,8 +434,8 @@ async function postIssueComment(number) {
 function issueTaskHome() {
   const number = ISSUE_OPEN;
   return {
-    route: "/api/issue/task",
-    texts: "/api/issue/text",
+    route: `${API}issue/task`,
+    texts: `${API}issue/text`,
     name: { number },
     data: () => (ISSUE_READS.get(number) || {}).data,
     draw() {
@@ -465,7 +465,7 @@ async function checkIssues(numbers) {
   toast(`Starting a check of ${manyIssues(list.length)}…`);
   holdIssues(numbers, true);
   try {
-    const body = await issueSend("/api/todo", { action: "add", start: true, plain: true, prompt,
+    const body = await issueSend(`${API}todo`, { action: "add", start: true, plain: true, prompt,
       title: one ? `Check #${list[0].number}: ${list[0].text}` : `Check ${manyIssues(list.length)}` });
     noteSessionView(body.session, body);
     pickIssues(numbers, false);

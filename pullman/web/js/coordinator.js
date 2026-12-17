@@ -232,7 +232,7 @@ async function loadCoordLog(c) {
     return;
   }
   try {
-    const res = await fetch("/api/coordinator/log");
+    const res = await fetch(`${API}coordinator/log`);
     const body = await res.json();
     if (!body.ok) throw new Error(body.error || res.status);
     COORD_LOG = body.passes || [];
@@ -246,7 +246,7 @@ async function loadCoordLog(c) {
 async function tellCoordinator(text) {
   if (FIXTURE) { toast("Sent to the coordinator"); return true; }
   try {
-    const res = await fetch("/api/coordinator/message", {
+    const res = await fetch(`${API}coordinator/message`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),

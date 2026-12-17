@@ -66,7 +66,7 @@ async function loadPulls(page) {
   PULLS = { ...PULLS, page, state: "loading", error: "", open: null, seq };
   renderPulls();
   loadPullCounts();
-  const body = FIXTURE ? FIXTURE_STATE.pull_list(PULL_SHOW, page) : await askPulls(`/api/pulls?${pullQuery([], { page: String(page) })}`);
+  const body = FIXTURE ? FIXTURE_STATE.pull_list(PULL_SHOW, page) : await askPulls(`${API}pulls?${pullQuery([], { page: String(page) })}`);
   if (seq !== PULLS.seq) return;
   keepAvatars(body);
   // A page past the end, once pull requests have closed, reads the last page instead.
@@ -89,7 +89,7 @@ async function loadPullCounts() {
   if (held && (PULL_SIDE.state === "loading" || (PULL_SIDE.state === "done" && Date.now() - PULL_SIDE.at < PULLS_EVERY_MS))) return;
   PULL_SIDE = { ...PULL_SIDE, key, state: "loading" };
   renderPulls();
-  const body = FIXTURE ? FIXTURE_STATE.pull_counts(PULL_SHOW) : await askPulls(`/api/pulls/counts?${key}`);
+  const body = FIXTURE ? FIXTURE_STATE.pull_counts(PULL_SHOW) : await askPulls(`${API}pulls/counts?${key}`);
   if (PULL_SIDE.key !== key) return;
   keepAvatars(body);
   PULL_SIDE = body.error ? { ...PULL_SIDE, state: "failed", counts: {}, error: body.error }

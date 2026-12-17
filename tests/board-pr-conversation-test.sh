@@ -577,8 +577,8 @@ expect() {
 }
 
 # A read left pending would hold `busy` and block every later one.
-grep -q 'await fetchWithin(`/api/pr-conversation?' "$PAGE_SRC" &&
-    ! grep -q 'await fetch(`/api/pr-conversation?' "$PAGE_SRC" \
+grep -q 'await fetchWithin(`${API}pr-conversation?' "$PAGE_SRC" &&
+    ! grep -q 'await fetch(`${API}pr-conversation?' "$PAGE_SRC" \
     && pass "the conversation read gives up after a bound, so a later one goes out" \
     || fail "the conversation read can wait forever on a request the web view never settles"
 

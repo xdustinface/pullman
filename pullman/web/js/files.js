@@ -63,7 +63,7 @@ async function refreshPRFiles(pr, fresh = false) {
   try {
     if (FIXTURE) body = { ...(((FIXTURE_STATE && FIXTURE_STATE.pr_files) || {})[number] || { files: [] }), head: pr.head_sha };
     else {
-      const res = await fetchWithin(`/api/pr-files?number=${encodeURIComponent(number)}${fresh ? "&fresh=1" : ""}`,
+      const res = await fetchWithin(`${API}pr-files?number=${encodeURIComponent(number)}${fresh ? "&fresh=1" : ""}`,
         { cache: "no-store" }, PR_FILES_TIMEOUT_MS);
       body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `the files could not be read (${res.status})`);
@@ -506,7 +506,7 @@ async function setFileViewed(path, viewed) {
     const held = await before;
     try {
       const res = await fetchWithin(
-        "/api/pr/viewed",
+        `${API}pr/viewed`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

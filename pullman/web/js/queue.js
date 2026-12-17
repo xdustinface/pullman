@@ -517,7 +517,7 @@ async function refreshHistory(pr) {
   try {
     if (FIXTURE) body = { commits: ((FIXTURE_STATE && FIXTURE_STATE.pr_commits) || {})[number] || null, limit: 30 };
     else {
-      const res = await fetch(`/api/pr-commits?number=${encodeURIComponent(number)}`);
+      const res = await fetch(`${API}pr-commits?number=${encodeURIComponent(number)}`);
       if (!res.ok) throw new Error(`the commits could not be read (${res.status})`);
       body = await res.json();
     }

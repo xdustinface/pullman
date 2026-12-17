@@ -83,7 +83,7 @@ async function poll() {
     const asked = Date.now();
     let res;
     try {
-      res = await fetchWithin("/api/state", { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
+      res = await fetchWithin(`${API}state`, { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
     } catch (err) {
       boardUnreachable(asked);
       return;

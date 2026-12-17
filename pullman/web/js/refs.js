@@ -224,7 +224,7 @@ async function paintRefs() {
   try {
     if (FIXTURE) states = FIXTURE_STATE.refs || {};
     else {
-      const res = await fetchWithin(`/api/refs?${new URLSearchParams(asked.map(key => ["ref", key]))}`, {}, REF_TIMEOUT_MS);
+      const res = await fetchWithin(`${API}refs?${new URLSearchParams(asked.map(key => ["ref", key]))}`, {}, REF_TIMEOUT_MS);
       if (res.ok) states = (await res.json()).states || {};
     }
   } catch (err) { /* a mention without its status is still a link, and it is asked for again */ }
@@ -298,7 +298,7 @@ async function readRefCard(key) {
   try {
     if (FIXTURE) card = (FIXTURE_STATE.ref_cards || {})[key];
     else {
-      const res = await fetchWithin(`/api/ref?${new URLSearchParams({ ref: key })}`, {}, REF_TIMEOUT_MS);
+      const res = await fetchWithin(`${API}ref?${new URLSearchParams({ ref: key })}`, {}, REF_TIMEOUT_MS);
       if (res.ok) card = (await res.json()).card;
     }
   } catch (err) { /* the popup says so, and the next hover asks again */ }

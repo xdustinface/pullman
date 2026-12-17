@@ -135,7 +135,7 @@ async function reprioritize(pid, arrival, to, from, pool) {
     return;
   }
   try {
-    const res = await fetch("/api/reprioritize", {
+    const res = await fetch(`${API}reprioritize`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // Named, or with several queues the rewrite lands in the default one.
@@ -177,7 +177,7 @@ async function readyPR(number, draft = false) {
   const act = draft ? `convert #${key} to a draft` : `mark #${key} ready`;
   READY_PENDING.add(key);
   try {
-    const res = await fetch("/api/pr/ready", {
+    const res = await fetch(`${API}pr/ready`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(draft ? { pr: key, draft: true } : { pr: key }),
@@ -219,7 +219,7 @@ async function runButton(id, number) {
   try {
     // The head the confirm showed, so the server refuses a run on a commit pushed since.
     const head = (pr && pr.head_sha) || "";
-    await postJson("/api/pr/run", { pr: String(number), id, head }, `${spec.label} could not run on #${number}`);
+    await postJson(`${API}pr/run`, { pr: String(number), id, head }, `${spec.label} could not run on #${number}`);
   } finally {
     RUN_PENDING.delete(key);
   }
@@ -399,7 +399,7 @@ document.addEventListener("click", ev => {
   if (pvGate) {
     const pr = PRVIEW;
     toast(`starting the gate for #${pr}…`);
-    fetch("/api/gate", {
+    fetch(`${API}gate`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pr }),
@@ -415,7 +415,7 @@ document.addEventListener("click", ev => {
     const comment = (STATE.project || {}).self_review_comment;
     if (!comment) return;
     askConfirm(`Post ${comment} on #${pr}? It goes out under your GitHub name.`, { ok: "Post" })
-      .then(yes => yes && fetch("/api/pr/self-review", {
+      .then(yes => yes && fetch(`${API}pr/self-review`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pr }),
@@ -429,7 +429,7 @@ document.addEventListener("click", ev => {
     const pr = prByNumber(PRVIEW);
     if (!pr) return;
     if (!pr.worktree) toast(`checking #${pr.number} out into a new worktree…`);
-    postJson("/api/pr/open-editor", { pr: pr.number }, "the worktree could not be opened");
+    postJson(`${API}pr/open-editor`, { pr: pr.number }, "the worktree could not be opened");
     return;
   }
   const pvRun = ev.target.closest("[data-pv-devrun]");

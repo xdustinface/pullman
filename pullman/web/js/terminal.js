@@ -140,7 +140,7 @@ function noteTermLoss(session, reason, bytes) {
   if (!session) return;
   const note = `page dropped ${bytes} bytes: ${reason}`;
   console.warn(note);
-  fetch("/api/term/note", {
+  fetch(`${API}term/note`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session, note }),
@@ -377,7 +377,7 @@ function mountTerminal(session, force) {
    to where the current pty began so it meets the live replay without overlap. */
 async function fillTermHistory(session) {
   try {
-    const res = await fetch(`/api/term/history?session=${encodeURIComponent(session)}`);
+    const res = await fetch(`${API}term/history?session=${encodeURIComponent(session)}`);
     if (!res.ok) return;
     const bytes = new Uint8Array(await res.arrayBuffer());
     // The reader may have moved on to another session's terminal.
@@ -403,7 +403,7 @@ function attachTermStream(session, host) {
   // repaint.
   const from = TERM_CURSOR;
   const at = from ? `&from=${encodeURIComponent(from)}` : "";
-  TERM_STREAM = new EventSource(`/api/term?session=${encodeURIComponent(session)}${at}`);
+  TERM_STREAM = new EventSource(`${API}term?session=${encodeURIComponent(session)}${at}`);
   TERM_STREAM.addEventListener("backend", (ev) => {
     if (TERM_SESSION !== session) return;
     let info = {};
@@ -506,7 +506,7 @@ async function flushTermInput(session) {
           || Date.now() - began < BOARD_OUTAGE_GRACE_MS); attempt++) {
         if (attempt) await new Promise(r => setTimeout(r, Math.min(120 * attempt, 480)));
         try {
-          const res = await fetch("/api/term/input", {
+          const res = await fetch(`${API}term/input`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ session: session, data: termEncode(batch) }),
@@ -547,7 +547,7 @@ function fitTerminal() {
   TERM_SENT_COLS = TERM.cols;
   // The far side has to be told the size, or a full-screen interface draws to
   // 80x24 whatever the window is.
-  fetch("/api/term/resize", {
+  fetch(`${API}term/resize`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session: TERM_SESSION, rows: TERM.rows, cols: TERM.cols }),
@@ -560,7 +560,7 @@ function fitTerminal() {
 async function copySelection(text, name) {
   const shown = name || (text.length > 40 ? text.slice(0, 40) + "…" : text);
   try {
-    const res = await fetch("/api/clipboard", {
+    const res = await fetch(`${API}clipboard`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
@@ -683,7 +683,7 @@ async function termCopy() {
 // Delivered by the board as one bracketed paste, so newlines do not submit.
 async function sendPaste(session, text) {
   try {
-    const res = await fetch("/api/term/paste", {
+    const res = await fetch(`${API}term/paste`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session, text }),
@@ -791,7 +791,7 @@ async function transferPaths(dt, pasted) {
    rather than base64 in JSON, since a photo is megabytes. */
 async function storeFile(file) {
   try {
-    const res = await fetch(`/api/drop?name=${encodeURIComponent(file.name || "file")}`, {
+    const res = await fetch(`${API}drop?name=${encodeURIComponent(file.name || "file")}`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
       body: file,
@@ -809,7 +809,7 @@ async function storeFile(file) {
    silent and the caller falls back to the bytes it was handed. */
 async function clipboardPaths() {
   try {
-    const res = await fetch("/api/clipboard/files");
+    const res = await fetch(`${API}clipboard/files`);
     const body = await res.json().catch(() => ({}));
     return res.ok && Array.isArray(body.paths) ? body.paths : [];
   } catch (err) {
@@ -942,7 +942,7 @@ async function postJson(route, payload, failed) {
 }
 
 function revealPath(path) {
-  return postJson("/api/reveal", { path }, "that path could not be shown");
+  return postJson(`${API}reveal`, { path }, "that path could not be shown");
 }
 
 function closeTerminal() {

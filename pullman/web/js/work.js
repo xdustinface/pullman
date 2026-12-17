@@ -6,7 +6,7 @@
 // Whether the Work tab shows in the merge queue's place.
 let WORK_ON = false;
 /* Per started card: its stage, its branch, every pull request its sessions opened and the
-   facts of its conversation, from `/api/workflow`. */
+   facts of its conversation, from `${API}workflow`. */
 let WORK_CARDS = {};
 // The cards whose finished pull requests are listed rather than counted.
 const WORK_UNFOLDED = new Set();
@@ -353,7 +353,7 @@ async function placeWork(id, category) {
 async function askCategories(action) {
   if (FIXTURE) { toast("Fixture, so nothing ran."); return null; }
   try {
-    const res = await fetch("/api/categories", { method: "POST", headers: { "Content-Type": "application/json" },
+    const res = await fetch(`${API}categories`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }) });
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) return body;
@@ -380,7 +380,7 @@ async function askWhatsLeft(id) {
   WHATS_LEFT.add(id);
   toast("Claude is reading the session…");
   try {
-    const res = await fetch("/api/whats-left", { method: "POST", headers: { "Content-Type": "application/json" },
+    const res = await fetch(`${API}whats-left`, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }) });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.ok) { toast(body.error || `that did not work (${res.status})`, null, true); return; }
