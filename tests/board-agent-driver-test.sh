@@ -2370,6 +2370,10 @@ if flag(started()[-1]["argv"], "--resume") != cid or term.order[-1][0] != "ended
     raise SystemExit("the restart resumed " + repr(started()[-1]["argv"]))
 if flag(started()[-1]["argv"], "--permission-mode") != "plan" or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
     raise SystemExit("the restart dropped the picked mode or model: " + repr(started()[-1]["argv"]))
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
+back = board.running("rocket-pr-7")
+if len(started()) != before + 3 or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
+    raise SystemExit("a second restart before any turn dropped the picked model: " + repr(started()[-1]["argv"]))
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)

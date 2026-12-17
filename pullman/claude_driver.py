@@ -374,6 +374,8 @@ class ClaudeSession(Emitter):
         records = conversations.claude_records(conversation) if resume else []
         self._cost = _saved_cost(records)
         cid = conversation or str(uuid.uuid4())
+        # Set before Claude starts, since a turn it opens by itself ends the pick.
+        self._picked = resume and self._still_picked(cid)
         argv = [*self.claude, *STREAM_FLAGS, "--resume" if resume else "--session-id", cid]
         if self.model:
             argv += ["--model", self.model]
@@ -588,6 +590,15 @@ class ClaudeSession(Emitter):
                 self._emit("notice", level="error", text=reason)
             self._set_state("exited")
         self.exited.set()
+
+    def _still_picked(self, conversation: str) -> bool:
+        """Whether the last host of `conversation` saved `model` as picked, with no turn since."""
+        try:
+            meta = load_meta(self.session)
+        except AgentError:
+            return False
+        same = meta.get("conversation") == conversation and meta.get("model") == self.model
+        return same and bool(meta.get("model_picked"))
 
     def _save(self) -> None:
         if self.conversation is None:
