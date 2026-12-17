@@ -90,7 +90,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", startedAt: 0, turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
+  const m = { state: "idle", startedAt: 0, turns: [], reqs: {}, order: [], usage: null, limits: null, limitsAt: {}, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
   const tools = {}, msgs = {};
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -179,7 +179,14 @@ function agentFold(events, sent) {
       const r = m.reqs[ev.request];
       if (r) r.decision = ev.decision;
     } else if (ev.type === "usage") {
-      if (ev.limits) Object.assign(m, { limits: ev.limits, limitsAt: ev.at });
+      // A session repeats a window's last reading when only the other one changed, so each has
+      // its own time. The first reading after a start is always a fresh one.
+      for (const [, name] of ev.limits ? AGENT_WINDOWS : []) {
+        const a = m.limits && m.limits[name], b = ev.limits[name];
+        if (b && (!a || m.limitsAt[name] < m.startedAt
+          || a.used_percentage !== b.used_percentage || a.resets_at !== b.resets_at)) m.limitsAt[name] = ev.at;
+      }
+      if (ev.limits) m.limits = ev.limits;
       if (ev.limits && t && t.status === "running") t.limits = ev.limits;
       // Only the last request's tokens fill the context. `tokens` counts a whole turn or thread.
       if (ev.last) m.usage = Object.assign({}, m.usage, { tokens: ev.last });
@@ -1143,8 +1150,9 @@ const AGENT_WINDOWS = [["5h", "five_hour", "5 hours"], ["wk", "seven_day", "Week
 
 /* The limits of the account the view's session runs on, a model's own among them, each as
    `accountView` gives it with `stale`. The account says which limits exist, since a plan can
-   lack one and a session never names a model's own. The newer reading of the session and the
-   account counts. Without an account's numbers these are the ones the session reported. */
+   lack one and a session never names a model's own. The newer reading of each limit, the
+   session's or the account's, counts. Without an account's numbers these are the ones the
+   session reported. */
 function agentLimits(v) {
   const t = now(), data = panel("accounts").data;
   const provider = ((data && data.providers) || []).find(p => p.id === v.agent);
@@ -1153,14 +1161,15 @@ function agentLimits(v) {
   const current = v.m.startedAt >= switched;
   const account = provider && current && provider.accounts.find(a => a.id === provider.in_use);
   // After a switch, what it reported before its last start can be the previous account's.
-  const live = (!(switched && current && v.m.limitsAt < v.m.startedAt) && v.m.limits) || {};
+  const since = switched && current ? v.m.startedAt : 0;
+  const live = name => (v.m.limitsAt[name] >= since ? v.m.limits[name] : null);
   const own = account ? accountView(account, provider.in_use, t) : { limits: [] };
   if (!own.limits.length) {
-    return AGENT_WINDOWS.filter(([, name]) => live[name])
-      .map(([, name, label]) => ({ key: label, label, ...accountWindow(live[name], t) }));
+    return AGENT_WINDOWS.filter(([, name]) => live(name))
+      .map(([, name, label]) => ({ key: label, label, ...accountWindow(live(name), t) }));
   }
-  return own.limits.map(l => live[l.id] && v.m.limitsAt > own.updated
-    ? { ...l, ...accountWindow(live[l.id], t) } : { ...l, stale: own.stale });
+  return own.limits.map(l => live(l.id) && v.m.limitsAt[l.id] > own.updated
+    ? { ...l, ...accountWindow(live(l.id), t) } : { ...l, stale: own.stale });
 }
 
 /* Context used, the plan's limits, then what the conversation cost (Claude). */

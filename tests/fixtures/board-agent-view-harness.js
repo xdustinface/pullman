@@ -1289,6 +1289,14 @@ check("an account not read yet leaves what the session reported", usageText() ==
 STATE.panels.accounts = accounts("codex", [limit("seven_day", "Weekly", 13)], 5000);
 agentRenderUsage();
 check("a Claude session never shows a Codex account's limits", usageText() === "5 hours 30% Weekly 41%", usageText());
+STATE.panels.accounts = accounts("claude", [limit("five_hour", "5 hours", 80), weekly], 5000);
+const reading = (at, seven_day) => E("usage", { at, limits: {
+  five_hour: { used_percentage: 30, resets_at: null }, seven_day: { used_percentage: seven_day, resets_at: null } } });
+agentEvents([reading(6000, 43)]);
+check("a new weekly reading does not bring back the session's old 5 hours one", usageText() === "5 hours 80% Weekly 43%", usageText());
+agentEvents([E("state", { state: "starting", at: 7000 }), reading(7100, 43)]);
+check("an unchanged reading after a restart is a new one", usageText() === "5 hours 30% Weekly 43%", usageText());
+STATE.panels.accounts = accounts("codex", [limit("seven_day", "Weekly", 13)], 5000);
 mount("codex", []);
 check("a Codex session shows its account's limits before it reports any", usageText() === "Weekly 13%", usageText());
 SEQ = 0;
