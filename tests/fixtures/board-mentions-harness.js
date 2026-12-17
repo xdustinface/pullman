@@ -156,6 +156,16 @@ fetchWithin = async url => {
   check("a merge the board has read needs no request", shown(), ["merged"]);
 
   asked = [];
+  const rowHover = pr => workPRRow(pr).match(/ (?:data-ref|title)="[^"]*"/g);
+  check("a work card's pull request line opens the popup, so it holds no tooltip",
+    rowHover({ number: 96, title: "t", state: "merged" }), [' data-ref="acme/rocket#96"']);
+  workPRRow({ number: 95, title: "t", state: "closed" });
+  draw("acme/rocket#96", "acme/rocket#95");
+  await paintRefs();
+  check("its icon keeps the status the card knows, and only an unfinished one is asked for",
+    [shown(), asked], [["merged", "closed"], [["acme/rocket#95"]]]);
+
+  asked = [];
   draw(...Array.from({ length: REF_BATCH + 5 }, (_, i) => `many/x#${i + 1}`));
   await paintRefs();
   await paintRefs();
@@ -169,6 +179,8 @@ fetchWithin = async url => {
   STATE.features.github = false;
   await paintRefs();
   check("a hidden page or a board without GitHub asks nothing", asked, []);
+  check("and a work card's line keeps its plain tooltip there",
+    rowHover({ number: 94, title: "fix: <b>", state: "open" }), [' title="#94 fix: &lt;b&gt;"']);
 
   // -- the popup --------------------------------------------------------------------------
 

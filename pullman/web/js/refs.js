@@ -64,6 +64,12 @@ function refPart(rest) {
 // none to show, such as for a number GitHub does not know.
 const REFS = new Map();
 
+/* Records a status the board knows from elsewhere, unless one was read already. GitHub is still
+   asked when it is due, and a merge is final. */
+function knowRef(key, state) {
+  if (!REFS.has(key)) REFS.set(key, { state, at: 0 });
+}
+
 // The pull request a reference names when the board holds it, which is fresher than asking.
 function refOnBoard(key) {
   const [repo, number] = key.split("#");
