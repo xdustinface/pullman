@@ -176,6 +176,17 @@ def typed(obj: dict) -> str:
     return text if role == "user" and not text.startswith(_NOT_TYPED) else ""
 
 
+def sent_mid_turn(rec: dict) -> dict | None:
+    """Returns a message the person sent while the agent worked as a record of its own, or None."""
+    held = rec.get("attachment")
+    if rec.get("type") != "attachment" or not isinstance(held, dict):
+        return None
+    if held.get("type") != "queued_command" or held.get("commandMode") != "prompt":
+        return None
+    message = {"content": held.get("prompt")}
+    return {"type": "user", "message": message, **{k: held.get(k) for k in ("origin", "isMeta")}}
+
+
 def _answers(obj: dict, text: str) -> bool:
     """Whether the person answers the agent with this record, whose typed message is `text`.
 
