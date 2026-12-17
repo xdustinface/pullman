@@ -313,7 +313,7 @@ async function loadIssues(fresh = false) {
     let body;
     if (FIXTURE) body = { ...FIXTURE_STATE.issues, version: "1", reading: false, complete: true, error: null };
     else {
-      const res = await fetchWithin(`/api/issues?have=${ISSUES.version}${fresh ? "&fresh=1" : ""}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
+      const res = await fetchWithin(`${API}issues?have=${ISSUES.version}${fresh ? "&fresh=1" : ""}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
       body = await res.json().catch(() => ({}));
       // The page is read from disk, so it can be newer than the board process behind it.
       if (res.status === 404) throw new Error("The running board is older than this page. Restart the board to read issues.");
@@ -344,7 +344,7 @@ async function loadClosedIssues(fresh) {
     if (FIXTURE) body = { issues: FIXTURE_STATE.issues.closed_issues, next: null };
     else {
       const after = read.next ? `&after=${encodeURIComponent(read.next)}` : "";
-      const res = await fetchWithin(`/api/issues?state=closed${after}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
+      const res = await fetchWithin(`${API}issues?state=closed${after}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
       body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `The board answered ${res.status}.`);
     }
@@ -520,7 +520,7 @@ async function readIssue(number) {
       const row = issues.concat(closed_issues).find(i => String(i.number) === number);
       entry.data = { ...row, description: { body: "" }, timeline: [], children: [], pulls: [], ...FIXTURE_STATE.issue_details[number] };
     } else {
-      const res = await fetchWithin(`/api/issue?number=${number}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
+      const res = await fetchWithin(`${API}issue?number=${number}`, { cache: "no-store" }, ISSUES_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
       // With `again`, this answer may be older than a write made meanwhile. The next read replaces it.

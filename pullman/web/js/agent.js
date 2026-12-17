@@ -1609,7 +1609,7 @@ function agentFollow(v) {
   agentDrain();
   if (AGENT_STREAM) AGENT_STREAM.close();
   const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
-  const stream = new EventSource(`/api/agent?session=${encodeURIComponent(v.session)}&after=${last}`);
+  const stream = new EventSource(`${API}agent?session=${encodeURIComponent(v.session)}&after=${last}`);
   AGENT_STREAM = stream;
   stream.onmessage = ev => {
     if (AGENT_STREAM !== stream) return;
@@ -1659,7 +1659,7 @@ async function switchView(session, view, restart = false) {
   let body = {};
   let ok = false;
   try {
-    const res = await fetch("/api/agent", {
+    const res = await fetch(`${API}agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session, command: restart ? "restart" : "move", view, force: VIEW_SWITCH_ARMED.has(key) }),
@@ -1694,7 +1694,7 @@ async function agentCommand(command) {
   if (FIXTURE) { agentEvents(agentFixtureReply(v, command)); return; }
   let said;
   try {
-    const res = await fetch("/api/agent", {
+    const res = await fetch(`${API}agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(Object.assign({ session: v.session }, command)),

@@ -76,7 +76,7 @@ function deviceLanes() {
 
 async function fetchDevices(quiet) {
   try {
-    const res = await fetch("/api/devices");
+    const res = await fetch(`${API}devices`);
     if (!res.ok) return;
     const body = await res.json();
     DEVICES = body.devices || {};
@@ -267,7 +267,7 @@ async function refreshWorkflow(force) {
   try {
     if (FIXTURE) body = FIXTURE_STATE.workflow_api || {};
     else {
-      const res = await fetchWithin("/api/workflow",
+      const res = await fetchWithin(`${API}workflow`,
         { cache: "no-store" }, POLL_TIMEOUT_MS);
       if (res.ok) body = await res.json();
     }
@@ -697,7 +697,7 @@ async function openPRView(number, kind = "") {
   // Attach what this pull request already has and start nothing, so browsing leaves
   // no Claude running. A running converge comes first, then newest first.
   try {
-    const res = await fetch(`/api/sessions?pr=${encodeURIComponent(number)}`);
+    const res = await fetch(`${API}sessions?pr=${encodeURIComponent(number)}`);
     const body = await res.json();
     const running = !!(((prByNumber(number) || {}).pr_run || {}).running);
     const rank = s => (kind && s.kind === kind ? 2 : running && s.kind === "converge" ? 1 : 0);
@@ -822,7 +822,7 @@ async function showNoSession() {
   if (!host) return;
   let saved = null;
   try {
-    const res = await fetch(`/api/review?pr=${encodeURIComponent(pr)}`);
+    const res = await fetch(`${API}review?pr=${encodeURIComponent(pr)}`);
     if (res.ok) saved = await res.json();
   } catch (err) { /* the plain message below still stands */ }
   // The reader may have moved on, or a terminal mounted during the fetch.
@@ -1053,7 +1053,7 @@ async function prDetail(number) {
   let detail;
   if (FIXTURE) detail = ((FIXTURE_STATE && FIXTURE_STATE.pr_details) || {})[number] || { issues: [] };
   else {
-    const res = await fetch(`/api/pr-detail?number=${encodeURIComponent(number)}`);
+    const res = await fetch(`${API}pr-detail?number=${encodeURIComponent(number)}`);
     if (!res.ok) throw new Error(`the linked issues could not be read (${res.status})`);
     detail = await res.json();
   }
@@ -1217,7 +1217,7 @@ function keepAvatars(answer) {
 async function readOpening(number, entry) {
   let opening;
   try {
-    const res = await fetchWithin(`/api/pr-opening?number=${encodeURIComponent(number)}`,
+    const res = await fetchWithin(`${API}pr-opening?number=${encodeURIComponent(number)}`,
       { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
     if (!res.ok) return;
     opening = await res.json();
@@ -1251,7 +1251,7 @@ async function refreshConversation(number, pr, force = false) {
       entry.data = ((FIXTURE_STATE && FIXTURE_STATE.pr_conversation) || {})[number]
         || { author: (pr && pr.author) || "", bot: false, description: { body: "" }, reviewers: [], timeline: [] };
     } else {
-      const res = await fetchWithin(`/api/pr-conversation?number=${encodeURIComponent(number)}`,
+      const res = await fetchWithin(`${API}pr-conversation?number=${encodeURIComponent(number)}`,
         { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
@@ -1362,9 +1362,9 @@ async function setTask(box, home = prTaskHome()) {
 function prTaskHome() {
   const number = String(PRVIEW);
   return {
-    route: "/api/pr/task",
+    route: `${API}pr/task`,
     name: { pr: number },
-    texts: "/api/pr/text",
+    texts: `${API}pr/text`,
     data() {
       const { data, opening } = PR_CONV.get(number) || {};
       return data || opening;
@@ -1657,7 +1657,7 @@ async function openBacklog() {
   BACKLOG_SUBJECT = subject;
   pane.innerHTML = `<div class="empty">Reading the backlog…</div>`;
   try {
-    const res = await fetch(`/api/backlog?subject=${encodeURIComponent(subject)}`);
+    const res = await fetch(`${API}backlog?subject=${encodeURIComponent(subject)}`);
     if (!res.ok) throw new Error(`the backlog could not be read (${res.status})`);
     BACKLOG_DATA = await res.json();
   } catch (err) {
@@ -1671,7 +1671,7 @@ async function backlogPost(payload) {
   const subject = BACKLOG_SUBJECT;
   if (!subject) return false;
   try {
-    const res = await fetch("/api/backlog", {
+    const res = await fetch(`${API}backlog`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ subject, ...payload }),
@@ -2216,7 +2216,7 @@ async function prAction(action, cid, front = true) {
   applyPrActionBusy();
   toast(`${action} on #${pr}…`);
   try {
-    const res = await fetch("/api/session", {
+    const res = await fetch(`${API}session`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // `in_kind` lets a merge go into the session on screen rather than a third
@@ -2251,7 +2251,7 @@ async function prAction(action, cid, front = true) {
     }
     // Refresh the session chip at once after an action.
     if (ok) {
-      fetch(`/api/sessions?pr=${encodeURIComponent(pr)}`)
+      fetch(`${API}sessions?pr=${encodeURIComponent(pr)}`)
         .then(r => r.json())
         .then(b => {
           if (PRVIEW !== pr) return;

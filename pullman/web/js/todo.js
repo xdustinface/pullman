@@ -76,7 +76,7 @@ async function postSetting(change, earlier) {
   // The demo has no server, so a pick lasts until the page is loaded again.
   if (FIXTURE) { Object.assign(STATE.settings, change); return { ok: true, message: "saved" }; }
   try {
-    const res = await fetchWithin("/api/settings", {
+    const res = await fetchWithin(`${API}settings`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(change),
@@ -215,11 +215,11 @@ function renderTrash() {
 }
 
 // Always opened through the server, which brings the session back when it is not running.
-function openAsk(fresh) { return openBoardSession("/api/ask", "ask session", fresh); }
+function openAsk(fresh) { return openBoardSession(`${API}ask`, "ask session", fresh); }
 function openCoordinator(fresh) {
   // The fixture has no server to start it, and its briefing needs none.
   if (FIXTURE) return openWorkSession(sessionNames().coordinator);
-  return openBoardSession("/api/coordinator", "coordinator", fresh);
+  return openBoardSession(`${API}coordinator`, "coordinator", fresh);
 }
 
 async function openBoardSession(route, what, fresh) {
@@ -443,7 +443,7 @@ el("compose").addEventListener("click", ev => {
 });
 
 async function postTodo(payload) {
-  const res = await fetch("/api/todo", {
+  const res = await fetch(`${API}todo`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -587,7 +587,7 @@ async function todoAction(kind, id, confirmed = null) {
    conversations. Refused on a closed card, which is drawn from those sessions. */
 async function parkPR(number) {
   try {
-    const res = await fetch("/api/pr/park", {
+    const res = await fetch(`${API}pr/park`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pr: String(number) }),
@@ -607,7 +607,7 @@ async function parkPR(number) {
    conversations, since a closed card is drawn from them. */
 async function restorePR(number) {
   try {
-    const res = await fetch("/api/pr/restore", {
+    const res = await fetch(`${API}pr/restore`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pr: String(number) }),
@@ -636,7 +636,7 @@ async function pinPR(number) {
     renderMergeQueue();
     renderPRView();
   };
-  if (await switchPR("/api/pr/pin", { pr, pinned: want }, apply, want)) refreshWorkflow(true);
+  if (await switchPR(`${API}pr/pin`, { pr, pinned: want }, apply, want)) refreshWorkflow(true);
 }
 
 /* Hands a pull request to the coordinator, or takes it back. `choice` is what the board
@@ -650,7 +650,7 @@ async function handPR(number, want, choice = want) {
     renderMergeQueue();
     renderPRView();
   };
-  if (!await switchPR("/api/pr/hand", { pr, handed: choice }, apply, want)) return;
+  if (!await switchPR(`${API}pr/hand`, { pr, handed: choice }, apply, want)) return;
   // A press before the next poll, such as Undo, reads this as its own `before`.
   if (pull) pull.handed = choice;
   // Undoing a first hand over returns the card to its default column, which can be Stale.
@@ -687,7 +687,7 @@ async function refreshMergeQueue() {
   const btn = el("mq-refresh");
   if (btn) btn.disabled = true;
   try {
-    const res = await fetch("/api/refresh", {
+    const res = await fetch(`${API}refresh`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ provider: "github" }),
@@ -842,7 +842,7 @@ function flushPendingDismissals() {
     clearTimeout(pending.timer);
     pending.work.forEach(id => endWorkSession(id, true));
     try {
-      fetch("/api/pr/dismiss", {
+      fetch(`${API}pr/dismiss`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: dismissBody(key),
@@ -874,7 +874,7 @@ async function confirmDeleteWork(id) {
    the trash resumes the conversation. Returns whether the board did it. */
 async function endWorkSession(id, keepalive = false) {
   try {
-    const res = await fetch("/api/todo", {
+    const res = await fetch(`${API}todo`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "remove", id, end: true }),
@@ -902,7 +902,7 @@ async function reallyDismissPR(key) {
   ((pending && pending.work) || []).forEach(id => endWorkSession(id));
   REMOVING.set(key, null);
   try {
-    const res = await fetch("/api/pr/dismiss", {
+    const res = await fetch(`${API}pr/dismiss`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: dismissBody(key),
@@ -927,7 +927,7 @@ async function stopRun(lane) {
   const platform = lane || RUNNER_DEV;
   toast(`stopping the ${runLabel(platform)} run…`);
   try {
-    const res = await fetch("/api/run/stop", {
+    const res = await fetch(`${API}run/stop`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ platform }),

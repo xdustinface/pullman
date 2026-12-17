@@ -102,7 +102,7 @@ async function rerunChecks(number, run, job) {
   renderPRView();
   try {
     if (!FIXTURE) {
-      const res = await fetchWithin("/api/pr/rerun", {
+      const res = await fetchWithin(`${API}pr/rerun`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ pr: String(number), run: Number(run), job: job ? Number(job) : undefined }),

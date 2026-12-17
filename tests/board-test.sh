@@ -3927,11 +3927,23 @@ grep -q 'el("runnerpair").hidden = !appRunLane(run.platform).pair;' "$PAGE_JS" &
     || fail "the Pair phone button or its dialog lost its wiring"
 section "a request the web view never settles cannot freeze the board"
 
+# A host serving several repos puts each page under its repo's own path.
+ON_BOARD=$(printf 'console.log(API)\n' | page_js - 2>&1)
+HOSTED=$(printf 'console.log(API)\n' | page_js - --search 'b/rocket/?x=1' 2>&1)
+if [ "$ON_BOARD" = "/api/" ] && [ "$HOSTED" = "/b/rocket/api/" ]; then
+    pass "the page's routes start at its own path, /api/ on a board"
+else
+    fail "the page's routes do not follow its path (board '$ON_BOARD', hosted '$HOSTED')"
+fi
+! grep -nE "[\"'\`]/api/" "$PKG"/web/js/*.js | grep -vE ':[0-9]+:\s*(//|/\*|\*)' | grep -q . \
+    && pass "and no script names a route from the root" \
+    || fail "a script names a route from the root: $(grep -nE "[\"'\`]/api/" "$PKG"/web/js/*.js | grep -vE ':[0-9]+:\s*(//|/\*|\*)' | head -1)"
+
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
-grep -q 'await fetchWithin("/api/workflow"' "$PAGE_JS" &&
-    grep -q 'await fetchWithin("/api/state"' "$PAGE_JS" &&
-    ! grep -q 'await fetch("/api/workflow"' "$PAGE_JS" &&
-    ! grep -q 'await fetch("/api/state"' "$PAGE_JS" \
+grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&
+    grep -q 'await fetchWithin(`${API}state`' "$PAGE_JS" &&
+    ! grep -q 'await fetch(`${API}workflow`' "$PAGE_JS" &&
+    ! grep -q 'await fetch(`${API}state`' "$PAGE_JS" \
     && pass "both polls give up on a request after a bound, so the next one goes out" \
     || fail "a poll can still wait forever on a request the web view never settles"
 

@@ -328,26 +328,26 @@ function newThread({ path, line, side, body }) {
 async function postComment(number) {
   const key = `new:${number}`;
   const body = draftText(key);
-  return body != null && reviewSend(key, "/api/pr/comment", { pr: number, body },
+  return body != null && reviewSend(key, `${API}pr/comment`, { pr: number, body },
     conv => conv.timeline.push({ kind: "comment", ...myComment(body) }));
 }
 
 async function postReply(number, id) {
   const key = `reply:${id}`;
   const body = draftText(key, "Write the reply first.");
-  return body != null && reviewSend(key, "/api/pr/reply", { pr: number, thread: id, body },
+  return body != null && reviewSend(key, `${API}pr/reply`, { pr: number, thread: id, body },
     conv => onThread(conv, id, t => t.comments.push(myComment(body))), () => REVIEW_REPLYING.delete(id));
 }
 
 function setResolved(number, id, resolved) {
-  return reviewSend(`resolve:${id}`, "/api/pr/resolve", { pr: number, thread: id, resolved },
+  return reviewSend(`resolve:${id}`, `${API}pr/resolve`, { pr: number, thread: id, resolved },
     conv => onThread(conv, id, t => { t.resolved = resolved; }), () => PR_CONV_OPEN.delete(id));
 }
 
 async function postLineComment(box) {
   const { number, head, path, line, side } = box;
   const body = draftText(lineBoxKey(box));
-  return body != null && reviewSend(lineBoxKey(box), "/api/pr/line-comment", { pr: number, head, path, line, side, body },
+  return body != null && reviewSend(lineBoxKey(box), `${API}pr/line-comment`, { pr: number, head, path, line, side, body },
     // One on an older push may be outdated, which only GitHub knows.
     conv => { if (!olderPush(number, head)) conv.timeline.push(newThread({ path, line, side, body })); },
     () => { if (REVIEW_BOX === box) REVIEW_BOX = null; });
@@ -385,7 +385,7 @@ async function submitReview(number) {
   const head = review.head || (PR_FILES && PR_FILES.head) || "";
   const comments = review.comments.map(({ path, line, side, body: text }) => ({ path, line, side, body: text }));
   const state = { COMMENT: "COMMENTED", APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" }[event];
-  const ok = await reviewSend(key, "/api/pr/review", { pr: number, head, event, body, comments }, conv => {
+  const ok = await reviewSend(key, `${API}pr/review`, { pr: number, head, event, body, comments }, conv => {
     conv.timeline.push({ kind: "review", state, ...myComment(body) });
     if (!olderPush(number, head)) conv.timeline.push(...comments.map(newThread));
   }, () => {

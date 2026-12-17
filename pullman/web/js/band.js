@@ -516,7 +516,7 @@ function closeAccounts() {
 }
 
 async function accountPost(body) {
-  const res = await fetch("/api/account", {
+  const res = await fetch(`${API}account`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

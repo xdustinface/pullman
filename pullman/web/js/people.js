@@ -103,7 +103,7 @@ async function readPeople(typed) {
   try {
     let answer = { people: FIXTURE_STATE && FIXTURE_STATE.people, more: false };
     if (!FIXTURE) {
-      const res = await fetchWithin(`/api/mentionable?${new URLSearchParams({ q: typed })}`, {}, REF_TIMEOUT_MS);
+      const res = await fetchWithin(`${API}mentionable?${new URLSearchParams({ q: typed })}`, {}, REF_TIMEOUT_MS);
       if (!res.ok) throw new Error(`status ${res.status}`);
       answer = await res.json();
     }
