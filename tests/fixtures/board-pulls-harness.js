@@ -89,6 +89,9 @@ document.querySelectorAll = sel => sel === "[data-pull-count]" ? [tab] : [];
 
   click({ "data-pull-row": "1" });
   check("a row the board does not hold unfolds its description", list().includes("the body 1") && !opened.length);
+  stagePullRow("1", true);
+  check("a row converted to a draft says so at once, and stays unfolded",
+    PULLS.rows[0].draft === true && list().includes('data-state="draft"') && list().includes("the body 1"));
   click({ "data-pull-row": "1" });
   check("and folds it again", !list().includes("the body 1"));
   click({ "data-pull-row": "7" });

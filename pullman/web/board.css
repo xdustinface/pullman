@@ -881,7 +881,7 @@ button { font: inherit; color: inherit; }
 .pinbtn:hover { color: var(--ink); background: var(--surf3); }
 .pinbtn.on, .pinmark { color: var(--accent); }
 .readybtn { background: none; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px;
-  margin-left: 4px; cursor: pointer; font: inherit; color: var(--mut); }
+  margin-left: 4px; cursor: pointer; font: inherit; color: var(--mut); text-transform: lowercase; }
 .readybtn:hover { color: var(--ink); border-color: var(--mut); }
 .draftbtn { opacity: 0; }
 .card:hover .draftbtn, .draftbtn:focus-visible { opacity: 1; }

@@ -183,7 +183,10 @@ async function readyPR(number, draft = false) {
       body: JSON.stringify(draft ? { pr: key, draft: true } : { pr: key }),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) toast(body.message || `#${key} ${done}`);
+    if (res.ok && body.ok) {
+      toast(body.message || `#${key} ${done}`);
+      stagePullRow(key, draft);
+    }
     else toast(body.error || `the board could not ${act} (${res.status})`, null, true);
   } catch (err) {
     toast(`the board could not ${act}: ${err}`, null, true);

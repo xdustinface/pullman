@@ -28,20 +28,32 @@ function authorMark(pr) {
   return ` · <span title="Opened by ${esc(pr.author)}">${esc(pr.author)}</span>`;
 }
 
-/* A draft, with the button that marks it ready for review when it is the viewer's own.
-   The viewer's own open pull request that is not a draft gets one that converts it to a
-   draft instead, shown while the card is hovered. */
+/* Whether the viewer may change a pull request's draft state. GitHub lets its author and
+   anyone with write access do so. */
+function canStage(pr) {
+  const { viewer, can_write } = STATE.project || {};
+  return !!can_write || (!!viewer && pr.author === viewer);
+}
+
+/* The button that marks a draft ready for review, or converts any other open pull request
+   to a draft. Empty where the viewer may do neither. */
+function stageButton(pr, cls) {
+  const state = pullState(pr);
+  if (!["open", "draft"].includes(state) || !canStage(pr)) return "";
+  return state === "draft"
+    ? `<button class="${cls}" data-pr-ready="${pr.number}" title="Mark it ready for review on GitHub">Mark ready</button>`
+    : `<button class="${cls}" data-pr-draft="${pr.number}" title="Convert it to a draft on GitHub">To draft</button>`;
+}
+
+/* A card's draft mark, with the button that marks it ready. */
 function draftMark(pr) {
-  const viewer = (STATE.project || {}).viewer;
-  const own = !!viewer && pr.author === viewer;
-  if (!pr.draft) {
-    if (!own || (pr.state && pr.state !== "OPEN")) return "";
-    return ` <button class="readybtn draftbtn" data-pr-draft="${pr.number}"`
-      + ` title="Convert it to a draft on GitHub">to draft</button>`;
-  }
-  if (!own) return " · draft";
-  return ` · draft <button class="readybtn" data-pr-ready="${pr.number}"`
-    + ` title="Mark it ready for review on GitHub">mark ready</button>`;
+  return pr.draft ? ` · draft ${stageButton(pr, "readybtn")}` : "";
+}
+
+/* A card's To draft button, shown while the card is hovered. It ends the line, so that it
+   leaves no gap in it while hidden. */
+function draftButton(pr) {
+  return pr.draft ? "" : stageButton(pr, "readybtn draftbtn");
 }
 
 // Presses on Hand over and Take back, and drops, that the board has not confirmed yet.
@@ -208,7 +220,7 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
   return `<div class="card ${extraClass || ""} prcard" data-pr-open="${pr.number}"${drags ? ` draggable="true"` : ""}
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     ${lead}
-    <div class="n">${prNumber(pr.number)}${authorMark(pr)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}
+    <div class="n">${prNumber(pr.number)}${authorMark(pr)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}${draftButton(pr)}
       <span class="sp"></span>${diffStat(pr)}<button class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
       title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_ICON}</button></div>
     <h5>${esc(pr.title)}</h5>

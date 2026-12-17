@@ -1896,6 +1896,7 @@ function renderPRView() {
     // These act on the card rather than the session, so they stay in the bar on every tab.
     el("pv-acts").innerHTML = `
       <button class="rbtn" id="pv-hand" data-pr-hand="${PRVIEW}" hidden></button>
+      <span id="pv-stage" hidden></span>
       <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
         title="Remove this pull request from the board and end its sessions">Remove</button>
       <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
@@ -2053,6 +2054,12 @@ function renderPRView() {
     const { label, hint } = handWords({ number: PRVIEW });
     handB.textContent = label;
     handB.title = hint;
+  }
+  const stageB = el("pv-stage");
+  if (stageB) {
+    const button = pr ? stageButton(pr, "rbtn") : "";
+    stageB.hidden = !button;
+    issueWrite(stageB, button);
   }
   const mergeB = el("pv-merge");
   if (mergeB) {

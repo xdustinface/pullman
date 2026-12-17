@@ -501,6 +501,7 @@ class Board:
                     if self.cfg.github and self.cfg.github.self_review
                     else None,
                     "viewer": self.github.viewer if self.github else None,
+                    "can_write": bool(self.github and self.github.can_write),
                     "gate_run": self.cfg.gate.run if self.cfg.gate else None,
                     "sessions": {
                         "pr_prefix": sessions.pr_prefix(),
