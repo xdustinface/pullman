@@ -249,6 +249,8 @@ const passes = coordPasses();
 console.log("passes", (passes.match(/cvpass open/g) || []).length, text(passes).includes("Hold #7."), text(passes).includes("no actions"));
 COORD_FOLD.set(990, false); COORD_FOLD.set(900, true);
 console.log("folded", (coordPasses().match(/cvpass open/g) || []).length, text(coordPasses()).includes("Hold #7."));
+COORD_LOG = [{ at: 800, kind: "start", woke: ["#7 conflicts with dev: rebase it"], lines: [] }];
+console.log("fresh-start", text(coordPasses()).includes("#7 conflicts with dev: rebase it"));
 console.log("scope", coordScope({ supervisor: { in_scope: 4, left_alone: { draft: 2, stacked: 1 } } }));
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
@@ -266,6 +268,7 @@ expect 'plain-answer "Answer to your question: \"Start #12?\"\nMy answer: Leave 
 expect "titles Woken: #7 conflicts | Woken by 2 changes | Heartbeat | Your message | Started | Logged" "each pass is titled by what started it"
 expect "passes 1 true true" "only the newest pass starts open, and a quiet one says it did nothing"
 expect "folded 1 false" "the reader can fold the newest and open an older one"
+expect "fresh-start true" "a start that a change caused lists that change"
 expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch." "the footer says what it watches and what it leaves alone"
 
 JS="$WORK/coord-act.js"
@@ -745,6 +748,8 @@ print("silent", *wake(now + 7600, 600, silent=3601.0),
       first in workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND),
       "#8 @eeeeeeeee" in eng.prompts[-1], "Run a pass now" in eng.prompts[-1])
 print("not-a-spawn", len(coordinator.load().get("spawns") or []))
+last = coordinator.load()["passes"][-1]
+print("fresh-woke", last["kind"], last["woke"])
 s = coordinator.supervise(board, engine=eng, now=now + 7660)
 print("told", s["step"], s["pending"])
 print("costly-start", *wake(now + 9500, 900, silent=7200.0), coordinator.load().get("floor"))
@@ -762,6 +767,7 @@ expect "silent-small pass 0 False" "so is one silent past the hour but under the
 expect "delegating pass 0 False" "and one whose background agent wrote a minute ago"
 expect "silent pass 1 True True True True" "silent for an hour and past the idle limit, the next wake starts a fresh conversation, with every line"
 expect "not-a-spawn 1" "a fresh start owes no backoff, since nothing died"
+expect "fresh-woke start ['#8 @eeeeeeeee not converged yet']" "and is recorded with the changes that woke it, so they still show among its passes"
 expect "told wait 0" "and the fresh session is not told the same lines again"
 expect "costly-start pass 1 False 900.0" "a fresh conversation already past the idle limit at its first pass is kept, and measured"
 expect "not-grown pass 1 False" "and kept past both limits until it has grown by half"

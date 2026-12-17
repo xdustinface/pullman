@@ -692,7 +692,7 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
                 model=cfg.model,
                 engine=engine,
             )
-            remember_pass(memory, now, "start")
+            remember_pass(memory, now, "start", [*actionable, *fresh])
             memory.pop("error", None)
             state = "working"
             print("board: started the coordinator in a fresh conversation", flush=True)

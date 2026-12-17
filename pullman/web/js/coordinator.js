@@ -212,7 +212,9 @@ function coordPasses() {
       + `<span class="n">${n ? `${n} action${n === 1 ? "" : "s"}` : "no actions"}</span></button>`;
     if (!open) return row;
     const said = p.kind === "message" ? `<div class="cvyou">${mdInline(p.woke[0] || "")}</div>` : "";
-    const woke = p.kind === "pass" && p.woke.length > 1 ? `<ul class="cvwoke">${p.woke.map(w => `<li>${mdInline(w)}</li>`).join("")}</ul>` : "";
+    // A pass woken by one change already names it in its title.
+    const listed = p.kind === "start" || (p.kind === "pass" && p.woke.length > 1) ? p.woke : [];
+    const woke = listed.length ? `<ul class="cvwoke">${listed.map(w => `<li>${mdInline(w)}</li>`).join("")}</ul>` : "";
     const lines = p.lines.map(l => `<li>${mdInline(l)}</li>`).join("");
     return row + `<div class="cvpassbody">${said}${woke}${lines ? `<ul class="cvlines">${lines}</ul>` : ""}</div>`;
   }).join("");
