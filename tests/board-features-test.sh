@@ -903,37 +903,36 @@ STATE = makeFixture(false);
 STATE.project.trunk = "main";
 const pr = STATE.pulls.find(p => p.number === 412);
 const which = html => html.includes(`data-pr-ready="412"`) ? "ready" : html.includes(`data-pr-draft="412"`) ? "draft" : "none";
-const button = () => which(prCard(pr));
+// The state in the card header, then the button that the card, the PR view and the Pull requests tab offer.
+const everywhere = () => {
+  renderPRView();
+  const card = prCard(pr), state = /class="n"><svg[^>]* data-state="(\w+)"/.exec(card);
+  return [state && state[1], which(card), which(el("pv-stage").innerHTML),
+    which(pullRowHTML({ ...pr, state: (pr.state || "OPEN").toLowerCase() }, true))].join(" ");
+};
 PRVIEW = 412;
 el("prview").hidden = false;
 el("pv-device").options = [];
-const everywhere = () => {
-  renderPRView();
-  return [button(), which(el("pv-stage").innerHTML), which(pullRowHTML({ ...pr, state: "open" }, true))].join(" ");
-};
 STATE.project.can_write = false;
 pr.draft = false;
 STATE.project.viewer = pr.author;
-console.log("ready", button());
+console.log("own open", everywhere());
+pr.draft = true;
+console.log("own draft", everywhere());
 pr.state = "MERGED";
-console.log("merged", button());
+console.log("merged", everywhere());
 delete pr.state;
 STATE.project.viewer = "someone-else";
-console.log("ready not yours", button());
-STATE.project.viewer = pr.author;
-pr.draft = true;
-console.log("draft", button());
-STATE.project.viewer = "someone-else";
-console.log("not yours", button());
-STATE.project.can_write = true;
-console.log("writer draft", everywhere());
+console.log("reader draft", everywhere());
 pr.draft = false;
+console.log("reader open", everywhere());
+STATE.project.can_write = true;
 console.log("writer open", everywhere());
 pr.draft = true;
+console.log("writer draft", everywhere());
 STATE.project.can_write = false;
-console.log("reader", everywhere());
 STATE.project.viewer = null;
-console.log("no viewer", button(), prCard(pr).includes(" · draft"));
+console.log("no viewer", everywhere());
 STATE.project.viewer = pr.author;
 const asked = [], posted = [];
 let answer = false;
@@ -957,15 +956,14 @@ poll = () => {};
 })();
 JS
 )
-	expect "ready draft" "your own pull request that is not a draft offers the To draft button instead of Mark ready"
-	expect "merged none" "a merged one offers neither"
-	expect "ready not yours none" "without write access another author's offers neither, as on GitHub"
-	expect "writer draft ready ready ready" "with write access another author's draft has Mark ready on its card, in the PR view and in the Pull requests tab"
-	expect "writer open draft draft draft" "and one that is not a draft has To draft in all three"
-	expect "reader none none none" "without it none of the three offers either"
-	expect "draft ready" "a draft of your own offers the Mark ready button"
-	expect "not yours none" "nor does another author's draft offer Mark ready"
-	expect "no viewer none true" "while the board does not know who the viewer is, no button is drawn, but the card still says draft"
+	expect "own open open none draft draft" "a card shows an open pull request's state and no button, and your own has To draft in the PR view and the Pull requests tab"
+	expect "own draft draft none ready ready" "a draft's card shows it is one, and your own has Mark ready in both"
+	expect "merged  none none none" "a merged one offers neither anywhere"
+	expect "reader draft draft none none none" "without write access another author's draft offers neither, as on GitHub"
+	expect "reader open open none none none" "nor does one that is not a draft"
+	expect "writer open open none draft draft" "with write access another author's has To draft in both"
+	expect "writer draft draft none ready ready" "and a draft of theirs has Mark ready in both"
+	expect "no viewer draft none none none" "while the board does not know who the viewer is, no button is drawn, but the card still shows a draft"
 	expect "trunk 0 1" "a draft on the trunk is marked ready without a confirm"
 	expect "stacked declined 1 1 true" "a stacked draft asks first, naming its base, and declining sends nothing"
 	expect 'stacked confirmed 2 /api/pr/ready {"pr":"412"} /api/pr/ready {"pr":"412"}' "and confirming marks it ready"
@@ -2367,7 +2365,7 @@ if have node "the queue cannot be drawn"; then
 	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = makeFixture(false);
 const cards = () => el("b-ready").innerHTML + el("b-active").innerHTML + el("b-stale").innerHTML;
-const named = who => cards().includes(`<span title="Opened by ${who}">${who}</span>`);
+const named = who => cards().includes(`title="Opened by ${who}">· ${who}</span>`);
 renderQueueColumns();
 console.log("many", named("alice"), named("bob"), named("dev"));
 const first = STATE.pulls[0];

@@ -8,6 +8,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 awk '/function prCard\(/,/^}/' "$PAGE_SRC" | contains -F 'diffStat(pr)' ||
   fail "the deck card does not draw the line counts through diffStat"
 
+# A long base branch or author shortens, so the counts are never pushed out of the card.
+grep -qF '.prcard .n > * { flex: none; }' "$PAGE_SRC" &&
+  grep -F '.prcard .n > :is(.prauthor, .basechip)' "$PAGE_SRC" | contains -F 'min-width: 0; overflow: hidden; text-overflow: ellipsis' ||
+  fail "a long name in a card's header does not shorten, so it pushes the line counts out of the card"
+
 grep -qF 'id="pv-diff"' "$PAGE_SRC" ||
   fail "the pull-request view has no element for the line counts"
 

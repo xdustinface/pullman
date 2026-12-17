@@ -40,14 +40,14 @@ function shortKey(k) {
 function baseChip(pr) {
   if (!pr.base) return "";
   const stacked = !isTrunk(pr.base);
-  return ` <span class="basechip${stacked ? " stacked" : ""}">→ ${esc(pr.base)}</span>`;
+  return `<span class="basechip${stacked ? " stacked" : ""}" title="Merges into ${esc(pr.base)}">→ ${esc(pr.base)}</span>`;
 }
 
 /* Who opened the pull request. Named only while more than one person has one open,
    since on a one-author board it would repeat the same login on every card. */
 function authorMark(pr) {
   if (!SHOW_AUTHORS || !pr.author) return "";
-  return ` · <span title="Opened by ${esc(pr.author)}">${esc(pr.author)}</span>`;
+  return `<span class="prauthor" title="Opened by ${esc(pr.author)}">· ${esc(pr.author)}</span>`;
 }
 
 /* Whether the viewer may change a pull request's draft state. GitHub lets its author and
@@ -65,17 +65,6 @@ function stageButton(pr, cls) {
   return state === "draft"
     ? `<button class="${cls}" data-pr-ready="${pr.number}" title="Mark it ready for review on GitHub">Mark ready</button>`
     : `<button class="${cls}" data-pr-draft="${pr.number}" title="Convert it to a draft on GitHub">To draft</button>`;
-}
-
-/* A card's draft mark, with the button that marks it ready. */
-function draftMark(pr) {
-  return pr.draft ? ` · draft ${stageButton(pr, "readybtn")}` : "";
-}
-
-/* A card's To draft button, shown while the card is hovered. It ends the line, so that it
-   leaves no gap in it while hidden. */
-function draftButton(pr) {
-  return pr.draft ? "" : stageButton(pr, "readybtn draftbtn");
 }
 
 // Presses on Hand over and Take back, and drops, that the board has not confirmed yet.
@@ -248,7 +237,7 @@ function prCard(pr, extraClass, note, { lead = "", act = "" } = {}) {
   return `<div class="card ${extraClass || ""} prcard" data-pr-open="${pr.number}"${drags ? ` draggable="true"` : ""}
       style="cursor:pointer" title="${esc(feature("gate_verdicts") || feature("check_verdicts") ? pr.verdict_detail : pr.title)}">
     ${lead}
-    <div class="n">${prNumber(pr.number)}${authorMark(pr)}${draftMark(pr)}${baseChip(pr)}${conflictChip(pr)}${draftButton(pr)}
+    <div class="n">${refIcon(pullState(pr))}${prNumber(pr.number)}${authorMark(pr)}${baseChip(pr)}${conflictChip(pr)}
       <span class="sp"></span>${queueShows("size") ? diffStat(pr) : ""}<button class="pinbtn${pinned ? " on" : ""}" data-pr-pin="${pr.number}"
       title="${pinned ? "Let it fall back into order" : "Hold it at the top of this column"}">${PIN_ICON}</button></div>
     <h5>${esc(pr.title)}</h5>
