@@ -1698,6 +1698,10 @@ renderReviewTab();
 const asks = html => /class="ghwait"/.test(html);
 console.log("asking", asks(el("review-list").innerHTML), /Nothing is waiting/.test(el("review-list").innerHTML),
   JSON.stringify(el("review-sum").textContent));
+STATE.panels.review.error = "no token";
+renderReviewTab();
+console.log("review failed", asks(el("review-list").innerHTML), /Nothing is waiting/.test(el("review-list").innerHTML),
+  el("review-list").innerHTML.includes("no token"));
 const opened = [];
 openPRView = n => opened.push(`#${n}`);
 showPRTab = tab => opened.push(tab);
@@ -1727,6 +1731,14 @@ workNeed = needOfWork;
 STATE.todos = [];
 renderQueueColumns();
 console.log("no claim", JSON.stringify(column("b-needs")));
+STATE.panels.github.error = "not logged in";
+renderQueueColumns();
+console.log("queue failed", el("buckets").classList.contains("asking"), column("b-ready").includes("not logged in"),
+  ["b-needs", "b-active", "b-stale"].every(id => column(id) === ""));
+el("mqq").value = "launch panel";
+renderQueueColumns();
+console.log("failed search", GH_SEARCH.query, /asking GitHub/.test(column("b-ready")));
+el("mqq").value = "";
 STATE.panels.github = read;
 STATE.pulls = pulls;
 renderQueueColumns();
@@ -1748,9 +1760,12 @@ JS
 	expect "back true false none" "and the Merge queue tab brings the columns back"
 	expect "off true false none" "turning To review off while its tab is open brings the merge queue back"
 	expect 'asking true false ""' "before the first answer the tab shows it is asking, not that nothing waits"
+	expect "review failed false false true" "a first answer that failed shows its error, without the wait or a claim"
 	expect 'queue asking true true true ""' "so does the merge queue, with no column called empty and no count"
 	expect "known true" "while a work card that needs you still shows"
 	expect 'no claim ""' "and without one, Needs you does not say nothing needs you"
+	expect "queue failed false true true" "a failed first read ends the wait, shows its error and still calls no column empty"
+	expect "failed search launch panel true" "and a search that matches nothing then still asks GitHub"
 	expect "queue read false true" "the first answer takes the wait away"
 	expect "count true" "the Merge queue tab counts the open pull requests"
 	expect 'count gone ""' "and drops the count once the queue can no longer be read"

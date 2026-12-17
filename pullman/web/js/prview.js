@@ -1615,7 +1615,7 @@ async function renderConversation(number) {
     host.onchange = ev => taskChange(ev);
     drawConversation(number);
   }
-  host.dataset.asking = pullsPending() ? "1" : "";
+  host.dataset.pulls = pullsRead();
   const labels = (pr && pr.labels) || [];
   el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
     || (!pr && pullsPending() ? waitLine("Reading") : `<div class="t-mut">None yet.</div>`);
@@ -2144,8 +2144,9 @@ function renderPRView() {
   // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
   if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr) + diffBlocks(pr);
-  // Drawn before the pull requests were read, so its labels and stack are still missing.
-  if (el("pv-conv").dataset.asking && !pullsPending()) renderConversation(String(PRVIEW));
+  // The labels and stack are drawn once, so again when the read of the pull requests moved on.
+  const drawnAt = el("pv-conv").dataset.pulls;
+  if (drawnAt && drawnAt !== pullsRead()) renderConversation(String(PRVIEW));
   renderPRChecks(gone ? [] : (pr && pr.check_list) || []);
   renderPRTabs(pr);
   // Redrawn on every poll, since samples keep arriving while the view is open.

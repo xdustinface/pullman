@@ -654,7 +654,7 @@ function renderReviewTab() {
     : `${all.length} pull request${all.length === 1 ? "" : "s"} by other people ${all.length === 1 ? "waits" : "wait"} on your review`;
   let html = panelNotes(rv);
   html += data.loading
-    ? waitBlock("Asking which pull requests need your review", "This reads every open pull request, so it can take a while.")
+    ? rv.error ? "" : waitBlock("Asking which pull requests need your review", "This reads every open pull request, so it can take a while.")
     : pulls.length
     ? stableOrder("toreview", pulls).map(p => reviewRowHTML(p, why[String(p.number)] || "")).join("")
     : scores
@@ -709,14 +709,14 @@ function renderMergeQueue() {
 }
 
 /* The queue before GitHub has answered once. Only the work cards under Needs you are known,
-   so no column says it is empty. */
-function drawQueueWait(gh, needs) {
+   so no column says it is empty. `#mq-wait` shows only while `#buckets` is `asking`. */
+function drawQueueWait(readyHtml, needs) {
   document.querySelectorAll("[data-queue-count]").forEach(n => { n.textContent = ""; });
   for (const column of ["needs", "ready", "active", "stale"]) el(`c-${column}`).textContent = "";
   renderStackedToggle(0);
   renderStaleToggle(null);
   el("b-needs").innerHTML = needs.length ? needsColumn(needs) : "";
-  el("b-ready").innerHTML = panelNotes(gh);
+  writeTexts(el("b-ready"), readyHtml);
   el("b-active").innerHTML = el("b-stale").innerHTML = "";
   el("mq-wait").innerHTML = waitBlock("Asking GitHub for the open pull requests");
 }
@@ -726,9 +726,9 @@ function renderQueueColumns() {
   el("mq-caveat").textContent = gh.present ? verdictCaveat() : "";
   el("mq-why").hidden = !el("mq-caveat").textContent;
   if (el("mq-why").hidden) el("mq-caveat").hidden = true;
-  const pending = pullsPending();
-  el("mq-fresh").innerHTML = pending ? "" : panelChip(gh);
-  el("buckets").classList.toggle("asking", pending);
+  const unread = pullsRead() !== "read";
+  el("mq-fresh").innerHTML = unread ? "" : panelChip(gh);
+  el("buckets").classList.toggle("asking", pullsPending());
   if (!gh.present) {
     el("b-ready").innerHTML = "";
     el("b-active").innerHTML = "";
@@ -816,7 +816,20 @@ function renderQueueColumns() {
 
   const wscores = todoScores((el("mqq") || {}).value || "");
   const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)));
-  if (pending) { drawQueueWait(gh, needs); return; }
+  let readyHtml = panelNotes(gh);
+  // Nothing on the board matched in any column, so GitHub is asked. Checked against
+  // the score map, or a pull request in Stale would still send the reader to GitHub.
+  const query = ((el("mqq") || {}).value || "").trim();
+  // A matching work card under Needs you counts as the board answering.
+  const workMatched = needs.some(i => i.todo);
+  if (!pullsPending() && scores && scores.size === 0 && query && !workMatched) {
+    ghSearchFor(query);
+    readyHtml += ghResultsHTML(query);
+  } else if (GH_SEARCH.state !== "idle") {
+    GH_SEARCH = { query: "", state: "idle", results: [], open: null };
+    clearTimeout(GH_SEARCH_TIMER);
+  }
+  if (unread) { drawQueueWait(readyHtml, needs); return; }
   const ready = green.filter(p => readyNumbers.has(p.number))
     .sort((a, b) => (a.behind_trunk ?? 1e9) - (b.behind_trunk ?? 1e9) || a.number - b.number);
 
@@ -834,21 +847,8 @@ function renderQueueColumns() {
   el("c-stale").textContent = shown.stale.length;
   renderStaleToggle(shown.stale.length);
 
-  let readyHtml = panelNotes(gh);
   const empty = !merged.length && !shown.settled.length && !shown.green.length
     && !(coordinating && shown.rest.length);
-  // Nothing on the board matched in any column, so GitHub is asked. Checked against
-  // the score map, or a pull request in Stale would still send the reader to GitHub.
-  const query = ((el("mqq") || {}).value || "").trim();
-  // A matching work card under Needs you counts as the board answering.
-  const workMatched = needs.some(i => i.todo);
-  if (scores && scores.size === 0 && query && !workMatched) {
-    ghSearchFor(query);
-    readyHtml += ghResultsHTML(query);
-  } else if (GH_SEARCH.state !== "idle") {
-    GH_SEARCH = { query: "", state: "idle", results: [], open: null };
-    clearTimeout(GH_SEARCH_TIMER);
-  }
   if (scores) {
     if (empty && !(scores.size === 0 && query && !workMatched)) {
       readyHtml += workMatched

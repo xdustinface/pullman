@@ -296,8 +296,14 @@ const waitBlock = (what, more = "") =>
   `<div class="ghwait">${fan()}<b>${what}</b>${more ? `<span>${more}</span>` : ""}</div>`;
 const waitLine = what => `<span class="ghwait line">${fan()}${what}</span>`;
 
-// Whether the board has not read its pull requests once yet, so one it lacks may still come.
-const pullsPending = () => !!(panel("github").data || {}).loading;
+// How the first read of the pull requests stands. A failed one is retried, so the panel
+// still says `loading` then.
+const pullsRead = () => {
+  const gh = panel("github");
+  return !(gh.data || {}).loading ? "read" : gh.error ? "failed" : "asking";
+};
+// Whether a pull request the board lacks may still come from that read.
+const pullsPending = () => pullsRead() === "asking";
 const NO_PULL = `<div class="empty">This pull request is not in the board's current read.</div>`;
 
 /* Every panel in the snapshot by name, nested pool panels included, with the host's machine

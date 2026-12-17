@@ -636,6 +636,16 @@ renderPRView();
   el("pv-timeline").innerHTML = "";
   drawConversation("412");
   console.log("no issues", /no answer/.test(el("pv-issues").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
+  const gh = STATE.panels.github, pulls = STATE.pulls;
+  const labels = (over, list) => {
+    STATE.panels.github = { ...gh, ...over };
+    STATE.pulls = list;
+    renderPRView();
+    return el("pv-labels").innerHTML.replace(/<[^>]+>/g, "");
+  };
+  const unread = { ts: null, data: { ...gh.data, loading: true } };
+  console.log("labels", [labels(unread, []), labels({ ...unread, error: "gh is down" }, []),
+    labels({}, pulls.map(p => ({ ...p, labels: ["perf"] })))].join(" | "));
 })();
 JS
     }
@@ -663,6 +673,7 @@ JS
     expect 'bodies <div class="md gh" data-body="C9"><p>as rendered</p></div> <div class="md gh"><p><strong>md</strong></p></div>' \
         "a text is drawn as GitHub rendered it, and from markdown only without that"
     expect "no issues true true" "a failed read of the linked issues leaves the timeline drawing"
+    expect "labels Reading | None yet. | perf" "the labels stop waiting once the board's read fails, and fill in when a later one succeeds"
 
     fold_rounds() {
         page_js - --search '?fixture=1' 2>&1 <<'JS'
