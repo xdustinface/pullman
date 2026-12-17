@@ -52,10 +52,12 @@ EVENTS = (
     "workflow",
     "workflow.now",
     "tasks",
+    "queued",
 )
 COMMANDS = (
     "send",
     "steer",
+    "unqueue",
     "interrupt",
     "background",
     "stop_workflow",
@@ -73,6 +75,7 @@ DECISIONS = ("accept", "accept_session", "decline", "cancel")
 PAGE_COMMANDS = (
     "send",
     "steer",
+    "unqueue",
     "interrupt",
     "background",
     "stop_workflow",
@@ -121,6 +124,9 @@ class AgentDriver(Protocol):
 
     def steer(self, text: str) -> None:
         """Adds `text` to the running turn."""
+
+    def unqueue(self, item: str) -> None:
+        """Withdraws the message `item` of the last `queued` event before the agent takes it."""
 
     def interrupt(self) -> None:
         """Stops the running turn. Does nothing when no turn runs."""
@@ -188,6 +194,8 @@ def dispatch(driver: AgentDriver, command: dict) -> object:
         return driver.send(arg("text"), command.get("skill") or None)
     if name == "steer":
         return driver.steer(arg("text"))
+    if name == "unqueue":
+        return driver.unqueue(arg("item"))
     if name == "stop_workflow":
         return driver.stop_workflow(arg("item"))
     if name == "stop_task":

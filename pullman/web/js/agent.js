@@ -10,8 +10,8 @@
 // What differs between the agents. The view names these and nothing else.
 const AGENT_SPECS = {
   claude: {
-    name: "Claude", sigil: "/", busySend: "Queue", busyHint: "Sent when this turn ends",
-    busyNote: "A message now is sent once this turn ends.",
+    name: "Claude", sigil: "/", busySend: "Queue", busyHint: "Sent at Claude's next step",
+    busyNote: "A message now is sent at Claude's next step.",
     modes: [["default", "Ask before acting"], ["acceptEdits", "Accept edits"], ["plan", "Plan only"],
       ["auto", "Auto"], ["dontAsk", "Refuse unless allowed"], ["bypassPermissions", "Never ask"]],
     modeTitle: "Permission mode, from the next turn",
@@ -90,7 +90,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", startedAt: 0, turns: [], reqs: {}, order: [], usage: null, limits: null, limitsAt: {}, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [] };
+  const m = { state: "idle", startedAt: 0, turns: [], reqs: {}, order: [], usage: null, limits: null, limitsAt: {}, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [] };
   const tools = {}, msgs = {};
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -119,8 +119,9 @@ function agentFold(events, sent) {
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
         flowsLost(m, ev.at);
-        // Claude's background tasks end with its process.
+        // Claude's background tasks and the messages it queued end with its process.
         m.tasks = [];
+        m.queued = [];
       }
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
@@ -202,6 +203,8 @@ function agentFold(events, sent) {
       m.skills = ev.skills || [];
     } else if (ev.type === "tasks") {
       m.tasks = ev.tasks || [];
+    } else if (ev.type === "queued") {
+      m.queued = ev.messages || [];
     } else if (ev.type === "notice") {
       // A notice between turns follows the turn before it, so a newer turn never reads as its cause.
       // One logged while the process is down or starting comes from starting it again, so `held`
@@ -1362,6 +1365,13 @@ function agentViewLive() {
   return !!AGENT_VIEW && AGENT_VIEW.pr === PRVIEW && frontView() === "prview" && PR_TAB === "session";
 }
 
+/* Drops one message `text` from those the view holds as queued. Returns whether it held one. */
+function agentUnhold(v, text) {
+  const at = v.queued.indexOf(text);
+  if (at >= 0) v.queued.splice(at, 1);
+  return at >= 0;
+}
+
 /* Takes events from the driver. One already held, by `seq`, is skipped, so history
    and the live stream may overlap. */
 function agentEvents(list) {
@@ -1373,15 +1383,22 @@ function agentEvents(list) {
   v.events.push(...fresh);
   // A queued message leaves the composer once the agent takes it. A sent one stands in
   // as the prompt until the agent echoes it, a turn ends without the echo, or the agent stops.
+  let listed = v.m.queued;
   for (const ev of fresh) {
     // History logged while the agent starts is older than the message sent.
     if (ev.backfill) continue;
     if (ev.type === "message" && ev.role === "user") {
-      const at = v.queued.indexOf(ev.text);
-      if (at >= 0) v.queued.splice(at, 1);
+      agentUnhold(v, ev.text);
       v.sent = null;
+    } else if (ev.type === "queued") {
+      // The agent's own list takes over from the copy the view held meanwhile.
+      for (const q of ev.messages) if (!listed.some(old => old.item === q.item)) agentUnhold(v, q.text);
+      listed = ev.messages;
     } else if (ev.type === "turn.end") v.sent = null;
-    else if (ev.type === "state" && (ev.state === "exited" || ev.state === "error")) v.sent = null;
+    else if (ev.type === "state" && (ev.state === "exited" || ev.state === "error")) {
+      v.sent = null;
+      v.queued = [];
+    }
   }
   v.m = agentFold(v.events, v.sent);
   // A caret the view put in the composer, with nothing typed since, gives way to a request,
@@ -1465,8 +1482,21 @@ function agentDraw(v) {
   el("agv-hint").hidden = asking;
   el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
   agentRenderUsage();
-  el("agv-queued").hidden = !v.queued.length;
-  el("agv-queued").innerHTML = v.queued.map(t => `<div class="agquiet">Queued: <b>${esc(t)}</b></div>`).join("");
+  agentDrawQueued(v);
+}
+
+/* Draws the messages waiting for the agent. Only one the agent listed can be removed. */
+function agentDrawQueued(v) {
+  const box = el("agv-queued");
+  const row = (text, button = "") => `<div class="agquiet">Queued: <b>${esc(text)}</b>${button}</div>`;
+  const html = v.m.queued.map(q => row(q.text,
+    `<button class="rbtn tiny" data-agact="unqueue" data-item="${esc(q.item)}" title="Take this message back before ${esc(v.spec.name)} reads it">Remove</button>`))
+    .concat(v.queued.map(text => row(text))).join("");
+  box.hidden = !html;
+  // Redrawn only on a change, so a redraw between press and release never loses a click.
+  if (box.dataset.html === html) return;
+  box.innerHTML = html;
+  box.dataset.html = html;
 }
 
 /* The status line's count of what runs in the background, which opens their list. */
@@ -1674,18 +1704,17 @@ async function agentCommand(command) {
   }
   toast(said, null, true);
   // A message the agent never took leaves the queue above the composer, or the turn.
-  const at = command.command === "steer" ? v.queued.indexOf(command.text) : -1;
-  if (at >= 0) v.queued.splice(at, 1);
+  const unheld = command.command === "steer" && agentUnhold(v, command.text);
   const unsent = command.command === "send" && v.sent && v.sent.text === command.text;
   if (unsent) {
     v.sent = null;
     v.m = agentFold(v.events);
   }
-  if ((at >= 0 || unsent) && AGENT_VIEW === v) agentRender();
+  if ((unheld || unsent) && AGENT_VIEW === v) agentRender();
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
-   the running turn. Claude takes a steered message once the turn ends, so it waits in
+   the running turn. Claude takes a steered message between two steps, so it waits in
    the composer until then. */
 function agentSubmit(text) {
   const v = AGENT_VIEW;
@@ -1807,6 +1836,8 @@ function agentAct(act, data = {}) {
       for (const item of items) agentCommand({ command: "stop_task", item });
     }
     agentRender(true);
+  } else if (act === "unqueue") {
+    agentCommand({ command: "unqueue", item: data.item });
   } else if (act === "restart" && agentOutdated(v)) {
     switchView(v.session, "agent", true);
   } else if (act === "reveal") {
@@ -1891,7 +1922,7 @@ function agentRenderSkills() {
 function agentSentTexts(v) {
   const typed = v.events.filter(ev => ev.type === "message" && ev.role === "user")
     .map(agentSentBy).filter(m => !m.from).map(m => m.text);
-  return typed.concat(v.queued).filter((t, i, all) => t !== all[i - 1]);
+  return typed.concat(v.m.queued.map(q => q.text), v.queued).filter((t, i, all) => t !== all[i - 1]);
 }
 
 const ROW_MIRROR_STYLES = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "wordSpacing",

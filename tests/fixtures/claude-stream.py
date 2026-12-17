@@ -7,8 +7,8 @@
 Each script line is `{"dir": "in" | "out", "msg": ...}`. An "in" message is printed as soon as it
 comes up. An "out" one is what the client must send next: the same type, the same control request
 subtype, or an answer to the same request of ours. Request ids the client picks are carried into
-our answers, and the conversation id the client passes replaces the recorded one. A client message
-that does not match ends the run with exit status 3 and the reason on stderr.
+our answers, and the conversation id and message uuids it passes replace the recorded ones. A
+client message that does not match ends the run with exit status 3 and the reason on stderr.
 
 --record appends the arguments, `PYTHONPATH` and the board's environment, then every client
 message, to FILE. --then-die prints TEXT to stderr and exits 1 when the script ends, instead of
@@ -53,6 +53,8 @@ def mismatch(want: dict, got: dict) -> str | None:
     seen = json.dumps(got)[:200]
     if got.get("type") != want.get("type"):
         return f"expected {want.get('type')}, got {seen}"
+    if "uuid" in want and "uuid" not in got:
+        return f"expected a uuid, got {seen}"
     if (
         want["type"] == "control_request"
         and got["request"].get("subtype") != want["request"]["subtype"]
@@ -95,10 +97,13 @@ def main() -> None:
         None,
     )
 
+    # What the client picked for itself, by what the recording holds in its place.
+    picked = {recorded: conversation} if recorded and conversation else {}
+
     def send(msg: dict) -> None:
         text = json.dumps(msg, separators=(",", ":"))
-        if recorded and conversation:
-            text = text.replace(recorded, conversation)
+        for old, new in picked.items():
+            text = text.replace(old, new)
         sys.stdout.write(text + "\n")
         sys.stdout.flush()
 
@@ -119,6 +124,7 @@ def main() -> None:
                 die(why)
             if want["type"] == "control_request":
                 ids[want["request_id"]] = got["request_id"]
+            picked.update({want[key]: got[key] for key in ("uuid",) if key in want})
             continue
         if want.get("type") == "control_response" and want["response"]["request_id"] in ids:
             answered = {**want["response"], "request_id": ids[want["response"]["request_id"]]}

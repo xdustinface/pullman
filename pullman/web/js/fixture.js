@@ -1322,6 +1322,10 @@ function agentFixtureReply(view, cmd) {
     ev("message", { turn, item: `${turn}-prompt`, role: "user", text: cmd.text });
   } else if (cmd.command === "steer" && view.agent === "codex" && cur) {
     ev("message", { turn: cur.id, item: `steer-${seq + 1}`, role: "user", text: cmd.text });
+  } else if (cmd.command === "steer") {
+    ev("queued", { messages: [...m.queued, { item: `queued-${seq + 1}`, text: cmd.text }] });
+  } else if (cmd.command === "unqueue") {
+    ev("queued", { messages: m.queued.filter(q => q.item !== cmd.item) });
   }
   return out;
 }
