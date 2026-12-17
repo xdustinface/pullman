@@ -2105,7 +2105,7 @@ LIMITED='⏺ Agent "Reproduce duplicate computer pairing" failed: Agent terminat
     Continuing automatically at 6am · Esc to cancel · /usage-credits to continue now
   Model: Opus 5.5 | Ctx Used: 22.0% | Weekly: 100.0% | ⎇ dev
   ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 6 agents'
-out=$(REST="$REST" LIMITED="$LIMITED" DRAFT="$DRAFT" py "
+out=$(REST="$REST" LIMITED="$LIMITED" DRAFT="$DRAFT" LIMIT_MENU="$LIMIT_MENU" py "
 import json, os, threading, time, types, pathlib
 from datetime import datetime, timezone
 from pullman import account_mover, account_watch, backends, sessions, account_moves as m
@@ -2206,6 +2206,17 @@ deadline = time.time() + 5
 while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
 print('realscreen', got['waiting'].get('rocket-pr-1'), moved, [t[:2] for t in typed][-1:])
 
+# Stopped on Claude's own limit menu, which reads as a choice: the turn was cut off, not asking.
+m.record_switch('menu', 'work', now=switch_at + 3.5)
+started['rocket-pr-1'] = 4000.0
+moved.clear(); typed.clear()
+server.account_watch.limits_checked_at = 0.0
+shown = dict(facts, **{'rocket-pr-1': (False, 0.0, os.environ['LIMIT_MENU'])})
+got = account_mover.advance_account_move(server, Engine(), live, shown, {n: None for n in names})
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-1'): time.sleep(0.02)
+print('limitmenu', moved, [t[2] == account_mover.CARRY_ON_PROMPT for t in typed if t[0] == 'prompt'])
+
 # Cut off and open in the board: stalled until it moves, so it moves while read.
 m.record_switch('open', 'work', now=switch_at + 4)
 started['rocket-pr-1'] = 4000.0
@@ -2262,6 +2273,8 @@ expect "once ['rocket-pr-1'] False" "a session cut off again after its revival i
 expect "left already restarted once since the last switch, so it is left alone" "and the page says so"
 expect "realscreen restarting now ['rocket-pr-1'] [('prompt', 'rocket-pr-1')]" \
 	"a session waiting to continue after a usage limit, with notifications queued and its agents dead, is moved and told to carry on"
+expect "limitmenu ['rocket-pr-1'] [True]" \
+	"one stalled on the limit menu is told to carry on, not to ask a question again"
 expect "reader restarting now ['rocket-pr-1'] [('prompt', 'rocket-pr-1')]" \
 	"a cut-off session open in the board is moved anyway and told to carry on, since it is stalled until it moves"
 expect "draft a prompt is typed into it but not sent True" "while a prompt typed into a cut-off session still holds it"

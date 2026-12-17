@@ -343,6 +343,7 @@ def move_in_background(
     A `driven` session resumes through a new driver, which starts a new agent. The session
     stays claimed until the prompt is sent, so nothing else types into it first. A session
     `asking` the user something loses the question in the restart, so it is told to ask again.
+    `carry_on` wins over `asking`, since the menu a cut-off session shows is the limit's own.
     `stop_at` stamps the `needs-input` stop a converge run rests on, see `open_stop`. It is
     recorded as asked again on every restart, so the poll never presses that question.
     """
@@ -381,7 +382,7 @@ def move_in_background(
                 move_session(engine, sess, repo_root, launched_in, agent_command)
                 was_asking = asking
             account_moves.settle(moved=[sess.name])
-            prompt = REASK_PROMPT if was_asking else CARRY_ON_PROMPT if carry_on else None
+            prompt = CARRY_ON_PROMPT if carry_on else REASK_PROMPT if was_asking else None
             if stop_at is not None:
                 # The poll skips a recorded stop. This restart either asks the question again or
                 # caught the session at rest, with the question dismissed or answered.
