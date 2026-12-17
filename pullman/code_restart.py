@@ -111,6 +111,8 @@ def _restart(server, engine, sess: sessions.Session, stop_at: float | None) -> N
             launch = resume_launch(
                 server.board.cfg.repo_root, sess.pr, sess.kind, engine, server.drivers
             )
+            if not launch.cwd.is_dir():
+                raise ActionError("the folder its conversation ran in is gone")
             driver.check_host()
             # Judged last, since the check can take a while. Whoever sends a prompt marks the
             # session as heard from before looking for the claim, so the prompt is seen here or

@@ -2599,6 +2599,17 @@ logged("tool.start", {"title": "CronCreate", "kind": "tool"})
 if poll() or server.code_watch.tried:
     raise SystemExit("a session that set itself a timer was restarted")
 logged("state", {"state": "starting"})
+meta = agent_driver.load_meta(name)
+removed = home / "removed-tree"
+stray = launching._conversation_path(removed, cid)
+stray.parent.mkdir(parents=True, exist_ok=True)
+stray.write_text(json.dumps({"cwd": str(removed)}) + "\n")
+agent_driver.save_meta(name, {**meta, "cwd": str(removed)})
+if poll() or new.state() != "idle" or server.code_watch.tried != {name} or server.code_watch.failed:
+    raise SystemExit("a session whose folder is gone was ended")
+stray.unlink()
+agent_driver.save_meta(name, meta)
+server.code_watch.tried.clear()
 new.host_argv = [sys.executable, "-c", "import no_such_module"]
 if poll() or new.state() != "idle" or server.code_watch.tried != {name} or server.code_watch.failed:
     raise SystemExit("code that does not load ended the session")
