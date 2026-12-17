@@ -176,7 +176,7 @@ def _park_card(item: dict, drivers=None) -> list[str]:
     Refused while the session moves to another account, since the move would start it again.
     """
     if account_moves.is_moving(str(item.get("session") or "")):
-        raise ActionError("that session is restarting on the new account — try again shortly", 409)
+        raise ActionError("that session is restarting, try again shortly", 409)
     return park_sessions(backends.current(), lambda s: s.name == item.get("session"), drivers)
 
 
@@ -217,7 +217,7 @@ def _todo_start(
     first_time = not item.get("started_at")
     name = sessions.session_name(item["id"], "work")
     if account_moves.is_moving(name):
-        raise ActionError("that session is restarting on the new account — try again shortly", 409)
+        raise ActionError("that session is restarting, try again shortly", 409)
     # Work sessions run in the main checkout, never the board's own root, so
     # their transcripts are filed where every board looks. `resuming` is read
     # first because `_launch_command` silently starts fresh when nothing is found.
@@ -316,9 +316,7 @@ def start_ask(
     engine = engine if engine is not None else backends.current()
     name = sessions.fixed_name(sessions.ASK_KIND)
     if account_moves.is_moving(name):
-        raise ActionError(
-            "the ask session is restarting on the new account, try again shortly", 409
-        )
+        raise ActionError("the ask session is restarting, try again shortly", 409)
     home = todos.main_checkout(repo_root)
     brief = _brief(sessions.ASK_KIND)
     driven = opens_in_driver(name, fresh, engine, drivers)
@@ -372,9 +370,7 @@ def start_coordinator(
     if not engine.available():
         raise ActionError("no session backend is installed, so the board cannot hold sessions", 409)
     if account_moves.is_moving(sessions.fixed_name(sessions.COORD_KIND)):
-        raise ActionError(
-            "the coordinator is restarting on the new account, try again shortly", 409
-        )
+        raise ActionError("the coordinator is restarting, try again shortly", 409)
     home = todos.main_checkout(repo_root)
     command, where = _claude_command(
         sessions.COORD_ID,
@@ -485,7 +481,7 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
         raise ActionError("that session is not open — open it first, then run this", 409)
     # Not overridable by `force`: a prompt sent during a restart is lost.
     if account_moves.is_moving(name):
-        raise ActionError("that session is restarting on the new account — try again shortly", 409)
+        raise ActionError("that session is restarting, try again shortly", 409)
     if not force:
         pr, kind = sessions.parse_name(name)
         ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))

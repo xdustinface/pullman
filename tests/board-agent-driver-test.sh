@@ -2466,6 +2466,127 @@ if board.running(name) is not new or len(why) != 1 or "could not be set up" not 
 new.stop()
 print("ok")'
 
+probe "a Claude host on older code is restarted once at rest, on its conversation and mode, and never over work or twice" "$LAUNCH"'
+import shutil, types
+from pullman import account_mover, account_moves, account_watch, code_restart, error_retry
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+account_mover.WORK_QUIET_SECONDS = 0
+code_restart.print = lambda *args, **kwargs: None
+name = "rocket-pr-7"
+current = [sys.executable, "-m", "pullman.agenthost"]
+copy = home / "older-code"
+shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__"))
+boot = f"import sys, runpy; sys.path.insert(0, {str(copy)!r}); runpy.run_module(\"pullman.agenthost\", run_name=\"__main__\", alter_sys=True)"
+board = Drivers({"claude": {"timeout": 5, "host_argv": [sys.executable, "-c", boot]}})
+press("open", board=board)
+board.options["claude"].pop("host_argv")
+old = board.running(name)
+# A board that restarted on new code holds the old host through a driver that starts new ones.
+old.host_argv = current
+cid = workflow.claude_id("7", "main")
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+os.utime(saved, (time.time() - 60, time.time() - 60))
+agent_driver.save_meta(name, {**agent_driver.load_meta(name), "mode": {"permission_mode": "plan"}})
+settled(old, "idle")
+child = []
+def table():
+    root = board.root(name)
+    return [{"pid": root, "ppid": 1, "command": "python3 -m pullman.agenthost"}, {"pid": root + 100000, "ppid": root, "command": "claude -p"},
+            *({"pid": root + 100001, "ppid": root + 100000, "command": c} for c in child)]
+account_moves.process_table = table
+home_board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=WORK), forget_sessions=lambda: None)
+server = types.SimpleNamespace(board=home_board, drivers=board, account_watch=account_watch.Watch(),
+                               error_retry=error_retry.Watch(), code_watch=code_restart.Watch())
+live = [sessions.Session(name=name, pr="7", kind="main", touched=0.0)]
+def poll(facts=None, waiting=1.0, pulls={}):
+    """Runs one check and returns whether it restarted the session."""
+    before = board.running(name)
+    server.code_watch.checked_at = 0.0
+    code_restart.advance(server, engine, live, facts or board.facts(time.time()), {name: waiting}, pulls, time.time())
+    end = time.time() + 20
+    while account_moves.is_moving(name) and time.time() < end:
+        time.sleep(0.02)
+    return board.running(name) is not before
+# The log of the session as its host would go on writing it. Only the board reads these lines.
+def logged(kind, fields):
+    with agent_driver.log_path(name).open("a") as out:
+        out.write(json.dumps({"seq": 10**6, "at": 0, "session": name, "type": kind, **fields}) + "\n")
+def refuse(what, **args):
+    if poll(**args) or board.running(name) is not old or server.code_watch.tried:
+        raise SystemExit("a session was restarted " + what)
+
+for state in ("working", "waiting_approval", "waiting_input"):
+    refuse("while " + state, facts={name: (state, 500.0)})
+refuse("just after it finished", waiting=None)
+refuse("on a merged pull request", pulls={"7": {"state": "MERGED"}})
+child.append("/bin/zsh -c cargo build")
+refuse("over a background build")
+child.clear()
+logged("workflow", {"run": "wf_1", "status": "running"})
+refuse("over a workflow")
+logged("workflow", {"run": "wf_1", "status": "completed"})
+logged("tasks", {"tasks": [{"item": "a", "kind": "agent", "title": "Review"}]})
+refuse("over a subagent")
+logged("tasks", {"tasks": []})
+server.account_watch.cut_off = {name: account_watch.CUT_ACTIVE}
+refuse("after a usage limit stopped it")
+server.account_watch.cut_off = {}
+server.error_retry.current = {name}
+refuse("while its API error is retried")
+server.error_retry.current = set()
+account_moves.begin("work", [name])
+refuse("while an account move is owed")
+account_moves.settle(done=[name])
+code = server.code_watch.code
+server.code_watch.code = {**code, next(iter(code)): "older"}
+refuse("by a board that runs older code itself")
+server.code_watch.code = code
+account_mover.WORK_QUIET_SECONDS = 5
+os.utime(saved, (time.time() - 60, time.time() - 60))
+board.add(name, old, time.time() - 60)
+stale = board.facts(time.time())
+board.touch(name)
+refuse("after a message its agent has not logged yet", facts=stale)
+account_mover.WORK_QUIET_SECONDS = 0
+
+host, before = old.host_pid(), len(started())
+if not poll():
+    raise SystemExit("a session at rest on older code was not restarted")
+new, args = board.running(name), started()[-1]["argv"]
+if len(started()) != before + 1 or new.conversation != cid or flag(args, "--resume") != cid or new.outdated():
+    raise SystemExit("the restart resumed " + repr(args))
+if flag(args, "--permission-mode") != "plan" or said():
+    raise SystemExit("the restart changed the mode or sent a prompt: " + repr((args, said())))
+try:
+    os.kill(host, 0)
+    raise SystemExit("the old host still runs")
+except ProcessLookupError:
+    pass
+settled(new, "idle")
+if poll():
+    raise SystemExit("a current session was restarted")
+
+# Still on older code after its one try, it is left alone until the board runs again.
+board.outdated = lambda session: True
+if poll():
+    raise SystemExit("a session was restarted twice")
+server.code_watch.tried.clear()
+logged("tool.start", {"title": "CronCreate", "kind": "tool"})
+if poll() or server.code_watch.tried:
+    raise SystemExit("a session that set itself a timer was restarted")
+logged("state", {"state": "starting"})
+new.host_argv = [sys.executable, "-c", "import no_such_module"]
+if poll() or new.state() != "idle" or server.code_watch.tried != {name} or server.code_watch.failed:
+    raise SystemExit("code that does not load ended the session")
+server.code_watch.tried.clear()
+new.host_argv = current
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn", "--refuse", "no login")["claude"])))
+if not poll() or board.running(name) is not None or not server.code_watch.failed:
+    raise SystemExit("a start that failed was not noticed")
+print("ok")'
+
 probe "with the agent view chosen, the ask session runs through a driver with its brief, resumes, starts a fresh chat and moves to a terminal and back, asking first while busy" "$LAUNCH$TERMINALS"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
 board = Drivers({"claude": {"timeout": 5}})

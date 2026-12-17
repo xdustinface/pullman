@@ -309,9 +309,7 @@ def session_action(
     # would create a duplicate.
     name = sessions.session_name(pr, spec["kind"])
     if account_moves.is_moving(name):
-        raise ActionError(
-            f"#{pr}'s session is restarting on the new account — try again shortly", 409
-        )
+        raise ActionError(f"#{pr}'s session is restarting, try again shortly", 409)
     replacing = spec["fresh"] or bool(wanted_cid)
     driven = opens_in_driver(name, replacing, engine, drivers)
     if not driven:
@@ -464,7 +462,7 @@ def switch_view(
     if already and not restart:
         return
     if account_moves.is_moving(name):
-        raise ActionError("the session is restarting on the new account, try again shortly", 409)
+        raise ActionError("the session is restarting, try again shortly", 409)
     if view == "terminal":
         refuse_without_terminals(engine)
     ending = "restart it" if restart else "move it"

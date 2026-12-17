@@ -178,6 +178,12 @@ class Drivers:
             self._drivers[session] = driver
             self._last[session] = last or time.time()
 
+    def touch(self, session: str) -> None:
+        """Counts `session` as heard from now, before its agent logs what it was just sent."""
+        with self._changed:
+            if session in self._drivers:
+                self._last[session] = time.time()
+
     def get(self, session: str) -> AgentDriver | None:
         with self._changed:
             return self._drivers.get(session)
@@ -322,12 +328,17 @@ class Drivers:
             "mode": meta.get("mode") or {},
         }
         if isinstance(driver, ClaudeDriver):
-            if driver.outdated():
+            if self.outdated(session):
                 found["outdated"] = True
             commands = driver.host_commands()
             if commands is not None:
                 found["commands"] = commands
         return found
+
+    def outdated(self, session: str) -> bool:
+        """Whether `session` runs in a Claude host on older code than the board's package."""
+        driver = self.running(session)
+        return isinstance(driver, ClaudeDriver) and driver.outdated()
 
     def root(self, session: str) -> int | None:
         """Returns the pid at the root of the processes running `session`, or None.

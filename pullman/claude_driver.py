@@ -1317,6 +1317,15 @@ def list_models(claude: list[str], timeout: float = START_TIMEOUT) -> list[dict]
     return _models(reply.get("response") or {})
 
 
+def _host_env() -> dict[str, str]:
+    """Returns the environment a host starts with, which finds this package wherever it runs."""
+    env = dict(os.environ)
+    env[HOST_PYTHONPATH] = env.get("PYTHONPATH", "")
+    root = str(Path(__file__).resolve().parent.parent)
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env[HOST_PYTHONPATH]) if p)
+    return env
+
+
 class ClaudeDriver:
     """The board's handle on one Claude session, whose conversation runs in its host process."""
 
@@ -1483,6 +1492,27 @@ class ClaudeDriver:
 
     # -- the host -------------------------------------------------------------
 
+    def check_host(self) -> None:
+        """Raises `AgentError` when a new host could not load its code.
+
+        Asked before a working host is ended, so broken code on disk does not end its session.
+        """
+        try:
+            proc = subprocess.run(  # noqa: S603 - argv chosen by the board, never the page
+                [*self.host_argv, "--help"],
+                capture_output=True,
+                text=True,
+                cwd=socket_path(self.session).parent,
+                env=_host_env(),
+                timeout=START_TIMEOUT,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise AgentError(f"the Claude host's code could not be tried: {exc}") from exc
+        if proc.returncode != 0:
+            said = proc.stderr.strip().splitlines() or ["no reason given"]
+            raise AgentError(f"the Claude host's code fails to load: {said[-1]}")
+
     def _start_host(
         self, cwd: Path, conversation: str | None, model: str | None, mode: dict | None
     ) -> None:
@@ -1501,11 +1531,6 @@ class ClaudeDriver:
             argv += ["--model", model]
         if mode:
             argv += ["--mode", json.dumps(mode)]
-        env = dict(os.environ)
-        env[HOST_PYTHONPATH] = env.get("PYTHONPATH", "")
-        # The host imports this package, wherever the board runs it from.
-        root = str(Path(__file__).resolve().parent.parent)
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env[HOST_PYTHONPATH]) if p)
         with open(sock_path.with_suffix(".host.log"), "ab") as errors:
             try:
                 proc = subprocess.Popen(  # noqa: S603 - argv chosen by the board, never the page
@@ -1516,7 +1541,7 @@ class ClaudeDriver:
                     # `python -m` puts its cwd ahead of `PYTHONPATH`, so a `pullman/` folder in
                     # the session's directory would replace the board's package in the host.
                     cwd=sock_path.parent,
-                    env=env,
+                    env=_host_env(),
                     start_new_session=True,
                 )
             except OSError as exc:

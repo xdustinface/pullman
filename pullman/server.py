@@ -42,6 +42,7 @@ from . import (
     attention,
     backends,
     backlog,
+    code_restart,
     conversations,
     coordinator,
     drivers,
@@ -242,6 +243,7 @@ class BoardServer(ThreadingHTTPServer):
         self.background_checked_at = 0.0
         self.account_watch = account_watch.Watch()
         self.error_retry = error_retry.Watch()
+        self.code_watch = code_restart.Watch()
         # The argv the board execs once it stops serving, and what it runs.
         self.restart: tuple[list[str], str] | None = None
         self.restart_lock = threading.Lock()
@@ -1682,6 +1684,11 @@ class BoardHandler(BaseHTTPRequestHandler):
             board.forget_sessions()
             self._json(HTTPStatus.OK, {"ok": True, "session": name, **drivers.describe(name)})
             return
+        # Marked before the wait, so a restart about to begin sees the session was used.
+        drivers.touch(name)
+        deadline = time.monotonic() + MOVE_ATTACH_WAIT
+        while account_moves.is_moving(name) and time.monotonic() < deadline:
+            time.sleep(0.05)
         if command == "send" and drivers.running(name) is None:
             if engine.exists(name):
                 raise ActionError("that session runs in a terminal now, open it there", 409)

@@ -18,6 +18,7 @@ from . import (
     agents,
     backends,
     backlog,
+    code_restart,
     conversations,
     error_retry,
     labels,
@@ -261,6 +262,15 @@ def poll(server) -> dict:
     # A session the board is getting going again after an API error waits on nobody.
     for name in error_retry.advance(server, engine, live_sessions, facts, waiting, now):
         waiting[name] = None
+    code_restart.advance(
+        server,
+        engine,
+        [s for s in live_sessions if s.name in driver_facts and s.name not in facts],
+        driver_facts,
+        waiting,
+        by_pr,
+        now,
+    )
     work_attention = {
         s.pr: waiting[s.name]
         for s in live_sessions
