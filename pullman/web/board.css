@@ -2773,7 +2773,7 @@ a.rbtn { text-decoration: none; }
 .bucket.stale .prcard .steps { display: none; }
 
 /* The steps: fixed cells, so each fact sits in the same place down a column. */
-.steps { display: grid; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surf); }
+.prcard .steps { display: grid; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surf); }
 .step { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 9px 7px; border: 0;
   border-left: 1px solid var(--line); background: none; color: inherit; text-align: left; font: inherit; }
 .step:first-child { border-left: 0; }
