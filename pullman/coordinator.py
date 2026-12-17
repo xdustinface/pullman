@@ -17,6 +17,7 @@ import re
 import shutil
 import threading
 import time
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 
@@ -340,7 +341,7 @@ def read_report() -> dict | None:
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\s+(.*)$")
 
 
-def remember_pass(memory: dict, now: float, kind: str, woke: list[str] = ()) -> None:
+def remember_pass(memory: dict, now: float, kind: str, woke: Sequence[str] = ()) -> None:
     """Records a pass the board started (`start`, `pass` or `heartbeat`) and what woke it."""
     entry = {"at": now, "kind": kind, "woke": list(woke)}
     memory["passes"] = [*(memory.get("passes") or []), entry][-PASS_HISTORY:]
@@ -475,6 +476,11 @@ def tell(text: str, engine: object | None = None, now: float | None = None) -> c
 # -- the session ----------------------------------------------------------------
 
 
+def last_pass_at(memory: dict) -> float:
+    """When the session was last woken: its last pass, or its last start if that is later."""
+    return max([memory.get("passed_at") or 0.0, *(memory.get("spawns") or [])])
+
+
 def step(state: str, memory: dict, now: float, every: float, heartbeat: float, moved: bool) -> str:
     """spawn, backoff, pass or wait: what to do about the coordinator this tick.
 
@@ -486,7 +492,7 @@ def step(state: str, memory: dict, now: float, every: float, heartbeat: float, m
         return "spawn" if now >= trunkred.next_spawn_at(spawns, now) else "backoff"
     if state != "resting":
         return "wait"
-    gap = now - max([memory.get("passed_at") or 0.0, *spawns])
+    gap = now - last_pass_at(memory)
     if gap >= heartbeat or (moved and gap >= every):
         return "pass"
     return "wait"
@@ -519,7 +525,7 @@ def _merging(merge: bool) -> str:
 
 
 def launch_message(
-    lines: dict[str, str], checkout: Path, machine: list[str] = (), merge: bool = False
+    lines: dict[str, str], checkout: Path, machine: Sequence[str] = (), merge: bool = False
 ) -> str:
     ordered = [lines[pr] for pr in sorted(lines, key=int, reverse=True)]
     return (
@@ -535,7 +541,9 @@ def launch_message(
     )
 
 
-def pass_message(moved: list[str], total: int, machine: list[str] = (), merge: bool = False) -> str:
+def pass_message(
+    moved: list[str], total: int, machine: Sequence[str] = (), merge: bool = False
+) -> str:
     if not moved and machine:
         return (
             f"Coordinator machine pass.{_machine(list(machine))}\nNo pull request changed. "
@@ -707,8 +715,7 @@ def _supervise(board: object, engine: object | None, now: float | None) -> dict:
         "held": held_back(pulls, lines) if merge else [],
         "pending": len(actionable),
         "passed_at": memory.get("passed_at"),
-        "heartbeat_at": max([memory.get("passed_at") or 0.0, *(memory.get("spawns") or [])])
-        + heartbeat_seconds(cfg, memory, mergeable),
+        "heartbeat_at": last_pass_at(memory) + heartbeat_seconds(cfg, memory, mergeable),
         "next_spawn_at": trunkred.next_spawn_at(memory.get("spawns") or [], now),
         "error": memory.get("error"),
         "machine": live,
