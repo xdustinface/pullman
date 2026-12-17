@@ -95,6 +95,12 @@ const COORD_STATE = {
 };
 const LEFT_ALONE = { draft: "in draft", "no worktree": "without a worktree", dormant: "dormant",
   "taken back": "taken back", stacked: "stacked on another branch" };
+/* How many pull requests the coordinator watches and which it leaves alone, as plain text. */
+function coordScopeLine(sup) {
+  if (sup.in_scope == null) return "";
+  const alone = Object.entries(sup.left_alone || {}).map(([why, n]) => `${n} ${LEFT_ALONE[why] || why}`);
+  return `${sup.in_scope} in scope.` + (alone.length ? ` Left alone: ${alone.join(", ")}.` : "");
+}
 function coordLine(c, now) {
   if (!c) return null;
   const sup = c.supervisor || {};
@@ -120,9 +126,8 @@ function coordLine(c, now) {
     const which = held.filter(h => h.why === why).map(h => `#${h.pr}`).join(", ");
     lines.push(`Reviewed but cannot merge: ${which}. ${why[0].toUpperCase()}${why.slice(1)}.`);
   }
-  const alone = Object.entries(sup.left_alone || {}).map(([why, n]) => `${n} ${LEFT_ALONE[why] || why}`);
-  if (sup.in_scope != null)
-    lines.push(`${sup.in_scope} in scope.` + (alone.length ? ` Left alone: ${alone.join(", ")}.` : ""));
+  const scope = coordScopeLine(sup);
+  if (scope) lines.push(scope);
   if (sup.error) lines.push(`Last start failed: ${sup.error}`);
   if (sup.passed_at) lines.push(`Last pass ${fmtShort(now - sup.passed_at)} ago.`);
   lines.push("Click to open the coordinator.");

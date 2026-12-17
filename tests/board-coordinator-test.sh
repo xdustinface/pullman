@@ -251,7 +251,7 @@ COORD_FOLD.set(990, false); COORD_FOLD.set(900, true);
 console.log("folded", (coordPasses().match(/cvpass open/g) || []).length, text(coordPasses()).includes("Hold #7."));
 COORD_LOG = [{ at: 800, kind: "start", woke: ["#7 conflicts with dev: rebase it"], lines: [] }];
 console.log("fresh-start", text(coordPasses()).includes("#7 conflicts with dev: rebase it"));
-console.log("scope", coordScope({ supervisor: { in_scope: 4, left_alone: { draft: 2, stacked: 1 } } }));
+console.log("scope", coordScopeLine({ in_scope: 4, left_alone: { draft: 2, stacked: 1 } }), "|", coordScopeLine({}) || "none");
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
 expect "ready Ready to merge, in this order Merging is on, so it merges these itself, one at a time, on its next pass. 1 #8 Eight Merge 2 #7 Seven Second, after #8. head abcdef123 Merge #9 is held: a staging test is owed. #5: Converging." "ready pull requests show in the merge order, each with its note, then what is held and the other notes"
@@ -269,7 +269,7 @@ expect "titles Woken: #7 conflicts | Woken by 2 changes | Heartbeat | Your messa
 expect "passes 1 true true" "only the newest pass starts open, and a quiet one says it did nothing"
 expect "folded 1 false" "the reader can fold the newest and open an older one"
 expect "fresh-start true" "a start that a change caused lists that change"
-expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch." "the footer says what it watches and what it leaves alone"
+expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch. | none" "the footer says what it watches and what it leaves alone, and nothing before the first read"
 
 JS="$WORK/coord-act.js"
 cat >"$JS" <<'PAGEJS'

@@ -68,7 +68,7 @@ function renderCoordView() {
   coordDraw("cv-needs", coordNeeds(c), node => restoreCoordInputs(node, active));
   coordDraw("cv-said", coordSaid(c, t));
   coordDraw("cv-passes", coordPasses());
-  coordDraw("cv-scope", coordScope(c));
+  coordDraw("cv-scope", esc(coordScopeLine(c.supervisor || {})));
   loadCoordLog(c);
 }
 
@@ -219,13 +219,6 @@ function coordPasses() {
     return row + `<div class="cvpassbody">${said}${woke}${lines ? `<ul class="cvlines">${lines}</ul>` : ""}</div>`;
   }).join("");
   return head + `<div class="cvpasses">${rows}</div>`;
-}
-
-function coordScope(c) {
-  const sup = c.supervisor || {};
-  if (sup.in_scope == null) return "";
-  const alone = Object.entries(sup.left_alone || {}).map(([why, n]) => `${n} ${LEFT_ALONE[why] || why}`);
-  return `${sup.in_scope} in scope.` + (alone.length ? ` Left alone: ${esc(alone.join(", "))}.` : "");
 }
 
 /* Reads its passes again once it has passed or reported since the last read. */
