@@ -16,6 +16,7 @@ use serde_json::json;
 
 use crate::auth::{self, Secrets, TOKEN_HEADER, TOKEN_PARAM};
 use crate::boards::{self, Board};
+use crate::machine::Machine;
 use crate::proxy::{self, Body, Upstream};
 
 /// How long a board the host started may take to claim its lock before it is started again.
@@ -35,6 +36,7 @@ pub(crate) struct Host {
     pub(crate) logs: PathBuf,
     /// When the host last started each board.
     pub(crate) started: Mutex<HashMap<String, Instant>>,
+    pub(crate) machine: Arc<Machine>,
 }
 
 pub(crate) async fn handle(
@@ -85,6 +87,7 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
             StatusCode::OK,
             &json!({ "boards": boards::scan(&host.state_root) }),
         ),
+        (&Method::GET, "/host/api/machine") => machine_route(host).await,
         (&Method::POST, "/host/api/start") => start_route(req, host).await,
         _ => match path.strip_prefix("/b/").map(|rest| rest.split_once('/')) {
             // The page loads its files relative to its own path, so that path ends in a slash.
@@ -159,6 +162,17 @@ async fn board_route(
     match proxy::forward(&host.client, req, name, live, tail).await {
         Ok(res) => res,
         Err(why) => error(StatusCode::BAD_GATEWAY, &why),
+    }
+}
+
+async fn machine_route(host: &Host) -> Response<Body> {
+    let machine = host.machine.clone();
+    match tokio::task::spawn_blocking(move || machine.read()).await {
+        Ok(reading) => json_response(StatusCode::OK, &reading),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("reading the machine failed: {e}"),
+        ),
     }
 }
 

@@ -4,6 +4,7 @@
 
 mod auth;
 mod boards;
+mod machine;
 mod proxy;
 mod server;
 
@@ -28,12 +29,15 @@ use tokio::net::TcpListener;
 
 use crate::auth::Secrets;
 pub use crate::auth::TOKEN_PARAM;
+use crate::machine::Machine;
 use crate::server::Host;
 
 /// Below the range boards take their ports from (8700 to 8849), so the host never takes one's.
 const DEFAULT_PORT: u16 = 8699;
 /// The host's own directory under the state root. A board's name never starts with a dot.
 const HOST_DIR: &str = ".host";
+/// What the host reads the machine by, beside every board's personal config file.
+const MACHINE_CONFIG: &str = ".config/pullman/machine.toml";
 
 /// What claiming the host found: this process now serves, or another host already does.
 pub enum Claim {
@@ -69,6 +73,7 @@ pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
     let url = format!("http://127.0.0.1:{port}/?{}={}", TOKEN_PARAM, secrets.token);
     note(&mut lock, &url).map_err(|e| format!("the host's lock file: {e}"))?;
     let host = Arc::new(Host {
+        machine: Arc::new(Machine::new(home.join(MACHINE_CONFIG), state_root.clone())),
         state_root,
         port,
         secrets,

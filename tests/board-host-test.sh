@@ -204,4 +204,150 @@ expect "second 0 True" "a second host points at the first rather than starting"
 expect "private 0o600 0o600" "the host's token and lock are readable by their owner only"
 expect "stopped on SIGTERM 0" "the host stops cleanly on SIGTERM"
 
+section "the machine, read once by the host"
+# One pool directory and one process table, read by a board and by the host. The two must
+# draw the same panels. The holders are live processes, and every time is far from a mark.
+M="$T/machine"
+mkdir -p "$M/build" "$M/analyzer" "$M/sims" "$M/bin" "$M/repo"
+sleep 600 & HOLDER=$!
+sleep 600 & ANALYZER=$!
+NOW=$(date +%s)
+printf '%s\n%s\napp build\n/w/worktrees/feat-a\nfeat-a\n' "$HOLDER" "$((NOW - 10000))" >"$M/build/slot-1"
+printf '2000000000\n%s\ngone build\n' "$((NOW - 50))" >"$M/build/slot-2"
+printf '%s\n%s\npush suite\n1\n/w/worktrees/feat-b\nfeat-b\n3\nv=2\n' "$$" "$((NOW - 30))" >"$M/build/wait-$$"
+printf '2000000001\n%s\nlate\n0\n' "$((NOW - 20))" >"$M/build/wait-2000000001"
+printf '%s\n' "2026-12-01T10:00:00 release pid=1 slot=1 hold=100s label=app build branch=x" \
+    "2026-12-01T11:00:00 release pid=2 slot=1 hold=140s label=app build branch=y" >"$M/build/history.log"
+printf '%s\n%s\nlint\n' "$ANALYZER" "$((NOW - 5000))" >"$M/analyzer/slot-1"
+printf '%s\n%s\niPhone 15\n' "$HOLDER" "$((NOW - 60))" >"$M/sims/lease-sim-1"
+cat >"$M/bin/ps" <<EOF
+#!/bin/sh
+cat <<'TABLE'
+  PID  PPID  %CPU ELAPSED      TIME    RSS COMMAND
+    1     0   0.0 10-00:00:00 1:00.00  1000 /sbin/launchd
+  100     1   0.0 01:00:00  0:01.00  2000 /usr/bin/login -fpl dev
+  101   100   0.0 01:00:00  0:01.00  2000 -zsh
+$HOLDER   101   0.0 03:00:00  0:01.00  1000 bash lane
+  110 $HOLDER 250.0 10:00  5:00.00  4096 cargo build --manifest-path /w/worktrees/feat-a/Cargo.toml
+  111   110 120.0 09:00  20:00.00 8192 rustc --crate-name x
+  120     1   0.0 02:00:00  0:00.10  1024 cargo test
+  130   101 300.0 05:00  1:00.00  4096 cargo build --release
+  300     1   1.0 01:00:00  1:00.00  3000 java -cp x GradleDaemon
+  400     1   0.0 01:00:00  0:00.10  1000 /Applications/Xcode.app/Contents/MacOS/Xcode
+  401   400  80.0 05:00  1:00.00  4096 XCBBuildService
+$ANALYZER     1   0.3 02:00:00  0:00.50  1000 bash analyzer
+TABLE
+EOF
+chmod +x "$M/bin/ps"
+POOLS="
+[[pools]]
+@KIND@
+name = \"build\"
+dir = \"$M/build\"
+total = 4
+reserve = 1
+
+[[pools]]
+@KIND@
+name = \"analyzer\"
+dir = \"$M/analyzer\"
+total = 2
+long_hold_seconds = 180
+
+[[pools]]
+kind = \"leases\"
+name = \"sims\"
+dir = \"$M/sims\"
+fields = [\"pid\", \"epoch\", \"model\"]
+
+[processes]
+cache_seconds = 600
+alert_unslotted = 1
+
+[[processes.interactive_apps]]
+name = \"Xcode\"
+match = [\"Xcode.app/Contents/MacOS/Xcode\"]
+services = [\"XCBBuildService\"]
+"
+# A board's pool names its kind, where machine.toml lets a lane pool leave it out.
+printf 'name = "parity"\nrepo_root = "%s"\n%s' "$M/repo" "${POOLS//@KIND@/kind = \"slots\"}" >"$M/board.toml"
+POOLS="${POOLS//@KIND@/}"
+MACHINE_TOML="$HOME/.config/pullman/machine.toml"
+mkdir -p "$(dirname "$MACHINE_TOML")"
+
+out=$(HOST_BIN="$HOST_BIN" PARITY_DIR="$M" MACHINE_TOML="$MACHINE_TOML" POOLS="$POOLS" PATH="$M/bin:$PATH" \
+    PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import json, os, pathlib, subprocess, time, urllib.request
+
+M = pathlib.Path(os.environ["PARITY_DIR"])
+config = pathlib.Path(os.environ["MACHINE_TOML"])
+board = subprocess.run(
+    ["python3", "-m", "pullman", "--config", str(M / "board.toml"), "--dump-state"],
+    capture_output=True, text=True, timeout=120,
+)
+if board.returncode:
+    print("board failed", board.stderr)
+board = json.loads(board.stdout)["panels"]
+
+host = subprocess.Popen([os.environ["HOST_BIN"], "--port", "0", "--no-open"], stderr=subprocess.PIPE, text=True)
+base, token = host.stderr.readline().split(" at ", 1)[1].strip().split("/?t=")
+
+
+def machine():
+    req = urllib.request.Request(base + "/host/api/machine", headers={"X-Board-Token": token})
+    with urllib.request.urlopen(req) as res:
+        return json.loads(res.read())["machine"]
+
+
+print("absent", machine())
+config.write_text("[[pools]]\nname = 3\n")
+broken = machine()["panels"]
+print("broken", broken["lanes"]["present"], broken["lanes"]["ok"], str(config) in (broken["lanes"]["error"] or ""))
+config.write_text(os.environ["POOLS"])
+for _ in range(100):
+    hosted = machine()["panels"]
+    if hosted["processes"]["ts"] is not None:
+        break
+    time.sleep(0.1)
+
+# The board's queue controls are its own, and the load and pressure change between readings.
+DROPPED = {"ts", "stale", "control"}
+LOAD = {"load", "load_per_core", "pressure", "level", "level_reason", "condition"}
+
+
+def plain(value, key=None):
+    if isinstance(value, dict):
+        drop = DROPPED | (LOAD if key == "processes" else set())
+        return {k: plain(v, k) for k, v in value.items() if k not in drop}
+    if isinstance(value, list):
+        return [plain(v) for v in value]
+    return value
+
+
+for name in ("lanes", "history", "lanes_extra", "pools", "processes"):
+    ours, theirs = plain(board[name], name), plain(hosted[name], name)
+    if name == "processes":
+        ours["data"] = plain(ours["data"], "processes")
+        theirs["data"] = plain(theirs["data"], "processes")
+    print("same", name, ours == theirs)
+    if ours != theirs:
+        print(json.dumps(ours, sort_keys=True))
+        print(json.dumps(theirs, sort_keys=True))
+data = hosted["processes"]["data"]
+print("read", len(hosted["lanes"]["data"]["slots"]), [w["rank"] for w in hosted["lanes"]["data"]["waiters"]],
+      sorted(data["lane_activity"]), data["lane_activity"]["analyzer"]["1"]["wedged"],
+      [b["kind"] for b in data["interactive"]], data["active_count"])
+host.terminate()
+host.wait(timeout=10)
+PY
+)
+{ kill "$HOLDER" "$ANALYZER" && wait "$HOLDER" "$ANALYZER"; } 2>/dev/null
+expect "absent None" "without machine.toml the host reads nothing, and each page keeps its board's reading"
+expect "broken True False True" "a machine.toml that cannot be read is named in the lanes panel"
+for name in lanes history lanes_extra pools processes; do
+    expect "same $name True" "the host draws the $name panel exactly as a board does"
+done
+expect "read 4 [1, None] ['analyzer', 'build'] True ['terminal'] 0" \
+    "with the lanes, the queue, each pool's lane activity, and a person's build in the free reserved lane"
+
 finish
