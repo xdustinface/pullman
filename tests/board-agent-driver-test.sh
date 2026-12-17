@@ -325,8 +325,8 @@ driver = CodexDriver("rocket-sk-1", **argvs("skills"))
 saved = []
 driver.listener = lambda e: e["type"] == "skills" and saved.append(agent_driver.offered_skills().get("codex"))
 driver.open(pathlib.Path("/work/rocket"))
-wait_for(driver, "the changed list", lambda e: e["type"] == "skills" and e["skills"][0]["name"] == "changelog")
-skill = lambda name, said: {"name": name, "description": said, "kind": "skill"}
+wait_for(driver, "the changed list", lambda e: e["type"] == "skills" and e["skills"][0]["name"] == "changelog" and len(saved) == 2)
+skill =lambda name, said: {"name": name, "description": said, "kind": "skill"}
 rest = [skill("skill-creator", "Create or update a skill"), skill("pages:write-page", "Create and edit content with native page tools")]
 first = [skill("release-notes", "Draft release notes from the merged pull requests."), skill("plan", "Plan a change through a short interview, then file it as an issue."), *rest]
 second = [skill("changelog", "Write the changelog entry for the change."), skill("plan", "Plan a change the way this repo does."), first[0], *rest]
