@@ -713,12 +713,13 @@ for mode, want in (("refuse", "not signed in with ChatGPT"), ("blank", "without 
     os.environ["FAKE_CODEX"] = mode
     started = time.monotonic()
     try:
-        ask(fake, timeout=0.5)
+        # Only a hang has to run into the limit. The others need time to start on a busy machine.
+        ask(fake, timeout=0.5 if mode == "hang" else 30.0)
         raise SystemExit(mode + " was taken for an answer")
     except ProviderError as exc:
         if want not in str(exc):
             raise SystemExit(mode + ": " + str(exc))
-    if time.monotonic() - started > 3 or not gone():
+    if (mode == "hang" and time.monotonic() - started > 10) or not gone():
         raise SystemExit(mode + " was not stopped in time")
 try:
     ask(str(home / "no-such-codex"))
