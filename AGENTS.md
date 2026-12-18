@@ -7,6 +7,7 @@ Pullman is a local ops board for a GitHub repo: build lanes, the PR queue, workt
 ## Working here
 
 - One branch and one PR per issue, each in its own worktree under `.claude/worktrees/`.
+- Before a design round, read [the design guidance](design/taste.md). Record each round in its own file under `design/rounds/` as described there. This replaces the design-variations rule's instruction to append to and trim a shared log.
 - Conventional-commit types (`build chore ci docs feat fix refactor test`) as commit prefix, branch prefix and PR title.
 - The code imports itself with relative imports only, so it runs the same from the clone and from an install. Files the code reads at run time (`web/`, `prompts/`, `shell/`, `attach-session.sh`, `board.example.toml`) sit inside the package and are listed as package data.
 - The page is `pullman/web/index.html` (markup only), `pullman/web/board.css` and classic scripts in `pullman/web/js/`, loaded in order by plain `<script src>` tags with no build step. Their top-level names are shared globals across the files. `web/js/fixture.js` loads only with `?fixture=1`, and the page opens from disk that way. The server sends a Content-Security-Policy with `script-src 'self'`, so no inline script and no `on…=` attribute, in markup or in HTML built by the scripts.
