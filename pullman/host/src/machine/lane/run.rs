@@ -270,7 +270,7 @@ impl Runner {
 
     /// One look at the queue under the pool's lock: claims a lane when it is this run's turn.
     fn step(&self, priority: &mut u8, rank_epoch: &mut f64) -> Result<Step, Leave> {
-        let _held = lock::acquire(self.pool.dir()).map_err(Leave::Failed)?;
+        let _held = lock::acquire(self.pool.dir(), lock::WAIT_MAX).map_err(Leave::Failed)?;
         self.pool.reap();
         let ticket = self.pool.ticket(self.pid);
         if !ticket.exists() {
