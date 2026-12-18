@@ -10,6 +10,7 @@
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -172,6 +173,8 @@ pub(super) fn open_page(url: &str, env: &HashMap<String, String>) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
+        // Else a Ctrl-C meant for the host would also reach a browser it started.
+        .process_group(0)
         .spawn();
     // Waited on apart, so it leaves no zombie behind.
     if let Ok(mut child) = spawned {
@@ -779,7 +782,11 @@ exit 1
         let script = dir.join("browser");
         fs::write(
             &script,
-            format!("#!/bin/sh\necho \"$@\" >> {}\n", opened.display()),
+            // Ends in 1 when the opener leads a process group of its own.
+            format!(
+                "#!/bin/sh\ngroup=$(/bin/ps -o pgid= -p $$)\necho \"$@\" $((group == $$)) >> {}\n",
+                opened.display()
+            ),
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
@@ -802,7 +809,10 @@ exit 1
         lines.sort();
         assert_eq!(
             lines,
-            ["--new https://x.example/a?b=c", "https://x.example/a?b=c"]
+            [
+                "--new https://x.example/a?b=c 1",
+                "https://x.example/a?b=c 1"
+            ]
         );
         fs::remove_dir_all(&dir).unwrap();
     }
