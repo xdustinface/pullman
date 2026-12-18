@@ -43,6 +43,7 @@ from . import (
     backends,
     backlog,
     code_restart,
+    config,
     conversations,
     coordinator,
     drivers,
@@ -107,6 +108,10 @@ from .snapshot import HISTORY_LIMIT, Board, branch_history
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
 TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret
+# The desktop app opens its first page with its key in this parameter.
+APP_PARAM = "app"
+# Never a board's cookie name, which holds no hyphen.
+APP_COOKIE = "pullman-app"
 # Several times per waiter poll, so the board takes a freed lane before a queued
 # build that re-checks every few seconds claims it.
 LANE_CAP_TICK_SECONDS = 0.25
@@ -374,29 +379,30 @@ class BoardHandler(BaseHTTPRequestHandler):
         supplied = self.headers.get(TOKEN_HEADER) or (query.get(TOKEN_PARAM) or [""])[0]
         if supplied and hmac.compare_digest(supplied, self.server.token):
             return True
-        return hmac.compare_digest(self._session_cookie(), self.server.session)
+        return hmac.compare_digest(self._cookie(self.server.cookie), self.server.session)
 
-    def _session_cookie(self) -> str:
-        """Returns this board's session cookie as the browser sent it, or empty."""
+    def _cookie(self, wanted: str) -> str:
+        """Returns cookie `wanted` as the browser sent it, or empty."""
         raw = self.headers.get("Cookie") or ""
         for part in raw.split(";"):
             name, _, value = part.strip().partition("=")
-            if name == self.server.cookie:
+            if name == wanted:
                 return value
         return ""
 
     def _session_header(self) -> dict:
-        """Returns the `Set-Cookie` header for the cookie that replaces the URL token.
+        """Returns the `Set-Cookie` header for the cookie that replaces the URL token."""
+        return {"Set-Cookie": set_cookie(self.server.cookie, self.server.session)}
 
-        No `Secure` flag, because the board is plain HTTP and such a cookie would not
-        be set.
+    def _from_app(self, key: str | None) -> bool:
+        """Whether the page is asked for by the desktop app, or by the host in front of it.
+
+        The host sends the token in its header, which a browser's navigation cannot carry.
         """
-        return {
-            "Set-Cookie": (
-                f"{self.server.cookie}={self.server.session}; "
-                "HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000"
-            )
-        }
+        header = self.headers.get(TOKEN_HEADER) or ""
+        if header and hmac.compare_digest(header, self.server.token):
+            return True
+        return bool(key) and same(self._cookie(APP_COOKIE), key)
 
     def _host_ok(self) -> bool:
         host = (self.headers.get("Host") or "").strip().lower()
@@ -558,19 +564,41 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _locked_page(self) -> None:
         self._send(HTTPStatus.UNAUTHORIZED, self.LOCKED.encode("utf-8"), "text/html; charset=utf-8")
 
+    # In the look of the host's own pages. The redirect that led here set the session cookie,
+    # so the board's files load.
+    DESKTOP_ONLY = """<!doctype html><html lang=en><meta charset=utf-8>
+<title>Pullman is set to open only in the desktop app</title>
+<link rel=stylesheet href=board.css>
+<script src=board-theme.js></script><script src=js/theme.js></script>
+<main class=hostpage><h1>Pullman is set to open only in the desktop app</h1>
+<p>This browser is not the Pullman app, so the board is not shown here.
+Open the Pullman app instead.</p>
+<p>To open Pullman in a browser again, remove <code>only = true</code> under <code>[desktop]</code>
+in <code>{path}</code>.</p></main>
+"""
+
     def _page(self, query: dict) -> None:
+        key = state.app_key()
+        given = (query.get(APP_PARAM) or [""])[0]
         # A URL token is exchanged for the cookie and redirected away, so the secret
-        # leaves the address bar and history.
-        if (query.get(TOKEN_PARAM) or [""])[0]:
+        # leaves the address bar and history. The desktop app's key is exchanged the same way.
+        if (query.get(TOKEN_PARAM) or [""])[0] or given:
             # Keeps the rest of the query, such as which pull request or theme to open.
-            rest = {k: v for k, v in query.items() if k != TOKEN_PARAM}
+            rest = {k: v for k, v in query.items() if k not in (TOKEN_PARAM, APP_PARAM)}
             tail = urlencode(rest, doseq=True)
             self.send_response(HTTPStatus.FOUND)
             self.send_header("Location", f"/?{tail}" if tail else "/")
             for name, value in self._session_header().items():
                 self.send_header(name, value)
+            if key and given and same(given, key):
+                self.send_header("Set-Cookie", set_cookie(APP_COOKIE, key))
             self.send_header("Content-Length", "0")
             self.end_headers()
+            return
+        if config.desktop_only() and not self._from_app(key):
+            body = self.DESKTOP_ONLY.format(path=config.USER_CONFIG_DIR / config.MACHINE_FILE)
+            csp = {"Content-Security-Policy": CONTENT_SECURITY_POLICY}
+            self._send(HTTPStatus.FORBIDDEN, body.encode(), "text/html; charset=utf-8", csp)
             return
         try:
             body = PAGE.read_bytes()
@@ -2145,6 +2173,19 @@ class BoardHandler(BaseHTTPRequestHandler):
 
 def mint_token() -> str:
     return secrets.token_urlsafe(24)
+
+
+def same(supplied: str, secret: str) -> bool:
+    """Compares in constant time. As bytes, since text a caller sent may not be ASCII."""
+    return hmac.compare_digest(supplied.encode("utf-8", "replace"), secret.encode("utf-8"))
+
+
+def set_cookie(name: str, value: str) -> str:
+    """Returns a `Set-Cookie` value for the board's cookies.
+
+    No `Secure` flag, because the board is plain HTTP and such a cookie would not be set.
+    """
+    return f"{name}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000"
 
 
 def session_cookie_name(board: str) -> str:

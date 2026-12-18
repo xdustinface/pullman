@@ -1,5 +1,6 @@
 //! `machine.toml`: the pools and the process rules the host reads the machine by. Its
-//! `[[pools]]` and `[processes]` take the keys a board's config takes for them.
+//! `[[pools]]` and `[processes]` take the keys a board's config takes for them. Its
+//! `[desktop]` says whether the page opens only in the desktop app.
 
 use std::env;
 use std::fs;
@@ -134,6 +135,18 @@ pub(super) fn load(path: &Path, state_root: &Path) -> Result<Option<MachineConfi
     };
     let base = path.parent().unwrap_or(Path::new("/"));
     parse(&raw, path, base, state_root).map(Some)
+}
+
+/// Whether `[desktop] only` keeps the page to the desktop app. A missing file, or one that is
+/// not TOML, leaves it off, so a typo never locks a browser user out.
+pub(super) fn desktop_only(path: &Path) -> bool {
+    fs::read_to_string(path).is_ok_and(|raw| desktop_only_in(&raw))
+}
+
+fn desktop_only_in(raw: &str) -> bool {
+    raw.parse::<Table>().is_ok_and(|table| {
+        table.get("desktop").and_then(|d| d.get("only")) == Some(&Value::Boolean(true))
+    })
 }
 
 fn parse(
@@ -416,6 +429,25 @@ mod tests {
         assert_eq!(cfg.pools[2].dir, Path::new("/cfg/${PULLMAN_UNSET_VAR}/x"));
         assert_eq!(expand_home("~"), home);
         assert_eq!(expand_home("~other/x"), "~other/x");
+    }
+
+    #[test]
+    fn only_desktop_only_set_to_true_keeps_the_page_to_the_app() {
+        assert!(desktop_only_in("[desktop]\nonly = true\n"));
+        assert!(desktop_only_in(
+            "[[pools]]\nname = 3\n[desktop]\nonly = true\n"
+        ));
+        for off in [
+            "",
+            "[desktop]\nonly = false\n",
+            "[desktop]\nonly = \"yes\"\n",
+            "desktop = true\n",
+            "only = true\n",
+            "[desktop]\nonly = true\n[",
+        ] {
+            assert!(!desktop_only_in(off), "{off:?}");
+        }
+        assert!(!desktop_only(Path::new("/nonexistent/machine.toml")));
     }
 
     #[test]

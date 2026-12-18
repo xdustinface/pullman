@@ -2,8 +2,9 @@
 //! running outside the lanes, served at `/host/api/machine` in the shape a board's snapshot
 //! gives its `lanes`, `history`, `lanes_extra`, `pools` and `processes` panels.
 //!
-//! What to read comes from `~/.config/pullman/machine.toml`. Without that file the host
-//! reads nothing, and each repo's page keeps its own board's reading.
+//! What to read comes from `~/.config/pullman/machine.toml`. Without that file, or with one
+//! that lists no pools and no processes, the host reads nothing, and each repo's page keeps its
+//! own board's reading.
 //!
 //! The host also keeps each lane pool's cap, the count of lanes builds may use, for every repo.
 
@@ -63,13 +64,13 @@ impl Machine {
         }
     }
 
-    /// Returns `{"machine": null}` without a `machine.toml`, else the machine's panels.
-    /// Reads files and may wait on a lock, so it runs off the async workers.
+    /// Returns `{"machine": null}` when `machine.toml` names nothing to read, else the
+    /// machine's panels. Reads files and may wait on a lock, so it runs off the async workers.
     pub(crate) fn read(&self) -> Value {
         let now = epoch();
         let cfg = match config::load(&self.config, &self.state_root) {
-            Ok(None) => return json!({ "machine": null }),
-            Ok(Some(cfg)) => cfg,
+            Ok(Some(cfg)) if !cfg.pools.is_empty() || cfg.processes.is_some() => cfg,
+            Ok(_) => return json!({ "machine": null }),
             Err(why) => return json!({ "machine": { "panels": panels::unreadable(&why) } }),
         };
         let ps = cfg.processes.as_ref().map(|p| self.ps_entry(p.ttl, now));
@@ -145,6 +146,11 @@ impl Machine {
                     self.config.display()
                 ))
             })
+    }
+
+    /// Whether `machine.toml` keeps the page to the desktop app.
+    pub(crate) fn desktop_only(&self) -> bool {
+        config::desktop_only(&self.config)
     }
 
     /// The process table, refreshed off the request when older than `ttl`.

@@ -794,6 +794,20 @@ def load_machine(path: Path | None = None) -> MachineConfig | None:
     return MachineConfig(source=path, pools=tuple(pools), processes=processes)
 
 
+def desktop_only(path: Path | None = None) -> bool:
+    """Whether the machine's file keeps the page to the desktop app, with `[desktop] only`.
+
+    A missing file, or one that is not TOML, leaves it off, so a typo never locks a browser
+    user out.
+    """
+    try:
+        table = tomllib.loads((path or machine_path()).read_text("utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return False
+    desktop = table.get("desktop")
+    return isinstance(desktop, dict) and desktop.get("only") is True
+
+
 def _decode(raw: bytes, source: Path | None) -> dict:
     try:
         return tomllib.loads(raw.decode("utf-8"))

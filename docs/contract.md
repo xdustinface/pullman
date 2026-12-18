@@ -187,6 +187,7 @@ X-Board-Token: <the t parameter of the URL>
 - The `Host` header must be the host and port of the URL. An HTTP client sets it right when it uses the URL as given.
 - Leave out `Origin`. When it is present, it must be the board's own.
 - Bypass any HTTP proxy. The board listens on loopback.
+- `[desktop] only` in [`machine.toml`](configuration.md#only-in-the-desktop-app-desktop) keeps the page (`GET /`) to the desktop app, and never refuses this route. A browser that `pullman` or `pullman open` starts then shows a page saying so.
 
 ### Payload
 

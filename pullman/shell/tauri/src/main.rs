@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use pullman_host::APP_PARAM;
 use signal_hook::consts::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 #[cfg(target_os = "macos")]
@@ -226,6 +227,7 @@ fn first_loopback_url(text: &str) -> Option<Url> {
 /// Grants the board's own origin the one call the page makes, and loads it. The
 /// port is only known now, so the grant is made at run time for that exact origin.
 fn show_board(app: &AppHandle, url: Url) -> tauri::Result<()> {
+    let url = with_app_key(url);
     app.add_capability(
         CapabilityBuilder::new("window-drag")
             .remote(url.origin().ascii_serialization())
@@ -236,6 +238,20 @@ fn show_board(app: &AppHandle, url: Url) -> tauri::Result<()> {
         Some(window) => window.navigate(url),
         None => Ok(()),
     }
+}
+
+/// Adds the app's key to `url`, which tells the server the page opens in this app. Without the
+/// key the page still opens, unless the machine keeps it to the app.
+pub(crate) fn with_app_key(mut url: Url) -> Url {
+    match pullman_host::app_key() {
+        Ok(key) => {
+            url.query_pairs_mut().append_pair(APP_PARAM, &key);
+        }
+        Err(why) => {
+            eprintln!("pullman: the app has no key, so a page kept to it will not open: {why}")
+        }
+    }
+    url
 }
 
 pub(crate) fn fatal(app: &AppHandle, title: &str, message: &str) {

@@ -5,11 +5,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use pullman_host::{Claim, TOKEN_PARAM, claim};
+use pullman_host::{APP_PARAM, Claim, TOKEN_PARAM, claim};
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, Url, Webview, Window};
 
-use crate::{WINDOW, add_page, build_window, fatal};
+use crate::{WINDOW, add_page, build_window, fatal, with_app_key};
 
 /// The label of a repo's own window is this followed by the repo's name.
 const REPO_WINDOW: &str = "repo-";
@@ -53,7 +53,7 @@ pub(crate) fn start(app: &AppHandle, python: &'static str) {
 
 /// Grants the host's origin the calls its pages make, in every window, and loads it.
 fn show(app: &AppHandle, url: &str) -> Result<(), String> {
-    let url = Url::parse(url).map_err(|_| {
+    let url = Url::parse(url).map(with_app_key).map_err(|_| {
         "Another Pullman host is starting. Open this app again in a moment.".to_string()
     })?;
     let mut grant = CapabilityBuilder::new("host")
@@ -184,9 +184,9 @@ fn label(name: &str) -> String {
     format!("{REPO_WINDOW}{name}")
 }
 
-/// The page of repo `name` on the host at `host`, carrying the host's token so a window with a
-/// cookie store of its own is let in. Only a board's name and a view's hash are taken, so the
-/// URL never leaves the host.
+/// The page of repo `name` on the host at `host`, carrying the host's token and the app's key so
+/// a window with a cookie store of its own is let in. Only a board's name and a view's hash are
+/// taken, so the URL never leaves the host.
 fn repo_url(host: &Url, name: &str, hash: &str, pinned: bool) -> Result<Url, String> {
     if !board_name(name) {
         return Err(format!("{name:?} is not a board's name"));
@@ -197,18 +197,17 @@ fn repo_url(host: &Url, name: &str, hash: &str, pinned: bool) -> Result<Url, Str
     {
         return Err(format!("{hash:?} is not a view of the board"));
     }
-    let token = host
-        .query_pairs()
-        .find(|(key, _)| key == TOKEN_PARAM)
-        .map(|(_, value)| value.into_owned())
-        .unwrap_or_default();
     let mut url = host.clone();
     url.set_path(&format!("/b/{name}/"));
     url.query_pairs_mut().clear();
     if pinned {
         url.query_pairs_mut().append_pair("window", "pinned");
     }
-    url.query_pairs_mut().append_pair(TOKEN_PARAM, &token);
+    for param in [TOKEN_PARAM, APP_PARAM] {
+        if let Some((_, value)) = host.query_pairs().find(|(key, _)| key == param) {
+            url.query_pairs_mut().append_pair(param, &value);
+        }
+    }
     url.set_fragment(Some(hash).filter(|h| !h.is_empty()));
     Ok(url)
 }
@@ -236,23 +235,28 @@ mod tests {
     use super::*;
 
     fn host() -> Url {
-        Url::parse("http://127.0.0.1:8699/?t=tok").unwrap()
+        Url::parse("http://127.0.0.1:8699/?t=tok&app=key").unwrap()
     }
 
     #[test]
-    fn a_repo_url_stays_on_the_host_and_carries_its_token() {
+    fn a_repo_url_stays_on_the_host_and_carries_its_token_and_the_apps_key() {
         let url = |name, hash, pinned| repo_url(&host(), name, hash, pinned).map(String::from);
         assert_eq!(
             url("rocket", "", true).unwrap(),
-            "http://127.0.0.1:8699/b/rocket/?window=pinned&t=tok"
+            "http://127.0.0.1:8699/b/rocket/?window=pinned&t=tok&app=key"
         );
         assert_eq!(
             url("rocket", "pr=12/files", false).unwrap(),
-            "http://127.0.0.1:8699/b/rocket/?t=tok#pr=12/files"
+            "http://127.0.0.1:8699/b/rocket/?t=tok&app=key#pr=12/files"
         );
         assert_eq!(
             url("my-repo2", "work=fix-1.2", true).unwrap(),
-            "http://127.0.0.1:8699/b/my-repo2/?window=pinned&t=tok#work=fix-1.2"
+            "http://127.0.0.1:8699/b/my-repo2/?window=pinned&t=tok&app=key#work=fix-1.2"
+        );
+        let keyless = Url::parse("http://127.0.0.1:8699/?t=tok").unwrap();
+        assert_eq!(
+            String::from(repo_url(&keyless, "rocket", "", false).unwrap()),
+            "http://127.0.0.1:8699/b/rocket/?t=tok"
         );
         let long = "a".repeat(33);
         for name in [

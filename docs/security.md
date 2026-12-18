@@ -40,6 +40,8 @@ The cookie:
 
 It has no `Secure` flag, because the board serves plain HTTP on loopback and a secure cookie would never be sent. A new token makes every old cookie useless.
 
+`[desktop] only` in `machine.toml` keeps the page to the desktop app. The app opens each window with a key from `.app-key` under the state root (mode `0600`), which the server swaps for a cookie named `pullman-app`, with the same flags. A browser without that cookie gets a page saying so, never the board. The API still takes the token. This stops a browser opening the page by accident, not you: anyone who holds the token can read the key file too. See [Only in the desktop app](configuration.md#only-in-the-desktop-app-desktop).
+
 `PULLMAN_TOKEN` sets a token of your own, so one URL keeps working across restarts. It must be at least 16 characters, because it stays valid, and guessable, for as long as you keep it. Treat it like a password.
 
 ## The page
