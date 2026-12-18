@@ -52,13 +52,6 @@ def _own_codex_home() -> Path:
     return Path(value) if value and not account_home(value) else Path.home() / ".codex"
 
 
-def own_codex_env() -> list[str]:
-    """Returns the words after `env` that point Codex at the terminal's own login."""
-    own = str(CODEX_HOME)
-    # Codex refuses a `CODEX_HOME` that does not exist, but creates its default one.
-    return ["-u", "CODEX_HOME", *([f"CODEX_HOME={own}"] if CODEX_HOME.is_dir() else [])]
-
-
 # Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
 CODEX_HOME = _own_codex_home()
 

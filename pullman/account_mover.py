@@ -19,7 +19,6 @@ from . import (
     sessions,
     workflow,
 )
-from .accounts import checks
 from .actions.accounts import (
     conversation_file,
     move_conversation,
@@ -248,7 +247,7 @@ def adopt_outside_switch(
         else:
             roots[sess.name] = _launched(server, engine, sess.name, driver)[1]
     old += account_moves.started_before(rows, roots, at)
-    account = accounts.name(checks.known(in_use.account))
+    account = accounts.name(in_use.account)
     if account_moves.adopt_switch(at, account, old, agent):
         print(f"board: took on a switch to {account} made outside this board", flush=True)
     return rows

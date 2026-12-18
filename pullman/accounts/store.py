@@ -1,8 +1,7 @@
 """The accounts the operator added, in a list every board on the machine shares.
 
-Each added account has a folder under `root()`. For a provider with `Provider.own_login`, the
-CLI's own folder is an account too, called after its provider. It is never stored, since it
-exists without Pullman and is not Pullman's to remove.
+Each added account has a folder under `root()`. Pullman never uses the login a CLI keeps in its
+own folder, which belongs to the terminal.
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ from collections.abc import Iterator
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
-from .. import agents
 from ..agents import accounts_root as root
 from ..providers import UnreadableState, read_state, write_json
 from ..state import private_dir
@@ -39,23 +37,9 @@ class Account:
     added_at: float = 0.0
 
     @property
-    def is_default(self) -> bool:
-        return self.id == self.provider
-
-    @property
-    def home(self) -> Path | None:
-        """Returns the account's folder, or None for the CLI's own."""
-        return None if self.is_default else root() / HOMES_SUBDIR / self.provider / self.id
-
-
-def default(provider: str) -> Account:
-    """Returns the account in the CLI's own folder."""
-    return Account(provider=provider, id=provider)
-
-
-def not_ours(value: str | None) -> str | None:
-    """Returns the folder `value` names, or None for none or one inside an added account's."""
-    return value if value and not agents.account_home(value) else None
+    def home(self) -> Path:
+        """Returns the account's folder."""
+        return root() / HOMES_SUBDIR / self.provider / self.id
 
 
 def _read() -> dict:
@@ -78,30 +62,27 @@ class InUse:
     switched_at: float | None = None
 
 
-def in_use(provider: str, own_login: bool) -> InUse | None:
+def in_use(provider: str) -> InUse | None:
     """Returns the account in use, or None when the provider has none.
 
-    That is the one picked. Until one is, it is the CLI's own login when `own_login`, else the
-    first one added. Raises `UnreadableState`, since guessing would start a session on the wrong
-    account.
+    That is the one picked, or the first one added until one is. Raises `UnreadableState`, since
+    guessing would start a session on the wrong account.
     """
     picked = _read().get("in_use", {}).get(provider, {})
     mine = [a for a in added() if a.provider == provider]
     known = next((a for a in mine if a.id == picked.get("id")), None)
     if known is not None:
         return InUse(known, picked.get("at"))
-    if own_login:
-        return InUse(default(provider), picked.get("at"))
     return InUse(mine[0]) if mine else None
 
 
-def use(account: Account, own_login: bool) -> None:
+def use(account: Account) -> None:
     """Starts every later session of the account's provider on `account`, on every board.
 
     Picking the one in use again changes nothing, or boards would restart every session.
     """
     with _locked():
-        current = in_use(account.provider, own_login)
+        current = in_use(account.provider)
         if current is not None and current.account.id == account.id:
             return
         held = _read()
@@ -145,8 +126,6 @@ def drop(account: Account) -> None:
 
 def delete_home(account: Account) -> None:
     """Deletes an added account's folder. What its links point to stays."""
-    if account.is_default:
-        raise ValueError("the CLI's own folder is not Pullman's to delete")
     shutil.rmtree(account.home, ignore_errors=True)
 
 
@@ -156,7 +135,7 @@ def note(account: Account, email: str, identity: str, plan: str) -> Account:
     An account removed in the meantime stays removed.
     """
     seen = replace(account, email=email, identity=identity, plan=plan)
-    if seen != account and not account.is_default:
+    if seen != account:
         with _locked():
             _write([seen if a.id == seen.id else a for a in added()])
     return seen

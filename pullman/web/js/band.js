@@ -221,10 +221,10 @@ function accountRenewal(started, t) {
   return null;
 }
 
-const accountName = a => a.email || (a.is_default ? "Your terminal's login" : a.id);
+const accountName = a => a.email || a.id;
 
 function accountView(a, inUse, t) {
-  const v = { id: a.id, name: accountName(a), plan: a.plan || "", own: !!a.is_default, expires: a.expires_at,
+  const v = { id: a.id, name: accountName(a), plan: a.plan || "", expires: a.expires_at,
     active: a.id === inUse, state: a.state, error: a.error || "", limits: [] };
   const renews = a.state === "no_plan" ? null : accountRenewal(a.subscribed_at, t);
   v.renews = renews ? `${renews.getDate()} ${ACCOUNT_MONTHS[renews.getMonth()]}` : "";
@@ -276,7 +276,6 @@ function limitKeys(views) {
 
 function accountTitle(v, t, failed) {
   let title = [v.name, v.plan].filter(Boolean).join(", ");
-  if (v.own) title += ". The login your own terminal uses";
   if (v.renews) title += `. Renews ${v.renews}, counted monthly from when the subscription began`;
   if (v.blocked) title += `. Out of usage${v.until ? ` until ${accountDay(v.until)}` : ""}: its sessions stall until then`;
   if (v.stale) title += ". These numbers are over 35 minutes old";

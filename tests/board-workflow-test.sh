@@ -1769,7 +1769,7 @@ def ask(provider='claude', previous='old@example.org'):
     except ActionError as exc:
         return 'refused: ' + str(exc)
 print('none', ask())
-store.use(work, own_login=False)
+store.use(work)
 print('asked', ask())
 print('moves', m.pending()['account'], m.pending()['sessions'], m.last_switch()['previous'])
 print('again', ask(previous='someone else'), m.last_switch()['previous'])

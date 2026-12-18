@@ -36,6 +36,8 @@ TH = "0b9e6a52-3c1d-7e4f-9a2b-5c8d7e6f1a20"
 T1, T3 = "0b9e6a52-4d2e-7f50-8b3c-6d9e8f7a2b31", "0b9e6a52-6f40-7172-8d5e-8f1a0b9c4d53"
 UNLOADS = {"thread_unload_delay_secs": codex_driver.UNLOAD_DELAY}
 CMD = "/bin/zsh -lc '"'"'just test'"'"'"
+# The Codex account every test home has, which a Codex conversation runs on.
+ACCOUNT = agents.accounts_root() / "accounts/codex" / os.environ["PULLMAN_TEST_CODEX_ACCOUNT"]
 
 def argvs(script, refuse=False, then_exit=False):
     """Points both of the driver commands at the fake, replaying `script`."""
@@ -43,7 +45,8 @@ def argvs(script, refuse=False, then_exit=False):
     path = script if isinstance(script, pathlib.Path) else SCRIPTS / (script + ".ndjson")
     fake = [sys.executable, os.environ["FIXTURES"] + "/codex-app-server.py", str(path), "--record", str(RECORD)]
     fake += ["--then-exit"] if then_exit else []
-    return {"proxy_argv": fake + ["--ws"] + (["--refuse"] if refuse else []), "stdio_argv": fake, "timeout": 5}
+    return {"proxy_argv": fake + ["--ws"] + (["--refuse"] if refuse else []), "stdio_argv": fake, "timeout": 5,
+            "home": str(ACCOUNT)}
 
 def sent():
     return [json.loads(line) for line in RECORD.read_text().splitlines()] if RECORD.exists() else []
@@ -59,7 +62,8 @@ def answer(rpc_id):
 
 def left_by_a_board(session):
     """Leaves `session` as a board that went away holds it: idle on the thread after turn.ndjson."""
-    agent_driver.save_meta(session, {"agent": "codex", "conversation": "codex:" + TH, "cwd": "/work/rocket", "model": None, "mode": {}})
+    agent_driver.save_meta(session, {"agent": "codex", "conversation": "codex:" + TH, "cwd": "/work/rocket", "model": None, "mode": {},
+                                     "home": str(ACCOUNT)})
     log = agent_driver.EventLog(agent_driver.log_path(session))
     log.append(session, "turn.end", {"turn": T1, "status": "completed"})
     log.append(session, "state", {"state": "idle"})
@@ -185,7 +189,7 @@ for bad in ({"command": "fly"}, {"command": "send"}, {"command": "unqueue"}, {"c
     except AgentError:
         continue
     raise SystemExit("accepted " + repr(bad))
-if not isinstance(CodexDriver("rocket-pr-1"), agent_driver.AgentDriver):
+if not isinstance(CodexDriver("rocket-pr-1", home=str(ACCOUNT)), agent_driver.AgentDriver):
     raise SystemExit("the Codex driver does not meet the AgentDriver protocol")
 if not isinstance(ClaudeDriver("rocket-pr-1"), agent_driver.AgentDriver):
     raise SystemExit("the Claude driver does not meet the AgentDriver protocol")
@@ -265,7 +269,7 @@ driver.detach()
 if proc.poll() is None or driver.state() == "exited":
     raise SystemExit("a detach left the proxy running or ended the conversation")
 meta = agent_driver.load_meta("rocket-pr-7")
-if abs(meta.pop("opened_at") - time.time()) > 60 or meta.pop("home", "") is not None or meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
+if abs(meta.pop("opened_at") - time.time()) > 60 or meta.pop("home", "") != str(ACCOUNT) or meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
     raise SystemExit("meta " + repr(meta))
 print("ok")'
 
@@ -293,13 +297,14 @@ if asked("thread/loaded/list"):
     raise SystemExit("a plain stop waited for the daemon")
 print("ok")'
 
-probe "a conversation on an added account runs on a server of its own in that folder, also after a board restart" '
+probe "a conversation on an added account joins the server of that folder, also after a board restart" '
 fake = home / "codex"
 folder = agents.accounts_root() / "accounts/codex/codex-0a1b2c"
 folder.mkdir(parents=True)
 def program(script):
-    words = argvs(script)["stdio_argv"]
-    fake.write_text("#!/bin/sh\necho \"$@ $CODEX_HOME ${CODEX_ACCESS_TOKEN-}\" >>" + str(home / "ran") + "\nexec " + " ".join(map(str, words)) + "\n")
+    words = argvs(script)
+    fake.write_text("#!/bin/sh\necho \"$@ $CODEX_HOME ${CODEX_ACCESS_TOKEN-}\" >>" + str(home / "ran") + "\n"
+        + "[ \"$2\" = proxy ] && exec " + " ".join(map(str, words["proxy_argv"])) + "\nexec " + " ".join(map(str, words["stdio_argv"])) + "\n")
     fake.chmod(0o755)
 program("turn")
 os.environ["CODEX_ACCESS_TOKEN"] = "another-login"
@@ -310,11 +315,11 @@ driver.detach()
 program("resume")
 again = CodexDriver.reattach("rocket-ac-1", codex=[str(fake)], timeout=5)
 ran = (home / "ran").read_text().splitlines()
-if [line.strip() for line in ran] != ["app-server " + str(folder)] * 2:
+if [line.strip() for line in ran] != ["app-server proxy " + str(folder)] * 2:
     raise SystemExit("ran " + repr(ran))
-if (driver.transport, again.home, again.opened_at) != ("stdio", str(folder), opened):
+if (driver.transport, again.home, again.opened_at) != ("proxy", str(folder), opened):
     raise SystemExit("reattached on " + repr((driver.transport, again.home, again.opened_at, opened)))
-if any("shared daemon" in e["text"] for e in of(again, "notice")):
+if any("could not be reached" in e["text"] for e in of(again, "notice")):
     raise SystemExit("its own server was reported as a problem: " + repr(of(again, "notice")))
 again.stop()
 del os.environ["CODEX_ACCESS_TOKEN"]
@@ -511,8 +516,7 @@ started = home / "daemon-env.json"
 START = "import json, os, sys; json.dump([dict(os.environ), os.getcwd()], open(sys.argv[1], \"w\"))"
 FAIL = "import sys; sys.exit(\"Error: no start\\n\\nCaused by:\\n    the disk is full\")"
 os.environ.update(PULLMAN_SESSION="rocket-pr-1", CLAUDECODE="1", ZMX_SESSION="rocket", ROCKET="kept")
-agents.CODEX_HOME = home / "codex-daemon"
-installed = agents.CODEX_HOME / "packages" / "app-server-daemon" / "current"
+installed = ACCOUNT / "packages" / "app-server-daemon" / "current"
 
 def connect(session, code):
     started.unlink(missing_ok=True)
@@ -2518,7 +2522,7 @@ if server.account_watch.cut_off:
 from pullman.accounts import store
 gone = store.new_home("claude")
 store.save(gone)
-store.use(gone, own_login=False)
+store.use(gone)
 store.delete_home(gone)
 account_moves.begin("gone", [name])
 def move():
@@ -2897,7 +2901,7 @@ if use_real codex "the fixtures cannot be checked against its schema"; then
     probe "Codex lists the shared pull request workflow as the checkout skill pr" '
 root = pathlib.Path(os.environ["BOARD"]).resolve()
 trust = f"projects.{json.dumps(str(root))}.trust_level=\"trusted\""
-driver = CodexDriver("rocket-repo-skills", timeout=10)
+driver = CodexDriver("rocket-repo-skills", home=str(ACCOUNT), timeout=10)
 try:
     driver._spawn(["codex", "-c", trust, "app-server"], codex_driver.JsonLines, root)
     listed = driver._request("skills/list", {"cwds": [str(root)]})

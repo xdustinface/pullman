@@ -22,7 +22,6 @@ from pathlib import Path
 from .. import agents
 from ..agent_driver import JsonLines, Pipe
 from ..cache import cache_dir
-from . import store
 
 # Environment a session gives the commands it runs. A CLI started with it would take itself for
 # part of that session.
@@ -128,7 +127,7 @@ class Usage:
 
 
 class Provider(ABC):
-    """One agent vendor's accounts. `home` is an account's folder, None for the CLI's own."""
+    """One agent vendor's accounts. `home` is an account's folder."""
 
     id: str
     label: str
@@ -137,19 +136,17 @@ class Provider(ABC):
     # Variables that sign the CLI in by themselves, or point it at another folder's login,
     # whatever the folder in `home_env` holds.
     login_env: tuple[str, ...] = ()
-    # Whether sessions can run on the CLI's own login, outside any account added to Pullman.
-    own_login: bool = True
 
     @abstractmethod
     def command(self) -> list[str]:
         """Returns the words that run the vendor's CLI."""
 
     @abstractmethod
-    def login(self, home: Path | None) -> Login:
+    def login(self, home: Path) -> Login:
         """Returns who `home` is signed in as. Raises `ProviderError`."""
 
     @abstractmethod
-    def usage(self, home: Path | None) -> Usage:
+    def usage(self, home: Path) -> Usage:
         """Returns the limits of the account in `home`. Raises `ProviderError`.
 
         Asking must not use any of them up.
@@ -160,7 +157,7 @@ class Provider(ABC):
         """Returns the command that runs the vendor's own sign-in, filled in with `email`."""
 
     @abstractmethod
-    def sign_in(self, home: Path | None, email: str, browser: BrowserSignIn) -> None:
+    def sign_in(self, home: Path, email: str, browser: BrowserSignIn) -> None:
         """Runs the vendor's own sign-in until the operator finished it in the browser.
 
         Opens the vendor's page. Raises `ProviderError` when it did not finish.
@@ -178,30 +175,15 @@ class Provider(ABC):
         login stays apart. Raises `OSError`.
         """
 
-    def own_home(self) -> str | None:
-        """Returns the folder the operator's environment picks for the CLI's own login, if any.
-
-        A board started from one of its own sessions inherits that session's account folder,
-        which is never the operator's pick.
-        """
-        return store.not_ours(os.environ.get(self.home_env))
-
-    def selection(self, home: Path | None) -> dict[str, str | None]:
+    def selection(self, home: Path) -> dict[str, str | None]:
         """Returns the variables that pick the account in `home`. None is one to unset."""
-        if home is None:
-            return {self.home_env: self.own_home()}
         return {**dict.fromkeys(self.login_env), self.home_env: str(home)}
 
-    def launch_words(self, home: Path | None) -> list[str]:
-        """Returns the words that go between `env` and the CLI to run it on the account in `home`.
+    def launch_words(self, home: Path) -> list[str]:
+        """Returns the words between `env` and the CLI that run it on the account in `home`."""
+        return agents.account_words(self.id, home)
 
-        For the CLI's own login, that `env` has to drop the variables of `selection` itself.
-        """
-        if home is not None:
-            return agents.account_words(self.id, home)
-        return [f"{name}={value}" for name, value in self.selection(home).items() if value]
-
-    def env(self, home: Path | None) -> dict[str, str]:
+    def env(self, home: Path) -> dict[str, str]:
         """Returns the environment the CLI runs in to use the account in `home`."""
         selected = self.selection(home)
         env = {k: v for k, v in os.environ.items() if k not in SESSION_ENV and k not in selected}

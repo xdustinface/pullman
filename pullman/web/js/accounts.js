@@ -57,7 +57,7 @@ function accountCard(v, keys, t, flow) {
   const switching = ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed;
   const check = `<button class="linkbtn" data-acct="refresh">Check now</button>`;
   const lines = [`<span class="st"><span class="${tone}">${tone ? `<i class="dot ${tone}"></i>` : ""}${esc(words)}</span>`
-    + `${v.own ? " · your terminal's login" : ""}${v.renews && usable ? ` · renews ${v.renews}` : ""}</span>`];
+    + `${v.renews && usable ? ` · renews ${v.renews}` : ""}</span>`];
   if (v.credits) {
     lines.push(`<span class="st">${v.credits} unused limit reset${v.credits === 1 ? "" : "s"}`
       + `${v.creditsEnd ? `, ${v.credits === 1 ? "expires" : "the first expires"} ${accountDate(v.creditsEnd)}` : ""}</span>`);
@@ -74,7 +74,7 @@ function accountCard(v, keys, t, flow) {
       + (v.active ? `<span class="inuse">${TICK_SVG}In use</span>`
         : usable && !switching ? acctButton("use", v, "Use", "", "Start sessions on it, and move the running ones over") : "");
   }
-  if (!v.own && !v.active) {
+  if (!v.active) {
     act += `<button class="acctbin" data-acct="remove" data-id="${esc(v.id)}" title="Remove this account"`
       + ` aria-label="Remove ${esc(v.name)}">${BIN_SVG}</button>`;
   }

@@ -58,7 +58,6 @@ class AccountsProvider:
 def _row(account: store.Account, last: dict) -> dict:
     return {
         "id": account.id,
-        "is_default": account.is_default,
         "email": account.email or last.get("email", ""),
         "plan": account.plan or last.get("plan", ""),
         "state": last.get("state", UNCHECKED),

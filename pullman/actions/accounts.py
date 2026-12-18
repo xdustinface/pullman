@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 from .. import account_moves, accounts, agents, backends, sessions, todos, workflow
-from ..accounts import checks, store
+from ..accounts import store
 from ..providers import UnreadableState
 from .claude import (
     _brief,
@@ -96,7 +96,7 @@ def _use(_provider, account: store.Account, drivers) -> ActionResult:
     """
     kind = account.provider
     in_use = accounts.in_use(kind)
-    previous = in_use and checks.known(in_use.account)
+    previous = in_use and in_use.account
     if previous and previous.id == account.id:
         return ActionResult(True, 0, f"{accounts.name(previous)} is already in use", [])
     try:
@@ -158,7 +158,7 @@ def take_host_switch(kind: object, previous: object, drivers) -> tuple[ActionRes
         raise ActionError(str(exc), 409) from exc
     if in_use is None or in_use.switched_at is None:
         raise ActionError("no switch was made", 409)
-    name = accounts.name(checks.known(in_use.account))
+    name = accounts.name(in_use.account)
     own = account_moves.last_switch(kind)
     if own is not None and in_use.switched_at <= own["at"]:
         record = account_moves.pending() or {}

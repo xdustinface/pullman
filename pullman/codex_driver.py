@@ -6,8 +6,8 @@ carries WebSocket frames rather than JSON lines. When the proxy cannot connect, 
 an installed daemon and tries again. Failing that, it starts a private `codex app-server`, which
 speaks JSON lines over stdio, and says so in a `notice`.
 
-The shared daemon runs on the terminal's own login. A conversation on an added account always gets
-a private `codex app-server` in that account's folder.
+Each account added to Pullman has a daemon of its own, in its own folder, so a conversation runs
+on the login of the account it was opened on. The daemon's package is linked from `~/.codex`.
 """
 
 from __future__ import annotations
@@ -115,12 +115,12 @@ def client_info() -> dict:
     return {"name": "pullman", "title": "Pullman", "version": release}
 
 
-def daemon_installed() -> bool:
-    """Whether Codex's shared daemon is installed.
+def daemon_installed(home: str | None) -> bool:
+    """Whether Codex's daemon is installed for the account folder `home`.
 
     Starting one that is not installs a large package and an updater, which is left to the user.
     """
-    return (agents.CODEX_HOME / "packages" / "app-server-daemon" / "current").exists()
+    return home is not None and (Path(home) / "packages" / "app-server-daemon" / "current").exists()
 
 
 def start_daemon(argv: list[str]) -> None:
@@ -460,7 +460,10 @@ class CodexDriver(Emitter):
         instructions: str | None = None,
     ):
         self.session = checked_session(session)
-        # The folder of the added account it runs on, or None for the terminal's own login.
+        # The folder of the added account it runs on. Only a test that passes every command leaves
+        # it out.
+        if home is None and not (proxy_argv and stdio_argv):
+            raise AgentError("a Codex conversation runs on an added account, and none was given")
         self.home = home
         # When the conversation was last opened here, which a reattach does not change.
         self.opened_at = opened_at
@@ -470,8 +473,7 @@ class CodexDriver(Emitter):
         self.env = dict(env or {})
         # The developer instructions a new thread starts with. A resumed thread keeps its own.
         self.instructions = instructions
-        # Codex would otherwise take the account folder a board inherits from a session.
-        words = agents.account_words(self.agent, home) if home else ["env", *agents.own_codex_env()]
+        words = agents.account_words(self.agent, home) if home else []
         self.proxy_argv = list(proxy_argv or [*words, *codex, "app-server", "proxy"])
         self.stdio_argv = list(stdio_argv or [*words, *codex, "app-server"])
         self.daemon_argv = list(daemon_argv or [*words, *codex, "app-server", "daemon", "start"])
@@ -511,6 +513,11 @@ class CodexDriver(Emitter):
         meta = load_meta(session)
         if meta.get("agent") != agents.CODEX or not meta.get("conversation"):
             raise AgentError(f"{session} holds no Codex conversation to reattach to")
+        if not meta.get("home"):
+            raise AgentError(
+                f"{session} ran on the terminal's own Codex login, which Pullman no longer uses."
+                " Open it again to go on with it on the account in use"
+            )
         kwargs.setdefault("env", meta.get("env"))
         kwargs.update(home=meta.get("home"), opened_at=meta.get("opened_at"))
         driver = cls(session, **kwargs)
@@ -728,23 +735,19 @@ class CodexDriver(Emitter):
     def _connect(self, cwd: Path | None) -> None:
         if self._proc is not None and self._proc.poll() is None:
             return
-        reason = None
-        if self.home is None:
-            try:
-                self._join_daemon(cwd)
-                self.transport = "proxy"
-                return
-            except AgentError as exc:
-                self._close()
-                reason = exc
+        try:
+            self._join_daemon(cwd)
+            self.transport = "proxy"
+            return
+        except AgentError as exc:
+            self._close()
+            reason = exc
         try:
             self._spawn(self.stdio_argv, JsonLines, cwd)
         except AgentError:
             self._close()
             raise
         self.transport = "stdio"
-        if reason is None:
-            return
         self._emit(
             "notice",
             level="warning",
@@ -754,13 +757,13 @@ class CodexDriver(Emitter):
         )
 
     def _join_daemon(self, cwd: Path | None) -> None:
-        """Connects to the shared daemon, starting it first when it is installed but down."""
+        """Connects to the account's daemon, starting it first when it is installed but down."""
         try:
             self._spawn(self.proxy_argv, _WebSocket, cwd)
             return
         except AgentError:
             self._close()
-            if not daemon_installed():
+            if not daemon_installed(self.home):
                 raise
         start_daemon(self.daemon_argv)
         self._spawn(self.proxy_argv, _WebSocket, cwd)

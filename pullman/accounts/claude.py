@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import shlex
 import subprocess
 import time
@@ -14,7 +13,6 @@ from pathlib import Path
 from .. import agents
 from ..agent_driver import JsonLines, Pipe, is_number
 from ..providers import write_json
-from . import store
 from .base import (
     BrowserSignIn,
     Limit,
@@ -99,8 +97,6 @@ class ClaudeAccounts(Provider):
     id = agents.CLAUDE
     label = "Claude"
     home_env = "CLAUDE_CONFIG_DIR"
-    # The login in `~/.claude` belongs to the terminal, and changes with whatever signs in there.
-    own_login = False
     login_env = (
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
@@ -127,7 +123,7 @@ class ClaudeAccounts(Provider):
     def sign_in_argv(self, email: str = "") -> list[str]:
         return [*self.command(), "auth", "login", *(("--email", email) if email else ())]
 
-    def sign_in(self, home: Path | None, email: str, browser: BrowserSignIn) -> None:
+    def sign_in(self, home: Path, email: str, browser: BrowserSignIn) -> None:
         # Claude opens the page itself. The address it prints is for a browser that cannot
         # reach this machine, and ends in a code to paste back.
         said = ""
@@ -150,14 +146,9 @@ class ClaudeAccounts(Provider):
     def sign_out_argv(self) -> list[str]:
         return [*self.command(), "auth", "logout"]
 
-    def selection(self, home: Path | None) -> dict[str, str | None]:
-        found = super().selection(home)
-        if home is not None:
-            # A profile in the shared `~/.config/anthropic` signs in a folder that holds no login.
-            found["ANTHROPIC_CONFIG_DIR"] = str(home / "anthropic")
-        else:
-            found["ANTHROPIC_CONFIG_DIR"] = store.not_ours(os.environ.get("ANTHROPIC_CONFIG_DIR"))
-        return found
+    def selection(self, home: Path) -> dict[str, str | None]:
+        # A profile in the shared `~/.config/anthropic` signs in a folder that holds no login.
+        return {**super().selection(home), "ANTHROPIC_CONFIG_DIR": str(home / "anthropic")}
 
     def prepare(self, home: Path) -> None:
         own = own_folder()
@@ -166,7 +157,7 @@ class ClaudeAccounts(Provider):
         link_shared(own, home, _private)
         _share_state(home)
 
-    def login(self, home: Path | None) -> Login:
+    def login(self, home: Path) -> Login:
         try:
             # Exits 1 when signed out, and still prints the status.
             out = subprocess.run(  # noqa: S603 - the program is the configured Claude
@@ -199,7 +190,7 @@ class ClaudeAccounts(Provider):
             subscribed_at=_subscribed_at(home),
         )
 
-    def usage(self, home: Path | None) -> Usage:
+    def usage(self, home: Path) -> Usage:
         deadline = time.monotonic() + USAGE_SECONDS
         try:
             with conversation([*self.command(), *USAGE_FLAGS], self.env(home)) as lines:
@@ -225,7 +216,10 @@ def _state_path(home: Path | None) -> Path:
 
 
 def _state(home: Path | None) -> dict:
-    """Returns Claude's state for an account's folder, empty when it cannot be read."""
+    """Returns Claude's state for an account's folder, or the operator's own for None.
+
+    Empty when it cannot be read.
+    """
     try:
         state = json.loads(_state_path(home).read_text("utf-8"))
     except (OSError, ValueError):
@@ -309,7 +303,7 @@ def _take(lock: Path) -> bool:
     return False
 
 
-def _subscribed_at(home: Path | None) -> float | None:
+def _subscribed_at(home: Path) -> float | None:
     """Returns when the signed-in account's subscription began, from Claude's own notes on it."""
     profile = _state(home).get("oauthAccount")
     return _epoch(profile.get("subscriptionCreatedAt")) if isinstance(profile, dict) else None

@@ -691,7 +691,7 @@ probe "a limits check asks a short-lived app-server, and kills it whether it ans
 from pullman.accounts import ProviderError
 from pullman.accounts.codex import CodexAccounts, app_server, usage_of
 def ask(program, timeout=30.0):
-    with app_server([program], CodexAccounts().env(None), timeout) as server:
+    with app_server([program], CodexAccounts().env(agents.CODEX_HOME), timeout) as server:
         return usage_of(server.request("account/rateLimits/read"), 1.0)
 fake = str(pathlib.Path.home() / "fake-codex")
 agents.CODEX_HOME.mkdir(parents=True, exist_ok=True)
