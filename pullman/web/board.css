@@ -2273,8 +2273,8 @@ button.flowmark .to { color: var(--accent); }
 .wcol > h3 .o { color: var(--ok); }
 .wcol > .list { display: grid; gap: 7px; align-content: start; padding: 8px 8px 60px; overflow: auto; min-height: 0; }
 .wc { position: relative; display: grid; gap: 7px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line);
-  border-radius: var(--r-sm); background: var(--surf); cursor: pointer; }
-.wc:hover { border-color: var(--line2); box-shadow: var(--shadow); }
+  border-radius: var(--r-sm); background: var(--surf); cursor: pointer; transition: border-color .12s, box-shadow .12s, background .12s; }
+.wc:hover { border-color: var(--line2); box-shadow: var(--shadow); background: color-mix(in srgb, var(--ink) 4%, var(--surf)); }
 /* A card that waits for the reader keeps a faint edge in the colour of its state line. */
 .wc.ask { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 .wt { display: flex; align-items: baseline; gap: 6px; }
@@ -2301,20 +2301,22 @@ button.flowmark .to { color: var(--accent); }
   background: var(--warn-wash); color: var(--ink); }
 .ws.ask .tx { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ws.ask .rbtn { flex: none; border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); color: var(--warn); }
-/* The state line: the session's state as a dot and a word, then the stage. */
+/* The state line: the session's state as a dot and a word, and the model at the right. */
 .wst { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 11.5px; color: var(--mut); }
+.wst .wm { display: inline-flex; align-items: center; gap: 4px; min-width: 0; margin-left: auto; overflow: hidden;
+  font-size: 11px; color: var(--faint); }
+.wst .wm .plogo { flex: none; width: 11px; height: 11px; }
+.wst .wm .mn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sdot { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; color: var(--mut); }
 .sdot i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
 .sdot.run { color: var(--ok); } .sdot.run i { background: var(--ok); animation: ckpulse 1.4s ease-in-out infinite; }
 .sdot.warn { color: var(--warn); } .sdot.warn i { background: var(--warn); }
 .sdot.ended i, .sdot.idle i { background: none; box-shadow: inset 0 0 0 1.5px var(--faint); }
-/* The footer: the model and branch, with Start or Park at the right. */
+/* The footer: the facts a card is set to show, with Start at the right. */
 .wf { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; padding-top: 7px;
   border-top: 1px solid var(--line); font-size: 11px; color: var(--faint); }
 .wf .sp { flex: 1; }
 .wf .br { max-width: 100%; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wf .wm { display: inline-flex; align-items: center; gap: 4px; }
-.wf .wm .plogo { width: 11px; height: 11px; }
 .wc[draggable], .wrow[draggable] { cursor: grab; }
 /* Quiet cards, a row each under one line that folds them. */
 .wquiet { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; padding: 4px 4px 2px; border: 0;
@@ -2334,21 +2336,30 @@ button.flowmark .to { color: var(--accent); }
 .cname { margin-right: auto; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .cname:hover { color: var(--accent); }
 .ipop hr { margin: 5px 4px; border: 0; border-top: 1px solid var(--line); }
+.ipop .hint { margin-left: auto; padding-left: 14px; font-size: 11px; color: var(--faint); }
 .catfield { display: grid; gap: 4px; font-size: 12px; color: var(--mut); }
-/* How far a card is, one step each for plan, build, review and merge. */
-.stg { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--mut); white-space: nowrap; }
-.stg.waits { color: var(--warn); }
-.stg.s-merged { color: var(--merged); }
-.sb { display: inline-flex; gap: 2px; }
-.sb i { width: 9px; height: 3px; border-radius: 2px; background: var(--line2); }
-.sb i.on { background: color-mix(in srgb, var(--accent) 45%, var(--line2)); }
-.sb i.at { background: var(--accent); }
-.waits .sb i.at { background: var(--warn); }
-.s-merged .sb i.on { background: var(--merged); opacity: .75; }
-/* The pull requests a card's sessions opened. */
-.wprs { display: grid; gap: 1px; margin: 0 -4px; }
+/* The pull requests a card's sessions opened: each open one in a box, the rest counted. */
+.wprs { display: grid; gap: 5px; margin-top: 2px; }
+.wpr2 { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 3px 8px; align-items: start; padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--surf2) 60%, var(--surf)); box-shadow: 0 1px 2px rgb(0 0 0 / .06);
+  color: inherit; text-decoration: none; cursor: pointer; transition: border-color .12s, box-shadow .12s, background .12s; }
+.wpr2:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line2)); background: color-mix(in srgb, var(--ink) 11%, var(--surf));
+  box-shadow: 0 4px 14px rgb(0 0 0 / .16); }
+.wpr2:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.wpr2 .ic { display: flex; align-items: center; height: 17px; }
+.wpr2 .ic svg { width: 13px; height: 13px; margin: 0; }
+.wpr2 .ic.t-idle { color: var(--faint); }
+.wpr2 .ic.s { height: 16px; }
+.wpr2 .ic.s svg { width: 12px; height: 12px; }
+.wpr2 .tl { font-size: 12px; line-height: 17px; color: var(--ink2); overflow-wrap: anywhere; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wpr2:hover .tl { color: var(--ink); }
+.wpr2 .tl b { margin-right: 5px; font: 700 11.5px var(--mono); color: var(--ink); }
+.wpr2 .st { font-size: 11.5px; line-height: 16px; color: var(--mut); }
+.wpr2 .t-ok { color: var(--ok); } .wpr2 .t-bad { color: var(--bad); } .wpr2 .t-warn, .wpr2 .t-run { color: var(--warn); }
 .wpr, .wsum {
-  display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; padding: 2px 4px; border: 0; border-radius: 4px;
+  display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; padding: 2px 11px; border: 0; border-radius: 4px;
   background: none; color: var(--mut); font: 11.5px var(--ui); text-align: left; text-decoration: none; cursor: pointer;
 }
 .wpr:hover, .wsum:hover { background: var(--surf3); }
@@ -2357,9 +2368,9 @@ button.flowmark .to { color: var(--accent); }
 .wpr .mono { font-size: 11px; color: var(--ink2); }
 .wpr .pt { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wpr .pw { font-size: 11px; font-weight: 600; }
-.wsum { gap: 10px; }
+.wsum { gap: 8px; }
 .wsum > span:not(.car) { display: inline-flex; align-items: center; gap: 4px; }
-.wsum .ghicon { width: 12px; height: 12px; margin: 0; }
+.wsum .ghicon { width: 13px; height: 13px; margin: 0; }
 .wsum .s-merged { color: var(--merged); }
 .wsum .car { margin-left: auto; font-size: 10px; color: var(--faint); }
 .wall { max-height: 190px; overflow: auto; margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--line); }

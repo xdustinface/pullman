@@ -707,6 +707,8 @@ print("kept", settings.keys())
 first = settings.work_view()
 settings_action({"work_view": {"by": "time", "show": {"prs": 0}}})
 print("view", first, settings.work_view(), settings.load().get("work_view") == settings.work_view())
+settings.store("work_view", {"by": "time", "show": {"stage": False, "said": False}})
+print("retired", settings.work_view(), settings_action({"work_view": {"by": "time", "show": {"stage": True}}}).message, settings.work_view())
 import os, re
 page = re.search(r"const WORK_PARTS = \{(.*?)\};", open(os.environ["PKG"] + "/web/js/work.js").read(), re.S).group(1)
 print("page parts", set(re.findall(r"^  (\w+): \[", page, re.M)) == settings.WORK_PARTS)
@@ -737,6 +739,8 @@ expect "system the board follows the system appearance False" "and System, the d
 expect "palette theme saved False" "and so is the default palette"
 expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Work tab shows is stored, its stages by default"
 expect "page parts True" "the board accepts every card part the Work tab offers"
+expect "retired {'by': 'time', 'show': {'said': False}} saved {'by': 'time', 'show': {}}" \
+	"a view naming a part the card no longer has keeps its other parts, stored or sent"
 expect "queue view {'show': {}} {'show': {'said': True}}" "what the merge queue's cards show is stored"
 expect "queue parts True" "the board accepts every card part the merge queue offers"
 expect "keys ['mod+shift+enter', 'meta+w', 'f5', 'alt+,']" "a shortcut is stored in one spelling, its modifiers in order"
@@ -1919,9 +1923,9 @@ el("mqq").value = ""; renderMergeQueue();
 WORK_CARDS = api.work_cards;
 keepWorkView({ by: "time" });
 const row = id => el("work").innerHTML.split(/<div class="(?:wc |wrow")/).find(r => r.includes(`data-id="${id}"`)) || "";
-const prs = id => [...row(id).matchAll(/class="wpr"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",") || "none";
+const prs = id => [...row(id).matchAll(/class="wpr2?"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",") || "none";
 console.log("stages", ["1a2b3c4d5e6f", "2b3c4d5e6f70", "6f708192a3b4", "5e6f708192a3"].map(id =>
-  (row(id).match(/class="stg [^]*?<\/span><span>([^<]*)<|class="wrs">([^<]*)</) || [, "none"]).slice(1).find(Boolean)).join("|"));
+  (row(id).match(/class="wrs">([^<]*)</) || [, "none"])[1]).join("|"));
 console.log("state", ["1a2b3c4d5e6f", "2b3c4d5e6f70"].map(id => (row(id).match(/class="sdot (\w+)"[^>]*><i><\/i>([^<]*)/) || []).slice(1).join(":").trim()).join("|"));
 // Pinned, so it stays a full card with its pull requests rather than a quiet row.
 STATE.todos.find(t => t.id === "6f708192a3b4").pinned = true;
@@ -1935,15 +1939,24 @@ console.log("again", prs("6f708192a3b4"));
 STATE.todos.find(t => t.id === "6f708192a3b4").pinned = false;
 WORK_CARDS["2b3c4d5e6f70"] = { stage: "review", branch: "", prs: [{ number: 407, title: "feat(x)!: <b>", state: "open" },
   { number: 9, title: "t", state: "merged" }] };
-WORK_WAITS["2b3c4d5e6f70"] = { plan: true };
 renderMergeQueue();
-console.log("review", /class="stg s-review"[^]*?<\/span><span>In review</.test(row("2b3c4d5e6f70")));
-delete WORK_WAITS["2b3c4d5e6f70"];
-renderMergeQueue();
-console.log("lines", prs("2b3c4d5e6f70"), /class="pt">&lt;b&gt;</.test(row("2b3c4d5e6f70")), /class="pw /.test(row("2b3c4d5e6f70")));
+console.log("lines", prs("2b3c4d5e6f70"), /class="tl"><b>#407<\/b>&lt;b&gt;</.test(row("2b3c4d5e6f70")), /class="st t-\w+"[^>]*>\w/.test(row("2b3c4d5e6f70")));
 WORK_CARDS = {};
 renderMergeQueue();
-console.log("older", /class="stg|class="wprs/.test(el("work").innerHTML));
+console.log("older", /class="wprs/.test(el("work").innerHTML));
+const keptPulls = STATE.pulls, checks = (...states) => states.map(state => ({ name: state, state }));
+const pull = (number, extra = {}) => ({ number, base: "main", mergeable: "MERGEABLE", review: "APPROVED", check_list: checks("passed"), verdict: "verified", ...extra });
+STATE.pulls = [pull(1, { mergeable: "CONFLICTING", check_list: checks("failed") }), pull(2, { check_list: checks("failed", "failed", "running") }),
+  pull(3, { review: "CHANGES_REQUESTED", check_list: checks("running") }), pull(4, { check_list: checks("running") }), pull(5, { review: "" }), pull(6), pull(7, { base: "feat/x" }),
+  pull(8, { verdict: "unverified" }), pull(9, { check_list: [] })];
+console.log("status", [{ number: 6, state: "draft" }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 99].map(number => ({ number, state: "open" }))]
+  .map(p => workPRStatus(p).join(":")).join("|"));
+const keptSteps = STATE.project.steps;
+STATE.project.steps = [{ name: "Hygiene", check: "H" }];
+STATE.pulls = [pull(10, { check_list: checks("running"), step_checks: { H: "failed" } })];
+console.log("failed", workPRStatus({ number: 10, state: "open" }).join(":"));
+STATE.project.steps = keptSteps;
+STATE.pulls = keptPulls;
 const gh = STATE.panels.github;
 STATE.panels.github = { present: false, reason: "off" };
 renderMergeQueue();
@@ -1999,13 +2012,15 @@ JS
 	expect "work 2 true false" "a work card waiting on the reader is marked in Work too, which shows in the merge queue's place"
 	expect "search slow queries true false" "a search that finds only a work card waiting on the reader points at Needs you"
 	expect "search changelog into the docs false true" "and one that finds a card only the Work tab draws asks GitHub"
-	expect "stages Planning|Building|Merged|Not started" "a work card names its stage, and a quiet one's row its stage or that it never started"
+	expect "stages none|none|At rest|Not started" "a work card draws no stage, and a quiet one's row says its state, since its merged count says Merged"
 	expect "state warn:Plan waits for you|idle:Idle" "and its state line says what its session is doing before the stage"
 	expect "folded none true" "its finished pull requests are one line of counts"
 	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"
 	expect "again none" "and folds again"
-	expect "lines 407,9 true true" "an open one has a line with its state, and a single finished one is named rather than counted"
-	expect "review true" "a plan waiting beside an open pull request leaves the stage in review"
+	expect "lines 407,9 true true" "an open one has a box with its status, and a single finished one is named rather than counted"
+	expect "status idle:Draft|bad:Conflicts, needs a rebase|bad:2 checks failing|warn:Changes requested|run:Checks running|idle:Waiting for review|ok:Ready to merge|warn:Merge: stacked|idle:Gate: not run|ok:Ready to merge|idle:Open" \
+		"an open pull request's status is its first problem, else its review, else any unfinished step but missing checks, else ready, and one the board has not read is just open"
+	expect "failed bad:Hygiene: failed" "a failed step of the repo's own outranks running checks"
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone true true" "and without the Needs you column as well"
 	expect "land true true false false" "a pull request ready to merge is the first group of Needs you, and still counts as landable"
@@ -2050,13 +2065,12 @@ console.log("says", card("1").includes("Plan to approve.</b> The plan has <stron
   card("3").includes('<div class="ws">Columns are in.'), /Now:|Running/.test(card("2")), card("4").includes("gate failed</span>, the `lint` gate"));
 console.log("facts", card("2").includes("feat/health-check"), card("3").includes("feat/web-invoice-export"),
   card("6").includes("conversation not found"), html().includes("k tokens"));
-console.log("model", /class="plogo claude[^]*?<\/svg><\/span>Opus 5\.5<\/span>/.test(card("1")),
-  /class="plogo codex[^]*?<\/svg><\/span>gpt-6-luna</.test(card("2")), card("3").includes("Sonnet 5.5"),
+console.log("model", /class="wst">[^]*?class="plogo claude[^]*?<\/svg><\/span><span class="mn">Opus 5\.5<\/span>/.test(card("1")),
+  /class="plogo codex[^]*?<\/svg><\/span><span class="mn">gpt-6-luna</.test(card("2")), card("3").includes("Sonnet 5.5"),
   card("5").includes(">Opus</span>"), card("6").includes("plogo"), sessionModelName("claude", "claude-haiku-4-5-20251001"));
 console.log("answer", /class="ws ask"><div class="tx">[^]*?data-todo="opensession" data-id="1a2b3c4d5e6f">Review plan</.test(card("1")),
   card("3").includes("ws ask"));
-console.log("act", card("1").includes('data-todo="park"'), card("4").includes('data-todo="park"'), card("5").includes('data-todo="start"'),
-  card("5").startsWith('" data-todo="edit"'));
+console.log("act", card("1").includes('data-todo="park"'), card("5").includes('data-todo="start"'), card("5").startsWith('" data-todo="edit"'));
 console.log("prompt", card("4").split(">")[0].includes('data-todo="opensession"') && card("4").includes('<div class="wq">')
   && /<button [^>]*data-todo="workprompt" data-id="4d5e6f708192" aria-expanded="false">Show all/.test(card("4")),
   card("4").includes('<span class="tx">why is this page so slow??</span>'), card("1").includes('class="wq"'));
@@ -2070,7 +2084,7 @@ pinQuiet(false);
 const three = WORK_CARDS["3c4d5e6f7081"], keptPRs = three.prs;
 three.prs = [[1, "draft"], [2, "open"], [3, "open"], [4, "draft"], [5, "open"], [6, "merged"]].map(([number, state]) => ({ number, title: `t${number}`, state }));
 renderWork();
-const lines = () => [...card("3").matchAll(/class="wpr"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",");
+const lines = () => [...card("3").matchAll(/class="wpr2?"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",");
 console.log("capped", lines(), /wsum[^]*?\+2 more open[^]*?1 merged/.test(card("3")));
 todoAction("workprs", "3c4d5e6f7081");
 console.log("capped open", lines());
@@ -2094,16 +2108,16 @@ console.log("clear", press("clear"), el("wq").value === "", cols().split("|").le
 press("open"); console.log("open", cols());
 press("open"); console.log("all", cols().split("|").length);
 press("by", { workBy: "time" });
-console.log("time", cols(), html().includes('class="stg'));
+console.log("time", cols());
 WORK_CARDS[STATE.todos[3].id].facts.at = now() - 40 * 86400;
 STATE.todos[3].started_at = now(); renderWork();
 console.log("reopened", cols());
 press("menu", { workMenu: "show" });
 console.log("menu", el("work-menu").hidden, (el("work-menu").innerHTML.match(/aria-checked="true"/g) || []).length);
-for (const part of ["context", "subagents", "files", "turns", "prs", "stage", "said", "branch", "model", "prompt"]) press("show", { workShow: part });
+for (const part of ["context", "subagents", "files", "turns", "prs", "said", "branch", "model", "prompt"]) press("show", { workShow: part });
 console.log("parts", /152k tokens<\/span><span>6 messages<\/span><span>5 subagents<\/span><span>11 files</.test(card("3")),
   html().includes('class="wq"'),
-  html().includes('class="wpr'), html().includes('class="stg'), card("4").includes("Two queries"), card("4").includes("fix/slow-search"), html().includes("plogo"));
+  html().includes('class="wpr'), card("4").includes("Two queries"), card("4").includes("fix/slow-search"), html().includes("plogo"));
 press("menu", { workMenu: "queue" });
 const labels = () => [queueShows("labels"), queueShows("branch"), el("work-menu").innerHTML.includes('aria-checked="true" data-work-queue="labels"')].join(" ");
 console.log("queue menu", el("work-menu").hidden, labels());
@@ -2124,6 +2138,8 @@ console.log("created pinned", cols());
 todo("1").pinned = false; keepWorkView({ by: "time" });
 press("menu", { workMenu: "card", id: "5e6f708192a3" });
 console.log("card menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="5e6f708192a3"/g)].map(m => m[1]).join(" "));
+press("menu", { workMenu: "card", id: "1a2b3c4d5e6f" });
+console.log("park menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="1a2b3c4d5e6f"/g)].map(m => m[1]).join(" "));
 press("menu", { workMenu: "card", id: "4d5e6f708192" });
 console.log("left offered", [["4", true], ["5", false], ["6", false]].every(([c, on]) => canAskWhatsLeft(todo(c)) === on),
   el("work-menu").innerHTML.includes('data-todo="whatsleft" data-id="4d5e6f708192"'));
@@ -2189,7 +2205,7 @@ JS
 	expect "answer true false" "what a session asks sits in a box with the button that answers it"
 	expect "facts true false true false" "it names its branch until a pull request is open, and a lost conversation, and no size until asked to"
 	expect "model true true true true false Haiku 4.5" "a card names the provider and model that last answered, or the model it overrides before that"
-	expect "act true false true true" "a running card can be parked, and one not started can be started or opens its prompt"
+	expect "act false true true" "a card has no Park button, and one not started can be started or opens its prompt"
 	expect "prompt true true false" "a card with an automatic title quotes its prompt under it, with a button to show it all, and one named by its prompt does not"
 	expect "repeated false" "nor does one whose prompt only repeats its title"
 	expect "contains true" "but one whose prompt says more than its title does"
@@ -2206,10 +2222,10 @@ JS
 	expect "clear true true 5" "can be cleared"
 	expect "open In review:3" "the cards with an open pull request can be shown alone"
 	expect "all 5" "and all of them again"
-	expect "time Now:123|This week:456 true" "by when they were last opened, running ones under Now, each with its stage"
+	expect "time Now:123|This week:456" "by when they were last opened, running ones under Now"
 	expect "reopened Now:123|Today:4|This week:56" "a parked card opened today is in Today, however old its last message"
-	expect "menu false 7" "a menu lists what cards show"
-	expect "parts true false false false false false false" "and each part can be turned on and off"
+	expect "menu false 6" "a menu lists what cards show"
+	expect "parts true false false false false false" "and each part can be turned on and off"
 	expect "queue menu false true true true" "the merge queue's own menu opens with its parts on"
 	expect "queue off false true false" "a click on one turns only that part off, and its row says so"
 	expect "queue on true true true" "and a second click turns it back on"
@@ -2218,6 +2234,7 @@ JS
 		"by when they were made, newest first even before a running or asking card, each aged from its making"
 	expect "created pinned Today:5|This week:142|This month:6|Older:3" "though a pinned card still leads its column"
 	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
+	expect "park menu park pin rename edit whatsleft remove" "and a running card's menu leads with Park"
 	expect "left offered true true" "What's left? is offered for a session with a conversation, not for a card never started or a lost one"
 	expect "left busy false" "nor while a turn is under way"
 	expect "escape true true false" "and Escape closes it"
