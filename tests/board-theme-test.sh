@@ -103,12 +103,14 @@ def apart(a, b):
 AA = 4.5
 # The least two status cards may differ, in a palette that sets its own washes.
 APART = 3.0
+# The least an agent at work may differ from what is ready.
+RUN = 10.0
 # The least a column's header band may differ from the column under it.
 BAND = 5.0
 # The least ink may differ from mut, so a title still leads the text around it.
 STEP = 1.6
 GROUNDS = ("bg", "canvas", "surf", "surf2", "surf3")
-TEXT = ("ink", "ink2", "mut", "faint", "accent", "ok", "warn", "bad", "merged", "idle")
+TEXT = ("ink", "ink2", "mut", "faint", "accent", "run", "ok", "warn", "bad", "merged", "idle")
 FILLS = (("accent-ink", "accent"), ("bad-ink", "bad"), ("warn-ink", "warn"))
 TERMINAL = (("term-fg", "term-bg"), ("term-fg", "term-sel"))
 
@@ -141,6 +143,8 @@ want = {
     ".buckets.coordinated .bucket.ready > h3": ("accent", "accent"),
 }
 print(("ok   " if HEADS == want else "FAIL ") + f"every merge queue column has a header band: {HEADS}")
+strip = ".refcard .stand.t-run { --tone: var(--run); background: var(--run-wash); }"
+print(("ok   " if strip in css else "FAIL ") + "a running converge's strip is in the colour of an agent at work")
 for name in PALETTES:
     day, night, washes = palette(name)
     for theme, tokens in (("day", day), ("night", night)):
@@ -181,6 +185,8 @@ for name in PALETTES:
         print(("ok   " if ok else "FAIL ") + f"{name} {theme}: every text colour holds {AA}:1, the lowest {what} at {low:.2f}")
         step = ratio(c["ink"], c["mut"])
         print(("ok   " if step >= STEP else "FAIL ") + f"{name} {theme}: ink stands out from mut, {step:.2f}:1")
+        gap = apart(c["run"], c["ok"])
+        print(("ok   " if gap >= RUN else "FAIL ") + f"{name} {theme}: an agent at work does not look ready, {gap:.1f} apart")
         if cards:
             near, pair = min((apart(cards[a], cards[b]), f"{a} and {b}") for a, b in itertools.combinations(cards, 2))
             print(("ok   " if near >= APART else "FAIL ") + f"{name} {theme}: status cards look different, the closest {pair} at {near:.1f}")
