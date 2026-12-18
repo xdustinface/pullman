@@ -262,14 +262,15 @@ function flowCardHTML(r, v) {
   return `<div class="flowcard ${flowHead(r, v.m)[1]}">${flowHeadHTML(r, v.m, "", flowButtons(r, v))}${flowBodyHTML(r, v)}</div>`;
 }
 
-/* An earlier converge run as one row. Opened, it shows what the run's card held. */
+/* An earlier converge run as one row. Opened, it shows what the run's card held, and the
+   buttons of a run that still goes or can carry on. */
 function flowPastHTML(r, v) {
-  const key = `${r.run}:run`, [head, tone] = flowHead(r, v.m), tally = flowTally(r);
+  const key = `${r.run}:run`, [head, tone] = flowHead(r, v.m), tally = flowTally(r), acts = flowButtons(r, v);
   const t = v.m.turns.find(x => x.id === r.after);
   const when = `${t ? `Turn ${t.n} · ` : ""}${fmtClock(r.started)}`;
   return flowFoldRow(key, `${flowHeadGlyph(tone)}<b>${esc(when)}</b><span class="r">${esc(head)}${tally ? ` · ${tally}` : ""}</span>`,
     [flowCount(r), flowTook(r)].filter(Boolean).join(" · "))
-    + (agentOpen(key, false) ? `<div class="flowold">${flowBodyHTML(r, v)}</div>` : "");
+    + (agentOpen(key, false) ? `<div class="flowold">${acts ? `<div class="flowacts">${acts}</div>` : ""}${flowBodyHTML(r, v)}</div>` : "");
 }
 
 /* The pinned card: the converge run `flowPinned` picks, with the other converge runs behind

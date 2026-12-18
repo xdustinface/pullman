@@ -152,7 +152,7 @@ check("History lists the earlier runs, newest first", pin().indexOf("The gate di
 fold("wf_1:run");
 check("an earlier run opens to what its card held", pin().split('class="flowold"').length === 2
   && text(pin().slice(pin().indexOf("flowold"))).includes("1 finding 1 fixed › All 2 cycles what each one found and did"), card(pin()));
-check("only the pinned run has buttons", pin().split('data-agact="flowstop"').length === 2 && !pin().includes("flowagain"), pin());
+check("an earlier run that ended has no buttons",pin().split('data-agact="flowstop"').length === 2 && !pin().includes("flowagain"), pin());
 v = mount(three());
 agentAct("fold", { key: flowPinKey(flowPinned(v.m)), open: "1" });
 check("folded, the card is one line with its steps, its findings and its buttons", !pin().includes("flowstrip") && !pin().includes("flowrows")
@@ -167,6 +167,11 @@ check("a new status shows the card whole again", pin().includes("flowstrip") && 
 v = mount([...turn("a", "/converge"), run(going, [find("1", "fixing")]),
   ...turn("b", "/converge"), run([review], [], { turn: "b", item: "w2", run: "wf_2", ...ended, outcome: "gate-failed" })]);
 check("a run still going stays pinned over a newer one that ended", card(pin()).startsWith("Converge Fixing 1 finding") && text(pin()).includes("History 1"), card(pin()));
+v = mount([...turn("a", "/converge"), run(going, [find("1", "fixing")]),
+  ...turn("b", "/converge"), run(going, [find("1", "fixing")], { turn: "b", item: "w2", run: "wf_2" })]);
+fold("flow:history");
+fold("wf_1:run");
+check("an earlier run still going keeps its Stop", pin().includes('data-agact="flowstop" data-item="w1"') && pin().includes('data-agact="flowstop" data-item="w2"'), pin());
 
 // --- any other workflow --------------------------------------------------------------
 const other = (steps, phases, more = {}) => {
