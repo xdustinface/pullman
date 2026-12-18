@@ -1,15 +1,13 @@
 //! Codex accounts, asked as `accounts/codex.py` asks them, through a short-lived
 //! `codex app-server`, which runs no turn and so spends no usage.
 
-use std::fmt;
 use std::time::{Duration, Instant};
 
-use serde::Deserialize;
-use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 
 use crate::accounts::cli::{Call, Running, TimedOut};
 use crate::accounts::provider::{Limit, Login, Usage};
+use crate::accounts::truthy;
 
 const PLANS: [(&str, &str); 10] = [
     ("free", "Free"),
@@ -59,8 +57,9 @@ impl AppServer {
             .map_err(|e| format!("Codex could not be asked: {e}"))
     }
 
-    /// Returns the reply to `method` as Codex wrote it, skipping notifications.
-    fn request(&mut self, method: &str, params: Option<Value>) -> Result<String, String> {
+    /// Returns the result of `method`, or an empty object when it holds none, skipping
+    /// notifications.
+    fn request(&mut self, method: &str, params: Option<Value>) -> Result<Value, String> {
         self.last_id += 1;
         let mut message = json!({"id": self.last_id, "method": method});
         if let Some(params) = params {
@@ -92,29 +91,25 @@ impl AppServer {
                 };
                 return Err(format!("Codex refused the check: {}", spoken(text)));
             }
-            return Ok(line);
+            return Ok(reply
+                .get("result")
+                .filter(|r| r.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({})));
         }
     }
 }
 
 /// Returns who the folder of `call` is signed in as.
 pub(super) fn login(call: &Call, timeout: Duration) -> Result<Login, String> {
-    let reply = AppServer::start(call, timeout)?.request("account/read", Some(json!({})))?;
-    Ok(login_of(&result(&reply)))
+    let result = AppServer::start(call, timeout)?.request("account/read", Some(json!({})))?;
+    Ok(login_of(&result))
 }
 
 /// Returns the limits of the account `call` runs on.
 pub(super) fn usage(call: &Call, timeout: Duration, now: f64) -> Result<Usage, String> {
-    let reply = AppServer::start(call, timeout)?.request("account/rateLimits/read", None)?;
-    usage_of(&reply, now)
-}
-
-/// Returns a reply's `result`, or an empty object when it holds none.
-fn result(reply: &str) -> Value {
-    serde_json::from_str::<Value>(reply)
-        .ok()
-        .and_then(|r| r.get("result").filter(|r| r.is_object()).cloned())
-        .unwrap_or_else(|| json!({}))
+    let result = AppServer::start(call, timeout)?.request("account/rateLimits/read", None)?;
+    usage_of(&result, now)
 }
 
 /// Returns who an `account/read` result names. An API key counts as signed in, unnamed.
@@ -153,89 +148,14 @@ fn login_of(result: &Value) -> Login {
     }
 }
 
-/// The keys of a JSON object in the order Codex wrote them, which a `Value` does not keep.
-/// Anything but an object has none.
-#[derive(Default)]
-struct KeyOrder(Vec<String>);
-
-impl<'de> Deserialize<'de> for KeyOrder {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(KeyOrderVisitor)
-    }
-}
-
-struct KeyOrderVisitor;
-
-impl<'de> Visitor<'de> for KeyOrderVisitor {
-    type Value = KeyOrder;
-
-    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("any JSON value")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<KeyOrder, A::Error> {
-        let mut keys = Vec::new();
-        while let Some((key, IgnoredAny)) = map.next_entry::<String, IgnoredAny>()? {
-            keys.push(key);
-        }
-        Ok(KeyOrder(keys))
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<KeyOrder, A::Error> {
-        while seq.next_element::<IgnoredAny>()?.is_some() {}
-        Ok(KeyOrder::default())
-    }
-
-    fn visit_bool<E>(self, _: bool) -> Result<KeyOrder, E> {
-        Ok(KeyOrder::default())
-    }
-
-    fn visit_i64<E>(self, _: i64) -> Result<KeyOrder, E> {
-        Ok(KeyOrder::default())
-    }
-
-    fn visit_u64<E>(self, _: u64) -> Result<KeyOrder, E> {
-        Ok(KeyOrder::default())
-    }
-
-    fn visit_f64<E>(self, _: f64) -> Result<KeyOrder, E> {
-        Ok(KeyOrder::default())
-    }
-
-    fn visit_str<E>(self, _: &str) -> Result<KeyOrder, E> {
-        Ok(KeyOrder::default())
-    }
-
-    fn visit_unit<E>(self) -> Result<KeyOrder, E> {
-        Ok(KeyOrder::default())
-    }
-}
-
-#[derive(Default, Deserialize)]
-struct ReplyOrder {
-    #[serde(default)]
-    result: ResultOrder,
-}
-
-#[derive(Default, Deserialize)]
-struct ResultOrder {
-    #[serde(default, rename = "rateLimitsByLimitId")]
-    by_id: KeyOrder,
-}
-
-/// Returns the limits of an `account/rateLimits/read` reply, as Codex wrote it.
-fn usage_of(reply: &str, now: f64) -> Result<Usage, String> {
-    let result = result(reply);
-    let order = serde_json::from_str::<ReplyOrder>(reply)
-        .unwrap_or_default()
-        .result
-        .by_id
-        .0;
-    let by_id = &result["rateLimitsByLimitId"];
-    let mut snapshots: Vec<(&str, &Value)> = if by_id.as_object().is_some_and(|m| !m.is_empty()) {
-        order.iter().map(|id| (id.as_str(), &by_id[id])).collect()
-    } else {
-        vec![(MAIN_LIMIT, &result["rateLimits"])]
+/// Returns the limits an `account/rateLimits/read` result holds, in the order Codex wrote them.
+fn usage_of(result: &Value, now: f64) -> Result<Usage, String> {
+    let by_id = result["rateLimitsByLimitId"]
+        .as_object()
+        .filter(|m| !m.is_empty());
+    let mut snapshots: Vec<(&str, &Value)> = match by_id {
+        Some(by_id) => by_id.iter().map(|(id, s)| (id.as_str(), s)).collect(),
+        None => vec![(MAIN_LIMIT, &result["rateLimits"])],
     };
     // Stable, so the main limit comes first and the others keep Codex's order.
     snapshots.sort_by_key(|(id, _)| *id != MAIN_LIMIT);
@@ -346,18 +266,6 @@ fn general(value: f64) -> String {
     }
 }
 
-/// Whether Python would take `value` as true.
-fn truthy(value: &Value) -> bool {
-    match value {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
-
 /// Returns `value` as Python's `str` would write it in a sentence.
 fn spoken(value: &Value) -> String {
     match value {
@@ -381,6 +289,10 @@ fn spoken(value: &Value) -> String {
 mod tests {
     use super::*;
 
+    fn parsed(reply: &str) -> Value {
+        serde_json::from_str::<Value>(reply).unwrap()["result"].clone()
+    }
+
     #[test]
     fn limits_keep_codexs_order_with_the_main_one_first() {
         let reply = r#"{"id": 2, "result": {"rateLimits": {"primary": {"usedPercent": 1, "windowDurationMins": 300}},
@@ -392,7 +304,7 @@ mod tests {
          "rateLimitResetCredits": {"availableCount": 2, "credits": [
            {"status": "available", "expiresAt": 1800000300}, {"status": "available", "expiresAt": 1800000200},
            {"status": "redeemed", "expiresAt": 1}]}}}"#;
-        let usage = usage_of(reply, 5.0).unwrap();
+        let usage = usage_of(&parsed(reply), 5.0).unwrap();
         let rows = usage.rows();
         assert_eq!(
             rows,
@@ -414,13 +326,13 @@ mod tests {
             (2, Some(1_800_000_200.0))
         );
         let main_only = r#"{"result": {"rateLimits": {"primary": {"usedPercent": 1, "windowDurationMins": 2880}}}}"#;
-        let usage = usage_of(main_only, 0.0).unwrap();
+        let usage = usage_of(&parsed(main_only), 0.0).unwrap();
         assert_eq!(
             (usage.limits[0].id.as_str(), usage.limits[0].label.as_str()),
             ("2880m", "2 days")
         );
         assert!(
-            usage_of(r#"{"result": {}}"#, 0.0)
+            usage_of(&parsed(r#"{"result": {}}"#), 0.0)
                 .unwrap_err()
                 .contains("without any limits")
         );

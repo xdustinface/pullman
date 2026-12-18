@@ -6,6 +6,7 @@ mod accounts;
 mod auth;
 mod boards;
 mod machine;
+mod moves;
 mod panel;
 mod proxy;
 mod server;

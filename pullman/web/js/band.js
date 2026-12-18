@@ -520,8 +520,8 @@ function closeAccounts() {
 }
 
 async function accountPost(body) {
-  // Under a host the host checks the accounts, so a check goes there. The rest is still the board's.
-  const url = HOSTED && body.op === "refresh" ? `${HOSTED.root}host/api/accounts` : `${API}account`;
+  // Under a host the host checks and switches the accounts for every board. The rest is still the board's.
+  const url = HOSTED && (body.op === "refresh" || body.op === "use") ? `${HOSTED.root}host/api/accounts` : `${API}account`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

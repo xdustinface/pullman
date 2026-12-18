@@ -12,10 +12,12 @@ mod claude;
 mod cli;
 mod codex;
 mod files;
+mod prepare;
 mod provider;
 mod store;
 
 use std::collections::{HashMap, HashSet};
+use std::io;
 use std::iter;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -90,6 +92,14 @@ impl Report {
             subscribed_at: None,
         }
     }
+}
+
+/// What a switch did.
+pub(crate) enum Switch {
+    /// Nothing, since the account was in use already. Holds what to say.
+    Kept(String),
+    /// Moved later sessions from the account called `previous` onto the one called `name`.
+    Made { name: String, previous: String },
 }
 
 pub(crate) struct Accounts {
@@ -179,7 +189,7 @@ impl Accounts {
         let reports: Vec<Report> = thread::scope(|scope| {
             let running: Vec<_> = found
                 .into_iter()
-                .map(|account| scope.spawn(move || self.check(account, epoch())))
+                .map(|account| scope.spawn(move || self.check(account, epoch(), true)))
                 .collect();
             running.into_iter().filter_map(|r| r.join().ok()).collect()
         });
@@ -271,8 +281,89 @@ impl Accounts {
         Ok(json!({ "providers": found, "checking": self.checking() }))
     }
 
-    /// Asks the provider's CLI who `account` is signed in as, and for its limits.
-    fn check(&self, account: Account, now: f64) -> Report {
+    /// Starts every later session of `provider` on its account `id`, as `pullman accounts use`
+    /// does. Refuses an account no session could run on, saying why.
+    pub(crate) fn switch(&self, provider: &str, id: &str) -> Result<Switch, String> {
+        let account = self
+            .listed()?
+            .into_iter()
+            .find(|a| a.provider == provider && a.id == id)
+            .ok_or("that account is not in the list any more")?;
+        let previous = self.known(self.store.in_use(provider)?.account);
+        if previous.id == account.id {
+            return Ok(Switch::Kept(format!(
+                "{} is already in use",
+                name(&previous)
+            )));
+        }
+        let report = self.check(account, epoch(), false);
+        let account = report.account;
+        let called = name(&account);
+        match report.state {
+            SIGNED_OUT => {
+                return Err(format!(
+                    "{called} is signed out. Run `pullman accounts login {}` first",
+                    account.id
+                ));
+            }
+            NO_PLAN => {
+                return Err(format!(
+                    "{called} has no paid plan, so no session could run on it"
+                ));
+            }
+            UNKNOWN => {
+                return Err(format!("{called} could not be checked: {}", report.error));
+            }
+            _ => {}
+        }
+        self.prepare(&account)
+            .map_err(|e| format!("the folder of {called} could not be set up: {e}"))?;
+        self.store
+            .use_account(&account, epoch())
+            .map_err(|e| format!("the switch could not be saved: {e}"))?;
+        Ok(Switch::Made {
+            name: called,
+            previous: name(&previous),
+        })
+    }
+
+    /// Returns `account` with the email and plan it was last seen with, for the CLI's own login.
+    fn known(&self, account: Account) -> Account {
+        if !account.is_default() {
+            return account;
+        }
+        let last = self.checks.read();
+        let seen = |key: &str| {
+            last.get(&account.id)
+                .and_then(|c| c[key].as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        Account {
+            email: seen("email"),
+            plan: seen("plan"),
+            ..Account::default(&account.provider)
+        }
+    }
+
+    /// Links an added account's folder to the CLI's own one, so a session can start on it.
+    fn prepare(&self, account: &Account) -> io::Result<()> {
+        let Some(folder) = self.store.home(account) else {
+            return Ok(());
+        };
+        let home = &self.machine.home;
+        match Provider::of(&account.provider) {
+            Some(Provider::Claude) => prepare::claude(&home.join(".claude"), home, &folder),
+            Some(Provider::Codex) => prepare::codex(
+                &self.machine.codex_folder(|p| self.store.is_account_home(p)),
+                &folder,
+            ),
+            None => Ok(()),
+        }
+    }
+
+    /// Asks the provider's CLI who `account` is signed in as and, with `limits`, for its limits.
+    fn check(&self, account: Account, now: f64, limits: bool) -> Report {
         let Some(provider) = Provider::of(&account.provider) else {
             return Report::plain(account, UNKNOWN, None, "no such provider".to_string());
         };
@@ -303,12 +394,13 @@ impl Accounts {
         if login.plan.is_empty() {
             return Report::plain(account, NO_PLAN, login.expires_at, error);
         }
-        let usage = match self.usage(provider, &account) {
-            Ok(usage) => Some(usage),
-            Err(why) => {
+        let usage = match limits.then(|| self.usage(provider, &account)) {
+            Some(Ok(usage)) => Some(usage),
+            Some(Err(why)) => {
                 error = why;
                 None
             }
+            None => None,
         };
         let ending = left.is_some_and(|l| l < EXPIRING_SECONDS);
         Report {
@@ -354,6 +446,30 @@ impl Accounts {
                 .env(provider, home.as_deref(), |p| self.store.is_account_home(p)),
             cwd: self.machine.neutral_dir()?,
         })
+    }
+}
+
+/// Returns what to call an account in a sentence.
+fn name(account: &Account) -> String {
+    if !account.email.is_empty() {
+        account.email.clone()
+    } else if account.is_default() {
+        let label = Provider::of(&account.provider).map_or("", Provider::label);
+        format!("{label}'s own login")
+    } else {
+        account.id.clone()
+    }
+}
+
+/// Whether Python would take `value` as true.
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
     }
 }
 
@@ -532,6 +648,104 @@ done
         assert!(accounts.refresh());
         assert!(until(|| !accounts.checking()));
         drop(held);
+    }
+
+    /// Says who is signed in from the status an added account's folder holds, and writes
+    /// down any other question, which a switch must not ask.
+    const BY_FOLDER: &str = r#"
+if [ "$1 $2" = "auth status" ]; then
+  if [ -n "$CLAUDE_CONFIG_DIR" ]; then cat "$CLAUDE_CONFIG_DIR/status.json"; exit 0; fi
+  echo '{"loggedIn": true, "authMethod": "claude.ai", "email": "own@x", "orgId": "o", "planTier": "max_5x"}'
+  exit 0
+fi
+echo "$@" >> "$HOME/asked"
+"#;
+
+    #[test]
+    fn a_switch_prepares_the_account_and_stores_the_pick_unless_no_session_could_run() {
+        let scratch = Scratch::new("switch", BY_FOLDER);
+        let accounts = scratch.accounts(Duration::from_secs(30));
+        let home = scratch.dir.join("home");
+        let root = home.join(ROOT);
+        let statuses = [
+            (
+                "claude-a",
+                r#"{"loggedIn": true, "authMethod": "claude.ai", "email": "a@x", "orgId": "o", "planTier": "pro"}"#,
+            ),
+            ("claude-b", r#"{"loggedIn": false}"#),
+            (
+                "claude-c",
+                r#"{"loggedIn": true, "authMethod": "claude.ai", "email": "c@x", "orgId": "o"}"#,
+            ),
+        ];
+        let mut listed = Vec::new();
+        for (added_at, (id, status)) in statuses.into_iter().enumerate() {
+            let folder = root.join("accounts/claude").join(id);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join("status.json"), status).unwrap();
+            listed.push(json!({"provider": "claude", "id": id, "added_at": added_at}));
+        }
+        fs::write(
+            root.join("accounts.json"),
+            json!({ "accounts": listed }).to_string(),
+        )
+        .unwrap();
+
+        let made = accounts.switch("claude", "claude-a").unwrap();
+        let Switch::Made { name, previous } = made else {
+            panic!("the switch was not made");
+        };
+        assert_eq!(
+            (name.as_str(), previous.as_str()),
+            ("a@x", "Claude's own login")
+        );
+        let in_use = accounts.store.in_use("claude").unwrap();
+        assert_eq!(in_use.account.id, "claude-a");
+        assert!(in_use.switched_at.as_f64().is_some());
+        let projects = root.join("accounts/claude/claude-a/projects");
+        assert_eq!(
+            fs::read_link(&projects).unwrap(),
+            home.join(".claude/projects")
+        );
+        assert!(
+            !home.join("asked").exists(),
+            "a switch asked for the limits"
+        );
+
+        let Switch::Kept(said) = accounts.switch("claude", "claude-a").unwrap() else {
+            panic!("the account in use was switched to again");
+        };
+        assert_eq!(said, "a@x is already in use");
+        let refusals = [
+            (
+                "claude-b",
+                "claude-b is signed out. Run `pullman accounts login claude-b` first",
+            ),
+            (
+                "claude-c",
+                "c@x has no paid plan, so no session could run on it",
+            ),
+            ("claude-z", "that account is not in the list any more"),
+            ("codex", "that account is not in the list any more"),
+        ];
+        for (id, why) in refusals {
+            assert_eq!(accounts.switch("claude", id).err().as_deref(), Some(why));
+        }
+        assert_eq!(
+            accounts.store.in_use("claude").unwrap().account.id,
+            "claude-a"
+        );
+
+        // The own login is named by its last check, as the boards name it.
+        fs::write(
+            root.join("checks.json"),
+            json!({"claude": {"email": "own@x", "plan": "Max 5x"}}).to_string(),
+        )
+        .unwrap();
+        let Switch::Made { name, previous } = accounts.switch("claude", "claude").unwrap() else {
+            panic!("the switch back was not made");
+        };
+        assert_eq!((name.as_str(), previous.as_str()), ("own@x", "a@x"));
     }
 
     #[test]

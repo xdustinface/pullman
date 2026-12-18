@@ -1743,6 +1743,48 @@ expect "same True True" "switching to the account already in use changes nothing
 expect "gone refused: that account is not in the list any more" "an account removed meanwhile is refused"
 expect "refresh checking every account's limits" "a refresh starts a check"
 
+# A switch the host made reaches each board as an ask to move its own sessions.
+out=$(py "
+import types
+from dataclasses import replace
+from pullman import backends, sessions, account_moves as m
+from pullman.accounts import store
+from pullman.actions.accounts import take_host_switch
+from pullman.actions.common import ActionError
+from pullman.drivers import Drivers
+work = replace(store.new_home('claude'), email='work@example.org')
+store.save(work)
+class Engine:
+    def live(self):
+        return [sessions.Session(name='rocket-pr-1', pr='1', kind='main', touched=0.0)]
+backends.current = lambda: Engine()
+board = Drivers()
+board.add('rocket-pr-2', types.SimpleNamespace(state=lambda: 'idle', agent='claude'))
+def ask(provider='claude', previous=\"Claude's own login\"):
+    try:
+        result, moving = take_host_switch(provider, previous, board)
+        return f'{moving} {result.message}'
+    except ActionError as exc:
+        return 'refused: ' + str(exc)
+print('none', ask())
+store.use(work)
+print('asked', ask())
+print('moves', m.pending()['account'], m.pending()['sessions'], m.last_switch()['previous'])
+print('again', ask(previous='someone else'), m.last_switch()['previous'])
+print('codex', ask('codex'))
+print('unknown', ask('nope'))
+(store.root() / 'accounts.json').unlink(); store.delete_home(work)
+m._path().unlink(); m._switch_path().unlink()
+")
+expect "none refused: no switch was made" "a board asked before any switch was made moves nothing"
+expect "asked 2 switched to work@example.org. New sessions start on it now, and the 2 running sessions move over one by one as each finishes what it is doing" \
+	"the host's ask owes every running session of the board a move, and says how many"
+expect "moves work@example.org ['rocket-pr-1', 'rocket-pr-2'] Claude's own login" "named after the account switched to and the one left"
+expect "again 2 already moving to work@example.org Claude's own login" \
+	"asked again, or after the board took the switch on itself, it keeps the move it has"
+expect "codex refused: no switch was made" "an agent nobody switched is left alone"
+expect "unknown refused: unknown agent" "and an agent the board does not know is refused"
+
 # While a session restarts, nothing may be typed into it or open a second one.
 out=$(py "
 import pullman.actions.common

@@ -524,8 +524,10 @@ printf '{"accounts": [{"provider": "claude", "id": "claude-aaaaaa", "added_at": 
     >"$ACCOUNTS/accounts.json"
 
 out=$(HOST_BIN="$HOST_BIN" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import json, os, stat, subprocess, time, urllib.error, urllib.request
-from pullman.accounts import checks, store
+import fcntl, http.server, json, os, pathlib, stat, subprocess, threading, time, types, urllib.error, urllib.request
+from pullman import features, server, state
+from pullman.accounts import PROVIDERS, checks, store
+from pullman.actions.common import ActionResult
 from pullman.providers.accounts import AccountsProvider
 
 checks.run_round(force=True)
@@ -588,7 +590,90 @@ print("refresh", *call("/host/api/accounts", {"op": "refresh"}))
 until(lambda: not checking(), "the forced round")
 print("refused", call("/host/api/accounts", {"op": "refresh"}, origin="http://evil.example")[0],
       call("/host/api/accounts", raw=b"op=refresh", kind="application/x-www-form-urlencoded")[0],
-      call("/host/api/accounts", {"op": "use"})[0])
+      call("/host/api/accounts", {"op": "add"})[0])
+
+# A switch asks every running board: one that moves its sessions, one with accounts off, and
+# one older than the request. The boards that are not running are not asked.
+asked = []
+
+
+def moved(kind, previous, drivers):
+    asked.append((kind, previous))
+    return ActionResult(True, 0, "m", []), 2
+
+
+server.take_host_switch = moved
+held = []
+
+
+def hold(name, url):
+    lock = state.state_root() / name / "board.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(json.dumps({"pid": os.getpid(), "name": name, "url": url, "started_at": 1}))
+    fd = os.open(lock, os.O_RDWR)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    held.append(fd)
+
+
+def serve(name, accounts):
+    on = {route: True for route in features.ROUTE_FEATURES.values()}
+    board = types.SimpleNamespace(cfg=types.SimpleNamespace(name=name), features=on, accounts=accounts)
+    httpd = server.BoardServer(("127.0.0.1", 0), board, f"{name}-tok", False)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    hold(name, httpd.url)
+
+
+class Old(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = b'{"error": "not found"}'
+        self.send_response(404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+serve("acme", object())
+serve("zeta", None)
+old = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Old)
+threading.Thread(target=old.serve_forever, daemon=True).start()
+hold("old", f"http://127.0.0.1:{old.server_address[1]}/?t=x")
+
+
+def picked(kind):
+    return json.loads((store.root() / "accounts.json").read_text())["in_use"].get(kind, {}).get("id")
+
+
+use = {"op": "use", "provider": "claude"}
+print("switch", *call("/host/api/accounts", {**use, "account": "claude"}))
+print("asked", asked, picked("claude"))
+print("again", *call("/host/api/accounts", {**use, "account": "claude"}), asked == [("claude", "work@example.org")])
+# Switching back prepares the added account's folder as a board's `prepare` would.
+claude_home = pathlib.Path.home()
+(claude_home / ".claude.json").write_text(json.dumps(
+    {"theme": "dark", "hasCompletedOnboarding": True, "mcpServers": {"a": {"command": "x"}}}))
+(claude_home / ".claude" / "settings.json").write_text("{}")
+folder = store.root() / "accounts" / "claude" / "claude-aaaaaa"
+print("back", call("/host/api/accounts", {**use, "account": "claude-aaaaaa"})[1]["message"], picked("claude"))
+twin = store.root() / "accounts" / "claude" / "claude-twin"
+twin.mkdir()
+PROVIDERS["claude"].prepare(twin)
+
+
+def made(home):
+    links = {e.name: os.readlink(e) for e in home.iterdir() if e.is_symlink()}
+    return links, (home / ".claude.json").read_text()
+
+
+print("prepared", made(folder) == made(twin), sorted(made(folder)[0])[:3], os.readlink(folder / "settings.json"))
+(store.root() / "accounts" / "codex" / "codex-bbbbbb" / ".login").unlink()
+print("no switch", call("/host/api/accounts", {"op": "use", "provider": "codex", "account": "codex-bbbbbb"}),
+      call("/host/api/accounts", {**use, "account": "claude-gone"}),
+      call("/host/api/accounts", {**use, "account": "claude"}, origin="http://evil.example")[0],
+      picked("claude"), picked("codex"))
 host.terminate()
 print("stopped", host.wait(timeout=10))
 PY
@@ -602,8 +687,18 @@ expect "private 0o600 0o700" "the checks stay readable by their owner only"
 expect "board idle False False" "a board under the host starts no check of its own"
 expect "same panel True" "and draws the same accounts the host serves"
 expect "no identity True" "an account's identity never leaves the host"
-expect "refresh 200 {'message': \"checking every account's limits\", 'ok': True}" "Check now asks the host"
+expect "refresh 200 {'ok': True, 'message': \"checking every account's limits\"}" "Check now asks the host"
 expect "refused 403 415 400" "the host takes only a JSON POST from its own page, and only the actions it does"
+expect "switch 200 {'ok': True, 'message': 'switched to own@example.org. New sessions start on it now, and the 2 running sessions in acme move over one by one as each finishes what it is doing. old did not answer, so it takes the switch on at its next poll. zeta refused: accounts are off in the board config'}" \
+    "a switch in the host asks every running board to move its sessions, and names the ones that did not"
+expect "asked [('claude', 'work@example.org')] claude" "the board is told which account was left, and every board reads the new pick"
+expect "again 200 {'ok': True, 'message': 'own@example.org is already in use'} True" "switching to the account in use asks no board"
+expect "back switched to work@example.org. New sessions start on it now, and the 2 running sessions in acme move over one by one as each finishes what it is doing. old did not answer, so it takes the switch on at its next poll. zeta refused: accounts are off in the board config claude-aaaaaa" \
+    "switching to an added account works the same"
+expect "prepared True ['file-history', 'plans', 'projects'] $HOME/.claude/settings.json" \
+    "and links and fills its folder exactly as a board's switch does"
+expect "no switch (409, {'error': 'other@example.org is signed out. Run \`pullman accounts login codex-bbbbbb\` first'}) (409, {'error': 'that account is not in the list any more'}) 403 claude-aaaaaa None" \
+    "an account no session could run on, a removed one, or another page's ask switches nothing"
 expect "stopped 0" "the host stops cleanly"
 
 finish

@@ -3,6 +3,7 @@
 //!
 //! The CLI's own folder is an account too, called after its provider. It is never stored.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -127,26 +128,54 @@ impl Store {
             ..account.clone()
         };
         if seen != *account && !account.is_default() {
-            let path = self.root.join(LOCK_FILE);
-            let _held = files::lock(&path, true).map_err(|e| format!("{}: {e}", path.display()))?;
+            let _held = self.lock()?;
             let list = self
                 .added()?
                 .into_iter()
                 .map(|a| if a.id == seen.id { seen.clone() } else { a })
                 .collect();
-            self.write(list)?;
+            self.write(list, None)?;
         }
         Ok(seen)
     }
 
-    /// Writes the list, oldest first, keeping what is in use.
-    fn write(&self, mut accounts: Vec<Account>) -> Result<(), String> {
+    /// Starts every later session of the account's provider on `account`, on every board.
+    /// Picking the one in use again changes nothing, or boards would restart every session.
+    pub(super) fn use_account(&self, account: &Account, now: f64) -> Result<(), String> {
+        let _held = self.lock()?;
+        if self.in_use(&account.provider)?.account.id == account.id {
+            return Ok(());
+        }
+        let mut picks = match self.read()?.remove("in_use") {
+            Some(Value::Object(picks)) => picks,
+            _ => Map::new(),
+        };
+        picks.insert(
+            account.provider.clone(),
+            json!({ "id": account.id, "at": now }),
+        );
+        self.write(self.added()?, Some(Value::Object(picks)))
+    }
+
+    /// Holds the list, so the host and the boards never write over each other's change.
+    fn lock(&self) -> Result<File, String> {
+        let path = self.root.join(LOCK_FILE);
+        files::lock(&path, true)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .ok_or_else(|| format!("{} could not be locked", path.display()))
+    }
+
+    /// Writes the list, oldest first, keeping what is in use unless `picks` says otherwise.
+    fn write(&self, mut accounts: Vec<Account>, picks: Option<Value>) -> Result<(), String> {
         accounts.sort_by(|a, b| {
             a.added_at
                 .total_cmp(&b.added_at)
                 .then_with(|| a.id.cmp(&b.id))
         });
-        let picks = self.read()?.remove("in_use").unwrap_or(json!({}));
+        let picks = match picks {
+            Some(picks) => picks,
+            None => self.read()?.remove("in_use").unwrap_or(json!({})),
+        };
         let path = self.root.join(LIST_FILE);
         files::write_json(
             &path,
@@ -207,10 +236,40 @@ mod tests {
         assert_eq!(written["accounts"][1]["id"], "claude-b");
         assert_eq!(written["in_use"]["claude"]["id"], "claude-b");
         // An account removed meanwhile is not written back.
-        s.write(vec![]).unwrap();
+        s.write(vec![], None).unwrap();
         s.note(&a, "z@x", "", "").unwrap();
         assert_eq!(seen.email, "a@x");
         assert!(s.added().unwrap().is_empty());
+        fs::remove_dir_all(&s.root).unwrap();
+    }
+
+    #[test]
+    fn a_pick_is_stored_for_its_provider_and_picking_it_again_changes_nothing() {
+        let s = store("use");
+        let list = json!({
+            "accounts": [{"provider": "claude", "id": "claude-a", "added_at": 1}],
+            "in_use": {"codex": {"id": "codex-x", "at": 2}}});
+        fs::write(s.root.join(LIST_FILE), list.to_string()).unwrap();
+        let a = s.added().unwrap().pop().unwrap();
+        s.use_account(&a, 7.0).unwrap();
+        let in_use = s.in_use("claude").unwrap();
+        assert_eq!(
+            (in_use.account.id.as_str(), in_use.switched_at),
+            ("claude-a", json!(7.0))
+        );
+        let written: Value =
+            serde_json::from_str(&fs::read_to_string(s.root.join(LIST_FILE)).unwrap()).unwrap();
+        assert_eq!(
+            written["in_use"]["codex"],
+            json!({"id": "codex-x", "at": 2})
+        );
+        s.use_account(&a, 9.0).unwrap();
+        assert_eq!(s.in_use("claude").unwrap().switched_at, json!(7.0));
+        s.use_account(&Account::default("claude"), 10.0).unwrap();
+        assert_eq!(
+            s.in_use("claude").unwrap().account,
+            Account::default("claude")
+        );
         fs::remove_dir_all(&s.root).unwrap();
     }
 
