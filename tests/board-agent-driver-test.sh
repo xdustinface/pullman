@@ -1840,14 +1840,24 @@ res = stream.getresponse()
 if res.status != 200 or not res.getheader("Content-Type").startswith("text/event-stream"):
     raise SystemExit("the stream answered " + str(res.status))
 
-def read_until(test):
-    got, ids = [], []
+order = []
+
+def read_until(test, res=res, stop_named=False):
+    got, ids, named = [], [], ""
     while not got or not test(got[-1]):
         line = res.fp.readline().decode()
-        if line.startswith("id: "):
+        if line.startswith("event: "):
+            named = line[7:].strip()
+        elif line.startswith("id: "):
             ids.append(int(line[4:]))
+        elif line.startswith("data: ") and named:
+            order.append(named)
+            named = ""
+            if stop_named:
+                break
         elif line.startswith("data: "):
             got.append(json.loads(line[6:]))
+            order.append(got[-1]["seq"])
     return got, ids
 
 past, ids = read_until(lambda e: e["seq"] == history)
@@ -1860,6 +1870,19 @@ if seqs != list(range(2, seqs[-1] + 1)) or ids + live_ids != seqs or past[0]["ty
     raise SystemExit("streamed " + repr(seqs) + " with ids " + repr(ids + live_ids))
 if not any(e["type"] == "turn.start" for e in live):
     raise SystemExit("the live part holds " + repr([e["type"] for e in live]))
+# The marker ends what the first read of the log held. That can include an event logged
+# after `history` was counted, but never one the send started.
+ready = order.index("ready") if order.count("ready") == 1 else -1
+started = next(e["seq"] for e in live if e["type"] == "turn.start")
+if ready < len(past) or order.index(started) < ready or [x for x in order if x != "ready"] != seqs:
+    raise SystemExit("the ready marker does not sit between the history and the live events: " + repr(order))
+order.clear()
+empty = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+empty.request("GET", "/api/agent?session=rocket-pr-2&after=" + str(seqs[-1] + 1000), headers={"X-Board-Token": "tok"})
+read_until(None, empty.getresponse(), stop_named=True)
+empty.close()
+if order != ["ready"]:
+    raise SystemExit("a stream with no history does not open with the ready marker: " + repr(order))
 
 def card(pr):
     return workflow_poll.poll(httpd)["workflow"].get(pr, {})

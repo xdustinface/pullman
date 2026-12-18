@@ -68,6 +68,8 @@ const SESSION_VIEW_NOTED = new Map();
 // The mounted view's event stream, and the events it delivered that are not drawn yet.
 let AGENT_STREAM = null;
 let AGENT_INBOX = [];
+// The timer that draws a new view's history if the board never says it has all been sent.
+let AGENT_HOLD = null;
 // How long a stream the browser gave up on waits before it is opened again.
 const AGENT_RETRY_MS = 2000;
 // The view switches a busy session refused, each `<session>:<view>`, which a second press forces.
@@ -1611,17 +1613,37 @@ function agentFollow(v) {
   const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
   const stream = new EventSource(`${API}agent?session=${encodeURIComponent(v.session)}&after=${last}`);
   AGENT_STREAM = stream;
+  // A view with nothing drawn keeps its transcript hidden until the board's `ready` ends the
+  // history, so the history is drawn once instead of scrolling past as it arrives.
+  if (!v.events.length) {
+    v.host.classList.add("loading");
+    clearTimeout(AGENT_HOLD);
+    AGENT_HOLD = setTimeout(agentRelease, TERM_OPEN_CAP_MS);
+  }
+  stream.addEventListener("ready", () => { if (AGENT_STREAM === stream) agentRelease(); });
   stream.onmessage = ev => {
     if (AGENT_STREAM !== stream) return;
     try { AGENT_INBOX.push(JSON.parse(ev.data)); } catch (err) { return; }
     // A history arrives as thousands of events, and each draw folds them all, so
     // whatever arrived together is drawn once.
-    if (AGENT_INBOX.length === 1) setTimeout(agentDrain, 0);
+    if (AGENT_INBOX.length === 1 && !AGENT_HOLD) setTimeout(agentDrain, 0);
   };
   stream.onerror = () => {
     if (AGENT_STREAM !== stream || stream.readyState !== EventSource.CLOSED) return;
     setTimeout(() => { if (AGENT_STREAM === stream && AGENT_VIEW === v) agentFollow(v); }, AGENT_RETRY_MS);
   };
+}
+
+/* Draws the history a new view held back and shows its transcript, at its end. */
+function agentRelease() {
+  if (!AGENT_HOLD) return;
+  clearTimeout(AGENT_HOLD);
+  AGENT_HOLD = null;
+  agentDrain();
+  if (!AGENT_VIEW) return;
+  AGENT_VIEW.host.classList.remove("loading");
+  const tx = el("agv-tx");
+  if (tx) tx.scrollTop = tx.scrollHeight;
 }
 
 function agentDrain() {
@@ -1634,6 +1656,8 @@ function agentUnfollow() {
   if (AGENT_STREAM) AGENT_STREAM.close();
   AGENT_STREAM = null;
   AGENT_INBOX = [];
+  clearTimeout(AGENT_HOLD);
+  AGENT_HOLD = null;
 }
 
 /* Labels the pull request view's top bar button that moves the shown session to the other view. The

@@ -1632,7 +1632,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Streams a driver session's events as server-sent events: its history, then live.
 
         Each event's id is its `seq`, so a browser that reconnects resumes after the last one it
-        got. The log is the source, so the stream holds every event once and in order.
+        got. The log is the source, so the stream holds every event once and in order. A `ready`
+        event follows the history, even an empty one.
         """
         name = self._wanted_session((query.get("session") or [""])[0])
         resume = self.headers.get("Last-Event-ID") or (query.get("after") or ["0"])[0]
@@ -1652,17 +1653,22 @@ class BoardHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
         written = time.monotonic()
+        backlog = True
         try:
             while not self.server.closed.is_set():
                 events = tail.read(after)
                 for event in events:
                     after = event["seq"]
                     self.wfile.write(f"id: {after}\ndata: {json.dumps(event)}\n\n".encode())
-                if events or time.monotonic() - written >= AGENT_HEARTBEAT_SECONDS:
-                    if not events:
+                if backlog:
+                    # Ends the backlog, so a page draws it once rather than as it arrives.
+                    self.wfile.write(b"event: ready\ndata: {}\n\n")
+                if events or backlog or time.monotonic() - written >= AGENT_HEARTBEAT_SECONDS:
+                    if not events and not backlog:
                         self.wfile.write(b": .\n\n")
                     self.wfile.flush()
                     written = time.monotonic()
+                    backlog = False
                 seen = board.wait(name, seen, AGENT_POLL_SECONDS)
         except OSError:
             pass
