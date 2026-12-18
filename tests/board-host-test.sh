@@ -843,6 +843,10 @@ host.said(op="code", code="wrong")
 print("refused", host.step("failed")["error"])
 host.said(op="add", provider="claude")
 until(lambda: (s := host.shown()) and s["takes_code"], "a code")
+host.said(op="code", code="repeat-fake-code#fake-state")
+print("repeated", host.step("failed")["error"], "fake-" in json.dumps(host.call()[1]))
+host.said(op="add", provider="claude")
+until(lambda: (s := host.shown()) and s["takes_code"], "a code")
 host.said(op="code", code="right")
 print("already", host.step("already_added")["error"], (homes("claude"), listed()) == before)
 host.said(op="add", provider="claude")
@@ -907,7 +911,7 @@ print("own login kept", (home / ".claude/.login").read_text())
 print("stopped", host.stop())
 everything = "".join(heard) + "".join(
     f.read_text(errors="replace") for f in [*(state.state_root() / ".host").glob("*"), *store.root().glob("*.json")] if f.is_file())
-print("code kept nowhere", "right" not in everything)
+print("code kept nowhere", "right" not in everything and "repeat-fake-code" not in everything)
 PY
 )
 expect "add 200 finish signing in to Claude in your browser" "adding a Claude account through the host starts its sign-in"
@@ -922,6 +926,7 @@ expect "folder True 0o700 True" "the new account's folder is private and shares 
 expect "in use 409 work@example.org is in use. Switch to another account first" "the account in use is not removed while another could take over"
 expect "removed 200 removed page@example.org True False" "removing signs out and deletes the folder"
 expect "refused That code was not accepted." "a refused code says why"
+expect "repeated [sign-in code] ([sign-in code]) was not accepted. False" "a code Claude repeats in its error is masked"
 expect "already work@example.org is already added True" "a login already listed adds nothing and leaves no folder"
 expect "stopped mid sign-in 0 True" "a host that stops during a sign-in leaves no folder behind"
 expect "codex page https://chatgpt.example/sign-in False https://chatgpt.example/sign-in" "Codex's page is opened by the host and shown on the page"

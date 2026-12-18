@@ -3,9 +3,10 @@
 //! a board.
 //!
 //! A code pasted on the page stays in memory until the sign-in hands it to the CLI on its stdin.
-//! It is never logged, written to a file or sent back to the page. The login the CLI makes
+//! It is never logged, written to a file or sent back to the page, also when the CLI repeats it. The login the CLI makes
 //! stays where the CLI keeps it, in the account's folder or the system's keychain.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::mem;
 use std::path::Path;
@@ -39,12 +40,20 @@ const SIGN_OUT_TIMEOUT: Duration = Duration::from_secs(30);
 const PS_TIMEOUT: Duration = Duration::from_secs(15);
 /// Longer than any code a provider shows. It only guards against a paste gone wrong.
 const CODE_MAX: usize = 4096;
+/// What a message shows in place of a pasted code.
+const MASKED: &str = "[sign-in code]";
+/// The shortest half of a `code#state` pair masked by itself. A shorter one is no secret, and
+/// masking it would garble ordinary words.
+const HALF_MIN: usize = 8;
 
 /// A vendor's own sign-in that the operator finishes in the browser. The page shows `url` once
 /// it is known. With `takes_code`, that page can end in a code to hand back through `paste`.
 pub(super) struct Browser {
     page: Mutex<(String, bool)>,
+    /// The codes the CLI has not taken yet.
     codes: Mutex<VecDeque<String>>,
+    /// Every code pasted, kept as long as the sign-in so that none reaches the page again.
+    pasted: Mutex<Vec<String>>,
     cancelled: AtomicBool,
     deadline: Instant,
 }
@@ -54,6 +63,7 @@ impl Browser {
         Self {
             page: Mutex::new((String::new(), false)),
             codes: Mutex::new(VecDeque::new()),
+            pasted: Mutex::new(Vec::new()),
             cancelled: AtomicBool::new(false),
             deadline: Instant::now() + within,
         }
@@ -64,8 +74,12 @@ impl Browser {
         self.deadline
     }
 
-    /// Shows the vendor's page at `url`, and whether it can end in a code.
+    /// Shows the vendor's page at `url`, and whether it can end in a code. An address that
+    /// holds a pasted code is the CLI repeating it, and is not shown.
     pub(super) fn show(&self, url: &str, takes_code: bool) {
+        if self.pasted().iter().any(|code| url.contains(code)) {
+            return;
+        }
         *self.page.lock().unwrap_or_else(PoisonError::into_inner) = (url.to_string(), takes_code);
     }
 
@@ -76,7 +90,27 @@ impl Browser {
             .clone()
     }
 
+    fn pasted(&self) -> MutexGuard<'_, Vec<String>> {
+        self.pasted.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Returns `text` with every pasted code masked, whole or as either half of `code#state`.
+    fn without_codes(&self, text: &str) -> String {
+        let pasted = self.pasted();
+        let halves = pasted
+            .iter()
+            .flat_map(|code| code.split('#'))
+            .filter(|half| half.chars().count() >= HALF_MIN);
+        let mut secrets: Vec<&str> = pasted.iter().map(String::as_str).chain(halves).collect();
+        // The longest first, so a whole code is never left half masked.
+        secrets.sort_by_key(|secret| Reverse(secret.len()));
+        secrets.into_iter().fold(text.to_string(), |said, secret| {
+            said.replace(secret, MASKED)
+        })
+    }
+
     fn paste(&self, code: String) {
+        self.pasted().push(code.clone());
         self.codes
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -344,7 +378,8 @@ impl Accounts {
                 } else {
                     FAILED
                 };
-                outcome.error = failure.message;
+                // The CLI words most failures, and may repeat the code it refused.
+                outcome.error = sign_in.browser.without_codes(&failure.message);
                 // A failed sign-in can still have changed or dropped the login it renewed.
                 sign_in.account.clone()
             }
@@ -699,6 +734,31 @@ exit 1
         ));
         assert_eq!(folders(), 0);
         fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_pasted_code_is_masked_whole_or_by_halves_and_never_shown_as_the_page() {
+        let browser = Browser::new(Duration::from_secs(120));
+        browser.show("https://claude.example/code?state=fake-state", true);
+        browser.paste("fake-code-one#fake-state".to_string());
+        browser.paste("ab#c".to_string());
+        for (said, shown) in [
+            (
+                "fake-code-one#fake-state was refused",
+                "[sign-in code] was refused",
+            ),
+            ("no fake-code-one here", "no [sign-in code] here"),
+            ("bad state fake-state", "bad state [sign-in code]"),
+            ("ab#c", "[sign-in code]"),
+            ("a cab is fine", "a cab is fine"),
+        ] {
+            assert_eq!(browser.without_codes(said), shown);
+        }
+        browser.show("https://claude.example/?c=fake-code-one#fake-state", true);
+        assert_eq!(
+            browser.page().0,
+            "https://claude.example/code?state=fake-state"
+        );
     }
 
     #[test]
