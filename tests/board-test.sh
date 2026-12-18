@@ -4341,6 +4341,7 @@ const email = () => accountsPanel().data.providers[0].accounts[0].email;
   console.log("read", email(), calls.filter(c => c.startsWith("GET")).join("|"));
   renderAccounts();
   console.log("chip", el("accounts").innerHTML.includes(email()));
+  console.log("hover", accountHoverHTML("claude").includes(email()));
   calls.length = 0;
   await refreshAccounts();
   await accountPost({ op: "use", provider: "claude", account: "claude-a" });
@@ -4353,6 +4354,7 @@ expect_accounts() {
 OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_accounts "read host@example.org GET /host/api/accounts" "under a host the page reads the accounts from the host"
 expect_accounts "chip true" "and the chip draws the host's accounts, not the board's"
+expect_accounts "hover true" "and so does the card a unit shows under the pointer"
 expect_accounts 'posts POST /host/api/accounts {"op":"refresh"}|GET /host/api/accounts|POST /host/api/accounts {"op":"use","provider":"claude","account":"claude-a"}' \
     "Check now and a switch go to the host, which does them for every board"
 OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - 2>&1)

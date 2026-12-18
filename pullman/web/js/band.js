@@ -453,7 +453,7 @@ function accountUnit(p, t, alert, checking) {
 
 /* What a provider's unit shows while the pointer rests on it: every limit with its reset. */
 function accountHoverHTML(id) {
-  const data = panel("accounts").data;
+  const data = accountsPanel().data;
   const t = now();
   const p = data && accountProviders(data, t).find(q => q.id === id);
   if (!p) return "";
