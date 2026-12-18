@@ -349,6 +349,9 @@ until_is 'd["providers"][0]["installed"] and [a["provider"] for a in d["accounts
     pass "and is found once it is installed"
 ask /api/welcome/account '{"op":"add","provider":"codex"}' | contains "that agent is not installed" &&
     pass "an account is added only for an installed agent" || fail "added an account for a missing agent"
+printf '#!/bin/sh\nexit 1\n' >"$PULLMAN_TEST_HOME/bin/codex" && chmod +x "$PULLMAN_TEST_HOME/bin/codex"
+ask /api/welcome/account '{"op":"add","provider":"codex"}' | contains "finish signing in to Codex" &&
+    pass "and for one installed a moment ago, without looking again" || fail "an agent just installed was refused"
 ask /api/welcome/account '{"op":"remove","provider":"claude","account":"claude"}' | contains "unknown account action" &&
     pass "the setup removes no account" || fail "an account could be removed"
 

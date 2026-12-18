@@ -247,6 +247,9 @@ class Welcome:
             return _done("checking the accounts again")
         if payload.get("op") not in ("add", "sign_in", "code", "cancel"):
             raise ActionError("unknown account action")
+        if payload["op"] == "add":
+            # The page offers an agent as soon as it is installed, before the cached answer expires.
+            agents.forget()
         return account_action(SimpleNamespace(sign_ins=self.sign_ins), payload)
 
     def look(self, payload: dict) -> ActionResult:
