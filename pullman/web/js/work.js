@@ -548,11 +548,11 @@ function workNoCategories() {
     <button class="rbtn" data-cat="suggest"${CAT_SUGGESTING ? " disabled" : ""}>${CAT_SUGGESTING ? "Claude is reading your cards…" : "Suggest some from my cards"}</button></div>`;
 }
 
-/* The category a new prompt goes in, in its sheet. Editing a card leaves its place alone. */
+/* The category a new prompt goes in, from its repo's categories. Editing a card leaves its place alone. */
 function renderTodoCategory() {
-  const pick = el("todo-category"), list = workCategories();
+  const pick = el("todo-category"), list = composeSetting("categories") || [];
   el("todo-category-chip").hidden = !list.length || !!TODO_EDITING;
-  const wanted = [["", boardSetting("filing") === "off" ? "Unsorted" : "File it for me"], ...list.map(c => [c.id, c.name])]
+  const wanted = [["", composeSetting("filing") === "off" ? "Unsorted" : "File it for me"], ...list.map(c => [c.id, c.name])]
     .map(([id, name]) => `<option value="${esc(id)}"${id === pick.value ? " selected" : ""}>${esc(name)}</option>`).join("");
   // Rebuilt only when it changed, so a poll never shuts the open list.
   if (pick.innerHTML !== wanted) issueWrite(pick, wanted);

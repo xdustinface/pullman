@@ -4442,7 +4442,7 @@ const wflow = WFLOW;
   console.log("restored", STATE === own, WFLOW === wflow, FOLD_HOSTS.size);
   console.log("rows", rows.map(i => `${i.repo}:${i.need.kind}`).sort().join(" "));
   const html = rows.map(i => i.html).join("");
-  console.log("labelled", html.includes("<span class=\"repo\">cursors</span>"), html.includes("<span class=\"repo\">acme-web</span>"));
+  console.log("labelled", html.includes("class=\"repo\""));
   console.log("views", [...html.matchAll(/data-other-view="([^"]+)"/g)].map(m => m[1]).sort().join(" "));
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
   console.log("aged", html.includes(">6m<"), html.includes(">41m<"));
@@ -4462,7 +4462,7 @@ const wflow = WFLOW;
 OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "rows acme-web:question cursors:question" "another repo's asks are worked out by the same code as this repo's"
 expect_bar "restored true true 0" "and this repo's own answers are back in place afterwards"
-expect_bar "labelled true true" "each row names its repo"
+expect_bar "labelled false" "a row carries no repo tag, since its repo's section names it"
 expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the work session that asks"
 expect_bar "asked true" "with what it asks"
 expect_bar "aged true true" "and how long it has waited, by this page's clock"
@@ -4657,6 +4657,103 @@ fetch = async (url, opts) => { posted.push(`${url} ${opts.method} ${opts.keepali
 OUT=$(printf '%s' "$ASK_JS" | page_js - 2>&1)
 expect_bar 'posted /b/x/api/pr/ask-again POST true {"pr":"5"}' "asking again posts the pull request to that board, kept alive past the page change"
 expect_bar "toasts bad #5 is working | bad the question could not be asked again: Error: gone" "a refusal or a failure says why, and a success says nothing"
+
+section "Needs you lists this repo or every repo, a section per repo"
+SCOPE_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+// As the markup has it.
+el("needs-scope").hidden = true;
+const scope = () => [...el("needs-scope").innerHTML.matchAll(/data-needs-scope="(\w+)"[^>]*aria-checked="(\w+)"/g)]
+  .map(m => `${m[1]}=${m[2]}`).join(" ");
+const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyrepo"><h4><span class="dot" ?([^>]*)><\/span>([^<]+)(?:<span class="here">this repo<\/span>)?<span class="c">(\d+)/g)]
+  .map(m => `${m[2]}:${m[3]}${/data-palette="(\w+)"/.test(m[1]) ? `:${RegExp.$1}` : ""}`).join(" ");
+(async () => {
+  await poll();
+  await new Promise(r => setTimeout(r, 0));
+  startSysbar();
+  if (HOSTED) await readBoards();
+  renderMergeQueue();
+  console.log("switch", !el("needs-scope").hidden, scope());
+  console.log("sections", sections());
+  console.log("own", (el("b-needs").innerHTML.match(/this repo/g) || []).length);
+  console.log("accent", /<span class="dot" data-palette="nord" style="--accent: #(b99af0|7a4cc2)">/.test(el("b-needs").innerHTML));
+  console.log("opens", el("b-needs").innerHTML.includes("data-other-repo=\"cursors\" data-other-view=\"pr=88\""));
+  el("needs-scope").querySelector = () => null;
+  setNeedsScope("this");
+  console.log("this", scope(), sections() || "-", el("b-needs").innerHTML.includes("data-other-repo"), localStorage.getItem(NEEDS_SCOPE_KEY));
+  console.log("bar", /data-repo="cursors"[^>]*>cursors<span class="c warn" title="1 needs you">1</.test(el("repo-segs").innerHTML));
+  setNeedsScope("all");
+  console.log("kept", localStorage.getItem("pullman-needs-scope"), localStorage.getItem("pullman-needs-scope-pinned"));
+})();
+'
+OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "switch true this=false all=true" "under a host Needs you has a switch, on every repo by default"
+expect_bar "sections rocket:3 cursors:1:nord acme-web:1:fern" \
+    "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
+expect_bar "own 1" "and this repo's section says so"
+expect_bar "accent true" "a repo's own accent paints its dot"
+expect_bar "opens true" "a row still opens its repo on the view that asks"
+expect_bar "this this=true all=false - false this" "only this repo lists its own asks without sections, and the pick is kept"
+expect_bar "bar true" "while the bar still counts the other repos"
+expect_bar "kept all null" "the main window keeps its pick for itself"
+OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
+expect_bar "switch true this=true all=false" "a window of one repo starts on its own"
+expect_bar "kept null all" "and keeps its own pick apart from the main window's"
+OUT=$(printf '%s' "${SCOPE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
+expect_bar "switch false " "a board on its own has no switch"
+
+section "the New work prompt writes to any running repo, in that repo's colours"
+COMPOSE_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+STATE = FIXTURE_STATE;
+const posted = [];
+fetch = async (url, opts) => { posted.push(`${url} ${opts.body}`); return { ok: true, json: async () => ({ ok: true, message: "Saved", session: "s1" }) }; };
+poll = async () => {};
+const card = el("compose-card");
+const tabs = () => el("compose-repos").hidden ? "hidden"
+  : [...el("compose-repos").innerHTML.matchAll(/data-id="([^"]+)" aria-selected="(\w+)"/g)].map(m => m[2] === "true" ? `[${m[1]}]` : m[1]).join(" ");
+const look = () => `${card.getAttribute("data-palette") || "own"} ${/--accent/.test(card.getAttribute("style") || "")} ${el("todo-cmd-name").textContent}`;
+const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^>]*>[^<]*/g) || []).map(o => o.replace(/.*>/, "")).join(",");
+(async () => {
+  startSysbar();
+  if (HOSTED) await readBoards();
+  await todoAction("open");
+  console.log("tabs", tabs(), look());
+  await todoAction("repo", "acme-web");
+  console.log("acme", tabs(), look(), cats(), el("todo-category-chip").hidden);
+  await todoAction("repo", "cursors");
+  console.log("cursors", look(), el("todo-category-chip").hidden);
+  el("todo-prompt").value = "decode faster";
+  await todoAction("addstart");
+  console.log("posted", posted.join(" | "));
+  console.log("toast", el("toast-text").textContent);
+  await todoAction("open");
+  console.log("again", tabs(), look());
+  await todoAction("repo", "acme-web");
+  FIXTURE_STATE.host_boards.find(b => b.name === "acme-web").running = false;
+  await readBoards();
+  renderModels();
+  console.log("gone", tabs(), look());
+  STATE.todos = [{ id: "a", plain: false, prompt: "do it" }];
+  await todoAction("edit", "a");
+  console.log("edit", tabs(), look());
+})();
+'
+OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "tabs [rocket] acme-web cursors own false /pr" \
+    "the New work prompt has a tab per running repo, on this one by default, in its own colours"
+expect_bar "acme rocket [acme-web] cursors fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
+expect_bar "cursors nord true /create true" "with its own accent and command"
+expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
+    "and the card goes to that repo's board"
+expect_bar "toast cursors: Saved" "saying which repo it went to"
+expect_bar "again [rocket] acme-web cursors own false /pr" "the next prompt starts on this repo again"
+expect_bar "gone [rocket] cursors own false /pr" "a repo that stops leaves the tabs, and its prompt goes back to this repo"
+expect_bar "edit hidden own false /pr" "editing a card has no tabs, since the card stays where it is"
+OUT=$(printf '%s' "${COMPOSE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
+expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"
 
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&

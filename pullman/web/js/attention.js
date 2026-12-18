@@ -202,8 +202,8 @@ function otherView(pr, work) {
 }
 
 /* One row of Needs you. All of it is the button that opens the session that asks, or the pull
-   request to merge. A row from another repo names that repo and opens it there. A converge
-   question no session asks any more carries `data-reask`, so the click has it asked again. */
+   request to merge. A row from another repo opens that repo there. A converge question no
+   session asks any more carries `data-reask`, so the click has it asked again. */
 function needRow({ pr, todo, need, repo }) {
   const work = todo ? todo.id : need.todo;
   const reask = need.reask ? ` data-reask="${pr.number}"` : "";
@@ -213,8 +213,7 @@ function needRow({ pr, todo, need, repo }) {
   // Only a plain word is capitalised, so a name like `iOS` keeps its own spelling.
   const title = pr ? `${esc(bareTitle(pr.title).replace(/^[a-z]+(?=[\s-])/, w => w[0].toUpperCase() + w.slice(1)))} <span class="num">#${pr.number}</span>` : esc(cardName(todo));
   const hint = [need.kind === "merge" ? mergeHolds(pr) || need.ask : need.ask, need.reason].filter(Boolean).join("\n");
-  const from = repo ? `<span class="repo">${esc(repo)}</span>` : "";
-  return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${from}${title}</span>${needLine(need, work, pr)}</span>`
+  return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${title}</span>${needLine(need, work, pr)}</span>`
     + (need.since ? `<span class="age" title="How long it has waited for you">${ageSpan(need.since, "", true)}</span>` : "")
     + `<span class="chev" aria-hidden="true">›</span></button>`;
 }

@@ -877,7 +877,7 @@ function renderQueueColumns() {
     ],
   ).map(([p, cls]) => prCard(p, cls)).join("");
   writeTexts(el("b-ready"), readyHtml);
-  el("b-needs").innerHTML = needsColumn(asks);
+  el("b-needs").innerHTML = needsShowsAll() ? needsByRepo(asks) : needsColumn(asks);
   el("b-active").innerHTML = shown.active.length
     ? pinnedPRs(stableOrder("active", shown.active)).map(p => prCard(p)).join("")
     : STACKED_HIDDEN && stackedAll.length

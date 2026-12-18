@@ -44,6 +44,17 @@ let ACCOUNTS_DRAWN = "";
 // The stopped repos the bar is starting, each opened once the host lists it running.
 const STARTING = new Set();
 
+// Which repos Needs you lists, `this` or `all`. A window of one repo starts on its own, and each
+// kind of window keeps its own choice, since a browser's windows share their storage.
+const NEEDS_SCOPE_KEY = PINNED ? "pullman-needs-scope-pinned" : "pullman-needs-scope";
+let NEEDS_SCOPE = (() => {
+  try {
+    const kept = localStorage.getItem(NEEDS_SCOPE_KEY);
+    if (kept === "this" || kept === "all") return kept;
+  } catch { /* the default */ }
+  return PINNED ? "this" : "all";
+})();
+
 // The repos the desktop app has windows for, as it last said.
 let SHELL_POPPED = new Set();
 
@@ -106,6 +117,11 @@ function startSysbar() {
     if (board.name !== HOSTED.name) openRepo(board.name);
   });
   if (shellWindows()) window.addEventListener("focus", () => readShellPopped().then(drawSysbar));
+  el("needs-scope").hidden = false;
+  el("needs-scope").addEventListener("click", ev => {
+    const pick = ev.target.closest("[data-needs-scope]");
+    if (pick) setNeedsScope(pick.dataset.needsScope);
+  });
   // Another repo's ask opens that repo, on the view that asks.
   el("b-needs").addEventListener("click", ev => {
     const row = ev.target.closest("[data-other-repo]");
@@ -246,10 +262,71 @@ function needsOfRepo(name, { state, workflow }) {
   }
 }
 
-/* The other repos' asks for this page's Needs you. A window of one repo shows only its own,
-   and counts the others on the bar. */
+/* Whether Needs you lists every repo's asks, rather than only this repo's. */
+const needsShowsAll = () => Boolean(HOSTED) && NEEDS_SCOPE === "all";
+
+/* The other repos' asks for this page's Needs you. With only this repo listed, the bar still
+   counts the others. */
 function otherRepoNeeds() {
-  return HOSTED && !PINNED ? [...REPO_NEEDS.values()].flat() : [];
+  return needsShowsAll() ? [...REPO_NEEDS.values()].flat() : [];
+}
+
+function setNeedsScope(scope) {
+  if (scope === NEEDS_SCOPE) return;
+  NEEDS_SCOPE = scope;
+  try { localStorage.setItem(NEEDS_SCOPE_KEY, scope); } catch { /* kept for this page only */ }
+  renderMergeQueue();
+}
+
+function drawNeedsScope() {
+  const pick = (scope, label, title) => `<button class="seg" role="radio" data-needs-scope="${scope}" title="${esc(title)}"`
+    + ` aria-checked="${NEEDS_SCOPE === scope}"${NEEDS_SCOPE === scope ? ` aria-current="page"` : ""}>${esc(label)}</button>`;
+  const html = pick("this", HOSTED.name, `Only what ${HOSTED.name} asks`)
+    + pick("all", "All repos", "What every repo asks, a section per repo");
+  if (el("needs-scope").innerHTML !== html) el("needs-scope").innerHTML = html;
+}
+
+/* Needs you with every repo's asks, a section per repo: this one first, then the others by their
+   longest wait. Inside a section the asks keep their groups by kind. */
+function needsByRepo(items) {
+  const byRepo = new Map([[HOSTED.name, []]]);
+  for (const item of items) {
+    const name = item.repo || HOSTED.name;
+    if (!byRepo.has(name)) byRepo.set(name, []);
+    byRepo.get(name).push(item);
+  }
+  const longest = list => Math.min(...list.map(i => i.need.since || Infinity));
+  const [own, ...others] = byRepo;
+  others.sort((a, b) => (longest(a[1]) - longest(b[1])) || 0);
+  const sections = [own, ...others].filter(([, list]) => list.length);
+  if (!sections.length) return needsColumn([]);
+  return sections.map(([name, list]) => `<section class="nyrepo"><h4><span class="dot" ${repoPaint(name)}></span>${esc(name)}`
+    + `${name === HOSTED.name ? `<span class="here">this repo</span>` : ""}<span class="c">${list.length}</span></h4>`
+    + `${needsColumn(list)}</section>`).join("");
+}
+
+/* The palette and colours repo `name` paints its own page in, or null for the repo on screen. */
+function repoScheme(name) {
+  if (name === HOSTED.name) return null;
+  const state = (REPO_READS.get(name) || {}).state || {};
+  const palette = (state.settings || {}).palette;
+  return { palette: knownPalette(palette) ? palette : PALETTES[0].id, tokens: projectTokens(state.project) };
+}
+
+const tokenStyle = tokens => Object.entries(tokens).map(([name, value]) => `--${name}: ${value}`).join("; ");
+
+/* The attributes that paint an element in repo `name`'s colours. */
+function repoPaint(name) {
+  const scheme = repoScheme(name);
+  return scheme ? `data-palette="${esc(scheme.palette)}" style="${esc(tokenStyle(scheme.tokens))}"` : "";
+}
+
+/* Paints `node` in repo `name`'s colours, or back in the page's own. */
+function paintAsRepo(node, name) {
+  const scheme = name && repoScheme(name);
+  if (!scheme) { node.removeAttribute("data-palette"); node.removeAttribute("style"); return; }
+  node.setAttribute("data-palette", scheme.palette);
+  node.setAttribute("style", tokenStyle(scheme.tokens));
 }
 
 /* How many asks wait in `name`, and whether any of them stopped a session. */
@@ -282,6 +359,7 @@ function drawSysbar() {
   el("repos-hidden").hidden = !hidden;
   el("repos-btn").title = `Choose the repos on this bar${hidden ? ` (${hidden} hidden)` : ""}`;
   if (!el("repo-menu").hidden) el("repo-menu").innerHTML = repoMenuHTML();
+  drawNeedsScope();
   const popped = poppedRepos();
   // A repo name two tabs share gets its org on both, so the two can be told apart.
   const names = ordered.map(repoText);

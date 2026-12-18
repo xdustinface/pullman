@@ -58,8 +58,10 @@
 
   <!-- Writing a new work prompt, saved on disk so it is never lost. -->
   <div class="composedim" id="compose" hidden>
-    <div class="composecard" role="dialog" aria-modal="true" aria-label="New work prompt">
+    <div class="composecard" id="compose-card" role="dialog" aria-modal="true" aria-label="New work prompt">
       <div class="composehead" id="compose-head">New work prompt<span class="mono" data-keycap="new">⌘N</span></div>
+      <!-- Under a host, a tab per repo the card can go to. The sheet takes the picked repo's colours. -->
+      <div class="mtabs composetabs" id="compose-repos" role="tablist" aria-label="Which repo's board the card goes on" hidden></div>
       <div class="composefield" id="compose-field">
         <!-- The command the prompt is typed after: the work prefix until another is picked. -->
         <span class="composecmd" id="todo-cmd" hidden><button class="mono" id="todo-cmd-name" data-todo="cmdpick"
@@ -275,7 +277,7 @@
       <div class="buckets" id="buckets">
         <div id="mq-wait"></div>
         <div class="bucket needs"><h3><span>Needs you</span><span class="nywhy" role="note"
-          title="Sessions stopped until you act, and pull requests only you can land. The longest waiting is first in each group. An idle session stays in its own column.">ⓘ</span><span class="c" id="c-needs"></span></h3><div class="list" id="b-needs"></div></div>
+          title="Sessions stopped until you act, and pull requests only you can land. The longest waiting is first in each group. An idle session stays in its own column.">ⓘ</span><span class="segs nyscope" id="needs-scope" role="radiogroup" aria-label="Which repos Needs you lists" hidden></span><span class="c" id="c-needs"></span></h3><div class="list" id="b-needs"></div></div>
         <div class="bucket ready"><h3><span id="h-ready">Review</span><span class="c" id="c-ready"></span></h3><div class="list" id="b-ready"></div></div>
         <div class="bucket active"><h3><span id="h-active">In progress</span><span class="c" id="c-active"></span></h3><div class="list" id="b-active"></div></div>
         <div class="bucket stale"><h3>Stale<span class="c" id="c-stale"></span></h3><div class="list" id="b-stale"></div></div>
