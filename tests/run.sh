@@ -16,7 +16,7 @@ passed="$common/pullman-test-passed"
 
 # Prints the committed tree the worktree holds, or nothing when it has uncommitted changes.
 clean_tree() {
-    [ -z "$(git -C "$here" status --porcelain)" ] && git -C "$here" rev-parse 'HEAD^{tree}'
+    [ -z "$(git -C "$here" status --porcelain --untracked-files=normal)" ] && git -C "$here" rev-parse 'HEAD^{tree}'
 }
 
 # A review's last check and the push after it run the suite on the same files. Every
