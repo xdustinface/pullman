@@ -509,7 +509,8 @@ function hideTabCard() {
   el("tabcard").hidden = true;
 }
 
-/* Shuts the card and keeps the card of tab `name` shut until the pointer leaves the tabs. */
+/* Shuts the card and keeps the card of tab `name` shut until the pointer leaves the tabs or the
+   focus moves to another tab or out of the tabs and the card. */
 function dismissTabCard(name) {
   hideTabCard();
   TAB_CARD.dismissed = name;
@@ -541,11 +542,14 @@ function watchTabCard() {
   card.addEventListener("mouseleave", leave);
   segs.addEventListener("focusin", ev => {
     const seg = ev.target.closest("[data-repo]");
+    if (seg && seg.dataset.repo !== TAB_CARD.dismissed) TAB_CARD.dismissed = null;
     if (seg && seg.matches(":focus-visible")) showTabCard(seg.dataset.repo);
   });
   for (const part of [segs, card]) {
     part.addEventListener("focusout", ev => {
-      if (!segs.contains(ev.relatedTarget) && !card.contains(ev.relatedTarget)) leave();
+      if (segs.contains(ev.relatedTarget) || card.contains(ev.relatedTarget)) return;
+      TAB_CARD.dismissed = null;
+      leave();
     });
   }
   // The card follows the tabs in the page, so the arrow reaches it without crossing them.
