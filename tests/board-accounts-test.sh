@@ -120,6 +120,14 @@ else:
         print(json.dumps({"id": ask["id"], "result": result}), flush=True)
 FAKE
 chmod +x "$HOME/bin/claude" "$HOME/bin/codex"
+# Removing an account reads every process's environment with `ps xeww`. The machine's own
+# sessions are not the test's business, and that read is slow enough to time out under load.
+cat >"$HOME/bin/ps" <<'EOF'
+#!/bin/sh
+[ "$1" = xeww ] && exit 0
+exec /bin/ps "$@"
+EOF
+chmod +x "$HOME/bin/ps"
 export PATH="$HOME/bin:$PATH"
 
 USAGE='{"rate_limits": {
@@ -623,6 +631,7 @@ same((work.home.exists(), accounts.listed("claude")[1].id), (True, work.id), "ke
 del os.environ["FAKE"]
 # A session keeps the account it started on until it is moved. `ps` lists its environment.
 listing = home / "bin/ps"
+no_sessions = listing.read_text()
 def running(*found):
     lines = [f"{command} HOME=/x CLAUDE_CONFIG_DIR={folder} TERM=xterm" for command, folder in found]
     listing.write_text("\n".join(["#!/bin/sh", "cat <<END", *lines, "END", ""]))
@@ -638,7 +647,7 @@ running(("claude --resume x", f"{work.home}0"), ("java -jar build.jar", work.hom
 os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = ""
 accounts.remove(work)
 del os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"]
-listing.unlink()
+listing.write_text(no_sessions)
 same((work.home.exists(), (shared / "talk.jsonl").exists()), (False, True), "folder")
 same((home / ".claude/.login").exists(), True, "the own login")
 if "claude auth logout " + work.id not in (home / "heard").read_text():
