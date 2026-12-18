@@ -40,7 +40,8 @@ class _SignIn:
             else:
                 signed = accounts.sign_in_again(self.account, self._in_browser)
         except (ProviderError, UnreadableState, OSError) as exc:
-            self.error = str(exc)
+            # The CLI words most failures, and may repeat the code it refused.
+            self.error = self.browser.without_codes(str(exc))
             self.step = ALREADY_ADDED if isinstance(exc, AlreadyAdded) else FAILED
             # A failed sign-in can still have changed or dropped the login of an account it renewed.
             touched = self.account

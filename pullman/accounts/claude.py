@@ -135,7 +135,7 @@ class ClaudeAccounts(Provider):
                     # Claude's prompt for the code ends no line, so what it says next follows it.
                     said = line.rpartition("> ")[2].strip()
                     if said.startswith("https://"):
-                        browser.url, browser.takes_code = said, True
+                        browser.show(said, takes_code=True)
                 failed = proc.wait(timeout=EXIT_SECONDS) != 0
         except (OSError, subprocess.SubprocessError) as exc:
             raise ProviderError(f"Claude's sign-in could not run: {exc}") from exc
