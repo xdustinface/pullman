@@ -457,13 +457,18 @@ function focusSession() {
 /* Closes the view in front, never the board. Escape also shuts the accounts list, and
    with nothing else to close it stops a busy agent's turn. */
 function closeInnermostView(escape) {
+  const front = frontView();
+  // The list opens from the status bar, in front of the full-window views but under the rest.
+  if (escape && ACCOUNT_OPEN && (!front || ["settings", "runner", "issue", "prview"].includes(front))) {
+    closeAccounts();
+    return;
+  }
   const close = {
     issueask: closeIssueAsk, compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
     category: closeCategory, palette: closePalette, settings: closeSettings,
     runner: closeRunner, issue: closeIssue, prview: escape ? null : closePRView, machine: () => showMachine(false),
-  }[frontView()];
+  }[front];
   if (close) close();
-  else if (escape && ACCOUNT_OPEN) closeAccounts();
   else if (escape && agentViewLive()) agentAct("interrupt");
 }
 
