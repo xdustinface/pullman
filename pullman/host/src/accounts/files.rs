@@ -159,7 +159,8 @@ mod tests {
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
         assert!(lock(&path, false).unwrap().is_none());
         drop(held);
-        assert!(lock(&path, false).unwrap().is_some());
+        // Waited for: a test forking a child meanwhile shares the lock until the child's exec.
+        assert!(lock(&path, true).unwrap().is_some());
         fs::remove_dir_all(&dir).unwrap();
     }
 }
