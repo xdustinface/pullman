@@ -144,8 +144,8 @@ function upnextDraw(v) {
   const total = steer.length + items.length;
   const subject = upnextSubject();
   if (v.upEdit && !items.some(i => i.id === v.upEdit)) v.upEdit = null;
-  // The top prompt must not go while it is being changed, also when a turn ends during the edit.
-  if (data && data.sends_at && v.upEdit && items[0].id === v.upEdit) {
+  // An edit hides the countdown, so the top prompt must not go by itself, also when a turn ends during it.
+  if (data && data.sends_at && v.upEdit) {
     data.sends_at = null;
     backlogPost({ action: "skip" }, true);
   }

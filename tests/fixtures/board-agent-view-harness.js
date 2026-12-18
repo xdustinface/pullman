@@ -1664,6 +1664,10 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     JSON.stringify(posted.splice(0)) === '[{"action":"skip"}]' && !BACKLOG_DATA.sends_at && v.upEdit === "a", posted);
   agentAct("up-cancel");
   agentAct("up-edit", { id: "b" });
+  BACKLOG_DATA.sends_at = Date.now() / 1000 + 4;
+  upnextRefresh();
+  check("editing a lower prompt stops the wait too, since the countdown hides during any edit",
+    JSON.stringify(posted.splice(0)) === '[{"action":"skip"}]' && !BACKLOG_DATA.sends_at && v.upEdit === "b", posted);
   upnextSave(v, "   ");
   await settled();
   check("an edit emptied removes the prompt, with Undo", JSON.stringify(posted.pop()) === '{"action":"remove","id":"b"}', posted);
