@@ -1217,6 +1217,25 @@ function makeAgentFixture(agent) {
 }
 
 /* A converge run as the driver reports it: fixing in its second cycle, or `done` after three. */
+/* A session's backlog: three prompts queued, two already sent. `?upnext=held` holds it, and
+   `?upnext=counting` has the top one about to go. */
+function makeBacklogFixture() {
+  const NOW = Date.parse("2026-07-26T14:32:10+10:00") / 1000;
+  const mode = qs("upnext");
+  return {
+    items: [
+      { id: "b1", prompt: "Once the suite is green, update docs/sync.md to describe the backoff between retries.", created_at: NOW - 900 },
+      { id: "b2", prompt: "Run /check on the branch and fix what it finds.", created_at: NOW - 800 },
+      { id: "b3", prompt: "Rebase on main, then push.", created_at: NOW - 700 },
+    ],
+    sent: [
+      { id: "b0", prompt: "alice asks for a backoff between retries instead of retrying at once. Address it and push.", sent_at: NOW - 80 * 60 },
+    ],
+    held: mode === "held",
+    sends_at: mode === "counting" ? Date.now() / 1000 + 4 : null,
+  };
+}
+
 function makeFlowFixture(turn, item, started, at, done) {
   const headers = "crates/sync/src/headers.rs", tests = "crates/sync/tests/header_sync.rs";
   const step = (cycle, phase, models, seconds, result, more = {}) =>
