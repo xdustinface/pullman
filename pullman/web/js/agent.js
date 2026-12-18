@@ -153,8 +153,9 @@ function agentFold(events, sent) {
       it.live = true;
     } else if (ev.type === "message" && t && ev.role === "user") {
       const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
-      // The first words of a turn are its prompt. Any later ones steered it.
-      if (!t.prompt && !t.items.length) t.prompt = it;
+      // The first words of a turn are its prompt. Any later ones steered it. A notice can come
+      // before the prompt, since Claude retries a failing request before it echoes the words.
+      if (!t.prompt && t.items.every(i => i.t === "note")) t.prompt = it;
       else t.items.push(Object.assign(it, { steer: true }));
     } else if (ev.type === "message" && t) {
       let it = msgs[ev.item];

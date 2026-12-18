@@ -1105,6 +1105,8 @@ check("a turn the queued message started never says Claude started it",
   text(open()).includes("No prompt recorded.") && !text(open()).includes("on its own"), open());
 agentEvents([E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
 check("the queued message leaves once Claude takes it", el("agv-upnext").hidden && !v.queued.length, v.queued);
+check("words echoed after a notice are still the turn's prompt, not a message sent while it worked",
+  v.m.turns.at(-1).prompt.text === "and the docs" && !text(open()).includes("No prompt recorded.") && !text(open()).includes("sent while it worked"), open());
 
 // --- removing a queued message ------------------------------------------------------
 const waiting = () => el("agv-upnext").innerHTML.split('<div class="upr st">').slice(1).map(text);
