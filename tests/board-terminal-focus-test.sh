@@ -58,6 +58,71 @@ JS
     fail "closing the terminal leaves the box marked as scrolling: $OUT"
 fi
 
+# A new terminal stays hidden while its history loads, and the history is written with
+# the stream's replay in one write, so the reader never watches it scroll past.
+if have node "the opening of a terminal cannot be driven"; then
+  OUT=$(page_js - 2>&1 <<'JS'
+const writes = [];
+Terminal = class {
+  constructor() { this.options = {}; this.parser = { registerOscHandler() {} }; this.buffer = { active: { baseY: 0 } }; }
+  loadAddon() {} registerLinkProvider() {} open() {} onData() {} dispose() {} focus() {}
+  attachCustomKeyEventHandler() {} onScroll() {} onWriteParsed() {} onResize() {} reset() {} scrollToBottom() {}
+  write(data, done) { writes.push(typeof data === "string" ? data : new TextDecoder().decode(data)); if (done) done(); }
+};
+requestAnimationFrame = () => {};
+const streams = [];
+EventSource = class { constructor(url) { this.url = url; this.readyState = 0; streams.push(this); } addEventListener() {} close() { this.readyState = 2; } };
+EventSource.CLOSED = 2;
+let history = null;
+fetch = url => url.includes("term/history")
+  ? new Promise(done => { history = () => done({ ok: true, headers: { get: () => null }, arrayBuffer: async () => new TextEncoder().encode("past\r\n").buffer }); })
+  : Promise.resolve({ ok: true, json: async () => ({}) });
+const later = ms => new Promise(done => setTimeout(done, ms));
+const host = el("pv-term");
+const hidden = () => host.classList.contains("loading");
+const send = (stream, text) => stream.onmessage({ data: btoa(text), lastEventId: "" });
+(async () => {
+  mountTerminal("s1");
+  console.log("mounted", hidden(), writes.length);
+  history();
+  await later(5);
+  const stream = streams[0];
+  console.log("history", hidden(), writes.length, !!stream);
+  stream.onopen();
+  send(stream, "screen");
+  console.log("opened", hidden(), writes.length);
+  await later(TERM_OPEN_QUIET_MS + 50);
+  console.log("revealed", hidden(), JSON.stringify(writes));
+  writes.length = 0;
+  stream.onopen();
+  send(stream, "again");
+  stream.onopen();
+  console.log("reconnect", JSON.stringify(writes));
+  closeTerminal();
+  for (const state of [2, 0]) {
+    writes.length = 0;
+    mountTerminal("s2");
+    history();
+    await later(5);
+    const failing = streams[streams.length - 1];
+    failing.readyState = state;
+    failing.onerror();
+    console.log("failed", state, hidden(), JSON.stringify(writes));
+    closeTerminal();
+  }
+})();
+JS
+  )
+  for want in "mounted true 0" "history true 0 true" "opened true 0" 'revealed false ["past\r\nscreen"]' 'reconnect ["again"]'; do
+    printf '%s\n' "$OUT" | contains -xF "$want" ||
+      fail "a new terminal does not hold its history for the opening burst (wanted '$want'): $OUT"
+  done
+  printf '%s\n' "$OUT" | contains -xF 'failed 2 false ["past\r\n","\r\n\u001b[2m— this session has ended —\u001b[0m\r\n"]' ||
+    fail "a stream that ends before it opens leaves the history hidden: $OUT"
+  printf '%s\n' "$OUT" | contains -xF 'failed 0 false ["past\r\n"]' ||
+    fail "a stream that fails before it opens and retries leaves the history hidden: $OUT"
+fi
+
 grep -qF 'function focusTerminal()' "$HTML" ||
   fail "focusTerminal is gone; the caret is being placed without checking it can be taken"
 
