@@ -49,8 +49,9 @@ function workStateLine(t) {
 const isOpenPR = p => p.state === "open" || p.state === "draft";
 
 /* The one thing an open pull request waits on now, from the steps its card in the merge queue
-   shows, as a tone and words: the first problem, else review, else "Ready to merge". A pull
-   request the board has not read says only that it is open. */
+   shows, as a tone and words: the first problem, else review, else the first step not done
+   yet. "Ready to merge" needs every step done. A pull request the board has not read says only
+   that it is open. */
 function workPRStatus(p) {
   if (p.state === "draft") return ["idle", "Draft"];
   const pr = prByNumber(p.number);
@@ -68,6 +69,9 @@ function workPRStatus(p) {
   const open = steps.find(s => s.tone === "bad") || steps.find(s => s.tone === "warn") || steps.find(s => s.tone === "run");
   if (open) return [open.tone, `${open.label}: ${open.word}`];
   if (review.tone === "idle") return ["idle", "Waiting for review"];
+  // A repo without checks has none to wait on.
+  const idle = steps.find(s => s.tone !== "ok" && !(s === checks && s.word === "none"));
+  if (idle) return ["idle", `${idle.label}: ${idle.word}`];
   return ["ok", "Ready to merge"];
 }
 
