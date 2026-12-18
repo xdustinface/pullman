@@ -4736,6 +4736,32 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   await todoAction("addstart");
   console.log("posted", posted.join(" | "));
   console.log("toast", el("toast-text").textContent);
+  const taken = fetch;
+  const sheet = () => el("compose").hidden ? "shut"
+    : [tabs(), look(), el("todo-model").value, el("todo-category").value, el("todo-prompt").value].join(" ");
+  const refuse = (status, error) => { fetch = async () => ({ ok: false, status, json: async () => ({ error }) }); };
+  if (HOSTED) {
+    await todoAction("open");
+    await todoAction("repo", "acme-web");
+    await todoAction("cmdset", "review");
+    el("todo-model").value = "opus";
+    el("todo-category").value = "c1";
+    el("todo-prompt").value = "fix the cart ";
+    refuse(503, "the acme-web board is not running");
+    await todoAction("addstart");
+    console.log("refused", `${sheet()}|`, el("toast-text").textContent);
+    fetch = async () => { throw new Error("gone"); };
+    await todoAction("add");
+    console.log("unanswered", `${sheet()}|`, el("toast-text").textContent);
+    refuse(409, "zmx is not installed");
+    await todoAction("addstart");
+    console.log("unstarted", sheet(), el("toast-undo").textContent);
+    el("toast-undo").click();
+    console.log("reopened", `${sheet()}|`);
+    await todoAction("close");
+    el("todo-prompt").value = "";
+    fetch = taken;
+  }
   await todoAction("open");
   console.log("again", tabs(), look());
   await todoAction("repo", "acme-web");
@@ -4763,6 +4789,12 @@ expect_bar "cursors nord true /create true" "with its own accent and command"
 expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
     "and the card goes to that repo's board"
 expect_bar "toast cursors: Saved" "saying which repo it went to"
+KEPT="rocket [acme-web] cursors rocket-lumen fern false /review opus c1 fix the cart |"
+expect_bar "refused $KEPT acme-web: the acme-web board is not running" \
+    "a prompt that board does not take opens again as written, with its command, model and category"
+expect_bar "unanswered $KEPT acme-web: the board did not answer" "and so it does when nothing answers"
+expect_bar "unstarted shut Open the prompt" "a card whose start was refused may be saved, so its prompt is only offered"
+expect_bar "reopened $KEPT" "and opens again from the toast"
 expect_bar "again [rocket] acme-web cursors rocket-lumen own false /pr" "the next prompt starts on this repo again"
 expect_bar "gone [rocket] cursors rocket-lumen own false /pr 1" "a repo that stops leaves the tabs, and its prompt goes back to this repo without being sent there by itself"
 expect_bar "told acme-web stopped or was hidden, so this prompt now goes to acme/rocket" "and the open sheet says where the prompt goes now"

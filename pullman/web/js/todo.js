@@ -489,6 +489,28 @@ function pickComposeRepo(name) {
   renderCompose();
 }
 
+/* Opens the sheet on `kept`, a prompt another repo's board did not take. */
+function reopenPrompt(kept) {
+  todoAction("open");
+  pickComposeRepo(kept.repo);
+  el("todo-prompt").value = kept.text;
+  // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
+  if (COMPOSE_REPO !== kept.repo) return;
+  TODO_CMD = kept.cmd;
+  el("todo-model").value = kept.model || "";
+  el("todo-category").value = kept.category || "";
+  renderCompose();
+}
+
+/* Says why another repo's board did not take `kept`, and gives the prompt back. `offer` leaves
+   opening it to a press on the toast. */
+function returnPrompt(kept, why, offer) {
+  // A prompt begun since then is not written over unasked.
+  const ask = offer || !el("compose").hidden;
+  toast(why, ask ? () => reopenPrompt(kept) : null, true, "Open the prompt");
+  if (!ask) reopenPrompt(kept);
+}
+
 /* Draws the command in front of the prompt, the way back to the work prefix once it is
    removed, and the command list. */
 function renderCompose() {
@@ -657,6 +679,8 @@ async function todoAction(kind, id, confirmed = null) {
   let editedId = null;
   // Another repo's board, for a new prompt written for it.
   let repo = null;
+  // That prompt as written, given back when the board does not take it.
+  let kept = null;
   if (kind === "add" || kind === "addstart") {
     const box = el("todo-prompt");
     if (box.holdFor(el(kind === "add" ? "todo-save" : "todo-start"), () => todoAction(kind))) return;
@@ -674,6 +698,7 @@ async function todoAction(kind, id, confirmed = null) {
     // Kept before the reset clears them: Start while editing saves, then starts this card.
     editedId = TODO_EDITING;
     repo = TODO_EDITING ? null : COMPOSE_REPO;
+    if (repo) kept = { repo, text: box.value, cmd: TODO_CMD, model, category: payload.category };
     box.value = "";
     el("compose").hidden = true;
     composeReset();
@@ -709,11 +734,17 @@ async function todoAction(kind, id, confirmed = null) {
       ({ res, body } = await postTodo({ ...payload, again: true }, repo));
     }
     const said = body.message || body.error || `that did not work (${res.status})`;
+    if (kept && !res.ok) {
+      // A start refused with 409 has usually saved the card, so a second press could save it twice.
+      returnPrompt(kept, `${repoLabel(repo)}: ${said}`, payload.start && res.status === 409);
+      readBoards();
+      return;
+    }
     if (repo) {
       // Its card is on that repo's board, so that is where it opens.
-      const started = res.ok && body.session;
+      const started = body.session;
       toast(`${repoLabel(repo)}: ${said}`, started ? () => openRepo(repo, `work=${body.session}`) : null,
-        !(res.ok && body.ok), started ? "Open it" : null);
+        !body.ok, started ? "Open it" : null);
       readBoards();
       return;
     }
@@ -730,7 +761,10 @@ async function todoAction(kind, id, confirmed = null) {
     if (res.ok && body.ok && editedId && kind === "addstart") {
       await todoAction("start", editedId);
     }
-  } catch { toast("the board did not answer", null, true); }
+  } catch {
+    if (kept) returnPrompt(kept, `${repoLabel(repo)}: the board did not answer`);
+    else toast("the board did not answer", null, true);
+  }
 }
 
 /* Close a pull request's sessions and keep its card. The next open resumes their
