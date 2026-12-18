@@ -4100,6 +4100,71 @@ expect_machine "broken bad lanes not read true false false" \
 OUT=$(printf '%s' "$MACHINE_JS" | page_js - 2>&1)
 expect_machine "asked " "a board on its own never asks a host for the machine"
 
+section "a hidden page reads only its own repo, and catches up when shown"
+HIDDEN_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+const asked = [];
+fetchWithin = async url => {
+  asked.push(url);
+  return url.endsWith("host/api/boards")
+    ? { ok: true, json: async () => ({ boards: [{ name: "acme-web", running: true }, { name: "rocket", running: true }] }) }
+    : { ok: false, status: 503 };
+};
+(async () => {
+  startSysbar();
+  await settle();
+  asked.length = 0;
+  document.hidden = true;
+  await readBoards();
+  await readMachine();
+  console.log("hidden", asked.length);
+  document.hidden = false;
+  document.listeners.visibilitychange.forEach(f => f());
+  await settle();
+  await settle();
+  console.log("shown", [...new Set(asked)].sort().join(" "));
+})();
+'
+OUT=$(printf '%s' "$HIDDEN_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "hidden 0" "a hidden page reads neither the other repos nor the machine"
+expect_bar "shown /b/acme-web/api/state /b/rocket/api/state /b/rocket/api/workflow /host/api/boards /host/api/machine" \
+    "shown again, it reads its own repo, the bar and the machine at once"
+
+STREAMS_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+fetchWithin = async () => ({ ok: false, status: 503 });
+const opened = [];
+let closed = 0;
+EventSource = class { constructor(url) { opened.push(url.replace(/^.*api\//, "")); } addEventListener() {} close() { closed++; } };
+(async () => {
+  startSysbar();
+  TERM = {};
+  TERM_SESSION = "s1";
+  TERM_CURSOR = "e1:40";
+  attachTermStream("s1", el("pv-term"));
+  AGENT_VIEW = { session: "s2", events: [{ seq: 5 }] };
+  agentFollow(AGENT_VIEW);
+  opened.length = 0;
+  document.hidden = true;
+  document.listeners.visibilitychange.forEach(f => f());
+  console.log("hidden", closed, TERM_STREAM, AGENT_STREAM, Boolean(TERM), Boolean(AGENT_VIEW));
+  attachTermStream("s1", el("pv-term"));
+  agentFollow(AGENT_VIEW);
+  console.log("held", opened.length);
+  document.hidden = false;
+  document.listeners.visibilitychange.forEach(f => f());
+  await settle();
+  console.log("reopened", opened.join(" "));
+})();
+'
+OUT=$(printf '%s' "$STREAMS_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "hidden 2 null null true true" "a hidden page closes its terminal and agent streams, keeping both views"
+expect_bar "held 0" "and opens none while hidden"
+expect_bar "reopened term?session=s1&from=e1%3A40 agent?session=s2&after=5" \
+    "shown again, each stream resumes where it stopped"
+
 section "in the desktop app the shell opens each repo's window"
 SHELL_JS='
 setInterval = () => 0;
@@ -4127,27 +4192,30 @@ const settle = () => new Promise(r => setTimeout(r, 0));
     await openRepo("sandbox", "pr=3");
   } else {
     await openRepo("sandbox");
-    console.log("went", location.href);
+    console.log("went", JSON.stringify(location.href));
+    console.log("started", calls.join(" | "));
     calls.length = 0;
     openRepo("acme-web", "pr=7");
     popOut("rocket");
   }
   await settle();
   console.log("calls", calls.join(" | "));
-  console.log("opened", opened.length, location.href);
+  console.log("opened", opened.length, JSON.stringify(location.href));
 })();
 '
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "asked popped_repos" "the bar asks the app which repos have windows of their own"
 expect_bar "away true" "and marks those, since the app's windows share no storage"
-expect_bar "went /b/sandbox/" "another repo still opens in the same window"
+expect_bar 'went ""' "another repo never reloads the main window"
+expect_bar 'started popped_repos | show_repo {"name":"sandbox","hash":""}' \
+    "it asks the app to show that repo's page, once a stopped one runs"
 expect_bar 'calls pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
-    "a repo with a window, and the pop-out button, ask the app to open or bring forward that repo's window"
-expect_bar "opened 0 /b/sandbox/" "and the page never opens a window itself"
+    "a repo with a window, and the pop-out button, bring that window forward"
+expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar 'calls popped_repos | show_repo {"name":"sandbox","hash":"pr=3"}' \
     "a repo's own window asks the app to show another repo in the main window, once a stopped one runs"
-expect_bar "opened 0 " "without opening one itself"
+expect_bar 'opened 0 ""' "without opening one itself"
 grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
     grep -qF 'html.shell .deck.hosted { padding-top: 10px; }' "$PKG/web/board.css" &&
     pass "in the app the system bar is the title bar row, and drags the window" ||
@@ -4186,6 +4254,9 @@ const wflow = WFLOW;
   console.log("shown again", otherRepoNeeds().map(i => i.repo).sort().join(" "));
   openRepo("cursors", "pr=88");
   console.log("went", location.href);
+  const left = JSON.parse(sessionStorage.getItem("pullman-handoff"));
+  console.log("left", left.repo, JSON.stringify(left.state) === JSON.stringify(REPO_READS.get("cursors").state),
+    JSON.stringify(left.workflow) === JSON.stringify(REPO_READS.get("cursors").workflow));
 })();
 '
 OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -4199,6 +4270,108 @@ expect_bar "column true" "the Needs you column draws them with this repo's"
 expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"
 expect_bar "shown again acme-web cursors" "and comes back with its asks once shown again"
 expect_bar "went /b/cursors/#pr=88" "opening one shows its repo on that view"
+expect_bar "left cursors true true" "and leaves that repo's last answers for its page"
+
+section "the other repos are read one at a time, never stacked"
+REPOS_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+const asked = [];
+const waiting = [];
+fetchWithin = url => {
+  asked.push(url.replace(/^.*\/(b\/[^/]+|host)\/api\//, "$1:"));
+  if (url.endsWith("host/api/boards")) return Promise.resolve({ ok: true, json: async () => ({ boards: [
+    { name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: true }] }) });
+  return new Promise(r => waiting.push(r));
+};
+const answer = async () => {
+  waiting.shift()({ ok: true, status: 200, headers: { get: () => "\"t\"" }, json: async () => ({}) });
+  await settle();
+};
+(async () => {
+  const first = readBoards();
+  await settle();
+  console.log("first", asked.join(" "));
+  asked.length = 0;
+  await readBoards();
+  console.log("over it", asked.join(" "));
+  asked.length = 0;
+  for (let i = 0; i < 4; i++) await answer();
+  await first;
+  console.log("in turn", asked.join(" "), REPOS_READING, waiting.length);
+})();
+'
+OUT=$(printf '%s' "$REPOS_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "first host:boards b/acme-web:state" "a round reads the host's list, then one repo's state at a time"
+expect_bar "over it host:boards" "a round while one still runs reads only the host's list, so reads never stack"
+expect_bar "in turn b/acme-web:workflow b/sandbox:state b/sandbox:workflow false 0" \
+    "the running round reads each repo in turn, then ends"
+
+section "a slow board is asked for its state by one poll at a time"
+POLL_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+const asked = [];
+let answer = null;
+fetchWithin = url => {
+  if (!url.endsWith("api/state")) return Promise.resolve({ ok: false, status: 503 });
+  asked.push(url);
+  return new Promise(r => { answer = r; });
+};
+(async () => {
+  const calls = [poll(), poll(), poll(), poll(), poll()];
+  await settle();
+  console.log("while slow", asked.length);
+  answer({ ok: true, status: 304 });
+  await settle();
+  console.log("queued", asked.length);
+  answer({ ok: true, status: 304 });
+  await Promise.all(calls);
+  console.log("settled", asked.length, POLL_RUNNING, POLL_QUEUED);
+  poll();
+  console.log("again", asked.length);
+})();
+'
+OUT=$(printf '%s' "$POLL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "while slow 1" "five polls while the board is slow send one request"
+expect_bar "queued 2" "and the calls meanwhile share one poll, sent once that request ends"
+expect_bar "settled 2 null null" "every caller is answered, and nothing stays running or queued"
+expect_bar "again 3" "and the next poll asks at once"
+
+section "a repo opened from another repo's page draws what that page had read"
+HANDOFF_JS='
+setInterval = () => 0;
+const fx = makeFixture(false);
+const entry = (repo, extra = {}) => JSON.stringify(Object.assign(
+  { repo, at: 1000, state: fx, workflow: fx.workflow_api, tags: { state: "\"s1\"" } }, extra));
+const take = raw => {
+  if (raw !== null) sessionStorage.setItem("pullman-handoff", raw);
+  return `${takeHandoff()}:${sessionStorage.getItem("pullman-handoff") === null}`;
+};
+(async () => {
+  const bad = [null, "{", "[]", entry("acme-web"), entry("rocket", { workflow: null }), entry("rocket", { at: "x" })];
+  console.log("refused", bad.map(take).join(" "), STATE === null);
+  console.log("taken", take(entry("rocket")), STATE.pulls.length === fx.pulls.length, ETAG, FETCHED_AT,
+    el("deck").hidden, JSON.stringify(WFLOW) === JSON.stringify(fx.workflow_api.workflow || {}));
+  console.log("once", take(null));
+  const asked = [];
+  fetchWithin = async (url, init) => {
+    asked.push(`${url} ${(init.headers || {})["If-None-Match"] || ""}`);
+    return url.endsWith("api/state") ? { ok: true, status: 304 } : { ok: false, status: 503 };
+  };
+  const drawn = STATE;
+  await poll();
+  console.log("checked", asked.filter(a => a.includes("api/state")).join(), STATE === drawn, el("deck").hidden, CONNECTION.message);
+})();
+'
+OUT=$(printf '%s' "$HANDOFF_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "refused false:true false:true false:true false:true false:true false:true true" \
+    "a missing, unreadable or incomplete entry, or one for another repo, is dropped and draws nothing"
+expect_bar 'taken true:true true "s1" 1000 false true' \
+    "the repo's own entry draws its state and workflow, with the ages from when they were read"
+expect_bar "once false:true" "and is used once"
+expect_bar 'checked /b/rocket/api/state "s1" true false up to date' \
+    "the first poll checks it by its tag, and a 304 leaves the board drawn"
 OUT=$(printf '%s' "${NEEDS_JS/hosted=1/}" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
 printf '%s\n' "$OUT" | contains -xF "rows " \
     && pass "a window of one repo keeps the other repos' asks out of its column" \

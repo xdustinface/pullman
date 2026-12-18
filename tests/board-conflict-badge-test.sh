@@ -45,8 +45,11 @@ grep -qF 'merge state computing' "$HTML" ||
   awk '/^function bootViews\(\) \{/,/^\}/' "$HTML" | contains -F 'restoreView()'; } ||
   fail "the fixture ignores the view hash, so no view above the deck can be screenshotted"
 # A reload restores the view once the board has said which sessions open in the agent view,
-# or an agent session opens a terminal only to swap it out.
-[ "$(grep -cF 'poll().then(() => FIRST_WORKFLOW).then(bootViews)' "$PKG/web/js/boot.js")" = 2 ] ||
+# or an agent session opens a terminal only to swap it out. A workflow handed over from the
+# page before counts as said.
+{ [ "$(grep -cF 'poll().then(() => FIRST_WORKFLOW).then(bootViews)' "$PKG/web/js/boot.js")" = 1 ] &&
+  grep -qF 'if (handed) bootViews(); else first.then(() => FIRST_WORKFLOW).then(bootViews);' "$PKG/web/js/boot.js" &&
+  awk '/^function takeHandoff\(\) \{/,/^\}/' "$PKG/web/js/sysbar.js" | contains -F 'firstWorkflowDone()'; } ||
   fail "a reload restores the view before the board names the agent view's sessions"
 
 # Cards hold still while the pointer is over the deck, so none slides away before a click.

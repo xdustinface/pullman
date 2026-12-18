@@ -67,7 +67,7 @@ grep -qF 'pvDismiss.hidden = !gone || exitWithheld(PRVIEW)' "$HTML" ||
 
 grep -qF 'body.busy || []' "$HTML" ||
   fail "the page does not read the busy set out of the answer"
-awk '/async function refreshWorkflow/,/^\}/' "$HTML" | contains -F 'WFLOW_SIG' ||
+awk '/^function applyWorkflow/,/^\}/' "$HTML" | contains -F 'WFLOW_SIG' ||
   fail "the redraw compares the workflow alone, so a change in busy is discarded"
 pass "the exit is withheld while a session is printing"
 
@@ -155,7 +155,7 @@ fi
 
 grep -qF '&& !REMOVING.has(String(p.number)));' "$HTML" ||
   fail "a removal the board is still carrying out is not hidden from the deck"
-awk '/^async function poll\(\)/,/^\}/' "$HTML" | contains -F 'settleConfirmed(seq)' ||
+awk '/^async function pollOnce\(\)/,/^\}/' "$HTML" | contains -F 'settleConfirmed(seq)' ||
   fail "the poll never hands a confirmed removal back to the board's list, so a card started again stays hidden"
 pass "a removal stays gone while the board ends its sessions"
 

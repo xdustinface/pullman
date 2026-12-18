@@ -66,7 +66,23 @@ function boardUnreachable(asked) {
   else connection(false, "the board is not answering. Is it still running?", "bad");
 }
 
-async function poll() {
+// The poll asking the board now, and the one queued to start once it ends.
+let POLL_RUNNING = null;
+let POLL_QUEUED = null;
+
+/* Reads the board's snapshot and draws it. Only one poll asks at a time, so a slow board is
+   not asked again every tick. A call meanwhile waits for one queued poll, which starts once
+   the running one ends, so a caller always sees an answer asked after its call. */
+function poll() {
+  if (!POLL_RUNNING) {
+    POLL_RUNNING = pollOnce().finally(() => { POLL_RUNNING = null; });
+    return POLL_RUNNING;
+  }
+  if (!POLL_QUEUED) POLL_QUEUED = POLL_RUNNING.then(() => { POLL_QUEUED = null; return poll(); });
+  return POLL_QUEUED;
+}
+
+async function pollOnce() {
   if (FIXTURE) {
     STATE = FIXTURE_STATE;
     FETCHED_AT = Date.now() / 1000;
@@ -120,25 +136,30 @@ async function poll() {
         return;
       }
     }
-    connection(true, "live", "");
-    settleRun();
-    // Nothing the deck draws has moved, so only the freshness chips repaint. A
-    // full repaint still runs every few seconds, for what the hash cannot see,
-    // such as an age crossing a threshold.
-    if (!repaintNeeded(STATE.content_version, CONTENT_VERSION,
-                       performance.now() - LAST_FULL_RENDER)) {
-      refreshStamps();
-      return;
-    }
-    // Recorded only once drawn, since `render` declines during a selection.
-    if (render()) {
-      CONTENT_VERSION = STATE.content_version || null;
-      LAST_FULL_RENDER = performance.now();
-    }
-    placeMagWarning();
+    drawState();
   } catch (err) {
     connection(false, "the board is not answering. Is it still running?", "bad");
   }
+}
+
+/* Draws the snapshot in `STATE` once it is taken as current. */
+function drawState() {
+  connection(true, "live", "");
+  settleRun();
+  // Nothing the deck draws has moved, so only the freshness chips repaint. A
+  // full repaint still runs every few seconds, for what the hash cannot see,
+  // such as an age crossing a threshold.
+  if (!repaintNeeded(STATE.content_version, CONTENT_VERSION,
+                     performance.now() - LAST_FULL_RENDER)) {
+    refreshStamps();
+    return;
+  }
+  // Recorded only once drawn, since `render` declines during a selection.
+  if (render()) {
+    CONTENT_VERSION = STATE.content_version || null;
+    LAST_FULL_RENDER = performance.now();
+  }
+  placeMagWarning();
 }
 
 function showBootError(message) {

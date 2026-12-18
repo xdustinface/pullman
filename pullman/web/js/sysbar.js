@@ -15,6 +15,8 @@ const HOSTED = (() => {
 // A window that shows one repo, for another screen. It keeps the bar, with its repo pinned.
 const PINNED = Boolean(HOSTED) && qs("window") === "pinned";
 const POPPED_KEY = "pullman-popped";
+// What a page leaves for the repo it opens next in the same window, read once.
+const HANDOFF_KEY = "pullman-handoff";
 const HOST_POLL_MS = 10000;
 const START_POLL_MS = 1000;
 const START_WAIT_MS = 90000;
@@ -24,6 +26,8 @@ let HOST_BOARDS = [];
 let SEGS_DRAWN = "";
 // Each other running repo's last answers through the host: `{ state, workflow, tags }`.
 const REPO_READS = new Map();
+// Whether a round of reads of the other repos is still running.
+let REPOS_READING = false;
 // Each other repo's Needs you, each item with its row drawn while that repo's answers were in place.
 let REPO_NEEDS = new Map();
 
@@ -100,10 +104,21 @@ function startSysbar() {
   setInterval(readBoards, HOST_POLL_MS);
   readMachine();
   setInterval(readMachine, MACHINE_POLL_MS);
+  // The app hides the pages of the repos not on screen. A hidden page holds no session stream,
+  // and a page shown again is never stale.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { pauseSessionStream(); return; }
+    resumeSessionStream();
+    poll();
+    readBoards();
+    readMachine();
+  });
 }
 
-/* Reads the machine from the host, which reads it once for every repo. */
+/* Reads the machine from the host, which reads it once for every repo. Only a page on screen
+   reads it, since the app keeps every repo's page loaded. */
 async function readMachine() {
+  if (document.hidden) return;
   try {
     const res = await fetchWithin(`${HOSTED.root}host/api/machine`, { cache: "no-store" }, POLL_TIMEOUT_MS);
     if (!res.ok) return;
@@ -118,7 +133,9 @@ async function readMachine() {
   renderMachine();
 }
 
+/* Reads the host's repos and the other repos' answers. Only a page on screen reads them. */
 async function readBoards() {
+  if (document.hidden) return;
   if (FIXTURE) {
     HOST_BOARDS = FIXTURE_STATE ? FIXTURE_STATE.host_boards : [];
   } else {
@@ -135,8 +152,15 @@ async function readBoards() {
     for (const [name, read] of Object.entries((FIXTURE_STATE && FIXTURE_STATE.host_repos) || {})) {
       if (others.includes(name)) REPO_READS.set(name, read);
     }
-  } else {
-    await Promise.all(others.map(readRepo));
+  } else if (!REPOS_READING) {
+    // One repo at a time, and no round over one still running, so a slow board never stacks
+    // reads on the page's own connections. The host's list above stays fresh every round.
+    REPOS_READING = true;
+    try {
+      for (const name of others) await readRepo(name);
+    } finally {
+      REPOS_READING = false;
+    }
   }
   REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
   if (shellWindows()) await readShellPopped();
@@ -155,6 +179,7 @@ async function readRepo(name) {
       if (!res.ok) return;
       read[part] = await res.json();
       read.tags[part] = res.headers.get("ETag");
+      if (part === "state") read.at = Date.now() / 1000;
     }
   } catch { return; }
   if (read.state && read.workflow) REPO_READS.set(name, read);
@@ -308,15 +333,51 @@ function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!FIXTURE && board && !board.running) return whenRunning(name, () => openRepo(name, hash));
   const url = repoUrl(name, hash && `#${hash}`);
-  if (PINNED && shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
+  if (!PINNED && poppedRepos().has(name)) { popOut(name, hash); return; }
+  // The app keeps each repo's page loaded in the main window, and shows the one asked for.
+  if (shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
   if (PINNED) {
     // The main window shows it, so this one keeps its own repo.
     const main = window.opener && !window.opener.closed ? window.opener : null;
     if (main) { main.location.href = url; main.focus(); } else window.open(url, "_blank");
     return;
   }
-  if (poppedRepos().has(name)) { popOut(name, hash); return; }
+  handOff(name);
   location.href = url;
+}
+
+/* Leaves the last answers read of repo `name` for its page, which draws them before the
+   board answers it. */
+function handOff(name) {
+  const read = REPO_READS.get(name);
+  if (!read) return;
+  const { at, state, workflow, tags } = read;
+  try {
+    sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({ repo: name, at, state, workflow, tags }));
+  } catch { /* storage full or blocked: the page reads the board instead */ }
+}
+
+/* Draws the answers the page before this one left for this repo, and returns whether it did.
+   An entry is read once, and one that is unreadable or names another repo is dropped. */
+function takeHandoff() {
+  let left = null;
+  try {
+    const raw = sessionStorage.getItem(HANDOFF_KEY);
+    sessionStorage.removeItem(HANDOFF_KEY);
+    left = JSON.parse(raw);
+  } catch { return false; }
+  const usable = HOSTED && left && left.repo === HOSTED.name && typeof left.at === "number"
+    && left.state && typeof left.state === "object" && left.workflow && typeof left.workflow === "object";
+  if (!usable) return false;
+  // The tag makes the first poll a 304 while nothing changed, and `at` keeps the ages right.
+  ETAG = (left.tags && left.tags.state) || null;
+  STATE = left.state;
+  FETCHED_AT = left.at;
+  PAGE_VERSION = STATE.page_version || null;
+  drawState();
+  applyWorkflow(left.workflow, null);
+  firstWorkflowDone();
+  return true;
 }
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.

@@ -15,7 +15,7 @@ use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Wry};
 
-use crate::front_window;
+use crate::front_page;
 
 /// Draws the strip that shows ⌘Q being held. Injected with the page script.
 pub(crate) const QUIT_HOLD_SCRIPT: &str = include_str!("quit-hold.js");
@@ -103,8 +103,8 @@ pub(crate) fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         QUIT => app.exit(0),
         RELOAD => {
-            if let Some(window) = front_window(app) {
-                let _ = window.reload();
+            if let Some(page) = front_page(app) {
+                let _ = page.reload();
             }
         }
         action if action.ends_with(':') => send_action(action),
@@ -253,8 +253,8 @@ fn quit_keys_down() -> bool {
 }
 
 fn strip(app: &AppHandle, call: &str) {
-    if let Some(window) = front_window(app) {
-        let _ = window.eval(format!(
+    if let Some(page) = front_page(app) {
+        let _ = page.eval(format!(
             "window.__pullmanQuitHold && window.__pullmanQuitHold.{call}"
         ));
     }
