@@ -5,6 +5,7 @@
 mod auth;
 mod boards;
 mod machine;
+mod panel;
 mod proxy;
 mod server;
 
