@@ -391,6 +391,11 @@ expect "message-box null" "and takes no focus for a box outside the questions"
 expect "keys pick 1 | none | own | answer 0 Later | message | none | tab 2 | tab 0" "number keys pick an answer, o goes to own words, Enter sends them or the message, Shift-Enter starts a new line, and the arrows move between questions"
 expect "typing none | none | none" "keys typed into a field or with a modifier are left alone"
 expect "composing none none" "and an Enter that ends an IME composition sends nothing"
+# The message box is a plain text box in the session composer's markup, styled by the composer's text box rules.
+grep -qF '<div class="composefield"><textarea id="cv-msg"' "$PKG/web/js/coordinator.js" && grep -q '^\.agview \.cp textarea {' "$PKG/web/board.css" &&
+	grep -q '^\.agview \.cp textarea\[data-attaching\]' "$PKG/web/board.css" &&
+	pass "the message box is a text box the composer's rules style, with the sweep while a file is sent" ||
+	fail "nothing styles the coordinator's message box: it is a text box in .cp and board.css has no .agview .cp textarea rules"
 expect "dialog none none" "nothing is picked or sent while a dialog is open"
 expect "behind none none" "or while another view is in front"
 expect "terminal none" "or while the terminal shows instead of the briefing"
