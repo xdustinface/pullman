@@ -1091,6 +1091,46 @@ for n in range(30):
     coordinator.tell(f"m{n}", engine=Engine(RESTING), now=4000.0 + n)
 kept = coordinator._messages()
 print("kept", len(kept), kept[-1]["woke"])
+
+# What it replied: the end of the turn that read each message, from its own conversation.
+from pullman import conversations, workflow
+state.adopt(pathlib.Path(sys.argv[1]) / "state-replies")
+OLD, NEW = (f"{n}0000000-0000-4000-8000-000000000000" for n in "67")
+typed = lambda text: {"type": "user", "message": {"content": text}}
+queued = lambda text: {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": text}}
+said = lambda text, stop="end_turn": {"type": "assistant", "message": {"content": [{"type": "text", "text": text}], "stop_reason": stop}}
+def write(cid, *rows):
+    path = conversations.PROJECTS_DIR / "-checkout" / f"{cid}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows) + '{"type": "user", "mess')
+    return path
+def replies():
+    log = [p for p in reversed(coordinator.read_log()) if p["kind"] == "message"]
+    return [p.get("reply") for p in log], any("cid" in p for p in log)
+ANSWER = 'Answer to your question on #7: "Rebase it?"\nMy answer: yes'
+LONG = "\n".join(f"line {n} of a long message" for n in range(12))
+tell = lambda text, at: coordinator.tell(text, engine=Engine(RESTING), now=at)
+tell("Before the board kept conversations", 100.0)
+print("unknown", replies())
+workflow.set_claude_id(sessions.COORD_ID, sessions.COORD_KIND, OLD)
+for at, text in enumerate(("Why is #7 stuck?", ANSWER, "ok", "ok", LONG, "joined one", "joined two")):
+    tell(text, 200.0 + at)
+print("no transcript", replies()[0])
+old = write(OLD,
+    typed("Before the board kept conversations"), said("Legacy reply."),
+    typed("#7 conflicts with dev: rebase it"), said("Pass done."),
+    typed("Why is #7 stuck?"), said("checking", "tool_use"), queued(ANSWER), said("It waits on a **build slot**."),
+    typed("ok"), said("First ok."), typed("ok"), said("Second ok."),
+    typed(f'\n\n<pasted_content id="12">\n{LONG}\n</pasted_content id="12">\n'), said("Long read."),
+    typed("joined one\njoined two"), said("Both read."))
+workflow.set_claude_id(sessions.COORD_ID, sessions.COORD_KIND, NEW)
+tell("Still there?", 300.0)
+write(NEW, typed("Still there?"), said("looking", "tool_use"))
+print("found", replies())
+write(NEW, typed("Still there?"), said("looking", "tool_use"), said("Yes, here."))
+print("ended", replies()[0][-1])
+old.unlink()
+print("gone", replies()[0])
 PY
 )
 expect "empty []" "with no log and no passes there is nothing to show"
@@ -1104,5 +1144,10 @@ expect "absent 409 the coordinator is not running. Open it to start it again. 1"
 expect "menu 409 the coordinator has a menu open. Answer it in the terminal first. 1" "and one that would answer a menu it has open"
 expect "lost 502 the message did not reach the coordinator 1" "a message that never landed is reported, never recorded as sent"
 expect "kept 20 ['m29']" "only the latest messages are kept"
+expect "unknown ([None], False)" "a message has no reply while the board knows no conversation, and its conversation stays off the page"
+expect "no transcript [None, None, None, None, None, None, None, None]" "nor while its conversation cannot be read"
+expect "found (['Legacy reply.', 'It waits on a **build slot**.', 'It waits on a **build slot**.', 'First ok.', 'Second ok.', 'Long read.', 'Both read.', 'Both read.', None], False)" "each message gets the end of the turn that read it: one sent mid-turn shares that turn's reply, the same words twice are told apart, a pasted or joined one is found by its lines, one sent before conversations were kept is looked for in those the board knows, and a turn still running is no reply"
+expect "ended Yes, here." "a reply shows once its turn has ended"
+expect "gone [None, None, None, None, None, None, None, None, 'Yes, here.']" "a conversation that was deleted takes its replies along and leaves the others"
 
 finish
