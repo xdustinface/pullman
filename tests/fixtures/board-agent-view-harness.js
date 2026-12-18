@@ -1687,6 +1687,27 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   upnextSave(v, "  update docs/sync.md  ");
   await settled();
   check("a saved edit keeps the prompt's place", JSON.stringify(posted.pop()) === '{"action":"edit","id":"a","prompt":"update docs/sync.md"}' && !v.upEdit, posted);
+  // The stand-in DOM parses no HTML, so the edit field is built from the row as drawn.
+  let drawn = "", field = null;
+  el("agv-upnext").querySelector = sel => {
+    if (sel !== "[data-upedit]") return null;
+    if (drawn !== stack()) {
+      drawn = stack();
+      const row = /data-up="(\w+)"><span class="grip"><\/span>.*?data-upedit[^>]*>([^<]*)</.exec(drawn);
+      field = row && Object.assign(document.createElement("textarea"), { value: row[2], closest: () => ({ dataset: { up: row[1] } }) });
+    }
+    return field;
+  };
+  const editField = () => el("agv-upnext").querySelector("[data-upedit]");
+  agentAct("up-edit", { id: "a" });
+  editField().value = "update docs/api.md";
+  agentAct("up-edit", { id: "b" });
+  await settled();
+  check("opening a second row saves the first under its own id",
+    JSON.stringify(posted.splice(0)) === '[{"action":"edit","id":"a","prompt":"update docs/api.md"}]' && v.upEdit === "b", posted);
+  agentAct("up-save");
+  await settled();
+  check("and saves the second with its own text", JSON.stringify(posted.splice(0)) === '[{"action":"edit","id":"b","prompt":"run /check"}]', posted);
   agentAct("up-edit", { id: "a" });
   BACKLOG_DATA.sends_at = Date.now() / 1000 + 4;
   upnextRefresh();

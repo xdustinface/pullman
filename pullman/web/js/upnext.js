@@ -164,7 +164,8 @@ function upnextDraw(v) {
     const later = shortcutLabel("queue");
     el("agv-hint").textContent = busy ? `${v.spec.busyHint} · ${later} after this turn` : `↩ send · ${later} later · ⇧↩ new line`;
   }
-  const editing = v.upEdit && box.querySelector("[data-upedit]");
+  const shown = box.querySelector("[data-upedit]");
+  const editing = !!shown && shown.closest("[data-up]").dataset.up === v.upEdit;
   box.hidden = !total && !sent.length;
   if (box.hidden || editing) return upnextTicking(data, v);
   const open = v.upOpen || items.findIndex(i => i.id === v.upEdit) > 0;
@@ -284,6 +285,14 @@ async function upnextSave(v, text) {
   if (!await backlogPost({ action: "edit", id, prompt }, true)) upnextRefresh();
 }
 
+/* Opens row `id` for editing. Another row still open is saved first. */
+async function upnextEdit(v, id) {
+  const field = el("agv-upnext").querySelector("[data-upedit]");
+  if (field && v.upEdit && v.upEdit !== id) await upnextSave(v, field.value);
+  v.upEdit = id;
+  upnextRefresh();
+}
+
 /* Moves a message out of Claude's own queue to the end of the backlog. */
 async function upnextLaterSteer(v, item) {
   const q = v.m.queued.find(x => x.item === item);
@@ -306,7 +315,7 @@ function upnextAct(act, data, v) {
   else if (act === "up-remove") upnextRemove(id);
   else if (act === "up-restore") backlogPost({ action: "restore", id }, true);
   else if (act === "up-later") upnextLaterSteer(v, data.item);
-  else if (act === "up-edit") { v.upEdit = id; upnextDraw(v); }
+  else if (act === "up-edit") upnextEdit(v, id);
   else if (act === "up-cancel") { v.upEdit = null; upnextDraw(v); }
   else if (act === "up-save") upnextSave(v, (el("agv-upnext").querySelector("[data-upedit]") || {}).value);
   else if (act === "up-turn") {
