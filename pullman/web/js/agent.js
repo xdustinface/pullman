@@ -767,7 +767,7 @@ function agentTurnFacts(t) {
 const agentActive = (t, m) => t.status === "running" || agentPending(m).some(r => r.turn === t.id);
 
 /* Whether turn `t` has to stay in sight wherever it sits: it is active, or a workflow's card
-   hangs under it. A pinned run's card sits above the conversation, so its turn may fold. */
+   hangs under it. A pinned run's card sits below the conversation, so its turn may fold. */
 const agentInSight = (t, m) => agentActive(t, m) || m.runs.some(r => r.after === t.id && !flowPins(r));
 
 /* A turn's prompt for its line, with its skill as a token. A folded turn cuts each path to
@@ -1371,8 +1371,8 @@ function mountAgentView(host, opts) {
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
-    <div class="agflow" id="agv-flow" hidden></div>
     <div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
+    <div class="agflow" id="agv-flow" hidden></div>
     <div class="agdock"><div class="agcol">
       <div class="agtasks" id="agv-tasks" hidden></div>
       <div class="cpstate"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span><span class="agus" id="agv-usage"></span></div>

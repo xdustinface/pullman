@@ -1,6 +1,6 @@
 // A background workflow in the agent view: one card between the turns, right after the turn that
 // started it. A converge run also shows its cycles and findings, which the driver reads for it.
-// The newest converge run's card is pinned above the conversation, and a line marks where each earlier run started.
+// The newest converge run's card is pinned below the conversation, and a line marks where each earlier run started.
 
 // How a converge run that ended says so, as `[headline, tone]`.
 const FLOW_OUTCOMES = {
@@ -67,7 +67,7 @@ const flowReplaced = (r, m) => m.runs.slice(m.runs.indexOf(r) + 1).some(x => x.n
 const flowLive = m => [...m.runs].reverse().find(r => r.status === "running");
 /* Whether the view pins run `r`. A converge run's first event names no phases yet, and it is pinned too. */
 const flowPins = r => flowIsConverge(r) || (r.name === "converge" && !r.phases.length);
-/* The converge run pinned above the conversation: the newest one still going, else the newest, or undefined. */
+/* The converge run pinned below the conversation: the newest one still going, else the newest, or undefined. */
 const flowPinned = m => m.runs.findLast(r => flowPins(r) && r.status === "running") || m.runs.findLast(flowPins);
 /* How far a run got in cycles, or "" for a run that counts none. */
 function flowCount(r) {
@@ -295,18 +295,19 @@ function flowPinHTML(v) {
 function flowMarkHTML(r, v) {
   const [head, tone] = flowHead(r, v.m), live = r.status === "running";
   return `<button class="flowmark" data-agact="flowpast" data-run="${esc(r.run)}">${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span>${[esc(head), live ? "" : flowCount(r), live ? "" : flowTook(r)].filter(Boolean).join(" · ")}</span>`
-    + `<span class="to">show above</span></button>`;
+    + `<span class="to">show below</span></button>`;
 }
 
 /* What the runs turn `t` started leave under it: nothing for the pinned run, a line for an earlier converge run, else the card. */
 const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id && r !== flowPinned(v.m)).map(r => (flowPins(r) ? flowMarkHTML(r, v) : flowCardHTML(r, v))).join("");
 
-/* What the line above the message box says while a run goes on and no turn does, or "". */
+/* What the line above the message box says while a run goes on and no turn does, or "". The
+   pinned card sits right over that line and already says how its run is going. */
 function flowNote(m, spec) {
   const r = m.state === "idle" ? flowLive(m) : null;
   if (!r) return "";
   const word = flowIsConverge(r) ? "converging" : `running ${String(r.name || "a workflow")}`;
-  return `<span class="chip accent">${esc(word)}</span><span>${esc(flowHead(r, m)[0])}. A message reaches ${esc(spec.name)} now and leaves the run going.</span>`;
+  return `<span class="chip accent">${esc(word)}</span><span>${flowPins(r) ? "" : `${esc(flowHead(r, m)[0])}. `}A message reaches ${esc(spec.name)} now and leaves the run going.</span>`;
 }
 
 /* Runs one of the card's actions, and returns whether `act` is one. */

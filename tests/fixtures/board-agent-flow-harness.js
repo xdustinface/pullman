@@ -17,7 +17,7 @@ const mount = events => {
 };
 const open = () => el("agv-col").innerHTML;
 const past = () => el("agv-pastcol").innerHTML;
-// The slot above the conversation, where a converge run's card is pinned.
+// The slot below the conversation, where a converge run's card is pinned.
 const pin = () => el("agv-flow").innerHTML;
 // Presses the arrow that folds and opens the pinned card.
 const pressPin = () => {
@@ -53,11 +53,11 @@ check("a step's command goes with the step", !pin().includes("git diff") && card
 agentEvents([run([review, step(1, "Fix", "running")], [find("1", "fixing"), find("2", "rejected")])]);
 check("a step the run passed over was not needed", card(pin()).includes("Verify not needed") && card(pin()).includes("Fixing 1 finding"), card(pin()));
 check("the findings fold into what became of them", card(pin()).includes("2 findings 1 being fixed · 1 rejected") && !pin().includes("Thing"), card(pin()));
-check("one card follows one run, pinned above the conversation", pin().split('class="flowcard').length === 2 && !el("agv-flow").hidden && !open().includes("flowcard"), pin());
+check("one card follows one run, pinned below the conversation", pin().split('class="flowcard').length === 2 && !el("agv-flow").hidden && !open().includes("flowcard"), pin());
 check("the pinned run leaves nothing in the conversation", !open().includes("flowmark") && text(open()).endsWith("Did a."), text(open()));
-check("the line above the message box says the run goes on", note() === "converging Fixing 1 finding. A message reaches Claude now and leaves the run going.", note());
+check("the line above the message box says the run goes on", note() === "converging A message reaches Claude now and leaves the run going.", note());
 agentEvents([run([review, step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
-check("a bot run with nothing to fix replies to the review", card(pin()).startsWith("Converge Replying to the review") && note().startsWith("converging Replying to the review."), card(pin()));
+check("a bot run with nothing to fix replies to the review", card(pin()).startsWith("Converge Replying to the review"), card(pin()));
 agentEvents([run([review, step(1, "Gate", "done", "Failed", { hold: true }), step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
 check("a fix after a failed gate says so", card(pin()).startsWith("Converge Fixing what the gate found"), card(pin()));
 agentEvents(turn("b", "How is it going?"));
@@ -124,8 +124,8 @@ v = mount([...turn("a", "/converge"), run([review, step(1, "Fix", "done", "1 for
 check("a run with a question waits for the reader", pin().includes("flowcard ask") && card(pin()).includes("Waiting for your decision") && card(pin()).includes("1 needs you"), card(pin()));
 agentEvents([...turn("b", "The first one."), run([], [], { turn: "b", item: "w2", run: "wf_2" })]);
 check("a later run takes the slot and counts the one before it", card(pin()).startsWith("Converge Starting") && text(pin()).includes("History 1") && !pin().includes("Earlier runs"), card(pin()));
-check("an earlier run's line opens it above", past().split('class="flowmark').length === 2 && past().indexOf("flowmark") > past().indexOf("Did a.")
-  && !open().includes("flowmark") && past().includes('<button class="flowmark" data-agact="flowpast" data-run="wf_1">') && text(past()).endsWith("1 cycle · 10m show above"), past());
+check("an earlier run's line opens it under History", past().split('class="flowmark').length === 2 && past().indexOf("flowmark") > past().indexOf("Did a.")
+  && !open().includes("flowmark") && past().includes('<button class="flowmark" data-agact="flowpast" data-run="wf_1">') && text(past()).endsWith("1 cycle · 10m show below"), past());
 agentAct("flowpast", { run: "wf_1" });
 check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 needs you 1 cycle · 10m")
   && pin().split('class="flowold"').length === 2 && !pin().includes("flowagain"), card(pin()));
@@ -140,8 +140,8 @@ v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "so
 check("an ending the page does not know still reads", card(pin()).startsWith("Converge Finished"), card(pin()));
 
 // --- the pinned card ---------------------------------------------------------------
-check("the slot sits between the request bar and the conversation",
-  /id="agv-bar" hidden><\/div>\s*<div class="agflow" id="agv-flow" hidden><\/div>\s*<div class="agscroll" id="agv-tx">/.test(el("pv-term").innerHTML));
+check("the slot sits between the conversation and the dock",
+  /<div id="agv-col"><\/div><\/div><\/div>\s*<div class="agflow" id="agv-flow" hidden><\/div>\s*<div class="agdock">/.test(el("pv-term").innerHTML));
 v = mount(turn("a", "Hello"));
 check("a session without a run leaves the slot hidden", el("agv-flow").hidden && pin() === "", pin());
 const { findings: _f, budget: _b, bot: _o, ...launch } = run([], null, { phases: [] });

@@ -1003,7 +1003,15 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .agscroll::-webkit-scrollbar-thumb, .agflow::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
 #agv-tx { flex: 1; padding: 12px 0 10px; }
 .agcol { width: calc(100% - 40px); margin: 0 auto; }
-.agdock { flex: none; padding: 8px 0 12px; }
+/* In a short window Up next and then the background list shrink and scroll, so the message box stays in view. */
+.agdock { display: flex; flex: 0 1 auto; min-height: 0; padding: 8px 0 12px; }
+.agdock > .agcol { display: flex; flex-direction: column; min-height: 0; }
+.agdock > .agcol > * { flex: none; }
+.agdock .agtasks:not([hidden]), .agdock .upn:not([hidden]) { display: flex; flex-direction: column; }
+.agdock .agtasks { flex: 0 1 auto; min-height: min(100px, 24vh); }
+.agdock .upn { flex: 0 1000 auto; min-height: 36px; }
+.agdock .agtaskh, .agdock .agtaskf, .agdock .upnh { flex: none; }
+.agdock .agtaskl, .agdock .upns { min-height: 0; }
 
 .agview .block { flex: none; padding: 10px 14px 12px; border-bottom: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: var(--warn-wash); }
 .agview .blockh { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--ink2); }
@@ -1451,15 +1459,17 @@ div.agworkh:hover { background: none; }
 .flowsts { padding: 0 6px 6px 16px; }
 .flowst { display: flex; align-items: center; gap: 9px; padding: 3px 0; font-size: 12.5px; line-height: 18px; color: var(--mut); }
 .flowst b { flex: none; min-width: 50px; font-weight: 500; color: var(--ink2); }
-/* The pinned card keeps its place above the conversation. A tall one scrolls inside its share of the view. */
-.agflow { flex: none; max-height: 46%; overflow-y: auto; padding-top: 10px; border-bottom: 1px solid var(--line); }
-.agflow .flowcard { margin-bottom: 10px; }
+/* The pinned card keeps its place between the conversation and the dock. A tall one scrolls inside
+   its share of the view, and gives way before the dock's own lists do. */
+.agflow { flex: 0 1000 auto; min-height: 56px; max-height: 46%; overflow-y: auto; padding-top: 8px; }
+.agflow .flowcard { margin-bottom: 0; }
+#agv-tx:has(+ .agflow:not([hidden])) { min-height: 10%; }
 .flowh .rbtn i { margin-left: 5px; font: 10.5px/1 var(--mono); color: var(--faint); }
 .flowh .rbtn.on { background: var(--accent-wash); color: var(--accent); }
 .flowchev { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: 15px/1 var(--ui); color: var(--mut); cursor: pointer; }
 .flowchev:hover { background: var(--surf2); color: var(--ink); }
-.flowchev .chev { transform: rotate(90deg); transition: transform .15s; }
-.flowchev[aria-expanded="true"] .chev { transform: rotate(-90deg); }
+.flowchev .chev { transform: rotate(-90deg); transition: transform .15s; }
+.flowchev[aria-expanded="true"] .chev { transform: rotate(90deg); }
 .flowmarks { display: flex; flex: none; gap: 2px; margin-left: 4px; }
 .flowmarks > span { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 6px; font-size: 12px; line-height: 18px; color: var(--mut); white-space: nowrap; }
 .flowmarks > .wait, .flowmarks > .skip { color: var(--faint); }
