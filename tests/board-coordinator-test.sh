@@ -278,6 +278,12 @@ COORD_FOLD.set(990, false); COORD_FOLD.set(880, true);
 console.log("folded", (coordPasses().match(/cvpass open/g) || []).length, text(coordPasses()).includes("Until Monday."));
 COORD_LOG = [{ at: 800, kind: "start", woke: ["#7 conflicts with dev: rebase it"], lines: [] }];
 console.log("fresh-start", text(coordPasses()).includes("#7 conflicts with dev: rebase it"));
+COORD_LOG = [{ at: 700, kind: "message", woke: ["Why?"], lines: [], reply: "**Held** for #7.\n\n- one\n- <img src=x onerror=alert(1)>" },
+  { at: 690, kind: "message", woke: ["ok"], lines: ["#7 held."] }];
+COORD_FOLD.set(690, true);
+const replied = coordPasses();
+console.log("reply", /cvyou.*cvreply.*cvyou/s.test(replied), (replied.match(/cvreply/g) || []).length, replied.includes("<strong>Held</strong>"),
+  replied.includes("<li>one</li>"), replied.includes("<img"), text(replied).includes("Held for #7."));
 console.log("scope", coordScopeLine({ in_scope: 4, left_alone: { draft: 2, stacked: 1 } }), "|", coordScopeLine({}) || "none");
 console.log("short", text(coordMd("#7 and other/repo#7")));
 PAGEJS
@@ -306,6 +312,7 @@ expect "titles #7 conflicts | 2 changes | Routine check | hi | Answered: Yes | S
 expect "passes 1 true A pass,2 passes true" "only the newest pass that did something starts open, and passes that did nothing in a row are one line"
 expect "folded 1 false" "the reader can fold the newest and open an older one"
 expect "fresh-start true" "a start that a change caused lists that change"
+expect "reply true 1 true true false true" "a message shows what the coordinator replied under it, as markdown with its HTML escaped, also with no log line, and one without a reply shows none"
 expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch. | none" "the tooltip says what it watches and what it leaves alone, and nothing before the first read"
 expect "short #7 and other/repo#7" "the board's own pull requests are named by number alone, another repo's in full"
 
@@ -420,12 +427,29 @@ const coord = sessionNames().coordinator;
   FIXTURE_STATE.coordinator_log = [{ at: 5, kind: "start", woke: [], lines: [] }];
   openWorkSession(coord);
   console.log("reread", COORD_LOG.length, COORD_LOG[0].kind);
+  const sup = STATE.coordinator.supervisor;
+  const sent = reply => [{ at: now() - 5, kind: "message", woke: ["hi"], lines: [], ...reply }];
+  FIXTURE_STATE.coordinator_log = sent({});
+  openWorkSession(coord);
+  FIXTURE_STATE.coordinator_log = sent({ reply: "there" });
+  loadCoordLog(coordState());
+  console.log("unchecked", COORD_LOG[0].reply || "none");
+  sup.checked_at = (sup.checked_at || 0) + 60;
+  loadCoordLog(coordState());
+  console.log("checked", COORD_LOG[0].reply);
+  FIXTURE_STATE.coordinator_log = [];
+  sup.checked_at += 60;
+  loadCoordLog(coordState());
+  console.log("replied", COORD_LOG.length);
 })();
 PAGEJS
 OUT=$(page_js "$JS" --search '?fixture=1' 2>&1)
 expect "terminal true 1" "the coordinator's terminal opens when asked for"
 expect "back false 1" "going to a pull request and back opens the coordinator on its briefing again"
 expect "reread 1 start" "and opening it reads its passes again, so a start it just made shows"
+expect "unchecked none" "a message without a reply is not read for again before the board checks again"
+expect "checked there" "but at each check the board makes, so the reply shows soon after the turn ends"
+expect "replied 1" "and once it has its reply, a check alone reads nothing again"
 
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'
@@ -1091,6 +1115,47 @@ for n in range(30):
     coordinator.tell(f"m{n}", engine=Engine(RESTING), now=4000.0 + n)
 kept = coordinator._messages()
 print("kept", len(kept), kept[-1]["woke"])
+
+# What it replied: the end of the turn that read each message, from its own conversation.
+from pullman import conversations, workflow
+state.adopt(pathlib.Path(sys.argv[1]) / "state-replies")
+OLD, NEW = (f"{n}0000000-0000-4000-8000-000000000000" for n in "67")
+typed = lambda text: {"type": "user", "message": {"content": text}}
+queued = lambda text: {"type": "attachment", "attachment": {"type": "queued_command", "commandMode": "prompt", "prompt": text}}
+said = lambda text, stop="end_turn": {"type": "assistant", "message": {"content": [{"type": "text", "text": text}], "stop_reason": stop}}
+def write(cid, *rows):
+    path = conversations.PROJECTS_DIR / "-checkout" / f"{cid}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows) + '{"type": "user", "mess')
+    return path
+def replies():
+    log = [p for p in reversed(coordinator.read_log()) if p["kind"] == "message"]
+    return [p.get("reply") for p in log], any("cid" in p for p in log)
+ANSWER = 'Answer to your question on #7: "Rebase it?"\nMy answer: yes'
+LONG = "\n".join(f"line {n} of a long message" for n in range(12))
+tell = lambda text, at: coordinator.tell(text, engine=Engine(RESTING), now=at)
+tell("Before the board kept conversations", 100.0)
+print("unknown", replies())
+workflow.set_claude_id(sessions.COORD_ID, sessions.COORD_KIND, OLD)
+for at, text in enumerate(("Why is #7 stuck?", ANSWER, "ok", "ok", LONG, "joined one", "joined two", "joined one", "quiet")):
+    tell(text, 200.0 + at)
+print("no transcript", replies()[0])
+old = write(OLD,
+    typed("Before the board kept conversations"), said("Legacy reply."),
+    typed("#7 conflicts with dev: rebase it"), said("Pass done."),
+    typed("Why is #7 stuck?"), said("checking", "tool_use"), queued(ANSWER), said("It waits on a **build slot**."),
+    typed("ok"), said("First ok."), typed("ok"), said("Second ok."),
+    typed(f'\n\n<pasted_content id="12">\n{LONG}\n</pasted_content id="12">\n'), said("Long read."),
+    typed("joined one\njoined two"), said("Both read."), typed("joined one"), said("One again."),
+    typed("quiet"), said("", "tool_use"), typed("after quiet"), said("After quiet."))
+workflow.set_claude_id(sessions.COORD_ID, sessions.COORD_KIND, NEW)
+tell("Still there?", 300.0)
+write(NEW, typed("Still there?"), said("looking", "tool_use"))
+print("found", replies())
+write(NEW, typed("Still there?"), said("looking", "tool_use"), said("Yes, here."))
+print("ended", replies()[0][-1])
+old.unlink()
+print("gone", replies()[0])
 PY
 )
 expect "empty []" "with no log and no passes there is nothing to show"
@@ -1104,5 +1169,10 @@ expect "absent 409 the coordinator is not running. Open it to start it again. 1"
 expect "menu 409 the coordinator has a menu open. Answer it in the terminal first. 1" "and one that would answer a menu it has open"
 expect "lost 502 the message did not reach the coordinator 1" "a message that never landed is reported, never recorded as sent"
 expect "kept 20 ['m29']" "only the latest messages are kept"
+expect "unknown ([None], False)" "a message has no reply while the board knows no conversation, and its conversation stays off the page"
+expect "no transcript [None, None, None, None, None, None, None, None, None, None]" "nor while its conversation cannot be read"
+expect "found (['Legacy reply.', 'It waits on a **build slot**.', 'It waits on a **build slot**.', 'First ok.', 'Second ok.', 'Long read.', 'Both read.', 'Both read.', 'One again.', None, None], False)" "each message gets the end of the turn that read it: one sent mid-turn shares that turn's reply, the same words twice are told apart, a pasted or joined one is found by its lines, a part of a joined one sent again later gets its own turn's reply, a turn that ended without words is no reply, one sent before conversations were kept is looked for in those the board knows, and a turn still running is no reply"
+expect "ended Yes, here." "a reply shows once its turn has ended"
+expect "gone [None, None, None, None, None, None, None, None, None, None, 'Yes, here.']" "a conversation that was deleted takes its replies along and leaves the others"
 
 finish

@@ -5593,6 +5593,7 @@ expect(digest.exchange(loose), [
     (A, "All done. https://x.test/?token=abc123 and ghp_" + "a" * 30), (A, "The build passed"),
     (U, "Asked: Ship it?\nAnswered: Yes"), (U, "stop"), (A, "half a thought"),
     (A, "Asked the user, with no answer yet: Which colour?")], "what was said in a session")
+expect(digest.exchange(loose, ended_only=True)[-1], (U, "stop"), "a turn still running reports nothing when only ended turns are asked for")
 
 GITHUB = {"30": {"state": "merged", "title": "feat: it", "created_ts": BASE + 112, "body": "Closes #40\nfixes o/r#41 <!-- closes #42 -->"},
           "31": {"state": "issue_open", "title": "later", "created_ts": BASE + 114, "body": ""},

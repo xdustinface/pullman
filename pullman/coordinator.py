@@ -34,6 +34,7 @@ from . import (
     trunkred,
     workflow,
 )
+from . import digest as conversation_digest
 from .actions import claude, common, work
 from .providers import UnreadableState, write_json
 from .providers.processes import PRESSURE_NAMES, pressure_rank
@@ -382,6 +383,8 @@ def read_report() -> dict | None:
 
 
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\s+(.*)$")
+# The tags Claude wraps a long pasted message in.
+PASTE_TAG = re.compile(r"</?pasted_content\b[^>]*>")
 
 
 def remember_pass(memory: dict, now: float, kind: str, woke: Sequence[str] = ()) -> None:
@@ -435,7 +438,69 @@ def _messages() -> list[dict]:
             entry = json.loads(row)
             if isinstance(entry, dict) and isinstance(entry.get("at"), (int, float)):
                 text = str(entry.get("text") or "")
-                out.append({"at": float(entry["at"]), "kind": "message", "woke": [text]})
+                cid = entry.get("cid")
+                out.append(
+                    {
+                        "at": float(entry["at"]),
+                        "kind": "message",
+                        "woke": [text],
+                        "cid": cid if isinstance(cid, str) else None,
+                    }
+                )
+    return out
+
+
+def _typed_lines(text: str) -> str:
+    return "\n".join(line.strip() for line in PASTE_TAG.sub("", text).strip().splitlines())
+
+
+def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | None, int]:
+    """Finds the operator's message `text` in `said` from `start` on.
+
+    Returns what the session said at the end of the turn that read it, or None, and where
+    to look for the next message. Claude can join waiting messages into one, so `text` also
+    matches as whole lines of a longer one. That one is searched again for the next message,
+    unless `text` is its last part.
+    """
+    wanted = _typed_lines(text)
+    for i in range(start, len(said)):
+        role, words = said[i]
+        typed = _typed_lines(words) if role == conversation_digest.USER else None
+        if typed == wanted or (typed and f"\n{wanted}\n" in f"\n{typed}\n"):
+            reports = (t for r, t in said[i + 1 :] if r == conversation_digest.REPORT)
+            last = typed == wanted or typed.endswith(f"\n{wanted}")
+            return next(reports, None) or None, i + last
+    return None, start
+
+
+def _with_replies(messages: list[dict]) -> list[dict]:
+    """Returns the operator's messages, oldest first, each with the `reply` it got, if any.
+
+    A message is looked for in the conversation `tell` recorded with it. One recorded
+    without a conversation is looked for in those the board still knows. Messages the
+    session read in one turn share its reply.
+    """
+    try:
+        current = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
+        replaced = workflow.superseded_ids(sessions.COORD_ID, sessions.COORD_KIND)
+    except UnreadableState:
+        current, replaced = None, []
+    known = [*reversed(replaced), *([current] if current else [])]
+    said: dict[str, list[tuple[str, str]]] = {}
+    reached: dict[str, int] = {}
+    out = []
+    for message in messages:
+        entry = {k: v for k, v in message.items() if k != "cid"}
+        for cid in [message["cid"]] if message.get("cid") else known:
+            if cid not in said:
+                said[cid] = []
+                with contextlib.suppress(OSError):
+                    said[cid] = conversation_digest.exchange(cid, ended_only=True)
+            reply, reached[cid] = _reply(said[cid], reached.get(cid, 0), message["woke"][0])
+            if reply is not None:
+                entry["reply"] = reply
+                break
+        out.append(entry)
     return out
 
 
@@ -444,9 +509,11 @@ def read_log() -> list[dict]:
 
     A log line belongs to the latest pass or message that started before it, or in the same
     second, since log lines carry whole seconds. Lines older than every one the board
-    recorded share one entry, with what started them unknown.
+    recorded share one entry, with what started them unknown. A message also has the
+    session's `reply` to it, once the turn that read it has ended.
     """
-    starts = sorted([*(load().get("passes") or []), *_messages()], key=lambda p: p["at"])
+    messages = _with_replies(_messages())
+    starts = sorted([*(load().get("passes") or []), *messages], key=lambda p: p["at"])
     passes = [{**p, "lines": []} for p in starts]
     loose: dict | None = None
     for at, text in _log_lines():
@@ -511,6 +578,9 @@ def tell(text: str, engine: object | None = None, now: float | None = None) -> c
         except OSError:
             kept = []
         entry = {"at": time.time() if now is None else now, "text": text}
+        # Kept with the message, since the board forgets the conversations it replaced.
+        with contextlib.suppress(UnreadableState):
+            entry["cid"] = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
         path.write_text("".join(f"{row}\n" for row in [*kept, json.dumps(entry)]), "utf-8")
     return common.ActionResult(True, 0, "sent to the coordinator", [])
 

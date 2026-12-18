@@ -178,7 +178,8 @@ function makeFixture(calm) {
     coordinator_log: calm ? [] : [
       { at: ago(m(4)), kind: "pass", woke: ["#412 @a1b2c3d4e converge READY, gate passed"],
         lines: ["#412 merge-ready: gate passed, head matches its worktree.", "#415 overlaps #412 in the search handler: asked whether to rebase it first."] },
-      { at: ago(m(34)), kind: "message", woke: ["Hold #409 until the design review."], lines: ["#409 held until the design review, recorded as a ruling."] },
+      { at: ago(m(34)), kind: "message", woke: ["Hold #409 until the design review."], lines: ["#409 held until the design review, recorded as a ruling."],
+        reply: "**#409 is held.** It stays out of the merge order until you say the design review is done.\n\n- I kept that as a standing ruling, so later passes leave it alone.\n- #412 moves up to first." },
       { at: ago(h(1)), kind: "heartbeat", woke: [], lines: [] },
       { at: ago(h(2)), kind: "heartbeat", woke: [], lines: [] },
       { at: ago(h(3)), kind: "start", woke: [], lines: ["#431 converge started.", "#412 converge started."] },
