@@ -41,6 +41,33 @@ function extLink(url, attrs, inner, otherwise = `<span ${attrs}>${inner}</span>`
   return href ? `<a ${attrs} href="${esc(href)}" target="_blank" rel="noreferrer">${inner}</a>` : otherwise;
 }
 
+/* Makes `box` hold `html` and keeps every node that already matches. A selection, caret or
+   inner scroll in an unchanged part survives, where setting `innerHTML` would drop it. */
+function patchHTML(box, html) {
+  if (!box.firstChild) { box.innerHTML = html; return; }
+  const next = document.createElement("template");
+  next.innerHTML = html;
+  patchChildren(box, next.content);
+}
+
+/* Makes the children of `old` match those of `next`, pair by pair in order. A form field
+   is kept only when equal, because its typed value no longer follows its attribute. */
+function patchChildren(old, next) {
+  const want = [...next.childNodes];
+  want.forEach((node, i) => {
+    const have = old.childNodes[i];
+    if (!have) old.appendChild(node);
+    else if (have.isEqualNode(node)) return;
+    else if (have.nodeType === 3 && node.nodeType === 3) have.nodeValue = node.nodeValue;
+    else if (have.nodeType === 1 && have.nodeName === node.nodeName && !/^(INPUT|TEXTAREA|SELECT)$/.test(have.nodeName)) {
+      [...have.attributes].forEach(a => { if (!node.hasAttribute(a.name)) have.removeAttribute(a.name); });
+      [...node.attributes].forEach(a => { if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value); });
+      patchChildren(have, node);
+    } else old.replaceChild(node, have);
+  });
+  while (old.childNodes.length > want.length) old.removeChild(old.lastChild);
+}
+
 const FIXTURE = qs("fixture") === "1";
 const SCENARIO = qs("scenario") === "calm" ? "calm" : "busy";
 

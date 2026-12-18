@@ -1591,7 +1591,8 @@ function agentRender(hold) {
   const own = active && active.dataset && active.dataset.agown != null ? active : null;
   // The request bar and the composer come and go with a question and resize the
   // transcript, so the pin spans them too.
-  agentPinned(el("agv-tx"), () => agentDraw(v), hold);
+  // A selection in the transcript holds it still, so the text never moves under the pointer.
+  agentPinned(el("agv-tx"), () => agentDraw(v), hold || selectionLive("#agv-tx"));
   const back = own && v.host.querySelector(`[data-agown="${own.dataset.agown}"][data-q="${own.dataset.q}"]`);
   if (back && back !== own) {
     back.focus();
@@ -1618,8 +1619,8 @@ function agentDraw(v) {
   const stretches = agentStretches(m, spec).map(s => (agentAuto(s[0], spec) ? agentRunHTML(s, v)
     : agentTurnHTML(s[0], m, spec, s[0] === cur) + flowsAfter(s[0], v)));
   // The notes from before the first turn come first.
-  el("agv-pastcol").innerHTML = m.notes.map(agentNotice).join("") + stretches.slice(0, -1).join("");
-  el("agv-col").innerHTML = stretches.slice(-1).join("") + m.held.map(agentNotice).join("");
+  patchHTML(el("agv-pastcol"), m.notes.map(agentNotice).join("") + stretches.slice(0, -1).join(""));
+  patchHTML(el("agv-col"), stretches.slice(-1).join("") + m.held.map(agentNotice).join(""));
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the answers are the only way on.
   // It stays while the reader types in it, so their next keys never pick an answer.
