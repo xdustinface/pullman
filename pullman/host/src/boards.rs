@@ -283,6 +283,9 @@ mod tests {
             "a stopped board's old URL is never used"
         );
         assert_eq!(boards[1].home.as_deref(), Some("/src/pullman"));
+        // Unlocked, not only closed: a process another test is spawning shares the open file
+        // until it execs, and would keep the lock held past a close.
+        unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
         drop(lock);
         assert!(
             !scan(&root)[1].running,
