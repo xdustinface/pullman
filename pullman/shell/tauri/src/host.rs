@@ -1,13 +1,15 @@
 //! One app for every repo. It runs the host in-process, shows it in the main window, and opens
-//! a window per repo when the page asks for one.
+//! a window per repo when the page asks for one. The main window keeps each repo's page it
+//! showed loaded, hidden while another one shows, so switching back is instant.
 
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use pullman_host::{Claim, TOKEN_PARAM, claim};
 use tauri::ipc::CapabilityBuilder;
-use tauri::{AppHandle, Manager, Url, WebviewWindow};
+use tauri::{AppHandle, Manager, Url, Webview, Window};
 
-use crate::{WINDOW, build_window, fatal};
+use crate::{WINDOW, add_page, build_window, fatal};
 
 /// The label of a repo's own window is this followed by the repo's name.
 const REPO_WINDOW: &str = "repo-";
@@ -18,6 +20,15 @@ const COMMANDS: [&str; 3] = ["allow-pop-out", "allow-show-repo", "allow-popped-r
 /// The host's URL with its token, set once the host answers.
 #[derive(Default)]
 pub(crate) struct HostUrl(OnceLock<Url>);
+
+/// The repo pages the main window holds beside its own.
+#[derive(Default)]
+pub(crate) struct Pages {
+    /// How many were added, which numbers their labels.
+    added: AtomicUsize,
+    /// The label of the page the main window shows, or none for its own.
+    shown: Mutex<Option<String>>,
+}
 
 /// Claims the host and serves it on the app's runtime, or shows the host that already runs.
 pub(crate) fn start(app: &AppHandle, python: &'static str) {
@@ -54,7 +65,7 @@ fn show(app: &AppHandle, url: &str) -> Result<(), String> {
     }
     app.add_capability(grant).map_err(|e| e.to_string())?;
     let _ = app.state::<HostUrl>().0.set(url.clone());
-    main_window(app)?.navigate(url).map_err(|e| e.to_string())
+    main_page(app)?.navigate(url).map_err(|e| e.to_string())
 }
 
 /// Opens repo `name` in a window of its own, or brings that window forward on view `hash`.
@@ -62,25 +73,63 @@ fn show(app: &AppHandle, url: &str) -> Result<(), String> {
 pub(crate) async fn pop_out(app: AppHandle, name: String, hash: String) -> Result<(), String> {
     let url = repo_url(host_url(&app)?, &name, &hash, true)?;
     match app.get_webview_window(&label(&name)) {
-        Some(window) => open_view(&window, &hash),
+        Some(window) => {
+            open_view(window.as_ref(), &hash)?;
+            bring_forward(&window.as_ref().window())
+        }
         None => build_window(&app, &label(&name), &name, url)
             .map(|_| ())
             .map_err(|e| e.to_string()),
     }
 }
 
-/// Shows repo `name` in the main window on view `hash`, and brings that window forward.
+/// Shows repo `name` in the main window on view `hash`, and brings that window forward. The
+/// repo's page is loaded the first time and kept, hidden while another repo shows.
 #[tauri::command]
 pub(crate) async fn show_repo(app: AppHandle, name: String, hash: String) -> Result<(), String> {
     let url = repo_url(host_url(&app)?, &name, &hash, false)?;
-    let main = main_window(&app)?;
-    let current = main.url().ok();
-    if current.as_ref().and_then(shown_repo) == Some(name.as_str()) {
-        open_view(&main, &hash)
-    } else {
-        main.navigate(url).map_err(|e| e.to_string())?;
-        bring_forward(&main)
+    let window = main_page(&app)?.window();
+    let pages = window.webviews();
+    let kept = pages
+        .iter()
+        .find(|page| page.url().ok().as_ref().and_then(shown_repo) == Some(name.as_str()));
+    let page = match kept {
+        Some(page) => {
+            open_view(page, &hash)?;
+            page.clone()
+        }
+        None => {
+            let n = app.state::<Pages>().added.fetch_add(1, Ordering::Relaxed);
+            add_page(&window, &format!("{WINDOW}-{n}"), url).map_err(|e| e.to_string())?
+        }
+    };
+    // Shown before the others hide, so the window never shows an empty frame.
+    page.show().map_err(|e| e.to_string())?;
+    for other in pages.iter().filter(|other| other.label() != page.label()) {
+        other.hide().map_err(|e| e.to_string())?;
     }
+    *app.state::<Pages>().shown.lock().unwrap() = Some(page.label().to_string());
+    page.set_focus().map_err(|e| e.to_string())?;
+    bring_forward(&window)
+}
+
+/// The page `window` shows: in the main window the repo the bar last chose, else its own.
+pub(crate) fn shown_page(window: &Window) -> Option<Webview> {
+    let shown = window
+        .app_handle()
+        .state::<Pages>()
+        .shown
+        .lock()
+        .unwrap()
+        .clone();
+    let pages = window.webviews();
+    let find = |label: Option<&str>| {
+        pages
+            .iter()
+            .find(|page| label == Some(page.label()))
+            .cloned()
+    };
+    find(shown.as_deref()).or_else(|| find(Some(window.label())))
 }
 
 /// The repos open in windows of their own.
@@ -101,29 +150,32 @@ fn host_url(app: &AppHandle) -> Result<&Url, String> {
         .ok_or_else(|| "the host is not up yet".to_string())
 }
 
-/// The main window, opened again if it was closed while a repo's window stayed.
-fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
-    match app.get_webview_window(WINDOW) {
-        Some(window) => Ok(window),
+/// The main window's own page, with the window opened again if it was closed while a repo's
+/// window stayed. Found as a page, since tauri stops calling a window holding several pages a
+/// webview window.
+fn main_page(app: &AppHandle) -> Result<Webview, String> {
+    match app.get_webview(WINDOW) {
+        Some(page) => Ok(page),
         None => {
             let blank = Url::parse("about:blank").expect("a valid URL");
-            build_window(app, WINDOW, "", blank).map_err(|e| e.to_string())
+            build_window(app, WINDOW, "", blank)
+                .map(|window| window.as_ref().clone())
+                .map_err(|e| e.to_string())
         }
     }
 }
 
-/// Brings `window` forward and, given a view, tells its page to show it without a reload.
-fn open_view(window: &WebviewWindow, hash: &str) -> Result<(), String> {
-    if !hash.is_empty() {
-        // `repo_url` already checked `hash`, which holds no quote or backslash.
-        window
-            .eval(format!("openViewForHash('{hash}')"))
-            .map_err(|e| e.to_string())?;
+/// Tells `page`, given a view, to show it without a reload.
+fn open_view(page: &Webview, hash: &str) -> Result<(), String> {
+    if hash.is_empty() {
+        return Ok(());
     }
-    bring_forward(window)
+    // `repo_url` already checked `hash`, which holds no quote or backslash.
+    page.eval(format!("openViewForHash('{hash}')"))
+        .map_err(|e| e.to_string())
 }
 
-fn bring_forward(window: &WebviewWindow) -> Result<(), String> {
+fn bring_forward(window: &Window) -> Result<(), String> {
     let _ = window.unminimize();
     window.set_focus().map_err(|e| e.to_string())
 }

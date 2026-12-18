@@ -319,14 +319,15 @@ function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!FIXTURE && board && !board.running) return whenRunning(name, () => openRepo(name, hash));
   const url = repoUrl(name, hash && `#${hash}`);
-  if (PINNED && shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
+  if (!PINNED && poppedRepos().has(name)) { popOut(name, hash); return; }
+  // The app keeps each repo's page loaded in the main window, and shows the one asked for.
+  if (shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
   if (PINNED) {
     // The main window shows it, so this one keeps its own repo.
     const main = window.opener && !window.opener.closed ? window.opener : null;
     if (main) { main.location.href = url; main.focus(); } else window.open(url, "_blank");
     return;
   }
-  if (poppedRepos().has(name)) { popOut(name, hash); return; }
   handOff(name);
   location.href = url;
 }

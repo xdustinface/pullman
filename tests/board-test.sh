@@ -4158,27 +4158,30 @@ const settle = () => new Promise(r => setTimeout(r, 0));
     await openRepo("sandbox", "pr=3");
   } else {
     await openRepo("sandbox");
-    console.log("went", location.href);
+    console.log("went", JSON.stringify(location.href));
+    console.log("started", calls.join(" | "));
     calls.length = 0;
     openRepo("acme-web", "pr=7");
     popOut("rocket");
   }
   await settle();
   console.log("calls", calls.join(" | "));
-  console.log("opened", opened.length, location.href);
+  console.log("opened", opened.length, JSON.stringify(location.href));
 })();
 '
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "asked popped_repos" "the bar asks the app which repos have windows of their own"
 expect_bar "away true" "and marks those, since the app's windows share no storage"
-expect_bar "went /b/sandbox/" "another repo still opens in the same window"
+expect_bar 'went ""' "another repo never reloads the main window"
+expect_bar 'started popped_repos | show_repo {"name":"sandbox","hash":""}' \
+    "it asks the app to show that repo's page, once a stopped one runs"
 expect_bar 'calls pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
-    "a repo with a window, and the pop-out button, ask the app to open or bring forward that repo's window"
-expect_bar "opened 0 /b/sandbox/" "and the page never opens a window itself"
+    "a repo with a window, and the pop-out button, bring that window forward"
+expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar 'calls popped_repos | show_repo {"name":"sandbox","hash":"pr=3"}' \
     "a repo's own window asks the app to show another repo in the main window, once a stopped one runs"
-expect_bar "opened 0 " "without opening one itself"
+expect_bar 'opened 0 ""' "without opening one itself"
 grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
     grep -qF 'html.shell .deck.hosted { padding-top: 10px; }' "$PKG/web/board.css" &&
     pass "in the app the system bar is the title bar row, and drags the window" ||

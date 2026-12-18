@@ -25,9 +25,10 @@ use tauri::ipc::CapabilityBuilder;
 #[cfg(target_os = "macos")]
 use tauri::utils::config::LogicalPosition;
 use tauri::utils::config::WindowConfig;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, WebviewBuilder};
 use tauri::{
-    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
+    AppHandle, Manager, PhysicalPosition, RunEvent, Url, Webview, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Window, Wry,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -275,13 +276,36 @@ fn page_script() -> String {
     script
 }
 
-/// The window in front, which menu actions and the quit hold act on.
+/// The page shown in the window in front, which menu actions and the quit hold act on.
 #[cfg(target_os = "macos")]
-pub(crate) fn front_window(app: &AppHandle) -> Option<WebviewWindow> {
-    app.webview_windows()
+pub(crate) fn front_page(app: &AppHandle) -> Option<Webview> {
+    let window = app
+        .windows()
         .into_values()
         .find(|w| w.is_focused().unwrap_or(false))
-        .or_else(|| app.get_webview_window(WINDOW))
+        .or_else(|| app.get_window(WINDOW))?;
+    host::shown_page(&window)
+}
+
+/// Gives a page's builder the script and the link handling every page shares. A macro, since
+/// `WebviewWindowBuilder` and `WebviewBuilder` offer these calls without a common trait.
+macro_rules! page_handlers {
+    ($builder:expr, $app:expr) => {{
+        let opener = $app.clone();
+        let popups = $app.clone();
+        $builder
+            .initialization_script(page_script())
+            .on_navigation(move |url| {
+                stays_in_window(url) || {
+                    hand_off(&opener, url);
+                    false
+                }
+            })
+            .on_new_window(move |url, _| {
+                hand_off(&popups, &url);
+                NewWindowResponse::Deny
+            })
+    }};
 }
 
 /// What every page of the app shares, for page `label` on `url`.
@@ -309,8 +333,6 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     repo: &str,
     url: Url,
 ) -> tauri::Result<WebviewWindow> {
-    let opener = manager.app_handle().clone();
-    let popups = manager.app_handle().clone();
     let name = &manager.package_info().name;
     let title = if repo.is_empty() {
         name.clone()
@@ -333,19 +355,24 @@ pub(crate) fn build_window<M: Manager<Wry>>(
         traffic_light_position: host_build().then_some(SYSBAR_BUTTONS),
         ..config
     };
-    WebviewWindowBuilder::from_config(manager, &config)?
-        .initialization_script(page_script())
-        .on_navigation(move |url| {
-            stays_in_window(url) || {
-                hand_off(&opener, url);
-                false
-            }
-        })
-        .on_new_window(move |url, _| {
-            hand_off(&popups, &url);
-            NewWindowResponse::Deny
-        })
-        .build()
+    let window = page_handlers!(
+        WebviewWindowBuilder::from_config(manager, &config)?,
+        manager.app_handle()
+    )
+    .build()?;
+    // A page that is a child of its window takes keys only once it is the first responder.
+    let _ = window.as_ref().set_focus();
+    Ok(window)
+}
+
+/// Adds page `label` on `url` to `window`, in front, filling the window and following its size.
+pub(crate) fn add_page(window: &Window, label: &str, url: Url) -> tauri::Result<Webview> {
+    let page = page_handlers!(
+        WebviewBuilder::from_config(&page_config(label, url)),
+        window.app_handle()
+    )
+    .auto_resize();
+    window.add_child(page, PhysicalPosition::new(0, 0), window.inner_size()?)
 }
 
 /// Routes `SIGTERM` and `SIGINT` through the normal quit, whose default action
@@ -391,6 +418,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Server::default())
         .manage(host::HostUrl::default())
+        .manage(host::Pages::default())
         .invoke_handler(tauri::generate_handler![
             host::pop_out,
             host::show_repo,
