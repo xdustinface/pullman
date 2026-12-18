@@ -22,6 +22,9 @@ grep -qF 'switchView(viewSwitch.dataset.session, viewSwitch.dataset.view)' "$PAG
 grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$PAGE_SRC" ||
   fail "the composer's status line wraps a long command over several lines"
 
+grep -qE '\.agturn \.trow \.facts \.files \{[^}]*contain: inline-size' "$PAGE_SRC" ||
+  fail "a turn's list of changed files widens its column and squeezes the ask to a sliver"
+
 # A history row is an `.agrow` with short extra classes, so a page-wide rule for one of them restyles the row.
 ROW_CLASSES=$(grep -oE '\.agrow(\.[a-z]+)+' "$PKG/web/board.css" | tr '.' '\n' | grep -vx 'agrow' | sort -u | grep .)
 contains '^steps$' <<<"$ROW_CLASSES" || fail "the history rows' classes were not read from board.css: $ROW_CLASSES"
