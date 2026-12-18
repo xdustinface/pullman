@@ -7,7 +7,9 @@ operator was told the prompt is saved.
 
 from __future__ import annotations
 
+import functools
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -25,6 +27,22 @@ SUBJECT_RE = re.compile(r"^(pr-[0-9]{1,12}|work-[0-9a-f]{1,32})$")
 # Set by `state.adopt` at startup. `None` until then, so an early use fails loudly
 # instead of writing a backlog somewhere nobody looks.
 BACKLOG_DIR: Path | None = None
+
+
+# Every change loads a backlog, edits it and saves it back, and the autosend timer changes it
+# from its own thread.
+_lock = threading.Lock()
+
+
+def _locked(change):
+    """Runs `change` alone, so two threads changing a backlog never undo each other."""
+
+    @functools.wraps(change)
+    def alone(*args, **kwargs):
+        with _lock:
+            return change(*args, **kwargs)
+
+    return alone
 
 
 class BacklogError(Exception):
@@ -94,6 +112,7 @@ def _save(subject: str, data: dict) -> None:
     write_json(path, data, pretty=True)
 
 
+@_locked
 def add(subject: str, prompt: str, at: int | None = None) -> dict:
     """Appends a prompt to the back of the queue, so the newest fires last.
 
@@ -115,6 +134,7 @@ def add(subject: str, prompt: str, at: int | None = None) -> dict:
     return item
 
 
+@_locked
 def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     """Rewrite a queued prompt in place, keeping its position."""
     subject = clean_subject(subject)
@@ -130,6 +150,7 @@ def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     return None
 
 
+@_locked
 def set_held(subject: str, held: bool) -> None:
     """Holds the queue, or lets it send by itself again when a turn ends."""
     subject = clean_subject(subject)
@@ -138,6 +159,7 @@ def set_held(subject: str, held: bool) -> None:
     _save(subject, data)
 
 
+@_locked
 def remove(subject: str, item_id: str) -> dict | None:
     """Drops a queued prompt. There is no trash, so the page confirms first or offers Undo."""
     subject = clean_subject(subject)
@@ -150,6 +172,7 @@ def remove(subject: str, item_id: str) -> dict | None:
     return gone
 
 
+@_locked
 def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
     """Shifts a queued prompt by `delta`, clamped at both ends.
 
@@ -169,6 +192,7 @@ def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
     return items
 
 
+@_locked
 def pop_top(subject: str) -> dict | None:
     """Takes the next prompt off the queue and records it as fired.
 
@@ -185,6 +209,7 @@ def pop_top(subject: str) -> dict | None:
     return item
 
 
+@_locked
 def restore_sent(subject: str, item_id: str) -> dict | None:
     """Puts a fired prompt back at the top of the queue, so it fires next."""
     subject = clean_subject(subject)
