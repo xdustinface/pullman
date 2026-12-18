@@ -70,6 +70,7 @@ const AGENT_STATE_TONE = { starting: "accent", working: "accent", waiting_approv
 
 // The mounted view, or null. One at a time, in the PR view's session box.
 let AGENT_VIEW = null;
+const CLIP_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.6 7.4l-4.9 4.9a2.9 2.9 0 0 1-4.1-4.1l5.3-5.3a1.9 1.9 0 0 1 2.7 2.7l-5.2 5.2a.9.9 0 0 1-1.3-1.3l4.6-4.5"/></svg>`;
 const SHIELD_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 3 3.7v4c0 3 2.1 5.3 5 6.5 2.9-1.2 5-3.5 5-6.5v-4z"/></svg>`;
 // The board's driver sessions by name, each `{agent, model, mode}`, as the board last
 // reported them.
@@ -542,7 +543,7 @@ const agentLong = text => text.length > AGENT_SENT_MAX || text.split("\n").lengt
    its first lines, so it cannot push the reports and the work out of sight. */
 function agentUserRow(it, t, spec) {
   const [skill, rest] = agentSkill(it.text, spec);
-  const body = linkPaths(skill ? agentSkillChip(skill) + esc(rest) : mdInline(it.text));
+  const body = linkPaths(chipPaths(skill ? agentSkillChip(skill) + esc(rest) : mdInline(it.text), true));
   const long = agentLong(it.text);
   const key = `${t.id}:m:${it.id}`;
   const all = !long || agentOpen(key, false);
@@ -786,7 +787,10 @@ function agentTurnAsk(t, spec, open) {
   }
   const [skill, rest] = agentSkill(t.prompt.text, spec);
   let at = 0, text = "";
+  const attached = open ? [] : attachedIn(rest);
   for (const { start, end } of open ? [] : findPaths(rest)) {
+    // Drawn as a chip, which needs the whole path.
+    if (attached.some(f => f.start <= start && end <= f.end)) continue;
     // A Markdown link's destination is not shown, and cutting it would change its target.
     if (/\]\(<?$/.test(rest.slice(0, start))) continue;
     const path = rest.slice(start, end);
@@ -794,7 +798,7 @@ function agentTurnAsk(t, spec, open) {
     at = end;
   }
   text += rest.slice(at);
-  const body = (skill ? agentSkillChip(skill) : "") + mdInline(text, open);
+  const body = (skill ? agentSkillChip(skill) : "") + chipPaths(mdInline(text, open), open);
   return (t.prompt.from ? `${esc(t.prompt.from)}: ` : "") + (open ? linkPaths(body) : body);
 }
 
@@ -1409,12 +1413,13 @@ function mountAgentView(host, opts) {
           <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops.">Restart</button></div></div>
         <div class="cpq" id="agv-queued" hidden></div>
         <div class="sk" id="agv-skills" hidden></div>
-        <div class="composefield"><textarea id="agv-in" rows="2" placeholder="Message ${esc(spec.name)}. ${esc(spec.sigil)} for a skill."></textarea></div>
+        <div class="composefield"><prompt-field id="agv-in" placeholder="Message ${esc(spec.name)}. ${esc(spec.sigil)} for a skill."></prompt-field></div>
         <div class="cpbar">
           <label class="composechip" title="Model, from the next turn">${providerLogo(opts.agent, spec.name)}<select id="agv-model" aria-label="Model">${AGENT_VIEW.models.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
           <label class="composechip" title="${esc(spec.modeTitle)}">${SHIELD_SVG}<select id="agv-mode" aria-label="Permissions">${spec.modes.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
+          <button class="attachbtn" data-agact="attach" title="Attach a file at the cursor" aria-label="Attach a file">${CLIP_SVG}</button>
           <span class="sp"></span>
           <span class="agus" id="agv-usage"></span>
           <span class="cpacts"><button class="rbtn tiny" id="agv-bg" data-agact="background" hidden>Background ${agentKeycap(keyLabel("ctrl+b"))}</button>
@@ -1445,10 +1450,6 @@ function mountAgentView(host, opts) {
   const ownCaret = () => { if (AGENT_VIEW) AGENT_VIEW.caretAuto = false; };
   el("agv-in").addEventListener("pointerdown", ownCaret);
   el("agv-in").addEventListener("blur", () => { if (document.activeElement !== el("agv-in")) ownCaret(); });
-  // A file's upload can outlast the view, so its path is typed only while this session still shows.
-  mountPathTarget(el("agv-in"), text => {
-    if (AGENT_VIEW && AGENT_VIEW.session === opts.session) { insertAtCaret(el("agv-in"), text); agentKeepDraft(); }
-  });
   // A question's own answer is drawn again on every event, so the path goes to its latest copy.
   mountPathTarget(el("agv-tx"), (text, box) => {
     if (!AGENT_VIEW || AGENT_VIEW.session !== opts.session) return;
@@ -1638,7 +1639,7 @@ function agentDraw(v) {
   agentDrawTasks(v);
   el("agv-stop").hidden = !busy;
   agentRenderHost(v);
-  el("agv-send").textContent = busy ? spec.busySend : "Send";
+  if (!el("agv-in").held) el("agv-send").textContent = busy ? spec.busySend : "Send";
   el("agv-hint").hidden = asking;
   el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
   agentRenderUsage();
@@ -1648,7 +1649,7 @@ function agentDraw(v) {
 /* Draws the messages waiting for the agent. Only one the agent listed can be removed. */
 function agentDrawQueued(v) {
   const box = el("agv-queued");
-  const row = (text, button = "") => `<div class="agquiet">Queued: <b>${esc(text)}</b>${button}</div>`;
+  const row = (text, button = "") => `<div class="agquiet">Queued: <b>${chipPaths(esc(text))}</b>${button}</div>`;
   const html = v.m.queued.map(q => row(q.text,
     `<button class="rbtn tiny" data-agact="unqueue" data-item="${esc(q.item)}" title="Take this message back before ${esc(v.spec.name)} reads it">Remove</button>`))
     .concat(v.queued.map(text => row(text))).join("");
@@ -2026,12 +2027,15 @@ function agentAct(act, data = {}) {
     revealPath(data.path);
   } else if (act === "send") {
     const box = el("agv-in");
+    if (box.holdFor(el("agv-send"), () => agentAct("send"))) return;
     agentSubmit(box.value);
     box.value = "";
     v.recall = null;
     agentKeepDraft();
     agentRenderSkills();
     agentFitComposer();
+  } else if (act === "attach") {
+    pickFiles(el("agv-in"));
   } else if (act === "skill") {
     el("agv-in").value = `${v.spec.sigil}${data.skill} `;
     agentKeepDraft();
@@ -2107,32 +2111,6 @@ function agentSentTexts(v) {
   return typed.concat(v.m.queued.map(q => q.text), v.queued).filter((t, i, all) => t !== all[i - 1]);
 }
 
-const ROW_MIRROR_STYLES = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "wordSpacing",
-  "lineHeight", "tabSize", "textTransform", "textIndent", "overflowWrap", "wordBreak", "paddingLeft", "paddingRight"];
-
-/* Returns the top of the row on screen that each of the ascending caret positions `points`
-   in the text field `box` sits on, counting the rows a long line wraps into. A hidden copy
-   of the field lays out the same text at the same width to find them. */
-function textRowTops(box, points) {
-  const css = getComputedStyle(box);
-  const mirror = document.createElement("div");
-  ROW_MIRROR_STYLES.forEach(k => { mirror.style[k] = css[k]; });
-  Object.assign(mirror.style, { position: "absolute", visibility: "hidden", top: "0", left: "-9999px",
-    boxSizing: "border-box", width: `${box.clientWidth}px`, whiteSpace: "pre-wrap" });
-  // Each mark holds the text after its point, so a point where a line wraps reads as the
-  // lower row, where the browser draws the caret. An empty mark could sit on either.
-  const marks = points.map((p, i) => {
-    const mark = document.createElement("span");
-    mark.textContent = box.value.slice(p, points[i + 1]) || "​";
-    return mark;
-  });
-  mirror.append(box.value.slice(0, points[0]), ...marks);
-  document.body.appendChild(mirror);
-  const tops = marks.map(mark => mark.offsetTop);
-  mirror.remove();
-  return tops;
-}
-
 /* Steps the composer to the previous (`-1`) or next (`1`) message sent in this session,
    as Claude's terminal does on Up and Down. It moves only from the first row up or the
    last row down, wrapped rows included, so the arrows still move the caret inside a longer
@@ -2200,14 +2178,15 @@ function agentFieldKey(ev) {
   if (step && plain && agentRecall(step)) { ev.preventDefault(); return; }
   if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
     ev.preventDefault();
-    agentAct("send");
+    // Pressed again while files are on their way, the button calls the wait off. Enter does not.
+    if (!el("agv-in").held) agentAct("send");
   }
 }
 
 /* Leaves a text field of the agent view on Escape. Returns whether it did. The composer
    keeps its caret while a turn runs, since Escape stops the turn then. */
 function agentLeaveField(target) {
-  if (!AGENT_VIEW || !target || !/^(TEXTAREA|INPUT)$/.test(target.tagName)) return false;
+  if (!AGENT_VIEW || !isTyping(target)) return false;
   if (!target.closest || !target.closest(".agview")) return false;
   if (target.id === "agv-in" && AGENT_BUSY.has(AGENT_VIEW.m.state)) return false;
   target.blur();

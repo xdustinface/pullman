@@ -1,0 +1,322 @@
+// Drives the page's `<prompt-field>` and its file chips, loaded by load-page.js, on a DOM just
+// large enough for a field: text, line breaks and chips in one row of children.
+let fails = 0;
+function check(name, cond, detail) {
+  if (cond) { console.log("  ok  " + name); return; }
+  fails++;
+  console.log("  FAIL " + name + (detail === undefined ? "" : ": " + JSON.stringify(detail)));
+}
+const turn = () => new Promise(done => setTimeout(done, 2));
+
+// --- the DOM ------------------------------------------------------------------
+class TextNode {
+  constructor(data) { this.nodeType = 3; this.nodeName = "#text"; this.data = data; this.parentNode = null; }
+  get textContent() { return this.data; }
+  cloneNode() { return new TextNode(this.data); }
+}
+
+class Elem {
+  constructor(name) {
+    this.nodeType = 1;
+    this.nodeName = this.tagName = (name || "prompt-field").toUpperCase();
+    this.childNodes = [];
+    this.parentNode = null;
+    this.attributes = {};
+    this.dataset = {};
+    this.listeners = {};
+    this.style = { setProperty(k, v) { this[k] = v; } };
+  }
+  get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
+  get textContent() { return this.childNodes.map(n => n.textContent).join(""); }
+  get index() { return this.parentNode.childNodes.indexOf(this); }
+  put(at, nodes) { nodes.forEach(n => { n.parentNode = this; }); this.childNodes.splice(at, 0, ...nodes); }
+  set innerHTML(html) { this.childNodes = []; this.put(0, parse(html)); }
+  after(node) { this.parentNode.put(this.index + 1, [node]); }
+  insertAdjacentHTML(where, html) { this.parentNode.put(this.index + 1, parse(html)); }
+  remove() { this.parentNode.childNodes.splice(this.index, 1); }
+  setAttribute(k, v) { this.attributes[k] = String(v); if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v); }
+  getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; }
+  toggleAttribute(k, on) { if (on) this.attributes[k] = ""; else delete this.attributes[k]; }
+  cloneNode() {
+    const copy = new Elem(this.nodeName);
+    Object.entries(this.attributes).forEach(([k, v]) => copy.setAttribute(k, v));
+    Object.assign(copy.dataset, this.dataset);
+    copy.put(0, this.childNodes.map(n => n.cloneNode()));
+    return copy;
+  }
+  contains(node) { for (let n = node; n; n = n.parentNode) if (n === this) return true; return false; }
+  closest(sel) {
+    const [, name, want] = /^\[data-([\w-]+?)(?:=(\w+))?\]$/.exec(sel);
+    for (let n = this; n; n = n.parentNode) if (n.dataset[name] !== undefined && (!want || n.dataset[name] === want)) return n;
+    return null;
+  }
+  querySelectorAll(sel) { return this.childNodes.filter(n => n.nodeType === 1 && n.closest(sel) === n); }
+  normalize() {
+    for (let i = this.childNodes.length - 1; i >= 0; i--) {
+      if (this.childNodes[i].nodeType !== 3 || this.childNodes[i].data) continue;
+      if (SELECTED) SELECTED.dropped(this, i);
+      this.childNodes.splice(i, 1);
+    }
+    for (let i = this.childNodes.length - 1; i > 0; i--) {
+      const [a, b] = [this.childNodes[i - 1], this.childNodes[i]];
+      if (a.nodeType !== 3 || b.nodeType !== 3) continue;
+      // The browser moves a range along with the text it joins.
+      if (SELECTED) SELECTED.joined(a, b, i);
+      a.data += b.data;
+      this.childNodes.splice(i, 1);
+    }
+  }
+  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
+  dispatchEvent(ev) { (this.listeners[ev.type] || []).forEach(fn => fn(ev)); return true; }
+  focus() { document.activeElement = this; }
+}
+
+function parse(html) {
+  const top = new Elem("div"), open = [top];
+  for (const [, tag, text] of html.matchAll(/(<[^>]*>)|([^<]+)/g)) {
+    const into = open[open.length - 1];
+    if (text) { into.put(into.childNodes.length, [new TextNode(unesc(text))]); continue; }
+    if (tag.startsWith("</")) { open.pop(); continue; }
+    const node = new Elem(/^<([\w-]+)/.exec(tag)[1]);
+    for (const [, k, v] of tag.matchAll(/([\w-]+)="([^"]*)"/g)) node.setAttribute(k, unesc(v));
+    into.put(into.childNodes.length, [node]);
+    if (!/^(?:BR|IMG)$/.test(node.nodeName) && !tag.endsWith("/>")) open.push(node);
+  }
+  return top.childNodes;
+}
+
+// The last range the page made, which `normalize` keeps in place.
+let SELECTED = null;
+class FakeRange {
+  constructor() { SELECTED = this; }
+  setStart(node, at) { [this.startContainer, this.startOffset] = [node, at]; if (!this.endContainer) this.setEnd(node, at); }
+  setEnd(node, at) { [this.endContainer, this.endOffset] = [node, at]; }
+  setStartBefore(node) { this.setStart(node.parentNode, node.index); }
+  setEndAfter(node) { this.setEnd(node.parentNode, node.index + 1); }
+  selectNode(node) { this.setStartBefore(node); this.setEndAfter(node); }
+  get collapsed() { return this.startContainer === this.endContainer && this.startOffset === this.endOffset; }
+  collapse(start) { if (start) this.setEnd(this.startContainer, this.startOffset); else this.setStart(this.endContainer, this.endOffset); }
+  cloneRange() { return Object.assign(new FakeRange(), this); }
+  createContextualFragment(html) { const f = new Elem("fragment"); f.innerHTML = html; return f; }
+  // Splits the text at both ends, so the range covers whole children of the field.
+  split() {
+    const field = this.startContainer.nodeType === 3 ? this.startContainer.parentNode : this.startContainer;
+    const cut = (node, at) => {
+      if (node.nodeType !== 3) return at;
+      const i = field.childNodes.indexOf(node);
+      field.put(i + 1, [new TextNode(node.data.slice(at))]);
+      node.data = node.data.slice(0, at);
+      return i + 1;
+    };
+    const end = cut(this.endContainer, this.endOffset), size = field.childNodes.length;
+    const start = cut(this.startContainer, this.startOffset);
+    this.setStart(field, start);
+    this.setEnd(field, end + field.childNodes.length - size);
+    return field;
+  }
+  deleteContents() {
+    const field = this.split();
+    field.childNodes.splice(this.startOffset, this.endOffset - this.startOffset);
+    this.collapse(true);
+  }
+  insertNode(fragment) {
+    const nodes = fragment.childNodes;
+    this.startContainer.put(this.startOffset, nodes);
+    this.setEnd(this.startContainer, this.startOffset + nodes.length);
+  }
+  cloneContents() {
+    const out = new Elem("fragment"), whole = this.startContainer.nodeType === 3 ? this.startContainer.parentNode : this.startContainer;
+    const at = (node, offset) => (node.nodeType === 3 ? [whole.childNodes.indexOf(node), offset] : [offset, 0]);
+    const [from, fromChar] = at(this.startContainer, this.startOffset), [to, toChar] = at(this.endContainer, this.endOffset);
+    whole.childNodes.forEach((n, i) => {
+      if (i < from || i > to || (i === to && !toChar)) return;
+      const copy = n.cloneNode();
+      if (n.nodeType === 3) copy.data = n.data.slice(i === from ? fromChar : 0, i === to ? toChar : undefined);
+      out.put(out.childNodes.length, [copy]);
+    });
+    return out;
+  }
+  dropped(field, i) {
+    for (const end of ["start", "end"]) if (this[`${end}Container`] === field && this[`${end}Offset`] > i) this[`${end}Offset`]--;
+  }
+  joined(a, b, i) {
+    const field = a.parentNode;
+    for (const end of ["start", "end"]) {
+      const node = this[`${end}Container`], at = this[`${end}Offset`];
+      if (node === b) [this[`${end}Container`], this[`${end}Offset`]] = [a, a.data.length + at];
+      else if (node === field && at === i) [this[`${end}Container`], this[`${end}Offset`]] = [a, a.data.length];
+      else if (node === field && at > i) this[`${end}Offset`] = at - 1;
+    }
+  }
+}
+
+let shown = null;
+getSelection = () => ({
+  get rangeCount() { return shown ? 1 : 0; },
+  get anchorNode() { return shown && shown.startContainer; },
+  getRangeAt: () => shown,
+  removeAllRanges() { shown = null; },
+  addRange(range) { shown = range; },
+});
+document.createRange = () => new FakeRange();
+document.createElement = name => new Elem(name);
+Object.setPrototypeOf(PromptField, Elem);
+Object.setPrototypeOf(PromptField.prototype, Elem.prototype);
+const newField = () => { shown = null; const f = new PromptField(); f.connectedCallback(); return f; };
+
+// --- the board ----------------------------------------------------------------
+let toasts = [], uploads = [], copied = [];
+toast = msg => { toasts.push(msg); };
+clipboardPaths = async () => copied;
+XMLHttpRequest = class {
+  constructor() { this.upload = {}; }
+  open() {}
+  setRequestHeader() {}
+  send(file) { this.file = file; uploads.push(this); }
+  abort() { this.aborted = true; this.onabort(); }
+  sent(share) { this.upload.onprogress({ lengthComputable: true, loaded: share, total: 1 }); }
+  answer(status, body) { this.status = status; this.responseText = JSON.stringify(body); this.onload(); }
+};
+const DROP = "/Users/me/board/drops/1797500002-a1b2c3d4/";
+const LOG = `${DROP}drive.log`, SHOT = `${DROP}pasted-2026-12-17-200135.png`;
+const file = (name, size = 10) => ({ name, size });
+const drop = (f, ...files) => f.attach({ files, getData: () => "" }, false);
+const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
+
+(async () => {
+  // --- files named in a text ---
+  const named = text => attachedIn(text).map(a => text.slice(a.start, a.end));
+  check("a path in the board's drop directory is an attached file",
+    JSON.stringify(named(`see ${LOG}, and ${SHOT}.`)) === JSON.stringify([LOG, SHOT]), named(`see ${LOG}, and ${SHOT}.`));
+  const spaced = `'/Users/me/My Files/drops/1797500002-a1b2c3d4/drive.log'`;
+  check("a quoted one is taken with its quotes", named(`see ${spaced} ok`)[0] === spaced, named(`see ${spaced} ok`));
+  check("a path anywhere else is text", !named("see /Users/me/drops/notes.txt and src/main.rs").length);
+  noteAttached("/Users/me/notes one.txt");
+  check("a file attached from where it lies is remembered",
+    named("see '/Users/me/notes one.txt' ok")[0] === "'/Users/me/notes one.txt'" && localStorage.getItem("board.attached").includes("notes one"));
+  noteAttached("/a/b");
+  check("but not as part of a longer path", !named("/a/b/c /x/a/b /a/b.txt").length && named("in /a/b.").length === 1);
+  check("a pasted picture is named after its time", fileLabel(SHOT) === "Screenshot 20:01" && fileLabel(LOG) === "drive.log");
+  check("a size reads short", ["512", "11000", "2200000", "148000000"].map(n => fileSize(Number(n))).join() === "512 B,11 KB,2.2 MB,148 MB");
+
+  // --- a sent message ---
+  const sent = chipPaths(`<b>see</b> ${esc(LOG)} &lt;b&gt; <code>x</code>`);
+  check("a sent message draws its file as a chip and keeps the rest",
+    sent.startsWith(`<b>see</b> <span class="filechip" data-file="${LOG}">`) && sent.endsWith("</span> &lt;b&gt; <code>x</code>"), sent);
+  check("a tag's own attributes are left alone", chipPaths(`<a title="${LOG}">x</a>`) === `<a title="${LOG}">x</a>`);
+
+  // --- the text ---
+  const f = newField();
+  const text = `fix\n\nsee ${LOG} and\n${spaced}\n`;
+  f.value = text;
+  check("a text reads back as it was set", f.value === text, f.value);
+  check("with a chip for each file", f.chips().length === 2);
+  const places = [0, 3, 4, 5, 9, 9 + LOG.length, text.length];
+  check("a caret place reads back as it was set",
+    places.every(n => { f.setSelectionRange(n, n); return f.selectionStart === n && f.selectionEnd === n; }));
+  f.setSelectionRange(0, 3);
+  f.insert("look at\nthis");
+  check("typing goes over the selection, with the caret after it",
+    f.value === text.replace("fix", "look at\nthis") && f.selectionStart === 12, [f.value, f.selectionStart]);
+  f.step(true);
+  check("and is undone in one step", f.value === text, f.value);
+  f.step(false);
+  check("and done again", f.value.startsWith("look at\nthis\n\nsee"), f.value);
+  f.value = "a";
+  f.insert("\n");
+  check("a line break at the end opens a line", f.value === "a\n" && f.childNodes.length === 3, f.value);
+  f.value = "";
+  check("an emptied field shows its placeholder", "data-empty" in f.attributes);
+  f.value = `see ${LOG}`;
+  f.setSelectionRange(f.value.length, f.value.length);
+  f.dispatchEvent({ type: "beforeinput", inputType: "deleteContentBackward", preventDefault() {} });
+  check("Backspace after a chip takes the whole file", f.value === "see " && !f.chips().length, f.value);
+
+  // --- a file on its way ---
+  const button = { innerHTML: "Start", textContent: "" };
+  let gone = 0;
+  // As the page's own senders do, it asks again before it sends.
+  const go = () => { if (!f.holdFor(button, go)) gone++; };
+  f.value = "see";
+  drop(f, file("drive.log"));
+  check("a dropped file shows at once, and the text has no path yet", states(f) === "sending" && f.value.trim() === "see", f.value);
+  uploads[0].sent(.42);
+  CHIPS.get(f.chips()[0].dataset.chip).slow = true;
+  uploads[0].sent(.42);
+  check("a slow one says how far along it is", f.chips()[0].textContent === "drive.log42%" && f.chips()[0].style["--done"] === .42, f.chips()[0].textContent);
+  uploads[0].sent(1);
+  check("and never all of it before the board has the file", f.chips()[0].textContent === "drive.log99%", f.chips()[0].textContent);
+  check("a large one counts its megabytes",
+    chipNote({ state: "sending", slow: true, done: .5, file: file("a", 148e6) }) === `<span class="fcnote">74 of 148 MB</span>`);
+  check("sending waits for it", f.holdFor(button, go) && button.textContent === "Waiting for the file. Cancel" && !gone, button.textContent);
+  check("pressed again it waits no longer", f.holdFor(button, go) && !f.held && button.innerHTML === "Start");
+  f.holdFor(button, go);
+  uploads[0].answer(200, { path: LOG });
+  await turn();
+  check("it goes once the file has landed, with its path", gone === 1 && !f.held && f.value.trim() === `see ${LOG}`, [gone, f.value]);
+  check("and nothing holds the next one", !f.holdFor(button, go));
+  f.step(true);
+  check("undo takes the file out", !f.chips().length && f.value === "see", f.value);
+  f.step(false);
+  check("and redo brings it back landed", states(f) === "landed" && f.value.trim() === `see ${LOG}`, [states(f), f.value]);
+
+  // --- a file that does not arrive ---
+  f.value = "";
+  uploads = [];
+  drop(f, file("big.bin"));
+  const sentBefore = gone;
+  f.holdFor(button, go);
+  uploads[0].answer(413, { error: "that file is too large" });
+  await turn();
+  check("a refused file says so on its chip, with the reason and a Retry",
+    states(f) === "failed" && f.chips()[0].textContent === "big.binDid not arriveRetry" && f.chips()[0].title === "that file is too large",
+    [f.chips()[0].textContent, f.chips()[0].title]);
+  check("and what waited for it is not sent", !f.held && toasts.length === 1 && gone === sentBefore, [toasts, gone]);
+  f.dispatchEvent({ type: "click", target: f.chips()[0].childNodes[f.chips()[0].childNodes.length - 1] });
+  uploads[1].answer(200, { path: LOG });
+  await turn();
+  check("Retry sends it again", states(f) === "landed" && f.value.trim() === LOG && gone === sentBefore, f.value);
+
+  f.value = "";
+  uploads = [];
+  drop(f, file("slow.log"));
+  f.holdFor(button, go);
+  f.removeChip(f.chips()[0]);
+  await turn();
+  check("removing a file stops its upload and the wait for it",
+    uploads[0].aborted && !f.held && gone === sentBefore && !f.chips().length, [uploads[0].aborted, gone]);
+
+  // --- several at once, and a paste ---
+  f.value = "";
+  uploads = [];
+  drop(f, file("a.log"), file("b.log"));
+  check("two dropped files both show, one sent after the other", states(f) === "sending sending" && uploads.length === 1);
+  let called = 0;
+  f.holdFor(button, () => { called++; });
+  check("and the button counts them", button.textContent === "Waiting for 2 files. Cancel", button.textContent);
+  f.disconnectedCallback();
+  await turn();
+  check("a field taken off the page sends nothing more", uploads[0].aborted && uploads.length === 1 && !called && !f.held,
+    [uploads.length, called]);
+
+  const p = newField();
+  uploads = [];
+  copied = ["/Users/me/notes one.txt", "/Users/me/two.txt"];
+  await p.attach({ files: [file("notes one.txt")], getData: () => "" }, true);
+  check("files copied in the Finder are named where they lie, with no upload",
+    !uploads.length && p.value.trim() === "'/Users/me/notes one.txt' /Users/me/two.txt", p.value);
+  p.value = "see";
+  await p.attach({ files: [], getData: type => (type === "text/uri-list" ? "file:///Users/me/notes%20one.txt" : "") }, false);
+  check("so is a dropped file that comes with its path", p.value === "see '/Users/me/notes one.txt' " && p.chips().length === 1, p.value);
+
+  // --- the popup ---
+  check("the popup shows a log's last lines with its errors marked",
+    peekHTML(LOG, { size: 2200000, lines: 3000, tail: ["ok", "E/drive: 401"] }, true).includes("3,000 lines · 2.2 MB")
+    && peekHTML(LOG, { size: 5, lines: 1, tail: ["E/drive: <401>"] }, true).includes(`<span class="t-bad">E/drive: &lt;401&gt;</span>`));
+  check("with Remove only where the file can be removed",
+    peekHTML(LOG, { size: 5 }, true).includes("Remove") && !peekHTML(LOG, { size: 5 }, false).includes("Remove"));
+  check("and says when the board no longer has it", peekHTML(SHOT, { gone: true }, false).includes("this one is gone")
+    && !peekHTML(SHOT, { gone: true }, false).includes("<img"));
+
+  process.exit(fails ? 1 : 0);
+})();

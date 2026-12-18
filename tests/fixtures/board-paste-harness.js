@@ -26,16 +26,25 @@ fetch = async (url, opts) => {
   if (url.startsWith("/api/clipboard/files")) {
     return { ok: true, json: async () => ({ paths: boardPaths }) };
   }
-  if (url.startsWith("/api/drop")) {
-    if (dropRefused) return { ok: false, status: 500, json: async () => ({ error: "disk full" }) };
-    uploads.push(opts.body);
-    return { ok: true, json: async () => ({ path: "/drops/" + opts.body.name }) };
-  }
   if (url.startsWith("/api/term/paste")) {
     termPastes.push(JSON.parse(opts.body));
     return { ok: true, json: async () => ({ ok: true }) };
   }
   throw new Error("unexpected fetch " + url);
+};
+
+// Takes a file's upload, as the board's `/api/drop` does.
+XMLHttpRequest = class {
+  constructor() { this.upload = {}; }
+  open(method, url) { if (!url.startsWith("/api/drop?")) throw new Error("unexpected request " + url); }
+  setRequestHeader() {}
+  async send(file) {
+    await later();
+    this.status = dropRefused ? 500 : 200;
+    this.responseText = JSON.stringify(dropRefused ? { error: "disk full" } : { path: "/drops/" + file.name });
+    if (!dropRefused) uploads.push(file);
+    this.onload();
+  }
 };
 
 // A clipboard whose contents vanish when the event that carried them ends.

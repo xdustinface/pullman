@@ -813,8 +813,11 @@ button.seg:hover { background: var(--surf3); }
 /* The prompt box, with the command it is typed after over its first line. */
 .composefield { position: relative; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf2); }
 .composefield:focus-within { border-color: var(--accent); }
-.composecard .composefield textarea { display: block; border: 0; background-color: transparent; }
-.composecmd { position: absolute; left: 11px; top: 11px; z-index: 1; display: inline-flex; align-items: stretch;
+prompt-field { display: block; box-sizing: border-box; padding: 10px 12px; overflow-y: auto; outline: none; cursor: text;
+  font-size: 13.5px; line-height: 24px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+prompt-field[data-empty]::before { content: attr(placeholder); float: left; height: 0; color: var(--faint); pointer-events: none; }
+.composecard prompt-field { min-height: 140px; max-height: 60vh; resize: vertical; padding: 12px 14px; font-size: 14px; }
+.composecmd { position: absolute; left: 11px; top: 13px; z-index: 1; display: inline-flex; align-items: stretch;
   height: 22px; border-radius: var(--r-sm); background: var(--accent-wash); color: var(--accent); }
 .composecmd button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0; }
 .composecmd .mono { padding: 0 3px 0 8px; font-size: 12.5px; font-weight: 600; border-radius: var(--r-sm) 0 0 var(--r-sm); }
@@ -827,6 +830,38 @@ button.seg:hover { background: var(--surf3); }
 .composecmd-add:hover { color: var(--accent); border-color: var(--accent); }
 /* Under the box, where it covers nothing being typed. */
 .composefield .sk { top: calc(100% + 6px); bottom: auto; left: 0; right: 0; max-height: min(320px, 40vh); }
+/* A file in a prompt. Its name sits on the text's own baseline (see `.fcname`), so every chip
+   is at one height whatever icon or picture it holds. */
+.filechip { display: inline-flex; align-items: center; gap: 5px; box-sizing: border-box; height: 22px; max-width: min(300px, 100%);
+  padding: 0 8px 0 5px; vertical-align: baseline; text-indent: 0; white-space: nowrap; cursor: default;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: var(--r-sm); background: var(--accent-wash);
+  font-size: .92em; line-height: 20px; font-weight: 500; color: var(--ink); }
+:has(> .filechip) { line-height: 24px; }
+.filechip:hover { border-color: var(--accent); }
+.filechip[data-agact] { cursor: pointer; }
+.filechip[data-state="sending"] { border-color: var(--line2);
+  background: linear-gradient(90deg, var(--accent-wash) calc(var(--done) * 100%), var(--surf) 0); }
+.filechip[data-state="failed"] { max-width: 400px; border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-wash); }
+.filechip .fcicon { flex: none; width: 13px; height: 13px; color: var(--accent); }
+.filechip img { flex: none; width: 24px; height: 16px; border-radius: 3px; object-fit: cover; }
+.fcname { display: inline-flex; align-self: baseline; min-width: 0; white-space: pre; }
+.fcname > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.fcnote { flex: none; font-size: 11.5px; font-weight: 400; color: var(--mut); font-variant-numeric: tabular-nums; }
+.filechip[data-state="failed"] .fcnote { color: var(--bad); }
+.fcretry { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; color: var(--accent); cursor: pointer; }
+.fcretry:hover { text-decoration: underline; }
+.refcard.filepeek { width: 440px; padding: 0; overflow: hidden; }
+.filepeek .top { gap: 12px; padding: 8px 12px; }
+.filepeek .top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--ink); }
+.filepeek .top button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
+.filepeek .top button:hover { text-decoration: underline; }
+.filepeek pre { margin: 0; padding: 9px 12px; border-top: 1px solid var(--line); font: 11.5px/1.55 var(--mono); white-space: pre; overflow: hidden; }
+.filepeek img { display: block; width: 100%; max-height: 300px; border-top: 1px solid var(--line); object-fit: contain; object-position: top; background: var(--surf3); }
+.filepeek p { padding: 9px 12px; border-top: 1px solid var(--line); }
+.attachbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; font: inherit; font-size: 12.5px; color: var(--mut);
+  border: 1px dashed var(--line2); border-radius: var(--r-sm); background: none; cursor: pointer; }
+.attachbtn:hover { color: var(--accent); border-color: var(--accent); }
+.attachbtn svg { width: 14px; height: 14px; }
 .composeprops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .composechip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px 0 9px; font-size: 12.5px;
   border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf); color: var(--ink2); cursor: pointer; }
@@ -1449,6 +1484,7 @@ div.agworkh:hover { background: none; }
 .agview .agbehind { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 500; }
 /* The message box, built like the New work prompt: the field, then one row for all the rest. */
 .agview .cp { position: relative; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surf); box-shadow: var(--shadow); container-type: inline-size; }
+.agview .cp prompt-field { min-height: 68px; }
 .agview .cp textarea { display: block; width: 100%; min-height: 46px; resize: none; padding: 10px 12px;
   border: 0; background: transparent; color: var(--ink); font-family: inherit; font-size: 13.5px; line-height: 1.5; }
 .agview .cp textarea:focus { outline: none; }

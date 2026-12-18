@@ -49,6 +49,10 @@ DROP_TTL_SECONDS = 7 * 24 * 3600
 # Characters replaced in a dropped file's name, which reaches a shell command.
 DROP_NAME_RE = re.compile(r"[^A-Za-z0-9._-]")
 DROP_NAME_MAX = 96
+# What the popup on a file shows of it. A larger file is not read at all.
+DROP_LOOK_MAX_BYTES = 20 * 1024 * 1024
+DROP_LOOK_LINES = 12
+DROP_LOOK_LINE_MAX = 300
 
 # Set by `adopt`. `None` until then, so an early drop fails instead of writing
 # somewhere nobody chose.
@@ -123,6 +127,27 @@ def store_drop(name: str, chunks: Iterable[bytes]) -> Path:
         raise
     _sweep_drops()
     return path
+
+
+def stored_drop(path: str) -> Path | None:
+    """Returns the file `store_drop` wrote at `path`, or None for any other path."""
+    if DROPS_DIR is None or "\0" in path:
+        return None
+    found = Path(path).resolve()
+    return found if found.parent.parent == DROPS_DIR.resolve() and found.is_file() else None
+
+
+def look_at_drop(path: Path) -> dict:
+    """Returns a file's `size`, and for text its `lines` count and its last lines as `tail`."""
+    look: dict = {"size": path.stat().st_size}
+    if look["size"] > DROP_LOOK_MAX_BYTES:
+        return look
+    data = path.read_bytes()
+    if b"\0" in data:
+        return look
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    tail = [line[:DROP_LOOK_LINE_MAX] for line in lines[-DROP_LOOK_LINES:]]
+    return {**look, "lines": len(lines), "tail": tail}
 
 
 def _sweep_drops() -> None:
