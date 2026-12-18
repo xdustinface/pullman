@@ -1637,7 +1637,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentAct("up-now", { id: "c" });
   await settled();
   check("Send now on a lower prompt moves it to the top, then sends it",
-    JSON.stringify(posted.splice(0)) === '[{"action":"move","id":"c","delta":-2},{"action":"run"}]', posted);
+    JSON.stringify(posted.splice(0)) === '[{"action":"move","id":"c","delta":-2},{"action":"run","id":"c"}]', posted);
   agentAct("up-remove", { id: "b" });
   await settled();
   check("Remove takes it out at once and offers Undo", JSON.stringify(posted.pop()) === '{"action":"remove","id":"b"}'
