@@ -383,6 +383,8 @@ def read_report() -> dict | None:
 
 
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)\s+(.*)$")
+# The tags Claude wraps a long pasted message in.
+PASTE_TAG = re.compile(r"</?pasted_content\b[^>]*>")
 
 
 def remember_pass(memory: dict, now: float, kind: str, woke: Sequence[str] = ()) -> None:
@@ -449,16 +451,16 @@ def _messages() -> list[dict]:
 
 
 def _lines(text: str) -> str:
-    return "\n".join(line.strip() for line in text.strip().splitlines())
+    return "\n".join(line.strip() for line in PASTE_TAG.sub("", text).strip().splitlines())
 
 
 def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | None, int]:
     """Finds the operator's message `text` in `said` from `start` on.
 
     Returns what the session said at the end of the turn that read it, or None, and where
-    to look for the next message. Claude files a long message inside a paste tag and can
-    join waiting messages into one, so `text` also matches as whole lines of a longer one.
-    That one is searched again for the next message.
+    to look for the next message. Claude can join waiting messages into one, so `text` also
+    matches as whole lines of a longer one. That one is searched again for the next message,
+    unless `text` is its last part.
     """
     wanted = _lines(text)
     for i in range(start, len(said)):
@@ -466,7 +468,8 @@ def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | No
         typed = _lines(words) if role == conversation_digest.USER else None
         if typed == wanted or (typed and f"\n{wanted}\n" in f"\n{typed}\n"):
             reports = (t for r, t in said[i + 1 :] if r == conversation_digest.REPORT)
-            return next(reports, None), i + (typed == wanted)
+            last = typed == wanted or typed.endswith(f"\n{wanted}")
+            return next(reports, None), i + last
     return None, start
 
 
