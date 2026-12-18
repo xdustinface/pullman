@@ -313,13 +313,19 @@ def _codex_mode_flags(mode: dict | None) -> list[str]:
     ]
 
 
-def _codex_launch(model: object = None, resume: str | None = None, mode: dict | None = None) -> str:
+def _codex_launch(
+    model: object = None,
+    resume: str | None = None,
+    mode: dict | None = None,
+    brief: Path | None = None,
+) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
     `mode` is the mode the session keeps, or None for the board's prompts setting. Prompts off
     skips Codex's approvals and sandbox, as it skips Claude's permission prompts. Otherwise
     Codex's own config decides. A resumed thread keeps its model. Codex runs inline, as Claude
-    does, because the page shows the saved conversation only above a normal screen.
+    does, because the page shows the saved conversation only above a normal screen. A `brief`
+    becomes the new thread's developer instructions, read from its file to keep the line short.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home) if home else ["env", *agents.own_codex_env()]
@@ -334,6 +340,8 @@ def _codex_launch(model: object = None, resume: str | None = None, mode: dict | 
     chosen = None if resume else agents.codex_model(_chosen_model(model))
     if chosen:
         words += ["-m", chosen]
+    if brief:
+        words.append(f'-c "developer_instructions=$(cat {shlex.quote(str(brief))})"')
     if resume:
         words.append(resume)
     return f"{board_env()} {' '.join(words)}"
@@ -557,24 +565,26 @@ def _prompt_words(pr: str, kind: str, prompt: str | None) -> str:
 
 
 def _save_prompt(name: str, prompt: str) -> Path:
-    """Writes a first prompt to the launch file `name` and returns its path."""
+    """Writes a first prompt or a brief to the launch file `name` and returns its path."""
     path = todos.state_dir() / LAUNCH_PROMPTS_SUBDIR / f"{name}.txt"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(prompt, "utf-8")
     except OSError as exc:
-        raise ActionError(f"the first prompt could not be saved: {exc}", 409) from exc
+        raise ActionError(f"the session's launch file could not be saved: {exc}", 409) from exc
     return path
 
 
-def _codex_start(pr: str, kind: str, model: object, prompt: str | None) -> str:
+def _codex_start(
+    pr: str, kind: str, model: object, prompt: str | None, brief: Path | None = None
+) -> str:
     """Returns the line that starts a new Codex conversation, on `prompt` when given.
 
     The line stays in the shell's history, and it has no Codex id to resume. So it reads
     the prompt from a file of this launch's own and removes it. A replay after Codex exits
     never sends the first prompt again.
     """
-    line = _codex_launch(model)
+    line = _codex_launch(model, brief=brief)
     if not prompt:
         return line
     path = shlex.quote(str(_save_prompt(f"{pr}-{kind}-{uuid.uuid4().hex[:12]}", prompt)))
@@ -595,7 +605,7 @@ def _plan_conversation(
     brief: Path | None,
     prompt: str | None,
 ) -> Launch:
-    plan = partial(Launch, pr, kind, brief=brief, prompt=prompt)
+    plan = partial(Launch, pr, kind, brief=brief or _brief(kind, pr), prompt=prompt)
     # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
     if cid and cid not in workflow.superseded_ids(pr, kind):
         cid = None
@@ -666,6 +676,9 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
         model = None if launch.conversation else _chosen_model(launch.model)
         home = _account_home(agents.CODEX)
         args: dict = {"env": dict(board_env_pairs(name)), "home": home and str(home)}
+        # A resumed thread already holds its developer instructions.
+        if launch.brief and not launch.conversation:
+            args["instructions"] = _read_brief(launch.brief)
     else:
         model = _claude_model(launch.model)
         args = {"claude": claude_argv(launch.kind, launch.brief, name, launch.mode)}
@@ -703,7 +716,7 @@ def _terminal_line(launch: Launch) -> str:
         if cid:
             line = _codex_launch(resume=agents.codex_id(cid), mode=launch.mode)
             return f"{line}{_prompt_words(pr, kind, prompt)}"
-        return _codex_start(pr, kind, launch.model, prompt)
+        return _codex_start(pr, kind, launch.model, prompt, launch.brief)
     cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
     if launch.resume:
         return f"{cmd} --resume {cid}{_prompt_words(pr, kind, prompt)}"
@@ -756,12 +769,28 @@ def brief_file(name: str) -> Path:
 ASK_BRIEF = "ask.md"
 COORD_BRIEF = "coordinator.md"
 TRUNK_RED_BRIEF = "trunk-red-lead.md"
+PR_BRIEF = "pr-session.md"
 
 
-def _brief(kind: str) -> Path | None:
+def _brief(kind: str, pr: str = "") -> Path | None:
     """Returns the system-prompt file a session of this kind launches with, or None.
 
-    A system prompt survives compaction, unlike a first message.
+    A session on a pull request's card gets `PR_BRIEF` with the number filled in, so
+    "this PR" means that pull request. A system prompt survives compaction, unlike a
+    first message.
     """
     name = {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
-    return brief_file(name) if name else None
+    if name:
+        return brief_file(name)
+    if kind in sessions.FIXED or kind == sessions.WORK_KIND or not pr:
+        return None
+    text = _read_brief(brief_file(PR_BRIEF)).replace("{pr}", pr)
+    return _save_prompt(f"brief-{pr}", text)
+
+
+def _read_brief(path: Path) -> str:
+    """Returns the text of the brief at `path`. An unreadable one raises `ActionError`."""
+    try:
+        return path.read_text("utf-8")
+    except OSError as exc:
+        raise ActionError(f"the session's brief could not be read: {exc}", 409) from exc

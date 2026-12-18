@@ -457,6 +457,7 @@ class CodexDriver(Emitter):
         env: dict[str, str] | None = None,
         home: str | None = None,
         opened_at: float | None = None,
+        instructions: str | None = None,
     ):
         self.session = checked_session(session)
         # The folder of the added account it runs on, or None for the terminal's own login.
@@ -467,6 +468,8 @@ class CodexDriver(Emitter):
         # Set in the environment of every command the conversation runs. The shared daemon runs
         # them, so its own environment is not the board's.
         self.env = dict(env or {})
+        # The developer instructions a new thread starts with. A resumed thread keeps its own.
+        self.instructions = instructions
         # Codex would otherwise take the account folder a board inherits from a session.
         words = agents.account_words(self.agent, home) if home else ["env", *agents.own_codex_env()]
         self.proxy_argv = list(proxy_argv or [*words, *codex, "app-server", "proxy"])
@@ -556,6 +559,8 @@ class CodexDriver(Emitter):
                 params.update(threadId=thread_id, excludeTurns=True)
                 result = self._request("thread/resume", params)
             else:
+                if self.instructions:
+                    params["developerInstructions"] = self.instructions
                 result = self._request("thread/start", params, on_result=self._adopt_thread)
             thread = result.get("thread") or {}
             if not thread.get("id"):

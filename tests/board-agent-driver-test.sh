@@ -2234,6 +2234,8 @@ if res.command[0] != "rocket-pr-7" or main is None or main.conversation != cid:
     raise SystemExit("open ran " + repr(res.command) + " holding " + repr(main and main.conversation))
 if flag(first["argv"], "--session-id") != cid or flag(first["argv"], "--model") != "haiku" or "--permission-mode" in first["argv"]:
     raise SystemExit("Claude started with " + repr(first["argv"]))
+if "they mean #7." not in pathlib.Path(flag(first["argv"], "--append-system-prompt-file")).read_text():
+    raise SystemExit("Claude was not told its pull request: " + repr(first["argv"]))
 want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_SESSION": "rocket-pr-7", "CLAUDE_CODE_CHILD_SESSION": None}
 if first["env"] != want or agent_driver.load_meta("rocket-pr-7")["cwd"] != str(WORK):
     raise SystemExit("Claude ran with " + repr(first["env"]) + " in " + agent_driver.load_meta("rocket-pr-7")["cwd"])
@@ -2289,7 +2291,7 @@ back.stop()
 board.end("rocket-pr-7-review")
 print("ok")'
 
-probe "a work card and a review on Codex start through the shared daemon, with the prompt, model, mode and the board environment" "$LAUNCH"'
+probe "a work card and a review on Codex start through the shared daemon, with the prompt, model, mode and the board environment, and the review with its pull request as instructions" "$LAUNCH"'
 settings.set_model("codex:gpt-6-luna")
 settings.set_prompts("off")
 board = Drivers({"codex": argvs("turn")})
@@ -2299,7 +2301,7 @@ driver = board.running(name)
 cid = workflow.claude_id(item["id"], "work")
 params = request("thread/start")["params"]
 env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
-if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna":
+if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna" or "developerInstructions" in params:
     raise SystemExit("the work card opened " + repr(cid) + " with " + repr(params))
 if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-access") or params["cwd"] != str(WORK):
     raise SystemExit("Codex asks " + repr(params))
@@ -2329,6 +2331,8 @@ board.options = {"codex": argvs("turn")}
 press("review", board=board)
 if board.running("rocket-pr-7-review") is None or request("turn/start")["params"]["input"][0]["text"] != "$check 7":
     raise SystemExit("the review sent " + repr(request("turn/start")["params"]))
+if "they mean #7." not in asked("thread/start")[-1].get("developerInstructions", ""):
+    raise SystemExit("the review was not told its pull request: " + repr(asked("thread/start")[-1]))
 board.end("rocket-pr-7-review")
 print("ok")'
 

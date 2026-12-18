@@ -6102,7 +6102,8 @@ print('named', '--name rocket-ask' in fresh_cmd, '--name rocket-ask' in moved[0]
 z = backends.ZmxBackend()
 print('fits', all(z._check_typed_length(actions.claude._claude_command(
     sessions.FIXED[k], k, home, fresh=True, model='opus', brief=actions.claude._brief(k))[0]) is None
-    for k in sessions.FIXED))
+    for k in sessions.FIXED) and
+    z._check_typed_length(actions.claude._claude_command('7', 'main', home, fresh=True, model='opus')[0]) is None)
 lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
 workflow.set_claude_id(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND, lead)
 transcript(lead)
@@ -6111,6 +6112,15 @@ led = actions.accounts.move_command(sessions.Session(sessions.fixed_name(session
                                             sessions.TRUNK_RED_KIND, 1.0), home, home, None)
 print('trunkred', ' ROCKET_TRUNK_RED=1 ' in led[0], f'--resume {lead}' in led[0],
       'ROCKET_TRUNK_RED' not in moved[0])
+pr_line = actions.claude._claude_command('7', 'main', home, fresh=True)[0]
+pr_brief = actions.claude._brief('main', '7')
+transcript(workflow.claude_id('7', 'main'))
+pr_moved = actions.accounts.move_command(sessions.Session('rocket-pr-7', '7', 'main', 1.0), home, home, None)
+codex_line = actions.claude._claude_command('7', 'review', home, fresh=True, model='codex:gpt-6-luna')[0]
+print('pr brief', f'--append-system-prompt-file {pr_brief}' in pr_line, 'they mean #7.' in pr_brief.read_text(),
+      f'--append-system-prompt-file {pr_brief}' in pr_moved[0],
+      f'-c \"developer_instructions=\$(cat {pr_brief})\"' in codex_line,
+      actions.claude._brief('work', 'a1b2c3') is None)
 class NoZmx(Engine):
     def available(self): return False
     def exists(self, name): return False
@@ -6126,11 +6136,14 @@ except actions.common.ActionError as exc:
 echo "$OUT" | contains -x "named True True True" \
     && pass "Ask starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
+echo "$OUT" | contains -x "pr brief True True True True True" \
+    && pass "a pull request's session, Claude or Codex, is briefed with its number on start and on an account move, a work card's is not" \
+    || fail "pr brief: $OUT"
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
     || fail "trunk-red relaunch: $OUT"
 echo "$OUT" | contains -x "fits True" \
-    && pass "every board-kept session's launch line fits in what a terminal keeps of a typed line" \
+    && pass "every board-kept session's launch line, and a pull request's, fits in what a terminal keeps of a typed line" \
     || fail "launch line length: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "briefed True True" ] \
     && pass "briefed from its file, on a conversation id the board remembers" || fail "ask brief: $OUT"
@@ -6180,9 +6193,15 @@ for kind in sessions.FIXED:
     line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
     assert 'claude-account.sh claude-0a1b2c claude ' in line, line
     backends.ZmxBackend()._check_typed_length(line)
+# The pipx folders do not exist, so the brief is only named, never read or written.
+launch._read_brief = lambda path: ''
+launch._save_prompt = lambda name, text: todos.state_dir() / launch.LAUNCH_PROMPTS_SUBDIR / f'{name}.txt'
+line = launch._launch_command('15750', 'review', home / 'src/rocket/.claude/worktrees/fix-resync-more-storage', True)[0]
+assert '--append-system-prompt-file' in line, line
+backends.ZmxBackend()._check_typed_length(line)
 print('ok')
 " 2>&1)
-[ "$OUT" = ok ] && pass "and so does every board-kept session's on an added account in a pipx install" ||
+[ "$OUT" = ok ] && pass "and so does every board-kept session's, and a briefed pull request's, on an added account in a pipx install" ||
     fail "added account line: $OUT"
 
 # The page reads this board's session names from the snapshot, never its own.
