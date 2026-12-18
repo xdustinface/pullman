@@ -269,6 +269,17 @@ function machinePanel(name) {
   return HOST_MACHINE.panels[name] || { present: false, reason: "not reported" };
 }
 
+/* The query a snapshot is asked for with: the board's panels this page draws from the host
+   instead, whose readings then no longer make an unchanged snapshot new. */
+function stateQuery() {
+  const names = HOST_MACHINE ? Object.keys(HOST_MACHINE.panels) : [];
+  if (HOST_ACCOUNTS) names.push("accounts");
+  // While the host keeps no lane count, the lanes dialog still reads the board's own lanes.
+  const kept = HOST_MACHINE && Object.keys(HOST_MACHINE.lanes || {}).length;
+  const ignored = names.filter(name => name !== "lanes" || kept);
+  return ignored.length ? `?ignore=${ignored.join(",")}` : "";
+}
+
 // Whether the machine unit and drawer show: the host reads a machine, or this board does.
 function machineShown() {
   return Boolean(HOST_MACHINE) || feature("machine");

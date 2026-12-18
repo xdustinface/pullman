@@ -655,12 +655,13 @@ in <code>{path}</code>.</p></main>
         headers = {"Content-Security-Policy": CONTENT_SECURITY_POLICY, **self._session_header()}
         self._send(HTTPStatus.OK, body, "text/html; charset=utf-8", headers)
 
-    def _state(self, _query: dict) -> None:
+    def _state(self, query: dict) -> None:
         """Serves the snapshot with an ETag over everything but `now`.
 
         The ETag includes each panel's `ts`, so a 304 also means no reading is
         fresher. `content_version` tells the page separately whether anything it
-        draws changed.
+        draws changed. Neither covers the panels `ignore` names, which a page under
+        a host draws from the host's own reading.
         """
         board = self.server.board
         state = board.snapshot()
@@ -669,10 +670,13 @@ in <code>{path}</code>.</p></main>
         # Outside the cached panel, so each step of a sign-in shows on the next poll.
         state["account_sign_in"] = board.accounts and board.accounts.sign_ins.shown()
         volatile = state.pop("now")
-        body = json.dumps(state, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        ignored = (query.get("ignore") or [""])[0].split(",")
+        panels = {name: p for name, p in state["panels"].items() if name not in ignored}
+        covered = {**state, "panels": panels}
+        body = json.dumps(covered, separators=(",", ":"), sort_keys=True).encode("utf-8")
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
         # Added after the ETag is computed, so the ETag does not cover it.
-        state["content_version"] = content_version(state)
+        state["content_version"] = content_version(covered)
         state["now"] = volatile
         if self.headers.get("If-None-Match") == etag:
             self.send_response(HTTPStatus.NOT_MODIFIED)

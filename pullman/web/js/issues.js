@@ -271,10 +271,12 @@ function issueSummary() {
 
 /* Writes `html` into `host` unless it is there already, so a read that changed nothing keeps
    the reader's selection and hover. */
-function issueWrite(host, html) {
-  if (host.dataset.html === html) return;
-  host.dataset.html = html;
-  host.innerHTML = html;
+function issueWrite(host, html, write = (node, text) => { node.innerHTML = text; }) {
+  // `tickAges` keeps a drawn age current, so one that only grew older is no change.
+  const drawn = html.replace(/(<span class="age-live [^>]*>)[^<]*/g, "$1");
+  if (host.dataset.html === drawn) return;
+  host.dataset.html = drawn;
+  write(host, html);
 }
 
 function renderIssues() {

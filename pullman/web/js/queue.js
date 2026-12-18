@@ -714,9 +714,9 @@ function drawQueueWait(readyHtml, needs) {
   for (const column of ["needs", "ready", "active", "stale"]) el(`c-${column}`).textContent = "";
   renderStackedToggle(0);
   renderStaleToggle(null);
-  el("b-needs").innerHTML = !needs.length ? "" : needsShowsAll() ? needsByRepo(needs) : needsColumn(needs);
-  writeTexts(el("b-ready"), readyHtml);
-  el("b-active").innerHTML = el("b-stale").innerHTML = "";
+  issueWrite(el("b-needs"), !needs.length ? "" : needsShowsAll() ? needsByRepo(needs) : needsColumn(needs));
+  issueWrite(el("b-ready"), readyHtml, writeTexts);
+  for (const column of ["active", "stale"]) issueWrite(el(`b-${column}`), "");
   el("mq-wait").innerHTML = waitBlock("Asking GitHub for the open pull requests");
 }
 
@@ -729,10 +729,7 @@ function renderQueueColumns() {
   el("mq-fresh").innerHTML = unread ? "" : panelChip(gh);
   el("buckets").classList.toggle("asking", pullsPending());
   if (!gh.present) {
-    el("b-ready").innerHTML = "";
-    el("b-active").innerHTML = "";
-    el("b-stale").innerHTML = "";
-    el("b-needs").innerHTML = "";
+    for (const column of ["needs", "ready", "active", "stale"]) issueWrite(el(`b-${column}`), "");
     el("c-ready").textContent = el("c-active").textContent = el("c-stale").textContent = "";
     el("c-needs").textContent = "";
     document.querySelectorAll("[data-queue-count]").forEach(n => { n.textContent = ""; });
@@ -875,13 +872,13 @@ function renderQueueColumns() {
       ...stableOrder("review", shown.rest).map(p => [p, coordinating ? "plain" : ""]),
     ],
   ).map(([p, cls]) => prCard(p, cls)).join("");
-  writeTexts(el("b-ready"), readyHtml);
-  el("b-needs").innerHTML = needsShowsAll() ? needsByRepo(asks) : needsColumn(asks);
-  el("b-active").innerHTML = shown.active.length
+  issueWrite(el("b-ready"), readyHtml, writeTexts);
+  issueWrite(el("b-needs"), needsShowsAll() ? needsByRepo(asks) : needsColumn(asks));
+  issueWrite(el("b-active"), shown.active.length
     ? pinnedPRs(stableOrder("active", shown.active)).map(p => prCard(p)).join("")
     : STACKED_HIDDEN && stackedAll.length
       ? `<div class="empty">${stackedAll.length} stacked, hidden</div>`
-      : `<div class="empty">nothing in progress</div>`;
-  el("b-stale").innerHTML = shown.stale.length ? pinnedPRs(stableOrder("stale", shown.stale)).map(p => prCard(p)).join("")
-    : `<div class="empty">nothing has gone stale</div>`;
+      : `<div class="empty">nothing in progress</div>`);
+  issueWrite(el("b-stale"), shown.stale.length ? pinnedPRs(stableOrder("stale", shown.stale)).map(p => prCard(p)).join("")
+    : `<div class="empty">nothing has gone stale</div>`);
 }

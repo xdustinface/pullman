@@ -4677,6 +4677,12 @@ fetchWithin = url => {
   console.log("settled", asked.length, POLL_RUNNING, POLL_QUEUED);
   poll();
   console.log("again", asked.length);
+  console.log("alone", `[${stateQuery()}]`);
+  HOST_MACHINE = { panels: { lanes: {}, pools: {} }, lanes: { test: {} } };
+  HOST_ACCOUNTS = { present: true };
+  console.log("hosted", stateQuery());
+  HOST_MACHINE.lanes = {};
+  console.log("own lanes", stateQuery());
 })();
 '
 OUT=$(printf '%s' "$POLL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
@@ -4684,6 +4690,9 @@ expect_bar "while slow 1" "five polls while the board is slow send one request"
 expect_bar "queued 2" "and the calls meanwhile share one poll, sent once that request ends"
 expect_bar "settled 2 null null" "every caller is answered, and nothing stays running or queued"
 expect_bar "again 3" "and the next poll asks at once"
+expect_bar "alone []" "a page with no readings from a host asks for news of every panel"
+expect_bar "hosted ?ignore=lanes,pools,accounts" "under a host it leaves out the panels the host supplies"
+expect_bar "own lanes ?ignore=pools,accounts" "but not the board's lanes while the host keeps no lane count"
 
 section "a repo opened from another repo's page draws what that page had read"
 HANDOFF_JS='
@@ -4709,6 +4718,19 @@ const take = raw => {
   const drawn = STATE;
   await poll();
   console.log("checked", asked.filter(a => a.includes("api/state")).join(), STATE === drawn, el("deck").hidden, CONNECTION.message);
+  HOST_MACHINE = { panels: { pools: { present: true } }, lanes: {} };
+  HOST_ACCOUNTS = { present: true };
+  REPO_READS.set("rocket", { at: 1000, state: fx, workflow: fx.workflow_api, tags: { state: "\"s2\"" } });
+  handOff("rocket");
+  HOST_MACHINE = HOST_ACCOUNTS = null;
+  asked.length = 0;
+  fetchWithin = async (url, init) => {
+    asked.push(`${url} ${(init.headers || {})["If-None-Match"] || ""}`);
+    return { ok: true, status: 304 };
+  };
+  console.log("carried", takeHandoff(), machinePanel("pools").present);
+  await poll();
+  console.log("same query", asked.filter(a => a.includes("api/state")).join());
 })();
 '
 OUT=$(printf '%s' "$HANDOFF_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
@@ -4719,6 +4741,8 @@ expect_bar 'taken true:true true "s1" 1000 false true' \
 expect_bar "once false:true" "and is used once"
 expect_bar 'checked /b/rocket/api/state "s1" true false up to date' \
     "the first poll checks it by its tag, and a 304 leaves the board drawn"
+expect_bar "carried true true" "the host's readings come along"
+expect_bar 'same query /b/rocket/api/state?ignore=pools,accounts "s2"' "so the first poll asks the way the tag was read"
 OUT=$(printf '%s' "${NEEDS_JS/hosted=1/}" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
 printf '%s\n' "$OUT" | contains -xF "rows " \
     && pass "a window of one repo keeps the other repos' asks out of its column" \
@@ -4952,9 +4976,9 @@ expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"
 
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&
-    grep -q 'await fetchWithin(`${API}state`' "$PAGE_JS" &&
+    grep -q 'await fetchWithin(`${API}state' "$PAGE_JS" &&
     ! grep -q 'await fetch(`${API}workflow`' "$PAGE_JS" &&
-    ! grep -q 'await fetch(`${API}state`' "$PAGE_JS" \
+    ! grep -q 'await fetch(`${API}state' "$PAGE_JS" \
     && pass "both polls give up on a request after a bound, so the next one goes out" \
     || fail "a poll can still wait forever on a request the web view never settles"
 
@@ -6154,6 +6178,50 @@ PY
     pass "the content version ignores a panel's freshness and nothing else"
 else
     fail "content version: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
+if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
+import copy, io, json, types
+
+from pullman.server import BoardHandler
+
+base = {"now": 1.0, "pulls": [], "panels": {
+    "lanes": {"present": True, "ts": 1.0, "data": {"waiters": []}},
+    "github": {"present": True, "ts": 1.0, "data": {}}}}
+
+def answer(state, query, tag=None):
+    sent = {}
+    handler = BoardHandler.__new__(BoardHandler)
+    handler.server = types.SimpleNamespace(board=types.SimpleNamespace(
+        snapshot=lambda: copy.deepcopy(state), accounts=None))
+    handler.headers = {"If-None-Match": tag} if tag else {}
+    handler.send_response = lambda status: sent.update(status=int(status))
+    handler.send_header = lambda name, value: sent.setdefault(name, value)
+    handler.end_headers = lambda: None
+    handler._session_header = dict
+    handler._json = lambda status, payload, headers=None: sent.update(
+        status=int(status), body=json.loads(json.dumps(payload)), **(headers or {}))
+    handler.wfile = io.BytesIO()
+    handler._state(query)
+    return sent
+
+hosted = {"ignore": ["lanes,pools"]}
+lanes, github = copy.deepcopy(base), copy.deepcopy(base)
+lanes["panels"]["lanes"].update(ts=2.0, data={"waiters": [1]})
+github["panels"]["github"]["ts"] = 2.0
+first, alone = answer(base, hosted), answer(base, {})
+print("hosted", answer(lanes, hosted, first["ETag"])["status"], answer(github, hosted, first["ETag"])["status"])
+print("version", answer(lanes, hosted)["body"]["content_version"] == first["body"]["content_version"])
+print("alone", answer(lanes, {}, alone["ETag"])["status"], answer(base, {}, alone["ETag"])["status"])
+print("body", answer(lanes, hosted)["body"]["panels"] == lanes["panels"], answer(base, {}, first["ETag"])["status"])
+PY
+    ) && [ "$OUT" = "hosted 304 200
+version True
+alone 200 304
+body True 200" ]; then
+    pass "a panel the page leaves to its host is sent but never news, and a board alone still reports it"
+else
+    fail "ignored panels: $(echo "$OUT" | tail -6 | tr '\n' '|')"
 fi
 
 section "the costly reads all happen off the request thread"

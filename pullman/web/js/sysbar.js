@@ -237,7 +237,8 @@ async function readRepo(name) {
   try {
     for (const part of ["state", "workflow"]) {
       const headers = read.tags[part] ? { "If-None-Match": read.tags[part] } : {};
-      const res = await fetchWithin(repoUrl(name, `api/${part}`), { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
+      const query = part === "state" ? stateQuery() : "";
+      const res = await fetchWithin(repoUrl(name, `api/${part}${query}`), { headers, cache: "no-store" }, POLL_TIMEOUT_MS);
       if (res.status === 304) continue;
       if (!res.ok) return;
       read[part] = await res.json();
@@ -656,7 +657,8 @@ function handOff(name) {
   if (!read) return;
   const { at, state, workflow, tags } = read;
   try {
-    sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({ repo: name, at, state, workflow, tags }));
+    sessionStorage.setItem(HANDOFF_KEY, JSON.stringify({ repo: name, at, state, workflow, tags,
+      machine: HOST_MACHINE, accounts: HOST_ACCOUNTS }));
   } catch { /* storage full or blocked: the page reads the board instead */ }
 }
 
@@ -674,6 +676,9 @@ function takeHandoff() {
   if (!usable) return false;
   // The tag makes the first poll a 304 while nothing changed, and `at` keeps the ages right.
   ETAG = (left.tags && left.tags.state) || null;
+  // The tag was read without the panels the host supplies, so they come along.
+  HOST_MACHINE = left.machine || null;
+  HOST_ACCOUNTS = left.accounts || null;
   STATE = left.state;
   FETCHED_AT = left.at;
   PAGE_VERSION = STATE.page_version || null;
