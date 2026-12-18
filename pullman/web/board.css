@@ -1034,64 +1034,85 @@ button.seg:hover { background: var(--surf3); }
 .agopt.ap.no .l { color: var(--bad); }
 .apcard .apdone { color: var(--ok); font-weight: 600; }
 .apcard .apfoot { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 11.5px; color: var(--faint); }
-/* The coordinator's briefing: one reading column in place of its terminal. */
-.coordview { flex: 1; min-height: 0; overflow-y: auto; }
-.cvcol { display: grid; gap: 26px; max-width: 880px; margin: 0 auto; padding: 4px 12px 48px; }
-.cvstatus { display: grid; gap: 8px; padding: 12px 16px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); }
-.cvline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--mut); }
-.cvline b { color: var(--ink); font-weight: 600; }
-.cvline .sep { color: var(--faint); }
+/* The coordinator's briefing, over a message box docked as in a session. */
+.coordview { position: relative; flex: 1; min-height: 0; }
+.coordview .agscroll { flex: 1; padding: 22px 0 26px; scrollbar-gutter: stable both-edges; }
+/* Inset by the gutter above, so the box lines up with the lists. */
+.coordview .agdock { padding-inline: 9px; }
+.coordview section:not([hidden]) ~ section { margin-top: 26px; }
+.coordview a[data-ref] { text-decoration: none; }
+.coordview a[data-ref]:hover { text-decoration: underline; }
+/* Inside a sentence the number alone reads best. */
+.cvask .ctx .ghicon, .cvask .ask .ghicon, .cvwhy .ghicon, .cvpassbody .ghicon { display: none; }
+.coordview :is(.ctx, .cvwhy, .cvpassbody) a[data-ref] { color: var(--ink); font-weight: 600; }
+.cvhead { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; }
+.cvhead h3 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 700; color: var(--ink); }
+.cvcount { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--surf3); color: var(--ink2); font-size: 11.5px; line-height: 20px; font-weight: 600; text-align: center; }
+.cvsub { margin: 0; font-size: 12.5px; color: var(--mut); }
+.cvnews { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 24px; font-size: 13.5px; line-height: 20px; color: var(--ink); }
+.cvnews.long { display: grid; gap: 4px; }
+.cvnew { position: relative; max-width: 100ch; padding-left: 15px; }
+.cvnew::before { content: ""; position: absolute; left: 0; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.cvlist { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surf); overflow: hidden; }
+/* The end column is as wide in both lists, so their notes line up. */
+.cvrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1fr) 72px; gap: 14px; align-items: center; padding: 10px 14px 10px 16px; font-size: 13.5px; line-height: 20px; }
+.cvrow + .cvrow { border-top: 1px solid var(--line); }
+.cvrow .pos { width: 22px; border-radius: 50%; background: var(--surf3); color: var(--ink2); font-size: 12px; line-height: 22px; font-weight: 600; text-align: center; }
+.cvrow .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.cvrow .t b { font-weight: 600; color: var(--ink); }
+.cvwhy { min-width: 0; font-size: 13px; color: var(--mut); text-wrap: pretty; }
+.cvrow .rbtn { justify-self: end; }
 .cvdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
 .cvdot.run { background: var(--accent); }
 .cvdot.warn { background: var(--warn); }
 .cvdot.bad { background: var(--bad); }
 .cvdot.idle { background: var(--idle); }
-.cvhead { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
-.cvhead h3 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 700; color: var(--ink); }
-.cvcount { font-size: 12px; color: var(--mut); }
-.cvsub { margin: 0 0 10px; font-size: 12.5px; color: var(--mut); }
-.cvlist { border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); overflow: hidden; }
-.cvrow { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 13px 16px; }
-.cvrow + .cvrow { border-top: 1px solid var(--line); }
-.cvrow .pos { font-size: 13px; line-height: 20px; color: var(--mut); text-align: center; }
-.cvrow .tx { display: grid; gap: 3px; min-width: 0; }
-.cvrow .t { font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink); }
-.cvrow .d { font-size: 13px; line-height: 19px; color: var(--ink2); text-wrap: pretty; }
-.cvrow .m { font: 11.5px/17px var(--mono); color: var(--faint); }
-.cvothers { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; font-size: 13px; line-height: 19px; color: var(--ink2); }
-.cvothers li::marker { color: var(--faint); }
-.cvask { max-width: none; }
-.cvask + .cvask, .cvask + .cvanswered, .cvanswered + .cvask, .cvanswered + .cvanswered { margin-top: 12px; }
-.cvask .opts { width: fit-content; min-width: min(360px, 100%); max-width: 100%; }
-.cvask .head > span:first-child { min-width: 0; color: var(--warn); }
-.cvkeep { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12.5px; color: var(--ink2); cursor: pointer; }
-.cvanswered { display: flex; align-items: baseline; gap: 10px; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--r);
-  background: var(--surf); font-size: 13px; color: var(--ink2); }
-.cvanswered .ok { color: var(--ok); font-weight: 700; }
-.cvanswered .a { margin-left: auto; color: var(--mut); }
-.cvsaid { margin: 0; max-width: 80ch; font-size: 13.5px; line-height: 21px; color: var(--ink2); text-wrap: pretty; }
-.cvpasses { border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); overflow: hidden; }
-.cvpass { display: grid; grid-template-columns: 14px auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%; padding: 9px 14px;
-  border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.coordview .cvdot { margin: 0 7px; box-sizing: border-box; border: 1.5px solid var(--idle); background: none; }
+.coordview .cvdot.run { border-color: var(--accent); background: var(--accent); }
+.coordview .cvdot.warn { border-color: var(--warn); background: var(--warn); }
+.cvask { max-width: none; border-radius: var(--r-lg); }
+.cvabout { margin-bottom: 4px; font-size: 12.5px; line-height: 18px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cvsplit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; }
+.cvask .opts { margin-top: 2px; }
+.cvask .ctx { margin-top: 6px; }
+.cvfoot { display: flex; align-items: center; margin-top: 10px; font-size: 12px; color: var(--mut); }
+.cvkeep { height: 26px; margin-left: -8px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none; color: var(--mut); font-size: 12.5px; cursor: pointer; }
+.cvkeep:hover { background: var(--surf3); color: var(--ink); }
+.cvkeep[aria-pressed="true"] { margin-left: 0; background: var(--accent-wash); color: var(--accent); font-weight: 600; }
+.cvsent { font-size: 13.5px; line-height: 24px; color: var(--ok); }
+@media (max-width: 1000px) {
+  .cvsplit { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .cvrow { grid-template-columns: 22px minmax(0, 1fr) auto; row-gap: 2px; }
+  .cvwhy { grid-column: 2; grid-row: 2; }
+  .cvrow .rbtn { grid-column: 3; grid-row: 1 / span 2; }
+}
+.cvpass { display: grid; grid-template-columns: 10px auto minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; padding: 9px 16px;
+  border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font-size: 13.5px; line-height: 20px; text-align: left; }
 .cvpass:first-child { border-top: 0; }
-.cvpass:hover { background: var(--surf2); }
-.cvpass .chev { color: var(--faint); transition: transform .12s; }
-.cvpass.open .chev { transform: rotate(90deg); }
+button.cvpass { cursor: pointer; }
+button.cvpass:hover { background: var(--surf2); }
+.cvpass.quiet { color: var(--mut); }
 .cvpass .when { font: 12px var(--mono); color: var(--mut); white-space: nowrap; }
 .cvpass .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cvpass.open .what { color: var(--ink); font-weight: 600; }
+.cvpass .what em { margin-right: 4px; font-style: normal; font-weight: 600; color: var(--accent); }
+.cvpass.open .what { font-weight: 600; }
+.cvpass.open .chev { transform: rotate(90deg); }
 .cvpass .n { font-size: 12px; color: var(--faint); white-space: nowrap; }
-.cvpassbody { padding: 0 16px 12px 52px; font-size: 13px; line-height: 19px; color: var(--ink2); }
+.cvpassbody { padding: 0 16px 12px 36px; font-size: 13px; line-height: 20px; color: var(--ink2); }
 .cvpassbody ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.cvpassbody li { max-width: 120ch; }
 .cvpassbody li::marker { color: var(--faint); }
 .cvpassbody .cvwoke { margin-bottom: 8px; color: var(--mut); }
-.cvyou { padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-wash); color: var(--ink); white-space: pre-line; }
+.cvyou { width: fit-content; max-width: 120ch; padding: 8px 12px; border-radius: var(--r-sm); background: var(--accent-wash); color: var(--ink); white-space: pre-line; }
 .cvyou + ul { margin-top: 8px; }
-.cvcompose { display: flex; align-items: flex-end; gap: 10px; }
-.cvcompose textarea { flex: 1; min-height: 44px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line2); border-radius: var(--r);
-  background: var(--surf2); color: var(--ink); font: inherit; font-size: 13.5px; }
-.cvcompose textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.cvscope { font-size: 12px; color: var(--faint); }
+.cvfacts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.cvwarn { font-size: 12.5px; color: var(--warn); }
+.cvswitch { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 11px 0 8px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf2); color: var(--ink2); font-size: 12.5px; cursor: pointer; }
+.cvswitch:hover { background: var(--surf3); }
+.cvswitch i { position: relative; width: 24px; height: 14px; border-radius: 999px; background: var(--faint); transition: background .15s; }
+.cvswitch i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--surf); transition: transform .15s; }
+.cvswitch[aria-checked="true"] i { background: var(--ok); }
+.cvswitch[aria-checked="true"] i::after { transform: translateX(10px); }
 .agask .revlist { display: grid; gap: 4px; margin-top: 12px; }
 .agopt { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 12px; align-items: start; width: 100%; padding: 11px 14px;
   border: 0; border-radius: 0; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
@@ -2454,7 +2475,9 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pvmeta { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap;
   font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
-.pvmeta > :first-child:not(.stblock, .ghwait), #pv-branch { color: var(--accent); font-weight: 600; }
+.pvttl #pv-num:empty { display: none; }
+.pvmeta > .pvplain { font-family: var(--ui); font-size: 12.5px; color: var(--mut); }
+.pvmeta > :first-child:not(.stblock, .ghwait, .pvplain), #pv-branch { color: var(--accent); font-weight: 600; }
 /* A status as GitHub's solid block. Each palette's `--bad-ink` is the ink for its status colours. */
 .stblock { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px;
   border-radius: var(--r-sm); background: var(--idle); color: var(--bad-ink); font: 600 12.5px var(--ui); }

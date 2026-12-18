@@ -19,8 +19,10 @@ The board sorts each open pull request into one line (its number, its head and w
 - Keep `state.json` small, because every fresh conversation reads it. Delete a pull request's entry once it leaves scope, along with any ruling that was only about it.
 - `actions.log` gets one appended line per action: the UTC time as `2026-12-16T09:09:39Z`, then the pull request, what you did and why. Start every line with a time in exactly that form: the board reads a line without one as more of the line before it.
 - `report.json` is what the board shows the operator. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "...", "options": ["...", "..."]}], "notes": {"<pr>": "..."}, "summary": "..."}`.
+  - A question asks what to decide in one short sentence ending in a question mark, then gives the background in the sentences after it. The page shows the first as the headline and the rest under it.
   - Every question has `options`: two to four short answers, the one you recommend first. The operator picks one with a click, or answers in their own words.
   - `notes` holds one plain sentence per pull request in scope: for a merge-ready one, why it sits where it does in the merge order, otherwise what it waits on.
+  - `summary` is what changed since the last pass: one line per change, a few words each, such as `#409 merged`. Leave out commit hashes and anything the other fields already say.
 
 ## The operator's messages
 

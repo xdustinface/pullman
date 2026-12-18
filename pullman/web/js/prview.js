@@ -1965,7 +1965,7 @@ function renderPRView() {
   const coord = !!work && work === sessionNames().coordinator;
   const own = lead || ask || coord;
   if (work) {
-    el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : coord ? "coordinator" : "new work";
+    el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : coord ? "" : "new work";
     el("pv-num").classList.remove("ref");
     el("pv-gh").hidden = true;
     el("pv-editor").hidden = true;
@@ -1990,7 +1990,7 @@ function renderPRView() {
       el("pv-tabs").hidden = true;
       el("pv-tabs").innerHTML = "";
       el("pv-acts").innerHTML = "";
-      el("pv-meta").innerHTML = `
+      el("pv-meta").innerHTML = coord ? `<span class="pvplain" id="pv-state"></span>` : `
         <span>${own ? "the board's own session, no pull request" : "work session, no pull request yet"}</span>
         <span id="pv-state"></span>`;
       el("pv-extra").innerHTML = `
@@ -2020,9 +2020,10 @@ function renderPRView() {
     if (coord) {
       el("pv-title").textContent = "Coordinator";
       el("pv-backlog-toggle").hidden = true;
-      const merges = !!(STATE && STATE.coordinator && STATE.coordinator.merge);
-      setPRState("steers every open pull request towards merge, woken by the board when one changes. It lists what is ready and in which order, and "
-        + (merges ? "merges the merge queue one at a time." : "never merges."));
+      const sup = (STATE && STATE.coordinator && STATE.coordinator.supervisor) || {};
+      const alone = Object.values(sup.left_alone || {}).reduce((sum, n) => sum + n, 0);
+      setPRState(`Steers ${sup.in_scope == null ? "your" : sup.in_scope} pull request${sup.in_scope === 1 ? "" : "s"} towards merge${alone ? `, ${alone} left alone` : ""}.`);
+      el("pv-state").title = coordScopeLine(sup);
       renderCoordView();
       return;
     }

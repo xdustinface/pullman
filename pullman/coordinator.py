@@ -77,7 +77,11 @@ REPORT_FIELDS = (
     "In the report, every `needs_you` entry, also one kept from an earlier pass, has "
     '`"options": ["...", "..."]`: two to four short answers, the one you recommend first. '
     '`"notes": {"<pr>": "..."}` says in one plain sentence per pull request in scope why a '
-    "merge-ready one sits where it does in the order, or what another one waits on."
+    "merge-ready one sits where it does in the order, or what another one waits on. "
+    "Each question names what to decide in one short sentence ending in a question mark, "
+    "with the background in sentences after it. `summary` is one line per thing that "
+    'changed, a few words each such as "#409 merged", without commit hashes or anything '
+    "the other fields say."
 )
 
 
