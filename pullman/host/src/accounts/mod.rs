@@ -357,21 +357,23 @@ impl Accounts {
     }
 }
 
+/// Returns `value`, or what the last check `last` read for `key` when `value` is empty.
+fn or_last(value: &str, last: &Value, key: &str) -> Value {
+    if value.is_empty() {
+        last.get(key).cloned().unwrap_or(json!(""))
+    } else {
+        json!(value)
+    }
+}
+
 /// One account as the page gets it. Its identity stays out.
 fn row(account: &Account, last: &Value) -> Value {
-    let or_last = |value: &str, key: &str| {
-        if value.is_empty() {
-            last.get(key).cloned().unwrap_or(json!(""))
-        } else {
-            json!(value)
-        }
-    };
     let field = |key: &str| last.get(key).cloned().unwrap_or(Value::Null);
     json!({
         "id": account.id,
         "is_default": account.is_default(),
-        "email": or_last(&account.email, "email"),
-        "plan": or_last(&account.plan, "plan"),
+        "email": or_last(&account.email, last, "email"),
+        "plan": or_last(&account.plan, last, "plan"),
         "state": last.get("state").cloned().unwrap_or(json!(UNCHECKED)),
         "expires_at": field("expires_at"),
         "subscribed_at": field("subscribed_at"),

@@ -7,8 +7,8 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-use crate::accounts::Report;
 use crate::accounts::files;
+use crate::accounts::{Report, or_last};
 
 const CHECKS_FILE: &str = "checks.json";
 const LOCK_FILE: &str = "checks.lock";
@@ -67,17 +67,10 @@ fn entry(report: &Report, last: &Value, now: f64) -> Value {
     if usage.is_null() && (account.email.is_empty() || Some(account.email.as_str()) == last_email) {
         usage = last.get("usage").cloned().unwrap_or(Value::Null);
     }
-    let or_last = |value: &str, key: &str| {
-        if value.is_empty() {
-            last.get(key).cloned().unwrap_or(json!(""))
-        } else {
-            json!(value)
-        }
-    };
     json!({
         "state": report.state,
-        "email": or_last(&account.email, "email"),
-        "plan": or_last(&account.plan, "plan"),
+        "email": or_last(&account.email, last, "email"),
+        "plan": or_last(&account.plan, last, "plan"),
         "expires_at": report.expires_at,
         "subscribed_at": report.subscribed_at,
         "usage": usage,
