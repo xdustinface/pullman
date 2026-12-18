@@ -120,7 +120,7 @@
   --accent-ink: #eef1e6;
   --run:        #2659b8;
   --ok:         #0b6c64;
-  --warn:       #954c0e;
+  --warn:       #7d5a00;
   --warn-ink:   #ffffff;
   --bad:        #a14433;
   --bad-ink:    #ffffff;
@@ -147,7 +147,7 @@
   --accent-ink: #11160d;
   --run:        #79aaf2;
   --ok:         #5cbba6;
-  --warn:       #e8903a;
+  --warn:       #e0a83c;
   --warn-ink:   #161003;
   --bad:        #e78671;
   --bad-ink:    #161003;
@@ -284,10 +284,10 @@
   --accent:     #111111;
   --accent-ink: #ffffff;
   --run:        #0048b5;
-  --ok:         #00702a;
+  --ok:         #00622a;
   --warn:       #7a4700;
   --warn-ink:   #ffffff;
-  --bad:        #c00018;
+  --bad:        #b00016;
   --bad-ink:    #ffffff;
   --merged:     #6022cc;
   --idle:       #3d3d3d;
@@ -314,7 +314,7 @@
   --ok:         #4fdc84;
   --warn:       #ffc247;
   --warn-ink:   #000000;
-  --bad:        #ff6b6b;
+  --bad:        #ff7878;
   --bad-ink:    #000000;
   --merged:     #c4a1ff;
   --idle:       #b5b5b5;
@@ -404,11 +404,11 @@
   --accent-ink: #ffffff;
   --run:        #9e3e76;
   --ok:         #0a64ad;
-  --warn:       #7d5c00;
+  --warn:       #7f5e06;
   --warn-ink:   #ffffff;
-  --bad:        #a94200;
+  --bad:        #8f3520;
   --bad-ink:    #ffffff;
-  --merged:     #674dbe;
+  --merged:     #704bce;
   --idle:       #57534c;
   --term-bg:    #faf8f4;
   --term-fg:    #1c1a17;
@@ -430,12 +430,12 @@
   --accent:     #e294c2;
   --accent-ink: #161412;
   --run:        #e294c2;
-  --ok:         #5cb0f2;
+  --ok:         #69b6f2;
   --warn:       #e8c547;
   --warn-ink:   #161412;
   --bad:        #f5904d;
   --bad-ink:    #161412;
-  --merged:     #ab98f2;
+  --merged:     #a18ff6;
   --idle:       #aba496;
   --term-bg:    #191715;
   --term-fg:    #e4dfd6;
@@ -2019,7 +2019,7 @@ div.agworkh:hover { background: none; }
 .cbtn .mono { font-size: 11px; color: var(--faint); }
 .cbox { display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none;
   border: 1.5px solid var(--faint); border-radius: 3px; background: var(--surf); }
-.cbox svg { width: 10px; height: 10px; fill: none; stroke: white; stroke-width: 1.9;
+.cbox svg { width: 10px; height: 10px; fill: none; stroke: var(--accent-ink); stroke-width: 1.9;
   stroke-linecap: round; stroke-linejoin: round; visibility: hidden; }
 .cbtn[aria-checked="true"] .cbox { border-color: var(--accent); background: var(--accent); }
 .cbtn[aria-checked="true"] .cbox svg { visibility: visible; }
@@ -3269,6 +3269,7 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .machinesum .mem.bad { color: var(--bad); }
 /* Trouble leads, in words, with the unit washed red as the band's machine line was. */
 .machinesum.bad { background: var(--bad-wash); color: var(--ink2); }
+.machinesum.bad :is(.wait, .cpu .k) { color: inherit; }
 .machinesum.bad:hover { background: color-mix(in srgb, var(--bad) 18%, var(--surf2)); }
 .machinesum .alert { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--bad); font-weight: 600; }
 .machinesum.bad .sep { background: color-mix(in srgb, var(--bad) 35%, var(--line2)); }

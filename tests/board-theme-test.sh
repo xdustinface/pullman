@@ -6,6 +6,8 @@
 #      palette edit that loses that fails here rather than in somebody's eyes.
 #      A palette with its own washes also keeps the status cards apart. Every
 #      merge queue column's header band shows against the column under it.
+#      The statuses look different from each other, and in the colour-blind
+#      safe palette also to a reader with each kind of colour blindness.
 #   2. `[theme]` reaches the page as tokens per theme, an accent only when one
 #      is set, and the page sets and clears them as the theme flips.
 #   3. The defaults are Pullman's own: system fonts and the accent the
@@ -100,7 +102,45 @@ def apart(a, b):
     return 100 * math.dist(oklab(a), oklab(b))
 
 
+# How each kind of colour blindness sees linear RGB, at full severity: Machado, Oliveira and Fernandes, 2009.
+BLINDNESS = {
+    "protanopia": (
+        (0.152286, 1.052583, -0.204868),
+        (0.114503, 0.786281, 0.099216),
+        (-0.003882, -0.048116, 1.051998),
+    ),
+    "deuteranopia": (
+        (0.367322, 0.860646, -0.227968),
+        (0.280085, 0.672501, 0.047413),
+        (-0.011820, 0.042940, 0.968881),
+    ),
+    "tritanopia": (
+        (1.255528, -0.076749, -0.178779),
+        (-0.078411, 0.930809, 0.147602),
+        (0.004733, 0.691367, 0.303900),
+    ),
+}
+
+
+def seen(colour, matrix):
+    """The colour as a reader with that colour blindness sees it."""
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in colour]
+    out = [min(1, max(0, sum(m * c for m, c in zip(row, lin, strict=True)))) for row in matrix]
+    return tuple(12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055 for c in out)
+
+
+def closest(colours):
+    """The two most alike of the named colours, as how far apart they are and their names."""
+    return min((apart(colours[a], colours[b]), f"{a} and {b}") for a, b in itertools.combinations(colours, 2))
+
+
 AA = 4.5
+# What the high contrast palette holds on a panel and its cards.
+AAA = 7.0
+# The least two statuses may differ in every palette.
+STATUS_APART = 8.0
+# The least any two tones may differ in the colour-blind safe palette, for every reader.
+BLIND_APART = 5.0
 # The least two status cards may differ, in a palette that sets its own washes.
 APART = 3.0
 # The least an agent at work may differ from what is ready.
@@ -111,6 +151,7 @@ BAND = 5.0
 STEP = 1.6
 GROUNDS = ("bg", "canvas", "surf", "surf2", "surf3")
 TEXT = ("ink", "ink2", "mut", "faint", "accent", "run", "ok", "warn", "bad", "merged", "idle")
+STATUSES = ("ok", "warn", "bad", "merged")
 FILLS = (("accent-ink", "accent"), ("bad-ink", "bad"), ("warn-ink", "warn"))
 TERMINAL = (("term-fg", "term-bg"), ("term-fg", "term-sel"))
 
@@ -145,6 +186,11 @@ want = {
 print(("ok   " if HEADS == want else "FAIL ") + f"every merge queue column has a header band: {HEADS}")
 strip = ".refcard .stand.t-run { --tone: var(--run); background: var(--run-wash); }"
 print(("ok   " if strip in css else "FAIL ") + "a running converge's strip is in the colour of an agent at work")
+tick = re.search(r"^\.cbox svg \{[^}]*\bstroke: ([^;]+);", css, re.M)
+ok = tick is not None and tick[1] == "var(--accent-ink)"
+print(("ok   " if ok else "FAIL ") + f"a checkbox's tick is in the ink for its accent fill: {tick and tick[1]}")
+ok = ".machinesum.bad { background: var(--bad-wash); color: var(--ink2); }\n.machinesum.bad :is(.wait, .cpu .k) { color: inherit; }" in css
+print(("ok   " if ok else "FAIL ") + "the status bar's quiet words take the stronger ink on its red wash")
 for name in PALETTES:
     day, night, washes = palette(name)
     for theme, tokens in (("day", day), ("night", night)):
@@ -159,6 +205,9 @@ for name in PALETTES:
             for ground in ("surf", "surf2"):
                 wash = over(tint, c[ground], share / 100)
                 worst.append((ratio(c[tone], wash), f"{tone} on its wash over {ground}"))
+                if tone == "bad":
+                    # The status bar's machine line on trouble.
+                    worst.append((ratio(c["ink2"], wash), f"ink2 on the bad wash over {ground}"))
             # A tinted card draws its secondary text in mut.
             wash = over(tint, c["surf"], share / 100)
             worst.append((ratio(c["mut"], wash), f"mut on the {tone} wash over surf"))
@@ -187,8 +236,17 @@ for name in PALETTES:
         print(("ok   " if step >= STEP else "FAIL ") + f"{name} {theme}: ink stands out from mut, {step:.2f}:1")
         gap = apart(c["run"], c["ok"])
         print(("ok   " if gap >= RUN else "FAIL ") + f"{name} {theme}: an agent at work does not look ready, {gap:.1f} apart")
+        near, pair = closest({tone: c[tone] for tone in STATUSES})
+        print(("ok   " if near >= STATUS_APART else "FAIL ") + f"{name} {theme}: statuses look different, the closest {pair} at {near:.1f}")
+        if name == "contrast":
+            low, what = min((ratio(c[fg], c[ground]), f"{fg} on {ground}") for fg in TEXT for ground in ("surf", "surf2"))
+            print(("ok   " if low >= AAA else "FAIL ") + f"{name} {theme}: every text colour holds {AAA}:1 on a panel, the lowest {what} at {low:.2f}")
+        if name == "cvd":
+            for kind, matrix in BLINDNESS.items():
+                near, pair = closest({tone: seen(c[tone], matrix) for tone in (*STATUSES, "accent", "idle")})
+                print(("ok   " if near >= BLIND_APART else "FAIL ") + f"{name} {theme}: tones look different with {kind}, the closest {pair} at {near:.1f}")
         if cards:
-            near, pair = min((apart(cards[a], cards[b]), f"{a} and {b}") for a, b in itertools.combinations(cards, 2))
+            near, pair = closest(cards)
             print(("ok   " if near >= APART else "FAIL ") + f"{name} {theme}: status cards look different, the closest {pair} at {near:.1f}")
 PY
 )
