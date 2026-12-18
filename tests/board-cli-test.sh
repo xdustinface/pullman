@@ -924,7 +924,7 @@ req
 rm "$T/req-reply"
 
 out="$(cd "$GHREPO" && pullman --help 2>&1)"
-printf '%s' "$out" | contains -- "--no-open" && printf '%s' "$out" | contains "commands: init, doctor" &&
+printf '%s' "$out" | contains -- "--no-open" && printf '%s' "$out" | contains "commands: setup, init, doctor" &&
     pass "--help is the board's, naming the commands" || fail "--help: $out"
 
 section "app build and app open run the shell's build script for this repo"

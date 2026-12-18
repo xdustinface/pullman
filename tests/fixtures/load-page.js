@@ -1,7 +1,7 @@
 // Loads the board page's scripts into a node `vm` context, so a test can call
 // the page's own functions without a browser.
 //
-//   PKG=<package dir> node tests/fixtures/load-page.js <harness.js | -> [--search '?fixture=1']
+//   PKG=<package dir> node tests/fixtures/load-page.js <harness.js | -> [--search '?fixture=1'] [--page welcome.html]
 //
 // The page scripts run in order, then `web/js/fixture.js`, all but `boot.js`.
 // The harness shares their context and stubs a page global by assigning to it,
@@ -16,13 +16,14 @@ const vm = require("vm");
 if (!process.env.PKG) throw new Error("PKG is unset, so the page cannot be found");
 const WEB = path.join(process.env.PKG, "web");
 const SKIPPED = new Set(["js/boot.js"]);
+const BOARD_PAGE = "index.html";
 
-// The page's scripts in the order `index.html` loads them, then the fixture.
-function pageScripts() {
-  const html = fs.readFileSync(path.join(WEB, "index.html"), "utf8");
+// The page's scripts in the order its markup loads them, then the board's fixture.
+function pageScripts(page) {
+  const html = fs.readFileSync(path.join(WEB, page), "utf8");
   const named = [...html.matchAll(/<script src="(js\/[^"]+)"><\/script>/g)].map(m => m[1]);
-  if (!named.length) throw new Error("index.html names no js/ scripts");
-  return [...named.filter(n => !SKIPPED.has(n)), "js/fixture.js"];
+  if (!named.length) throw new Error(`${page} names no js/ scripts`);
+  return [...named.filter(n => !SKIPPED.has(n)), ...(page === BOARD_PAGE ? ["js/fixture.js"] : [])];
 }
 
 class ClassList {
@@ -156,7 +157,7 @@ const unrefd = make => (...args) => {
   return t;
 };
 
-function loadPage({ search = "" } = {}) {
+function loadPage({ search = "", page = BOARD_PAGE } = {}) {
   const document = makeDocument();
   const location = new URL(`http://127.0.0.1:8000/${search}`);
   const sandbox = {
@@ -196,7 +197,7 @@ function loadPage({ search = "" } = {}) {
       + "globalThis.addEventListener = () => {}; globalThis.removeEventListener = () => {};",
     context,
   );
-  for (const name of pageScripts()) {
+  for (const name of pageScripts(page)) {
     const file = path.join(WEB, name);
     vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: file });
   }
@@ -215,16 +216,18 @@ module.exports = { loadPage, runHarness, FakeElement };
 if (require.main === module) {
   const args = process.argv.slice(2);
   let search = "";
+  let page;
   const files = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--search") search = args[++i];
+    else if (args[i] === "--page") page = args[++i];
     else files.push(args[i]);
   }
   if (!files.length) {
-    console.error("usage: load-page.js <harness.js | -> [--search '?a=b']");
+    console.error("usage: load-page.js <harness.js | -> [--search '?a=b'] [--page x.html]");
     process.exit(2);
   }
-  const context = loadPage({ search });
+  const context = loadPage({ search, page });
   for (const f of files) {
     const source = f === "-" ? fs.readFileSync(0, "utf8") : fs.readFileSync(f, "utf8");
     runHarness(context, source, f === "-" ? "stdin.js" : path.resolve(f));

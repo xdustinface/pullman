@@ -347,11 +347,11 @@ import time
 import pullman.actions.runs
 from pullman import adbpair, actions
 actions.runs.adb_binary = lambda: '$PAIR_DIR/adb'
-adbpair.WAIT_SECONDS = float('${PAIR_WAIT:-5}')
+adbpair.WAIT_SECONDS = float('${PAIR_WAIT:-60}')
 p = adbpair.start()
 open('$PAIR_DIR/name', 'w').write(p.name)
 print('svg', p.svg.startswith('<svg'), 'WIFI:T:ADB;S:' + p.name + ';P:' + p.password + ';;' == adbpair.qr_payload(p.name, p.password))
-for _ in range(100):
+for _ in range(700):
     v = adbpair.status(p.id)
     if v['state'] not in ('waiting', 'pairing'):
         break

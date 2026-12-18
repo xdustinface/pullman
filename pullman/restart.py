@@ -124,17 +124,23 @@ def launcher(home: Path | None) -> list[str]:
     return launch_prefix() if home is None else [sys.executable, str(home)]
 
 
-def preflight(launch: list[str]) -> None:
+def preflight(launch: list[str], cwd: Path | None = None) -> None:
     """Raises ActionError when the Pullman `launch` runs cannot load this board's config.
 
     It runs `context`, which imports the board and reads the config, so a target
     that would die at start is refused while this board still serves. It gets the
-    board's own config arguments, so it reads the config the restarted board will.
+    board's own config arguments, so it reads the config the restarted board will, or
+    with `cwd` the config found from that folder.
     """
-    probe = [*launch, "context", "--json", *config_args()]
+    probe = [*launch, "context", "--json", *(config_args() if cwd is None else [])]
     try:
         proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
-            probe, capture_output=True, text=True, timeout=PREFLIGHT_SECONDS, check=False
+            probe,
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=PREFLIGHT_SECONDS,
+            check=False,
         )
     except subprocess.TimeoutExpired as exc:
         raise ActionError(

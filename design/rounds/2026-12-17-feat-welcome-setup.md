@@ -1,0 +1,1 @@
+- 2026-12-17, `design-variations/session-import/`: bringing past sessions into the Work tab as cards. None picked. The owner asked for a guided welcome flow in its place, "clean UI less distraction" and "a proper welcome setup UI / UX flow": GitHub, repos, folders, accounts, then reading the sessions with progress, the categories and the cards.

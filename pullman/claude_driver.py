@@ -275,6 +275,10 @@ def _reply_key(request_id) -> int | None:
     return None
 
 
+class _NotSent(AgentError):
+    """A message that never reached Claude, since it is not running."""
+
+
 class ClaudeSession(Emitter):
     """One Claude conversation in a `claude -p` child, logged per session. Runs in the host."""
 
@@ -514,6 +518,10 @@ class ClaudeSession(Emitter):
         threading.Thread(target=self._read, args=(proc, self._channel), daemon=True).start()
         try:
             return self._control({"subtype": "initialize", "hooks": None}, START_TIMEOUT)
+        except _NotSent as exc:
+            # Claude exited before `initialize` was sent, so only its stderr says why.
+            self._close()
+            raise AgentError(last_words(proc, self._stderr, str(exc))) from exc
         except AgentError:
             self._close()
             raise
@@ -537,11 +545,11 @@ class ClaudeSession(Emitter):
     def _send(self, message: dict) -> None:
         channel = self._channel
         if channel is None:
-            raise AgentError("Claude is not running")
+            raise _NotSent("Claude is not running")
         try:
             channel.send(json.dumps(message, separators=(",", ":")))
         except OSError as exc:
-            raise AgentError("Claude is gone") from exc
+            raise _NotSent("Claude is gone") from exc
 
     def _say(self, text: str, **fields) -> None:
         """Sends `text` as the person's message."""

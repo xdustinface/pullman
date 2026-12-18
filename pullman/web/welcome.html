@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome to Pullman</title>
+<link rel="stylesheet" href="board.css">
+<link rel="stylesheet" href="welcome.css">
+<script src="js/theme.js"></script>
+</head>
+<body class="welcome">
+<template id="w-logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -12 124 124" aria-hidden="true">
+  <defs>
+    <linearGradient id="tile" x2="0.18" y2="1">
+      <stop stop-color="#2b3839"/>
+      <stop offset="1" stop-color="#0d161c"/>
+    </linearGradient>
+    <linearGradient id="paper" x2="0.25" y2="1">
+      <stop stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dce9e1"/>
+    </linearGradient>
+    <linearGradient id="green" x2="0.25" y2="1">
+      <stop stop-color="#64d895"/>
+      <stop offset="1" stop-color="#098353"/>
+    </linearGradient>
+    <linearGradient id="mint" x2="0.25" y2="1">
+      <stop stop-color="#c2fbd1"/>
+      <stop offset="1" stop-color="#63d69f"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#fff" stop-opacity=".45"/>
+      <stop offset=".56" stop-color="#fff" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".16"/>
+    </linearGradient>
+    <filter id="lift" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="2.1" stdDeviation="2.2" flood-color="#011914" flood-opacity=".33"/>
+    </filter>
+    <clipPath id="bounds">
+      <rect x="0" y="0" width="100" height="100" rx="23" fill="#f9fff9"/>
+    </clipPath>
+  </defs>
+  <rect x="0" y="0" width="100" height="100" rx="23" fill="url(#tile)"/>
+  <g clip-path="url(#bounds)">
+    <g transform="rotate(-16 50 50)">
+      <rect x="17" y="23" width="47" height="60" rx="8" fill="url(#green)" stroke="#fff" stroke-opacity=".31" stroke-width=".8"/>
+    </g>
+    <g transform="rotate(-3 50 50)">
+      <g filter="url(#lift)">
+        <rect x="27" y="19" width="46" height="62" rx="8" fill="url(#mint)" stroke="#fff" stroke-opacity=".31" stroke-width=".8"/>
+      </g>
+    </g>
+    <g transform="rotate(12 50 50)">
+      <g filter="url(#lift)">
+        <rect x="37" y="15" width="46" height="62" rx="8" fill="url(#paper)" stroke="#fff" stroke-opacity=".31" stroke-width=".8"/>
+        <g transform="translate(60 46.5) scale(0.92)">
+          <path d="M-12 -13V13 M12 13V-4Q12-13 3-13H0" fill="none" stroke="#102e28" stroke-width="5.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M-4 -13L5 -21V-5Z" fill="#102e28"/>
+          <circle cx="-12" cy="-13" r="5.8" fill="#102e28"/>
+          <circle cx="-12" cy="-13" r="2.146" fill="#f9fff9"/>
+          <circle cx="-12" cy="13" r="5.8" fill="#102e28"/>
+          <circle cx="-12" cy="13" r="2.146" fill="#f9fff9"/>
+          <circle cx="12" cy="13" r="5.8" fill="#102e28"/>
+          <circle cx="12" cy="13" r="2.146" fill="#f9fff9"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <rect x="0.55" y="0.55" width="98.9" height="98.9" rx="22.5" fill="none" stroke="url(#rim)" stroke-width="1.1"/>
+</svg>
+</template>
+<header>
+  <span class="brand"><span class="logo" id="w-brand"></span>Pullman</span>
+  <span class="dots" id="w-dots" aria-hidden="true"></span>
+</header>
+<main id="w-main"></main>
+<footer id="w-foot"></footer>
+<div id="w-pop"></div>
+<p id="w-said" role="status"></p>
+<script src="js/marks.js"></script>
+<script src="js/api.js"></script>
+<script src="js/welcome.js"></script>
+</body>
+</html>

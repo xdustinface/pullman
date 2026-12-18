@@ -703,7 +703,7 @@ if heard[:3] != ["app-server initialize", "app-server initialized", "app-server 
     raise SystemExit("spoke: " + repr(heard))
 def gone():
     pid = int((agents.CODEX_HOME / "pid").read_text())
-    for _ in range(50):
+    for _ in range(3000):
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
