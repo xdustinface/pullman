@@ -184,7 +184,7 @@ const tx = el("agv-tx");
 let txTop = 0;
 tx.scrollHeight = 1000;
 Object.defineProperties(tx, {
-  clientHeight: { get: () => pin().includes("flowstrip") ? 300 : 500, configurable: true },
+  clientHeight: { get: () => 500 - (pin().includes("flowstrip") ? 200 : 0) - (pin().includes("flownow") ? 40 : 0), configurable: true },
   scrollTop: { get: () => txTop, set: t => { txTop = Math.max(0, Math.min(t, tx.scrollHeight - tx.clientHeight)); }, configurable: true },
 });
 tx.scrollTop = 500;
@@ -193,6 +193,13 @@ check("opening the card keeps the newest lines in sight", tx.scrollTop === 700, 
 tx.scrollTop = 200;
 pressPin();
 check("folding the card leaves a reader further up in place", tx.scrollTop === 200, tx.scrollTop);
+pressPin();
+tx.scrollTop = 700;
+const inside = { nodeType: 1, closest: sel => (sel === "#agv-tx" ? {} : null) };
+window.getSelection = () => ({ isCollapsed: false, rangeCount: 1, getRangeAt: () => ({ commonAncestorContainer: inside }) });
+agentEvents([run(going, [find("1", "fixing")], { turn: "c", item: "w3", run: "wf_3" })]);
+check("a card that grows leaves selected text in place", tx.clientHeight === 260 && tx.scrollTop === 700, [tx.clientHeight, tx.scrollTop]);
+window.getSelection = () => null;
 v = mount([...turn("a", "/converge"), run(going, [find("1", "fixing")]),
   ...turn("b", "/converge"), run([review], [], { turn: "b", item: "w2", run: "wf_2", ...ended, outcome: "gate-failed" })]);
 check("a run still going stays pinned over a newer one that ended", card(pin()).startsWith("Converge Fixing 1 finding") && text(pin()).includes("History 1"), card(pin()));

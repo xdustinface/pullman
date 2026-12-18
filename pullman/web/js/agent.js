@@ -1544,15 +1544,16 @@ function agentEvents(list) {
   upnextHeard(fresh);
 }
 
-/* Keeps a scroller at its bottom while the reader is already there. `hold` instead keeps the
-   text where it was on screen. Drawing around the scroller can resize it, so a held reader at
-   the bottom keeps the bottom edge in place, and any other reader keeps the top edge. */
-function agentPinned(box, draw, hold) {
+/* Keeps a scroller at its bottom while the reader is already there. Drawing around the
+   scroller can resize it. `hold` follows no new text, but still keeps the last lines in sight
+   for a reader at the bottom. `still` keeps the text where it was on screen, as it stays for
+   a reader further up. */
+function agentPinned(box, draw, hold, still) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   const top = box.scrollTop, edge = box.offsetTop, seen = box.clientHeight;
   draw();
-  const moved = atEnd ? seen - box.clientHeight : box.offsetTop - edge;
-  box.scrollTop = atEnd && !hold ? box.scrollHeight : top + (moved || 0);
+  const moved = atEnd && !still ? seen - box.clientHeight : box.offsetTop - edge;
+  box.scrollTop = atEnd && !hold && !still ? box.scrollHeight : top + (moved || 0);
 }
 
 /* Draws the view. `hold` keeps the transcript's scroll, so a fold the reader clicks
@@ -1566,7 +1567,7 @@ function agentRender(hold) {
   // The request bar and the composer come and go with a question and resize the
   // transcript, so the pin spans them too.
   // A selection in the transcript holds it still, so the text never moves under the pointer.
-  agentPinned(el("agv-tx"), () => agentDraw(v), hold || selectionLive("#agv-tx"));
+  agentPinned(el("agv-tx"), () => agentDraw(v), hold, selectionLive("#agv-tx"));
   const back = own && v.host.querySelector(`[data-agown="${own.dataset.agown}"][data-q="${own.dataset.q}"]`);
   if (back && back !== own) {
     back.focus();
