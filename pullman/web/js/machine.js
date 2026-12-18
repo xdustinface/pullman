@@ -431,8 +431,9 @@ function showMachine(open) {
 // The summary's words for the machine outside the lanes short of an alarm, by its `condition`.
 const OUTSIDE_WORDS = { calm: "calm outside", strained: "strain outside the lanes", unread: "outside not read" };
 
-/* The machine in one line: a cell per main lane, then its state in words, the worst first.
-   `tone` is bad when a lane in any pool is wedged or the machine outside the lanes is in alarm. */
+/* The machine's state: a cell per main lane, the counts, and its trouble and facts in words,
+   the worst first. `tone` is bad when a lane in any pool is wedged, the lanes cannot be read or the
+   machine outside the lanes is in alarm. */
 function machineSummary() {
   const lanes = machinePanel("lanes"), procs = machinePanel("processes");
   const data = (lanes.present && lanes.data) || {};
@@ -458,19 +459,78 @@ function machineSummary() {
     outside && outside !== "alarm" ? OUTSIDE_WORDS[condition] || null : null,
   ].filter(Boolean);
   const words = [...bad, ...facts];
-  return { cells, words: words.length ? words : ["not read yet"], tone: bad.length ? "bad" : "ok" };
+  return { cells, open: open.length, busy, waiting, read: !!(lanes.present && lanes.data), bad,
+    words: words.length ? words : ["not read yet"], tone: bad.length ? "bad" : "ok" };
 }
 
+// ---------------------------------------------------------------------------
+// The machine as the status bar's unit: what decides whether to start more work now.
+// ---------------------------------------------------------------------------
+// How far back the CPU line reaches, in seconds.
+const MACH_SPAN = 120;
+// The machine's CPU as `[ts, percent]`, one sample per reading of the process table.
+let MACH_CPU = [];
+
+/* How busy the cores are, as the 1-minute load over the core count, in percent. Past 100 the
+   machine has more runnable work than cores. */
+function cpuPercent(d) {
+  const load = (d.load || [])[0];
+  return load != null && d.cores ? Math.round(load / d.cores * 100) : null;
+}
+
+function sampleCpu(procs) {
+  if (!procs.present || procs.ts == null) return;
+  const pct = cpuPercent(procs.data || {});
+  const last = MACH_CPU[MACH_CPU.length - 1];
+  if (pct == null || (last && last[0] >= procs.ts)) return;
+  MACH_CPU.push([procs.ts, pct]);
+  MACH_CPU = MACH_CPU.filter(([ts]) => ts > now() - MACH_SPAN);
+}
+
+const cpuTone = pct => (pct >= 100 ? "bad" : pct >= 85 ? "warn" : "");
+
+/* The last two minutes of CPU as a small line, its scale topped at every core busy. */
+function cpuSpark() {
+  const W = 48, H = 16, t = now();
+  if (MACH_CPU.length < 2) return "";
+  const x = ts => Math.max(0, W - (t - ts) / MACH_SPAN * W).toFixed(1);
+  const y = pct => (H - 1 - Math.min(100, pct) / 100 * (H - 2)).toFixed(1);
+  const pts = MACH_CPU.map(([ts, pct]) => `${x(ts)},${y(pct)}`);
+  const first = x(MACH_CPU[0][0]);
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">`
+    + `<path class="area" d="M${first},${H} L${pts.join(" L")} L${W},${H} Z"/>`
+    + `<polyline points="${pts.join(" ")}"/></svg>`;
+}
+
+/* The machine's unit on the status bar: the lanes in numbers, then the CPU over two minutes,
+   then memory only when it is not normal. Trouble leads in red: a wedged lane, or heavy load
+   outside the cap. */
 function renderMachineSummary() {
   const s = machineSummary();
+  const procs = machinePanel("processes");
+  sampleCpu(procs);
+  const d = (procs.present && procs.data) || {};
+  // A second wedged lane only adds a count, so the bar keeps room for the rest.
+  const wedged = s.bad.filter(w => w.endsWith(" wedged"));
+  const trouble = [...s.bad.filter(w => !w.endsWith(" wedged")),
+    ...(wedged.length ? [`${wedged[0]}${wedged.length > 1 ? ` +${wedged.length - 1}` : ""}`] : [])];
+  const cpu = cpuPercent(d);
+  const mem = d.pressure && d.pressure !== "normal" ? d.pressure : "";
+  const sep = `<span class="sep" aria-hidden="true"></span>`;
   const btn = el("machinesum");
-  btn.className = `machinesum ${s.tone}`;
-  btn.title = `${s.words.join(", ")}. Click for the lanes, the builds waiting and what runs outside them.`;
-  btn.innerHTML = `<span class="lbl">Machine</span>`
-    + (s.cells.length ? `<span class="meter">${s.cells.map(c =>
-      `<i class="${c.state}" title="lane ${c.n}: ${c.state}"></i>`).join("")}</span>` : "")
-    + `<span class="words">${s.words.map(w => esc(w)).join('<span class="sep">·</span>')}</span>`
-    + `<span class="more">Details ▸</span>`;
+  btn.className = `machinesum${s.tone === "bad" ? " bad" : ""}`;
+  btn.title = [...s.words,
+    cpu != null ? `CPU ${cpu}%, load ${Math.round(d.load[0])} on ${d.cores} cores, the line showing the last two minutes` : "",
+    d.pressure ? `memory pressure ${d.pressure}` : "",
+  ].filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(". ")
+    + ". Click for the lanes, the builds waiting and what runs outside them.";
+  btn.innerHTML = (trouble.length ? `<span class="alert">${esc(trouble.join(" · "))}</span>${sep}` : "")
+    + (s.cells.length ? `<span class="meter">${s.cells.map(c => `<i class="${c.state}"></i>`).join("")}</span>` : "")
+    + (s.open ? `<span class="lanes"><b>${s.busy} of ${s.open}</b> busy</span>` : `<span class="lanes">${esc(s.words[0])}</span>`)
+    + (s.read ? `<span class="wait${s.waiting ? "" : " none"}">${s.waiting ? `${s.waiting} waiting` : "nobody waiting"}</span>` : "")
+    + (cpu != null ? `${sep}<span class="cpu ${cpuTone(cpu)}">${cpuSpark()}<span class="k">CPU</span><b>${Math.min(cpu, 100)}%</b></span>` : "")
+    + (mem ? `${sep}<span class="mem ${mem === "critical" ? "bad" : "warn"}">memory ${esc(mem)}</span>` : "");
+  sbFit();
 }
 
 function leaseSection(pools) {

@@ -2416,7 +2416,7 @@ console.log("esc", el("panel-machine").hidden, el("machine-scrim").hidden);
 JS
 	}
 	OUT=$(draw_machine)
-	expect "drawn false true" "the machine's summary is drawn in the band"
+	expect "drawn false true" "the machine's summary is drawn in the status bar"
 	if grep -qF 'id="machine-scrim" data-machine="close" hidden' "$PAGE_SRC" &&
 		grep -qF 'id="panel-machine" role="dialog" aria-label="Machine" hidden' "$PAGE_SRC"; then
 		pass "and the panel starts folded"

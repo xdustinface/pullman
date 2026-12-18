@@ -173,7 +173,7 @@ A second board for the same `name` refuses to start, and says which process hold
 
 ## Every repo on one page
 
-This is a preview of one Pullman for every repo on the machine ([#356](https://github.com/xdustinface/pullman/issues/356)). It puts each board under one address, with a bar across the top of the page: the repos at its left, and the Claude account, the machine line and Settings at its right, drawn once for every repo. The button beside the repos opens the one on screen in a window of its own, for another screen. That window keeps the bar. Each repo on the bar shows how many asks wait in it, and Needs you lists every repo's, each row naming its repo. Opening one shows that repo on the pull request or session that asks, and has a converge ask its question again there when it no longer does. A window of one repo lists only its own and counts the others on the bar.
+This is a preview of one Pullman for every repo on the machine ([#356](https://github.com/xdustinface/pullman/issues/356)). It puts each board under one address, with the repos as tabs across the top of the page and Settings at their right. A tab shows its repo's org on the open tab, and on any tab whose repo name another repo shares. ⌘1 to ⌘9 show the repos in the tabs' order in the desktop app, where no browser holds those keys. The button beside the tabs opens the one on screen in a window of its own, for another screen. That window keeps the tabs. Each repo on the bar shows how many asks wait in it, and Needs you lists every repo's, each row naming its repo. Opening one shows that repo on the pull request or session that asks, and has a converge ask its question again there when it no longer does. A window of one repo lists only its own and counts the others on the bar.
 
 ```bash
 pullman host
@@ -185,7 +185,7 @@ The bar shows every repo whose board has run on this machine, found from the `bo
 
 The host is a small Rust program in `pullman/host/`. `pullman host` compiles it the first time, and again after it changes, so it needs Rust and a clone of Pullman. A board started on its own with `pullman` works as before.
 
-The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine line and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
+The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine on the status bar and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
 
 `pullman lane run` makes a command wait for a free lane of one of the machine's pools, whichever repo it comes from, and runs it there. Pullman's own test suite runs through it once it is built. See [Running a command in a lane](configuration.md#running-a-command-in-a-lane-pullman-lane).
 

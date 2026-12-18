@@ -22,9 +22,9 @@
 <body>
 
 <div class="deck" id="deck" hidden>
-  <!-- The repos and the machine, shown only when one host serves every repo (`sysbar.js`). -->
+  <!-- The repos as tabs, shown only when one host serves every repo (`sysbar.js`). -->
   <div class="sysbar" id="sysbar" hidden>
-    <nav class="segs" id="repo-segs" aria-label="Repos"></nav>
+    <nav class="repotabs" id="repo-segs" role="tablist" aria-label="Repos"></nav>
     <button class="rbtn popbtn reposbtn" id="repos-btn" aria-haspopup="menu" aria-expanded="false"
       aria-controls="repo-menu" aria-label="Repos on the bar"><span class="hid" id="repos-hidden" hidden></span><svg
       viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path
@@ -34,13 +34,9 @@
       stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="4.5" width="10" height="10"
       rx="1.5"/><path d="M5 2.5V2.2c0-.4.3-.7.7-.7h8.1c.4 0 .7.3.7.7v8.1c0 .4-.3.7-.7.7h-.3"/></svg></button>
     <span class="sp"></span>
-    <div class="sysmach" id="sysmach"></div>
   </div>
   <div class="band">
     <div class="ident"><b id="proj">—</b><span id="ident-meta"></span></div>
-    <!-- The machine, folded: a lane meter and its state in words. It opens the drawer. -->
-    <button class="machinesum" id="machinesum" data-machine="open" hidden></button>
-    <div class="accts" id="accounts" hidden></div>
     <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
     <button class="runnerbtn trunkred" id="trunkred" hidden></button>
     <button class="runnerbtn trunkred waiting" id="cleanupbtn" hidden
@@ -377,6 +373,18 @@
 
 </div>
 
+<!-- The status bar along the window's bottom edge, under every view (`statusbar.js`). The machine
+     at its left opens the machine drawer, a unit per AI provider at its right opens its accounts. -->
+<footer class="statusbar" id="statusbar" hidden>
+  <div class="sbside sbmach" aria-label="This machine">
+    <button class="machinesum" id="machinesum" data-machine="open" hidden></button>
+  </div>
+  <span class="sp"></span>
+  <div class="sbside sbacc" aria-label="AI accounts"><div class="accts" id="accounts" hidden></div></div>
+</footer>
+<!-- A provider's every limit, shown while the pointer rests on its unit. -->
+<div class="ipop sbhover" id="sb-hover" role="tooltip" hidden></div>
+
 <div class="boot" id="boot">starting the board…</div>
 <div class="magwarn" id="magwarn"></div>
 
@@ -449,6 +457,7 @@
 <script src="js/pulls.js"></script>
 <script src="js/render.js"></script>
 <script src="js/sysbar.js"></script>
+<script src="js/statusbar.js"></script>
 <script src="js/boot.js"></script>
 </body>
 </html>

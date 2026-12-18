@@ -182,8 +182,6 @@ function renderTrunkRed() {
 // A switch reaches only an agent started after it, so the board restarts each
 // running session once it is at rest, and the chip says how far that got.
 const ACCOUNT_STALE = 35 * 60;
-// A model's own limit this full is worth a place on the chip.
-const ACCOUNT_CHIP_FROM = 70;
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ACCOUNT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const REFRESH_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.6v3.3h-3.3"/></svg>`;
@@ -192,6 +190,8 @@ let ACCOUNT_LANDED = null;
 let ACCOUNT_HTML = null;
 let ACCOUNT_FAIL_TIMER = null;
 let ACCOUNT_OPEN = false;
+// The provider whose accounts the status bar's list shows.
+let ACCOUNT_FOR = null;
 let ACCOUNT_MOVE = null;
 let ACCOUNT_WATCH = null;
 
@@ -261,9 +261,9 @@ function resetWhen(w, t) {
 const resetText = (w, t) => (w.at ? "resets " : "") + resetWhen(w, t);
 
 /* The limit that stops an account first: the fullest, and of two as full the one that resets
-   last. A model's own limit counts only when there is no other. */
-function tightest(v) {
-  const general = v.limits.filter(l => !l.model);
+   last. A model's own limit counts only when there is no other, or when `models` says it does. */
+function tightest(v, models = false) {
+  const general = models ? [] : v.limits.filter(l => !l.model);
   return (general.length ? general : v.limits).reduce((a, b) =>
     (!a || b.pct > a.pct || (b.pct === a.pct && (b.at || 0) > (a.at || 0)) ? b : a), null);
 }
@@ -398,51 +398,77 @@ function accountWatchText(watch, views) {
   return { offers, lines, tip, cut: cut.length };
 }
 
-/* One provider's line on the chip: the account its sessions run on, its fullest limit and
-   when that resets. `alert` marks it when the board has something to say about the account. */
-function accountLine(p, t, alert) {
-  const pending = ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed && p.views.find(x => x.id === ACCOUNT_SWITCH.to);
-  const v = pending || p.views.find(x => x.active) || p.views[0];
-  const l = tightest(v);
-  const dead = v.state === "signed_out" || v.state === "no_plan";
-  const out = !pending && (v.blocked || dead || alert);
-  const say = pending ? "switching…" : v.state === "signed_out" ? "signed out" : v.state === "no_plan" ? "no paid plan"
-    : l ? "" : "no numbers yet";
-  // A model's own limit stops its sessions too, so it shows once it runs low.
-  const models = v.limits.filter(x => x !== l && x.model && x.pct >= ACCOUNT_CHIP_FROM);
-  const cls = ["ln", pending ? "busy" : "", out ? "out" : "", !pending && v.stale ? "stale" : ""].filter(Boolean).join(" ");
-  const html = `<span class="${cls}">${providerLogo(p.id, p.label)}<span class="who">${esc(v.name.split("@")[0])}</span>`
-    + (say ? `<span class="say">${say}</span>`
-      : `<span class="bar"><i class="${accountTone(l.pct)}" style="width:${l.pct}%"></i></span>`
-        + `<span class="pct ${accountTone(l.pct)}">${l.pct}%</span><span class="when">${resetWhen(l, t)}`
-        + models.map(x => `<span class="own ${accountTone(x.pct)}">${esc(x.key)} ${x.pct}%</span>`).join("") + "</span>") + "</span>";
-  const title = pending ? `Moving every ${p.label} session onto ${v.name}` : `${p.label} sessions run on ${accountTitle(v, t, false)}`;
-  return { html, title, out };
-}
-
-function accountChip(providers, checking, t) {
+/* What the bar says beside the units: sessions still moving, sessions cut off, and a Switch
+   button for each account the board suggests. `alert` holds the providers it has something to say about. */
+function accountExtras(providers) {
   const pending = ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed;
   const watch = pending ? null : accountWatchText(ACCOUNT_WATCH, providers.flatMap(p => p.views));
-  const lines = providers.map(p => accountLine(p, t, !!watch && watch.offers.some(o => o.provider === p.id)));
-  const cls = ["acct-chip", ACCOUNT_OPEN ? "open" : "", ACCOUNT_SWITCH && ACCOUNT_SWITCH.failed ? "failed" : "",
-    watch || lines.some(l => l.out) ? "out" : ""].filter(Boolean).join(" ");
   let met = "";
-  let title = lines.map(l => l.title).join("\n\n");
   const move = accountMoveText(ACCOUNT_MOVE);
   if (move && move.remaining && !pending) {
-    met += `<span class="met">${ACCOUNT_MOVE.reason === "login" ? "restarting" : "moving"} ${move.remaining}</span>`;
-    title += `\n\n${move.line}`;
+    met += `<span class="met" title="${esc(move.line)}">${ACCOUNT_MOVE.reason === "login" ? "restarting" : "moving"} ${move.remaining}</span>`;
   }
-  if (watch && watch.cut) met += `<span class="met cut">${watch.cut} cut off</span>`;
-  if (watch) title += `\n\n${[...watch.lines, watch.tip].filter(Boolean).join("\n")}`;
-  const tail = checking ? `<span class="spin" aria-hidden="true">${REFRESH_SVG}</span>`
-    : `<span class="caret" aria-hidden="true">▾</span>`;
+  if (watch && watch.cut) met += `<span class="met cut" title="${esc(watch.tip)}">${watch.cut} cut off</span>`;
   const offers = (watch ? watch.offers : []).filter(o => o.to).map(o =>
     `<button class="rbtn go acct-offer" data-to="${esc(o.to.id)}" data-k="offer:${esc(o.to.id)}"`
     + ` title="${esc(`${o.title}. ${o.detail} Running sessions move over too.`)}">`
     + `${providerLogo(o.provider, o.vendor)}Switch to ${esc(o.to.name.split("@")[0])}</button>`).join("");
-  return `<button class="${cls}" id="acct-chip" data-k="chip" aria-expanded="${ACCOUNT_OPEN}" title="${esc(title)}">`
-    + `<span class="lines">${lines.map(l => l.html).join("")}</span>${met}${tail}</button>${offers}`;
+  return { html: met + offers, alert: new Set(watch ? watch.offers.map(o => o.provider) : []) };
+}
+
+// The status bar's short names for the windows every plan has. A model's own limit keeps its name.
+const LIMIT_SHORT = { "5 hours": "5h", Weekly: "Week" };
+const limitShort = key => LIMIT_SHORT[key] || key;
+
+/* The account a provider's sessions run on, or the one they are moving to. */
+function unitAccount(p) {
+  const pending = ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed && p.views.find(x => x.id === ACCOUNT_SWITCH.to);
+  return { v: pending || p.views.find(x => x.active) || p.views[0], pending: !!pending };
+}
+
+/* One provider on the status bar, always the same width: its mark, the account, the limit
+   nearest its end by name and number, and under them a segment per limit. `alert` marks it when
+   the board has something to say about the account, and `checking` while the accounts are read. */
+function accountUnit(p, t, alert, checking) {
+  const { v, pending } = unitAccount(p);
+  const lead = tightest(v, true);
+  const dead = v.state === "signed_out" || v.state === "no_plan";
+  const say = pending ? "switching…" : v.state === "signed_out" ? "signed out" : v.state === "no_plan" ? "no paid plan"
+    : lead ? "" : "no numbers yet";
+  const tone = dead ? "bad" : lead ? accountTone(lead.pct) : "";
+  const out = !pending && (v.blocked || dead || alert);
+  const cls = ["pu", tone, out ? "out" : "", pending ? "busy" : "", !pending && v.stale ? "stale" : "",
+    ACCOUNT_OPEN && ACCOUNT_FOR === p.id ? "open" : ""]
+    .filter(Boolean).join(" ");
+  const segs = v.limits.map(l => `<i class="${accountTone(l.pct)}"><b style="width:${l.pct}%"></b></i>`).join("");
+  const label = `${p.label}, ${v.name}: ${say || `${lead.label} ${lead.pct}% used`}. Click for every ${p.label} account`;
+  return `<button class="${cls}" data-unit="${esc(p.id)}" data-k="unit:${esc(p.id)}" aria-expanded="${ACCOUNT_OPEN && ACCOUNT_FOR === p.id}"`
+    + ` aria-label="${esc(label)}">${providerLogo(p.id, p.label)}<span class="pu-b"><span class="pu-t">`
+    + `<span class="who">${esc(v.name.split("@")[0])}</span>`
+    + (checking ? `<span class="spin" aria-hidden="true">${REFRESH_SVG}</span>` : "")
+    + (say ? `<span class="say">${say}</span>`
+      : `<span class="lead"><span class="k">${esc(limitShort(lead.key))}</span><b>${lead.pct}%</b></span>`)
+    + `</span><span class="pu-s${segs ? "" : " none"}">${segs}</span></span></button>`;
+}
+
+/* What a provider's unit shows while the pointer rests on it: every limit with its reset. */
+function accountHoverHTML(id) {
+  const data = panel("accounts").data;
+  const t = now();
+  const p = data && accountProviders(data, t).find(q => q.id === id);
+  if (!p) return "";
+  const { v } = unitAccount(p);
+  const lead = tightest(v, true);
+  const [tone, note] = accountNote(v, t);
+  const rows = v.limits.map(l => `<div class="hl${l === lead ? " lead" : ""}"><span class="k">${esc(l.label)}</span>`
+    + `<span class="bar"><i class="${accountTone(l.pct)}" style="width:${l.pct}%"></i></span>`
+    + `<b class="${accountTone(l.pct)}">${l.pct}%</b><span class="r">${resetText(l, t)}</span></div>`).join("");
+  return `<div class="hh">${providerLogo(p.id, p.label)}<b>${esc(p.label)}</b><span class="who">${esc(v.name)}</span>`
+    + `${v.plan ? `<span class="plan">${esc(v.plan)}</span>` : ""}</div>`
+    + (rows ? `<div class="hls">${rows}</div>` : "")
+    + (note ? `<p class="hn ${tone}">${esc(note)}</p>` : "")
+    + (v.stale ? `<p class="hn warn">These numbers are ${ageSpan(v.updated, "", true)} old.</p>` : "")
+    + `<p class="hf">Click for every ${esc(p.label)} account</p>`;
 }
 
 function accountPanel(providers, t) {
@@ -478,8 +504,10 @@ function renderAccounts() {
   }
   const t = now();
   const providers = accountProviders(data, t);
-  let html = accountChip(providers, data.checking, t);
-  if (ACCOUNT_OPEN) html += accountPanel(providers, t);
+  const extras = accountExtras(providers);
+  let html = providers.map(p => accountUnit(p, t, extras.alert.has(p.id), data.checking)).join("") + extras.html;
+  const shown = providers.filter(p => p.id === ACCOUNT_FOR);
+  if (ACCOUNT_OPEN && shown.length) html += accountPanel(shown, t);
   box.hidden = false;
   if (html !== ACCOUNT_HTML) {
     const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.k : null;
@@ -492,6 +520,7 @@ function renderAccounts() {
     tickAges();
   }
   placeAccounts();
+  renderStatusbar();
 }
 
 // Moves the open list left as far as it takes to stay inside the window. The list is
@@ -500,7 +529,10 @@ function placeAccounts() {
   const box = el("accounts"), pop = box.querySelector(".acct-pop");
   if (!pop) return;
   const at = box.getBoundingClientRect().left, width = pop.getBoundingClientRect().width;
-  pop.style.left = `${Math.max(8, Math.min(at, innerWidth - width - 8)) - at}px`;
+  // On the status bar the list opens over the unit clicked, its right edge on the unit's.
+  const unit = ACCOUNT_FOR && box.querySelector(`[data-unit="${CSS.escape(ACCOUNT_FOR)}"]`);
+  const want = unit ? unit.getBoundingClientRect().right - width : at;
+  pop.style.left = `${Math.max(8, Math.min(want, innerWidth - width - 8)) - at}px`;
 }
 window.addEventListener("resize", placeAccounts);
 
@@ -511,12 +543,12 @@ function toggleAccounts(open) {
   if (STATE) renderAccounts();
 }
 
-// Focus returns to the chip, so a keyboard dismiss does not lose the caret.
+// Focus returns to the provider's unit, so a keyboard dismiss does not lose the caret.
 function closeAccounts() {
   const focused = document.activeElement && el("accounts").contains(document.activeElement);
   toggleAccounts(false);
-  const chip = el("accounts").querySelector("#acct-chip");
-  if (focused && chip) chip.focus({ preventScroll: true });
+  const unit = focused && ACCOUNT_FOR && el("accounts").querySelector(`[data-unit="${CSS.escape(ACCOUNT_FOR)}"]`);
+  if (unit) unit.focus({ preventScroll: true });
 }
 
 async function accountPost(body) {
@@ -593,8 +625,12 @@ async function refreshAccounts() {
 }
 
 el("accounts").addEventListener("click", e => {
-  if (e.target.closest("#acct-chip")) {
-    toggleAccounts();
+  const unit = e.target.closest("[data-unit]");
+  if (unit) {
+    const same = ACCOUNT_FOR === unit.dataset.unit;
+    ACCOUNT_FOR = unit.dataset.unit;
+    if (same || !ACCOUNT_OPEN) toggleAccounts();
+    else renderAccounts();
     return;
   }
   const act = e.target.closest("[data-act]");

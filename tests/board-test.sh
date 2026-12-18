@@ -4044,7 +4044,7 @@ el("sysbar").hidden = true;
   await new Promise(r => setTimeout(r, 0));
   const html = el("repo-segs").innerHTML;
   console.log("shown", !el("sysbar").hidden, el("deck").classList.contains("hosted"), !el("popout").hidden);
-  console.log("moved", ["accounts", "machinesum", "settingsbtn"].every(id => el(id).parentNode === el("sysmach")));
+  console.log("moved", el("settingsbtn").parentNode === el("sysbar"));
   console.log("asked", asked.join(" "));
   console.log("html", html);
   if (HOSTED && !PINNED) {
@@ -4059,8 +4059,9 @@ el("sysbar").hidden = true;
     location = { href: "" };
     const opening = openRepo("sandbox");
     await new Promise(r => setTimeout(r, 0));
-    console.log("starting", location.href || "-", el("repo-segs").innerHTML.includes(
-      "<button class=\"seg stopped\" data-repo=\"sandbox\" title=\"Starting sandbox…\" aria-busy=\"true\">sandbox<span class=\"note\">starting…</span></button>"));
+    const segs = el("repo-segs").innerHTML;
+    console.log("starting", location.href || "-", segs.includes("data-repo=\"sandbox\" title=\"Starting sandbox… (")
+      && segs.includes("<span class=\"sw\">starting…</span>"));
     await opening;
     console.log("went", location.href, el("repo-segs").innerHTML.includes("starting…"));
     location = { href: "" };
@@ -4078,10 +4079,12 @@ expect_bar() {
     if printf '%s\n' "$OUT" | contains -F -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
 }
 expect_bar "shown true true true" "under a host the bar shows above the band, with the button that pops a repo out"
-expect_bar "moved true" "and the account, the machine line and Settings move into it, so they are drawn once"
+expect_bar "moved true" "and Settings moves to the end of the tabs, since they are every repo's"
 expect_bar "asked /host/api/boards" "the repos come from the host's list, beside the repo's path"
-expect_bar '<span class="seg" aria-current="page">rocket</span>' "the repo on screen is marked as the current one"
-expect_bar 'data-repo="sandbox" title="sandbox is not running. Opening it starts it.">sandbox' "a stopped repo says opening it starts it"
+expect_bar 'aria-selected="true" aria-current="page" title="rocket, on screen (⌘2)"><span class="tx"><span class="nm">rocket</span>' \
+    "the repo on screen is marked as the current one, with the key that shows it"
+expect_bar 'data-repo="sandbox" title="sandbox is not running. Opening it starts it (⌘3)"><span class="tx"><span class="nm">sandbox</span></span><span class="sw">stopped</span>' \
+    "a stopped repo says opening it starts it"
 expect_bar "starting - true" "picking a stopped repo starts it through the host and marks it starting, keeping this page and its bar"
 expect_bar "went /b/sandbox/ false" "and opens it once the host lists it running"
 expect_bar "refused - false the zz board never said where its checkout and Pullman are" \
@@ -4101,15 +4104,36 @@ expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old i
 expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
-expect_bar '<span class="seg pinned" aria-current="page" title="This window shows only rocket.">rocket<span class="this">this window</span></span>' \
+expect_bar '<span class="seg pinned" role="tab" aria-selected="true" aria-current="page" title="This window shows only rocket (⌘1)"><span class="tx"><span class="nm">rocket</span></span><span class="this">this window</span>' \
     "and leads with its repo, pinned"
-expect_bar '<button class="seg other" data-repo="acme-web"' "with the others shown in the main window"
+expect_bar '<button class="seg other" role="tab" aria-selected="false" data-repo="acme-web"' "with the others shown in the main window"
 expect_bar 'pinned pullman-rocket ["rocket"]' "and records that its repo is open in a window of its own"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - 2>&1)
-expect_bar "moved false" "a board on its own keeps the machine in its band"
+expect_bar "moved false" "a board on its own keeps Settings in its band"
 expect_bar "asked " "and never asks for a host's list"
 printf '%s\n' "$OUT" | contains -xF "asked " && ! printf '%s\n' "$OUT" | contains -F "shown true" \
     && pass "and shows no bar" || fail "a board on its own drew the bar: $OUT"
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+STATE = { project: { repo: "acme/rocket" }, pulls: [], todos: [] };
+HOST_BOARDS = [{ name: "rocket", running: true }, { name: "web", running: true },
+  { name: "rocket-lumen", running: true }, { name: "cursors", running: false }];
+REPO_READS.set("web", { state: { project: { repo: "acme/web" } } });
+REPO_READS.set("rocket-lumen", { state: { project: { repo: "lumen-labs/rocket" } } });
+drawSysbar();
+const html = el("repo-segs").innerHTML;
+console.log("open", html.includes('<span class="nm">rocket</span><span class="org">acme</span>'));
+console.log("clash", html.includes('data-repo="rocket-lumen" title="Show lumen-labs/rocket (⌘3)"><span class="tx"><span class="nm">rocket</span><span class="org">lumen-labs</span>'));
+console.log("plain", html.includes('<span class="nm">web</span></span>'), html.includes(">acme</span><span class=\"nm\">web"));
+console.log("unread", html.includes('<span class="nm">cursors</span></span>'));
+console.log("keys", REPO_KEYS.length, barOrder().map(b => b.name).join(" "));
+JS
+)
+expect_bar "open true" "the open tab shows its repo's org under its name"
+expect_bar "clash true" "a repo whose name another tab shares shows its org too, and its tooltip names both"
+expect_bar "plain true false" "any other tab shows its name alone"
+expect_bar "unread true" "a repo whose board has not answered shows its board's name"
+expect_bar "keys 9 rocket web rocket-lumen cursors" "the nine repo keys follow the tabs' order"
 
 section "under a host the machine line and drawer read the host's machine"
 MACHINE_JS='
@@ -4440,7 +4464,7 @@ expect_bar "labelled true true" "each row names its repo"
 expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the work session that asks"
 expect_bar "asked true" "with what it asks"
 expect_bar "aged true true" "and how long it has waited, by this page's clock"
-expect_bar "waits 0 2" "another repo's asks wait for this page's own snapshot, whose clock their ages use"
+expect_bar "waits 0 3" "another repo's asks wait for this page's own snapshot, whose clock their ages use"
 expect_bar 'count {"n":1,"stopped":true} {"n":0,"stopped":false}' "the bar counts each repo's asks, and marks one that stopped a session"
 expect_bar "column true" "the Needs you column draws them with this repo's"
 expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"
@@ -6153,7 +6177,7 @@ else
     fail "colours pinned outside the palette: $(echo "$STRAY" | head -4 | tr '\n' ' ')"
 fi
 
-section "the agent accounts in the header"
+section "the agent accounts on the status bar"
 
 # No CLI answers in the sandbox, so the accounts are listed and not checked.
 if dump "$WORK/repo.toml" "$WORK/accounts.json"; then
@@ -6170,7 +6194,7 @@ enabled = false
 EOF
 if dump "$WORK/no-accounts.toml" "$WORK/no-accounts.json"; then
     check "$WORK/no-accounts.json" "d['panels']['accounts']['present'] is False" \
-        "a board with them off reports the panel absent, so the header draws no chip"
+        "a board with them off reports the panel absent, so the status bar draws no unit"
 fi
 
 # The keys of the external tool older boards used still load, whatever they hold.
@@ -6188,7 +6212,7 @@ except config.ConfigError:
     pass "the keys of the old account tool are ignored and remembered, and only a table is taken" ||
     fail "the accounts section reads as: $out"
 
-# The opening click redraws the chip's box and detaches the clicked node, so the
+# The opening click redraws the accounts' box and detaches the clicked node, so the
 # outside-click check runs in the capture phase, before any redraw.
 if PAGE="$PAGE_SRC" python3 -c "$DISMISS_PY"; then
     pass "the click that opens the account panel cannot close it again"
