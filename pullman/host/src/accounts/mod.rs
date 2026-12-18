@@ -14,6 +14,7 @@ mod codex;
 mod files;
 mod prepare;
 mod provider;
+mod sign_ins;
 mod store;
 
 use std::collections::{HashMap, HashSet};
@@ -28,6 +29,7 @@ use serde_json::{Value, json};
 use crate::accounts::checks::{Checks, IN_USE_SECONDS, OTHERS_SECONDS};
 use crate::accounts::cli::Call;
 use crate::accounts::provider::{Login, Machine, PROVIDERS, Provider, Usage};
+use crate::accounts::sign_ins::SignIns;
 use crate::accounts::store::{Account, Store};
 use crate::machine::epoch;
 use crate::panel::Panel;
@@ -112,6 +114,8 @@ pub(crate) struct Accounts {
     timeouts: Timeouts,
     /// The round running now, or the last one.
     round: Mutex<Option<JoinHandle<()>>>,
+    /// The sign-ins the page started.
+    sign_ins: Mutex<SignIns>,
 }
 
 impl Accounts {
@@ -131,11 +135,13 @@ impl Accounts {
             },
             timeouts,
             round: Mutex::new(None),
+            sign_ins: Mutex::default(),
         }
     }
 
-    /// Returns `{"accounts": <panel>}`, and starts the checks that are due.
-    /// Reads files and may start a round, so it runs off the async workers.
+    /// Returns `{"accounts": <panel>, "sign_in": <the page's sign-in or null>}`, and starts
+    /// the checks that are due. Reads files and may start a round, so it runs off the async
+    /// workers.
     pub(crate) fn read(self: &Arc<Self>) -> Value {
         self.start(false);
         let now = epoch();
@@ -147,7 +153,7 @@ impl Accounts {
                 ..Panel::read("accounts".to_string(), TITLE, now, TTL, Value::Null)
             },
         };
-        json!({ "accounts": panel })
+        json!({ "accounts": panel, "sign_in": self.sign_in_shown() })
     }
 
     /// Checks every account now. Returns false when a round is running already.
@@ -177,7 +183,7 @@ impl Accounts {
 
     /// Checks what is due and writes it down. Does nothing while a board is at it.
     fn run_round(&self, force: bool) {
-        let Some(_held) = self.checks.try_lock() else {
+        let Some(_held) = self.checks.lock(false) else {
             return;
         };
         let found = if force {
@@ -640,7 +646,7 @@ done
         );
 
         // While a board holds the round's lock, the host leaves the round to it.
-        let held = accounts.checks.try_lock().unwrap();
+        let held = accounts.checks.lock(false).unwrap();
         assert!(accounts.refresh());
         assert!(until(|| !accounts.checking()));
         drop(held);
@@ -771,6 +777,24 @@ echo "$@" >> "$HOME/asked"
         }
         assert!(accounts.refresh(), "the checker would not start again");
         assert!(until(|| !accounts.checking()));
+    }
+
+    #[test]
+    fn closing_ends_a_repeated_sign_in_without_checking_its_account() {
+        let scratch = Scratch::new(
+            "closing",
+            "echo https://claude.example/code\nread -r code\n",
+        );
+        // Short, so a check would be written down within the time a close waits.
+        let accounts = scratch.accounts(Duration::from_millis(300));
+        scratch.add(&["claude-a"]);
+        assert!(accounts.act("sign_in", "claude", "claude-a", "").is_ok());
+        assert!(until(
+            || accounts.sign_in_shown()["takes_code"] == json!(true)
+        ));
+        accounts.close();
+        let checks = scratch.dir.join("home").join(ROOT).join("checks.json");
+        assert!(!checks.exists(), "the account was checked");
     }
 
     #[test]

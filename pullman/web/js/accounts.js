@@ -148,7 +148,7 @@ function accountsPane() {
     return `<p class="blurb">${p.error ? `The accounts could not be read: ${esc(p.error)}` : "Reading the accounts…"}</p>`;
   }
   if (!data.providers.length) return `<p class="blurb">No agent Pullman has accounts for is installed on this machine.</p>`;
-  const t = now(), flow = STATE.account_sign_in;
+  const t = now(), flow = signInFlow();
   const providers = accountProviders(data, t);
   const label = data.checking ? "Checking every account's limits…" : "Check every account's limits now";
   return accountNotices(providers.flatMap(q => q.views)) + providers.map(q => {
@@ -205,7 +205,7 @@ async function accountClick(act) {
   else if (what === "gone") removeAccount(provider, id);
   else if (what === "remove") { SETTINGS_FOLD = { kind: "account", id }; renderSettings(); }
   else if (what === "use") {
-    const flow = STATE && STATE.account_sign_in;
+    const flow = signInFlow();
     // The account just added is now in use, so its "Use it now" has nothing left to say.
     if (flow && flow.signed === id) await accountAct({ op: "cancel" });
     switchAccount(id);

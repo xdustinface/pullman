@@ -4455,9 +4455,16 @@ const answer = body => ({ ok: true, status: 200, json: async () => body });
 const panelOf = email => ({ name: "accounts", present: true, ok: true, ts: 1, data: { checking: false, providers: [
   { id: "claude", label: "Claude", in_use: "claude-a", switched_at: null, accounts: [
     { id: "claude-a", email, plan: "Max", state: "ok", usage: null, error: "", checked_at: 1 }] }] } });
-fetchWithin = async url => { calls.push(`GET ${url}`); return answer({ accounts: panelOf("host@example.org") }); };
+const timers = [];
+setTimeout = (fn, ms) => { timers.push(ms); return 0; };
+const flowOf = url => ({ provider: "claude", account: null, step: "waiting", url, takes_code: true, error: "", email: "", signed: null });
+fetchWithin = async url => {
+  calls.push(`GET ${url}`);
+  return answer({ accounts: panelOf("host@example.org"), sign_in: flowOf("https://host.example/sign-in") });
+};
 fetch = async (url, opts) => { calls.push(`POST ${url} ${opts.body}`); return answer({ ok: true, message: "m" }); };
-STATE = { settings: {}, panels: { accounts: panelOf("board@example.org") }, features: {}, worktrees: [], capabilities: { queues: [] } };
+STATE = { settings: {}, panels: { accounts: panelOf("board@example.org") }, features: {}, worktrees: [], capabilities: { queues: [] },
+  account_sign_in: flowOf("https://board.example/sign-in") };
 const email = () => accountsPanel().data.providers[0].accounts[0].email;
 (async () => {
   console.log("before", email());
@@ -4466,9 +4473,14 @@ const email = () => accountsPanel().data.providers[0].accounts[0].email;
   renderAccounts();
   console.log("chip", el("accounts").innerHTML.includes(email()));
   console.log("hover", accountHoverHTML("claude").includes(email()));
+  const pane = accountsPane();
+  console.log("fold", ["host", "board"].filter(who => pane.includes(`https://${who}.example/sign-in`)).join(" "),
+    pane.includes(`id="acct-code"`), timers.includes(SIGN_IN_POLL_MS));
   calls.length = 0;
   await refreshAccounts();
   await accountPost({ op: "use", provider: "claude", account: "claude-a" });
+  for (const op of ["add", "sign_in", "remove", "cancel"]) await accountPost({ op, provider: "claude", account: "claude-a" });
+  await accountPost({ op: "code", code: "right" });
   console.log("posts", calls.join("|"));
 })();
 '
@@ -4479,11 +4491,15 @@ OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_accounts "read host@example.org GET /host/api/accounts" "under a host the page reads the accounts from the host"
 expect_accounts "chip true" "and the chip draws the host's accounts, not the board's"
 expect_accounts "hover true" "and so does the card a unit shows under the pointer"
-expect_accounts 'posts POST /host/api/accounts {"op":"refresh"}|GET /host/api/accounts|POST /host/api/accounts {"op":"use","provider":"claude","account":"claude-a"}' \
-    "Check now and a switch go to the host, which does them for every board"
+expect_accounts "fold host true true" "the sign-in fold shows the sign-in the host runs, and reads it again soon while it waits"
+H='POST /host/api/accounts'
+expect_accounts "posts $H {\"op\":\"refresh\"}|GET /host/api/accounts|$H {\"op\":\"use\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"add\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"sign_in\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"remove\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"cancel\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"code\",\"code\":\"right\"}" \
+    "every account action, a pasted code too, goes to the host, which does it for every board"
 OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - 2>&1)
 expect_accounts "read board@example.org " "a board on its own reads its own accounts and never the host"
-expect_accounts 'posts POST /api/account {"op":"refresh"}|POST /api/account {"op":"use","provider":"claude","account":"claude-a"}' \
+expect_accounts "fold board true false" "and draws the sign-in its own server runs"
+B='POST /api/account'
+expect_accounts "posts $B {\"op\":\"refresh\"}|$B {\"op\":\"use\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"add\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"sign_in\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"remove\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"cancel\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"code\",\"code\":\"right\"}" \
     "and asks its own server for everything"
 
 section "in the desktop app the shell opens each repo's window"

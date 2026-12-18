@@ -39,6 +39,11 @@ SESSION_ENV = (
 # How long a sign-in in the browser may take, and how often it looks for a cancel or a code.
 SIGN_IN_SECONDS = 900.0
 SIGN_IN_POLL_SECONDS = 0.3
+# What a message shows in place of a pasted code.
+MASKED = "[sign-in code]"
+# The shortest half of a `code#state` pair masked by itself. A shorter one is no secret, and
+# masking it would garble ordinary words.
+HALF_MIN = 8
 
 
 class ProviderError(RuntimeError):
@@ -60,11 +65,32 @@ class BrowserSignIn:
         self.url = ""
         self.takes_code = False
         self._codes: queue.SimpleQueue[str] = queue.SimpleQueue()
+        # Every code pasted, kept as long as the sign-in so that none reaches the page again.
+        self._pasted: list[str] = []
         self._cancelled = threading.Event()
         self._deadline = time.monotonic() + SIGN_IN_SECONDS
 
+    def show(self, url: str, takes_code: bool) -> None:
+        """Shows the vendor's page at `url`, and whether it can end in a code.
+
+        An address that holds a pasted code is the CLI repeating it, and is not shown.
+        """
+        if not any(code in url for code in self._pasted):
+            self.url, self.takes_code = url, takes_code
+
     def paste(self, code: str) -> None:
+        self._pasted.append(code)
         self._codes.put(code)
+
+    def without_codes(self, text: str) -> str:
+        """Returns `text` with every pasted code masked, whole or as either half of `code#state`."""
+        halves = [
+            half for code in self._pasted for half in code.split("#") if len(half) >= HALF_MIN
+        ]
+        # The longest first, so a whole code is never left half masked.
+        for secret in sorted([*self._pasted, *halves], key=len, reverse=True):
+            text = text.replace(secret, MASKED)
+        return text
 
     def cancel(self) -> None:
         self._cancelled.set()

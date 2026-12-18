@@ -4,7 +4,7 @@
 //! Each added account has a folder under the store's root. The host never uses the login a CLI
 //! keeps in its own folder, which belongs to the terminal.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -146,6 +146,63 @@ impl Store {
         self.write(self.added()?, Some(Value::Object(picks)))
     }
 
+    /// Creates an empty private folder to sign in to, as `store.new_home` does. `save` lists
+    /// it and `delete_home` takes it back. Refuses while the list could not take it later.
+    pub(super) fn new_home(&self, provider: &str, now: f64) -> Result<Account, String> {
+        self.added()?;
+        let mut bytes = [0u8; 3];
+        getrandom::fill(&mut bytes).map_err(|e| format!("no randomness for a new account: {e}"))?;
+        let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let account = Account {
+            provider: provider.to_string(),
+            id: format!("{provider}-{hex}"),
+            email: String::new(),
+            identity: String::new(),
+            plan: String::new(),
+            added_at: now,
+        };
+        let folder = self.home(&account);
+        for dir in [&self.root, &folder] {
+            files::private_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        Ok(account)
+    }
+
+    /// Adds `account` to the list, or replaces the entry of the same id.
+    pub(super) fn save(&self, account: &Account) -> Result<(), String> {
+        let _held = self.lock()?;
+        let mut kept: Vec<Account> = self
+            .added()?
+            .into_iter()
+            .filter(|a| a.id != account.id)
+            .collect();
+        kept.push(account.clone());
+        self.write(kept, None)
+    }
+
+    /// Takes `account` off the list and deletes its folder, and drops it as the one picked.
+    pub(super) fn drop_account(&self, account: &Account) -> Result<(), String> {
+        {
+            let _held = self.lock()?;
+            let mut picks = match self.read()?.remove("in_use") {
+                Some(Value::Object(picks)) => picks,
+                _ => Map::new(),
+            };
+            picks.retain(|_, pick| pick["id"] != json!(account.id));
+            let mut kept = self.added()?;
+            kept.retain(|a| a.id != account.id);
+            self.write(kept, Some(Value::Object(picks)))?;
+        }
+        self.delete_home(account);
+        Ok(())
+    }
+
+    /// Deletes the account's folder. What its links point to stays, since removing a folder
+    /// never follows the links in it.
+    pub(super) fn delete_home(&self, account: &Account) {
+        let _ = fs::remove_dir_all(self.home(account));
+    }
+
     /// Holds the list, so the host and the boards never write over each other's change.
     fn lock(&self) -> Result<File, String> {
         let path = self.root.join(LOCK_FILE);
@@ -179,6 +236,7 @@ impl Store {
 mod tests {
     use std::env;
     use std::fs;
+    use std::os::unix::fs::PermissionsExt;
     use std::process;
 
     use super::*;
@@ -262,6 +320,43 @@ mod tests {
         );
         s.use_account(&b, 9.0).unwrap();
         assert_eq!(s.in_use("claude").unwrap().unwrap().switched_at, json!(7.0));
+        fs::remove_dir_all(&s.root).unwrap();
+    }
+
+    #[test]
+    fn a_new_account_is_private_and_dropping_one_clears_only_its_pick() {
+        let s = store("drop");
+        let used = |provider: &str| {
+            s.in_use(provider)
+                .unwrap()
+                .map(|i| (i.account.id, i.switched_at))
+        };
+        let first = s.new_home("claude", 1.0).unwrap();
+        let second = s.new_home("claude", 2.0).unwrap();
+        let folder = s.home(&second);
+        assert_eq!(
+            fs::metadata(&folder).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(used("claude"), None);
+        s.save(&second).unwrap();
+        s.save(&first).unwrap();
+        // The first one added is in use until another is picked.
+        assert_eq!(used("claude"), Some((first.id.clone(), Value::Null)));
+        s.save(&s.new_home("codex", 3.0).unwrap()).unwrap();
+        let codex = s.new_home("codex", 4.0).unwrap();
+        s.save(&codex).unwrap();
+        s.use_account(&codex, 4.0).unwrap();
+        s.use_account(&second, 5.0).unwrap();
+
+        s.drop_account(&second).unwrap();
+        assert!(!folder.exists());
+        assert!(s.home(&first).exists());
+        assert_eq!(s.read().unwrap()["in_use"].get("claude"), None);
+        assert_eq!(used("claude"), Some((first.id.clone(), Value::Null)));
+        assert_eq!(used("codex"), Some((codex.id, json!(4.0))));
+        s.drop_account(&first).unwrap();
+        assert_eq!(used("claude"), None);
         fs::remove_dir_all(&s.root).unwrap();
     }
 

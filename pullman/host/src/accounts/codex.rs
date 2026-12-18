@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::accounts::cli::{Call, Running, TimedOut};
 use crate::accounts::provider::{Limit, Login, Usage};
+use crate::accounts::sign_ins::{Browser, open_page};
 use crate::accounts::truthy;
 
 const PLANS: [(&str, &str); 10] = [
@@ -31,17 +32,21 @@ const LIMIT_WINDOWS: [(f64, &str); 2] = [(300.0, "five_hour"), (10080.0, "seven_
 struct AppServer {
     running: Running,
     timeout: Duration,
+    /// When every request gives up, as Python's `AppServer` counts it from the start.
+    deadline: Instant,
     last_id: u64,
 }
 
 impl AppServer {
     /// Starts `codex app-server` for `call` and introduces the host, so it takes requests.
-    fn start(call: &Call, timeout: Duration) -> Result<Self, String> {
-        let running = Running::start(call, &["app-server"], true, Instant::now() + timeout)
+    /// Each request gives up `timeout` after the start. The server lives until `lasts`.
+    fn start(call: &Call, timeout: Duration, lasts: Instant) -> Result<Self, String> {
+        let running = Running::start(call, &["app-server"], true, lasts)
             .map_err(|e| format!("Codex could not be asked: {e}"))?;
         let mut server = Self {
             running,
             timeout,
+            deadline: Instant::now() + timeout,
             last_id: 0,
         };
         let info =
@@ -67,7 +72,7 @@ impl AppServer {
         }
         self.send(&message)?;
         loop {
-            let line = match self.running.recv() {
+            let line = match self.running.recv_by(self.deadline) {
                 Ok(Some(line)) => line,
                 Ok(None) => return Err("Codex exited before it answered".to_string()),
                 Err(TimedOut) => {
@@ -102,14 +107,49 @@ impl AppServer {
 
 /// Returns who the folder of `call` is signed in as.
 pub(super) fn login(call: &Call, timeout: Duration) -> Result<Login, String> {
-    let result = AppServer::start(call, timeout)?.request("account/read", Some(json!({})))?;
+    let result = AppServer::start(call, timeout, Instant::now() + timeout)?
+        .request("account/read", Some(json!({})))?;
     Ok(login_of(&result))
 }
 
 /// Returns the limits of the account `call` runs on.
 pub(super) fn usage(call: &Call, timeout: Duration, now: f64) -> Result<Usage, String> {
-    let result = AppServer::start(call, timeout)?.request("account/rateLimits/read", None)?;
+    let result = AppServer::start(call, timeout, Instant::now() + timeout)?
+        .request("account/rateLimits/read", None)?;
     usage_of(&result, now)
+}
+
+/// Opens ChatGPT's sign-in for the folder of `call` and returns once it finished.
+pub(super) fn sign_in(call: &Call, timeout: Duration, browser: &Browser) -> Result<(), String> {
+    let mut server = AppServer::start(call, timeout, browser.deadline())?;
+    let started = server.request("account/login/start", Some(json!({"type": "chatgpt"})))?;
+    let url = if truthy(&started["authUrl"]) {
+        spoken(&started["authUrl"])
+    } else {
+        String::new()
+    };
+    if !url.starts_with("https://") {
+        return Err("Codex gave no page to sign in on".to_string());
+    }
+    browser.show(&url, false);
+    open_page(&url, &call.env);
+    while let Some(line) = browser.next_line(&mut server.running)? {
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if message["method"] == json!("account/login/completed") {
+            let ended = &message["params"];
+            if truthy(&ended["success"]) {
+                return Ok(());
+            }
+            return Err(if truthy(&ended["error"]) {
+                spoken(&ended["error"])
+            } else {
+                "Codex's sign-in did not finish".to_string()
+            });
+        }
+    }
+    Err("Codex exited before the sign-in finished".to_string())
 }
 
 /// Returns who an `account/read` result names. An API key counts as signed in, unnamed.

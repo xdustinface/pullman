@@ -4,12 +4,13 @@
 use std::fs;
 use std::mem;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use crate::accounts::cli::{Call, Running, TimedOut};
 use crate::accounts::provider::{Limit, Login, Usage};
+use crate::accounts::sign_ins::Browser;
 
 /// Claude's state file in an account's folder, or beside `~/.claude` for its own. Only the
 /// subscription's start is read from it.
@@ -45,6 +46,42 @@ const USAGE_FLAGS: [&str; 12] = [
 ];
 const REQUEST_ID: &str = "pullman-usage";
 const NOT_SAID: &str = "Claude did not say who is signed in";
+/// How long Claude may take to exit once its sign-in has closed its output.
+const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Runs Claude's own sign-in for the folder of `call`, to the account `email` when one is named.
+/// Claude opens the page itself. The address it prints is for a browser that cannot reach this
+/// machine, and its page ends in a code to paste back.
+pub(super) fn sign_in(call: &Call, email: &str, browser: &Browser) -> Result<(), String> {
+    let mut words = vec!["auth", "login"];
+    if !email.is_empty() {
+        words.extend(["--email", email]);
+    }
+    let mut running = Running::start_merged(call, &words, browser.deadline() + EXIT_TIMEOUT)
+        .map_err(|e| format!("Claude's sign-in could not run: {e}"))?;
+    let mut said = String::new();
+    while let Some(line) = browser.next_line(&mut running)? {
+        // Claude's prompt for the code ends no line, so what it says next follows it.
+        said = line
+            .rsplit_once("> ")
+            .map_or(line.as_str(), |(_, after)| after)
+            .trim()
+            .to_string();
+        if said.starts_with("https://") {
+            browser.show(&said, true);
+        }
+    }
+    let exited = running
+        .succeeded(Instant::now() + EXIT_TIMEOUT)
+        .map_err(|TimedOut| "Claude's sign-in could not run: it did not exit".to_string())?;
+    if exited {
+        return Ok(());
+    }
+    Err(match said.split_once("log in: ") {
+        Some((_, why)) if !why.is_empty() => why.to_string(),
+        _ => "Claude's sign-in did not finish".to_string(),
+    })
+}
 
 /// Returns who the folder of `call` is signed in as. `state_dir` holds its `.claude.json`.
 pub(super) fn login(call: &Call, state_dir: &Path, deadline: Instant) -> Result<Login, String> {

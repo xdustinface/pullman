@@ -198,6 +198,8 @@ let ACCOUNT_WATCH = null;
 // The accounts panel: the host's reading under a host, which checks them for every repo,
 // else this board's.
 const accountsPanel = () => HOST_ACCOUNTS || panel("accounts");
+// The sign-in the page started, from whoever runs it: the host under a host, else this board.
+const signInFlow = () => (HOSTED ? HOST_SIGN_IN : STATE && STATE.account_sign_in);
 
 function accountWindow(w, t) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(w.used_percentage) || 0)));
@@ -563,8 +565,8 @@ function closeAccounts() {
 }
 
 async function accountPost(body) {
-  // Under a host the host checks and switches the accounts for every board. The rest is still the board's.
-  const url = HOSTED && (body.op === "refresh" || body.op === "use") ? `${HOSTED.root}host/api/accounts` : `${API}account`;
+  // Under a host the host keeps the accounts for every board, so every account action goes there.
+  const url = HOSTED ? `${HOSTED.root}host/api/accounts` : `${API}account`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

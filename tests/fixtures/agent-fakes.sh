@@ -4,6 +4,7 @@
 
 # Both stand-ins keep a login as a `.login` file in the account's folder, holding the email.
 # With FAKE=browser, `claude` waits for the code "right" and `codex` for a `finish` file in ~.
+# `claude` repeats a refused code that starts with "repeat-" in its error, whole and halved.
 # `claude` answers usage from `.usage.json` there, and signs in as $SIGN_IN_AS.
 # $CLAUDE_SECURESTORAGE_CONFIG_DIR moves its `.login` file, to ~/.claude when set but empty.
 # In `checkout`, whose project settings hold an API key, `claude` says that key is signed in.
@@ -48,7 +49,8 @@ elif args[:2] == ["auth", "login"]:
         print("If the browser did not open, visit:\nhttps://claude.example/code", flush=True)
         print("Paste code here if prompted > ", end="", flush=True)
         if (code := sys.stdin.readline().strip()) != "right":
-            print("Couldn't log in: That code was not accepted.", file=sys.stderr)
+            said = f"{code} ({code.partition('#')[0]})" if code.startswith("repeat-") else "That code"
+            print(f"Couldn't log in: {said} was not accepted.", file=sys.stderr)
             sys.exit(1)
     if not os.environ.get("SIGN_IN_AS"):
         sys.exit(1)

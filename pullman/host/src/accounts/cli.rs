@@ -1,16 +1,20 @@
 //! Runs an agent's CLI for a few questions over its stdin and stdout, as `accounts/base.py`
-//! does. The CLI runs in a session of its own and is always killed with its whole process
-//! group, since an npm install runs the real binary as a child.
+//! does. The CLI runs in a process group of its own and is always killed with the whole group,
+//! since an npm install runs the real binary as a child.
 
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::mem::MaybeUninit;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How often a wait for the CLI's exit looks again.
+const EXIT_POLL: Duration = Duration::from_millis(20);
 
 /// How to run one CLI: the program and its words, the whole environment and the folder.
 pub(super) struct Call {
@@ -26,6 +30,8 @@ pub(super) struct TimedOut;
 /// A running CLI. Dropping it kills the CLI's whole process group.
 pub(super) struct Running {
     child: Child,
+    /// Whether the CLI was waited for, after which its pid can belong to another process.
+    reaped: bool,
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     deadline: Instant,
@@ -40,6 +46,22 @@ impl Running {
         talk: bool,
         deadline: Instant,
     ) -> io::Result<Self> {
+        Self::spawn(call, extra, talk, false, deadline)
+    }
+
+    /// Starts `call` as `start` does with `talk`, reading what it writes to stderr as lines of
+    /// its output too, as Python's `stderr=STDOUT`.
+    pub(super) fn start_merged(call: &Call, extra: &[&str], deadline: Instant) -> io::Result<Self> {
+        Self::spawn(call, extra, true, true, deadline)
+    }
+
+    fn spawn(
+        call: &Call,
+        extra: &[&str],
+        talk: bool,
+        merged: bool,
+        deadline: Instant,
+    ) -> io::Result<Self> {
         let (program, words) = call
             .argv
             .split_first()
@@ -52,23 +74,30 @@ impl Running {
             .envs(&call.env)
             .current_dir(&call.cwd)
             .stdin(if talk { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        // A session of its own, as Python's `start_new_session`, so its group can be killed.
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() == -1 {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
+            // Never `pre_exec`, which makes `spawn` fork. macOS can abort the fork of a process
+            // with threads before it runs the CLI, and `spawn` reports that as a start.
+            .process_group(0);
+        let merged_output = if merged {
+            let (reader, writer) = io::pipe()?;
+            command.stdout(writer.try_clone()?).stderr(writer);
+            Some(reader)
+        } else {
+            command.stdout(Stdio::piped()).stderr(Stdio::null());
+            None
+        };
         let mut child = command.spawn()?;
+        // The command holds the write end of a merged pipe, which would keep it from ever ending.
+        drop(command);
         let stdin = child.stdin.take();
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("no stdout"))?;
+        let stdout: Box<dyn Read + Send> = match merged_output {
+            Some(reader) => Box::new(reader),
+            None => Box::new(
+                child
+                    .stdout
+                    .take()
+                    .ok_or_else(|| io::Error::other("no stdout"))?,
+            ),
+        };
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
@@ -76,7 +105,11 @@ impl Running {
             loop {
                 raw.clear();
                 match reader.read_until(b'\n', &mut raw) {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) => break,
+                    Err(e) => {
+                        eprintln!("pullman-host: a CLI's output could not be read: {e}");
+                        break;
+                    }
                     Ok(_) => {
                         let line = String::from_utf8_lossy(&raw)
                             .trim_end_matches(['\r', '\n'])
@@ -90,6 +123,7 @@ impl Running {
         });
         Ok(Self {
             child,
+            reaped: false,
             stdin,
             lines,
             deadline,
@@ -108,11 +142,32 @@ impl Running {
 
     /// Returns the CLI's next line, or None once it closed its output.
     pub(super) fn recv(&self) -> Result<Option<String>, TimedOut> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
+        self.recv_by(self.deadline)
+    }
+
+    /// Returns the CLI's next line as `recv` does, giving up at `by` if that comes first.
+    pub(super) fn recv_by(&self, by: Instant) -> Result<Option<String>, TimedOut> {
+        let left = by
+            .min(self.deadline)
+            .saturating_duration_since(Instant::now());
         match self.lines.recv_timeout(left) {
             Ok(line) => Ok(Some(line)),
             Err(RecvTimeoutError::Timeout) => Err(TimedOut),
             Err(RecvTimeoutError::Disconnected) => Ok(None),
+        }
+    }
+
+    /// Waits until `by` for the CLI to exit, and returns whether it exited with success. Kills
+    /// what the CLI left running in its group.
+    pub(super) fn succeeded(&mut self, by: Instant) -> Result<bool, TimedOut> {
+        loop {
+            if self.reaped || self.exited() {
+                return Ok(self.end().is_ok_and(|status| status.success()));
+            }
+            if Instant::now() >= by {
+                return Err(TimedOut);
+            }
+            thread::sleep(EXIT_POLL);
         }
     }
 
@@ -124,15 +179,32 @@ impl Running {
         }
         Ok(out.join("\n"))
     }
+
+    /// Whether the CLI exited, without waiting for it, so its pid stays taken.
+    fn exited(&self) -> bool {
+        let mut info = MaybeUninit::<libc::siginfo_t>::zeroed();
+        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        let asked = unsafe { libc::waitid(libc::P_PID, self.child.id(), info.as_mut_ptr(), flags) };
+        // Left at zero while the CLI still runs.
+        asked == 0 && unsafe { info.assume_init().si_signo } != 0
+    }
+
+    /// Kills the CLI's whole group and returns how the CLI exited.
+    fn end(&mut self) -> io::Result<ExitStatus> {
+        // Only before the first wait, or the signal could reach another process's group.
+        if !self.reaped
+            && let Ok(pid) = i32::try_from(self.child.id())
+        {
+            unsafe { libc::killpg(pid, libc::SIGKILL) };
+        }
+        self.reaped = true;
+        self.child.wait()
+    }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // Before the wait, so the group's id cannot have passed to another process yet.
-        if let Ok(pid) = i32::try_from(self.child.id()) {
-            unsafe { libc::killpg(pid, libc::SIGKILL) };
-        }
-        let _ = self.child.wait();
+        let _ = self.end();
     }
 }
 
@@ -164,6 +236,7 @@ fn executable(path: &Path) -> bool {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::cell::Cell;
     use std::env;
     use std::fs;
     use std::process;
@@ -215,6 +288,53 @@ pub(super) mod tests {
         drop(running);
         assert!(until(|| gone(child)), "the CLI's child outlived it");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_merged_cli_gives_its_stderr_as_lines_and_tells_how_it_exited() {
+        let dir = env::temp_dir();
+        for (code, ok) in [(0, true), (3, false)] {
+            let call = Call {
+                argv: vec![
+                    "/bin/sh".into(),
+                    "-c".into(),
+                    format!("echo out; echo err >&2; exit {code}"),
+                ],
+                env: HashMap::new(),
+                cwd: dir.clone(),
+            };
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let mut running = Running::start_merged(&call, &[], deadline).unwrap();
+            assert_eq!(running.output(), Ok("out\nerr".to_string()));
+            for _ in 0..2 {
+                assert_eq!(running.succeeded(deadline), Ok(ok));
+            }
+        }
+    }
+
+    #[test]
+    fn a_cli_is_started_without_forking_the_host() {
+        thread_local! {
+            static FORKS: Cell<u32> = const { Cell::new(0) };
+        }
+        // Runs in the thread that forks, so a test beside this one is never counted.
+        extern "C" fn count() {
+            FORKS.set(FORKS.get() + 1);
+        }
+        assert_eq!(unsafe { libc::pthread_atfork(Some(count), None, None) }, 0);
+        let call = Call {
+            argv: vec!["/bin/sh".into(), "-c".into(), "echo out".into()],
+            env: HashMap::from([("PATH".to_string(), "/bin".to_string())]),
+            cwd: env::temp_dir(),
+        };
+        let deadline = Instant::now() + Duration::from_secs(60);
+        for running in [
+            Running::start(&call, &[], false, deadline),
+            Running::start_merged(&call, &[], deadline),
+        ] {
+            assert_eq!(running.unwrap().output(), Ok("out".to_string()));
+        }
+        assert_eq!(FORKS.get(), 0);
     }
 
     #[test]
