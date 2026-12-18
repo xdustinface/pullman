@@ -92,11 +92,11 @@ Do not narrate progress of your own, and do not poll. The run reports itself thr
 
 ## How the loop works
 
-Triage picks the review shape. Then each cycle runs review (finders, then a judge), a fixer for any blockers, the verdict once review is clean, and the gate once the verdict says `READY`. Cycles 1 and 2 fix every blocker. From cycle 3 the review is one Sonnet agent looking for `critical` defects only, only those are fixed, and a commit message never holds a run. Every reviewer starts on a clean, byte-identical prompt.
+Triage picks the review shape unless you pinned both depth and strength. A `deep` review starts directly with area classification because its model tiers are fixed. Each cycle runs review (finders, then a judge), a fixer for any blockers, the verdict once review is clean, and the gate once the verdict says `READY`. Cycles 1 and 2 fix every blocker. From cycle 3 the review is one Sonnet agent looking for `critical` defects only, only those are fixed, and a commit message never holds a run. Every reviewer starts on a clean, byte-identical prompt.
 
 ## Review by a bot on GitHub
 
-**On a repository whose pull requests a review bot reviews, the run takes that bot's review instead of running its own.** No triage, finders, judge or verdict agent runs. Each cycle waits for the bot's check run on the pushed head, then one Opus agent checks every open review item against the code and marks it fix, reject or ask. Fixes go to the usual fixer, whose push asks the bot for its next review. The bot's approval stands in for the verdict, and the gate is the pull request's CI on GitHub.
+**On a repository whose pull requests a review bot reviews, the run takes that bot's review instead of running its own.** No local triage, classifier, finders, judge or verdict agent runs. Each cycle waits for the bot's check run on the pushed head, then one Opus agent checks every open review item against the code and marks it fix, reject or ask. Fixes go to the usual fixer, whose push asks the bot for its next review. The bot's approval stands in for the verdict, and the gate is the pull request's CI on GitHub.
 
 The repository's Pullman config turns it on, with a `[github.review_bot]` table naming the bot, its check run, bots to read beside it, CI checks to leave out, and the comment that asks it to review. Prologue step 2 reads it and turns it into `args.reviewBot` with `gate: 'ci'`. Without the table, the run reviews locally.
 
