@@ -166,7 +166,10 @@ function accountsPane() {
       + `<button class="rbtn" data-acct="add" data-provider="${esc(q.id)}" aria-label="Add ${esc(q.label)} account"`
       + ` title="Opens ${esc(q.label)}'s own sign-in in your browser">Add account</button></div>`
       + (flow && flow.provider === q.id && !flow.account ? signInFold(flow, q.label, "") : "")
-      + q.views.map(v => accountCard(v, keys, t, flow)).join("") + `</section>`;
+      + (q.views.length ? q.views.map(v => accountCard(v, keys, t, flow)).join("")
+        : `<div class="ax"><div class="who"><span class="st">No ${esc(q.label)} account yet. Add one to start`
+          + ` ${esc(q.label)} sessions. Pullman never uses the login your terminal has.</span></div></div>`)
+      + `</section>`;
   }).join("");
 }
 

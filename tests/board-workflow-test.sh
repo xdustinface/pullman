@@ -5,6 +5,8 @@ set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 WORK=$(mktemp -d)
+# The homes checks below point Claude at, each with an account to start it on.
+for home in bringback-home h2 h3 h4 h5 home replay/home; do add_test_account "$WORK/$home"; done
 
 # Every snippet adopts a throwaway state directory and the `rocket` board name.
 py() {
@@ -1724,20 +1726,20 @@ states[work.id] = accounts.SIGNED_OUT
 print('out', switch(work.id).startswith('refused: work@example.org is signed out'), m.last_switch())
 del states[work.id]
 said = switch(work.id)
-print('switch', store.in_use('claude').account.id == work.id, m.pending()['account'], m.pending()['sessions'], '3 running sessions' in said)
+print('switch', accounts.in_use('claude').account.id == work.id, m.pending()['account'], m.pending()['sessions'], '3 running sessions' in said)
 record = m.last_switch()
-print('record', record['account'], '|', record['previous'], record['at'] >= store.in_use('claude').switched_at)
+print('record', record['account'], '|', record['previous'], record['at'] >= accounts.in_use('claude').switched_at)
 print('same', 'already' in switch(work.id), m.last_switch() == record)
 print('gone', switch('claude-ffffff'))
 provider = types.SimpleNamespace(refresh=lambda: True)
 print('refresh', account_action(provider, {'op': 'refresh'}).message)
-(store.root() / 'accounts.json').unlink(); store.delete_home(work)
+store.drop(work)
 m._path().unlink(); m._switch_path().unlink()
 ")
 expect "out True None" "an account that is signed out is refused, and nothing is recorded"
 expect "switch True work@example.org ['rocket-pr-1', 'rocket-pr-2', 'rocket-work-abcd'] True" \
 	"a switch owes every running session a move, in a terminal or a driver, and says how many"
-expect "record work@example.org | Claude's own login True" \
+expect "record work@example.org | test@example.org True" \
 	"the board's record is never older than the shared one, so it does not take on its own switch"
 expect "same True True" "switching to the account already in use changes nothing"
 expect "gone refused: that account is not in the list any more" "an account removed meanwhile is refused"
@@ -1760,27 +1762,27 @@ class Engine:
 backends.current = lambda: Engine()
 board = Drivers()
 board.add('rocket-pr-2', types.SimpleNamespace(state=lambda: 'idle', agent='claude'))
-def ask(provider='claude', previous=\"Claude's own login\"):
+def ask(provider='claude', previous='old@example.org'):
     try:
         result, moving = take_host_switch(provider, previous, board)
         return f'{moving} {result.message}'
     except ActionError as exc:
         return 'refused: ' + str(exc)
 print('none', ask())
-store.use(work)
+store.use(work, own_login=False)
 print('asked', ask())
 print('moves', m.pending()['account'], m.pending()['sessions'], m.last_switch()['previous'])
 print('again', ask(previous='someone else'), m.last_switch()['previous'])
 print('codex', ask('codex'))
 print('unknown', ask('nope'))
-(store.root() / 'accounts.json').unlink(); store.delete_home(work)
+store.drop(work)
 m._path().unlink(); m._switch_path().unlink()
 ")
 expect "none refused: no switch was made" "a board asked before any switch was made moves nothing"
 expect "asked 2 switched to work@example.org. New sessions start on it now, and the 2 running sessions move over one by one as each finishes what it is doing" \
 	"the host's ask owes every running session of the board a move, and says how many"
-expect "moves work@example.org ['rocket-pr-1', 'rocket-pr-2'] Claude's own login" "named after the account switched to and the one left"
-expect "again 2 already moving to work@example.org Claude's own login" \
+expect "moves work@example.org ['rocket-pr-1', 'rocket-pr-2'] old@example.org" "named after the account switched to and the one left"
+expect "again 2 already moving to work@example.org old@example.org" \
 	"asked again, or after the board took the switch on itself, it keeps the move it has"
 expect "codex refused: no switch was made" "an agent nobody switched is left alone"
 expect "unknown refused: unknown agent" "and an agent the board does not know is refused"
@@ -2654,6 +2656,8 @@ from pullman import account_mover, sessions, workflow, account_moves as m
 from pullman.accounts import store
 from pullman.drivers import Drivers
 m._path().unlink(missing_ok=True); m._switch_path().unlink(missing_ok=True)
+listing = store.root() / 'accounts.json'
+held = listing.read_text()
 at = 5000.0
 rows = [{'pid': 10, 'ppid': 1, 'command': 'bash', 'started': 4000.0},
         {'pid': 20, 'ppid': 1, 'command': 'bash', 'started': 6000.0}]
@@ -2678,7 +2682,7 @@ print('once', m.pending()['sessions'], m.pending()['moved'])
 m.record_switch('home', 'work', now=at + 100)
 switched(work.id, at + 50)
 print('older', m.last_switch()['account'])
-switched('claude', at + 200)
+switched('$PULLMAN_TEST_ACCOUNT', at + 200)
 print('own', m.last_switch()['account'], '|', m.last_switch()['previous'])
 live.append(sessions.Session(name='rocket-pr-909', pr='909', kind='main', touched=0.0))
 workflow.directory().mkdir(parents=True, exist_ok=True)
@@ -2690,18 +2694,17 @@ m.process_table = lambda: None
 m.record_switch('home', 'work', now=at + 300)
 switched(work.id, at + 400)
 print('blind', m.last_switch()['at'])
-listing = store.root() / 'accounts.json'
 listing.write_text('{')
 account_mover.adopt_outside_switch(server, Engine(), live, rows, 'claude')
 print('torn', m.last_switch()['at'])
-listing.unlink(); store.delete_home(work)
+listing.write_text(held); store.delete_home(work)
 ")
 expect "none None" "with no switch ever made nothing is owed"
 expect "taken work@example.org 5000.0 True work@example.org ['rocket-pr-1']" \
 	"a newer switch is taken on, and only the sessions started before it are owed a move"
 expect "once [] ['rocket-pr-1']" "and taken on once, not again on every poll"
 expect "older home" "a switch older than the board's own record is not taken on, so its own switch is never doubled"
-expect "own Claude's own login | home" "a switch back to the terminal's own login is named as that, and the account left is kept"
+expect "own test@example.org | home" "a switch back to the first account is named by it, and the account left is kept"
 expect "unread ['rocket-pr-1', 'rocket-pr-909']" "a session whose record cannot be read is owed the move too"
 expect "blind 5300.0" "a process table that could not be read takes nothing on yet, so the next poll tries again"
 expect "torn 5300.0" "and an unreadable account list changes nothing"

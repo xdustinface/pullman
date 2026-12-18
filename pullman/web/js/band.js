@@ -426,25 +426,30 @@ function unitAccount(p) {
   return { v: pending || p.views.find(x => x.active) || p.views[0], pending: !!pending };
 }
 
+/* What a provider with no account says, since no session of it can start. */
+const noAccountText = p => `No ${p.label} account is added yet, so no ${p.label} session can start. Add one under Add and manage accounts`;
+
 /* One provider on the status bar, always the same width: its mark, the account, the limit
    nearest its end by name and number, and under them a segment per limit. `alert` marks it when
-   the board has something to say about the account, and `checking` while the accounts are read. */
+   the board has something to say about the account, and `checking` while the accounts are read.
+   A provider with no account says so in place of an account. */
 function accountUnit(p, t, alert, checking) {
   const { v, pending } = unitAccount(p);
-  const lead = tightest(v, true);
-  const dead = v.state === "signed_out" || v.state === "no_plan";
-  const say = pending ? "switching…" : v.state === "signed_out" ? "signed out" : v.state === "no_plan" ? "no paid plan"
-    : lead ? "" : "no numbers yet";
+  const lead = v && tightest(v, true);
+  const dead = !v || v.state === "signed_out" || v.state === "no_plan";
+  const say = pending ? "switching…" : !v ? "no account" : v.state === "signed_out" ? "signed out"
+    : v.state === "no_plan" ? "no paid plan" : lead ? "" : "no numbers yet";
   const tone = dead ? "bad" : lead ? accountTone(lead.pct) : "";
-  const out = !pending && (v.blocked || dead || alert);
-  const cls = ["pu", tone, out ? "out" : "", pending ? "busy" : "", !pending && v.stale ? "stale" : "",
+  const out = !pending && (dead || v.blocked || alert);
+  const cls = ["pu", tone, out ? "out" : "", pending ? "busy" : "", !pending && v && v.stale ? "stale" : "",
     ACCOUNT_OPEN && ACCOUNT_FOR === p.id ? "open" : ""]
     .filter(Boolean).join(" ");
-  const segs = v.limits.map(l => `<i class="${accountTone(l.pct)}"><b style="width:${l.pct}%"></b></i>`).join("");
-  const label = `${p.label}, ${v.name}: ${say || `${lead.label} ${lead.pct}% used`}. Click for every ${p.label} account`;
+  const segs = v ? v.limits.map(l => `<i class="${accountTone(l.pct)}"><b style="width:${l.pct}%"></b></i>`).join("") : "";
+  const label = v ? `${p.label}, ${v.name}: ${say || `${lead.label} ${lead.pct}% used`}. Click for every ${p.label} account`
+    : noAccountText(p);
   return `<button class="${cls}" data-unit="${esc(p.id)}" data-k="unit:${esc(p.id)}" aria-expanded="${ACCOUNT_OPEN && ACCOUNT_FOR === p.id}"`
     + ` aria-label="${esc(label)}">${providerLogo(p.id, p.label)}<span class="pu-b"><span class="pu-t">`
-    + `<span class="who">${esc(v.name.split("@")[0])}</span>`
+    + (v ? `<span class="who">${esc(v.name.split("@")[0])}</span>` : "")
     + (checking ? `<span class="spin" aria-hidden="true">${REFRESH_SVG}</span>` : "")
     + (say ? `<span class="say">${say}</span>`
       : `<span class="lead"><span class="k">${esc(limitShort(lead.key))}</span><b>${lead.pct}%</b></span>`)
@@ -458,6 +463,7 @@ function accountHoverHTML(id) {
   const p = data && accountProviders(data, t).find(q => q.id === id);
   if (!p) return "";
   const { v } = unitAccount(p);
+  if (!v) return `<div class="hh">${providerLogo(p.id, p.label)}<b>${esc(p.label)}</b></div><p class="hn bad">${esc(noAccountText(p))}</p>`;
   const lead = tightest(v, true);
   const [tone, note] = accountNote(v, t);
   const rows = v.limits.map(l => `<div class="hl${l === lead ? " lead" : ""}"><span class="k">${esc(l.label)}</span>`

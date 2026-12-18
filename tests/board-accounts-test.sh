@@ -9,6 +9,9 @@ set -u
 # shellcheck source=tests/fixtures/agent-fakes.sh
 . "$(dirname "$0")/fixtures/agent-fakes.sh"
 
+# These checks add every account themselves, from none.
+rm -r "$HOME/.local/share/pullman"
+
 probe() {
     local what="$1" script="$2" out
     out=$(PYTHONPATH="$BOARD" python3 -c "$HARNESS
@@ -102,15 +105,15 @@ section "adding"
 probe "an added account gets a private folder of its own and keeps its name once signed out" '
 added = accounts.add("claude", signs_in_as("work@example.org"))
 same(added.home.stat().st_mode & 0o777, 0o700, "mode")
-same([a.id for a in accounts.listed("claude")], ["claude", added.id], "listed")
+same([a.id for a in accounts.listed("claude")], [added.id], "listed, without the own login")
 same((home / ".claude/.login").read_text(), "own@example.org", "the own login")
 (added.home / ".login").unlink()
-report = accounts.check(accounts.listed("claude")[1])
+report = accounts.check(accounts.listed("claude")[0])
 same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out")
 # A login in the environment signs in the own login, never an added account.
 for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_MANTLE"):
     os.environ[name] = "1"
-    report = accounts.check(accounts.listed("claude")[1])
+    report = accounts.check(accounts.listed("claude")[0])
     same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside " + name)
     own = claude.login(None)
     same((own.plan, own.identity), ("API billing", ""), "the own login by " + name)
@@ -118,7 +121,7 @@ for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_MANTLE")
 # Nor does a variable that points Claude at the own login, which a failed add leaves signed in.
 for folder in ("", str(home / ".claude")):
     os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = folder
-    report = accounts.check(accounts.listed("claude")[1])
+    report = accounts.check(accounts.listed("claude")[0])
     same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside the own login")
     refused(lambda: accounts.add("claude", lambda provider, account: None), "nobody signed in")
     same((home / ".claude/.login").exists(), True, "the own login after a failed add")
@@ -127,7 +130,7 @@ del os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"]
 profile = home / ".config/anthropic/profile"
 profile.parent.mkdir(parents=True)
 profile.touch()
-report = accounts.check(accounts.listed("claude")[1])
+report = accounts.check(accounts.listed("claude")[0])
 same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside a profile")
 (home / ".claude/.login").rename(home / ".claude/away")
 same(claude.login(None).plan, "API billing", "the own login by a profile")
@@ -135,13 +138,13 @@ same(claude.login(None).plan, "API billing", "the own login by a profile")
 profile.unlink()
 # Nor does the project the caller stands in.
 os.chdir(home / "checkout")
-report = accounts.check(accounts.listed("claude")[1])
+report = accounts.check(accounts.listed("claude")[0])
 same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out in a checkout")
 accounts.sign_in_again(added, signs_in_as("work@example.org"))
 same(accounts.check(added).state, accounts.OK, "signed in again")
-known = accounts.listed("claude")[1]
+known = accounts.listed("claude")[0]
 (added.home / ".status.json").write_text(json.dumps({"email": None}))
-same((accounts.check(known).account, accounts.listed("claude")[1]), (known, known), "kept beside an unnamed login")
+same((accounts.check(known).account, accounts.listed("claude")[0]), (known, known), "kept beside an unnamed login")
 (added.home / ".status.json").unlink()
 print("ok")'
 
@@ -153,7 +156,8 @@ def walked_away(provider, account):
     raise KeyboardInterrupt
 refused(lambda: accounts.add("claude", lambda provider, account: None), "nobody signed in")
 refused(lambda: accounts.add("claude", signs_in_as("work@example.org")), "already added")
-refused(lambda: accounts.add("claude", signs_in_as("own@example.org")), "already added")
+# The account the terminal is signed in to gets a sign-in of its own.
+accounts.remove(accounts.add("claude", signs_in_as("own@example.org")))
 try:
     accounts.add("claude", walked_away)
 except KeyboardInterrupt:
@@ -188,7 +192,7 @@ own = home / ".claude"
 (own / "backups").mkdir()
 (home / ".claude.json").write_text(json.dumps({"theme": "dark", "oauthAccount": {"emailAddress": "own@example.org"},
     "projects": {"/repo": {"hasTrustDialogAccepted": True, "lastCost": 3}}}))
-work = accounts.listed("claude")[1]
+work = accounts.listed("claude")[0]
 accounts.prepare(work)
 same(sorted(p.name for p in work.home.iterdir() if p.is_symlink()),
     ["file-history", "plans", "projects", "session-env", "sessions", "settings.json", "tasks"], "linked")
@@ -232,7 +236,7 @@ for path, text in before.items():
 print("ok")'
 
 probe "a state file Claude is rewriting, or one that cannot be read, is left alone" '
-work = accounts.listed("claude")[1]
+work = accounts.listed("claude")[0]
 path, lock = work.home / ".claude.json", work.home / ".claude.json.lock"
 before = path.read_text()
 (home / ".claude.json").write_text(json.dumps({"theme": "light"}))
@@ -250,22 +254,25 @@ print("ok")'
 
 section "the account in use"
 
-probe "sessions start on the picked account, and on the own login until one is picked" '
+probe "sessions start on the picked account, and on the first one added until one is picked" '
 from pullman.actions import claude as launch, haiku
 from pullman.actions.common import ActionError
 from pullman import sessions, state
 sessions.adopt("rocket")
 state.adopt(home / "state")
-work = accounts.listed("claude")[1]
-same((store.in_use("claude").account.id, store.in_use("claude").switched_at), ("claude", None), "at first")
-accounts.use(store.default("claude"))
-same(store.in_use("claude").switched_at, None, "picking the one in use again is no switch")
-same("CLAUDE_CONFIG_DIR=" in launch._claude_launch("main"), False, "the own login")
-same("-u CLAUDE_CONFIG_DIR" in launch._claude_launch("main"), True, "an inherited folder")
+work = accounts.listed("claude")[0]
+now = accounts.in_use("claude")
+same((now.account.id, now.switched_at), (work.id, None), "at first")
 accounts.use(work)
-now = store.in_use("claude")
-same((now.account.id, now.switched_at > 0), (work.id, True), "picked")
+same(accounts.in_use("claude").switched_at, None, "picking the one in use again is no switch")
 same(f"claude-account.sh {work.id} claude" in launch._claude_launch("main"), True, "a terminal session")
+spare = accounts.add("claude", signs_in_as("spare@example.org"))
+refused(lambda: accounts.remove(work), "is in use")
+accounts.use(spare)
+now = accounts.in_use("claude")
+same((now.account.id, now.switched_at > 0), (spare.id, True), "picked")
+accounts.use(work)
+accounts.remove(spare)
 argv = launch.claude_argv("main", None, "rocket-pr-1")
 same(argv[argv.index("sh") + 2:][:2], [work.id, "claude"], "an agent view session")
 asked = home / "asked"
@@ -286,17 +293,11 @@ same([n for n in (*claude.login_env, "CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR"
 same([n for n in claude.login_env if n in ran], [], "logins the shell exports")
 for name in claude.login_env:
     del os.environ[name]
-refused(lambda: accounts.remove(work), "is in use")
-# A board started inside one of its own sessions inherits that account, which is not the own login.
-os.environ["CLAUDE_CONFIG_DIR"] = str(work.home)
-os.environ["ANTHROPIC_CONFIG_DIR"] = str(work.home / "anthropic")
-accounts.use(store.default("claude"))
-same(launch.account_words(), [], "an inherited account folder")
-same(claude.login(None).email, "own@example.org", "who the own login is")
-os.environ["CLAUDE_CONFIG_DIR"] = str(home / "custom")
-same(launch.account_words(), ["CLAUDE_CONFIG_DIR=" + str(home / "custom")], "a folder the operator picked")
-del os.environ["CLAUDE_CONFIG_DIR"], os.environ["ANTHROPIC_CONFIG_DIR"]
-accounts.use(work)
+# Neither a board started inside a session nor a folder the shell picks moves a session off it.
+for inherited in (work.home / "other", home / "custom"):
+    os.environ["CLAUDE_CONFIG_DIR"] = str(inherited)
+    same(launch.account_words()[-1], work.id, "beside " + str(inherited))
+del os.environ["CLAUDE_CONFIG_DIR"]
 shutil.move(work.home, home / "away")
 try:
     launch._claude_launch("main")
@@ -313,7 +314,6 @@ try:
 except ActionError as exc:
     same(str(listing) in str(exc), True, str(exc))
 listing.write_text(good)
-accounts.use(store.default("claude"))
 print("ok")'
 
 probe "Codex sessions start on the picked Codex account, which shares everything but the login" '
@@ -334,7 +334,7 @@ same(sorted(p.name for p in other.home.iterdir() if p.is_symlink()), ["archived_
 same(f"env -u CODEX_HOME CODEX_HOME={own} codex" in launch._codex_launch(), True, "the own login")
 accounts.use(other)
 same(f"codex-account.sh {other.id} codex" in launch._codex_launch(resume="x"), True, "a terminal session")
-same("claude-account.sh" in launch._claude_launch("main"), False, "a Claude session")
+same(other.id in launch._claude_launch("main"), False, "a Claude session")
 class Started:
     def launch(self, *args, **kwargs): return kwargs
 asked = launch.launch_driver(Started(), launch.Launch("1", "main", "codex", home, None))
@@ -356,7 +356,7 @@ same((own / "config.toml").exists(), True, "the own settings")
 print("ok")'
 
 probe "an account no session could run on is refused, and the one in use stays" '
-work = accounts.listed("claude")[1]
+work = accounts.listed("claude")[0]
 (work.home / ".login").rename(work.home / ".away")
 refused(lambda: accounts.use(work), "is signed out")
 (work.home / ".away").rename(work.home / ".login")
@@ -365,7 +365,7 @@ refused(lambda: accounts.use(work), "no paid plan")
 (work.home / ".status.json").unlink()
 os.environ["FAKE"] = "garbled"
 refused(lambda: accounts.use(work), "could not be checked")
-same(store.in_use("claude").account.id, "claude", "in use")
+same(accounts.in_use("claude").account.id, work.id, "in use")
 print("ok")'
 
 section "checks"
@@ -374,44 +374,44 @@ probe "checks are kept for every board, an old one is run again, and a failed on
 import fcntl, time
 from pullman.accounts import checks
 from pullman.providers.accounts import AccountsProvider
-work = accounts.listed("claude")[1]
+work = accounts.listed("claude")[0]
 provider = AccountsProvider()
 panel = provider.read()
 same(panel["checking"] and not provider.refresh(), True, "a first look starts a check")
 provider.checker._thread.join()
 (store.root() / "checks.json").unlink()
-same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 4, "before any check")
+same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 3, "before any check")
 checks.run_round(force=True)
 first = checks.read()
 same(sorted(first), sorted(a.id for a in accounts.listed()), "checked")
-now = first["claude"]["checked_at"]
+now = first[work.id]["checked_at"]
 same(checks.due(now + 10), [], "fresh")
-same([a.id for a in checks.due(now + 400)], ["claude", "codex"], "the accounts in use")
-same(len(checks.due(now + 1000)), 4, "all of them")
+same([a.id for a in checks.due(now + 400)], [work.id, "codex"], "the accounts in use")
+same(len(checks.due(now + 1000)), 3, "all of them")
 os.environ["FAKE"] = "exit"
 checks.run_round(force=True)
-kept = checks.read()["claude"]
-same((kept["usage"], "closed before" in kept["error"]), (first["claude"]["usage"], True), "a failed check")
+kept = checks.read()[work.id]
+same((kept["usage"], "closed before" in kept["error"]), (first[work.id]["usage"], True), "a failed check")
 del os.environ["FAKE"]
-(home / ".claude/.login").rename(home / ".claude/.away")
+(work.home / ".login").rename(work.home / ".away")
 checks.run_round(force=True)
-gone = checks.read()["claude"]
-same((gone["state"], gone["email"], gone["plan"]), ("signed_out", "own@example.org", "Max 20x"), "signed out")
-(home / ".claude/.login").write_text("other@example.org")
+gone = checks.read()[work.id]
+same((gone["state"], gone["email"], gone["plan"]), ("signed_out", "work@example.org", "Max 20x"), "signed out")
+(work.home / ".login").write_text("other@example.org")
 os.environ["FAKE"] = "exit"
 checks.run_round(force=True)
-same((checks.read()["claude"]["email"], checks.read()["claude"]["usage"]), ("other@example.org", None), "somebody else")
+same((checks.read()[work.id]["email"], checks.read()[work.id]["usage"]), ("other@example.org", None), "somebody else")
 del os.environ["FAKE"]
-(home / ".claude/.away").rename(home / ".claude/.login")
+(work.home / ".away").rename(work.home / ".login")
 held = os.open(store.root() / "checks.lock", os.O_RDWR)
 fcntl.flock(held, fcntl.LOCK_EX)
 checks.run_round(force=True)
-same(checks.read()["claude"]["email"], "other@example.org", "another board is checking")
+same(checks.read()[work.id]["email"], "other@example.org", "another board is checking")
 os.close(held)
 checks.run_round(force=True)
 row = AccountsProvider().read()["providers"][0]
-same((row["id"], row["in_use"], row["accounts"][0]["email"], row["accounts"][0]["is_default"]),
-    ("claude", "claude", "own@example.org", True), "panel")
+same((row["id"], row["in_use"], [(a["id"], a["email"], a["is_default"]) for a in row["accounts"]]),
+    ("claude", work.id, [(work.id, "work@example.org", False)]), "panel")
 same("identity" in row["accounts"][0], False, "the identity stays out")
 (store.root() / "checks.json").write_text("{")
 same(checks.read(), {}, "a torn cache")
@@ -430,7 +430,7 @@ fcntl.flock(held, fcntl.LOCK_EX)
 board = AccountsProvider()
 panel = board.read()
 same((board.checker.running(), panel["checking"], (store.root() / "checks.json").exists()), (False, False, False), "under a host")
-same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 4, "still read")
+same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 3, "still read")
 os.close(held)
 same(board.read()["checking"], True, "on its own again")
 board.checker._thread.join()
@@ -500,12 +500,12 @@ print("ok")'
 section "removing"
 
 probe "removing an account signs it out and deletes its folder, but nothing its links point to" '
-work = accounts.listed("claude")[1]
+work = accounts.listed("claude")[0]
 shared = home / ".claude/projects"
 (work.home / "projects/talk.jsonl").write_text("{}")
 os.environ["FAKE"] = "stuck"
 refused(lambda: accounts.remove(work), "could not be signed out")
-same((work.home.exists(), accounts.listed("claude")[1].id), (True, work.id), "kept while still signed in")
+same((work.home.exists(), accounts.listed("claude")[0].id), (True, work.id), "kept while still signed in")
 del os.environ["FAKE"]
 # A session keeps the account it started on until it is moved. `ps` lists its environment.
 listing = home / "bin/ps"
@@ -530,8 +530,23 @@ same((work.home.exists(), (shared / "talk.jsonl").exists()), (False, True), "fol
 same((home / ".claude/.login").exists(), True, "the own login")
 if "claude auth logout " + work.id not in (home / "heard").read_text():
     raise SystemExit("it was not signed out")
-same([a.id for a in accounts.listed("claude")], ["claude"], "listed")
+same([a.id for a in accounts.listed("claude")], [], "listed")
 refused(lambda: accounts.remove(store.default("claude")), "leaves it alone")
+# With none left no session starts, and the page still offers to add one.
+from pullman import sessions, state
+from pullman.actions import claude as launch
+from pullman.actions.common import ActionError
+from pullman.providers.accounts import AccountsProvider
+sessions.adopt("rocket")
+state.adopt(home / "state")
+same(accounts.in_use("claude"), None, "in use")
+try:
+    launch._claude_launch("main")
+    raise SystemExit("a session started with no account")
+except ActionError as exc:
+    same("no Claude account is added yet" in str(exc), True, str(exc))
+row = AccountsProvider().read()["providers"][0]
+same((row["id"], row["in_use"], row["accounts"]), ("claude", None, []), "panel")
 print("ok")'
 
 probe "an account whose folder is gone can be signed in again, and still be removed" '
@@ -630,6 +645,7 @@ same(homes("claude"), had, "removed again")
 print("ok")'
 
 SIGN_IN_AS=own@example.org probe "a refused code, an account already added and a cancel leave no account, no folder and no old check" "$PAGE"'
+own = accounts.add("claude", signs_in_as("own@example.org"))
 had = homes("claude"), accounts.listed()
 asked(op="add", provider="claude")
 until(lambda: page.sign_ins.shown()["takes_code"], "a code")
@@ -652,6 +668,7 @@ asked(op="add", provider="claude")
 until(lambda: len(homes("claude")) > len(had[0]), "a folder")
 page.close()
 same((homes("claude"), accounts.listed()), had, "left behind")
+accounts.remove(own)
 print("ok")'
 
 SIGN_IN_AS=page@example.org probe "Codex opens ChatGPT's own page, and an ended sign-in is renewed in place" "$PAGE"'
@@ -705,7 +722,7 @@ out=$(pullman --json)
 if python3 -c '
 import json, sys
 rows = json.load(sys.stdin)["accounts"]
-assert [r["state"] for r in rows] == ["ok"] * 4, rows
+assert [r["state"] for r in rows] == ["ok"] * 3, rows
 assert "identity" not in rows[0]["account"]
 ' <<<"$out"; then pass "--json lists the same accounts"; else fail "--json said: $out"; fi
 out=$(pullman use cli@example.org)
@@ -714,14 +731,15 @@ CLI_HOME=$(find "$HOME/.local/share/pullman/accounts/claude" -mindepth 1 -maxdep
 out=$(PYTHONPATH="$BOARD" python3 -m pullman claude --run --resume x 2>&1)
 [ "$out" = "ran --run --resume x $CLI_HOME" ] && pass "pullman claude runs Claude on the account in use, with its arguments" ||
     fail "pullman claude said: $out"
+SIGN_IN_AS=spare@example.org pullman add claude >/dev/null
 out=$(pullman remove cli@example.org) && fail "removed the account in use: $out" || pass "the account in use is not removed ($out)"
-pullman use claude >/dev/null
+pullman use spare@example.org >/dev/null
 out=$(PYTHONPATH="$BOARD" python3 -m pullman codex --run --resume x 2>&1)
 [ "$out" = "ran --run --resume x $HOME/.codex" ] && pass "pullman codex runs Codex on the account in use, with its own arguments" ||
     fail "pullman codex said: $out"
 out=$(pullman add claude) && fail "a sign-in that did not finish passed" || pass "a sign-in that did not finish fails ($out)"
 out=$(pullman remove nobody@example.org) && fail "an unknown account was removed" || pass "an unknown account is refused ($out)"
-out=$(pullman remove claude) && fail "removed the own login: $out" || pass "the terminal's own login is not removed ($out)"
+out=$(pullman remove claude) && fail "removed the own login: $out" || pass "the terminal's own Claude login is no account ($out)"
 printf 'terminal@example.org' >"$HOME/.codex/.login"
 out=$(SIGN_IN_AS=terminal@example.org pullman login terminal@example.org)
 [ "$out" = "pullman: signed in to terminal@example.org" ] && pass "the terminal's own login is found by its email" || fail "login said: $out"
@@ -735,6 +753,10 @@ fi
 printf 'own@example.org' >"$HOME/.codex/.login"
 out=$(pullman remove cli@example.org)
 [ "$out" = "pullman: removed cli@example.org" ] && pass "remove takes an email" || fail "remove said: $out"
+pullman remove spare@example.org >/dev/null
+out=$(PYTHONPATH="$BOARD" python3 -m pullman claude --run 2>&1) && fail "Claude ran with no account: $out" ||
+    { contains "no Claude account is added yet" <<<"$out" && pass "pullman claude refuses to run with no account" ||
+        fail "pullman claude said: $out"; }
 if contains "claude auth login" <"$HOME/heard" && contains "claude auth logout" <"$HOME/heard" &&
     ! contains "$HOME/checkout" <"$HOME/heard"; then
     pass "no sign-in, sign-out or check runs inside the project"

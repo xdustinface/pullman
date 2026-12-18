@@ -1,8 +1,8 @@
 """The accounts the operator added, in a list every board on the machine shares.
 
-Each added account has a folder under `root()`. The CLI's own folder is an account too, called
-after its provider. It is never stored, since it exists without Pullman and is not Pullman's to
-remove.
+Each added account has a folder under `root()`. For a provider with `Provider.own_login`, the
+CLI's own folder is an account too, called after its provider. It is never stored, since it
+exists without Pullman and is not Pullman's to remove.
 """
 
 from __future__ import annotations
@@ -78,23 +78,31 @@ class InUse:
     switched_at: float | None = None
 
 
-def in_use(provider: str) -> InUse:
-    """Returns the account in use, the CLI's own until another is picked.
+def in_use(provider: str, own_login: bool) -> InUse | None:
+    """Returns the account in use, or None when the provider has none.
 
-    Raises `UnreadableState`, since guessing would start a session on the wrong account.
+    That is the one picked. Until one is, it is the CLI's own login when `own_login`, else the
+    first one added. Raises `UnreadableState`, since guessing would start a session on the wrong
+    account.
     """
     picked = _read().get("in_use", {}).get(provider, {})
-    known = (a for a in added() if a.provider == provider and a.id == picked.get("id"))
-    return InUse(next(known, default(provider)), picked.get("at"))
+    mine = [a for a in added() if a.provider == provider]
+    known = next((a for a in mine if a.id == picked.get("id")), None)
+    if known is not None:
+        return InUse(known, picked.get("at"))
+    if own_login:
+        return InUse(default(provider), picked.get("at"))
+    return InUse(mine[0]) if mine else None
 
 
-def use(account: Account) -> None:
+def use(account: Account, own_login: bool) -> None:
     """Starts every later session of the account's provider on `account`, on every board.
 
     Picking the one in use again changes nothing, or boards would restart every session.
     """
     with _locked():
-        if in_use(account.provider).account.id == account.id:
+        current = in_use(account.provider, own_login)
+        if current is not None and current.account.id == account.id:
             return
         held = _read()
         picks = {
@@ -124,9 +132,14 @@ def save(account: Account) -> None:
 
 
 def drop(account: Account) -> None:
-    """Takes `account` off the list and deletes its folder."""
+    """Takes `account` off the list and deletes its folder, and drops it as the one picked."""
     with _locked():
-        _write([a for a in added() if a.id != account.id])
+        picks = {
+            provider: pick
+            for provider, pick in _read().get("in_use", {}).items()
+            if pick.get("id") != account.id
+        }
+        _write([a for a in added() if a.id != account.id], picks)
     delete_home(account)
 
 

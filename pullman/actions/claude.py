@@ -17,7 +17,6 @@ from functools import partial
 from pathlib import Path
 
 from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
-from ..accounts import store
 from ..agent_driver import AgentDriver, AgentError
 from ..config import ClaudeConfig, CodexConfig
 from ..drivers import Starting
@@ -121,10 +120,9 @@ def _env_guard(unset: tuple[str, ...]) -> str:
     )
 
 
-CLAUDE_ENV_GUARD = _env_guard(CLAUDE_ENV_UNSET)
 # `claude-account.sh` sets the account's variables itself. Leaving them out keeps the typed line
 # under the terminal's 1024-byte limit.
-ADDED_ACCOUNT_ENV_GUARD = _env_guard(SESSION_ENV_UNSET)
+CLAUDE_ENV_GUARD = _env_guard(SESSION_ENV_UNSET)
 
 
 def _conversation_path(cwd: Path, cid: str) -> Path:
@@ -368,12 +366,9 @@ def _claude_launch(
     if brief:
         extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
-    home = _account_home(agents.CLAUDE)
-    words = accounts.PROVIDERS[agents.CLAUDE].launch_words(home)
-    env += "".join(f" {shlex.quote(word)}" for word in words)
-    guard = CLAUDE_ENV_GUARD if home is None else ADDED_ACCOUNT_ENV_GUARD
+    env += "".join(f" {shlex.quote(word)}" for word in account_words())
     return (
-        f"{board_env()} {before}{guard}{env} {claude_cmd(mode)}{_model_flag(model)}"
+        f"{board_env()} {before}{CLAUDE_ENV_GUARD}{env} {claude_cmd(mode)}{_model_flag(model)}"
         f"{' ' + extra if extra else ''}"
     )
 
@@ -423,10 +418,10 @@ def account_words() -> list[str]:
 def _account_home(agent: str) -> Path | None:
     """Returns the folder of the account in use, ready for a launch, or None for the CLI's own.
 
-    Raises `ActionError`.
+    Raises `ActionError`, also when the agent has no account.
     """
     try:
-        account = store.in_use(agent).account
+        account = accounts.current(agent)
         accounts.prepare(account)
     except (accounts.ProviderError, UnreadableState) as exc:
         raise ActionError(str(exc), 409) from exc

@@ -530,8 +530,8 @@ function makeFixture(calm) {
     panels: {
       accounts: panelOf("accounts", "Accounts", {
         checking: false, providers: [
-          { id: "claude", label: "Claude", in_use: "claude", switched_at: null, accounts: [
-            account("claude", "one@example.com", "Max 20x", { is_default: true,
+          { id: "claude", label: "Claude", in_use: "claude-z9", switched_at: null, accounts: [
+            account("claude-z9", "one@example.com", "Max 20x", {
               usage: usage(2, [["Weekly", 44, d(4) + h(3)], ["Weekly, Fable", 93, d(4) + h(3), "Fable"]]) }),
             account("claude-a1", "two@example.com", "Max 5x", {
               usage: usage(6, [["5 hours", 12, h(2)], ["Weekly", 22, d(3) + h(20)], ["Weekly, Fable", 8, d(3) + h(20), "Fable"]]) }),

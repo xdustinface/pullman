@@ -62,6 +62,11 @@ class Report:
     subscribed_at: float | None = None
 
 
+def installed() -> list[str]:
+    """Returns the providers whose CLI is installed."""
+    return [name for name in PROVIDERS if name in agents.installed()]
+
+
 def listed(provider: str | None = None) -> list[Account]:
     """Returns every account of the installed providers, each provider's own login first.
 
@@ -70,10 +75,35 @@ def listed(provider: str | None = None) -> list[Account]:
     added = store.added()
     return [
         account
-        for name in PROVIDERS
-        if name in agents.installed() and provider in (None, name)
-        for account in (store.default(name), *(a for a in added if a.provider == name))
+        for name in installed()
+        if provider in (None, name)
+        for account in (
+            *((store.default(name),) if PROVIDERS[name].own_login else ()),
+            *(a for a in added if a.provider == name),
+        )
     ]
+
+
+def in_use(provider: str) -> store.InUse | None:
+    """Returns the account `provider`'s sessions start on, or None when it has none.
+
+    Raises `UnreadableState`.
+    """
+    return store.in_use(provider, PROVIDERS[provider].own_login)
+
+
+def current(provider: str) -> Account:
+    """Returns the account `provider`'s sessions start on.
+
+    Raises `ProviderError` when no account is added yet, and `UnreadableState`.
+    """
+    found = in_use(provider)
+    if found is None:
+        raise ProviderError(
+            f"no {PROVIDERS[provider].label} account is added yet. Add one in Settings, Accounts,"
+            f" or run `pullman accounts add {provider}`"
+        )
+    return found.account
 
 
 def identified(account: Account) -> Account:
@@ -158,7 +188,7 @@ def use(account: Account) -> Account:
     if report.state == UNKNOWN:
         raise ProviderError(f"{name(account)} could not be checked: {report.error}")
     prepare(account)
-    store.use(account)
+    store.use(account, PROVIDERS[account.provider].own_login)
     return account
 
 
@@ -206,11 +236,13 @@ def remove(account: Account) -> None:
     """Signs `account` out and deletes its folder. Conversations live elsewhere and stay.
 
     Raises `ProviderError` when a session still runs on it or the sign-out failed, and then keeps
-    both the folder and the entry.
+    both the folder and the entry. The account in use goes only when no other could take over.
     """
     if account.is_default:
         raise ProviderError("this is the login your own terminal uses, so Pullman leaves it alone")
-    if store.in_use(account.provider).account.id == account.id:
+    current = in_use(account.provider)
+    others = [a for a in listed(account.provider) if a.id != account.id]
+    if current is not None and current.account.id == account.id and others:
         raise ProviderError(f"{name(account)} is in use. Switch to another account first")
     if _running_on(account):
         raise ProviderError(

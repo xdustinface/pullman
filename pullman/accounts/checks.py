@@ -75,7 +75,8 @@ def due(now: float) -> list[Account]:
     last = read()
     found = []
     for account in accounts.listed():
-        current = store.in_use(account.provider).account.id == account.id
+        in_use = accounts.in_use(account.provider)
+        current = in_use is not None and in_use.account.id == account.id
         age = now - last.get(account.id, {}).get("checked_at", 0.0)
         if age >= (IN_USE_SECONDS if current else OTHERS_SECONDS):
             found.append(account)

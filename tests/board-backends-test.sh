@@ -190,7 +190,8 @@ state.adopt(pathlib.Path(tempfile.mkdtemp()))
 for fresh in (True, False):
     cmd, _ = actions.claude._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
     launches = cmd.count(" claude ")
-    if not launches or cmd.count(actions.claude.CLAUDE_ENV_GUARD + " claude ") != launches:
+    account = f"{actions.claude.CLAUDE_ENV_GUARD} sh {actions.claude.agents.SHELL_DIR}/claude-account.sh "
+    if not launches or cmd.count(account) != launches:
         raise SystemExit("a board-launched Claude is missing the env scrub: " + cmd[:80])
 if "-u CLAUDE_CODE_CHILD_SESSION" not in actions.claude.CLAUDE_ENV_GUARD:
     raise SystemExit("the guard no longer strips the child marker")
@@ -243,14 +244,17 @@ section "a first prompt goes in on the launch line"
 
 # Typed into the screen, a prompt is lost or left unsubmitted when Claude starts slowly.
 probe "Claude gets the first prompt as its argument, exactly as written, and a replay never resends it" '
-import json, pathlib, re, subprocess, tempfile
+import json, pathlib, re, shutil, subprocess, tempfile
 import pullman.actions.claude
 from pullman import actions, state
 from pullman.config import ClaudeConfig
 
-home = pathlib.Path(tempfile.mkdtemp())
+# A home as short as a real one, since every path below goes into the line.
+home = pathlib.Path(tempfile.mkdtemp(dir="/tmp"))
 state.adopt(home / "state")
 pathlib.Path.home = lambda: home
+from pullman.accounts import store
+store.save(store.new_home("claude"))
 actions.claude.adopt(ClaudeConfig(command="python3 -c \"import json, sys; print(json.dumps(sys.argv[1:]))\""))
 prompt = "- fix \"it\" $(touch pwned) `touch pwned` it'"'"'s 100%\nsecond line"
 tree = home / "tree"
@@ -275,6 +279,7 @@ if run(line)[-2:] != ["--resume", cid] or "--" in run(line):
     raise SystemExit("a replay sent the first prompt again: " + repr(run(line)))
 if len(line) > 1024:
     raise SystemExit("the prompt made the launch line too long to type")
+shutil.rmtree(home)
 print("ok")'
 
 section "the first view of a session reads like every later one"

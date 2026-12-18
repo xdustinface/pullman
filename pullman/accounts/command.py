@@ -12,7 +12,7 @@ from dataclasses import asdict
 
 from .. import accounts
 from ..providers import UnreadableState
-from . import checks, store
+from . import checks
 from .base import Provider, ProviderError, neutral_dir
 from .store import Account
 
@@ -75,7 +75,7 @@ def run_agent(name: str, args: list[str]) -> int:
     provider = accounts.PROVIDERS[name]
     argv = [*provider.command(), *args]
     try:
-        account = store.in_use(name).account
+        account = accounts.current(name)
         accounts.prepare(account)
         os.execvpe(argv[0], argv, provider.env(account.home))  # noqa: S606 - the operator's own CLI
     except (ProviderError, UnreadableState, OSError) as exc:
