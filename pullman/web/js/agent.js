@@ -768,8 +768,9 @@ function agentTurnFacts(t) {
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
 }
 
-/* Whether turn `t` runs or waits on the reader. */
-const agentActive = (t, m) => t.status === "running" || agentPending(m).some(r => r.turn === t.id);
+/* Whether turn `t` runs or holds a request the reader has not answered. A request made between
+   turns names no turn, so the turn that holds it counts. */
+const agentActive = (t, m) => t.status === "running" || t.items.some(i => i.t === "req" && m.reqs[i.request].decision === undefined);
 
 /* Whether turn `t` has to stay in sight wherever it sits: it is active, or a workflow's card
    hangs under it. A pinned run's card sits below the conversation, so its turn may fold. */
@@ -801,16 +802,15 @@ function agentTurnAsk(t, spec, open) {
 
 /* A turn's line: what was asked, how it is going or why it stopped short, and its facts.
    The newest two turns start unfolded, so a follow-up leaves the answer before it in sight.
-   So does the turn holding the approval card, since a subagent can ask in a turn that has
-   ended. An open turn's line is no `<button>`, since its
+   So does a turn holding a request not yet answered, since a subagent can ask in a turn that
+   has ended. An open turn's line is no `<button>`, since its
    prompt holds links and text to select. A turn with nothing more to show than its line has no fold.
    A turn nobody sent folds to `agentLineHTML` instead, and starts folded unless it is active. */
 function agentTurnHTML(t, m, spec, current) {
   const auto = agentAuto(t, spec);
   const bare = !auto && !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
-  const last = agentApprovals(m).at(-1);
   const at = m.turns.indexOf(t);
-  const dflt = auto ? agentActive(t, m) : at >= m.turns.length - 2 || (last && last.turn === t.id);
+  const dflt = agentActive(t, m) || (!auto && at >= m.turns.length - 2);
   const open = bare || agentOpen(t.id, dflt, t.items);
   if (auto && !open) return agentLineHTML(t, m);
   const tag = open ? "div" : "button";

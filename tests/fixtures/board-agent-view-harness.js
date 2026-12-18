@@ -499,6 +499,19 @@ check("a turn that failed says so on its line, in the colour of a failure",
 check("a turn without a report says so", /data-key="a5"[^]*<span class="res">No report\.<\/span>/.test(past()), past());
 check("the turn in sight keeps the same reports around it apart", !past().includes("agline same"), past());
 
+// A background agent asks between turns, so its request names no turn and lands in the last one.
+SEQ = 0;
+v = mount("claude", [
+  ...asked("u", 25000, "Watch it"),
+  ...woke("b1", 25100, "Fine."),
+  ...woke("b2", 25200, "Fine."),
+  E("approval.request", { request: "r3", item: "sub1", kind: "command", title: "git push", cwd: "/w", choices: ["accept", "decline"], at: 25300 }),
+  E("state", { state: "waiting_approval" })]);
+check("a request made between turns is in sight, though the turn that holds it has ended",
+  /class="agturn cur open"[^]*data-agact="approve"/.test(open()), open());
+agentEvents([E("approval.resolved", { request: "r3", decision: "accept" }), E("state", { state: "idle" })]);
+check("the turn folds back to its line once the request is answered", !open().includes('class="agturn cur open"') && count(open(), LINE) === 2, open());
+
 // A message from another session is somebody's, so it splits a run and keeps its card.
 SEQ = 0;
 v = mount("claude", [

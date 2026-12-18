@@ -220,7 +220,7 @@ check("another workflow shows its phases", card(open()).startsWith("Bug sweep Ju
 check("its name stands above the message box", note().startsWith("running bug-sweep Judge."), note());
 check("another workflow keeps its card in the conversation", open().includes("flowcard") && !open().includes("flowmark") && el("agv-flow").hidden && pin() === "", pin());
 check("a turn stays in sight for the card under it, and may fold away over a pinned run's line", agentInSight(v.m.turns[0], v.m)
-  && !agentInSight({ id: "a", status: "completed" }, agentFold([...turn("a", "/converge"), run(whole, [], { ...ended, outcome: "ready" })])));
+  && !agentInSight({ id: "a", status: "completed", items: [] }, agentFold([...turn("a", "/converge"), run(whole, [], { ...ended, outcome: "ready" })])));
 const many = Array.from({ length: 8 }, (_, i) => `P${i}`);
 v = mount([...turn("a", "Sweep it"), other(many.map(p => step(1, p, "done")), many, ended)]);
 fold("wf_1:steps");
