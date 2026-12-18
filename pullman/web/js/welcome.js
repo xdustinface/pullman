@@ -315,7 +315,7 @@ async function ask(route, body) {
 }
 
 async function load() {
-  const res = await fetch("/api/welcome");
+  const res = await fetch(`${API}welcome`);
   if (!res.ok) throw new Error(`the setup answered ${res.status}`);
   data = await res.json();
   if (step === "hello" && data.setups.length) resume();
@@ -337,7 +337,7 @@ async function poll() {
 }
 
 function setUp() {
-  return ask("/api/welcome/setup", { repos: picks().map(r => ({ repo: r.repo, path: placeOf(r).path })) });
+  return ask(`${API}welcome/setup`, { repos: picks().map(r => ({ repo: r.repo, path: placeOf(r).path })) });
 }
 
 /* The setup's process becomes the board, so the same address answers as the board a moment later.
@@ -347,7 +347,7 @@ async function openBoard() {
   opening = true;
   draw();
   try {
-    const { url } = await post("/api/welcome/open", { repo: first.repo });
+    const { url } = await post(`${API}welcome/open`, { repo: first.repo });
     if (url) { location.replace(url); return; }
   } catch (err) {
     opening = false;
@@ -359,7 +359,7 @@ async function openBoard() {
   while (Date.now() < until) {
     await new Promise(next => setTimeout(next, 400));
     try {
-      const res = await fetch("/api/healthz");
+      const res = await fetch(`${API}healthz`);
       if (res.ok && (await res.json()).project) { location.replace("/"); return; }
     } catch (err) {
       // Nothing listens between the two, so a refused connection is expected here.
@@ -376,8 +376,8 @@ const ACTS = {
     go(STEPS[STEPS.indexOf(step) + 1]);
   },
   back() { go(STEPS[STEPS.indexOf(step) - 1]); },
-  github(act) { ask("/api/welcome/github", { op: act.dataset.op }); },
-  copy(act) { post("/api/clipboard", { text: act.dataset.code }).catch(() => say("The code could not be copied, so type it in.")); },
+  github(act) { ask(`${API}welcome/github`, { op: act.dataset.op }); },
+  copy(act) { post(`${API}clipboard`, { text: act.dataset.code }).catch(() => say("The code could not be copied, so type it in.")); },
   pick(act) {
     chosen = true;
     const { repo } = act.dataset;
@@ -397,12 +397,12 @@ const ACTS = {
   },
   account(act) {
     const { op, provider, account } = act.dataset;
-    ask("/api/welcome/account", { op, provider, account });
+    ask(`${API}welcome/account`, { op, provider, account });
   },
   again() { setUp(); },
   async beside(act) {
     act.disabled = true;
-    await ask("/api/welcome/beside", { repo: act.dataset.repo });
+    await ask(`${API}welcome/beside`, { repo: act.dataset.repo });
     act.disabled = false;
   },
   open: openBoard,
@@ -412,10 +412,10 @@ async function useFolder(text) {
   const { kind, repo } = menu;
   menu.text = text;
   try {
-    if (kind === "look") await post("/api/welcome/look", { path: text });
+    if (kind === "look") await post(`${API}welcome/look`, { path: text });
     else if (kind === "base") base = text.replace(/(.)\/+$/, "$1");
     else {
-      const at = await post("/api/welcome/place", { repo, path: text });
+      const at = await post(`${API}welcome/place`, { repo, path: text });
       placed.set(repo, { path: at.path, new: at.new });
     }
   } catch (err) {
@@ -438,7 +438,7 @@ document.addEventListener("submit", ev => {
   const value = ev.target.elements.value.value.trim();
   if (!value) return;
   if (ev.target.dataset.form === "folder") useFolder(value);
-  else ask("/api/welcome/account", { op: "code", code: value });
+  else ask(`${API}welcome/account`, { op: "code", code: value });
 });
 document.addEventListener("input", ev => {
   if (ev.target.dataset.field === "find") { find = ev.target.value; draw(); }
