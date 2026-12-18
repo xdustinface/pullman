@@ -4165,6 +4165,73 @@ expect_bar "held 0" "and opens none while hidden"
 expect_bar "reopened term?session=s1&from=e1%3A40 agent?session=s2&after=5" \
     "shown again, each stream resumes where it stopped"
 
+section "under a host the lanes and the queue of a machine pool are set through the host"
+HOST_LANES_JS='
+setInterval = () => 0;
+renderSettings = () => {};
+openSettings = () => {};
+poll = () => {};
+const posts = [];
+const answer = body => ({ ok: true, status: 200, json: async () => body });
+fetchWithin = async (url, opts) => {
+  if (opts && opts.method === "POST") {
+    posts.push(`${url} ${opts.body}`);
+    return answer({ ok: true, total: 3, agents: 3, message: "test: 3 of 4 lanes, 3 for agents" });
+  }
+  return answer({ boards: [] });
+};
+fetch = async (url, opts) => { posts.push(`${url} ${opts.body}`); return answer({ ok: true }); };
+const waiter = { pid: 7, alive: true, arrival: 1, priority: "normal", format_version: 2, rank: 1, label: "suite" };
+STATE = { settings: {}, panels: {}, features: {}, worktrees: [], capabilities: { queues: [] } };
+HOST_MACHINE = {
+  panels: {
+    lanes: { name: "lanes", title: "test", present: true, ok: true, ts: 1, data: { dir: "/m/test", exists: true,
+      total: 4, reserve: 0, waiters: [], slots: [{ n: 1, occupied: false }, { n: 2, occupied: false },
+        { n: 3, occupied: false }, { n: 4, occupied: true, alive: true, pid: 9, since: 5, label: "cargo",
+          worktree: "/src/acme/.claude/worktrees/feat-y" }] } },
+    lanes_extra: { present: true, data: [{ title: "one", present: true, data: { dir: "/m/one", total: 1,
+      slots: [{ n: 1, occupied: true, alive: true, pid: 5 }], waiters: [waiter] } }] } },
+  lanes: {
+    test: { dir: "/m/test", lanes: 4, max: 4, min: 2, agents: 4, others: [77] },
+    one: { dir: "/m/one", lanes: 1, max: 1, min: 2, agents: 1, others: [] } } };
+(async () => {
+  const c = control({ dir: "/m/one" });
+  console.log("control", JSON.stringify(c), waiterControls(waiter, c, c.pool).includes("data-host=\"1\""));
+  await reprioritize(7, 1, "high", "normal", "one", true);
+  console.log("moved", posts.pop());
+  const rows = lanesRows().join("");
+  console.log("rows", rows.includes("Build lanes: test"), rows.includes("Build lanes: one"),
+    rows.includes("data-pool=\"lanes:test\""), rows.includes("applies now, in every repo"));
+  console.log("others", rows.includes("Pid 77 also holds lanes here, so restart that board."));
+  const p = lanePool("lanes:test");
+  const running = lanesInTheWay(3, p);
+  console.log("way", running.map(s => s.n).join(","), laneOrigin(running[0].worktree));
+  await setLanes(p, 3);
+  console.log("asked", SETTINGS_FOLD.pool, SETTINGS_FOLD.value, posts.length);
+  SETTINGS_FOLD = null;
+  await setLanes(p, 3, [4], true);
+  console.log("set", posts.pop(), HOST_MACHINE.lanes.test.lanes);
+  HOST_MACHINE = null;
+  STATE.settings = { lanes: 6, lanes_max: 6, lanes_min: 2, lanes_agents: 4, lanes_host: true };
+  console.log("kept", lanesRows().join("").includes("The host keeps these lanes for every repo"));
+})();
+'
+OUT=$(printf '%s' "$HOST_LANES_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_lanes() {
+    if printf '%s\n' "$OUT" | contains -xF -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+expect_lanes 'control {"reprioritize":true,"reason":null,"pool":"one","host":true} true' \
+    "a pool the host keeps gets queue controls on every repo's page, marked for the host"
+expect_lanes 'moved /host/api/reprioritize {"pid":7,"arrival":1,"priority":"high","pool":"one"}' \
+    "and a reorder goes to the host, naming the pool"
+expect_lanes "rows true false true true" "Settings has a row per host pool that can hold lanes back, applying in every repo"
+expect_lanes "others true" "a hold another live process keeps is named by its pid in one line"
+expect_lanes "way 4 feat-y (acme)" "the builds in the way come from the host's panel, named with their repo"
+expect_lanes "asked lanes:test 3 0" "lowering past a running build asks first, under that pool's row"
+expect_lanes 'set /host/api/lanes {"pool":"test","lanes":3,"stop":[4]} 3' \
+    "and applying posts to the host, drawing the new count at once"
+expect_lanes "kept true" "a board's page whose pool the host keeps says to change it on the host's page"
+
 section "in the desktop app the shell opens each repo's window"
 SHELL_JS='
 setInterval = () => 0;

@@ -492,9 +492,29 @@ extra_patterns = ["java detekt.jar"]
 - `kind` defaults to `"slots"`, so a lane pool can leave it out. A device pool still says `kind = "leases"`.
 - A lane pool without a `dir` keeps its files in `.lanes/<name>` under the state root. A relative `dir` is read from `~/.config/pullman/`.
 - A pool's `dir` must name the directory its build script already writes. That is how the host and the boards read the same lanes. A pool copied from a board's config keeps that board's `dir`.
-- `control` and `control_pool` are not read here. A queue's order is still changed through the board of the repo on screen, and only for a pool that board also lists with the same `dir`.
+- `control` and `control_pool` are not read here. The host reorders the queue of every lane pool this file declares, from any repo's page, through the same code as `pullman lane reprioritize`.
 - No board may be called `machine`, since its personal file would be this one.
 - The host reads the file on every request, so an edit shows without a restart.
+- The host never writes this file. It stays yours to edit by hand, and what the host changes goes to its own state (see below).
+
+### How many lanes builds may use
+
+Under the host, Settings > Build lanes has one row for each lane pool of `machine.toml` with at least two lanes. The count you pick there applies to every repo at once. The host holds the lanes above it by writing ordinary lane files labelled `board: lane cap N` in its own name. Every runner and every copy of a pool's build script leaves those lanes alone. Lowering the count past running builds asks which of them to stop and names each build's repo. A build you do not stop keeps its lane until it ends, and the host takes the lane then.
+
+- The count is kept in `.host/lanes.json` under the state root, as `{"pools": {"<pool>": <count>}}`. A pool at its full `total` is not listed, so raising `total` later is not held back by an old count.
+- The host puts the stored counts back in force when it starts, and four times a second after that, so it takes a freed lane before a queued build can. With no count stored it does no work at all.
+- When the host stops or crashes, its lanes name a process that is gone. The next run in the pool frees them, and the next host takes them back.
+- The first time a host starts, it takes over a cap a board set before, so the lanes held back stay held back.
+- While a host runs, a board leaves a pool `machine.toml` declares to the host, and its own lanes setting for that pool says so. A board on its own, or a pool the file does not declare, keeps its own count as before. A board started before this change still applies its own count until it restarts, and the row names its pid.
+
+Two host endpoints serve this, both POSTs with a JSON body. Like every POST to the host, they need its token and must come from its own Origin:
+
+| Endpoint | Body | Answer |
+|----------|------|--------|
+| `/host/api/lanes` | `{"pool": "build", "lanes": 4, "stop": [3]}` | The new count, the lanes held, the builds stopped and a `message`. `stop` names lanes whose build may be stopped, and only a lane the new count takes can be stopped. |
+| `/host/api/reprioritize` | `{"pool": "build", "pid": 4242, "arrival": 1766000000, "priority": "high"}` | A `message`. `arrival` must be the waiter's own, so a reused pid is never moved. |
+
+An unknown pool answers `404`, a count or priority the pool cannot take `400`, and a change that could not be made `409`. `/host/api/machine` lists every lane pool under `lanes`, with its `dir`, current count (`lanes`), `max`, `min`, `agents`, and `others`: the pids of live holds the host did not write.
 
 ### Running a command in a lane: `pullman lane`
 
@@ -504,7 +524,7 @@ extra_patterns = ["java detekt.jar"]
 pullman lane run --pool test --label "test suite" -- bash tests/run.sh
 ```
 
-It queues by the files a build script's pool holds (see [Build lanes](contract.md#build-lanes)), so it can share a pool with a script that already manages one. A board's lane-cap holds count as busy lanes. A pool `machine.toml` does not declare has `--lanes N` lanes, or one, in `.lanes/<name>` under the state root. A declared pool's `total` always wins over `--lanes`. The line a run prints when it takes its lane says how many lanes the pool has and which of the two that number came from.
+It queues by the files a build script's pool holds (see [Build lanes](contract.md#build-lanes)), so it can share a pool with a script that already manages one. A lane held back by the lane cap counts as busy. A pool `machine.toml` does not declare has `--lanes N` lanes, or one, in `.lanes/<name>` under the state root. A declared pool's `total` always wins over `--lanes`. The line a run prints when it takes its lane says how many lanes the pool has and which of the two that number came from.
 
 - `--priority high` puts the run ahead of `normal` ones. The queue is ordered by priority, then by when each run joined.
 - A run with `CLAUDECODE` set is an agent's, and may use `total - reserve` lanes. Anything else may use all of them.

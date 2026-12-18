@@ -122,7 +122,9 @@ function reportScriptError(err) {
 window.addEventListener("error", ev => reportScriptError(ev.error || ev.message));
 window.addEventListener("unhandledrejection", ev => reportScriptError(ev.reason));
 
-async function reprioritize(pid, arrival, to, from, pool) {
+/* Moves a waiter up or down its queue: through the host for a pool it keeps, else through
+   the board's control script. */
+async function reprioritize(pid, arrival, to, from, pool, host = false) {
   if (FIXTURE) {
     const queues = [FIXTURE_STATE.panels.lanes.data]
       .concat((FIXTURE_STATE.panels.lanes_extra.data || []).map(p => p.data));
@@ -130,12 +132,12 @@ async function reprioritize(pid, arrival, to, from, pool) {
       .find(w => String(w.pid) === String(pid));
     if (waiter) waiter.priority = to;
     toast(`pid ${pid} moved to ${to} priority. Fixture, so nothing ran.`,
-      from ? () => reprioritize(pid, arrival, from, null, pool) : null);
+      from ? () => reprioritize(pid, arrival, from, null, pool, host) : null);
     render();
     return;
   }
   try {
-    const res = await fetch(`${API}reprioritize`, {
+    const res = await fetch(host ? `${HOSTED.root}host/api/reprioritize` : `${API}reprioritize`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       // Named, or with several queues the rewrite lands in the default one.
@@ -146,7 +148,7 @@ async function reprioritize(pid, arrival, to, from, pool) {
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.ok) {
       toast(`pid ${pid} moved to ${to} priority`,
-        from ? () => reprioritize(pid, arrival, from, null, pool) : null);
+        from ? () => reprioritize(pid, arrival, from, null, pool, host) : null);
     } else {
       toast(body.message || body.error || `the control script refused this (${res.status})`, null, true);
     }
@@ -337,7 +339,7 @@ document.addEventListener("click", ev => {
   const prio = ev.target.closest("[data-prio]");
   if (prio) {
     reprioritize(prio.dataset.prio, prio.dataset.arrival, prio.dataset.to, prio.dataset.from,
-      prio.dataset.pool);
+      prio.dataset.pool, prio.dataset.host === "1");
     return;
   }
   const act = ev.target.closest("[data-runner]");

@@ -7,7 +7,7 @@
 // ---------------------------------------------------------------------------
 let SETTINGS_SECTION = "agents";
 // A confirm or a choice unfolded under its row: `{kind: "prompts"}`,
-// `{kind: "lanes", value, picks, running}`, `{kind: "key", id, keys, conflict, swap}`
+// `{kind: "lanes", pool, value, picks, running}`, `{kind: "key", id, keys, conflict, swap}`
 // or `{kind: "account", id, busy}`.
 let SETTINGS_FOLD = null;
 // The shortcut waiting for its new keys.
@@ -34,6 +34,7 @@ function settingsNow() {
     lanes: boardSetting("lanes") || null,
     mode: boardSetting("mode") || "system",
     palette: boardSetting("palette") || PALETTES[0].id,
+    ...Object.fromEntries(lanePools().filter(p => p.host).map(p => [p.key, laneValue(p)])),
   };
 }
 
@@ -88,7 +89,7 @@ function promptsFold() {
 function lanesFold(fold) {
   const n = fold.picks.size;
   const rows = fold.running.slice().sort((a, b) => (b.since || 0) - (a.since || 0)).map(slot => {
-    const tree = String(slot.worktree || "").split("/").pop() || "?";
+    const tree = laneOrigin(slot.worktree);
     return `<label class="lanerow"><input type="checkbox" data-settings-lane="${slot.n}"`
       + `${fold.picks.has(slot.n) ? " checked" : ""}>`
       + `<span class="lanewhat"><b>${esc(slot.label || "a build")}</b>`
@@ -98,7 +99,7 @@ function lanesFold(fold) {
   return `<div class="sfold">
     <div class="head">Fewer build lanes<span class="mono">${fold.value} lanes · ${fold.running.length} building</span></div>
     ${rows}
-    <div class="note">Ticked builds are stopped now. The rest keep their lane, and the board takes it as each one finishes.</div>
+    <div class="note">Ticked builds are stopped now. The rest keep their lane, and the ${fold.pool === "lanes" ? "board" : "host"} takes it as each one finishes.</div>
     <div class="composeacts"><span class="sp"></span>
       <button class="rbtn" data-settings="cancel">Cancel</button>
       <button class="rbtn go" data-settings="lanes-apply">${n ? `Stop ${n} and apply` : "Apply, stopping nothing"}</button></div>
@@ -156,32 +157,44 @@ function sessionsRows(s, now) {
   })];
 }
 
-function lanesRows(s, now) {
-  if (!s.lanes_max) {
+function lanesRows() {
+  const pools = lanePools();
+  if (!pools.length) {
     return [settingRow({
       id: "lanes", label: "Build lanes", help: "How many builds may run at once.",
       off: { why: "This repo has no build lane pool, so there are no lanes to share.", fix: SETTINGS_FIX.lanes },
     })];
   }
+  return pools.map(laneCountRow);
+}
+
+/* One pool's count, with a stepper. A pool the host keeps applies to every repo. */
+function laneCountRow(p) {
+  const label = p.name ? `Build lanes: ${p.name}` : "Build lanes";
+  if (p.kept) {
+    return settingRow({ id: p.key, label, help: "How many builds may run at once.",
+      off: { why: "The host keeps these lanes for every repo, so change them on the host's page." } });
+  }
   const fold = SETTINGS_FOLD && SETTINGS_FOLD.kind === "lanes" ? SETTINGS_FOLD : null;
-  const v = fold ? fold.value : now.lanes;
-  const lock = !!fold || settingSaving("lanes");
-  const reserve = (s.lanes || 0) - (s.lanes_agents || 0);
-  return [settingRow({
-    id: "lanes", label: "Build lanes",
-    help: reserve > 0
-      ? `${reserve === 1 ? "One lane is" : `${reserve} lanes are`} held back for your own builds, the rest go to agents.`
-      : "Every lane goes to agents.",
-    control: `<span class="detail mono">${v} of ${s.lanes_max} lanes, ${laneAgents(v)} for agents</span>`
-      + `<span class="stepper"><button class="rbtn tiny" data-settings="step" data-step="-1" aria-label="Fewer lanes"`
-      + `${lock || v <= (s.lanes_min || 2) ? " disabled" : ""}>−</button>`
+  const mine = fold && fold.pool === p.key ? fold : null;
+  const v = mine ? mine.value : laneValue(p);
+  const lock = !!fold || settingSaving(p.key);
+  const help = (p.reserve > 0
+    ? `${p.reserve === 1 ? "One lane is" : `${p.reserve} lanes are`} held back for your own builds, the rest go to agents.`
+    : "Every lane goes to agents.")
+    + (p.others.length ? ` Pid ${p.others.join(", ")} also holds lanes here, so restart that board.` : "");
+  return settingRow({
+    id: p.key, label, help,
+    control: `<span class="detail mono">${v} of ${p.max} lanes, ${laneAgents(v, p)} for agents</span>`
+      + `<span class="stepper"><button class="rbtn tiny" data-settings="step" data-step="-1" data-pool="${esc(p.key)}" aria-label="Fewer lanes"`
+      + `${lock || v <= p.min ? " disabled" : ""}>−</button>`
       + `<span class="num mono">${v}</span>`
-      + `<button class="rbtn tiny" data-settings="step" data-step="1" aria-label="More lanes"`
-      + `${lock || v >= s.lanes_max ? " disabled" : ""}>+</button></span>`,
-    meta: ["applies now", `with nothing set: ${s.lanes_max}, the pool's total`],
-    reset: resetTo("lanes", String),
-    fold: fold ? lanesFold(fold) : "",
-  })];
+      + `<button class="rbtn tiny" data-settings="step" data-step="1" data-pool="${esc(p.key)}" aria-label="More lanes"`
+      + `${lock || v >= p.max ? " disabled" : ""}>+</button></span>`,
+    meta: [p.host ? "applies now, in every repo" : "applies now", `with nothing set: ${p.max}, the pool's total`],
+    reset: resetTo(p.key, String),
+    fold: mine ? lanesFold(mine) : "",
+  });
 }
 
 /* A card per palette, drawn in that palette's own colours by its `data-palette`. */
@@ -271,7 +284,7 @@ function settingsSections() {
       rows: agentsRows(s, now) },
     { id: "sessions", label: "Sessions", blurb: "How a session shows, and where a pull request's worktree opens.",
       rows: sessionsRows(s, now) },
-    { id: "lanes", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows(s, now) },
+    { id: "lanes", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows() },
     feature("accounts")
       ? { id: "accounts", label: "Accounts", pane: accountsPane,
         blurb: "The accounts sessions can run on. Each keeps its own sign-in, and they share your conversations and settings." }
@@ -362,10 +375,10 @@ function setPrompts(value) {
     { undo: value === "on" ? askPromptsOff : () => setPrompts("on") });
 }
 
-/* Lowering the lane count past running builds asks which to stop, under its row. */
-function askFewerLanes(wanted, running) {
+/* Lowering pool `p`'s count past running builds asks which to stop, under its row. */
+function askFewerLanes(p, wanted, running) {
   openSettings("lanes");
-  SETTINGS_FOLD = { kind: "lanes", value: wanted, picks: new Set(), running };
+  SETTINGS_FOLD = { kind: "lanes", pool: p.key, value: wanted, picks: new Set(), running };
   renderSettings();
 }
 
@@ -433,18 +446,20 @@ function settingsAction(act) {
   } else if (what === "prompts-off") setPrompts("off");
   else if (what === "cancel") { SETTINGS_FOLD = null; renderSettings(); }
   else if (what === "step") {
-    const s = (STATE && STATE.settings) || {};
-    const now = settingsNow().lanes;
-    const wanted = Math.min(s.lanes_max, Math.max(s.lanes_min || 2, (now || 0) + Number(act.dataset.step)));
-    if (wanted !== now) setBoardLanes(wanted);
+    const p = lanePool(act.dataset.pool);
+    if (!p) return;
+    const now = laneValue(p);
+    const wanted = Math.min(p.max, Math.max(p.min, now + Number(act.dataset.step)));
+    if (wanted !== now) setLanes(p, wanted);
   } else if (what === "lanes-apply" && SETTINGS_FOLD && SETTINGS_FOLD.kind === "lanes") {
-    const { value, picks } = SETTINGS_FOLD;
+    const { pool, value, picks } = SETTINGS_FOLD;
     SETTINGS_FOLD = null;
-    setBoardLanes(value, [...picks], true);
+    const p = lanePool(pool);
+    if (p) setLanes(p, value, [...picks], true);
   } else if (what === "reset") {
     const key = act.dataset.key, was = SETTINGS_INITIAL[key];
     if (key === "prompts") { if (was === "off") askPromptsOff(); else setPrompts("on"); }
-    else if (key === "lanes") setBoardLanes(was);
+    else if (lanePool(key)) setLanes(lanePool(key), was);
     else if (key === "mode") pickMode(was);
     else if (key === "palette") pickPalette(was);
     else setBoardSetting(key, was, renderSettings);
