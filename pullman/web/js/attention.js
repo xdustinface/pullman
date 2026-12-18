@@ -81,9 +81,10 @@ const NEED_GROUPS = {
   error: ["Errors to fix", "alert", "bad"],
 };
 
-/* Each kind of ask: its group, and the words a work card in the Work tab leads with. */
+/* Each kind of ask: its group, the words a work card in the Work tab leads with, and those of
+   `prStanding` where they differ. */
 const NEED_KINDS = {
-  question: { group: "question", lead: "Asked you:" },
+  question: { group: "question", lead: "Asked you:", word: "Waits for your answer" },
   approval: { group: "converge", lead: "Cycle budget spent." },
   contested: { group: "converge", lead: "Converge contested." },
   menu: { group: "question", lead: "Waiting on a choice." },
@@ -173,6 +174,12 @@ function askWords(need) {
   return need.code ? `<code>${esc(need.ask)}</code>` : need.raw ? esc(need.ask) : mdInline(need.ask);
 }
 
+// What is asked and why, its links as plain words.
+function needWords(need) {
+  return [need.ask && (need.path ? "Edit " : "") + askWords(need), need.reason && esc(need.reason)]
+    .filter(Boolean).join(" · ").replace(/<\/?a\b[^>]*>/g, "");
+}
+
 /* What still stands between a pull request and its merge, as its steps tell it. A review and a
    gate that passed are all `prNeed` looks at. */
 function mergeHolds(pr) {
@@ -180,16 +187,84 @@ function mergeHolds(pr) {
     .filter(Boolean).join(". ");
 }
 
+// What a run does in each phase its record names. Any other phase is already such a word.
+const PHASE_DOING = { review: "reviewing", verify: "checking its findings", fix: "fixing findings",
+  verdict: "taking the verdict", gate: "running the gate", CI: "waiting for CI" };
+
+const capitalised = words => words.charAt(0).toUpperCase() + words.slice(1);
+
+/* An agent's work in flight on a pull request, as `prStanding` answers. */
+function prWorking(pr) {
+  const wf = WFLOW[String(pr.number)] || {}, cv = wf.converge && wf.converge.running ? wf.converge : null;
+  const phase = cv && wfPhase(cv), wait = deviceWait(pr.number);
+  const detail = [cv && cv.cycle && `cycle ${cv.cycle} of ${cv.budget || "?"}`,
+    wait ? `waiting for ${wait}` : PHASE_DOING[phase] || phase].filter(Boolean).join(", ");
+  const word = wf.converge_session === "running" || (cv && cv.stage === "converge") ? "Converge is working"
+    : wf.review === "running" ? "Its review is running"
+    : wf.gate === "running" ? "The gate is running" : "A session is working on it";
+  return { tone: "run", word, detail: esc(capitalised(detail)), at: cv && cv.at };
+}
+
+/* Where an open pull request stands for the reader, as one answer: a short `word`, its `detail` in
+   HTML, a step's `tone` and the time it dates from. What waits on the reader comes first, then work
+   in flight, then the first problem in the way of merging it. */
+function prStanding(pr) {
+  const wf = WFLOW[String(pr.number)] || {}, cv = wf.converge || {};
+  const need = prNeed(pr), shown = wfDisplay(pr.number), steps = cardSteps(pr);
+  const [review, gate, checks, merge] = ["review", "gate", "checks", "merge"].map(key => steps.find(s => s.key === key));
+  const own = steps.filter(s => s.key.startsWith("own-") && s.tone !== "ok");
+  const says = (tone, word, detail = "", at = null) => ({ tone, word, detail, at });
+  if (need && need.kind !== "merge") {
+    const { group, lead, word } = NEED_KINDS[need.kind];
+    return says(NEED_GROUPS[group][2], word || lead.replace(/[.:]$/, ""),
+      needWords(need) + (need.more ? ` +${need.more} more` : ""), need.since);
+  }
+  if (shown && shown.rank === 3 && shown.tone === "idle")
+    return says("idle", `Waits for ${trunkRedName()}`, capitalised(shown.label));
+  // A converge session working after its question closed is acting on the answer, as `prNeed` says.
+  const answered = cv.stop === "needs-input" && !cv.stale && wf.converge_session === "running";
+  if ((shown && shown.rank === 3) || review.tone === "run" || answered) return prWorking(pr);
+  if (merge.tone === "bad") {
+    const stopped = cv.stop === "base-conflict" && !cv.moved;
+    return says("bad", `Conflicts with ${pr.base || "its base"}`,
+      `${stopped ? "Converge stopped. " : ""}It needs a rebase first.`, stopped ? cv.at : null);
+  }
+  if (checks.tone === "bad") {
+    const failing = pr.check_list.filter(c => c.state === "failed").map(checkLabel);
+    return says("bad", `${failing.length} check${failing.length === 1 ? "" : "s"} failing`, esc(failing.join(", ")));
+  }
+  if (shown && shown.rank === 2 && !shown.fromGate) {
+    // The label is HTML: a short claim, then what to do about it.
+    const [claim, ...rest] = shown.label.split(/ — |: /);
+    return shown.claim ? says(shown.tone, shown.claim, "", cv.at)
+      : says(shown.tone, capitalised(unesc(claim)), capitalised(rest.join(", ")), cv.at);
+  }
+  if (gate && gate.tone === "bad") return says("bad", "Gate failed", esc(gate.detail));
+  if (review.tone === "bad") return says("warn", "Changes requested");
+  const turn = [checks, ...own].find(s => s.tone === "bad" || s.tone === "warn");
+  if (turn) return says(turn.tone, `${turn.label}: ${turn.word}`, esc(turn.detail));
+  if (checks.tone === "run") return says("run", "Checks are running", esc(checks.detail));
+  if (review.tone === "warn") return says("warn", "Changed since its review", "Converge has to run again.", cv.at);
+  if (review.tone === "idle")
+    return says("idle", pr.draft ? "Still a draft" : "Not reviewed yet",
+      shown ? capitalised(shown.label.replace(" — ", ", ")) : "No converge has run on it.");
+  const left = [gate, ...own].find(s => s && s.tone !== "ok");
+  if (left) return says(left.tone, `Reviewed, ${left.label.toLowerCase()} ${left.word}`, esc(left.detail), cv.at);
+  if (pr.draft) return says("idle", "Reviewed, still a draft", "", cv.at);
+  if (merge.tone !== "ok") return says(merge.tone, `Reviewed, ${merge.word}`, esc(merge.detail), cv.at);
+  return says("ok", "Ready to merge", `Reviewed${gate ? ", and the gate passed" : checks.tone === "ok" ? ", and the checks passed" : ""}`, cv.at);
+}
+
 /* The line under a row's title: what it asks, its links as plain words since the row is a button.
    A plan or a terminal's menu always asks the same, so its line is what the session said last,
    unless that is only a plan's `Branch:` header. `work` is the work card whose session asks. */
 function needLine(need, work, pr) {
-  const { kind, since, reason, more } = need;
+  const { kind, since, more } = need;
   const said = since && (kind === "plan" || kind === "menu") && workFacts({ id: work }).said;
   const words = kind === "merge" ? esc(mergeHolds(pr))
     : said && !/^\W*Branch:/.test(said) ? mdInline(said)
     : kind === "plan" ? ""
-    : [need.ask && (need.path ? "Edit " : "") + askWords(need), reason && esc(reason)].filter(Boolean).join(" · ");
+    : needWords(need);
   return words && `<span class="ask"><span class="q${kind === "merge" ? " t-warn" : ""}">${words.replace(/<\/?a\b[^>]*>/g, "")}</span>${
     more ? `<span class="more">+${more} more</span>` : ""}</span>`;
 }

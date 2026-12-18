@@ -352,6 +352,82 @@ fetchWithin = async url => {
   await hover(mention("acme/rocket#98"));
   check("the board's own status wins, and a merged one lists no checks", /^Merged pull request rocket#98 .*−3 &lt;i&gt;$/.test(text()), true);
   hideRefCard();
+
+  // -- where a pull request stands, across the popup's top ----------------------------------
+
+  Object.assign(STATE.features, { gate: true, gate_verdicts: true });
+  STATE.project.trunk = "main";
+  const base = { number: 97, state: "OPEN", draft: false, base: "main", mergeable: "MERGEABLE", behind_trunk: 0,
+    verdict: "verified", verdict_detail: "the gate passed on this tree", check_list: [{ name: "unit", state: "passed" }] };
+  const ungated = { verdict: "unverified", verdict_detail: "no gate has run" };
+  const passed = { review: "ready", gate: "passed" };
+  const run = more => ({ converge: { stage: "converge", running: false, stale: false, moved: false, budget: 5, ...more } });
+  const stands = (pr, wf) => {
+    WFLOW = wf ? { 97: wf } : {};
+    const { tone, word, detail } = prStanding({ ...base, ...pr });
+    return [tone, word, detail];
+  };
+  for (const [name, pr, wf, want] of [
+    ["reviewed and gated", {}, passed, ["ok", "Ready to merge", "Reviewed, and the gate passed"]],
+    ["a converge's question", ungated, run({ stop: "needs-input", questions: ["Keep `/old`? <b>", "And the other?"] }),
+      ["warn", "Waits for your answer", "Keep <code>/old</code>? &lt;b&gt; +1 more"]],
+    ["a converge acting on its answer", ungated, { converge_session: "running", ...run({ stop: "needs-input", questions: ["q"] }) },
+      ["run", "Converge is working", ""]],
+    ["a spent cycle budget", ungated, run({ stop: "needs-approval" }),
+      ["warn", "Cycle budget spent", "Approve more cycles, or take the branch over."]],
+    ["a command to approve", ungated, { choosing: { session: "pr", kind: "command", text: "rm x", titled: false, reason: "Outside <repo>" } },
+      ["warn", "Approve a command", "rm x · Outside &lt;repo&gt;"]],
+    ["a converge at work, over a conflict it may be clearing", { ...ungated, mergeable: "CONFLICTING" },
+      { converge_session: "running", ...run({ running: true, phase: "fix", cycle: 2 }) },
+      ["run", "Converge is working", "Cycle 2 of 5, fixing findings"]],
+    ["a run with no session the board knows", ungated, run({ stage: "implement", running: true, phase: "implementing" }),
+      ["run", "A session is working on it", "Implementing"]],
+    ["a gate at work", ungated, { review: "ready", gate: "running" }, ["run", "The gate is running", ""]],
+    ["a converge that waits for the trunk", ungated, run({ stop: "base-broken", trunk_red_claims: ["unit"] }),
+      ["idle", "Waits for main", "Waiting on main (unit), restarts once it is fixed"]],
+    ["a conflict", { mergeable: "CONFLICTING" }, passed, ["bad", "Conflicts with main", "It needs a rebase first."]],
+    ["a conflict that stopped converge", { ...ungated, mergeable: "CONFLICTING" }, run({ stop: "base-conflict" }),
+      ["bad", "Conflicts with main", "Converge stopped. It needs a rebase first."]],
+    ["a failing check", { check_list: [{ name: "unit", state: "failed" }] }, passed,
+      ["bad", "1 check failing", "unit"]],
+    ["a converge that died", ungated, run({ stop: "fix-failed" }), ["bad", "Converge stopped", "Fixer died, check the worktree"]],
+    ["open findings", ungated, { review: "address" }, ["bad", "Findings to address", ""]],
+    ["a failed gate", { verdict: "failed", verdict_detail: "the `lint` gate exited 1" }, { review: "ready", gate: "failed" },
+      ["bad", "Gate failed", "the `lint` gate exited 1"]],
+    ["changes a reviewer asked for", { review: "CHANGES_REQUESTED" }, null, ["warn", "Changes requested", ""]],
+    ["checks at work", { check_list: [{ name: "unit", state: "running" }] }, passed, ["run", "Checks are running", "1 in progress"]],
+    ["commits after the review", {}, { review: "ready", review_stale: true },
+      ["warn", "Changed since its review", "Converge has to run again."]],
+    ["nothing has reviewed it", ungated, null, ["idle", "Not reviewed yet", "No converge has run on it."]],
+    ["a draft nothing has reviewed", { ...ungated, draft: true }, null, ["idle", "Still a draft", "No converge has run on it."]],
+    ["reviewed with no gate yet", ungated, { review: "ready" }, ["idle", "Reviewed, gate not run", "no gate has run"]],
+    ["a reviewed draft", { draft: true }, passed, ["idle", "Reviewed, still a draft", ""]],
+    ["a stacked one is not ready", { base: "feat/below" }, passed,
+      ["warn", "Reviewed, stacked", "Targets feat/below, so merging it does not land on the trunk"]],
+  ]) check(`it stands as: ${name}`, stands(pr, wf), want);
+  STATE.features.gate_verdicts = false;
+  check("a board without a gate is ready on its review and checks", stands({ review: "APPROVED" }, null),
+    ["ok", "Ready to merge", "Reviewed, and the checks passed"]);
+  STATE.project.steps = [{ name: "Self-review", check: "PR Hygiene" }];
+  check("but not before the repo's own steps are done", stands({ review: "APPROVED" }, null).slice(0, 2),
+    ["idle", "Reviewed, self-review not yet"]);
+  STATE.project.steps = [];
+  STATE.features.gate_verdicts = true;
+
+  STATE.pulls.push(base);
+  WFLOW = { 97: passed };
+  cards["acme/rocket#97"] = { ...good["up/x#1"], repo: "Acme/rocket" };
+  hold = true;
+  await hover(mention("acme/rocket#97"));
+  check("the popup says where it stands before GitHub answers", text(), "Ready to merge Reviewed, and the gate passed Asking GitHub");
+  waiting.shift()();
+  hold = false;
+  await settled();
+  check("and above the rest once it has", text().startsWith("Ready to merge Reviewed, and the gate passed Open pull request rocket#97"), true);
+  hideRefCard();
+  await hover(mention("up/x#1"));
+  check("a pull request of another repo says nothing of it", text().startsWith("Open pull request"), true);
+  hideRefCard();
   STATE.features.github = false;
   await hover(mention("up/x#1"));
   check("a board without GitHub opens none", open(), false);

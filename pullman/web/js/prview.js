@@ -450,7 +450,7 @@ function wfDisplay(number) {
     return done
       ? { tone: "ok", label: "converge ✓ ready · session open", ticks, rank: 1 }
       : { tone: "warn", label: "converge: address the findings · session open",
-          ticks, rank: 2 };
+          ticks, rank: 2, claim: "Findings to address" };
   }
   // No session of its own means the converge runs in the pull request's main
   // session. `cv.running` needs a live owner pid, so it is liveness enough.
@@ -503,7 +503,7 @@ function wfDisplay(number) {
   if (wf.gate === "running")
     return { tone: "warn", label: [...ticks, "gate running…"].join(" · "), ticks, rank: 3 };
   if (wf.review === "address" && !wf.review_stale)
-    return { tone: "bad", label: "review: address findings first", ticks, rank: 2 };
+    return { tone: "bad", label: "review: address findings first", ticks, rank: 2, claim: "Findings to address" };
   if (wf.gate === "failed" && !wf.gate_stale)
     return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2, fromGate: true };
   // The gate never got a device, so the branch was never judged. Re-run it once
