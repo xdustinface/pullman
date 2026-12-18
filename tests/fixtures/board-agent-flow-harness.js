@@ -54,7 +54,7 @@ agentEvents([run([review, step(1, "Fix", "running")], [find("1", "fixing"), find
 check("a step the run passed over was not needed", card(pin()).includes("Verify not needed") && card(pin()).includes("Fixing 1 finding"), card(pin()));
 check("the findings fold into what became of them", card(pin()).includes("2 findings 1 being fixed · 1 rejected") && !pin().includes("Thing"), card(pin()));
 check("one card follows one run, pinned below the conversation", pin().split('class="flowcard').length === 2 && !el("agv-flow").hidden && !open().includes("flowcard"), pin());
-check("the pinned run leaves nothing in the conversation", !open().includes("flowmark") && text(open()).endsWith("Did a."), text(open()));
+check("the pinned run leaves nothing in the conversation", !open().includes("flowmark") && open().includes("Did a.") && !text(open()).includes("Converge"), text(open()));
 check("the line above the message box says the run goes on", note() === "converging A message reaches Claude now and leaves the run going.", note());
 agentEvents([run([review, step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
 check("a bot run with nothing to fix replies to the review", card(pin()).startsWith("Converge Replying to the review"), card(pin()));
@@ -141,7 +141,7 @@ check("an ending the page does not know still reads", card(pin()).startsWith("Co
 
 // --- the pinned card ---------------------------------------------------------------
 check("the slot sits between the conversation and the dock",
-  /<div id="agv-col"><\/div><\/div><\/div>\s*<div class="agflow" id="agv-flow" hidden><\/div>\s*<div class="agdock">/.test(el("pv-term").innerHTML));
+  /<div class="agjump" id="agv-jump" hidden><\/div><\/div>\s*<div class="agflow" id="agv-flow" hidden><\/div>\s*<div class="agdock">/.test(el("pv-term").innerHTML));
 v = mount(turn("a", "Hello"));
 check("a session without a run leaves the slot hidden", el("agv-flow").hidden && pin() === "", pin());
 const { findings: _f, budget: _b, bot: _o, ...launch } = run([], null, { phases: [] });

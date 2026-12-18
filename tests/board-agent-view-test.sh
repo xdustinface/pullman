@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Guard the agent view: a session drawn from the driver's events. Each event kind
-# renders, finished turns and runs of steps fold, requests sit in the bar at the top,
+# renders, the history is the reader's messages and the answers to them with the rest
+# folded between, runs of steps fold, requests sit in the bar at the top,
 # every key answer and click sends the right contract command, Claude queues where
 # Codex steers, and a subagent is one block under the tool call that started it.
 # Wired to the board, Settings switches it on, it follows a session's event stream and
@@ -24,6 +25,12 @@ grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$P
 
 grep -qE '\.agturn \.trow \.facts \.files \{[^}]*contain: inline-size' "$PAGE_SRC" ||
   fail "a turn's list of changed files widens its column and squeezes the ask to a sliver"
+
+grep -qF '.agmain:has(+ .agflow:not([hidden])) { min-height: 10%; }' "$PAGE_SRC" ||
+  fail "an open converge card can squeeze the conversation out of a short window"
+
+grep -qE '\.agjump:hover \.agjlist, \.agjump:focus-within \.agjlist \{[^}]*display: block' "$PAGE_SRC" ||
+  fail "the list of the reader's messages opens for the pointer only, or not at all"
 
 # A history row is an `.agrow` with short extra classes, so a page-wide rule for one of them restyles the row.
 ROW_CLASSES=$(grep -oE '\.agrow(\.[a-z]+)+' "$PKG/web/board.css" | tr '.' '\n' | grep -vx 'agrow' | sort -u | grep .)
