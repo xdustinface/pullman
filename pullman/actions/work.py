@@ -580,11 +580,31 @@ def backlog_action(
     return _backlog_run(subject, bool(payload.get("force")), drivers)
 
 
+# One send at a time per subject. The autosend timer and a press of Send now can overlap, and
+# a hosted driver still reads idle while the first send is under way.
+_sending: set[str] = set()
+_sending_lock = threading.Lock()
+
+
 def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     """Types the top prompt into the session, then takes it off the queue.
 
     The prompt is removed only after the send succeeds, so a failed send loses nothing.
+    A second send for `subject` while one is under way is refused, not run after it, because
+    the session has just been given a prompt.
     """
+    with _sending_lock:
+        if subject in _sending:
+            raise ActionError("a prompt is already on its way to that session", 409)
+        _sending.add(subject)
+    try:
+        return _send_top(subject, force, drivers)
+    finally:
+        with _sending_lock:
+            _sending.discard(subject)
+
+
+def _send_top(subject: str, force: bool, drivers=None) -> ActionResult:
     queued = backlog.load(subject)["items"]
     if not queued:
         raise ActionError("there is nothing queued to run")
@@ -605,7 +625,7 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
             raise ActionError(
                 f"the prompt did not reach the session, so it stays queued: {exc}", 409
             ) from exc
-        backlog.pop_top(subject)
+        backlog.mark_sent(subject, queued[0]["id"])
         return ActionResult(True, 0, "sent to the session", [name])
     engine = backends.current()
     if not engine.available():
@@ -621,5 +641,5 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     item = queued[0]
     if not engine.send_prompt(name, item["prompt"]):
         raise ActionError("the prompt did not reach the session, so it stays queued", 409)
-    backlog.pop_top(subject)
+    backlog.mark_sent(subject, item["id"])
     return ActionResult(True, 0, "sent to the session", [name])

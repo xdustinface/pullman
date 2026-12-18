@@ -226,7 +226,7 @@ for how in shapes("dict"):
     state.adopt(root)
     backlog.add("pr-5", "a readable neighbour")
     first = backlog.add("pr-9", "queued")
-    backlog.pop_top("pr-9")
+    backlog.mark_sent("pr-9", first["id"])
     backlog.add("pr-9", "queued again")
     path = backlog.directory() / "pr-9.json"
     unreadable(path, how)
@@ -237,7 +237,7 @@ for how in shapes("dict"):
         "edit": lambda: backlog.edit("pr-9", "x", "words"),
         "remove": lambda: backlog.remove("pr-9", "x"),
         "move": lambda: backlog.move("pr-9", "x", 1),
-        "pop": lambda: backlog.pop_top("pr-9"),
+        "mark_sent": lambda: backlog.mark_sent("pr-9", first["id"]),
         "restore": lambda: backlog.restore_sent("pr-9", first["id"]),
     }
     refused = [w for w, call in writes.items() if refuses(call)]

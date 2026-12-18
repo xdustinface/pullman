@@ -193,16 +193,19 @@ def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
 
 
 @_locked
-def pop_top(subject: str) -> dict | None:
-    """Takes the next prompt off the queue and records it as fired.
+def mark_sent(subject: str, item_id: str) -> dict | None:
+    """Moves the queued prompt `item_id` to the sent list, or returns None when it is gone.
 
-    Call it only after the send succeeded, or a failed send loses the prompt.
+    Taken by id rather than from the top, so a reorder during the send never retires a
+    prompt that was not sent. Call it only after the send succeeded, or a failed send
+    loses the prompt.
     """
     subject = clean_subject(subject)
     data = load(subject)
-    if not data["items"]:
+    item = next((i for i in data["items"] if i["id"] == item_id), None)
+    if item is None:
         return None
-    item = data["items"].pop(0)
+    data["items"].remove(item)
     data["sent"].insert(0, {**item, "sent_at": time.time()})
     data["sent"] = data["sent"][:MAX_SENT]
     _save(subject, data)
