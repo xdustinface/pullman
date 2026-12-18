@@ -23,6 +23,8 @@ const START_WAIT_MS = 90000;
 const MACHINE_POLL_MS = 2000;
 // As often as a board's snapshot reads them.
 const ACCOUNTS_POLL_MS = 5000;
+// While a sign-in waits, so the page shows its link and its end soon after the host has them.
+const SIGN_IN_POLL_MS = 1000;
 // The boards the host knows, as `/host/api/boards` lists them.
 let HOST_BOARDS = [];
 let SEGS_DRAWN = "";
@@ -39,7 +41,10 @@ let HOST_MACHINE = null;
 let MACHINE_DRAWN = "";
 // The accounts as the host reads them, or null while it reads none and the board's own are drawn.
 let HOST_ACCOUNTS = null;
+// The sign-in the page started under a host, as the host runs it, or null.
+let HOST_SIGN_IN = null;
 let ACCOUNTS_DRAWN = "";
+let SIGN_IN_TIMER = null;
 
 // The stopped repos the bar is starting, each opened once the host lists it running.
 const STARTING = new Set();
@@ -177,10 +182,14 @@ async function readAccounts() {
   try {
     const res = await fetchWithin(`${HOSTED.root}host/api/accounts`, { cache: "no-store" }, POLL_TIMEOUT_MS);
     if (!res.ok) return;
-    HOST_ACCOUNTS = (await res.json()).accounts || null;
+    const read = await res.json();
+    HOST_ACCOUNTS = read.accounts || null;
+    HOST_SIGN_IN = read.sign_in || null;
   } catch { return; }
+  clearTimeout(SIGN_IN_TIMER);
+  if (HOST_SIGN_IN && HOST_SIGN_IN.step === "waiting") SIGN_IN_TIMER = setTimeout(readAccounts, SIGN_IN_POLL_MS);
   if (!STATE) return;
-  const drawn = JSON.stringify(HOST_ACCOUNTS, (key, value) => (key === "ts" ? undefined : value));
+  const drawn = JSON.stringify([HOST_ACCOUNTS, HOST_SIGN_IN], (key, value) => (key === "ts" ? undefined : value));
   if (drawn === ACCOUNTS_DRAWN || selectionLive()) return;
   ACCOUNTS_DRAWN = drawn;
   renderAccounts();
