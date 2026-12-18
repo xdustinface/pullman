@@ -15,10 +15,11 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use crate::accounts::Accounts;
+use crate::accounts::{Accounts, Switch};
 use crate::auth::{self, Secrets, TOKEN_HEADER, TOKEN_PARAM};
 use crate::boards::{self, Board};
 use crate::machine::{Machine, Refusal};
+use crate::moves;
 use crate::proxy::{self, Body, Upstream};
 
 /// How long a board the host started may take to claim its lock before it is started again.
@@ -215,17 +216,35 @@ async fn accounts_route(host: &Host) -> Response<Body> {
 #[derive(Deserialize)]
 struct AccountRequest {
     op: String,
+    #[serde(default)]
+    provider: String,
+    #[serde(default)]
+    account: String,
 }
 
-/// Does what the page asks of the accounts. The host checks them, so it takes `refresh`.
+/// Does what the page asks of the accounts: `refresh` checks them all, `use` switches one in.
 async fn account_action_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
-    let AccountRequest { op } = match json_body(req, "{\"op\": \"refresh\"}").await {
+    let AccountRequest {
+        op,
+        provider,
+        account,
+    } = match json_body(
+        req,
+        "{\"op\": \"refresh\"} or {\"op\": \"use\", \"provider\": \"<agent>\", \"account\": \"<id>\"}",
+    )
+    .await
+    {
         Ok(body) => body,
         Err(res) => return res,
     };
-    if op != "refresh" {
-        return error(StatusCode::BAD_REQUEST, "unknown account action");
+    match op.as_str() {
+        "refresh" => refresh_route(host).await,
+        "use" => use_route(host, provider, account).await,
+        _ => error(StatusCode::BAD_REQUEST, "unknown account action"),
     }
+}
+
+async fn refresh_route(host: &Host) -> Response<Body> {
     let accounts = host.accounts.clone();
     match tokio::task::spawn_blocking(move || accounts.refresh()).await {
         Ok(started) => {
@@ -241,6 +260,29 @@ async fn account_action_route(req: Request<Incoming>, host: &Host) -> Response<B
             &format!("checking the accounts failed: {e}"),
         ),
     }
+}
+
+/// Switches the account every board starts sessions on, then asks each running board to move
+/// the sessions it runs. A board that is not reached takes the switch on at its next poll.
+async fn use_route(host: &Host, provider: String, account: String) -> Response<Body> {
+    let accounts = host.accounts.clone();
+    let wanted = provider.clone();
+    let made = tokio::task::spawn_blocking(move || accounts.switch(&wanted, &account)).await;
+    let message = match made {
+        Ok(Ok(Switch::Kept(message))) => message,
+        Ok(Ok(Switch::Made { name, previous })) => {
+            let answers = moves::ask_boards(&host.state_root, &provider, &previous).await;
+            moves::summary(&name, &answers)
+        }
+        Ok(Err(why)) => return error(StatusCode::CONFLICT, &why),
+        Err(e) => {
+            return error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &format!("switching the account failed: {e}"),
+            );
+        }
+    };
+    json_response(StatusCode::OK, &json!({ "ok": true, "message": message }))
 }
 
 #[derive(Deserialize)]

@@ -224,16 +224,19 @@ impl Machine {
         env
     }
 
+    /// Returns the folder Codex's own login keeps its files in, as `agents.CODEX_HOME` does.
+    pub(super) fn codex_folder(&self, is_account_home: impl Fn(&Path) -> bool) -> PathBuf {
+        self.not_ours(Provider::Codex.home_env(), is_account_home)
+            .map_or_else(|| self.home.join(".codex"), PathBuf::from)
+    }
+
     /// Codex refuses a `CODEX_HOME` that does not exist, but creates its default one.
     fn own_codex_home(&self, is_account_home: impl Fn(&Path) -> bool) -> Option<String> {
-        let named = self.not_ours(Provider::Codex.home_env(), &is_account_home);
-        let own = named
-            .clone()
-            .map_or_else(|| self.home.join(".codex"), PathBuf::from);
+        let own = self.codex_folder(&is_account_home);
         if own.is_dir() {
             Some(own.display().to_string())
         } else {
-            named
+            self.not_ours(Provider::Codex.home_env(), &is_account_home)
         }
     }
 
