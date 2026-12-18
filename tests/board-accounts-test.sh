@@ -559,6 +559,26 @@ same("identity" in row["accounts"][0], False, "the identity stays out")
 same(checks.read(), {}, "a torn cache")
 print("ok")'
 
+probe "a board leaves the checks to a running host and only reads them" '
+import fcntl
+from pullman import hosting, state
+from pullman.accounts import checks
+from pullman.providers.accounts import AccountsProvider
+(store.root() / "checks.json").unlink()
+lock = state.state_root() / hosting.HOST_DIR / hosting.HOST_LOCK
+lock.parent.mkdir(parents=True, exist_ok=True)
+held = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(held, fcntl.LOCK_EX)
+board = AccountsProvider()
+panel = board.read()
+same((board.checker.running(), panel["checking"], (store.root() / "checks.json").exists()), (False, False, False), "under a host")
+same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 4, "still read")
+os.close(held)
+same(board.read()["checking"], True, "on its own again")
+board.checker._thread.join()
+same(sorted(checks.read()) == sorted(a.id for a in accounts.listed()), True, "checked")
+print("ok")'
+
 probe "an account removed while it is checked stays removed" '
 from pullman.accounts import checks
 before = accounts.listed()
