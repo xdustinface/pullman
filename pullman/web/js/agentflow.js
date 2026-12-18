@@ -1,6 +1,6 @@
 // A background workflow in the agent view: one card between the turns, right after the turn that
 // started it. A converge run also shows its cycles and findings, which the driver reads for it.
-// The newest converge run's card is pinned above the conversation, and a line marks where it started.
+// The newest converge run's card is pinned above the conversation, and a line marks where each earlier run started.
 
 // How a converge run that ended says so, as `[headline, tone]`.
 const FLOW_OUTCOMES = {
@@ -290,17 +290,16 @@ function flowPinHTML(v) {
     + `${listed ? `<div class="flowrows flowhist"><div class="flowhh">Earlier runs</div>${past.map(x => flowPastHTML(x, v)).join("")}</div>` : ""}</div></div>`;
 }
 
-/* The line a pinned kind of run leaves in the conversation where it started. An earlier
-   run's line opens it under History. */
+/* The line an earlier converge run leaves in the conversation where it started. It opens the
+   run under History. */
 function flowMarkHTML(r, v) {
-  const [head, tone] = flowHead(r, v.m), live = r.status === "running", shown = r === flowPinned(v.m);
-  const words = `${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span>${[esc(head), live ? "" : flowCount(r), live ? "" : flowTook(r)].filter(Boolean).join(" · ")}</span>`
-    + `<span class="to">${shown ? "shown above" : "show above"}</span>`;
-  return shown ? `<div class="flowmark">${words}</div>` : `<button class="flowmark" data-agact="flowpast" data-run="${esc(r.run)}">${words}</button>`;
+  const [head, tone] = flowHead(r, v.m), live = r.status === "running";
+  return `<button class="flowmark" data-agact="flowpast" data-run="${esc(r.run)}">${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span>${[esc(head), live ? "" : flowCount(r), live ? "" : flowTook(r)].filter(Boolean).join(" · ")}</span>`
+    + `<span class="to">show above</span></button>`;
 }
 
-/* What the runs turn `t` started leave under it: a line for a run that is pinned or listed above, else its card. */
-const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id).map(r => (flowPins(r) ? flowMarkHTML(r, v) : flowCardHTML(r, v))).join("");
+/* What the runs turn `t` started leave under it: nothing for the pinned run, a line for an earlier converge run, else the card. */
+const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id && r !== flowPinned(v.m)).map(r => (flowPins(r) ? flowMarkHTML(r, v) : flowCardHTML(r, v))).join("");
 
 /* What the line above the message box says while a run goes on and no turn does, or "". */
 function flowNote(m, spec) {

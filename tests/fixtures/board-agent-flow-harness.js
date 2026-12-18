@@ -54,15 +54,14 @@ agentEvents([run([review, step(1, "Fix", "running")], [find("1", "fixing"), find
 check("a step the run passed over was not needed", card(pin()).includes("Verify not needed") && card(pin()).includes("Fixing 1 finding"), card(pin()));
 check("the findings fold into what became of them", card(pin()).includes("2 findings 1 being fixed · 1 rejected") && !pin().includes("Thing"), card(pin()));
 check("one card follows one run, pinned above the conversation", pin().split('class="flowcard').length === 2 && !el("agv-flow").hidden && !open().includes("flowcard"), pin());
-check("a line marks the run under the turn that started it", open().split('class="flowmark').length === 2 && open().indexOf("flowmark") > open().indexOf("Did a.")
-  && text(open()).endsWith("Converge Fixing 1 finding shown above"), text(open()));
+check("the pinned run leaves nothing in the conversation", !open().includes("flowmark") && text(open()).endsWith("Did a."), text(open()));
 check("the line above the message box says the run goes on", note() === "converging Fixing 1 finding. A message reaches Claude now and leaves the run going.", note());
 agentEvents([run([review, step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
 check("a bot run with nothing to fix replies to the review", card(pin()).startsWith("Converge Replying to the review") && note().startsWith("converging Replying to the review."), card(pin()));
 agentEvents([run([review, step(1, "Gate", "done", "Failed", { hold: true }), step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
 check("a fix after a failed gate says so", card(pin()).startsWith("Converge Fixing what the gate found"), card(pin()));
 agentEvents(turn("b", "How is it going?"));
-check("a later turn goes below the line and leaves the card pinned", past().includes("flowmark") && !open().includes("flowmark") && open().includes("Did b.")
+check("a later turn leaves the card pinned", !past().includes("flowmark") && !open().includes("flowmark") && open().includes("Did b.")
   && card(pin()).startsWith("Converge Fixing what the gate found"), past());
 
 // --- folds ---------------------------------------------------------------------
@@ -107,7 +106,7 @@ sent.length = 0;
 agentAct("flowagain", { run: "wf_1" });
 check("Carry on asks Claude to resume that run", sent.length === 1 && sent[0].command === "send" && sent[0].text.includes("`wf_1`"), sent);
 agentEvents([...turn("c", "Resume it"), run([review, step(1, "Fix", "running")], [find("1", "fixing")], { turn: "c", item: "w2", earlier: 600 })]);
-check("a resumed run moves its line to the turn that resumed it and is no earlier run of its own", !past().includes("flowmark") && open().includes("flowmark")
+check("a resumed run stays pinned and is no earlier run of its own", !past().includes("flowmark") && !open().includes("flowmark")
   && card(pin()).includes("Fixing 1 finding") && !pin().includes("History"), card(pin()));
 agentEvents([E("state", { state: "exited" })]);
 check("a run ends with its session", card(pin()).includes("Stopped when the session ended") && card(pin()).includes("Fix stopped")
@@ -125,7 +124,8 @@ v = mount([...turn("a", "/converge"), run([review, step(1, "Fix", "done", "1 for
 check("a run with a question waits for the reader", pin().includes("flowcard ask") && card(pin()).includes("Waiting for your decision") && card(pin()).includes("1 needs you"), card(pin()));
 agentEvents([...turn("b", "The first one."), run([], [], { turn: "b", item: "w2", run: "wf_2" })]);
 check("a later run takes the slot and counts the one before it", card(pin()).startsWith("Converge Starting") && text(pin()).includes("History 1") && !pin().includes("Earlier runs"), card(pin()));
-check("an earlier run's line opens it above", past().includes('<button class="flowmark" data-agact="flowpast" data-run="wf_1">') && text(past()).endsWith("1 cycle · 10m show above"), past());
+check("an earlier run's line opens it above", past().split('class="flowmark').length === 2 && past().indexOf("flowmark") > past().indexOf("Did a.")
+  && !open().includes("flowmark") && past().includes('<button class="flowmark" data-agact="flowpast" data-run="wf_1">') && text(past()).endsWith("1 cycle · 10m show above"), past());
 agentAct("flowpast", { run: "wf_1" });
 check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 needs you 1 cycle · 10m")
   && pin().split('class="flowold"').length === 2 && !pin().includes("flowagain"), card(pin()));
@@ -146,7 +146,7 @@ v = mount(turn("a", "Hello"));
 check("a session without a run leaves the slot hidden", el("agv-flow").hidden && pin() === "", pin());
 const { findings: _f, budget: _b, bot: _o, ...launch } = run([], null, { phases: [] });
 v = mount([...turn("a", "/converge"), launch]);
-check("a converge run is pinned before its first step names it", card(pin()).startsWith("Converge Starting") && !open().includes("flowcard") && open().includes("flowmark"), pin());
+check("a converge run is pinned before its first step names it", card(pin()).startsWith("Converge Starting") && !open().includes("flowcard") && !open().includes("flowmark"), pin());
 const going = [review, step(1, "Fix", "running")];
 const three = () => [...turn("a", "/converge"), run(whole, [find("1", "fixed")], { ...ended, outcome: "ready" }),
   ...turn("b", "/converge"), run([review], [], { turn: "b", item: "w2", run: "wf_2", ...ended, outcome: "gate-failed" }),
