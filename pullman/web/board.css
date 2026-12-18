@@ -773,7 +773,7 @@ button.seg:hover { color: var(--ink); border-bottom-color: var(--line2); }
   .arow.pending::after, .arow.landed, .acct-refresh.spin svg, .accts .spin svg, .acct-spin svg,
   .pvterm[data-attaching]::after,
   .agview .cp textarea[data-attaching], .composecard textarea[data-attaching],
-  .agopt.own input[data-attaching], .prdesc textarea[data-attaching], .agview .um.landed { animation: none; }
+  .agopt.own input[data-attaching], .prdesc textarea[data-attaching] { animation: none; }
 }
 
 .worksep { margin: 12px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); border-top: 1px solid var(--line); padding-top: 9px; display: flex; gap: 6px; }
@@ -1051,6 +1051,7 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 /* The message a jump lands on. */
 .agview .um.landed { animation: aglanded 1.6s ease-out; }
 @keyframes aglanded { from { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); } to { box-shadow: 0 0 0 4px transparent; } }
+@media (prefers-reduced-motion: reduce) { .agview .um.landed { animation: none; } }
 .agcol { width: calc(100% - 40px); margin: 0 auto; }
 /* In a short window Up next and then the background list shrink and scroll, so the message box stays in view. */
 .agdock { display: flex; flex: 0 1 auto; min-height: 0; padding: 8px 0 12px; }
