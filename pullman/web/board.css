@@ -524,6 +524,20 @@ button { font: inherit; color: inherit; }
 /* Spans the gap to the mention, so the pointer can cross it. */
 .refcard::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 9px; }
 .refcard.below::after { top: auto; bottom: 100%; }
+/* Whether a pull request is ready for the reader, edge to edge across the popup's top. */
+.refcard .stand { --tone: var(--mut); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin: -12px -14px 11px; padding: 9px 14px;
+  border-bottom: 1px solid var(--line); border-radius: calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0; background: var(--surf2); font-size: 13.5px; }
+.refcard .stand.t-ok { --tone: var(--ok); background: var(--ok-wash); }
+.refcard .stand.t-warn { --tone: var(--warn); background: var(--warn-wash); }
+.refcard .stand.t-bad { --tone: var(--bad); background: var(--bad-wash); }
+/* Work in flight asks nothing of the reader, so it does not share the warning's colour. */
+.refcard .stand.t-run { --tone: var(--accent); background: var(--accent-wash); }
+.stand .w { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--tone); }
+.stand .w b { font-weight: 600; overflow-wrap: anywhere; }
+.stand .w svg { flex: none; width: 14px; height: 14px; }
+.stand.t-run .w svg { animation: ckpulse 1.4s ease-in-out infinite; }
+.stand > .age-live { margin-left: 10px; font-size: 11.5px; color: var(--mut); }
+.refcard .stand p { grid-column: 1 / -1; padding-left: 20px; font-size: 12.5px; color: var(--ink2); }
 .refcard .top { display: flex; align-items: center; font-size: 12px; color: var(--mut); }
 .refcard .top .ghicon { flex: none; width: 14px; height: 14px; margin-right: 6px; }
 .refcard .top .name { margin-left: auto; padding-left: 12px; min-width: 0; font: 11.5px var(--mono); color: var(--faint);

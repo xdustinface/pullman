@@ -252,11 +252,20 @@ const REF_CARDS = new Map();
 // is about to close the popup. `focused` is the mention the keyboard asked the popup for.
 const REF_POP = { key: null, link: null, at: null, timer: 0, next: null, dismissed: null, closing: false, focused: null };
 
+/* The strip across the popup's top: whether an open pull request the board holds is ready for the
+   reader, or what it waits on. */
+function standingStrip(pr) {
+  const { tone, word, detail, at } = prStanding(pr);
+  return `<div class="stand t-${tone}"><span class="w">${stepIcon(tone)}<b>${esc(word)}</b></span>`
+    + `${at ? ageSpan(at, "", true) : ""}${detail ? `<p>${detail}</p>` : ""}</div>`;
+}
+
 /* The popup's content for `key`. `card` is what `/api/ref` answered, or null before it has. */
 function refCardHTML(key, card, failed) {
-  if (!card) return failed ? `<p class="t-mut">GitHub did not answer.</p>` : waitLine("Asking GitHub");
   const pr = refOnBoard(key);
-  const state = refState(key) || card.state;
+  const state = refState(key) || (card && card.state);
+  const strip = pr && (state === "open" || state === "draft") ? standingStrip(pr) : "";
+  if (!card) return strip + (failed ? `<p class="t-mut">GitHub did not answer.</p>` : waitLine("Asking GitHub"));
   const [owner, repo] = card.repo.split("/");
   const checks = state === "open" || state === "draft" ? (pr && pr.check_list) || card.check_list || [] : [];
   const counts = checkCounts(checks);
@@ -269,7 +278,7 @@ function refCardHTML(key, card, failed) {
     card.comments ? `${card.comments} comment${card.comments === 1 ? "" : "s"}` : "",
   ].filter(Boolean).map(part => `<span>${part}</span>`).join("");
   // Someone else wrote these texts, so `dir` keeps one that reads right to left to itself.
-  return `<div class="top">${refIcon(state)}<span>${REF_STATES[state] ? REF_STATES[state][0] : ""}</span>
+  return `${strip}<div class="top">${refIcon(state)}<span>${REF_STATES[state] ? REF_STATES[state][0] : ""}</span>
       <span class="name">${esc(refLabel({ owner, repo, number: key.split("#")[1] }))}</span></div>
     <b dir="auto">${esc(card.title).replace(/`([^`]+)`/g, "<code>$1</code>")}</b>
     ${card.opening ? `<p dir="auto">${card.opening}</p>` : ""}
