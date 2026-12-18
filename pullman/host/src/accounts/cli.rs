@@ -5,9 +5,10 @@
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::mem::MaybeUninit;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,6 +30,8 @@ pub(super) struct TimedOut;
 /// A running CLI. Dropping it kills the CLI's whole process group.
 pub(super) struct Running {
     child: Child,
+    /// Whether the CLI was waited for, after which its pid can belong to another process.
+    reaped: bool,
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
     deadline: Instant,
@@ -116,6 +119,7 @@ impl Running {
         });
         Ok(Self {
             child,
+            reaped: false,
             stdin,
             lines,
             deadline,
@@ -149,11 +153,12 @@ impl Running {
         }
     }
 
-    /// Waits until `by` for the CLI to exit, and returns whether it exited with success.
+    /// Waits until `by` for the CLI to exit, and returns whether it exited with success. Kills
+    /// what the CLI left running in its group.
     pub(super) fn succeeded(&mut self, by: Instant) -> Result<bool, TimedOut> {
         loop {
-            if let Ok(Some(status)) = self.child.try_wait() {
-                return Ok(status.success());
+            if self.reaped || self.exited() {
+                return Ok(self.end().is_ok_and(|status| status.success()));
             }
             if Instant::now() >= by {
                 return Err(TimedOut);
@@ -170,15 +175,32 @@ impl Running {
         }
         Ok(out.join("\n"))
     }
+
+    /// Whether the CLI exited, without waiting for it, so its pid stays taken.
+    fn exited(&self) -> bool {
+        let mut info = MaybeUninit::<libc::siginfo_t>::zeroed();
+        let flags = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        let asked = unsafe { libc::waitid(libc::P_PID, self.child.id(), info.as_mut_ptr(), flags) };
+        // Left at zero while the CLI still runs.
+        asked == 0 && unsafe { info.assume_init().si_signo } != 0
+    }
+
+    /// Kills the CLI's whole group and returns how the CLI exited.
+    fn end(&mut self) -> io::Result<ExitStatus> {
+        // Only before the first wait, or the signal could reach another process's group.
+        if !self.reaped
+            && let Ok(pid) = i32::try_from(self.child.id())
+        {
+            unsafe { libc::killpg(pid, libc::SIGKILL) };
+        }
+        self.reaped = true;
+        self.child.wait()
+    }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        // Before the wait, so the group's id cannot have passed to another process yet.
-        if let Ok(pid) = i32::try_from(self.child.id()) {
-            unsafe { libc::killpg(pid, libc::SIGKILL) };
-        }
-        let _ = self.child.wait();
+        let _ = self.end();
     }
 }
 
@@ -280,7 +302,9 @@ pub(super) mod tests {
             let deadline = Instant::now() + Duration::from_secs(60);
             let mut running = Running::start_merged(&call, &[], deadline).unwrap();
             assert_eq!(running.output(), Ok("out\nerr".to_string()));
-            assert_eq!(running.succeeded(deadline), Ok(ok));
+            for _ in 0..2 {
+                assert_eq!(running.succeeded(deadline), Ok(ok));
+            }
         }
     }
 
