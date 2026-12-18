@@ -4104,7 +4104,7 @@ el("sysbar").hidden = true;
   startSysbar();
   await new Promise(r => setTimeout(r, 0));
   const html = el("repo-segs").innerHTML;
-  console.log("shown", !el("sysbar").hidden, el("deck").classList.contains("hosted"), !el("popout").hidden);
+  console.log("shown", !el("sysbar").hidden, el("deck").classList.contains("hosted"), html.includes("data-pop=\"rocket\""));
   console.log("moved", el("settingsbtn").parentNode === el("sysbar"));
   console.log("asked", asked.join(" "));
   console.log("html", html);
@@ -4121,8 +4121,8 @@ el("sysbar").hidden = true;
     const opening = openRepo("sandbox");
     await new Promise(r => setTimeout(r, 0));
     const segs = el("repo-segs").innerHTML;
-    console.log("starting", location.href || "-", segs.includes("data-repo=\"sandbox\" title=\"Starting sandbox… (")
-      && segs.includes("<span class=\"sw\">starting…</span>"));
+    console.log("starting", location.href || "-", segs.includes("data-repo=\"sandbox\" aria-controls=\"tabcard\" aria-busy=\"true\">")
+      && segs.includes("<span class=\"sw\">starting…</span>"), tabCardHTML(barOrder().find(b => b.name === "sandbox")).includes("<p>Starting its board…</p>"));
     await opening;
     console.log("went", location.href, el("repo-segs").innerHTML.includes("starting…"));
     location = { href: "" };
@@ -4139,14 +4139,14 @@ OUT=$(printf '%s' "localStorage.setItem('pullman-popped', '[\"acme-web\"]');$SYS
 expect_bar() {
     if printf '%s\n' "$OUT" | contains -F -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
 }
-expect_bar "shown true true true" "under a host the bar shows above the band, with the button that pops a repo out"
+expect_bar "shown true true true" "under a host the bar shows above the band, with the button that pops the open repo out"
 expect_bar "moved true" "and Settings moves to the end of the tabs, since they are every repo's"
 expect_bar "asked /host/api/boards" "the repos come from the host's list, beside the repo's path"
-expect_bar 'aria-selected="true" aria-current="page" title="rocket, on screen (⌘2)"><span class="tx"><span class="nm">rocket</span>' \
-    "the repo on screen is marked as the current one, with the key that shows it"
-expect_bar 'data-repo="sandbox" title="sandbox is not running. Opening it starts it (⌘3)"><span class="tx"><span class="nm">sandbox</span></span><span class="sw">stopped</span>' \
-    "a stopped repo says opening it starts it"
-expect_bar "starting - true" "picking a stopped repo starts it through the host and marks it starting, keeping this page and its bar"
+expect_bar '<span class="seg" role="tab" aria-selected="true" aria-current="page"><span class="id"><span class="nm">rocket</span></span><span class="kcap" aria-hidden="true">⌘2</span><button class="pop" data-pop="rocket"' \
+    "the repo on screen is marked as the current one, with the key that shows it and the button for a window of its own"
+expect_bar 'data-repo="sandbox" aria-controls="tabcard"><span class="id"><span class="nm">sandbox</span></span><span class="sw">stopped</span><span class="kcap" aria-hidden="true">⌘3</span>' \
+    "a stopped repo says so on one line, with its key"
+expect_bar "starting - true true" "picking a stopped repo starts it through the host and marks it starting on its tab and its card, keeping this page and its bar"
 expect_bar "went /b/sandbox/ false" "and opens it once the host lists it running"
 expect_bar "refused - false the zz board never said where its checkout and Pullman are" \
     "a start the host refuses stays on this page and says why"
@@ -4165,7 +4165,7 @@ expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old i
 expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
-expect_bar '<span class="seg pinned" role="tab" aria-selected="true" aria-current="page" title="This window shows only rocket (⌘1)"><span class="tx"><span class="nm">rocket</span></span><span class="this">this window</span>' \
+expect_bar '<span class="seg pinned" role="tab" aria-selected="true" aria-current="page"><span class="id"><span class="nm">rocket</span></span><span class="this">this window</span><span class="kcap" aria-hidden="true">⌘1</span></span>' \
     "and leads with its repo, pinned"
 expect_bar '<button class="seg other" role="tab" aria-selected="false" data-repo="acme-web"' "with the others shown in the main window"
 expect_bar 'pinned pullman-rocket ["rocket"]' "and records that its repo is open in a window of its own"
@@ -4178,23 +4178,46 @@ printf '%s\n' "$OUT" | contains -xF "asked " && ! printf '%s\n' "$OUT" | contain
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 STATE = { project: { repo: "acme/rocket" }, pulls: [], todos: [] };
 HOST_BOARDS = [{ name: "rocket", running: true }, { name: "web", running: true },
-  { name: "rocket-lumen", running: true }, { name: "cursors", running: false }];
+  { name: "rocket-lumen", running: true }, { name: "cursors", running: false, repo: "upstream/cursors" },
+  { name: "local", running: true }, { name: "rocket-2", running: true, repo: "acme/rocket" },
+  { name: "<i>", running: true, repo: "a\"b/<img>" }];
 REPO_READS.set("web", { state: { project: { repo: "acme/web" } } });
 REPO_READS.set("rocket-lumen", { state: { project: { repo: "lumen-labs/rocket" } } });
+REPO_NEEDS.set("web", [{ need: { kind: "merge" } }]);
+REPO_NEEDS.set("rocket-lumen", [{ need: { kind: "merge" } }, { need: { kind: "question" } }]);
+REPO_WORKING.set("rocket-lumen", ["", ""]);
 drawSysbar();
 const html = el("repo-segs").innerHTML;
-console.log("open", html.includes('<span class="nm">rocket</span><span class="org">acme</span>'));
-console.log("clash", html.includes('data-repo="rocket-lumen" title="Show lumen-labs/rocket (⌘3)"><span class="tx"><span class="nm">rocket</span><span class="org">lumen-labs</span>'));
-console.log("plain", html.includes('<span class="nm">web</span></span>'), html.includes(">acme</span><span class=\"nm\">web"));
-console.log("unread", html.includes('<span class="nm">cursors</span></span>'));
+const tab = name => (html.split(/(?=<(?:button|span) class=.seg)/).find(t => t.includes(`data-repo="${name}"`)) || "");
+console.log("open", html.includes('aria-current="page"><span class="id"><span class="org">acme/</span><span class="nm">rocket</span></span><span class="sw">rocket</span>'));
+console.log("every", tab("web").includes('<span class="org">acme/</span><span class="nm">web</span>'),
+  tab("rocket-lumen").includes('<span class="org">lumen-labs/</span><span class="nm">rocket</span>'));
+console.log("stopped", tab("cursors").includes('<span class="org">upstream/</span><span class="nm">cursors</span></span><span class="sw">stopped</span>'));
+console.log("none", tab("local").includes('<span class="id"><span class="nm">local</span></span><span class="kcap"'));
+console.log("clash", tab("rocket-2").includes('<span class="nm">rocket</span></span><span class="sw">rocket-2</span>'), tab("web").includes('class="sw"'));
+console.log("count", tab("web").includes('<span class="c ok">1</span>'), tab("rocket-lumen").includes('<span class="c warn">2</span>'), tab("local").includes('class="c'));
+console.log("dot", tab("rocket-lumen").includes('"><span class="sdot run" title="2 sessions at work"><i></i></span><span class="id">'), tab("web").includes("sdot"));
+console.log("escaped", !html.includes('"<i>"') && !html.includes("<img>") && html.includes('data-repo="&lt;i&gt;"'),
+  !tabCardHTML(HOST_BOARDS[6]).includes("<img>"));
 console.log("keys", REPO_KEYS.length, barOrder().map(b => b.name).join(" "));
+el("repo-segs").innerHTML = "kept";
+drawSysbar();
+REPO_NEEDS.delete("web");
+const kept = el("repo-segs").innerHTML;
+drawSysbar();
+console.log("redrawn", kept, el("repo-segs").innerHTML === "kept");
 JS
 )
-expect_bar "open true" "the open tab shows its repo's org under its name"
-expect_bar "clash true" "a repo whose name another tab shares shows its org too, and its tooltip names both"
-expect_bar "plain true false" "any other tab shows its name alone"
-expect_bar "unread true" "a repo whose board has not answered shows its board's name"
-expect_bar "keys 9 rocket web rocket-lumen cursors" "the nine repo keys follow the tabs' order"
+expect_bar "open true" "the open tab shows its repo's org before its name"
+expect_bar "every true true" "and so does every other tab"
+expect_bar "stopped true" "a repo whose board is stopped shows the org the host read from its lock"
+expect_bar "none true" "a board without a repo on GitHub shows its board's name"
+expect_bar "clash true false" "two boards of one repo show their board's name too, and no other tab does"
+expect_bar "count true true false" "a tab counts what waits, green while only merges wait and amber once a session asks"
+expect_bar "dot true false" "a tab leads with a dot only while sessions work in its repo, whatever waits for you there"
+expect_bar "escaped true true" "a board's name and its repo are escaped on the tab and the card"
+expect_bar "keys 9 rocket web rocket-lumen cursors local rocket-2 <i>" "the nine repo keys follow the tabs' order"
+expect_bar "redrawn kept false" "the tabs are drawn again only once they changed"
 
 section "under a host the machine line and drawer read the host's machine"
 MACHINE_JS='
@@ -4481,7 +4504,8 @@ const settle = () => new Promise(r => setTimeout(r, 0));
 (async () => {
   startSysbar();
   await settle();
-  console.log("away", el("repo-segs").innerHTML.includes("data-repo=\"acme-web\" title=\"acme-web is open in its own window"));
+  console.log("away", /data-repo="acme-web"[^>]*>(?:(?!<\/button>).)*class="away"/.test(el("repo-segs").innerHTML),
+    tabCardHTML(barOrder().find(b => b.name === "acme-web")).includes(">Bring its window forward</button>"));
   console.log("asked", calls.join(" | "));
   calls.length = 0;
   if (PINNED) {
@@ -4501,7 +4525,7 @@ const settle = () => new Promise(r => setTimeout(r, 0));
 '
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "asked popped_repos" "the bar asks the app which repos have windows of their own"
-expect_bar "away true" "and marks those, since the app's windows share no storage"
+expect_bar "away true true" "and marks those on the tab and on its card's button, since the app's windows share no storage"
 expect_bar 'went ""' "another repo never reloads the main window"
 expect_bar 'started popped_repos | show_repo {"name":"sandbox","hash":""}' \
     "it asks the app to show that repo's page, once a stopped one runs"
@@ -4546,6 +4570,16 @@ const wflow = WFLOW;
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
   console.log("aged", html.includes(">6m<"), html.includes(">41m<"));
   console.log("count", JSON.stringify(needCount("cursors")), JSON.stringify(needCount("sandbox")));
+  const card = name => tabCardHTML(barOrder().find(b => b.name === name));
+  const busy = card("acme-web");
+  console.log("card", busy.includes("<b><span class=\"org\">acme/</span><span class=\"nm\">acme-web</span></b>"),
+    busy.indexOf("Questions to answer") > 0 && busy.indexOf("Questions to answer") < busy.indexOf("Working<span class=\"c\">1</span>"));
+  const at = busy.slice(busy.indexOf("Working<span"));
+  console.log("working", at.includes("data-other-repo=\"acme-web\" data-other-view=\"work=acme-web-work-aw2\""),
+    at.includes("Send receipts from the new template"), at.includes("Checking the totals against three old receipts."), at.includes("aw1"));
+  console.log("quiet", card("rocket-lumen").includes("<p>Nothing is going on."), card("rocket-lumen").includes("nygrp"));
+  console.log("off", card("sandbox").includes("<p>Not running. Opening it starts its board.</p>"), card("sandbox").includes("nygrp"),
+    card("sandbox").includes("<span class=\"org\">tinker/</span>"));
   console.log("column", needsColumn(rows).includes("data-other-repo=\"cursors\""));
   await showOnBar("cursors", false);
   console.log("hidden", otherRepoNeeds().map(i => i.repo).join(" "), el("repo-segs").innerHTML.includes("data-repo=\"cursors\""));
@@ -4556,6 +4590,10 @@ const wflow = WFLOW;
   const left = JSON.parse(sessionStorage.getItem("pullman-handoff"));
   console.log("left", left.repo, JSON.stringify(left.state) === JSON.stringify(REPO_READS.get("cursors").state),
     JSON.stringify(left.workflow) === JSON.stringify(REPO_READS.get("cursors").workflow));
+  REPO_READS.get("cursors").workflow.workflow[88] = { converge_session: "running", converge: { running: true, cycle: 2, budget: 5 } };
+  await readBoards();
+  console.log("review", JSON.stringify(needCount("cursors")), card("cursors").includes("data-other-view=\"pr=88\""));
+  console.log("script", !/ on[a-z]+=/.test(busy + card("cursors")));
 })();
 '
 OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -4566,7 +4604,13 @@ expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull
 expect_bar "asked true" "with what it asks"
 expect_bar "aged true true" "and how long it has waited, by this page's clock"
 expect_bar "waits 0 3" "another repo's asks wait for this page's own snapshot, whose clock their ages use"
-expect_bar 'count {"n":1,"stopped":true} {"n":0,"stopped":false}' "the bar counts each repo's asks, and marks one that stopped a session"
+expect_bar 'count {"n":1,"stopped":true,"working":0} {"n":0,"stopped":false,"working":0}' "the bar counts each repo's asks, and marks one that stopped a session"
+expect_bar "card true true" "a tab's card names the repo, then lists its asks as Needs you does, then its sessions at work"
+expect_bar "working true true true false" "a working session's row shows what it last said and opens its repo on that session, and one that asks is not listed as working"
+expect_bar "quiet true false" "a repo where nothing goes on says so in one line"
+expect_bar "off true false true" "and a stopped repo says opening it starts it, with the org the host read"
+expect_bar 'review {"n":0,"stopped":false,"working":1} true' "a pull request whose converge runs counts as at work, and its row opens it"
+expect_bar "script true" "and the card carries no inline handler"
 expect_bar "column true" "the Needs you column draws them with this repo's"
 expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"
 expect_bar "shown again acme-web cursors" "and comes back with its asks once shown again"

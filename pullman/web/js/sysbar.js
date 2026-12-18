@@ -32,6 +32,10 @@ const REPO_READS = new Map();
 let REPOS_READING = false;
 // Each other repo's Needs you, each item with its row drawn while that repo's answers were in place.
 let REPO_NEEDS = new Map();
+// Each other repo's sessions at work, as rows drawn the same way.
+let REPO_WORKING = new Map();
+// The tab whose card shows, and the one whose card stays shut until the pointer leaves the tabs.
+const TAB_CARD = { name: null, timer: 0, drawn: "", dismissed: null };
 
 // The machine as the host reads it, or null while it reads none and the board's own is drawn.
 let HOST_MACHINE = null;
@@ -91,16 +95,17 @@ function startSysbar() {
   el("sysbar").hidden = false;
   // Settings are the machine's, so the gear sits at the end of the repo tabs, above every repo.
   el("sysbar").append(el("settingsbtn"));
-  el("popout").hidden = PINNED;
   if (PINNED) {
     window.name = windowName(HOSTED.name);
     notePopped(HOSTED.name, true);
     window.addEventListener("pagehide", () => notePopped(HOSTED.name, false));
   }
   el("repo-segs").addEventListener("click", ev => {
-    const seg = ev.target.closest("[data-repo]");
-    if (seg) openRepo(seg.dataset.repo);
+    const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
+    if (pop) popOut(pop.dataset.pop);
+    else if (seg) { dismissTabCard(seg.dataset.repo); openRepo(seg.dataset.repo); }
   });
+  watchTabCard();
   el("repos-btn").addEventListener("click", () => (el("repo-menu").hidden ? openRepoMenu() : closeRepoMenu()));
   el("repo-menu").addEventListener("click", ev => {
     const row = ev.target.closest("[data-repo-shown]");
@@ -108,7 +113,6 @@ function startSysbar() {
   });
   document.addEventListener("click", ev => { if (!ev.target.closest("#repos-btn, #repo-menu")) closeRepoMenu(); });
   document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeRepoMenu(); });
-  el("popout").addEventListener("click", () => popOut(HOSTED.name));
   // ⌘1 to ⌘9 show the repos in the bar's order, from any view.
   document.addEventListener("keydown", ev => {
     const at = REPO_KEYS.findIndex(id => shortcutIs(id, ev));
@@ -124,10 +128,12 @@ function startSysbar() {
     if (pick) setNeedsScope(pick.dataset.needsScope);
   });
   // Another repo's ask opens that repo, on the view that asks.
-  el("b-needs").addEventListener("click", ev => {
-    const row = ev.target.closest("[data-other-repo]");
-    if (row) openRepo(row.dataset.otherRepo, row.dataset.otherView);
-  });
+  for (const list of [el("b-needs"), el("tabcard")]) {
+    list.addEventListener("click", ev => {
+      const row = ev.target.closest("[data-other-repo]");
+      if (row) openRepo(row.dataset.otherRepo, row.dataset.otherView);
+    });
+  }
   drawSysbar();
   readBoards();
   if (FIXTURE) return;
@@ -144,7 +150,8 @@ function startSysbar() {
 function pageShownOrHidden() {
   refreshDevices();
   if (!HOSTED) return;
-  if (document.hidden) { pauseSessionStream(); return; }
+  // The app hides this page under the pointer, which then never leaves the tab.
+  if (document.hidden) { hideTabCard(); pauseSessionStream(); return; }
   resumeSessionStream();
   poll();
   readBoards();
@@ -239,17 +246,35 @@ async function readRepo(name) {
   if (read.state && read.workflow) REPO_READS.set(name, read);
 }
 
-/* Works out each other repo's Needs you from its last answers. It waits for this page's own
+/* Works out what goes on in each other repo from its last answers. It waits for this page's own
    snapshot, whose clock the ages are drawn by. */
 function takeRepoNeeds() {
   if (!STATE) return;
-  REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
+  const reads = [...REPO_READS].map(([name, read]) => [name, goingOnIn(name, read)]);
+  REPO_NEEDS = new Map(reads.map(([name, { items }]) => [name, items]));
+  REPO_WORKING = new Map(reads.map(([name, { working }]) => [name, working]));
 }
 
-/* Another repo's Needs you, worked out and drawn by the same code as this repo's, with that
+/* What goes on in the repo whose answers are in place: its Needs you items, and a row for each
+   work session and each pull request's review at work. `repo` names another repo, whose rows
+   open it there. */
+function goingOn(repo) {
+  const open = (STATE.pulls || []).filter(p => !p.state || p.state === "OPEN");
+  const todos = STATE.todos || [];
+  const items = needItems(open, todos).map(i => (repo ? { ...i, repo, html: needRow({ ...i, repo }) } : i));
+  const working = [
+    ...todos.filter(todo => workState(todo).tone === "run")
+      .map(todo => ({ todo, need: { kind: "working", ask: workFacts(todo).said || "" } })),
+    ...open.filter(pr => reviewStep(pr).tone === "run")
+      .map(pr => ({ pr, need: { kind: "working", ask: reviewStep(pr).detail, session: "converge" } })),
+  ].map(i => needRow({ ...i, repo }));
+  return { items, working };
+}
+
+/* What goes on in another repo, worked out and drawn by the same code as this repo's, with that
    repo's answers in place of this one's until it returns. Nothing in it waits, so no poll can
    land while they are swapped. */
-function needsOfRepo(name, { state, workflow }) {
+function goingOnIn(name, { state, workflow }) {
   const kept = [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
     WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK];
   try {
@@ -259,8 +284,7 @@ function needsOfRepo(name, { state, workflow }) {
     // Every card of the repo counts as drawn, since its own page is not here to say which are.
     FOLD_HOSTS = new Set((state.pulls || []).map(p => String(p.number)));
     ENDING_WORK = new Map();
-    const open = (state.pulls || []).filter(p => !p.state || p.state === "OPEN");
-    return needItems(open, state.todos || []).map(i => ({ ...i, repo: name, html: needRow({ ...i, repo: name }) }));
+    return goingOn(name);
   } finally {
     [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
       WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK] = kept;
@@ -335,14 +359,16 @@ function paintAsRepo(node, name) {
   node.setAttribute("style", tokenStyle(scheme.tokens));
 }
 
-/* How many asks wait in `name`, and whether any of them stopped a session. */
+/* Repo `name`'s Needs you items and the rows of its sessions at work. */
+function repoGoingOn(name) {
+  if (name === HOSTED.name) return STATE ? goingOn("") : { items: [], working: [] };
+  return { items: REPO_NEEDS.get(name) || [], working: REPO_WORKING.get(name) || [] };
+}
+
+/* How many asks wait in `name`, whether any of them stopped a session, and how many sessions work. */
 function needCount(name) {
-  let items = REPO_NEEDS.get(name) || [];
-  if (name === HOSTED.name && STATE) {
-    const open = (STATE.pulls || []).filter(p => !p.state || p.state === "OPEN");
-    items = needItems(open, STATE.todos || []);
-  }
-  return { n: items.length, stopped: items.some(i => i.need.kind !== "merge") };
+  const { items, working } = repoGoingOn(name);
+  return { n: items.length, stopped: items.some(i => i.need.kind !== "merge"), working: working.length };
 }
 
 /* Every repo the host knows, with the one on screen even before the host's list names it. */
@@ -367,61 +393,171 @@ function drawSysbar() {
   if (!el("repo-menu").hidden) el("repo-menu").innerHTML = repoMenuHTML();
   drawNeedsScope();
   const popped = poppedRepos();
-  // A repo name two tabs share gets its org on both, so the two can be told apart.
-  const names = ordered.map(repoText);
-  const clash = new Set(names.filter((n, i) => names.indexOf(n) !== i));
-  const html = ordered.map((b, i) => segment(b, popped, REPO_KEYS[i], clash.has(names[i]))).join("");
+  // Two boards of one repo get their board's name too, so the two can be told apart.
+  const texts = ordered.map(b => repoSlug(b) || b.name);
+  const clash = new Set(texts.filter((t, i) => texts.indexOf(t) !== i));
+  const html = ordered.map((b, i) => segment(b, popped, REPO_KEYS[i], clash.has(texts[i]))).join("");
   // Drawn on every poll, so a button under the pointer is only replaced when it changed.
   if (html !== SEGS_DRAWN) el("repo-segs").innerHTML = SEGS_DRAWN = html;
+  drawTabCard();
 }
 
-/* A repo's `org/repo` on GitHub, as its own board reports it, or "" while that board has not
-   answered, such as when it is stopped. */
+/* A repo's `org/repo` on GitHub, as its own board reports it, or as the host read it from the
+   board's lock while that board has not answered, such as when it is stopped. "" for a board
+   without one. */
 function repoSlug(board) {
   const state = board.name === HOSTED.name ? STATE : (REPO_READS.get(board.name) || {}).state;
-  const repo = String((state && state.project && state.project.repo) || "");
+  const repo = String((state && state.project && state.project.repo) || board.repo || "");
   return repo.includes("/") ? repo : "";
 }
 
-/* A repo's name on its tab: the repo half of its `org/repo`, else its board's name. */
+/* A repo's name as `org/repo` with the org quiet, or its board's name while it has no repo. */
+function repoIdent(board) {
+  const [org, repo] = repoSlug(board) ? repoSlug(board).split("/") : ["", board.name];
+  return `${org ? `<span class="org">${esc(org)}/</span>` : ""}<span class="nm">${esc(repo)}</span>`;
+}
+
+/* A repo's short name: the repo half of its `org/repo`, else its board's name. */
 const repoText = board => (repoSlug(board) ? repoSlug(board).split("/")[1] : board.name);
 
-/* A repo's name as its tab reads, with its org in front where another tab shares the name. */
+/* A repo's short name, or its `org/repo` where another tab shares that name. */
 function repoLabel(name) {
   const text = repoText({ name });
   const shared = barOrder().filter(b => repoText(b) === text).length > 1;
   return (shared && repoSlug({ name })) || text;
 }
 
-/* One repo's tab: its name, its org under it on the open tab and where `clash` says another tab
-   shares the name, the asks waiting in it and the key that shows it. */
+const OWN_WINDOW_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect
+  x="1.5" y="4.5" width="10" height="10" rx="1.5"/><path d="M5 2.5V2.2c0-.4.3-.7.7-.7h8.1c.4 0 .7.3.7.7v8.1c0 .4-.3.7-.7.7h-.3"/></svg>`;
+
+/* One repo's tab on one line: a dot while a session works in it, its `org/repo`, how much waits
+   for you in it, its state in a word where it has one, and the key that shows it. `clash` adds the
+   board's name, where another tab shows the same repo. The open tab also holds the button for a
+   window of its own. */
 function segment(board, popped, key, clash) {
   const name = esc(board.name);
-  const slug = repoSlug(board);
-  const org = slug ? esc(slug.split("/")[0]) : "";
   const here = board.name === HOSTED.name;
-  const stopped = board.running ? "" : " stopped";
   const starting = STARTING.has(board.name);
-  const { n, stopped: asks } = needCount(board.name);
-  const count = n ? `<span class="c${asks ? " warn" : ""}" title="${n} need${n === 1 ? "s" : ""} you">${n}</span>` : "";
+  const { n, stopped: asks, working } = needCount(board.name);
+  const dot = working ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
+  const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
   const cap = key ? keyLabel(bindingOf(key)) : "";
-  const label = `<span class="tx"><span class="nm">${esc(repoText(board))}</span>`
-    + `${org && (here || clash) ? `<span class="org">${org}</span>` : ""}</span>`;
+  const label = `${dot}<span class="id">${repoIdent(board)}</span>${clash ? `<span class="sw">${name}</span>` : ""}`;
   const kbd = cap ? `<span class="kcap" aria-hidden="true">${esc(cap)}</span>` : "";
-  const keyed = tip => (cap ? `${tip} (${cap})` : tip);
   if (here) {
-    return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" aria-selected="true" aria-current="page"`
-      + ` title="${esc(keyed(PINNED ? `This window shows only ${slug || board.name}` : `${slug || board.name}, on screen`))}">`
-      + `${label}${count}${PINNED ? `<span class="this">this window</span>` : ""}${kbd}</span>`;
+    return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" aria-selected="true" aria-current="page">`
+      + `${label}${count}${PINNED ? `<span class="this">this window</span>` : ""}${kbd}`
+      + `${PINNED ? "" : `<button class="pop" data-pop="${name}" aria-label="Open in its own window"`
+        + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
-  const tip = starting ? `Starting ${slug || board.name}…`
-    : PINNED ? `Show ${slug || board.name} in the main window`
-    : away ? `${slug || board.name} is open in its own window. Click to bring it forward`
-    : board.running ? `Show ${slug || board.name}` : `${slug || board.name} is not running. Opening it starts it`;
-  return `<button class="seg${PINNED ? " other" : ""}${stopped}" role="tab" aria-selected="false" data-repo="${name}" title="${esc(keyed(tip))}"${starting ? ` aria-busy="true"` : ""}>`
+  return `<button class="seg${PINNED ? " other" : ""}${board.running ? "" : " stopped"}" role="tab" aria-selected="false"`
+    + ` data-repo="${name}" aria-controls="tabcard"${starting ? ` aria-busy="true"` : ""}>`
     + `${label}${count}${starting ? `<span class="sw">starting…</span>` : !board.running ? `<span class="sw">stopped</span>` : ""}`
     + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}</button>`;
+}
+
+/* The card under another repo's tab: what waits for you there, as Needs you lists it, and its
+   sessions at work. The open repo has no card, since its page shows the same. */
+function tabCardHTML(board) {
+  const away = !PINNED && poppedRepos().has(board.name);
+  const head = `<div class="top"><b>${repoIdent(board)}</b><button class="rbtn tiny" data-pop="${esc(board.name)}">`
+    + `${away ? "Bring its window forward" : "Open in its own window"}</button></div>`;
+  const line = words => `${head}<p>${words}</p>`;
+  if (STARTING.has(board.name)) return line("Starting its board…");
+  if (!board.running) return line("Not running. Opening it starts its board.");
+  if (!REPO_READS.has(board.name)) return line("Its board has not answered yet.");
+  const { items, working } = repoGoingOn(board.name);
+  if (!items.length && !working.length) return line("Nothing is going on. No session works and nothing waits for you.");
+  return head + (items.length ? needsColumn(items) : "")
+    + (working.length ? `<section class="nygrp"><h4><span class="sdot run"><i></i></span>Working<span class="c">${working.length}</span></h4>`
+      + `<div class="nyrows">${working.join("")}</div></section>` : "");
+}
+
+/* Draws the card of the tab it is open on again, where it changed, and shuts it once that tab
+   is gone or became the open one. */
+function drawTabCard() {
+  if (!TAB_CARD.name) return;
+  const board = barOrder().find(b => b.name === TAB_CARD.name);
+  if (!board || board.name === HOSTED.name) { hideTabCard(); return; }
+  const html = tabCardHTML(board);
+  if (html !== TAB_CARD.drawn) el("tabcard").innerHTML = TAB_CARD.drawn = html;
+}
+
+function tabOf(name) {
+  return [...el("repo-segs").children].find(seg => seg.dataset.repo === name);
+}
+
+function showTabCard(name) {
+  const tab = tabOf(name);
+  if (!tab || name === TAB_CARD.dismissed) return;
+  clearTimeout(TAB_CARD.timer);
+  Object.assign(TAB_CARD, { name, drawn: "" });
+  drawTabCard();
+  if (!TAB_CARD.name) return;
+  el("tabcard").hidden = false;
+  placeMenu(el("tabcard"), tab);
+  for (const seg of el("repo-segs").children) seg.setAttribute("aria-expanded", String(seg === tab));
+}
+
+function hideTabCard() {
+  clearTimeout(TAB_CARD.timer);
+  if (!TAB_CARD.name) return;
+  const tab = tabOf(TAB_CARD.name);
+  if (tab) tab.setAttribute("aria-expanded", "false");
+  TAB_CARD.name = null;
+  el("tabcard").hidden = true;
+}
+
+/* Shuts the card and keeps the card of tab `name` shut until the pointer leaves the tabs. */
+function dismissTabCard(name) {
+  hideTabCard();
+  TAB_CARD.dismissed = name;
+}
+
+/* Escape shuts the card and hands the focus back to its tab. Returns whether it did. */
+function tabCardEscape() {
+  const name = TAB_CARD.name, tab = name && tabOf(name);
+  if (!name) return false;
+  dismissTabCard(name);
+  if (tab && el("tabcard").contains(document.activeElement)) tab.focus();
+  return true;
+}
+
+/* Opens a tab's card while the pointer rests on the tab or the keyboard's focus is on it, and
+   shuts it once both have left the tab and the card. */
+function watchTabCard() {
+  const segs = el("repo-segs"), card = el("tabcard");
+  const later = (run, ms) => { clearTimeout(TAB_CARD.timer); TAB_CARD.timer = setTimeout(run, ms); };
+  const leave = () => later(hideTabCard, PEEK_CLOSE_MS);
+  segs.addEventListener("mouseover", ev => {
+    const seg = ev.target.closest("[data-repo]");
+    if (!seg) leave();
+    else if (seg.dataset.repo === TAB_CARD.name) clearTimeout(TAB_CARD.timer);
+    else later(() => showTabCard(seg.dataset.repo), PEEK_OPEN_MS);
+  });
+  segs.addEventListener("mouseleave", () => { TAB_CARD.dismissed = null; leave(); });
+  card.addEventListener("mouseenter", () => clearTimeout(TAB_CARD.timer));
+  card.addEventListener("mouseleave", leave);
+  segs.addEventListener("focusin", ev => {
+    const seg = ev.target.closest("[data-repo]");
+    if (seg && seg.matches(":focus-visible")) showTabCard(seg.dataset.repo);
+  });
+  for (const part of [segs, card]) {
+    part.addEventListener("focusout", ev => {
+      if (!segs.contains(ev.relatedTarget) && !card.contains(ev.relatedTarget)) leave();
+    });
+  }
+  // The card follows the tabs in the page, so the arrow reaches it without crossing them.
+  segs.addEventListener("keydown", ev => {
+    const first = ev.key === "ArrowDown" && TAB_CARD.name && card.querySelector("button");
+    if (first) { ev.preventDefault(); first.focus(); }
+  });
+  card.addEventListener("click", ev => {
+    const pop = ev.target.closest("[data-pop]");
+    if (pop) popOut(pop.dataset.pop);
+    if (pop || ev.target.closest("button")) hideTabCard();
+  });
 }
 
 function repoMenuHTML() {

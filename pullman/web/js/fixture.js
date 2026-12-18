@@ -704,22 +704,24 @@ function makeFixture(calm) {
     ],
     // What a host's `/host/api/boards` would answer, with `?hosted=1`.
     host_boards: [
-      { name: "acme-web", root: "/src/acme-web", running: true },
-      { name: "cursors", root: "/src/cursors", running: true },
-      { name: "rocket", root: "/src/rocket", running: true },
-      { name: "sandbox", root: "/src/sandbox", running: false },
-      // Another org's repo of the same name, so both rocket tabs show their org.
-      { name: "rocket-lumen", root: "/src/lumen/rocket", running: true },
-      { name: "old-site", root: "/src/old-site", running: false, hidden: true },
+      { name: "acme-web", root: "/src/acme-web", repo: "acme/acme-web", running: true },
+      { name: "cursors", root: "/src/cursors", repo: "upstream/cursors", running: true },
+      { name: "rocket", root: "/src/rocket", repo: "acme/rocket", running: true },
+      { name: "sandbox", root: "/src/sandbox", repo: "tinker/sandbox", running: false },
+      // Another org's repo of the same name.
+      { name: "rocket-lumen", root: "/src/lumen/rocket", repo: "lumen-labs/rocket", running: true },
+      { name: "old-site", root: "/src/old-site", repo: "acme/old-site", running: false, hidden: true },
     ],
     // What the other repos' `/api/state` and `/api/workflow` would answer through the host.
     host_repos: {
       "acme-web": {
         state: { project: { trunk: "main", repo: "acme/acme-web", work_prefix: "/pr " }, features: {}, pulls: [], todos: [
-          { id: "aw1", title: "Move the pricing page to the new grid", session: "acme-web-work-aw1" }],
+          { id: "aw1", title: "Move the pricing page to the new grid", session: "acme-web-work-aw1" },
+          { id: "aw2", title: "Send receipts from the new template", session: "acme-web-work-aw2", running: true }],
           settings: { palette: "fern", categories: [{ id: "c1", name: "Checkout", note: "" }] } },
         workflow: { work_choosing: { aw1: { kind: "question", at: ago(m(6)),
-          text: "Should the old pricing URL redirect, or answer 410?" } } },
+          text: "Should the old pricing URL redirect, or answer 410?" } },
+          work_cards: { aw2: { facts: { said: "The template renders. Checking the totals against three old receipts." } } } },
       },
       cursors: {
         state: { project: { trunk: "main", repo: "upstream/cursors", work_prefix: "/create ", accent: { day: "#7a4cc2", night: "#b99af0" } },
