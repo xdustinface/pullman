@@ -26,6 +26,8 @@
   --accent:  #2659b8;
   --accent-ink: #ffffff;
 
+  /* An agent at work. Not the accent, which a palette or a project may make as green as `ok`. */
+  --run:     #2659b8;
   --ok:      #1a7335;
   --warn:    #855900;
   --warn-ink: #ffffff;
@@ -65,6 +67,7 @@
   /* Night's accent and status colours are light, so what sits on them is dark. */
   --accent:  #79aaf2;
   --accent-ink: #0b0d10;
+  --run:     #79aaf2;
   --ok:      #5cc27a;
   --warn:    #d8a63c;
   --warn-ink: #0b0d10;
@@ -88,6 +91,7 @@
   --merged-wash: color-mix(in srgb, var(--merged) 12%, transparent);
   --idle-wash: color-mix(in srgb, var(--idle) 12%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent) 13%, transparent);
+  --run-wash: color-mix(in srgb, var(--run) 13%, transparent);
 }
 
 :root[data-theme="night"], [data-theme="night"][data-palette], [data-theme="night"] [data-palette] {
@@ -96,6 +100,7 @@
   --bad-wash:  color-mix(in srgb, var(--bad) 17%, transparent);
   --idle-wash: color-mix(in srgb, var(--idle) 14%, transparent);
   --accent-wash: color-mix(in srgb, var(--accent) 16%, transparent);
+  --run-wash: color-mix(in srgb, var(--run) 16%, transparent);
 }
 
 /* Moss, olive greens. */
@@ -113,6 +118,7 @@
   --line2:      #c3cbb0;
   --accent:     #4e683b;
   --accent-ink: #eef1e6;
+  --run:        #2659b8;
   --ok:         #0b6c64;
   --warn:       #954c0e;
   --warn-ink:   #ffffff;
@@ -139,6 +145,7 @@
   --line2:      #37432a;
   --accent:     #89ad62;
   --accent-ink: #11160d;
+  --run:        #79aaf2;
   --ok:         #5cbba6;
   --warn:       #e8903a;
   --warn-ink:   #161003;
@@ -166,6 +173,7 @@
   --line2:      #b7c0c9;
   --accent:     #0960c7;
   --accent-ink: #ffffff;
+  --run:        #0960c7;
   --ok:         #177331;
   --warn:       #895b00;
   --warn-ink:   #ffffff;
@@ -192,6 +200,7 @@
   --line2:      #3d444d;
   --accent:     #549cf8;
   --accent-ink: #0d1117;
+  --run:        #549cf8;
   --ok:         #3fb950;
   --warn:       #d29922;
   --warn-ink:   #0d1117;
@@ -219,6 +228,7 @@
   --line2:      #d0d0d6;
   --accent:     #4e57ba;
   --accent-ink: #ffffff;
+  --run:        #4e57ba;
   --ok:         #3d6e52;
   --warn:       #8a5300;
   --warn-ink:   #ffffff;
@@ -245,6 +255,7 @@
   --line2:      #36363c;
   --accent:     #959cff;
   --accent-ink: #0a0a0c;
+  --run:        #959cff;
   --ok:         #7fb594;
   --warn:       #e6a23c;
   --warn-ink:   #0a0a0c;
@@ -272,6 +283,7 @@
   --line2:      #a3a3a3;
   --accent:     #111111;
   --accent-ink: #ffffff;
+  --run:        #0048b5;
   --ok:         #00702a;
   --warn:       #7a4700;
   --warn-ink:   #ffffff;
@@ -298,6 +310,7 @@
   --line2:      #474747;
   --accent:     #f2f2f2;
   --accent-ink: #000000;
+  --run:        #8ab8ff;
   --ok:         #4fdc84;
   --warn:       #ffc247;
   --warn-ink:   #000000;
@@ -326,6 +339,7 @@
   --line2:      #bcc5d3;
   --accent:     #415e84;
   --accent-ink: #eceff4;
+  --run:        #415e84;
   --ok:         #44652f;
   --warn:       #755416;
   --warn-ink:   #eceff4;
@@ -356,6 +370,7 @@
   --line2:      #4c566a;
   --accent:     #88c0d0;
   --accent-ink: #2e3440;
+  --run:        #93bdf0;
   --ok:         #a3be8c;
   --warn:       #ebcb8b;
   --warn-ink:   #2e3440;
@@ -387,6 +402,7 @@
   --line2:      #cdc7bc;
   --accent:     #9e3e76;
   --accent-ink: #ffffff;
+  --run:        #9e3e76;
   --ok:         #0a64ad;
   --warn:       #7d5c00;
   --warn-ink:   #ffffff;
@@ -413,6 +429,7 @@
   --line2:      #403a34;
   --accent:     #e294c2;
   --accent-ink: #161412;
+  --run:        #e294c2;
   --ok:         #5cb0f2;
   --warn:       #e8c547;
   --warn-ink:   #161412;
@@ -440,6 +457,7 @@
   --line2:      #c6ccc6;
   --accent:     #356a3a;
   --accent-ink: #ffffff;
+  --run:        #2659b8;
   --ok:         #0b7643;
   --warn:       #805c03;
   --warn-ink:   #ffffff;
@@ -466,6 +484,7 @@
   --line2:      #333933;
   --accent:     #83c287;
   --accent-ink: #090e09;
+  --run:        #79aaf2;
   --ok:         #66c189;
   --warn:       #e1af4a;
   --warn-ink:   #090e09;
@@ -538,7 +557,7 @@ button { font: inherit; color: inherit; }
 .refcard .stand.t-warn { --tone: var(--warn); background: var(--warn-wash); }
 .refcard .stand.t-bad { --tone: var(--bad); background: var(--bad-wash); }
 /* Work in flight asks nothing of the reader, so it does not share the warning's colour. */
-.refcard .stand.t-run { --tone: var(--accent); background: var(--accent-wash); }
+.refcard .stand.t-run { --tone: var(--run); background: var(--run-wash); }
 .stand .w { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--tone); }
 .stand .w b { font-weight: 600; overflow-wrap: anywhere; }
 .stand .w svg { flex: none; width: 14px; height: 14px; }
