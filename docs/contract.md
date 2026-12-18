@@ -8,7 +8,7 @@ How the board drives an agent inside a session is a separate document, [The agen
 
 This is version 1. A run record says which version it follows in its `schema` field.
 
-Within version 1, Pullman only adds. It may add a field to a file or a reply, a stop reason, a subcommand, a flag or a session kind. So a reader must ignore fields it does not know, and treat an unknown stop reason as "stopped" rather than fail. One part was dropped before the first release: the external accounts tool behind `[accounts] command`, which Pullman now does itself.
+Within version 1, Pullman only adds. It may add a field to a file or a reply, a stop reason, a subcommand, a flag or a session kind. So a reader must ignore fields it does not know, and treat an unknown stop reason as "stopped" rather than fail. Two parts were dropped before the first release: the external accounts tool behind `[accounts] command`, which Pullman now does itself, and the account `claude` for the Claude login in `~/.claude`.
 
 Anything else is a new version: removing or renaming a field, changing what a field or an exit code means, moving a file, or changing a session name. A new version is announced in the changelog.
 
@@ -428,7 +428,7 @@ pullman accounts login <account>
 pullman accounts remove <account>
 ```
 
-`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. Claude and Codex each have an account in use of their own. The ids `claude` and `codex` are the logins your terminal uses in `~/.claude` and `~/.codex`, which `remove` refuses. It also refuses the account in use, and one a session still runs on, such as a session that has not moved over yet after a switch.
+`<account>` is the account's `id`, or its email when only one account has it. `add` and `login` run the provider's own sign-in in the terminal. `use` starts every later session on that account, and every running board moves its sessions over as each comes to rest. Claude and Codex each have an account in use of their own: the one picked, or until one is, the first Claude account added and the Codex login in `~/.codex`. Pullman never lists or uses the Claude login in `~/.claude`, so Claude sessions start only once a Claude account is added. The id `codex` is the Codex login your terminal uses, which `remove` refuses. It also refuses the account in use while another account could take over, and one a session still runs on, such as a session that has not moved over yet after a switch.
 
 `--json` prints `{"accounts": [...]}`. Each entry has:
 
@@ -448,7 +448,7 @@ pullman accounts remove <account>
 
 ### `pullman claude` and `pullman codex`
 
-Run Claude Code or Codex on the account in use, with whatever arguments follow. Plain `claude` and `codex` keep using the logins in `~/.claude` and `~/.codex`.
+Run Claude Code or Codex on the account in use, with whatever arguments follow. `pullman claude` exits with 1 while no Claude account is added. Plain `claude` and `codex` keep using the logins in `~/.claude` and `~/.codex`.
 
 ```
 pullman claude [<claude arguments>...]

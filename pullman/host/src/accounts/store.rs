@@ -1,7 +1,8 @@
 //! The accounts the operator added, in `accounts.json`, which every board on the machine shares
 //! and changes under `accounts.lock`, as `accounts/store.py` does.
 //!
-//! The CLI's own folder is an account too, called after its provider. It is never stored.
+//! For a provider with `Provider::own_login`, the CLI's own folder is an account too, called
+//! after its provider. It is never stored.
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -92,8 +93,11 @@ impl Store {
         })
     }
 
-    /// Returns the account in use, the CLI's own until another is picked.
-    pub(super) fn in_use(&self, provider: &str) -> Result<InUse, String> {
+    /// Returns the account in use, or None when the provider has none.
+    ///
+    /// That is the one picked. Until one is, it is the CLI's own login when `own_login`, else
+    /// the first one added.
+    pub(super) fn in_use(&self, provider: &str, own_login: bool) -> Result<Option<InUse>, String> {
         let held = self.read()?;
         let picked = held
             .get("in_use")
@@ -101,14 +105,23 @@ impl Store {
             .cloned()
             .unwrap_or(Value::Null);
         let id = picked.get("id").and_then(Value::as_str);
-        let account = self
-            .added()?
-            .into_iter()
-            .find(|a| a.provider == provider && Some(a.id.as_str()) == id)
-            .unwrap_or_else(|| Account::default(provider));
-        Ok(InUse {
-            account,
-            switched_at: picked.get("at").cloned().unwrap_or(Value::Null),
+        let switched_at = picked.get("at").cloned().unwrap_or(Value::Null);
+        let mut mine = self.added()?;
+        mine.retain(|a| a.provider == provider);
+        let known = mine.iter().find(|a| Some(a.id.as_str()) == id).cloned();
+        Ok(match known {
+            Some(account) => Some(InUse {
+                account,
+                switched_at,
+            }),
+            None if own_login => Some(InUse {
+                account: Account::default(provider),
+                switched_at,
+            }),
+            None => mine.into_iter().next().map(|account| InUse {
+                account,
+                switched_at: Value::Null,
+            }),
         })
     }
 
@@ -141,9 +154,15 @@ impl Store {
 
     /// Starts every later session of the account's provider on `account`, on every board.
     /// Picking the one in use again changes nothing, or boards would restart every session.
-    pub(super) fn use_account(&self, account: &Account, now: f64) -> Result<(), String> {
+    pub(super) fn use_account(
+        &self,
+        account: &Account,
+        own_login: bool,
+        now: f64,
+    ) -> Result<(), String> {
         let _held = self.lock()?;
-        if self.in_use(&account.provider)?.account.id == account.id {
+        let current = self.in_use(&account.provider, own_login)?;
+        if current.is_some_and(|c| c.account.id == account.id) {
             return Ok(());
         }
         let mut picks = match self.read()?.remove("in_use") {
@@ -204,25 +223,29 @@ mod tests {
     #[test]
     fn the_account_in_use_is_read_and_a_new_sign_in_is_noted() {
         let s = store("note");
+        // With nothing added, only a provider with a login of its own has an account in use.
         assert_eq!(
-            s.in_use("claude").unwrap().account,
-            Account::default("claude")
+            s.in_use("codex", true).unwrap().unwrap().account,
+            Account::default("codex")
         );
+        assert!(s.in_use("claude", false).unwrap().is_none());
         let list = json!({
             "accounts": [
                 {"provider": "claude", "id": "claude-b", "email": "b@x", "identity": "o:b@x", "plan": "Pro", "added_at": 2},
                 {"provider": "claude", "id": "claude-a", "added_at": 1}],
             "in_use": {"claude": {"id": "claude-b", "at": 5}, "codex": {"id": "gone"}}});
         fs::write(s.root.join(LIST_FILE), list.to_string()).unwrap();
-        let in_use = s.in_use("claude").unwrap();
+        let in_use = s.in_use("claude", false).unwrap().unwrap();
         assert_eq!(
             (in_use.account.id.as_str(), in_use.switched_at),
             ("claude-b", json!(5))
         );
+        // A pick that is gone falls back to the own login, or to nothing without one.
         assert_eq!(
-            s.in_use("codex").unwrap().account,
+            s.in_use("codex", true).unwrap().unwrap().account,
             Account::default("codex")
         );
+        assert!(s.in_use("codex", false).unwrap().is_none());
         let a = s.added().unwrap().pop().unwrap();
         assert_eq!(s.home(&a), Some(s.root.join("accounts/claude/claude-a")));
         assert_eq!(s.home(&Account::default("claude")), None);
@@ -247,15 +270,28 @@ mod tests {
     fn a_pick_is_stored_for_its_provider_and_picking_it_again_changes_nothing() {
         let s = store("use");
         let list = json!({
-            "accounts": [{"provider": "claude", "id": "claude-a", "added_at": 1}],
+            "accounts": [
+                {"provider": "claude", "id": "claude-a", "added_at": 1},
+                {"provider": "codex", "id": "codex-x", "added_at": 2},
+                {"provider": "claude", "id": "claude-b", "added_at": 3}],
             "in_use": {"codex": {"id": "codex-x", "at": 2}}});
         fs::write(s.root.join(LIST_FILE), list.to_string()).unwrap();
-        let a = s.added().unwrap().pop().unwrap();
-        s.use_account(&a, 7.0).unwrap();
-        let in_use = s.in_use("claude").unwrap();
+        // Without a login of its own, the first account added is in use until one is picked.
+        let first = s.in_use("claude", false).unwrap().unwrap();
+        assert_eq!(
+            (first.account.id.as_str(), first.switched_at),
+            ("claude-a", Value::Null)
+        );
+        s.use_account(&first.account, false, 6.0).unwrap();
+        let unpicked: Value =
+            serde_json::from_str(&fs::read_to_string(s.root.join(LIST_FILE)).unwrap()).unwrap();
+        assert_eq!(unpicked["in_use"].get("claude"), None);
+        let b = s.added().unwrap().pop().unwrap();
+        s.use_account(&b, false, 7.0).unwrap();
+        let in_use = s.in_use("claude", false).unwrap().unwrap();
         assert_eq!(
             (in_use.account.id.as_str(), in_use.switched_at),
-            ("claude-a", json!(7.0))
+            ("claude-b", json!(7.0))
         );
         let written: Value =
             serde_json::from_str(&fs::read_to_string(s.root.join(LIST_FILE)).unwrap()).unwrap();
@@ -263,12 +299,16 @@ mod tests {
             written["in_use"]["codex"],
             json!({"id": "codex-x", "at": 2})
         );
-        s.use_account(&a, 9.0).unwrap();
-        assert_eq!(s.in_use("claude").unwrap().switched_at, json!(7.0));
-        s.use_account(&Account::default("claude"), 10.0).unwrap();
+        s.use_account(&b, false, 9.0).unwrap();
         assert_eq!(
-            s.in_use("claude").unwrap().account,
-            Account::default("claude")
+            s.in_use("claude", false).unwrap().unwrap().switched_at,
+            json!(7.0)
+        );
+        s.use_account(&Account::default("codex"), true, 10.0)
+            .unwrap();
+        assert_eq!(
+            s.in_use("codex", true).unwrap().unwrap().account,
+            Account::default("codex")
         );
         fs::remove_dir_all(&s.root).unwrap();
     }
@@ -287,7 +327,7 @@ mod tests {
                 .contains("does not hold a list of accounts")
         );
         fs::write(s.root.join(LIST_FILE), "[]").unwrap();
-        assert!(s.in_use("claude").is_err());
+        assert!(s.in_use("claude", false).is_err());
         fs::remove_dir_all(&s.root).unwrap();
     }
 }

@@ -547,12 +547,15 @@ section "the accounts, checked once by the host"
 # shellcheck source=tests/fixtures/agent-fakes.sh
 . "$(dirname "$0")/fixtures/agent-fakes.sh"
 ACCOUNTS="$HOME/.local/share/pullman"
-mkdir -p "$ACCOUNTS/accounts/claude/claude-aaaaaa" "$ACCOUNTS/accounts/codex/codex-bbbbbb"
+mkdir -p "$ACCOUNTS/accounts/claude/claude-aaaaaa" "$ACCOUNTS/accounts/claude/claude-cccccc" \
+    "$ACCOUNTS/accounts/codex/codex-bbbbbb"
 printf 'work@example.org' >"$ACCOUNTS/accounts/claude/claude-aaaaaa/.login"
+printf 'home@example.org' >"$ACCOUNTS/accounts/claude/claude-cccccc/.login"
 cp "$HOME/.claude/.usage.json" "$ACCOUNTS/accounts/claude/claude-aaaaaa/"
+cp "$HOME/.claude/.usage.json" "$ACCOUNTS/accounts/claude/claude-cccccc/"
 printf 'other@example.org' >"$ACCOUNTS/accounts/codex/codex-bbbbbb/.login"
 cp "$HOME/.codex/.usage.json" "$ACCOUNTS/accounts/codex/codex-bbbbbb/"
-printf '{"accounts": [{"provider": "claude", "id": "claude-aaaaaa", "added_at": 1}, {"provider": "codex", "id": "codex-bbbbbb", "added_at": 2}], "in_use": {"claude": {"id": "claude-aaaaaa", "at": 3}}}' \
+printf '{"accounts": [{"provider": "claude", "id": "claude-aaaaaa", "added_at": 1}, {"provider": "codex", "id": "codex-bbbbbb", "added_at": 2}, {"provider": "claude", "id": "claude-cccccc", "added_at": 3}], "in_use": {"claude": {"id": "claude-aaaaaa", "at": 3}}}' \
     >"$ACCOUNTS/accounts.json"
 
 out=$(HOST_BIN="$HOST_BIN" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
@@ -680,9 +683,10 @@ def picked(kind):
 
 
 use = {"op": "use", "provider": "claude"}
-print("switch", *call("/host/api/accounts", {**use, "account": "claude"}))
+print("switch", *call("/host/api/accounts", {**use, "account": "claude-cccccc"}))
 print("asked", asked, picked("claude"))
-print("again", *call("/host/api/accounts", {**use, "account": "claude"}), asked == [("claude", "work@example.org")])
+print("again", *call("/host/api/accounts", {**use, "account": "claude-cccccc"}), asked == [("claude", "work@example.org")])
+print("own", *call("/host/api/accounts", {"op": "use", "provider": "codex", "account": "codex"}))
 # Switching back prepares the added account's folder as a board's `prepare` would.
 claude_home = pathlib.Path.home()
 (claude_home / ".claude.json").write_text(json.dumps(
@@ -704,7 +708,8 @@ print("prepared", made(folder) == made(twin), sorted(made(folder)[0])[:3], os.re
 (store.root() / "accounts" / "codex" / "codex-bbbbbb" / ".login").unlink()
 print("no switch", call("/host/api/accounts", {"op": "use", "provider": "codex", "account": "codex-bbbbbb"}),
       call("/host/api/accounts", {**use, "account": "claude-gone"}),
-      call("/host/api/accounts", {**use, "account": "claude"}, origin="http://evil.example")[0],
+      call("/host/api/accounts", {**use, "account": "claude"}),
+      call("/host/api/accounts", {**use, "account": "claude-cccccc"}, origin="http://evil.example")[0],
       picked("claude"), picked("codex"))
 host.terminate()
 print("stopped", host.wait(timeout=10))
@@ -713,24 +718,25 @@ PY
 expect "read 200 accounts True True [('claude', 'claude-aaaaaa', ['unchecked', 'unchecked']), ('codex', 'codex', ['unchecked', 'unchecked'])]" \
     "the host serves every account in the board's panel shape, and a page's read starts the checks that are due"
 expect "same checks True True" "the host's check leaves the same file a board's check does"
-expect "states [('claude', 'ok', 'own@example.org'), ('claude-aaaaaa', 'ok', 'work@example.org'), ('codex', 'ok', 'own@example.org'), ('codex-bbbbbb', 'ok', 'other@example.org')]" \
-    "every account of both agents is checked"
+expect "states [('claude-aaaaaa', 'ok', 'work@example.org'), ('claude-cccccc', 'ok', 'home@example.org'), ('codex', 'ok', 'own@example.org'), ('codex-bbbbbb', 'ok', 'other@example.org')]" \
+    "every account of both agents is checked, and never the terminal's own Claude login"
 expect "private 0o600 0o700" "the checks stay readable by their owner only"
 expect "board idle False False" "a board under the host starts no check of its own"
 expect "same panel True" "and draws the same accounts the host serves"
 expect "no identity True" "an account's identity never leaves the host"
 expect "refresh 200 {'ok': True, 'message': \"checking every account's limits\"}" "Check now asks the host"
 expect "refused 403 415 400" "the host takes only a JSON POST from its own page, and only the actions it does"
-expect "switch 200 {'ok': True, 'message': 'switched to own@example.org. New sessions start on it now, and the 2 running sessions in acme move over one by one as each finishes what it is doing. old did not answer, so it takes the switch on at its next poll. zeta refused: accounts are off in the board config'}" \
+expect "switch 200 {'ok': True, 'message': 'switched to home@example.org. New sessions start on it now, and the 2 running sessions in acme move over one by one as each finishes what it is doing. old did not answer, so it takes the switch on at its next poll. zeta refused: accounts are off in the board config'}" \
     "a switch in the host asks every running board to move its sessions, and names the ones that did not"
-expect "asked [('claude', 'work@example.org')] claude" "the board is told which account was left, and every board reads the new pick"
-expect "again 200 {'ok': True, 'message': 'own@example.org is already in use'} True" "switching to the account in use asks no board"
+expect "asked [('claude', 'work@example.org')] claude-cccccc" "the board is told which account was left, and every board reads the new pick"
+expect "again 200 {'ok': True, 'message': 'home@example.org is already in use'} True" "switching to the account in use asks no board"
+expect "own 200 {'ok': True, 'message': 'own@example.org is already in use'}" "Codex's own login is in use until another is picked, named by its last check"
 expect "back switched to work@example.org. New sessions start on it now, and the 2 running sessions in acme move over one by one as each finishes what it is doing. old did not answer, so it takes the switch on at its next poll. zeta refused: accounts are off in the board config claude-aaaaaa" \
     "switching to an added account works the same"
 expect "prepared True ['file-history', 'plans', 'projects'] $HOME/.claude/settings.json" \
     "and links and fills its folder exactly as a board's switch does"
-expect "no switch (409, {'error': 'other@example.org is signed out. Run \`pullman accounts login codex-bbbbbb\` first'}) (409, {'error': 'that account is not in the list any more'}) 403 claude-aaaaaa None" \
-    "an account no session could run on, a removed one, or another page's ask switches nothing"
+expect "no switch (409, {'error': 'other@example.org is signed out. Run \`pullman accounts login codex-bbbbbb\` first'}) (409, {'error': 'that account is not in the list any more'}) (409, {'error': 'that account is not in the list any more'}) 403 claude-aaaaaa None" \
+    "an account no session could run on, a removed one, the terminal's own Claude login, or another page's ask switches nothing"
 expect "stopped 0" "the host stops cleanly"
 
 finish

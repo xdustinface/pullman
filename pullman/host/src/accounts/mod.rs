@@ -18,7 +18,6 @@ mod store;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
-use std::iter;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -29,7 +28,7 @@ use serde_json::{Value, json};
 use crate::accounts::checks::{Checks, IN_USE_SECONDS, OTHERS_SECONDS};
 use crate::accounts::cli::Call;
 use crate::accounts::provider::{Login, Machine, PROVIDERS, Provider, Usage};
-use crate::accounts::store::{Account, Store};
+use crate::accounts::store::{Account, InUse, Store};
 use crate::machine::epoch;
 use crate::panel::Panel;
 
@@ -99,7 +98,11 @@ pub(crate) enum Switch {
     /// Nothing, since the account was in use already. Holds what to say.
     Kept(String),
     /// Moved later sessions from the account called `previous` onto the one called `name`.
-    Made { name: String, previous: String },
+    /// `previous` is None when the provider had no account in use.
+    Made {
+        name: String,
+        previous: Option<String>,
+    },
 }
 
 pub(crate) struct Accounts {
@@ -208,7 +211,9 @@ impl Accounts {
         let last = self.checks.read();
         let mut found = Vec::new();
         for account in self.listed()? {
-            let current = self.store.in_use(&account.provider)?.account.id == account.id;
+            let current = self
+                .in_use(&account.provider)?
+                .is_some_and(|in_use| in_use.account.id == account.id);
             let checked = last
                 .get(&account.id)
                 .and_then(|c| c["checked_at"].as_f64())
@@ -240,43 +245,47 @@ impl Accounts {
         }
     }
 
-    /// Returns every account of the installed providers, each provider's own login first.
+    /// Returns every account of the installed providers, a provider's own login first.
     fn listed(&self) -> Result<Vec<Account>, String> {
         let added = self.store.added()?;
         Ok(self
             .installed()
             .into_iter()
             .flat_map(|p| {
-                let own = Account::default(p.id());
+                let own = p.own_login().then(|| Account::default(p.id()));
                 let others = added.iter().filter(move |a| a.provider == p.id()).cloned();
-                iter::once(own).chain(others)
+                own.into_iter().chain(others)
             })
             .collect())
     }
 
-    /// Every provider with its accounts and their last checks, as a board's panel holds them.
+    /// Returns the account `provider`'s sessions start on, or None when it has none.
+    fn in_use(&self, provider: &str) -> Result<Option<InUse>, String> {
+        let own_login = Provider::of(provider).is_some_and(Provider::own_login);
+        self.store.in_use(provider, own_login)
+    }
+
+    /// Every installed provider with its accounts and their last checks, as a board's panel
+    /// holds them. A provider with no account is listed too, so one can be added. Its `in_use`
+    /// is then null.
     fn providers(&self) -> Result<Value, String> {
         let last = self.checks.read();
+        let listed = self.listed()?;
         let mut found: Vec<Value> = Vec::new();
-        for account in self.listed()? {
-            if found
-                .last()
-                .is_none_or(|p| p["id"] != json!(account.provider))
-            {
-                let in_use = self.store.in_use(&account.provider)?;
-                let label = Provider::of(&account.provider).map_or("", Provider::label);
-                found.push(json!({
-                    "id": account.provider,
-                    "label": label,
-                    "in_use": in_use.account.id,
-                    "switched_at": in_use.switched_at,
-                    "accounts": [],
-                }));
-            }
-            let row = row(&account, last.get(&account.id).unwrap_or(&Value::Null));
-            if let Some(rows) = found.last_mut().and_then(|p| p["accounts"].as_array_mut()) {
-                rows.push(row);
-            }
+        for provider in self.installed() {
+            let in_use = self.in_use(provider.id())?;
+            let rows: Vec<Value> = listed
+                .iter()
+                .filter(|a| a.provider == provider.id())
+                .map(|a| row(a, last.get(&a.id).unwrap_or(&Value::Null)))
+                .collect();
+            found.push(json!({
+                "id": provider.id(),
+                "label": provider.label(),
+                "in_use": in_use.as_ref().map(|i| &i.account.id),
+                "switched_at": in_use.as_ref().map(|i| &i.switched_at),
+                "accounts": rows,
+            }));
         }
         Ok(json!({ "providers": found, "checking": self.checking() }))
     }
@@ -289,11 +298,11 @@ impl Accounts {
             .into_iter()
             .find(|a| a.provider == provider && a.id == id)
             .ok_or("that account is not in the list any more")?;
-        let previous = self.known(self.store.in_use(provider)?.account);
-        if previous.id == account.id {
+        let previous = self.in_use(provider)?.map(|i| self.known(i.account));
+        if let Some(previous) = previous.as_ref().filter(|p| p.id == account.id) {
             return Ok(Switch::Kept(format!(
                 "{} is already in use",
-                name(&previous)
+                name(previous)
             )));
         }
         let report = self.check(account, epoch(), false);
@@ -318,12 +327,13 @@ impl Accounts {
         }
         self.prepare(&account)
             .map_err(|e| format!("the folder of {called} could not be set up: {e}"))?;
+        let own_login = Provider::of(provider).is_some_and(Provider::own_login);
         self.store
-            .use_account(&account, epoch())
+            .use_account(&account, own_login, epoch())
             .map_err(|e| format!("the switch could not be saved: {e}"))?;
         Ok(Switch::Made {
             name: called,
-            previous: name(&previous),
+            previous: previous.as_ref().map(name),
         })
     }
 
@@ -552,6 +562,25 @@ mod tests {
             Arc::new(Accounts::with(&self.dir.join("home"), env, timeouts))
         }
 
+        /// Adds the Claude accounts `ids` to the list, oldest first. Returns the folder
+        /// that holds theirs.
+        fn add(&self, ids: &[&str]) -> PathBuf {
+            let root = self.dir.join("home").join(ROOT);
+            let folders = root.join("accounts/claude");
+            let mut listed = Vec::new();
+            for (added_at, id) in ids.iter().enumerate() {
+                fs::create_dir_all(folders.join(id)).unwrap();
+                listed.push(json!({"provider": "claude", "id": id, "added_at": added_at}));
+            }
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+            fs::write(
+                root.join("accounts.json"),
+                json!({ "accounts": listed }).to_string(),
+            )
+            .unwrap();
+            folders
+        }
+
         fn checks(&self) -> Value {
             let raw =
                 fs::read_to_string(self.dir.join("home").join(ROOT).join("checks.json")).unwrap();
@@ -583,12 +612,20 @@ done
     #[test]
     fn a_page_read_checks_what_is_due_and_writes_it_down_for_every_board() {
         let scratch = Scratch::new("round", SIGNED_IN);
+        let accounts = scratch.accounts(Duration::from_secs(10));
+        // The terminal's own Claude login is no account, so with none added nothing is checked.
+        assert_eq!(
+            accounts.read()["accounts"]["data"],
+            json!({
+                "providers": [{"id": "claude", "label": "Claude", "in_use": null,
+                    "switched_at": null, "accounts": []}],
+                "checking": false})
+        );
         fs::write(
-            scratch.dir.join("home/.claude.json"),
+            scratch.add(&["claude-a"]).join("claude-a/.claude.json"),
             r#"{"oauthAccount": {"subscriptionCreatedAt": "2026-01-01T00:00:00Z"}}"#,
         )
         .unwrap();
-        let accounts = scratch.accounts(Duration::from_secs(10));
         let first = accounts.read();
         let panel = &first["accounts"];
         assert_eq!(
@@ -602,7 +639,7 @@ done
                 row["label"].clone(),
                 row["in_use"].clone()
             ),
-            (json!("claude"), json!("Claude"), json!("claude"))
+            (json!("claude"), json!("Claude"), json!("claude-a"))
         );
         assert_eq!(row["accounts"][0]["state"], json!(UNCHECKED));
         assert!(
@@ -611,7 +648,7 @@ done
         );
         assert!(until(|| !accounts.checking()));
 
-        let kept = &scratch.checks()["claude"];
+        let kept = &scratch.checks()["claude-a"];
         assert_eq!(
             (
                 kept["state"].clone(),
@@ -669,6 +706,10 @@ echo "$@" >> "$HOME/asked"
         let root = home.join(ROOT);
         let statuses = [
             (
+                "claude-first",
+                r#"{"loggedIn": true, "authMethod": "claude.ai", "email": "first@x", "orgId": "o", "planTier": "pro"}"#,
+            ),
+            (
                 "claude-a",
                 r#"{"loggedIn": true, "authMethod": "claude.ai", "email": "a@x", "orgId": "o", "planTier": "pro"}"#,
             ),
@@ -678,28 +719,25 @@ echo "$@" >> "$HOME/asked"
                 r#"{"loggedIn": true, "authMethod": "claude.ai", "email": "c@x", "orgId": "o"}"#,
             ),
         ];
-        let mut listed = Vec::new();
-        for (added_at, (id, status)) in statuses.into_iter().enumerate() {
-            let folder = root.join("accounts/claude").join(id);
-            fs::create_dir_all(&folder).unwrap();
-            fs::write(folder.join("status.json"), status).unwrap();
-            listed.push(json!({"provider": "claude", "id": id, "added_at": added_at}));
+        let folders = scratch.add(&statuses.map(|(id, _)| id));
+        for (id, status) in statuses {
+            fs::write(folders.join(id).join("status.json"), status).unwrap();
         }
-        fs::write(
-            root.join("accounts.json"),
-            json!({ "accounts": listed }).to_string(),
-        )
-        .unwrap();
 
+        // The first account added is in use until another is picked.
+        let Switch::Kept(said) = accounts.switch("claude", "claude-first").unwrap() else {
+            panic!("the first account added was switched to");
+        };
+        assert_eq!(said, "claude-first is already in use");
         let made = accounts.switch("claude", "claude-a").unwrap();
         let Switch::Made { name, previous } = made else {
             panic!("the switch was not made");
         };
         assert_eq!(
-            (name.as_str(), previous.as_str()),
-            ("a@x", "Claude's own login")
+            (name.as_str(), previous.as_deref()),
+            ("a@x", Some("claude-first"))
         );
-        let in_use = accounts.store.in_use("claude").unwrap();
+        let in_use = accounts.in_use("claude").unwrap().unwrap();
         assert_eq!(in_use.account.id, "claude-a");
         assert!(in_use.switched_at.as_f64().is_some());
         let projects = root.join("accounts/claude/claude-a/projects");
@@ -727,37 +765,38 @@ echo "$@" >> "$HOME/asked"
             ),
             ("claude-z", "that account is not in the list any more"),
             ("codex", "that account is not in the list any more"),
+            // The terminal's own Claude login is no account.
+            ("claude", "that account is not in the list any more"),
         ];
         for (id, why) in refusals {
             assert_eq!(accounts.switch("claude", id).err().as_deref(), Some(why));
         }
         assert_eq!(
-            accounts.store.in_use("claude").unwrap().account.id,
+            accounts.in_use("claude").unwrap().unwrap().account.id,
             "claude-a"
         );
 
-        // The own login is named by its last check, as the boards name it.
-        fs::write(
-            root.join("checks.json"),
-            json!({"claude": {"email": "own@x", "plan": "Max 5x"}}).to_string(),
-        )
-        .unwrap();
-        let Switch::Made { name, previous } = accounts.switch("claude", "claude").unwrap() else {
+        let Switch::Made { name, previous } = accounts.switch("claude", "claude-first").unwrap()
+        else {
             panic!("the switch back was not made");
         };
-        assert_eq!((name.as_str(), previous.as_str()), ("own@x", "a@x"));
+        assert_eq!(
+            (name.as_str(), previous.as_deref()),
+            ("first@x", Some("a@x"))
+        );
     }
 
     #[test]
     fn a_hung_cli_does_not_wedge_the_checker() {
         let scratch = Scratch::new("hung", "echo $$ > \"$HOME/pid-$$\"\nexec sleep 300\n");
         let accounts = scratch.accounts(Duration::from_millis(300));
+        scratch.add(&["claude-a"]);
         let started = Instant::now();
         assert!(accounts.refresh());
         assert!(until(|| !accounts.checking()), "the round never ended");
         // Far below the hung CLI's 300 s, with room for a heavily loaded machine.
         assert!(started.elapsed() < Duration::from_secs(20));
-        let kept = &scratch.checks()["claude"];
+        let kept = &scratch.checks()["claude-a"];
         assert_eq!(
             (kept["state"].clone(), kept["error"].clone()),
             (json!(UNKNOWN), json!("Claude did not say who is signed in"))

@@ -137,6 +137,8 @@ class Provider(ABC):
     # Variables that sign the CLI in by themselves, or point it at another folder's login,
     # whatever the folder in `home_env` holds.
     login_env: tuple[str, ...] = ()
+    # Whether sessions can run on the CLI's own login, outside any account added to Pullman.
+    own_login: bool = True
 
     @abstractmethod
     def command(self) -> list[str]:

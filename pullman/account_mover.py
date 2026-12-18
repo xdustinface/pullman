@@ -19,7 +19,7 @@ from . import (
     sessions,
     workflow,
 )
-from .accounts import checks, store
+from .accounts import checks
 from .actions.accounts import (
     conversation_file,
     move_conversation,
@@ -223,10 +223,10 @@ def adopt_outside_switch(
     owed it too, since a switch is taken on once. Returns the process table if read.
     """
     try:
-        in_use = store.in_use(agent)
+        in_use = accounts.in_use(agent)
     except UnreadableState:
         return rows
-    at = in_use.switched_at
+    at = in_use and in_use.switched_at
     if at is None:
         return rows
     own = account_moves.last_switch(agent)
@@ -324,7 +324,8 @@ def agent_started(
     if _codex(driver):
         started = server.drivers.account(name)[1]
         try:
-            return started, _home(server, name) != store.in_use(agent).account.home
+            in_use = accounts.in_use(agent)
+            return started, in_use is not None and _home(server, name) != in_use.account.home
         except UnreadableState:
             return None, False
     running, _ = account_moves.agent_under(

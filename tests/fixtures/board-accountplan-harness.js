@@ -65,7 +65,7 @@ const unread = view({ usage: null, error: "Claude did not answer" });
 check("with nothing read it offers a check and names what failed",
   has(card(unread), "could not be read", 'data-acct="refresh"', "Claude did not answer") && has(row(unread), "The last check failed: Claude did not answer"), true);
 check("an account not checked yet says that", has(row(view({ usage: null, state: "unchecked" })), "Not checked yet"), true);
-const own = accountView({ id: "claude", email: "", is_default: true, state: "unchecked" }, "claude", t);
+const own = accountView({ id: "codex", email: "", is_default: true, state: "unchecked" }, "codex", t);
 check("the terminal's own login is named before its first check", own.name, "Your terminal's login");
 check("and is never offered for removal", card({ ...own, active: false }).includes('data-acct="remove"'), false);
 check("the account in use says so when its sign-in ends soon", has(row({ ...ending, active: true }), "Its sign-in ends Thu 12:00"), true);
@@ -79,7 +79,7 @@ check("a name never reaches the page as markup", (row(view({ email: "<b>@x.y" })
 // The whole screen, with a sign-in at each step.
 const screen = (signIn, ...accounts) => {
   STATE = { ...STATE, account_sign_in: signIn, panels: { accounts: { present: true, ok: true, data: { checking: false, providers: [
-    { id: "claude", label: "Claude", in_use: "claude", accounts: [account({ id: "claude", is_default: true }, limit("Weekly", 10)), ...accounts] },
+    { id: "claude", label: "Claude", in_use: "claude-0", accounts: [account({ id: "claude-0" }, limit("Weekly", 10)), ...accounts] },
     { id: "gemini", label: "Gemini", in_use: "gemini", accounts: [account({ id: "gemini", is_default: true })] },
   ] } } } };
   return accountsPane();
@@ -102,12 +102,15 @@ check("a failed one says why and can be tried again", has(screen(signIn({ step: 
 SETTINGS_FOLD = { kind: "account", id: "claude-1" };
 check("removing asks first", has(screen(null, account({})), "Remove one@example.com?", 'data-acct="gone"'), true);
 SETTINGS_FOLD = null;
-ACCOUNT_WATCH = { offers: [{ provider: "claude", in_use: "claude", why: "it used 93% of its weekly limit", model: null, account: "claude-1" }], cut_off: { a: "waiting to move" } };
+ACCOUNT_WATCH = { offers: [{ provider: "claude", in_use: "claude-0", why: "it used 93% of its weekly limit", model: null, account: "claude-1" }], cut_off: { a: "waiting to move" } };
 ACCOUNT_MOVE = { account: "two", total: 4, moved: 1, left: [], owed: 3, waiting: {}, finished_at: null };
 html = screen(null, account({ email: "two@example.com" }, limit("Weekly", 20)));
 check("an offer, the cut-off sessions and the move under way lead the screen",
   has(html.split("acctcard")[0], "one@example.com used 93% of its weekly limit", "two@example.com has 80% left.", 'data-acct="use" data-id="claude-1"',
     "1 session was cut off", "1 of 4 done", "width:25%"), true);
+STATE.panels.accounts.data.providers[0] = { id: "claude", label: "Claude", in_use: null, accounts: [] };
+check("a provider with no account says so, and still offers to add one",
+  has(accountsPane(), "No Claude account yet", "0 accounts", 'aria-label="Add Claude account"'), true);
 STATE.panels.accounts = { present: true, ok: false, error: "the list is broken", data: null };
 check("accounts that cannot be read say why", has(accountsPane(), "The accounts could not be read: the list is broken"), true);
 

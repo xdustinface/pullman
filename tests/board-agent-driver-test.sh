@@ -2518,7 +2518,7 @@ if server.account_watch.cut_off:
 from pullman.accounts import store
 gone = store.new_home("claude")
 store.save(gone)
-store.use(gone)
+store.use(gone, own_login=False)
 store.delete_home(gone)
 account_moves.begin("gone", [name])
 def move():
@@ -2544,7 +2544,7 @@ move()
 why = [entry["reason"] for entry in account_moves.pending()["left"]]
 if board.running(name) is not new or len(why) != 1 or "could not be set up" not in why[0]:
     raise SystemExit("a move to an account without a folder ended the session: " + repr(why))
-(store.root() / "accounts.json").unlink()
+store.drop(gone)
 new.stop()
 print("ok")'
 

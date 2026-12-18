@@ -99,6 +99,8 @@ class ClaudeAccounts(Provider):
     id = agents.CLAUDE
     label = "Claude"
     home_env = "CLAUDE_CONFIG_DIR"
+    # The login in `~/.claude` belongs to the terminal, and changes with whatever signs in there.
+    own_login = False
     login_env = (
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",

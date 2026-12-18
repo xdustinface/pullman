@@ -54,7 +54,7 @@ def account_action(provider, payload: dict, drivers=None) -> ActionResult:
 
 
 def _add(provider, kind: object) -> ActionResult:
-    if kind not in {a.provider for a in accounts.listed()}:
+    if kind not in accounts.installed():
         raise ActionError("that agent is not installed", 409)
     provider.sign_ins.start(kind, None)
     return ActionResult(True, 0, _finish_in_browser(kind), [])
@@ -95,8 +95,9 @@ def _use(_provider, account: store.Account, drivers) -> ActionResult:
     (`account_moves`).
     """
     kind = account.provider
-    previous = checks.known(store.in_use(kind).account)
-    if previous.id == account.id:
+    in_use = accounts.in_use(kind)
+    previous = in_use and checks.known(in_use.account)
+    if previous and previous.id == account.id:
         return ActionResult(True, 0, f"{accounts.name(previous)} is already in use", [])
     try:
         account = accounts.use(account)
@@ -104,7 +105,9 @@ def _use(_provider, account: store.Account, drivers) -> ActionResult:
         raise ActionError(str(exc), 409) from exc
     except OSError as exc:
         raise ActionError(f"the switch could not be saved: {exc}", 409) from exc
-    return move_sessions(kind, accounts.name(account), accounts.name(previous), drivers)[0]
+    return move_sessions(
+        kind, accounts.name(account), previous and accounts.name(previous), drivers
+    )[0]
 
 
 def move_sessions(kind: str, name: str, previous: str | None, drivers) -> tuple[ActionResult, int]:
@@ -150,10 +153,10 @@ def take_host_switch(kind: object, previous: object, drivers) -> tuple[ActionRes
     if kind not in accounts.PROVIDERS:
         raise ActionError("unknown agent")
     try:
-        in_use = store.in_use(kind)
+        in_use = accounts.in_use(kind)
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
-    if in_use.switched_at is None:
+    if in_use is None or in_use.switched_at is None:
         raise ActionError("no switch was made", 409)
     name = accounts.name(checks.known(in_use.account))
     own = account_moves.last_switch(kind)

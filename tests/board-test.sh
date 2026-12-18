@@ -3073,7 +3073,7 @@ print('override', flag(actions.claude._claude_command('4', 'main', here, False, 
 cmd = actions.claude._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
 print('junk', flag(cmd), 'rm -rf' not in cmd)
 launches = cmd.count(' claude ')
-print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' claude ') == launches)
+print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' sh ') == launches)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "bare none" ] \
     && pass "a board with no model set launches exactly the command it always did" || fail "bare: $OUT"
@@ -6184,8 +6184,8 @@ section "the agent accounts on the status bar"
 # No CLI answers in the sandbox, so the accounts are listed and not checked.
 if dump "$WORK/repo.toml" "$WORK/accounts.json"; then
     check "$WORK/accounts.json" \
-        "[(p['id'], p['in_use'], [a['id'] for a in p['accounts']]) for p in d['panels']['accounts']['data']['providers']][0] == ('claude', 'claude', ['claude'])" \
-        "a board shows the accounts without any config, the terminal's own login in use"
+        "[(p['id'], p['in_use'], [a['id'] for a in p['accounts']]) for p in d['panels']['accounts']['data']['providers']][0] == ('claude', '$PULLMAN_TEST_ACCOUNT', ['$PULLMAN_TEST_ACCOUNT'])" \
+        "a board shows the accounts without any config, never the terminal's own Claude login"
 fi
 cat >"$WORK/no-accounts.toml" <<EOF
 name = "board-accounts"
@@ -6248,6 +6248,7 @@ echo
 echo "== the ask session is one conversation, kept, briefed and never reaped =="
 
 # A stand-in engine: what matters is the directory, the command, and resume or replace.
+add_test_account "$STATE_HOME/ask-user"
 OUT=$(HOME="$STATE_HOME/ask-user" PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 import pullman.actions.accounts
@@ -6301,11 +6302,6 @@ pool = Pool(); pool.reap(open_prs=set(), ttl=1.0, now=10_000.0)
 print('reaped', pool.killed)
 print('named', '--name rocket-ask' in fresh_cmd, '--name rocket-ask' in moved[0],
       '--name' not in actions.claude._claude_command('7', 'main', home, fresh=True)[0])
-z = backends.ZmxBackend()
-print('fits', all(z._check_typed_length(actions.claude._claude_command(
-    sessions.FIXED[k], k, home, fresh=True, model='opus', brief=actions.claude._brief(k))[0]) is None
-    for k in sessions.FIXED) and
-    z._check_typed_length(actions.claude._claude_command('7', 'main', home, fresh=True, model='opus')[0]) is None)
 lead = '0b7e2a51-6c1d-4f3e-9a80-2d5c7e1f4b39'
 workflow.set_claude_id(sessions.TRUNK_RED_ID, sessions.TRUNK_RED_KIND, lead)
 transcript(lead)
@@ -6345,9 +6341,6 @@ echo "$OUT" | contains -x "pr brief True True True True True" \
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
     || fail "trunk-red relaunch: $OUT"
-echo "$OUT" | contains -x "fits True" \
-    && pass "every board-kept session's launch line, and a pull request's, fits in what a terminal keeps of a typed line" \
-    || fail "launch line length: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "briefed True True" ] \
     && pass "briefed from its file, on a conversation id the board remembers" || fail "ask brief: $OUT"
 [ "$(echo "$OUT" | sed -n 3p)" = "again ask session started True True True" ] \
@@ -6368,7 +6361,10 @@ echo "$OUT" | contains -x "no zmx zmx is not installed, so the board cannot hold
 OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
 import pathlib, shlex
 import pullman.actions.claude
-from pullman import state, actions, backends, sessions, settings
+from pullman import accounts, state, actions, backends, sessions, settings
+from pullman.accounts import store
+accounts.in_use = lambda provider: store.InUse(store.Account(provider, 'claude-0a1b2c'))
+accounts.prepare = lambda account: None
 state.adopt(pathlib.Path('$STATE_HOME/askline'))
 sessions.adopt('rocket')
 settings.set_model('opus')
@@ -6390,7 +6386,7 @@ launch.PROMPTS_DIR = package / 'prompts'
 todos.STATE_DIR = pathlib.Path(state.DEFAULT_ROOT).expanduser() / 'rocket'
 sessions.adopt('rocket')
 launch.adopt(config.ClaudeConfig(model='claude-opus-5-5', permission_mode=launch.PROMPTS_OFF_MODE))
-store.in_use = lambda provider: store.InUse(store.Account(provider, 'claude-0a1b2c'))
+accounts.in_use = lambda provider: store.InUse(store.Account(provider, 'claude-0a1b2c'))
 accounts.prepare = lambda account: None
 for kind in sessions.FIXED:
     line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]

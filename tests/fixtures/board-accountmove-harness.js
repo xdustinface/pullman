@@ -107,6 +107,14 @@ const shut = unit(provider("codex", "Codex", [codexView({ state: "signed_out" })
 check("a spent or signed out account marks its own unit alone", shut.includes("signed out") && out(shut) && !out(unit(claude)), shut);
 check("an account nothing was read for says so", unit(provider("codex", "Codex", [codexView({ usage: null })])).includes("no numbers yet"));
 check("a unit spins while the accounts are read", accountUnit(codex, 1000, false, true).includes('class="spin"'));
+const none = unit(provider("claude", "Claude", []));
+check("a provider with no account says so, and marks its unit",
+  out(none) && none.includes("no account") && none.includes("No Claude account is added yet") && !none.includes('class="who"'), none);
+STATE = { panels: { accounts: { name: "accounts", present: true, ok: true, data: { checking: false, providers: [
+  { id: "claude", label: "Claude", in_use: null, accounts: [] }] } } } };
+check("and so does what shows while the pointer rests on it",
+  accountHoverHTML("claude").includes("No Claude account is added yet") && accountHoverHTML("claude").includes('class="hf"'),
+  accountHoverHTML("claude"));
 ACCOUNT_SWITCH = { to: "claude-1", failed: null };
 check("a switch shows on its own provider's unit",
   unit(claude).includes("switching…") && unit(claude).includes(">two<") && !unit(codex).includes("switching"));

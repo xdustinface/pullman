@@ -19,27 +19,32 @@ class AccountsProvider:
         self.sign_ins = sign_ins.SignIns()
 
     def read(self) -> dict:
-        """Returns every account with its last check, and starts the checks that are due.
+        """Returns every installed provider with its accounts and their last checks.
 
-        A running host checks the accounts for every board, so a board then only reads them.
+        Starts the checks that are due. A running host checks the accounts for every board, so a
+        board then only reads them. A provider with no account is listed too, so one can be
+        added. Its `in_use` is then None.
         """
         if not hosting.host_running():
             self.checker.start()
         last = checks.read()
+        listed = accounts.listed()
         found = []
-        for account in accounts.listed():
-            if not found or found[-1]["id"] != account.provider:
-                in_use = store.in_use(account.provider)
-                found.append(
-                    {
-                        "id": account.provider,
-                        "label": accounts.PROVIDERS[account.provider].label,
-                        "in_use": in_use.account.id,
-                        "switched_at": in_use.switched_at,
-                        "accounts": [],
-                    }
-                )
-            found[-1]["accounts"].append(_row(account, last.get(account.id, {})))
+        for provider in accounts.installed():
+            in_use = accounts.in_use(provider)
+            found.append(
+                {
+                    "id": provider,
+                    "label": accounts.PROVIDERS[provider].label,
+                    "in_use": in_use and in_use.account.id,
+                    "switched_at": in_use and in_use.switched_at,
+                    "accounts": [
+                        _row(account, last.get(account.id, {}))
+                        for account in listed
+                        if account.provider == provider
+                    ],
+                }
+            )
         return {"providers": found, "checking": self.checker.running()}
 
     def refresh(self) -> bool:
