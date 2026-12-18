@@ -1216,8 +1216,7 @@ function makeAgentFixture(agent) {
       mode: { permission_mode: "acceptEdits" } };
 }
 
-/* A converge run as the driver reports it: fixing in its second cycle, or `done` after three. */
-/* A session's backlog: three prompts queued, two already sent. `?upnext=held` holds it, and
+/* A session's backlog: three prompts queued, one already sent. `?upnext=held` holds it, and
    `?upnext=counting` has the top one about to go. */
 function makeBacklogFixture() {
   const NOW = Date.parse("2026-07-26T14:32:10+10:00") / 1000;
@@ -1236,6 +1235,7 @@ function makeBacklogFixture() {
   };
 }
 
+/* A converge run as the driver reports it: fixing in its second cycle, or `done` after three. */
 function makeFlowFixture(turn, item, started, at, done) {
   const headers = "crates/sync/src/headers.rs", tests = "crates/sync/tests/header_sync.rs";
   const step = (cycle, phase, models, seconds, result, more = {}) =>

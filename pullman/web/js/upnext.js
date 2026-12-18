@@ -71,16 +71,20 @@ function upnextLeft(data, v) {
   return Math.max(0, Math.ceil(data.sends_at - Date.now() / 1000));
 }
 
+/* Whether turn `t` began after `item` was sent and has its prompt. */
+function upnextFits(t, item) {
+  return t.at >= (item.sent_at || 0) - 5 && !!t.prompt && String(t.prompt.text || "").trim() === String(item.prompt || "").trim();
+}
+
 /* The turn a sent prompt started: the first one after it was sent whose prompt it is. */
 function upnextTurnOf(m, item) {
-  const text = String(item.prompt || "").trim();
-  return m.turns.find(t => t.prompt && String(t.prompt.text || "").trim() === text && t.at >= (item.sent_at || 0) - 5) || null;
+  return m.turns.find(t => upnextFits(t, item)) || null;
 }
 
 /* Whether turn `t` was started by a prompt the backlog sent. */
 function upnextFrom(t) {
   const data = upnextData();
-  return !!data && !!AGENT_VIEW && data.sent.some(item => upnextTurnOf(AGENT_VIEW.m, item) === t);
+  return !!data && !!AGENT_VIEW && data.sent.some(item => upnextFits(t, item) && upnextTurnOf(AGENT_VIEW.m, item) === t);
 }
 
 function upnextEditHTML(text) {

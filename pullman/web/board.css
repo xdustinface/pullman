@@ -1530,7 +1530,6 @@ div.agworkh:hover { background: none; }
 .agview .upedit textarea:focus { outline: none; }
 .agview .upeditbar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .agview .upeditbar .hint { font-size: 11px; color: var(--faint); }
-.agview .upeditbar .sp { flex: 1; }
 .agview .agturn .trow .got.upfrom { color: var(--faint); font-size: 11.5px; }
 /* Context and the cost, at the right of the session's own line above the message box. */
 .agview .cpstate .agus { display: inline-flex; align-items: center; gap: 14px; flex: none; margin: 0; padding-left: 14px;
