@@ -275,6 +275,7 @@ function setNeedsScope(scope) {
   if (scope === NEEDS_SCOPE) return;
   NEEDS_SCOPE = scope;
   try { localStorage.setItem(NEEDS_SCOPE_KEY, scope); } catch { /* kept for this page only */ }
+  drawNeedsScope();
   renderMergeQueue();
 }
 
