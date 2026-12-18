@@ -685,7 +685,12 @@ function takeHandoff() {
 // A stopped one is started first, since the host starts a board only for its plain page.
 function popOut(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
-  if (!FIXTURE && board && !board.running) return whenRunning(name, () => popOut(name, hash));
+  if (!FIXTURE && board && !board.running) {
+    // A browser opens a window only during the click, so it opens now and loads the board once it runs.
+    const win = shellWindows() ? null : window.open("", windowName(name), "popup");
+    const load = () => { win.location.href = repoUrl(name, `?window=pinned${hash && `#${hash}`}`); win.focus(); };
+    return whenRunning(name, win ? load : () => popOut(name, hash));
+  }
   const shell = shellWindows();
   if (shell) {
     shell.invoke("pop_out", { name, hash }).then(readShellPopped, () => {}).then(drawSysbar);
