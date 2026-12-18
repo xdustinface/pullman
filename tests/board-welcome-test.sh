@@ -122,16 +122,30 @@ chmod 755 "$HOME/GIT/app/pgdata"
 
 section "the page"
 BOARD_LOG="$T/board.log"
-start() {
-    : >"$BOARD_LOG"
-    (cd "$1" && shift && exec python3 "$BOARD" "$@" --no-open --port 0 2>"$BOARD_LOG") &
-    BOARD_PID=$!
+# Runs the command it is given with a terminal as its stdin, as a person at a shell does.
+cat >"$T/in-terminal.py" <<'PY'
+import os, pty, sys
+master, slave = pty.openpty()
+os.set_inheritable(master, True)
+os.dup2(slave, 0)
+os.execvp(sys.argv[1], sys.argv[1:])
+PY
+# served <log>: waits for the address a launch prints there, and leaves it in URL
+served() {
     URL=""
     for _ in $(seq 100); do
-        URL="$(grep -o 'http://127.0.0.1:[^ ]*' "$BOARD_LOG" | head -1)"
+        URL="$(grep -o 'http://127.0.0.1:[^ ]*' "$1" | head -1)"
         [ -n "$URL" ] && return 0
         sleep 0.1
     done
+    return 1
+}
+# start <folder> [argument...]: runs pullman there from a terminal
+start() {
+    : >"$BOARD_LOG"
+    (cd "$1" && shift && exec python3 "$T/in-terminal.py" python3 "$BOARD" "$@" --no-open --port 0 2>"$BOARD_LOG") &
+    BOARD_PID=$!
+    served "$BOARD_LOG" && return 0
     fail "nothing served: $(cat "$BOARD_LOG")"
     finish
 }
@@ -158,10 +172,24 @@ until_is() {
 (cd "$HOME/empty" && python3 "$BOARD" --config "$T/none.toml" --no-open >/dev/null 2>"$T/named")
 [ $? = 2 ] && contains "no board config found" <"$T/named" &&
     pass "and so does a config that was named but is missing" || fail "--config: $(cat "$T/named")"
+(cd "$HOME/empty" && python3 "$BOARD" --no-open --port 0 </dev/null >/dev/null 2>"$T/unseen")
+[ $? = 2 ] && contains "no board config found" <"$T/unseen" &&
+    pass "and a launch nobody watches, such as the host's" || fail "no terminal: $(cat "$T/unseen")"
+# The desktop app holds the other end of the pipe it passes as stdin.
+mkfifo "$T/held"
+exec 8<>"$T/held"
+(cd "$HOME/empty" && exec python3 "$BOARD" --no-open --port 0 --exit-with-parent <"$T/held" 2>"$T/app") &
+APP_PID=$!
+on_exit 'kill $APP_PID 2>/dev/null'
+served "$T/app" && contains "setup on http" <"$T/app" &&
+    pass "the desktop app gets the setup, since it shows the page" || fail "the app: $(cat "$T/app")"
+kill "$APP_PID" 2>/dev/null
+wait "$APP_PID" 2>/dev/null
+exec 8>&-
 
 start "$HOME/GIT/rocket"
 ROOT_URL="${URL%%/\?*}"
-contains "setup on http" <"$BOARD_LOG" && pass "a folder nothing configures gets the setup" ||
+contains "setup on http" <"$BOARD_LOG" && pass "in a terminal, a folder nothing configures gets the setup" ||
     fail "the log says $(cat "$BOARD_LOG")"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$ROOT_URL/api/welcome")" = 401 ] &&
     pass "it wants the token, as a board does" || fail "the setup answered without a token"

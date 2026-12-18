@@ -33,7 +33,7 @@ The rest of this guide writes `pullman`. Read it as `python3 ~/pullman` if you d
 
 ## The guided setup
 
-Run `pullman` in a folder that no config covers, and it opens the setup in your browser, one question at a time:
+Run `pullman` in a terminal, in a folder that no config covers, and it opens the setup in your browser, one question at a time:
 
 1. **GitHub.** It uses the login the GitHub CLI has. Without one, it shows the code GitHub asks for and opens the page to enter it on.
 2. **Repos.** Pick the ones you work on. Those you had Claude or Codex sessions in lately are picked already.
@@ -244,7 +244,7 @@ The pop-out button on a repo's bar opens that repo in a window of its own, which
 
 ## Troubleshooting
 
-**`no board config found`.** The file that `--config` or `PULLMAN_CONFIG` names does not exist, or you ran a command such as `--dump-state` that cannot open the setup. Pullman lists every path it tried. Run `pullman setup`, or create `.pullman.toml` in the checkout.
+**`no board config found`.** The file that `--config` or `PULLMAN_CONFIG` names does not exist, you ran a command such as `--dump-state` that cannot open the setup, or something other than a terminal or the desktop app started Pullman. Pullman lists every path it tried. Run `pullman setup`, or create `.pullman.toml` in the checkout.
 
 **`port 8839 is not available`.** Another board or program has the port you chose with `--port` or `port`. Pass `--port` with another number, or `--port 0`. A port the board derived itself never stops it: it moves on to the next free one.
 

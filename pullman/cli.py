@@ -66,7 +66,7 @@ def build_setup_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pullman setup",
         description="Set Pullman up in the browser: GitHub, the repos to work on and the accounts. "
-        "`pullman` opens it by itself in a folder nothing configures.",
+        "`pullman` opens it by itself in a folder nothing configures, when run in a terminal.",
     )
     parser.add_argument("--port", type=int, help="port to bind on loopback, 0 for any free one")
     _add_serving_args(parser)
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         cfg = config.load(args.config)
     except config.NoConfig as exc:
-        if args.dump_state or args.once:
+        if args.dump_state or args.once or not _watched(args):
             print(f"pullman: {exc}", file=sys.stderr)
             return 2
         return _set_up(args)
@@ -147,6 +147,20 @@ def main(argv: list[str] | None = None) -> int:
         return _die(board.close)
     finally:
         board.close()
+
+
+def _watched(args: argparse.Namespace) -> bool:
+    """Whether someone sees a setup that this launch opens without being asked.
+
+    A terminal has a person at it, and the desktop app shows the page of the process it
+    starts. Any other launcher, such as the host, would leave the setup running unseen.
+    """
+    if args.exit_with_parent:
+        return True
+    try:
+        return sys.stdin is not None and sys.stdin.isatty()
+    except ValueError:
+        return False
 
 
 def _set_up(args: argparse.Namespace) -> int:

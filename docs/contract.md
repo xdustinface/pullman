@@ -268,7 +268,7 @@ A board touches only sessions whose names it parses as its own. A tool should no
 
 ### `pullman setup`
 
-Serves the guided setup on loopback and prints `pullman: setup on <url>` to standard error. Plain `pullman` does the same when it finds no config and none was named by `--config` or `PULLMAN_CONFIG`, except with `--dump-state` or `--once`, which still exit `2`. The setup writes personal configs only. The process then becomes the board of the first repo picked, on the same port, and exits as a board does. When that board already runs, the page goes to it and the setup keeps running.
+Serves the guided setup on loopback and prints `pullman: setup on <url>` to standard error. Plain `pullman` does the same when it finds no config, none was named by `--config` or `PULLMAN_CONFIG`, and it runs in a terminal or was started with `--exit-with-parent`. Any other launch without a config exits `2`, as do `--dump-state` and `--once`. The setup writes personal configs only. The process then becomes the board of the first repo picked, on the same port, and exits as a board does. When that board already runs, the page goes to it and the setup keeps running.
 
 ### `pullman init`
 
