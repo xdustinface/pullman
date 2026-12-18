@@ -1039,7 +1039,7 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .agjnav button:hover { background: var(--surf2); }
 .agjlist { position: absolute; z-index: 5; top: 12px; right: 100%; display: none; width: 420px; max-width: 60vw; max-height: calc(100% - 22px); overflow-y: auto; padding: 5px;
   border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); }
-.agjump:hover .agjlist, .agjump:focus-within .agjlist { display: block; }
+.agjump:hover .agjlist, .agjump:has(:focus-visible) .agjlist { display: block; }
 .agjlist .h { display: flex; gap: 8px; padding: 5px 9px 4px; font-size: 11.5px; line-height: 18px; font-weight: 600; color: var(--faint); }
 .agjlist .h span { font-weight: 500; }
 .agjlist .it { display: grid; grid-template-columns: 38px minmax(0, 1fr); column-gap: 8px; width: 100%; padding: 6px 9px; border: 0; border-radius: var(--r-sm); background: none;
