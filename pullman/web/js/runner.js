@@ -431,9 +431,9 @@ document.addEventListener("input", ev => {
   }
 });
 // The views that cover the board, innermost first, each with the element that shows it.
-// The machine drawer sits inside the deck, under every other view.
+// The machine drawer opens from the status bar, over the full-window views but under the palette.
 const FRONT_VIEWS = [["issueask", "issuedlg"], ["compose", "compose"], ["category", "catdim"], ["trash", "trashdim"],
-  ["palette", "palette"], ["settings", "settings"], ["runner", "runner"], ["issue", "issueview"], ["prview", "prview"], ["machine", "panel-machine"]];
+  ["palette", "palette"], ["machine", "panel-machine"], ["settings", "settings"], ["runner", "runner"], ["issue", "issueview"], ["prview", "prview"]];
 
 /* The name of the view in front, or null when only the board shows. */
 function frontView() {
