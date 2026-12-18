@@ -2003,6 +2003,11 @@ if polled["work_folded"] != {c["id"]: ["5", "4"] for c in cards}:
 if polled["workflow"]["5"].get("work_session") != "running" or polled["workflow"].get("4", {}).get("work_session"):
     raise SystemExit("the live session shows on " + repr(polled["workflow"]))
 drivers.lost_path().write_text(json.dumps({name: "why" for name in (*(c["session"] for c in cards), "rocket-pr-3-converge")}))
+work.now = "starting"
+workflow_poll.poll(httpd)
+if WORKER not in (held := json.loads(drivers.lost_path().read_text())):
+    raise SystemExit("a start that can still fail forgot why the session was lost, leaving " + repr(held))
+work.now = "working"
 if (told := workflow_poll.poll(httpd)["work_lost"]) != {"aaaaaaaaaaaa": "why"}:
     raise SystemExit("the page is told it lost " + repr(told))
 del pulls[2:]

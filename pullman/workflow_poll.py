@@ -381,7 +381,9 @@ def poll(server) -> dict:
         pr: error["text"] for pr, error in errors.items() if error["needs_you"]
     }
     work_facts = server.board.work_facts()
-    lost = server.drivers.lost({s.name for s in live_sessions})
+    # A start can still fail, so a session is forgotten only once its agent runs.
+    starting = {name for name, (state, _) in driver_facts.items() if state == "starting"}
+    lost = server.drivers.lost({s.name for s in live_sessions} - starting)
     return {
         "workflow": snapshot,
         "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
