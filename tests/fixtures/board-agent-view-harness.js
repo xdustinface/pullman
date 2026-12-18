@@ -18,9 +18,10 @@ for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 let SEQ = 0;
 const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "s", type }, fields);
 // The PR view's main session, the one its backlog sends into.
+const SESSION = "rocket-pr-431";
 const mount = (agent, events, extra = {}) => {
   sent.length = 0;
-  mountAgentView(el("pv-term"), Object.assign({ session: "rocket-pr-431", agent, events, model: "m1",
+  mountAgentView(el("pv-term"), Object.assign({ session: SESSION, agent, events, model: "m1",
     models: [["m1", "One"], ["m2", "Two"]] }, extra));
   return AGENT_VIEW;
 };
@@ -1200,11 +1201,11 @@ agentEvents([E("tool.start", { turn: "g", item: "g4", kind: "command", title: "g
 check("a command still waiting on approval is nothing to move", el("agv-bg").hidden === true && !ctrlB() && !sent.length, sent);
 agentEvents([E("approval.resolved", { request: "rg", decision: "accept" }), E("state", { state: "working" })]);
 check("an approved command that still runs can be moved", el("agv-bg").hidden === false && ctrlB() && sent.pop().command === "background", sent);
-AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true, commands: ["send", "background"] } };
+AGENT_SESSIONS = { [SESSION]: { view: "agent", agent: "claude", outdated: true, commands: ["send", "background"] } };
 agentRender();
 check("a host on older code that takes Background shows its notice and Background", el("agv-old").hidden === false
   && el("agv-bg").hidden === false);
-AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true, commands: ["send"] } };
+AGENT_SESSIONS = { [SESSION]: { view: "agent", agent: "claude", outdated: true, commands: ["send"] } };
 agentRender();
 check("a host that does not take Background offers none", el("agv-old").hidden === false
   && el("agv-bg").hidden === true && !ctrlB() && (agentAct("background"), !sent.length), sent);
@@ -1486,7 +1487,7 @@ sent.length = 0;
 agentAct("task-stop", { item: "*" });
 agentAct("task-stop", { item: "*" });
 check("Stop all stops every task, after asking", JSON.stringify(sent) === JSON.stringify([{ command: "stop_task", item: "ba" }, { command: "stop_task", item: "bc" }]), sent);
-AGENT_SESSIONS = { s: { view: "agent", agent: "claude", commands: ["send"] } };
+AGENT_SESSIONS = { [SESSION]: { view: "agent", agent: "claude", commands: ["send"] } };
 agentRender(true);
 check("a host that cannot stop a task offers no Stop", !tasksBox().includes('data-agact="task-stop"'), tasksBox());
 AGENT_SESSIONS = {};
