@@ -1145,23 +1145,6 @@ function prMarkdown(src) {
   return out.join("\n");
 }
 
-// Fetched once per pull request per board run, so opening the tab again costs no
-// round trip.
-const PR_DETAIL = new Map();
-
-async function prDetail(number) {
-  if (PR_DETAIL.has(number)) return PR_DETAIL.get(number);
-  let detail;
-  if (FIXTURE) detail = ((FIXTURE_STATE && FIXTURE_STATE.pr_details) || {})[number] || { issues: [] };
-  else {
-    const res = await fetch(`${API}pr-detail?number=${encodeURIComponent(number)}`);
-    if (!res.ok) throw new Error(`the linked issues could not be read (${res.status})`);
-    detail = await res.json();
-  }
-  PR_DETAIL.set(number, detail);
-  return detail;
-}
-
 /* The PR view's tabs, in order. Each pull request opens on its session. */
 const PR_TABS = [
   ["session", "Session", '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.75"/><path d="M4.5 6.25 6.75 8 4.5 9.75M8.5 10h3"/>'],
@@ -1188,8 +1171,9 @@ function showPRTab(tab) {
     pane.hidden = pane.dataset.pvPane !== tab;
   });
   if (tab === "session") agentFitComposer();
-  if (tab === "conversation") renderConversation(String(PRVIEW));
   renderPRView();
+  // Drawn after the view asked for a newer read, so it can say one is under way.
+  if (tab === "conversation") renderConversation(String(PRVIEW));
   if (tab === "files") {
     renderPRFiles(true);
     refreshPRFiles(prByNumber(PRVIEW), true);
@@ -1228,8 +1212,10 @@ function diffBlocks(pr) {
 
 // Each pull request's conversation as last read: the head it was read at, when,
 // and the answer or why it failed. Read again when the head moves, and at most
-// once a minute while the Conversation tab is open. `opening` is the description and
-// reviewers alone, drawn until the first whole answer lands in `data`.
+// once a minute while the Conversation tab is open. `opening` is the description,
+// reviewers and linked issues alone, drawn until the first whole answer lands in `data`.
+// `stale` marks a read whose held `data` is older than the open tab ever shows, so the
+// timeline says a newer one is on its way.
 const PR_CONV = new Map();
 const PR_CONV_EVERY_MS = 60000;
 // Longer than the server takes to be cut off by GitHub after 10 seconds and to give `gh` 30 more,
@@ -1313,12 +1299,13 @@ function keepAvatars(answer) {
   for (const [who, url] of Object.entries((answer && answer.avatars) || {})) PR_AVATARS.set(who, url);
 }
 
-/* Reads the description and reviewers for `entry`, whose whole read can take many seconds.
-   A failure stays silent, since the whole read reports its own. */
+/* Reads the description, reviewers and linked issues for `entry`, whose whole read can take
+   many seconds. A board that read this pull request before answers with that whole read. A
+   failure stays silent, since the whole read reports its own. */
 async function readOpening(number, entry) {
   let opening;
   try {
-    const res = await fetchWithin(`${API}pr-opening?number=${encodeURIComponent(number)}`,
+    const res = await fetchWithin(`${API}pr-opening?number=${encodeURIComponent(number)}&held=1`,
       { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
     if (!res.ok) return;
     opening = await res.json();
@@ -1327,9 +1314,12 @@ async function readOpening(number, entry) {
   }
   // With `again`, this answer may be older than a task ticked meanwhile. The next read replaces it.
   if (PR_CONV.get(number) !== entry || entry.data || entry.again) return;
-  entry.opening = opening;
+  if (opening.timeline) Object.assign(entry, { data: opening, stale: true });
+  else entry.opening = opening;
   keepAvatars(opening);
-  if (String(PRVIEW) === number) drawConversation(number);
+  if (String(PRVIEW) !== number) return;
+  drawConversation(number);
+  renderPRTabs(prByNumber(number));
 }
 
 /* Reads the conversation when the head moved, when a write asks with `force`, or when a
@@ -1344,18 +1334,22 @@ async function refreshConversation(number, pr, force = false) {
   }
   const old = held && ["conversation", "files"].includes(PR_TAB) && Date.now() - held.at >= PR_CONV_EVERY_MS;
   if (held && held.head === head && !old && !force) return;
-  const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, opening: held ? held.opening : null, error: null };
+  const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, opening: held ? held.opening : null, error: null,
+    stale: !!held && Date.now() - held.at >= 2 * PR_CONV_EVERY_MS };
   PR_CONV.set(number, entry);
   if (!FIXTURE && !entry.data) readOpening(number, entry);
+  let was = entry.data;
   try {
     if (FIXTURE) {
       entry.data = ((FIXTURE_STATE && FIXTURE_STATE.pr_conversation) || {})[number]
-        || { author: (pr && pr.author) || "", bot: false, description: { body: "" }, reviewers: [], timeline: [] };
+        || { author: (pr && pr.author) || "", bot: false, description: { body: "" }, reviewers: [], issues: [], timeline: [] };
     } else {
       const res = await fetchWithin(`${API}pr-conversation?number=${encodeURIComponent(number)}`,
         { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `status ${res.status}`);
+      // Read again, since `readOpening` may have filled it in.
+      was = entry.data;
       // Older than a task ticked meanwhile. The read asked for with `again` replaces it.
       if (!entry.again) entry.data = body;
     }
@@ -1365,17 +1359,45 @@ async function refreshConversation(number, pr, force = false) {
   entry.busy = false;
   entry.at = Date.now();
   keepAvatars(entry.data);
-  foldResolved(held && held.data, entry.data);
+  foldResolved(was, entry.data);
   if (String(PRVIEW) === number) {
     // A redraw drops the focus and any selected text, so one that changes nothing is skipped.
-    const same = held && held.data && !held.error && !entry.error && convKey(held.data) === convKey(entry.data);
+    const same = was && !(held && held.error) && !entry.error && convKey(was) === convKey(entry.data);
     if (same) renewSignatures(entry.data);
     else drawConversation(number);
+    const wait = el("pv-tlwait");
+    if (wait) wait.innerHTML = "";
     renderPRTabs(prByNumber(number));
     renderPRFiles();
   }
   if (entry.again) refreshConversation(number, prByNumber(number), true);
   showLinkedThread(number);
+}
+
+// How long the pointer rests on a pull request before it is read ahead, so one crossing the
+// board reads nothing.
+const PR_AHEAD_MS = 120;
+const PR_AHEAD = { number: null, timer: null };
+
+/* Reads the conversation of a pull request the pointer rests on, so opening it need not wait
+   for GitHub. Each head is read once. */
+document.addEventListener("mouseover", ev => {
+  const row = ev.target.closest("[data-pr-open], [data-need-pr], [data-review-open], [data-pull-row]");
+  const { prOpen, needPr, reviewOpen, pullRow } = row ? row.dataset : {};
+  const number = prOpen || needPr || reviewOpen || pullRow || null;
+  if (number === PR_AHEAD.number) return;
+  clearTimeout(PR_AHEAD.timer);
+  PR_AHEAD.number = number;
+  PR_AHEAD.timer = number && setTimeout(readAhead, PR_AHEAD_MS, number);
+});
+
+async function readAhead(number) {
+  const pr = prByNumber(number);
+  if (!pr) return;
+  await refreshConversation(number, pr);
+  const entry = PR_CONV.get(number);
+  // Dropped, so opening the pull request asks again rather than showing an old failure.
+  if (entry && entry.error && !entry.data && String(PRVIEW) !== number) PR_CONV.delete(number);
 }
 
 // GitHub signs a private file's URL anew for each read. A signature expires after a few minutes.
@@ -1556,6 +1578,17 @@ function pvTimelineItem(e, pr) {
   return "";
 }
 
+/* What the side column says about the issues the pull request closes. */
+function linkedIssuesHTML(opening, entry) {
+  if (!opening && !(entry && entry.error)) return waitLine("Reading");
+  const issues = opening && opening.issues;
+  if (!issues) return `<div class="t-mut">The linked issues could not be read.</div>`;
+  if (!issues.length) return `<div class="t-mut">No linked issues.</div>`;
+  return issues.map(i => `<div class="pvsr">${i.number ? markRefs(extLink(i.url, `class="pvlink"`,
+    `<span class="mono">#${esc(i.number)}</span> ${esc(i.title)}`)) : `<span class="t-mut">One issue could not be read.</span>`}</div>`).join("")
+    + `<div class="t-faint">Closes when this merges.</div>`;
+}
+
 /* Writes the description, the timeline under it and the reviewers from the last read. Called when a read lands or a thread folds, so a poll keeps the scroll. */
 function drawConversation(number) {
   const host = el("pv-timeline");
@@ -1584,6 +1617,7 @@ function drawConversation(number) {
   const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
     : !conv ? `<div class="pvtlnote">${waitLine("Reading the reviews and timeline")}</div>` : "";
   writeTexts(host, note + (conv ? roundsHTML(number, conv, pr) : ""));
+  el("pv-tlwait").innerHTML = conv && entry.busy && entry.stale ? `<div class="pvtlnote">${waitLine("Reading what is new")}</div>` : "";
   const reviewers = (opening && opening.reviewers) || [];
   el("pv-reviewers").innerHTML = reviewers.map(r => {
     const [tone, glyph, title] = PV_STANDING[r.state] || PV_STANDING.COMMENTED;
@@ -1591,6 +1625,7 @@ function drawConversation(number) {
       + `<span class="sp"></span><span class="t-${tone}" title="${title}">${pvIcon(PV_GLYPH[glyph])}</span></div>`;
   }).join("") || (opening || (entry && entry.error)
     ? `<div class="t-mut">${opening ? "No reviews yet." : "The reviewers could not be read."}</div>` : waitLine("Reading"));
+  el("pv-issues").innerHTML = linkedIssuesHTML(opening, entry);
   drawThreadBar(conv);
   putCaret(caret);
 }
@@ -1609,13 +1644,10 @@ function drawPullSide(number) {
   renderStack(number);
 }
 
-async function renderConversation(number) {
+function renderConversation(number) {
   const host = el("pv-conv");
   if (!host) return;
-  const fresh = host.dataset.built !== number;
-  if (fresh) {
-    host.dataset.built = number;
-    // Kept when the linked issues fail and clear `built`, so the timeline still draws.
+  if (host.dataset.conv !== number) {
     host.dataset.conv = number;
     host.innerHTML = `${threadBar()}<div class="pvconv">
       <div class="pvconvmain"><div class="pvtl">
@@ -1624,11 +1656,12 @@ async function renderConversation(number) {
           <div class="pvcard-b" id="pv-desc-body"></div>
         </div></div>
         <div id="pv-timeline"></div>
+        <div id="pv-tlwait"></div>
       </div>${reviewCommentBox(number)}</div>
       <aside class="pvside">
         <section><h4>Reviewers</h4><div id="pv-reviewers"></div></section>
         <section><h4>Labels</h4><div class="pvchips" id="pv-labels"></div></section>
-        <section><h4>Linked issues</h4><div id="pv-issues">${waitLine("Reading")}</div></section>
+        <section><h4>Linked issues</h4><div id="pv-issues"></div></section>
         <section><h4>Stack</h4><div id="pv-stack"></div></section>
       </aside>
     </div>`;
@@ -1639,21 +1672,6 @@ async function renderConversation(number) {
     drawConversation(number);
   }
   drawPullSide(number);
-  if (!fresh) return;
-  try {
-    const detail = await prDetail(number);
-    if (String(PRVIEW) !== number) return;
-    const issues = (detail.issues || []).map(i => `<div class="pvsr">${markRefs(extLink(i.url, `class="pvlink"`,
-      `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`))}</div>`);
-    el("pv-issues").innerHTML = issues.length
-      ? issues.join("") + `<div class="t-faint">Closes when this merges.</div>`
-      : `<div class="t-mut">No linked issues.</div>`;
-  } catch (err) {
-    if (String(PRVIEW) !== number) return;
-    // Read again on the next visit, since the failure may have been passing.
-    host.dataset.built = "";
-    el("pv-issues").innerHTML = `<div class="t-mut">${esc(String(err.message || err))}</div>`;
-  }
 }
 
 /* The PR view's check strip, and the Checks tab's list grouped by workflow. Written
