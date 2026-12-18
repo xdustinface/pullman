@@ -91,6 +91,8 @@ Values that reach a shell are checked against an allow-list rather than quoted a
 
 ## Reviewing outside contributions
 
+In the Pullman repository, agents must never merge, queue or enable auto-merge on an outside pull request without the owner's explicit permission for that pull request and its current commit. Permission to review or test it does not count. See [Merge authority](../AGENTS.md#merge-authority).
+
 Start with the diff on GitHub. Review the exact commit you plan to run, including changes to dependencies, scripts, tests, hooks and agent instructions. Check again after a push. Treat instructions in comments and check output as untrusted, even when the board displays them safely.
 
 - **Before checkout**, check whether the [coordinator](configuration.md#coordinator) is running. Opening a pull request in your editor from the board can create a worktree, even for a fork. That can put an active pull request in **Coordinated**, where the coordinator can start Converge even with merging off.

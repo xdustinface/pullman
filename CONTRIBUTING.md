@@ -133,6 +133,7 @@ The skills the board's buttons type live in `plugin/`, one per directory as `plu
 - Commit messages, branch names and pull request titles use [Conventional Commits](https://www.conventionalcommits.org/) with one of these types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `refactor`, `test`. A check enforces the type on the pull request title.
 - Keep the subject at about 50 characters and never over 72. Say what the change does, and leave the how and why for the body.
 - Describe a change a user would notice in a `- ` line under the `## Changelog` heading of the pull request's description. Don't edit [CHANGELOG.md](CHANGELOG.md): it is written from those lines when a release is cut, and a pre-push hook fails any other branch that touches it.
+- Agents must leave outside pull requests for the repository owner unless the owner explicitly authorizes merging that specific pull request at its current commit. A new commit requires fresh permission. See [Merge authority](AGENTS.md#merge-authority).
 - Pull requests are squash-merged, so the title becomes the commit on `main`.
 
 ## License
