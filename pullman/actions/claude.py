@@ -549,6 +549,8 @@ def record_launch(record: Callable[[], None] | None) -> None:
 
 
 LAUNCH_PROMPTS_SUBDIR = "launch-prompts"
+# Short, because a brief's path rides on a launch line beside the prompt's.
+BRIEFS_SUBDIR = "briefs"
 
 
 def _prompt_words(pr: str, kind: str, prompt: str | None) -> str:
@@ -564,9 +566,9 @@ def _prompt_words(pr: str, kind: str, prompt: str | None) -> str:
     return f' -- "$(cat {shlex.quote(str(path))})"'
 
 
-def _save_prompt(name: str, prompt: str) -> Path:
-    """Writes a first prompt or a brief to the launch file `name` and returns its path."""
-    path = todos.state_dir() / LAUNCH_PROMPTS_SUBDIR / f"{name}.txt"
+def _save_prompt(name: str, prompt: str, folder: str = LAUNCH_PROMPTS_SUBDIR) -> Path:
+    """Writes a first prompt or a brief to the file `name` in `folder` and returns its path."""
+    path = todos.state_dir() / folder / f"{name}.txt"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(prompt, "utf-8")
@@ -785,7 +787,7 @@ def _brief(kind: str, pr: str = "") -> Path | None:
     if kind in sessions.FIXED or kind == sessions.WORK_KIND or not pr:
         return None
     text = _read_brief(brief_file(PR_BRIEF)).replace("{pr}", pr)
-    return _save_prompt(f"brief-{pr}", text)
+    return _save_prompt(pr, text, BRIEFS_SUBDIR)
 
 
 def _read_brief(path: Path) -> str:

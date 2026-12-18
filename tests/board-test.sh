@@ -6193,10 +6193,11 @@ for kind in sessions.FIXED:
     line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
     assert 'claude-account.sh claude-0a1b2c claude ' in line, line
     backends.ZmxBackend()._check_typed_length(line)
-# The pipx folders do not exist, so the brief is only named, never read or written.
+# The pipx and state folders do not exist, so the brief and the prompt are only named, never read or written.
 launch._read_brief = lambda path: ''
-launch._save_prompt = lambda name, text: todos.state_dir() / launch.LAUNCH_PROMPTS_SUBDIR / f'{name}.txt'
-line = launch._launch_command('15750', 'review', home / 'src/rocket/.claude/worktrees/fix-resync-more-storage', True)[0]
+launch._save_prompt = lambda name, text, folder=launch.LAUNCH_PROMPTS_SUBDIR: todos.state_dir() / folder / f'{name}.txt'
+line = launch._launch_command('15750', 'converge', home / 'src/rocket/.claude/worktrees/fix-resync-more-storage', True,
+                              prompt='/converge 15750')[0]
 assert '--append-system-prompt-file' in line, line
 backends.ZmxBackend()._check_typed_length(line)
 print('ok')
