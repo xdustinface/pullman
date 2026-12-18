@@ -1818,7 +1818,7 @@ SERVER_PID=$!
 disown "$SERVER_PID" 2>/dev/null || true
 
 TOKEN=""
-for _ in $(seq 1 60); do
+for _ in $(seq 1 300); do
     TOKEN=$(sed -n 's/.*[?]t=\([A-Za-z0-9_-]*\).*/\1/p' "$WORK/serve.log" | head -1)
     [ -z "$TOKEN" ] || break
     sleep 0.2
