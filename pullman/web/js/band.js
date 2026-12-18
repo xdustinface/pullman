@@ -481,7 +481,7 @@ function accountPanel(providers, t) {
   const keys = limitKeys(providers.flatMap(p => p.views));
   // CSS `repeat()` rejects a count of 0, which would drop the table's whole grid.
   return `<div class="acct-pop" style="--limits:${Math.max(keys.length, 1)}">` + accountTable(providers, keys, t, busy)
-    + (watch ? `<div class="acct-foot alert" title="${esc(watch.tip)}">${watch.lines.map(esc).join("<br>")}</div>` : "")
+    + (watch && watch.lines.length ? `<div class="acct-foot alert" title="${esc(watch.tip)}">${watch.lines.map(esc).join("<br>")}</div>` : "")
     + (move ? `<div class="acct-foot" title="${esc(move.tip)}">${esc(move.line)}</div>` : "")
     + `<div class="acct-foot"><button class="linkbtn" data-act="manage" data-k="manage">Add and manage accounts</button></div></div>`;
 }
