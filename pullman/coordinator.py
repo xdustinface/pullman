@@ -450,7 +450,7 @@ def _messages() -> list[dict]:
     return out
 
 
-def _lines(text: str) -> str:
+def _typed_lines(text: str) -> str:
     return "\n".join(line.strip() for line in PASTE_TAG.sub("", text).strip().splitlines())
 
 
@@ -462,10 +462,10 @@ def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | No
     matches as whole lines of a longer one. That one is searched again for the next message,
     unless `text` is its last part.
     """
-    wanted = _lines(text)
+    wanted = _typed_lines(text)
     for i in range(start, len(said)):
         role, words = said[i]
-        typed = _lines(words) if role == conversation_digest.USER else None
+        typed = _typed_lines(words) if role == conversation_digest.USER else None
         if typed == wanted or (typed and f"\n{wanted}\n" in f"\n{typed}\n"):
             reports = (t for r, t in said[i + 1 :] if r == conversation_digest.REPORT)
             last = typed == wanted or typed.endswith(f"\n{wanted}")
