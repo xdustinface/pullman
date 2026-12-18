@@ -170,6 +170,9 @@ function coordReadyNums(c) {
   return [...order, ...ready.filter(n => !order.includes(n))];
 }
 
+/* Why the board's queue will not merge each held pull request, by number. */
+const coordHeld = c => new Map(((c.supervisor || {}).held || []).map(h => [String(h.pr), h.why]));
+
 const coordRow = (mark, pr, note, end = "") => `<div class="cvrow">${mark}`
   + `<div class="t">${coordRef(pr)} <b title="${coordPRTitle(pr)}">${coordPRTitle(pr)}</b></div>`
   + `<div class="cvwhy">${note ? coordMd(note) : ""}</div>${end}</div>`;
@@ -178,7 +181,9 @@ function coordReady(c) {
   const ready = coordReadyNums(c);
   if (!ready.length) return "";
   const notes = (c.report || {}).notes || {};
-  const rows = ready.map((n, i) => coordRow(`<span class="pos">${i + 1}</span>`, n, notes[n],
+  const held = coordHeld(c);
+  const rows = ready.map((n, i) => coordRow(`<span class="pos">${i + 1}</span>`, n,
+    held.has(String(n)) ? `Cannot merge: ${held.get(String(n))}` : notes[n],
     feature("merge") ? `<button class="rbtn${i ? "" : " go"}" data-coact="merge" data-pr="${n}">Merge</button>` : "")).join("");
   return coordHead("Ready to merge", ready.length, c.merge ? "It merges these itself, one at a time" : "Merging is off, so these wait for you")
     + `<div class="cvlist">${rows}</div>`;
@@ -188,7 +193,7 @@ function coordReady(c) {
 function coordUnderWay(c) {
   const ready = coordReadyNums(c).map(String);
   const notes = (c.report || {}).notes || {};
-  const held = new Map(((c.supervisor || {}).held || []).map(h => [String(h.pr), h.why]));
+  const held = coordHeld(c);
   const asked = ((c.report || {}).needs_you || []).filter(n => n.pr && !COORD_ANSWERED.has(coordKey(n))).map(n => String(n.pr));
   const nums = [...new Set([...held.keys(), ...Object.keys(notes), ...((STATE && STATE.coordinated) || []).map(String)])]
     .filter(n => !ready.includes(n));
