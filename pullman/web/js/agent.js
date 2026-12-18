@@ -62,6 +62,9 @@ const AGENT_PEER_LEAD = /^\s*(?:Another Claude session sent a message:\s*)?<(?:c
 const AGENT_PEER = /<(cross-session-message|teammate-message|agent-message)\b((?:[^>"]|"[^"]*")*)>([\s\S]*?)<\/\1>/g;
 // The attribute that names the sender, by tag. A cross-session message's `from` is a socket path.
 const AGENT_PEER_NAME = { "cross-session-message": "from-name", "teammate-message": "teammate_id", "agent-message": "from" };
+// How the messages Pullman itself sends a session start, after a turn stopped short or a restart
+// closed a question. The log does not mark them, so their words tell them from the reader's.
+const AGENT_BOARD_LEAD = /^(?:Your last turn (?:stopped on an error|was cut off)\b|The question or approval you last waited on is no longer open\b)/;
 const AGENT_STATE_WORD = {
   starting: "starting", working: "working", waiting_approval: "waiting on you", waiting_input: "waiting on you",
   idle: "idle", exited: "exited", error: "error",
@@ -233,11 +236,12 @@ function agentFold(events, sent) {
   return m;
 }
 
-/* What a user message says and, when another session sent it, that session's name.
-   Claude wraps such a message in a tag and follows it with a standing caution to the
-   model, neither of which is the sender's words. */
+/* What a user message says and, when the reader did not send it, who did: another session by
+   its name, or Pullman. Claude wraps another session's message in a tag and follows it with a
+   standing caution to the model, neither of which is the sender's words. */
 function agentSent(text) {
   const raw = String(text || "");
+  if (AGENT_BOARD_LEAD.test(raw)) return { text: raw, from: "Pullman", board: true };
   if (!AGENT_PEER_LEAD.test(raw)) return { text: raw };
   const found = [...raw.matchAll(AGENT_PEER)];
   if (!found.length) return { text: raw };
@@ -532,7 +536,7 @@ const agentSkillChip = skill => `<span class="skill">${esc(skill)}</span>`;
 /* Whether a message is too long to show whole unasked. */
 const agentLong = text => text.length > AGENT_SENT_MAX || text.split("\n").length > AGENT_SENT_LINES;
 
-/* A message sent to the agent, by the reader or by another session. A long one shows
+/* A message sent to the agent, by the reader, another session, a task or Pullman. A long one shows
    its first lines, so it cannot push the reports and the work out of sight. */
 function agentUserRow(it, t, spec) {
   const [skill, rest] = agentSkill(it.text, spec);
@@ -540,10 +544,10 @@ function agentUserRow(it, t, spec) {
   const long = agentLong(it.text);
   const key = `${t.id}:m:${it.id}`;
   const all = !long || agentOpen(key, false);
-  const from = [it.from ? `<b>${esc(it.from)}</b>${it.task ? "" : "<span>another session</span>"}` : "",
+  const from = [it.from ? `<b>${esc(it.from)}</b>${it.task || it.board ? "" : "<span>another session</span>"}` : "",
     it.steer ? `<span>${spec === AGENT_SPECS.codex ? "steered the running turn" : "sent while it worked"}</span>` : ""].join("");
   const more = long ? `<button class="more" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
-  return agentRow(`user${it.from ? " peer" : ""}`, it.task ? "Task" : it.from ? "Session" : "You", it.at,
+  return agentRow(`user${it.from ? " peer" : ""}`, it.task ? "Task" : it.board ? "Pullman" : it.from ? "Session" : "You", it.at,
     `<div class="um${it.steer ? " steer" : ""}">${from ? `<div class="from">${from}</div>` : ""}`
     + `<div class="txt${all ? "" : " clamp"}">${body}</div>${more}</div>`);
 }

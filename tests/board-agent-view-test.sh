@@ -43,6 +43,19 @@ printf '%s\n' "$OUT" | contains '^ok ' || fail "the agent view's checks did not 
 
 [ "$FAILURES" -eq 0 ] && pass "the agent view renders the driver's events and answers with contract commands"
 
+# The page tells Pullman's own messages from the reader's by their words, so both sides must agree on them.
+OWN=$(PYTHONPATH="$BOARD" python3 -c '
+import json
+from pullman import account_mover, error_retry
+print(json.dumps([error_retry.prompt("API Error: overloaded."), account_mover.CARRY_ON_PROMPT, account_mover.REASK_PROMPT]))') ||
+  fail "the messages Pullman sends a session could not be read"
+SEEN=$(page_js - <<EOF 2>&1
+console.log(JSON.stringify(${OWN:-[]}.map(text => agentSent(text).from)));
+EOF
+)
+[ "$SEEN" = '["Pullman","Pullman","Pullman"]' ] ||
+  fail "the agent view takes a message Pullman sends a session for one the reader typed: $SEEN"
+
 FLOW=$(page_js "$FIXTURES/board-agent-flow-harness.js" --search '?fixture=1' 2>&1)
 printf '%s\n' "$FLOW" | grep -v '^ok ' | sed 's/^/  /'
 if printf '%s\n' "$FLOW" | contains '^FAIL\|Error'; then

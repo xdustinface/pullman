@@ -511,6 +511,21 @@ v = mount("claude", [
 check("a message from another session splits a run and keeps its card",
   !past().includes("agrun") && count(past(), LINE) === 2 && text(past()).includes("lead: status?"), past());
 
+// What Pullman sends a session itself is nobody's typing, so it is never the reader's.
+SEQ = 0;
+const NUDGE = "Your last turn stopped on an error: rate limited. Check where you were and carry on with what was interrupted.";
+v = mount("claude", [
+  ...asked("e1", 35000, "Go on"),
+  E("turn.start", { turn: "e2", at: 35600 }),
+  E("message", { turn: "e2", item: "ue2", role: "user", text: NUDGE, at: 35600 }),
+  E("message", { turn: "e2", item: "ue3", role: "user", text: "The question or approval you last waited on is no longer open, and the user never answered it.", at: 35601 }),
+  said("e2", "re2", "Back at it.", 35602), E("turn.end", { turn: "e2", status: "completed", at: 35603 })]);
+check("a message Pullman sent itself names Pullman, on the turn's line and on the rail",
+  text(open()).includes("Pullman: Your last turn stopped on an error: rate limited.") && text(open()).includes("Pullman 09:53 Pullman sent while it worked The question or approval"),
+  text(open()));
+check("the session idled before Pullman's message, it never waited for the reader", text(open()).includes("Idle for 10m") && !text(open()).includes("for you"), text(open()));
+check("recalling the messages typed here skips Pullman's own", agentSentTexts(v).join() === "Go on", agentSentTexts(v));
+
 SEQ = 0;
 v = mount("codex", [...woke("x1", 40000, "One."), ...woke("x2", 40100, "Two."), ...asked("x3", 40200, "go")]);
 check("Codex has no turns of its own making, so a turn without a prompt keeps its card",
