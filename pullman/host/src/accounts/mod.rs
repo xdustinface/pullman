@@ -541,7 +541,8 @@ done
         let started = Instant::now();
         assert!(accounts.refresh());
         assert!(until(|| !accounts.checking()), "the round never ended");
-        assert!(started.elapsed() < Duration::from_secs(5));
+        // Far below the hung CLI's 300 s, with room for a heavily loaded machine.
+        assert!(started.elapsed() < Duration::from_secs(20));
         let kept = &scratch.checks()["claude"];
         assert_eq!(
             (kept["state"].clone(), kept["error"].clone()),

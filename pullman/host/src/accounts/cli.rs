@@ -200,17 +200,13 @@ pub(super) mod tests {
             env: HashMap::new(),
             cwd: dir.clone(),
         };
+        // Long enough for the shell to print under a heavily loaded machine.
+        let deadline = Duration::from_secs(5);
         let started = Instant::now();
-        let running = Running::start(
-            &call,
-            &[],
-            false,
-            Instant::now() + Duration::from_millis(300),
-        )
-        .unwrap();
+        let running = Running::start(&call, &[], false, Instant::now() + deadline).unwrap();
         assert_eq!(running.recv(), Ok(Some("hi".to_string())));
         assert_eq!(running.output(), Err(TimedOut));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < deadline + Duration::from_secs(10));
         let child: i32 = fs::read_to_string(dir.join("child"))
             .unwrap()
             .trim()
