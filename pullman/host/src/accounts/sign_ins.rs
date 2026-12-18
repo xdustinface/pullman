@@ -3,8 +3,9 @@
 //! a board.
 //!
 //! A code pasted on the page stays in memory until the sign-in hands it to the CLI on its stdin.
-//! It is never logged, written to a file or sent back to the page, also when the CLI repeats it. The login the CLI makes
-//! stays where the CLI keeps it, in the account's folder or the system's keychain.
+//! It is never logged, written to a file or sent back to the page, also when the CLI repeats it.
+//! The login the CLI makes stays where the CLI keeps it, in the account's folder or the system's
+//! keychain.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};

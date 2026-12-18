@@ -140,8 +140,8 @@ impl Accounts {
     }
 
     /// Returns `{"accounts": <panel>, "sign_in": <the page's sign-in or null>}`, and starts
-    /// the checks that are due.
-    /// Reads files and may start a round, so it runs off the async workers.
+    /// the checks that are due. Reads files and may start a round, so it runs off the async
+    /// workers.
     pub(crate) fn read(self: &Arc<Self>) -> Value {
         self.start(false);
         let now = epoch();
