@@ -619,9 +619,11 @@ button.seg:hover { background: var(--surf3); }
   color: var(--mut); background: var(--surf3); font-weight: 500; }
 .seg .c.warn { color: var(--warn); background: var(--warn-wash); font-weight: 600; }
 .seg.pinned { background: var(--surf); color: var(--ink); }
-.seg.pinned .this { font-size: 11px; font-weight: 400; color: var(--mut); }
+.seg.pinned .this, .seg .note { font-size: 11px; font-weight: 400; color: var(--mut); }
 .popbtn { display: inline-grid; place-items: center; padding: 6px 8px; flex: none; }
 .popbtn svg { width: 15px; height: 15px; display: block; }
+.reposbtn { grid-auto-flow: column; gap: 4px; }
+.reposbtn .hid { font-family: var(--mono); font-size: 11px; color: var(--faint); }
 .sysmach { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
 .sysmach .machinesum { flex: 0 1 auto; min-width: 0; }
 /* One height for everything on the bar, and each account on one line beside the other. */
@@ -633,6 +635,15 @@ button.seg:hover { background: var(--surf3); }
 .sysmach .acct-chip .ln { display: inline-flex; align-items: center; gap: 6px; }
 .sysmach .acct-chip .ln .bar { width: 34px; }
 .sysmach .acct-chip .ln + .ln { padding-left: 14px; border-left: 1px solid var(--line2); }
+
+/* --- The host's own pages: starting a board, a missing link, nothing to show --- */
+.hostpage { max-width: 34rem; margin: 18vh auto 0; padding: 22px 26px; color: var(--ink2); line-height: 1.6;
+  background: var(--surf); border: 1px solid var(--line); border-radius: var(--r); }
+.hostpage h1 { margin: 0 0 8px; font-size: 15px; color: var(--ink); }
+.hostpage p { margin: 0 0 8px; }
+.hostpage ul { margin: 0; padding-left: 20px; }
+.hostpage a { color: var(--accent); }
+.hostpage code { font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: var(--r-sm); background: var(--surf3); }
 
 /* --- Agent accounts ----------------------------------------------------- */
 .accts { position: relative; flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }

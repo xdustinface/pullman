@@ -25,6 +25,10 @@
   <!-- The repos and the machine, shown only when one host serves every repo (`sysbar.js`). -->
   <div class="sysbar" id="sysbar" hidden>
     <nav class="segs" id="repo-segs" aria-label="Repos"></nav>
+    <button class="rbtn popbtn reposbtn" id="repos-btn" aria-haspopup="menu" aria-expanded="false"
+      aria-controls="repo-menu" aria-label="Repos on the bar"><span class="hid" id="repos-hidden" hidden></span><svg
+      viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path
+      d="M4 6.5l4 4 4-4"/></svg></button>
     <button class="rbtn popbtn" id="popout" aria-label="Open in its own window"
       title="Open this repo in a window of its own, for another screen"><svg viewBox="0 0 16 16" fill="none"
       stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="4.5" width="10" height="10"
@@ -184,6 +188,8 @@
   <!-- The issue list's open menu. -->
   <div class="ipop" id="issue-menu" role="menu" hidden></div>
   <div class="ipop" id="work-menu" role="menu" hidden></div>
+  <!-- Which repos the system bar shows. -->
+  <div class="ipop" id="repo-menu" role="menu" hidden></div>
   <!-- The "⋯" menu of a comment, review or description. -->
   <div class="ipop" id="text-menu" role="menu" hidden></div>
 

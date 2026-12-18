@@ -3946,8 +3946,30 @@ section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
 const asked = [];
-fetchWithin = async url => { asked.push(url); return { ok: true, json: async () => ({ boards: [
-  { name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: false }] }) }; };
+// A host whose list the hide route changes. The repo on screen is hidden too.
+const listed = [{ name: "<i>", running: false, hidden: true }, { name: "acme-web", running: true },
+  { name: "old", running: true, hidden: true }, { name: "rocket", running: true, hidden: true }, { name: "sandbox", running: false },
+  { name: "zz", running: false }];
+// A started board runs from the second read of the list after its start. The host refuses to start zz.
+let coming = -1;
+fetchWithin = async (url, init) => {
+  if (url.endsWith("host/api/start")) {
+    const { name } = JSON.parse(init.body);
+    if (name === "zz") return { ok: false, status: 409, json: async () => ({ error: "the zz board never said where its checkout and Pullman are" }) };
+    coming = 2;
+    return { ok: true, json: async () => ({ ok: true, running: false }) };
+  }
+  asked.push(url);
+  if (url.endsWith("host/api/boards") && coming > 0 && --coming === 0) listed.find(b => b.name === "sandbox").running = true;
+  return { ok: true, json: async () => ({ boards: listed.map(b => ({ ...b })) }) };
+};
+const posted = [];
+fetch = async (url, opts) => {
+  posted.push(`${url} ${opts.body}`);
+  const { name, hidden } = JSON.parse(opts.body);
+  listed.find(b => b.name === name).hidden = hidden;
+  return { ok: true, json: async () => ({ ok: true, message: `${name} is back on the bar` }) };
+};
 const win = { location: { href: "about:blank" }, focus() { win.focused = true; } };
 const opened = [];
 open = (...args) => { opened.push(args); return win; };
@@ -3962,9 +3984,24 @@ el("sysbar").hidden = true;
   console.log("asked", asked.join(" "));
   console.log("html", html);
   if (HOSTED && !PINNED) {
+    console.log("hid", html.includes("data-repo=\"old\""), el("repos-hidden").textContent, asked.some(u => u.includes("b/old/")));
+    openRepoMenu();
+    const menu = el("repo-menu").innerHTML;
+    console.log("menu", !el("repo-menu").hidden, el("repos-btn").getAttribute("aria-expanded"), menu);
+    console.log("escaped", !menu.includes("<i>"), menu.includes("data-repo-shown=\"&lt;i&gt;\""));
+    await showOnBar("old", true);
+    console.log("unhid", posted.join(" "), el("repo-segs").innerHTML.includes("data-repo=\"old\""),
+      asked.some(u => u.includes("b/old/")), el("toast-text").textContent);
     location = { href: "" };
-    openRepo("sandbox");
-    console.log("went", location.href);
+    const opening = openRepo("sandbox");
+    await new Promise(r => setTimeout(r, 0));
+    console.log("starting", location.href || "-", el("repo-segs").innerHTML.includes(
+      "<button class=\"seg stopped\" data-repo=\"sandbox\" title=\"Starting sandbox…\" aria-busy=\"true\">sandbox<span class=\"note\">starting…</span></button>"));
+    await opening;
+    console.log("went", location.href, el("repo-segs").innerHTML.includes("starting…"));
+    location = { href: "" };
+    await openRepo("zz");
+    console.log("refused", location.href || "-", el("repo-segs").innerHTML.includes("starting…"), el("toast-text").textContent);
     openRepo("acme-web");
     console.log("popped", opened.map(a => a[1]).join(" "), win.location.href, Boolean(win.focused));
   } else if (PINNED) {
@@ -3981,9 +4018,22 @@ expect_bar "moved true" "and the account, the machine line and Settings move int
 expect_bar "asked /host/api/boards" "the repos come from the host's list, beside the repo's path"
 expect_bar '<span class="seg" aria-current="page">rocket</span>' "the repo on screen is marked as the current one"
 expect_bar 'data-repo="sandbox" title="sandbox is not running. Opening it starts it.">sandbox' "a stopped repo says opening it starts it"
+expect_bar "starting - true" "picking a stopped repo starts it through the host and marks it starting, keeping this page and its bar"
+expect_bar "went /b/sandbox/ false" "and opens it once the host lists it running"
+expect_bar "refused - false the zz board never said where its checkout and Pullman are" \
+    "a start the host refuses stays on this page and says why"
 expect_bar 'class="seg stopped"' "and is drawn as stopped"
 expect_bar '<span class="away" aria-hidden="true">⧉</span>' "a repo open in its own window is marked"
-expect_bar "went /b/sandbox/" "picking another repo opens it in this window"
+expect_bar "hid false +2 false" "a hidden repo is off the bar and never read, and the menu button counts the hidden"
+expect_bar "menu true true" "the menu button opens a list of every repo"
+expect_bar '<button role="menuitemcheckbox" aria-checked="false" data-repo-shown="old"><span class="tick"></span><span>old</span></button>' \
+    "with a hidden repo unticked"
+expect_bar '<button role="menuitemcheckbox" aria-checked="true" data-repo-shown="acme-web"><span class="tick">✓</span><span>acme-web</span></button>' \
+    "and a shown one ticked"
+expect_bar 'aria-checked="false" data-repo-shown="rocket"' "the repo on screen stays on its own bar while hidden, and the menu says it is hidden"
+expect_bar "escaped true true" "a repo's name is escaped in the menu"
+expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old is back on the bar' \
+    "ticking a repo asks the host to show it, which puts it back on the bar, reads it, and says so"
 expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
@@ -4058,8 +4108,11 @@ window.__TAURI__ = { core: { invoke: async (cmd, args) => {
   calls.push(args ? `${cmd} ${JSON.stringify(args)}` : cmd);
   return cmd === "popped_repos" ? ["acme-web"] : null;
 } } };
-fetchWithin = async () => ({ ok: true, json: async () => ({ boards: [
-  { name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: false }] }) });
+const listed = [{ name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: false }];
+fetchWithin = async url => {
+  if (url.endsWith("host/api/start")) listed[2].running = true;
+  return { ok: true, json: async () => ({ boards: listed.map(b => ({ ...b })) }) };
+};
 const opened = [];
 open = (...args) => { opened.push(args); return null; };
 location = { href: "" };
@@ -4071,10 +4124,11 @@ const settle = () => new Promise(r => setTimeout(r, 0));
   console.log("asked", calls.join(" | "));
   calls.length = 0;
   if (PINNED) {
-    openRepo("sandbox", "pr=3");
+    await openRepo("sandbox", "pr=3");
   } else {
-    openRepo("sandbox");
+    await openRepo("sandbox");
     console.log("went", location.href);
+    calls.length = 0;
     openRepo("acme-web", "pr=7");
     popOut("rocket");
   }
@@ -4091,7 +4145,8 @@ expect_bar 'calls pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"r
     "a repo with a window, and the pop-out button, ask the app to open or bring forward that repo's window"
 expect_bar "opened 0 /b/sandbox/" "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
-expect_bar 'calls show_repo {"name":"sandbox","hash":"pr=3"}' "a repo's own window asks the app to show another repo in the main window"
+expect_bar 'calls popped_repos | show_repo {"name":"sandbox","hash":"pr=3"}' \
+    "a repo's own window asks the app to show another repo in the main window, once a stopped one runs"
 expect_bar "opened 0 " "without opening one itself"
 grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
     grep -qF 'html.shell .deck.hosted { padding-top: 10px; }' "$PKG/web/board.css" &&
@@ -4125,6 +4180,10 @@ const wflow = WFLOW;
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
   console.log("count", JSON.stringify(needCount("cursors")), JSON.stringify(needCount("sandbox")));
   console.log("column", needsColumn(rows).includes("data-other-repo=\"cursors\""));
+  await showOnBar("cursors", false);
+  console.log("hidden", otherRepoNeeds().map(i => i.repo).join(" "), el("repo-segs").innerHTML.includes("data-repo=\"cursors\""));
+  await showOnBar("cursors", true);
+  console.log("shown again", otherRepoNeeds().map(i => i.repo).sort().join(" "));
   openRepo("cursors", "pr=88");
   console.log("went", location.href);
 })();
@@ -4137,6 +4196,8 @@ expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull
 expect_bar "asked true" "with what it asks"
 expect_bar 'count {"n":1,"stopped":true} {"n":0,"stopped":false}' "the bar counts each repo's asks, and marks one that stopped a session"
 expect_bar "column true" "the Needs you column draws them with this repo's"
+expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"
+expect_bar "shown again acme-web cursors" "and comes back with its asks once shown again"
 expect_bar "went /b/cursors/#pr=88" "opening one shows its repo on that view"
 OUT=$(printf '%s' "${NEEDS_JS/hosted=1/}" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
 printf '%s\n' "$OUT" | contains -xF "rows " \

@@ -12,6 +12,7 @@ use hyper::body::Incoming;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::auth::{self, Secrets, TOKEN_HEADER, TOKEN_PARAM};
@@ -22,9 +23,11 @@ use crate::proxy::{self, Body, Upstream};
 /// How long a board the host started may take to claim its lock before it is started again.
 const START_GRACE: Duration = Duration::from_secs(30);
 const MAX_BODY_BYTES: usize = 4096;
-/// The host's own pages draw no script and load nothing.
-const PAGE_POLICY: &str =
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'";
+/// The host's own pages load only the page's stylesheet and theme script, from the host.
+const PAGE_POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'none'; frame-ancestors 'none'";
+/// Compiled in, so the host's pages look like the board's while no board runs.
+const BOARD_CSS: &str = include_str!("../../web/board.css");
+const THEME_JS: &str = include_str!("../../web/js/theme.js");
 
 pub(crate) struct Host {
     pub(crate) state_root: PathBuf,
@@ -52,6 +55,12 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         return error(StatusCode::FORBIDDEN, "unexpected Host header");
     }
     let path = req.uri().path().to_string();
+    // The page's own look, which holds no secret, so the locked page can use it too.
+    match path.as_str() {
+        "/host/board.css" => return asset("text/css; charset=utf-8", BOARD_CSS),
+        "/host/theme.js" => return asset("text/javascript; charset=utf-8", THEME_JS),
+        _ => {}
+    }
     let query = req.uri().query().unwrap_or("").to_string();
     let query_token = param(&query, TOKEN_PARAM);
     let admitted = host.secrets.admits(
@@ -89,6 +98,7 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         ),
         (&Method::GET, "/host/api/machine") => machine_route(host).await,
         (&Method::POST, "/host/api/start") => start_route(req, host).await,
+        (&Method::POST, "/host/api/hidden") => hidden_route(req, host).await,
         _ => match path.strip_prefix("/b/").map(|rest| rest.split_once('/')) {
             // The page loads its files relative to its own path, so that path ends in a slash.
             Some(None) => redirect(
@@ -112,10 +122,16 @@ fn with_query(path: &str, query: &str) -> String {
     }
 }
 
-/// Opens the first running board, or says that none runs.
+/// Opens the first running board the bar shows, else the one that started last, which the
+/// host is starting. Says why when the bar shows none.
 fn home(host: &Host) -> Response<Body> {
     let boards = boards::scan(&host.state_root);
-    if let Some(board) = boards.iter().find(|b| b.running) {
+    let shown = || boards.iter().filter(|b| !b.hidden);
+    let last = |b: &&Board| b.started_at.unwrap_or(0.0);
+    let pick = shown()
+        .find(|b| b.running)
+        .or_else(|| shown().max_by(|a, b| last(a).total_cmp(&last(b))));
+    if let Some(board) = pick {
         return redirect(StatusCode::FOUND, &format!("/b/{}/", board.name));
     }
     let list: String = boards
@@ -125,7 +141,9 @@ fn home(host: &Host) -> Response<Body> {
     let body = if list.is_empty() {
         "<p>No board has run on this machine yet. Start one with <code>pullman</code> in a repo's checkout.</p>".to_string()
     } else {
-        format!("<p>No board is running. Open one to start it:</p><ul>{list}</ul>")
+        format!(
+            "<p>Every repo is hidden from the bar. Open one to show it there again:</p><ul>{list}</ul>"
+        )
     };
     page(StatusCode::OK, "Pullman", &body)
 }
@@ -182,31 +200,9 @@ struct StartRequest {
 }
 
 async fn start_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
-    // A form cannot send JSON without a preflight, so a page elsewhere cannot start a board.
-    if text(req.headers(), header::CONTENT_TYPE.as_str())
-        .and_then(|t| t.split(';').next())
-        .map(str::trim)
-        != Some("application/json")
-    {
-        return error(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "a POST to the host must be application/json",
-        );
-    }
-    let Ok(body) = Limited::new(req.into_body(), MAX_BODY_BYTES)
-        .collect()
-        .await
-    else {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "the request body is too large or cut off",
-        );
-    };
-    let Ok(StartRequest { name }) = serde_json::from_slice(&body.to_bytes()) else {
-        return error(
-            StatusCode::BAD_REQUEST,
-            "the request body must be {\"name\": \"<board>\"}",
-        );
+    let StartRequest { name } = match json_body(req, "{\"name\": \"<board>\"}").await {
+        Ok(body) => body,
+        Err(res) => return res,
     };
     let Some(board) = find(host, &name) else {
         return error(
@@ -226,10 +222,90 @@ async fn start_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
     }
 }
 
+#[derive(Deserialize)]
+struct HiddenRequest {
+    name: String,
+    hidden: bool,
+}
+
+async fn hidden_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let HiddenRequest { name, hidden } =
+        match json_body(req, "{\"name\": \"<board>\", \"hidden\": true}").await {
+            Ok(body) => body,
+            Err(res) => return res,
+        };
+    if hidden && find(host, &name).is_none() {
+        return error(
+            StatusCode::NOT_FOUND,
+            &format!("no board called {name} has run on this machine"),
+        );
+    }
+    match boards::set_hidden(&host.state_root, &name, hidden) {
+        Ok(()) => {
+            let message = if hidden {
+                format!("{name} is hidden from the bar")
+            } else {
+                format!("{name} is back on the bar")
+            };
+            json_response(
+                StatusCode::OK,
+                &json!({ "ok": true, "hidden": hidden, "message": message }),
+            )
+        }
+        Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+/// Reads a POST's JSON body, or answers why it cannot. `shape` says what the body must be.
+async fn json_body<T: DeserializeOwned>(
+    req: Request<Incoming>,
+    shape: &str,
+) -> Result<T, Response<Body>> {
+    // A form cannot send JSON without a preflight, so a page elsewhere cannot send this.
+    if text(req.headers(), header::CONTENT_TYPE.as_str())
+        .and_then(|t| t.split(';').next())
+        .map(str::trim)
+        != Some("application/json")
+    {
+        return Err(error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "a POST to the host must be application/json",
+        ));
+    }
+    let Ok(body) = Limited::new(req.into_body(), MAX_BODY_BYTES)
+        .collect()
+        .await
+    else {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "the request body is too large or cut off",
+        ));
+    };
+    serde_json::from_slice(&body.to_bytes()).map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            &format!("the request body must be {shape}"),
+        )
+    })
+}
+
 fn find(host: &Host, name: &str) -> Option<Board> {
     boards::scan(&host.state_root)
         .into_iter()
         .find(|b| b.name == name)
+}
+
+/// Starts every board the bar shows that is not running, so each repo's asks reach Needs you.
+/// A hidden board is left as it is.
+pub(crate) fn start_all(host: &Host) {
+    for board in boards::scan(&host.state_root) {
+        if board.running || board.hidden {
+            continue;
+        }
+        if let Err(why) = start(host, &board) {
+            eprintln!("pullman-host: {why}");
+        }
+    }
 }
 
 /// Starts `board` unless the host started it moments ago and it is still coming up.
@@ -274,9 +350,9 @@ fn locked() -> Response<Body> {
 
 fn page(status: StatusCode, title: &str, body: &str) -> Response<Body> {
     let html = format!(
-        "<!doctype html><meta charset=utf-8><title>{title}</title>\
-         <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}}</style>\
-         <h1>{title}</h1>{body}"
+        "<!doctype html><html lang=en><meta charset=utf-8><title>{title}</title>\
+         <link rel=stylesheet href=/host/board.css><script src=/host/theme.js></script>\
+         <main class=hostpage><h1>{title}</h1>{body}</main>"
     );
     let mut res = respond(status, "text/html; charset=utf-8", html.into_bytes());
     insert(
@@ -285,6 +361,10 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response<Body> {
         PAGE_POLICY,
     );
     res
+}
+
+fn asset(kind: &str, body: &str) -> Response<Body> {
+    respond(StatusCode::OK, kind, body.as_bytes().to_vec())
 }
 
 fn error(status: StatusCode, message: &str) -> Response<Body> {

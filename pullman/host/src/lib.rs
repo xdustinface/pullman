@@ -36,7 +36,7 @@ use crate::server::Host;
 /// Below the range boards take their ports from (8700 to 8849), so the host never takes one's.
 const DEFAULT_PORT: u16 = 8699;
 /// The host's own directory under the state root. A board's name never starts with a dot.
-const HOST_DIR: &str = ".host";
+pub(crate) const HOST_DIR: &str = ".host";
 /// What the host reads the machine by, beside every board's personal config file.
 const MACHINE_CONFIG: &str = ".config/pullman/machine.toml";
 
@@ -92,8 +92,12 @@ pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
 }
 
 impl Started {
-    /// Answers requests until the future is dropped, which also lets go of the lock.
+    /// Starts the boards the bar shows, then answers requests until the future is dropped,
+    /// which also lets go of the lock.
     pub async fn serve(self) {
+        let host = self.host.clone();
+        // Off the async workers, since starting a board reads files and spawns a process.
+        tokio::task::spawn_blocking(move || server::start_all(&host));
         loop {
             let stream = match self.listener.accept().await {
                 Ok((stream, _)) => stream,

@@ -699,6 +699,7 @@ function makeFixture(calm) {
       { name: "cursors", root: "/src/cursors", running: true },
       { name: "rocket", root: "/src/rocket", running: true },
       { name: "sandbox", root: "/src/sandbox", running: false },
+      { name: "old-site", root: "/src/old-site", running: false, hidden: true },
     ],
     // What the other repos' `/api/state` and `/api/workflow` would answer through the host.
     host_repos: {

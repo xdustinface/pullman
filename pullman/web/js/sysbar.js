@@ -16,6 +16,8 @@ const HOSTED = (() => {
 const PINNED = Boolean(HOSTED) && qs("window") === "pinned";
 const POPPED_KEY = "pullman-popped";
 const HOST_POLL_MS = 10000;
+const START_POLL_MS = 1000;
+const START_WAIT_MS = 90000;
 const MACHINE_POLL_MS = 2000;
 // The boards the host knows, as `/host/api/boards` lists them.
 let HOST_BOARDS = [];
@@ -29,6 +31,9 @@ let REPO_NEEDS = new Map();
 let HOST_MACHINE = null;
 // The last reading drawn, without its times, so an unchanged one only refreshes the ages.
 let MACHINE_DRAWN = "";
+
+// The stopped repos the bar is starting, each opened once the host lists it running.
+const STARTING = new Set();
 
 // The repos the desktop app has windows for, as it last said.
 let SHELL_POPPED = new Set();
@@ -75,6 +80,13 @@ function startSysbar() {
     const seg = ev.target.closest("[data-repo]");
     if (seg) openRepo(seg.dataset.repo);
   });
+  el("repos-btn").addEventListener("click", () => (el("repo-menu").hidden ? openRepoMenu() : closeRepoMenu()));
+  el("repo-menu").addEventListener("click", ev => {
+    const row = ev.target.closest("[data-repo-shown]");
+    if (row) showOnBar(row.dataset.repoShown, row.getAttribute("aria-checked") !== "true");
+  });
+  document.addEventListener("click", ev => { if (!ev.target.closest("#repos-btn, #repo-menu")) closeRepoMenu(); });
+  document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeRepoMenu(); });
   el("popout").addEventListener("click", () => popOut(HOSTED.name));
   if (shellWindows()) window.addEventListener("focus", () => readShellPopped().then(drawSysbar));
   // Another repo's ask opens that repo, on the view that asks.
@@ -109,15 +121,21 @@ async function readMachine() {
 async function readBoards() {
   if (FIXTURE) {
     HOST_BOARDS = FIXTURE_STATE ? FIXTURE_STATE.host_boards : [];
-    for (const [name, read] of Object.entries((FIXTURE_STATE && FIXTURE_STATE.host_repos) || {})) REPO_READS.set(name, read);
   } else {
     try {
       const res = await fetchWithin(`${HOSTED.root}host/api/boards`, { cache: "no-store" }, POLL_TIMEOUT_MS);
       if (!res.ok) return;
       HOST_BOARDS = (await res.json()).boards || [];
     } catch { return; }
-    const others = HOST_BOARDS.filter(b => b.running && b.name !== HOSTED.name).map(b => b.name);
-    for (const name of REPO_READS.keys()) if (!others.includes(name)) REPO_READS.delete(name);
+  }
+  // A hidden repo is not read at all, so its asks leave Needs you and the counts with it.
+  const others = HOST_BOARDS.filter(b => b.running && !b.hidden && b.name !== HOSTED.name).map(b => b.name);
+  for (const name of REPO_READS.keys()) if (!others.includes(name)) REPO_READS.delete(name);
+  if (FIXTURE) {
+    for (const [name, read] of Object.entries((FIXTURE_STATE && FIXTURE_STATE.host_repos) || {})) {
+      if (others.includes(name)) REPO_READS.set(name, read);
+    }
+  } else {
     await Promise.all(others.map(readRepo));
   }
   REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
@@ -178,9 +196,19 @@ function needCount(name) {
   return { n: items.length, stopped: items.some(i => i.need.kind !== "merge") };
 }
 
+/* Every repo the host knows, with the one on screen even before the host's list names it. */
+function knownRepos() {
+  return HOST_BOARDS.some(b => b.name === HOSTED.name) ? HOST_BOARDS : [{ name: HOSTED.name, running: true }, ...HOST_BOARDS];
+}
+
 function drawSysbar() {
-  const boards = HOST_BOARDS.some(b => b.name === HOSTED.name)
-    ? HOST_BOARDS : [{ name: HOSTED.name, running: true }, ...HOST_BOARDS];
+  // The repo on screen stays on its own bar while hidden, since it is the one being shown.
+  const boards = knownRepos().filter(b => !b.hidden || b.name === HOSTED.name);
+  const hidden = knownRepos().length - boards.length;
+  el("repos-hidden").textContent = hidden ? `+${hidden}` : "";
+  el("repos-hidden").hidden = !hidden;
+  el("repos-btn").title = `Choose the repos on this bar${hidden ? ` (${hidden} hidden)` : ""}`;
+  if (!el("repo-menu").hidden) el("repo-menu").innerHTML = repoMenuHTML();
   // A pinned window leads with its own repo, so the one it shows is always first.
   const ordered = PINNED ? [...boards.filter(b => b.name === HOSTED.name), ...boards.filter(b => b.name !== HOSTED.name)] : boards;
   const popped = poppedRepos();
@@ -192,6 +220,7 @@ function drawSysbar() {
 function segment(board, popped) {
   const name = esc(board.name);
   const stopped = board.running ? "" : " stopped";
+  const starting = STARTING.has(board.name);
   const { n, stopped: asks } = needCount(board.name);
   const count = n ? `<span class="c${asks ? " warn" : ""}" title="${n} need${n === 1 ? "s" : ""} you">${n}</span>` : "";
   if (board.name === HOSTED.name) {
@@ -200,15 +229,84 @@ function segment(board, popped) {
       : `<span class="seg" aria-current="page">${name}${count}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
-  const tip = PINNED ? `Show ${name} in the main window`
+  const tip = starting ? `Starting ${name}…`
+    : PINNED ? `Show ${name} in the main window`
     : away ? `${name} is open in its own window. Click to bring it forward.`
     : board.running ? `Show ${name}` : `${name} is not running. Opening it starts it.`;
-  return `<button class="seg${PINNED ? " other" : ""}${stopped}" data-repo="${name}" title="${tip}">${name}${count}`
+  return `<button class="seg${PINNED ? " other" : ""}${stopped}" data-repo="${name}" title="${tip}"${starting ? ` aria-busy="true"` : ""}>`
+    + `${name}${count}${starting ? `<span class="note">starting…</span>` : ""}`
     + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}</button>`;
 }
 
-/* Shows repo `name`, on the view `hash` names when given. */
+function repoMenuHTML() {
+  const names = Object.fromEntries(knownRepos().map(b => [b.name, [b.name]]));
+  const shown = name => !knownRepos().some(b => b.name === name && b.hidden);
+  return `<div class="ipop-h">Show on the bar</div>${showRows(names, shown, "data-repo-shown")}`;
+}
+
+function openRepoMenu() {
+  const pop = el("repo-menu");
+  pop.innerHTML = repoMenuHTML();
+  pop.hidden = false;
+  el("repos-btn").setAttribute("aria-expanded", "true");
+  placeMenu(pop, el("repos-btn"));
+}
+
+function closeRepoMenu() {
+  el("repo-menu").hidden = true;
+  el("repos-btn").setAttribute("aria-expanded", "false");
+}
+
+/* Puts repo `name` on the bar or takes it off, in every window, until shown again. */
+async function showOnBar(name, shown) {
+  const board = HOST_BOARDS.find(b => b.name === name);
+  if (!board) return;
+  board.hidden = !shown;
+  drawSysbar();
+  if (!FIXTURE) {
+    await postJson(`${HOSTED.root}host/api/hidden`, { name, hidden: !shown }, `${name} could not be ${shown ? "shown" : "hidden"}`);
+  }
+  await readBoards();
+}
+
+/* Starts stopped repo `name` through the host and calls `then` once the host lists it running.
+   The bar marks it starting meanwhile, and a failure says why in a toast. */
+async function whenRunning(name, then) {
+  if (STARTING.has(name)) return;
+  STARTING.add(name);
+  drawSysbar();
+  const failed = why => { STARTING.delete(name); drawSysbar(); toast(why, null, true); };
+  try {
+    const res = await fetchWithin(`${HOSTED.root}host/api/start`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+    }, POLL_TIMEOUT_MS);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      failed(body.error || `${name} could not be started (${res.status})`);
+      return;
+    }
+  } catch (err) {
+    failed(`${name} could not be started: ${err}`);
+    return;
+  }
+  for (const until = Date.now() + START_WAIT_MS; Date.now() < until;) {
+    await readBoards();
+    if (HOST_BOARDS.some(b => b.name === name && b.running)) {
+      STARTING.delete(name);
+      drawSysbar();
+      then();
+      return;
+    }
+    await new Promise(r => setTimeout(r, START_POLL_MS));
+  }
+  failed(`${name} did not start within ${START_WAIT_MS / 1000} seconds. Its output is in .host/${name}.log under the state root.`);
+}
+
+/* Shows repo `name`, on the view `hash` names when given. A stopped one is started first,
+   so the bar stays on screen until its board answers, in every window. */
 function openRepo(name, hash = "") {
+  const board = HOST_BOARDS.find(b => b.name === name);
+  if (!FIXTURE && board && !board.running) return whenRunning(name, () => openRepo(name, hash));
   const url = repoUrl(name, hash && `#${hash}`);
   if (PINNED && shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
   if (PINNED) {
