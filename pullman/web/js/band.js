@@ -627,6 +627,8 @@ async function refreshAccounts() {
 el("accounts").addEventListener("click", e => {
   const unit = e.target.closest("[data-unit]");
   if (unit) {
+    // The bar is its own stacking context, so the list would open under the drawer's scrim.
+    showMachine(false);
     const same = ACCOUNT_FOR === unit.dataset.unit;
     ACCOUNT_FOR = unit.dataset.unit;
     if (same || !ACCOUNT_OPEN) toggleAccounts();
