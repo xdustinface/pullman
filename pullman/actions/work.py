@@ -577,7 +577,7 @@ def backlog_action(
     if autosend is not None:
         # A prompt sent by hand starts the next turn, so the wait must not send another into it.
         autosend.cancel(subject)
-    return _backlog_run(subject, bool(payload.get("force")), drivers)
+    return _backlog_run(subject, bool(payload.get("force")), drivers, item_id)
 
 
 # One send at a time per subject. The autosend timer and a press of Send now can overlap, and
@@ -586,28 +586,31 @@ _sending: set[str] = set()
 _sending_lock = threading.Lock()
 
 
-def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
+def _backlog_run(subject: str, force: bool, drivers=None, want: str = "") -> ActionResult:
     """Types the top prompt into the session, then takes it off the queue.
 
     The prompt is removed only after the send succeeds, so a failed send loses nothing.
     A second send for `subject` while one is under way is refused, not run after it, because
-    the session has just been given a prompt.
+    the session has just been given a prompt. A `want` id that is no longer the top is refused,
+    so a press meant for a prompt the timer already sent does not send the next one.
     """
     with _sending_lock:
         if subject in _sending:
             raise ActionError("a prompt is already on its way to that session", 409)
         _sending.add(subject)
     try:
-        return _send_top(subject, force, drivers)
+        return _send_top(subject, force, drivers, want)
     finally:
         with _sending_lock:
             _sending.discard(subject)
 
 
-def _send_top(subject: str, force: bool, drivers=None) -> ActionResult:
+def _send_top(subject: str, force: bool, drivers=None, want: str = "") -> ActionResult:
     queued = backlog.load(subject)["items"]
     if not queued:
         raise ActionError("there is nothing queued to run")
+    if want and queued[0]["id"] != want:
+        raise ActionError("that prompt has already gone, or is no longer next", 409)
     name = backlog_session(subject)
     if drivers is not None:
         # Marked before the check below, so a restart about to begin sees the session was used.

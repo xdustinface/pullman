@@ -250,7 +250,7 @@ async function upnextSendNow(id) {
   const at = data ? data.items.findIndex(i => i.id === id) : -1;
   if (at < 0) return;
   if (at > 0 && !await backlogPost({ action: "move", id, delta: -at })) return;
-  await backlogPost({ action: "run" }, true);
+  await backlogPost({ action: "run", id }, true);
 }
 
 async function upnextRemove(id) {
