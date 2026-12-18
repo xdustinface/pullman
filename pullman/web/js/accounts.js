@@ -2,8 +2,8 @@
 
 // ---------------------------------------------------------------------------
 // Settings, Accounts: every account with its sign-in and its limits, a card per
-// provider. The provider's own page does the signing in. The header's chip and
-// list in band.js only switch.
+// provider. The provider's own page does the signing in. The status bar's units
+// and list in band.js only switch.
 // ---------------------------------------------------------------------------
 /* The providers' marks, on a 24 by 24 field. One without a mark shows its first letter. */
 const PROVIDER_LOGOS = {

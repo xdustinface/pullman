@@ -180,7 +180,7 @@ function renderTrunkRed() {
 // Agent accounts
 // ---------------------------------------------------------------------------
 // A switch reaches only an agent started after it, so the board restarts each
-// running session once it is at rest, and the chip says how far that got.
+// running session once it is at rest, and the status bar says how far that got.
 const ACCOUNT_STALE = 35 * 60;
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ACCOUNT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -286,13 +286,13 @@ function accountTitle(v, t, failed) {
   return title;
 }
 
-// What the header's list says under an account's name, as `[tone, words]`.
+// What the status bar's list says under an account's name, as `[tone, words]`.
 function accountNote(v, t) {
   if (v.state !== "ok") return accountSignedIn(v, t);
   return ["", v.limits.length ? "" : "Its limits could not be read"];
 }
 
-/* One account in the header's list, which only switches. `keys` are the limits with a column. */
+/* One account in the status bar's list, which only switches. `keys` are the limits with a column. */
 function accountRow(v, keys, t, busy) {
   const mine = ACCOUNT_SWITCH && ACCOUNT_SWITCH.to === v.id;
   const pending = !!(mine && !ACCOUNT_SWITCH.failed);
@@ -483,7 +483,7 @@ function accountPanel(providers, t) {
     + `<div class="acct-foot"><button class="linkbtn" data-act="manage" data-k="manage">Add and manage accounts</button></div></div>`;
 }
 
-/* Every provider with its accounts, as both the header and Settings draw them. */
+/* Every provider with its accounts, as both the status bar and Settings draw them. */
 function accountProviders(data, t) {
   return data.providers.map(q => ({
     id: q.id, label: q.label,
@@ -524,7 +524,7 @@ function renderAccounts() {
 }
 
 // Moves the open list left as far as it takes to stay inside the window. The list is
-// positioned inside the header's accounts box, so `left` counts from that box.
+// positioned inside the status bar's accounts box, so `left` counts from that box.
 function placeAccounts() {
   const box = el("accounts"), pop = box.querySelector(".acct-pop");
   if (!pop) return;

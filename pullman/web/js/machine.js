@@ -269,7 +269,7 @@ function machinePanel(name) {
   return HOST_MACHINE.panels[name] || { present: false, reason: "not reported" };
 }
 
-// Whether the machine line and drawer show: the host reads a machine, or this board does.
+// Whether the machine unit and drawer show: the host reads a machine, or this board does.
 function machineShown() {
   return Boolean(HOST_MACHINE) || feature("machine");
 }
