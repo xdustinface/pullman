@@ -767,8 +767,8 @@ function agentTurnFacts(t) {
 const agentActive = (t, m) => t.status === "running" || agentPending(m).some(r => r.turn === t.id);
 
 /* Whether turn `t` has to stay in sight wherever it sits: it is active, or a workflow's card
-   hangs under it. */
-const agentInSight = (t, m) => agentActive(t, m) || m.runs.some(r => r.after === t.id);
+   hangs under it. A pinned run's card sits above the conversation, so its turn may fold. */
+const agentInSight = (t, m) => agentActive(t, m) || m.runs.some(r => r.after === t.id && !flowPins(r));
 
 /* A turn's prompt for its line, with its skill as a token. A folded turn cuts each path to
    its file name, which is what tells one prompt from another. An open turn links each path
@@ -1371,6 +1371,7 @@ function mountAgentView(host, opts) {
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
+    <div class="agflow" id="agv-flow" hidden></div>
     <div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
     <div class="agdock"><div class="agcol">
       <div class="agtasks" id="agv-tasks" hidden></div>
@@ -1544,12 +1545,13 @@ function agentEvents(list) {
 }
 
 /* Keeps a scroller at its bottom while the reader is already there, unless `hold`
-   keeps it where it is. */
+   keeps it where it is. What is drawn above the scroller can move its top edge, and the
+   text then stays where it was on screen. */
 function agentPinned(box, draw, hold) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  const top = box.scrollTop;
+  const top = box.scrollTop, edge = box.offsetTop;
   draw();
-  box.scrollTop = atEnd && !hold ? box.scrollHeight : top;
+  box.scrollTop = atEnd && !hold ? box.scrollHeight : top + (box.offsetTop - edge || 0);
 }
 
 /* Draws the view. `hold` keeps the transcript's scroll, so a fold the reader clicks
@@ -1584,6 +1586,9 @@ function agentDraw(v) {
     bar.innerHTML = html;
     bar.dataset.html = html;
   }
+  const pinned = flowPinHTML(v);
+  el("agv-flow").hidden = !pinned;
+  patchHTML(el("agv-flow"), pinned);
   // Finished turns sit above the open one in the same scroller, so they show only when
   // the reader scrolls back up. A run that reaches the open turn stays whole beside it.
   const cur = agentCurrent(m);

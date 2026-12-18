@@ -1,4 +1,4 @@
-// The workflow card's checks, run by `tests/board-agent-view-test.sh` against the page's scripts
+// The workflow card's checks, and the pinned converge card's, run by `tests/board-agent-view-test.sh` against the page's scripts
 // with `?fixture=1`. Each prints `ok <name>` or `FAIL <name>: <detail>`.
 const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name}: ${detail === undefined ? "" : JSON.stringify(detail)}`);
 const text = html => String(html).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
@@ -17,6 +17,8 @@ const mount = events => {
 };
 const open = () => el("agv-col").innerHTML;
 const past = () => el("agv-pastcol").innerHTML;
+// The slot above the conversation, where a converge run's card is pinned.
+const pin = () => el("agv-flow").innerHTML;
 const note = () => text(el("agv-note").innerHTML);
 const turn = (id, say) => [E("state", { state: "working" }), E("turn.start", { turn: id }),
   E("message", { turn: id, item: `${id}u`, role: "user", text: say }), E("message", { turn: id, item: `${id}m`, role: "assistant", text: `Did ${id}.` }),
@@ -32,28 +34,30 @@ const ended = { status: "completed", ended: 1600 };
 
 // --- a run going on ------------------------------------------------------------
 let v = mount([...turn("a", "/converge"), run([], [])]);
-check("a run just started says so", card(open()).startsWith("Converge Starting"), card(open()));
+check("a run just started says so", card(pin()).startsWith("Converge Starting"), card(pin()));
 agentEvents([run([step(1, "Review", "running", "", { models: ["Opus", "Sonnet"], agents: 2 })], [])]);
-check("the reviewers show while they read", card(open()).includes("Two reviewers are reading the change") && card(open()).includes("cycle 1 of 5")
-  && card(open()).includes("Opus + Sonnet"), card(open()));
-check("a step not reached yet says what it waits for", card(open()).includes("Gate after the verdict"), card(open()));
+check("the reviewers show while they read", card(pin()).includes("Two reviewers are reading the change") && card(pin()).includes("cycle 1 of 5")
+  && card(pin()).includes("Opus + Sonnet"), card(pin()));
+check("a step not reached yet says what it waits for", card(pin()).includes("Gate after the verdict"), card(pin()));
 agentEvents([E("workflow.now", { turn: "a", item: "w1", run: "wf_1", text: "cd /w && git diff <x>" })]);
-check("the running agent's command shows without its cd", open().includes("<code>git diff &lt;x&gt;</code>"), open());
+check("the running agent's command shows without its cd", pin().includes("<code>git diff &lt;x&gt;</code>"), pin());
 const review = step(1, "Review", "done", "2 to check");
 agentEvents([run([review, step(1, "Verify", "running")], [find("1", "checking"), find("2", "checking")])]);
-check("a step's command goes with the step", !open().includes("git diff") && card(open()).includes("Checking 2 findings"), card(open()));
+check("a step's command goes with the step", !pin().includes("git diff") && card(pin()).includes("Checking 2 findings"), card(pin()));
 agentEvents([run([review, step(1, "Fix", "running")], [find("1", "fixing"), find("2", "rejected")])]);
-check("a step the run passed over was not needed", card(open()).includes("Verify not needed") && card(open()).includes("Fixing 1 finding"), card(open()));
-check("the findings fold into what became of them", card(open()).includes("2 findings 1 being fixed · 1 rejected") && !open().includes("Thing"), card(open()));
-check("one card follows one run", open().split('class="flowcard').length === 2, open());
-check("the card sits under the turn that started it", open().indexOf("flowcard") > open().indexOf("Did a."), open());
+check("a step the run passed over was not needed", card(pin()).includes("Verify not needed") && card(pin()).includes("Fixing 1 finding"), card(pin()));
+check("the findings fold into what became of them", card(pin()).includes("2 findings 1 being fixed · 1 rejected") && !pin().includes("Thing"), card(pin()));
+check("one card follows one run, pinned above the conversation", pin().split('class="flowcard').length === 2 && !el("agv-flow").hidden && !open().includes("flowcard"), pin());
+check("a line marks the run under the turn that started it", open().split('class="flowmark').length === 2 && open().indexOf("flowmark") > open().indexOf("Did a.")
+  && text(open()).endsWith("Converge Fixing 1 finding shown above"), text(open()));
 check("the line above the message box says the run goes on", note() === "converging Fixing 1 finding. A message reaches Claude now and leaves the run going.", note());
 agentEvents([run([review, step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
-check("a bot run with nothing to fix replies to the review", card(open()).startsWith("Converge Replying to the review") && note().startsWith("converging Replying to the review."), card(open()));
+check("a bot run with nothing to fix replies to the review", card(pin()).startsWith("Converge Replying to the review") && note().startsWith("converging Replying to the review."), card(pin()));
 agentEvents([run([review, step(1, "Gate", "done", "Failed", { hold: true }), step(1, "Fix", "running")], [find("1", "rejected")], { bot: true })]);
-check("a fix after a failed gate says so", card(open()).startsWith("Converge Fixing what the gate found"), card(open()));
+check("a fix after a failed gate says so", card(pin()).startsWith("Converge Fixing what the gate found"), card(pin()));
 agentEvents(turn("b", "How is it going?"));
-check("a later turn goes below the card", past().includes("flowcard") && !open().includes("flowcard") && open().includes("Did b."), past());
+check("a later turn goes below the line and leaves the card pinned", past().includes("flowmark") && !open().includes("flowmark") && open().includes("Did b.")
+  && card(pin()).startsWith("Converge Fixing what the gate found"), past());
 
 // --- folds ---------------------------------------------------------------------
 const fold = key => agentAct("fold", { key, open: "0" });
@@ -62,14 +66,14 @@ v = mount([...turn("a", "/converge"), run([review, step(1, "Fix", "done", "1 fix
   [find("1", "later"), find("2", "fixed", { commit: "abcdef1" }), find("3", "fixing", { by: ["the verdict"], cycle: 2 })])]);
 fold("wf_1:finds");
 check("what is being worked on comes first, what waits after it",
-  open().indexOf("Thing &lt;3&gt;") < open().indexOf("Thing &lt;2&gt;") && open().indexOf("Thing &lt;2&gt;") < open().indexOf("Thing &lt;1&gt;"), text(open()));
-check("a fixed finding links its commit", /href="[^"]*\/commit\/abcdef1"[^>]*>abcdef1</.test(open()), open());
+  pin().indexOf("Thing &lt;3&gt;") < pin().indexOf("Thing &lt;2&gt;") && pin().indexOf("Thing &lt;2&gt;") < pin().indexOf("Thing &lt;1&gt;"), text(pin()));
+check("a fixed finding links its commit", /href="[^"]*\/commit\/abcdef1"[^>]*>abcdef1</.test(pin()), pin());
 fold("wf_1:f3");
-check("an opened finding says why, its ruling and who found it", card(open()).includes("Why 3. The check: Seen. Show in Files changed Found by the verdict in cycle 2"), card(open()));
-check("a verdict that sends the branch back is marked", open().includes('class="flowq hold"'), open());
-check("an earlier cycle folds into what it did", card(open()).includes("Cycle 1 1 fixed") && !card(open()).includes("Review 2 to check"), card(open()));
+check("an opened finding says why, its ruling and who found it", card(pin()).includes("Why 3. The check: Seen. Show in Files changed Found by the verdict in cycle 2"), card(pin()));
+check("a verdict that sends the branch back is marked", pin().includes('class="flowq hold"'), pin());
+check("an earlier cycle folds into what it did", card(pin()).includes("Cycle 1 1 fixed") && !card(pin()).includes("Review 2 to check"), card(pin()));
 fold("wf_1:past");
-check("an opened cycle lists its steps", card(open()).includes("Review 2 to check Opus · 1m Fix 1 fixed Opus · 1m"), card(open()));
+check("an opened cycle lists its steps", card(pin()).includes("Review 2 to check Opus · 1m Fix 1 fixed Opus · 1m"), card(pin()));
 let shown = null;
 showPRTab = tab => { shown = tab; };
 scrollToFile = path => { shown += ` ${path}`; };
@@ -78,48 +82,91 @@ check("a finding opens its file in Files changed", shown === "files src/a.rs", s
 
 // --- stopping and carrying on ----------------------------------------------------
 agentAct("flowstop", { item: "w1" });
-check("Stop asks once first", !sent.length && card(open()).includes("The step in progress is lost. Stop it Keep going"), card(open()));
+check("Stop asks once first", !sent.length && card(pin()).includes("The step in progress is lost. Stop it Keep going"), card(pin()));
 agentAct("flowkeep");
-check("Keep going leaves the run alone", !sent.length && !card(open()).includes("Stop it"), card(open()));
+check("Keep going leaves the run alone", !sent.length && !card(pin()).includes("Stop it"), card(pin()));
 agentAct("flowstop", { item: "w1", sure: "1" });
 check("Stop it stops that run", JSON.stringify(sent) === '[{"command":"stop_workflow","item":"w1"}]', sent);
 AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true, commands: ["send"] } };
 agentRender();
-check("a host that cannot stop a run offers no Stop", !open().includes('data-agact="flowstop"'), open());
+check("a host that cannot stop a run offers no Stop", pin().includes("flowcard") && !pin().includes('data-agact="flowstop"'), pin());
 AGENT_SESSIONS = {};
 const stopped = [review, step(1, "Fix", "stopped")];
 agentEvents([run(stopped, [find("1", "open")], { status: "stopped", outcome: "user", ended: 1600 })]);
-check("a stopped run says who stopped it, what is open and what it never reached", card(open()).includes("Stopped by you") && card(open()).includes("10m Carry on")
-  && card(open()).includes("Gate not reached") && card(open()).includes("1 finding 1 still open"), card(open()));
+check("a stopped run says who stopped it, what is open and what it never reached", card(pin()).includes("Stopped by you") && card(pin()).includes("10m Carry on")
+  && card(pin()).includes("Gate not reached") && card(pin()).includes("1 finding 1 still open"), card(pin()));
 check("a stopped run leaves the line above the message box", note() === "idle Ready for a message", note());
 sent.length = 0;
 agentAct("flowagain", { run: "wf_1" });
 check("Carry on asks Claude to resume that run", sent.length === 1 && sent[0].command === "send" && sent[0].text.includes("`wf_1`"), sent);
 agentEvents([...turn("c", "Resume it"), run([review, step(1, "Fix", "running")], [find("1", "fixing")], { turn: "c", item: "w2", earlier: 600 })]);
-check("a resumed run moves its card to the turn that resumed it", !past().includes("flowcard") && card(open()).includes("Fixing 1 finding"), card(open()));
+check("a resumed run moves its line to the turn that resumed it and is no earlier run of its own", !past().includes("flowmark") && open().includes("flowmark")
+  && card(pin()).includes("Fixing 1 finding") && !pin().includes("History"), card(pin()));
 agentEvents([E("state", { state: "exited" })]);
-check("a run ends with its session", card(open()).includes("Stopped when the session ended") && card(open()).includes("Fix stopped")
-  && card(open()).includes("1 still open") && card(open()).includes("Carry on"), card(open()));
+check("a run ends with its session", card(pin()).includes("Stopped when the session ended") && card(pin()).includes("Fix stopped")
+  && card(pin()).includes("1 still open") && card(pin()).includes("Carry on"), card(pin()));
 
 // --- how a run ends ----------------------------------------------------------------
 const whole = [review, step(1, "Fix", "done", "1 fixed"), step(2, "Review", "done", "Nothing found"), step(2, "Verdict", "done", "Ready"), step(2, "Gate", "done", "Passed")];
 v = mount([...turn("a", "/converge"), run(whole, [find("1", "fixed")], { ...ended, outcome: "ready" })]);
-check("a ready run drops its steps and keeps its cycles", open().includes("flowcard done") && !open().includes("flowstrip")
-  && card(open()) === "Converge Ready to merge 2 cycles 10m 1 finding 1 fixed › All 2 cycles what each one found and did ›", card(open()));
+check("a ready run drops its steps and keeps its cycles", pin().includes("flowcard done") && !pin().includes("flowstrip")
+  && card(pin()) === "Converge Ready to merge 2 cycles 10m › 1 finding 1 fixed › All 2 cycles what each one found and did ›", card(pin()));
 fold("wf_1:past");
-check("each cycle says what it came to", card(open()).includes("Cycle 1 1 fixed 2m") && card(open()).includes("Cycle 2 verdict ready, gate passed 3m"), card(open()));
+check("each cycle says what it came to", card(pin()).includes("Cycle 1 1 fixed 2m") && card(pin()).includes("Cycle 2 verdict ready, gate passed 3m"), card(pin()));
 v = mount([...turn("a", "/converge"), run([review, step(1, "Fix", "done", "1 for you")], [find("1", "ask")], { ...ended, outcome: "needs-input" })]);
-check("a run with a question waits for the reader", open().includes("flowcard ask") && card(open()).includes("Waiting for your decision") && card(open()).includes("1 needs you"), card(open()));
+check("a run with a question waits for the reader", pin().includes("flowcard ask") && card(pin()).includes("Waiting for your decision") && card(pin()).includes("1 needs you"), card(pin()));
 agentEvents([...turn("b", "The first one."), run([], [], { turn: "b", item: "w2", run: "wf_2" })]);
-check("a later run ends the wait", past().includes("flowcard stopped") && card(past()).includes("Stopped for your decision"), card(past()));
+check("a later run takes the slot and counts the one before it", card(pin()).startsWith("Converge Starting") && text(pin()).includes("History 1") && !pin().includes("Earlier runs"), card(pin()));
+check("an earlier run's line opens it above", past().includes('<button class="flowmark" data-agact="flowpast" data-run="wf_1">') && text(past()).endsWith("1 cycle · 10m show above"), past());
+agentAct("flowpast", { run: "wf_1" });
+check("a later run ends the wait", card(pin()).includes("Earlier runs Turn 1 · ") && card(pin()).includes("Stopped for your decision · 1 needs you 1 cycle · 10m")
+  && pin().split('class="flowold"').length === 2 && !pin().includes("flowagain"), card(pin()));
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "gate-failed" })]);
-check("a gate that did not finish is named", open().includes("flowcard bad") && card(open()).includes("The gate did not finish"), card(open()));
+check("a gate that did not finish is named", pin().includes("flowcard bad") && card(pin()).includes("The gate did not finish"), card(pin()));
 const blocked = cycle => step(cycle, "Gate", "done", "Could not run", { hold: true });
 v = mount([...turn("a", "/converge"), run([step(1, "Review", "done", "Nothing found"), step(1, "Verdict", "done", "Ready"), blocked(1), blocked(2)], [], { ...ended, outcome: "gate-blocked" })]);
-check("a gate run again needed no new verdict", card(open()).includes("The gate could not run") && card(open()).includes("Verdict not needed ! Gate Could not run")
-  && !card(open()).includes("not reached"), card(open()));
+check("a gate run again needed no new verdict", card(pin()).includes("The gate could not run") && card(pin()).includes("Verdict not needed ! Gate Could not run")
+  && !card(pin()).includes("not reached"), card(pin()));
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "some-new-word" })]);
-check("an ending the page does not know still reads", card(open()).startsWith("Converge Finished"), card(open()));
+check("an ending the page does not know still reads", card(pin()).startsWith("Converge Finished"), card(pin()));
+
+// --- the pinned card ---------------------------------------------------------------
+check("the slot sits between the request bar and the conversation",
+  /id="agv-bar" hidden><\/div>\s*<div class="agflow" id="agv-flow" hidden><\/div>\s*<div class="agscroll" id="agv-tx">/.test(el("pv-term").innerHTML));
+v = mount(turn("a", "Hello"));
+check("a session without a run leaves the slot hidden", el("agv-flow").hidden && pin() === "", pin());
+const { findings: _f, budget: _b, bot: _o, ...launch } = run([], null, { phases: [] });
+v = mount([...turn("a", "/converge"), launch]);
+check("a converge run is pinned before its first step names it", card(pin()).startsWith("Converge Starting") && !open().includes("flowcard") && open().includes("flowmark"), pin());
+const going = [review, step(1, "Fix", "running")];
+const three = () => [...turn("a", "/converge"), run(whole, [find("1", "fixed")], { ...ended, outcome: "ready" }),
+  ...turn("b", "/converge"), run([review], [], { turn: "b", item: "w2", run: "wf_2", ...ended, outcome: "gate-failed" }),
+  ...turn("c", "/converge"), run(going, [find("1", "fixing")], { turn: "c", item: "w3", run: "wf_3" })];
+v = mount(three());
+check("the newest run is pinned and History counts the earlier ones", card(pin()).startsWith("Converge Fixing 1 finding") && text(pin()).includes("History 2 Stop")
+  && !pin().includes("Earlier runs"), card(pin()));
+fold("flow:history");
+check("History lists the earlier runs, newest first", pin().indexOf("The gate did not finish") > pin().indexOf("Earlier runs")
+  && pin().indexOf("The gate did not finish") < pin().indexOf("Ready to merge") && card(pin()).includes("Ready to merge · 1 fixed 2 cycles · 10m")
+  && !pin().includes("flowold"), card(pin()));
+fold("wf_1:run");
+check("an earlier run opens to what its card held", pin().split('class="flowold"').length === 2
+  && text(pin().slice(pin().indexOf("flowold"))).includes("1 finding 1 fixed › All 2 cycles what each one found and did"), card(pin()));
+check("only the pinned run has buttons", pin().split('data-agact="flowstop"').length === 2 && !pin().includes("flowagain"), pin());
+v = mount(three());
+agentAct("fold", { key: flowPinKey(flowPinned(v.m)), open: "1" });
+check("folded, the card is one line with its steps, its findings and its buttons", !pin().includes("flowstrip") && !pin().includes("flowrows")
+  && card(pin()).startsWith("Converge Fixing 1 finding Review Verify Fix Verdict Gate 1 being fixed cycle 1 of 5") && pin().includes('data-agact="flowstop"'), card(pin()));
+agentAct("flowstop", { item: "w3" });
+check("folded, Stop still asks first", !sent.length && card(pin()).includes("The step in progress is lost. Stop it Keep going"), card(pin()));
+agentAct("flowkeep");
+agentEvents([run([review, step(1, "Fix", "done", "1 fixed"), step(2, "Review", "running")], [find("1", "fixed")], { turn: "c", item: "w3", run: "wf_3" })]);
+check("a new step leaves the card folded", !pin().includes("flowstrip") && card(pin()).startsWith("Converge Reading the change"), card(pin()));
+agentEvents([run([review, step(1, "Fix", "done", "1 fixed"), step(2, "Review", "stopped")], [find("1", "fixed")], { turn: "c", item: "w3", run: "wf_3", status: "stopped", outcome: "user", ended: 1600 })]);
+check("a new status shows the card whole again", pin().includes("flowstrip") && card(pin()).startsWith("Converge Stopped by you"), card(pin()));
+v = mount([...turn("a", "/converge"), run(going, [find("1", "fixing")]),
+  ...turn("b", "/converge"), run([review], [], { turn: "b", item: "w2", run: "wf_2", ...ended, outcome: "gate-failed" })]);
+check("a run still going stays pinned over a newer one that ended", card(pin()).startsWith("Converge Fixing 1 finding") && text(pin()).includes("History 1"), card(pin()));
 
 // --- any other workflow --------------------------------------------------------------
 const other = (steps, phases, more = {}) => {
@@ -130,6 +177,9 @@ v = mount([...turn("a", "Sweep it"), other([step(1, "Look", "done", "", { agents
 check("another workflow shows its phases", card(open()).startsWith("Bug sweep Judge") && card(open()).includes("Look 3 agents Judge Opus Write not started")
   && !card(open()).includes("cycle"), card(open()));
 check("its name stands above the message box", note().startsWith("running bug-sweep Judge."), note());
+check("another workflow keeps its card in the conversation", open().includes("flowcard") && !open().includes("flowmark") && el("agv-flow").hidden && pin() === "", pin());
+check("a turn stays in sight for the card under it, and may fold away over a pinned run's line", agentInSight(v.m.turns[0], v.m)
+  && !agentInSight({ id: "a", status: "completed" }, agentFold([...turn("a", "/converge"), run(whole, [], { ...ended, outcome: "ready" })])));
 const many = Array.from({ length: 8 }, (_, i) => `P${i}`);
 v = mount([...turn("a", "Sweep it"), other(many.map(p => step(1, p, "done")), many, ended)]);
 fold("wf_1:steps");
@@ -137,12 +187,12 @@ check("many phases fold into rows", !open().includes("flowstrip") && card(open()
 
 // --- the sample data -----------------------------------------------------------------
 check("the sample data draws no run unasked", !makeAgentFixture("claude").events.some(e => e.type === "workflow"));
-for (const [how, want] of [["1", "Fixing 1 finding"], ["done", "Ready to merge"]]) {
+for (const [how, want] of [["1", "Fixing 1 finding"], ["done", "Ready to merge"], ["again", "History 1"]]) {
   location.search = `?fixture=1&flow=${how}`;
   mountAgentView(el("pv-term"), makeAgentFixture("claude"));
-  check(`the sample run with flow=${how} draws`, card(open()).includes(want), card(open()));
+  check(`the sample run with flow=${how} draws`, card(pin()).includes(want), card(pin()));
 }
 location.search = "?fixture=1&flow=1";
 mountAgentView(el("pv-term"), makeAgentFixture("claude"));
 agentEvents(agentFixtureReply(AGENT_VIEW, { command: "stop_workflow", item: AGENT_VIEW.m.runs[0].item }));
-check("the sample run can be stopped", card(open()).includes("Stopped by you"), card(open()));
+check("the sample run can be stopped", card(pin()).includes("Stopped by you"), card(pin()));

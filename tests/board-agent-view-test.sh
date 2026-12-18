@@ -5,7 +5,7 @@
 # Codex steers, and a subagent is one block under the tool call that started it.
 # Wired to the board, Settings switches it on, it follows a session's event stream and
 # resumes it, every command is posted to the board, and the top bar moves a session
-# between the terminal and the agent view. A background workflow has a card between the turns.
+# between the terminal and the agent view. A background workflow has a card between the turns, and a converge run's is pinned above them.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -48,7 +48,7 @@ printf '%s\n' "$FLOW" | grep -v '^ok ' | sed 's/^/  /'
 if printf '%s\n' "$FLOW" | contains '^FAIL\|Error'; then
   fail "a background workflow's card does not behave as its checks expect"
 elif printf '%s\n' "$FLOW" | contains '^ok the sample run can be stopped'; then
-  pass "a background workflow has one card that follows it, stops it and resumes it"
+  pass "a background workflow has one card that follows it, stops it and resumes it, and a converge run's is pinned"
 else
   fail "the workflow card's checks did not run to their end: $FLOW"
 fi

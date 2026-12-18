@@ -1,5 +1,6 @@
 // A background workflow in the agent view: one card between the turns, right after the turn that
 // started it. A converge run also shows its cycles and findings, which the driver reads for it.
+// The newest converge run's card is pinned above the conversation, and a line marks where it started.
 
 // How a converge run that ended says so, as `[headline, tone]`.
 const FLOW_OUTCOMES = {
@@ -23,6 +24,8 @@ const FLOW_FINDING_ORDER = Object.keys(FLOW_FINDING_WORD);
 const FLOW_WAIT_WORD = { Review: "up next", Verify: "if something is found", Fix: "if something is found", Verdict: "once a review is clean", Gate: "after the verdict" };
 // A run of more phases than this lists them in rows, since a strip of them would be unreadable.
 const FLOW_STRIP_MAX = 6;
+// The fold that lists the earlier converge runs under the pinned card.
+const FLOW_HISTORY = "flow:history";
 
 // ---------------------------------------------------------------------------
 // The run
@@ -62,6 +65,12 @@ const flowName = r => agentCap(String(r.name || "workflow").replace(/[-_]+/g, " 
 const flowReplaced = (r, m) => m.runs.slice(m.runs.indexOf(r) + 1).some(x => x.name === r.name);
 /* The newest run still going, or undefined. */
 const flowLive = m => [...m.runs].reverse().find(r => r.status === "running");
+/* Whether the view pins run `r`. A converge run's first event names no phases yet, and it is pinned too. */
+const flowPins = r => flowIsConverge(r) || (r.name === "converge" && !r.phases.length);
+/* The converge run pinned above the conversation: the newest one still going, else the newest, or undefined. */
+const flowPinned = m => m.runs.findLast(r => flowPins(r) && r.status === "running") || m.runs.findLast(flowPins);
+/* The fold of the pinned card. A run whose status or outcome changes shows whole again. */
+const flowPinKey = r => `${r.run}:${r.status}:${r.outcome || ""}:pin`;
 /* How far a run got in cycles, or "" for a run that counts none. */
 function flowCount(r) {
   if (!flowIsConverge(r) || !r.steps.length) return "";
@@ -253,8 +262,46 @@ function flowCardHTML(r, v) {
   return `<div class="flowcard ${flowHead(r, v.m)[1]}">${flowHeadHTML(r, v.m, "", flowButtons(r, v))}${flowBodyHTML(r, v)}</div>`;
 }
 
-/* The cards of the runs turn `t` started. */
-const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id).map(r => flowCardHTML(r, v)).join("");
+/* An earlier converge run as one row. Opened, it shows what the run's card held. */
+function flowPastHTML(r, v) {
+  const key = `${r.run}:run`, [head, tone] = flowHead(r, v.m), tally = flowTally(r);
+  const t = v.m.turns.find(x => x.id === r.after);
+  const when = `${t ? `Turn ${t.n} · ` : ""}${fmtClock(r.started)}`;
+  return flowFoldRow(key, `${flowHeadGlyph(tone)}<b>${esc(when)}</b><span class="r">${esc(head)}${tally ? ` · ${tally}` : ""}</span>`,
+    [flowCount(r), flowTook(r)].filter(Boolean).join(" · "))
+    + (agentOpen(key, false) ? `<div class="flowold">${flowBodyHTML(r, v)}</div>` : "");
+}
+
+/* The pinned card: the converge run `flowPinned` picks, with the other converge runs behind
+   History. Folded, it is one line, with the steps and the findings on its head. "" for a
+   session without a converge run. */
+function flowPinHTML(v) {
+  const r = flowPinned(v.m);
+  if (!r) return "";
+  const key = flowPinKey(r), open = agentOpen(key, true), tally = flowTally(r);
+  const past = v.m.runs.filter(x => x !== r && flowPins(x)).reverse();
+  const listed = past.length > 0 && agentOpen(FLOW_HISTORY, false);
+  const fold = (k, on, more, words) => `<button ${more} data-agact="fold" data-key="${esc(k)}" data-open="${on ? 1 : 0}" aria-expanded="${on}">${words}</button>`;
+  const marks = `<span class="flowmarks">${flowPhases(r, flowCycle(r)).map(p =>
+    `<span class="${p.s}" title="${esc(p.words)}">${flowPhaseGlyph(p)}${esc(p.phase)}</span>`).join("")}</span>`;
+  const mid = open ? "" : `${marks}${tally ? `<span class="flowtally">${tally}</span>` : ""}`;
+  const acts = (past.length ? fold(FLOW_HISTORY, listed, `class="rbtn tiny${listed ? " on" : ""}" title="The earlier converge runs of this session"`, `History <i>${past.length}</i>`) : "")
+    + flowButtons(r, v) + fold(key, open, `class="flowchev" aria-label="${open ? "Fold the card to one line" : "Show the whole card"}"`, `<span class="chev">›</span>`);
+  return `<div class="agcol"><div class="flowcard ${flowHead(r, v.m)[1]}">${flowHeadHTML(r, v.m, mid, acts)}${open ? flowBodyHTML(r, v) : ""}`
+    + `${listed ? `<div class="flowrows flowhist"><div class="flowhh">Earlier runs</div>${past.map(x => flowPastHTML(x, v)).join("")}</div>` : ""}</div></div>`;
+}
+
+/* The line a pinned kind of run leaves in the conversation where it started. An earlier
+   run's line opens it under History. */
+function flowMarkHTML(r, v) {
+  const [head, tone] = flowHead(r, v.m), live = r.status === "running", shown = r === flowPinned(v.m);
+  const words = `${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span>${[esc(head), live ? "" : flowCount(r), live ? "" : flowTook(r)].filter(Boolean).join(" · ")}</span>`
+    + `<span class="to">${shown ? "shown above" : "show above"}</span>`;
+  return shown ? `<div class="flowmark">${words}</div>` : `<button class="flowmark" data-agact="flowpast" data-run="${esc(r.run)}">${words}</button>`;
+}
+
+/* What the runs turn `t` started leave under it: a line for a run that is pinned or listed above, else its card. */
+const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id).map(r => (flowPins(r) ? flowMarkHTML(r, v) : flowCardHTML(r, v))).join("");
 
 /* What the line above the message box says while a run goes on and no turn does, or "". */
 function flowNote(m, spec) {
@@ -272,6 +319,15 @@ function flowAct(act, data, v) {
   } else if (act === "flowkeep") v.stopping = null;
   else if (act === "flowagain") {
     agentSubmit(`Resume the workflow run \`${data.run}\` from where it stopped, with the same script and arguments.`);
+    return true;
+  } else if (act === "flowpast") {
+    for (const key of [FLOW_HISTORY, `${data.run}:run`]) {
+      v.open.delete(`-${key}`);
+      v.open.add(key);
+    }
+    agentRender(true);
+    // The list ends the pinned card, so its end brings the run into sight.
+    el("agv-flow").scrollTop = el("agv-flow").scrollHeight;
     return true;
   } else if (act === "flowfile") {
     showPRTab("files");
