@@ -318,6 +318,7 @@ def _codex_launch(
     resume: str | None = None,
     mode: dict | None = None,
     brief: Path | None = None,
+    before: str = "",
 ) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
@@ -326,6 +327,7 @@ def _codex_launch(
     Codex's own config decides. A resumed thread keeps its model. Codex runs inline, as Claude
     does, because the page shows the saved conversation only above a normal screen. A `brief`
     becomes the new thread's developer instructions, read from its file to keep the line short.
+    `before` runs first, once `board_env` has exported the board's environment.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home) if home else ["env", *agents.own_codex_env()]
@@ -341,30 +343,37 @@ def _codex_launch(
     if chosen:
         words += ["-m", chosen]
     if brief:
-        words.append(f'-c "developer_instructions=$(cat {shlex.quote(str(brief))})"')
+        words.append(f'-c "developer_instructions=$(cat {_state_word(brief)})"')
     if resume:
         words.append(resume)
-    return f"{board_env()} {' '.join(words)}"
+    return f"{board_env()} {before}{' '.join(words)}"
 
 
 def _claude_launch(
-    kind: str, model: object = None, brief: Path | None = None, mode: dict | None = None
+    kind: str,
+    model: object = None,
+    brief: Path | None = None,
+    mode: dict | None = None,
+    before: str = "",
 ) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
 
-    `mode` is the mode it keeps, or None for the board's prompts setting.
+    `mode` is the mode it keeps, or None for the board's prompts setting. `before` runs
+    first, once `board_env` has exported the board's environment.
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
     could push the typed line past the terminal's 1024-byte limit.
     """
-    extra = shlex.join(_claude_args(kind, brief))
+    extra = shlex.join(_claude_args(kind, None))
+    if brief:
+        extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
     home = _account_home(agents.CLAUDE)
     words = accounts.PROVIDERS[agents.CLAUDE].launch_words(home)
     env += "".join(f" {shlex.quote(word)}" for word in words)
     guard = CLAUDE_ENV_GUARD if home is None else ADDED_ACCOUNT_ENV_GUARD
     return (
-        f"{board_env()} {guard}{env} {claude_cmd(mode)}{_model_flag(model)}"
+        f"{board_env()} {before}{guard}{env} {claude_cmd(mode)}{_model_flag(model)}"
         f"{' ' + extra if extra else ''}"
     )
 
@@ -425,8 +434,24 @@ def _account_home(agent: str) -> Path | None:
 
 
 def board_env() -> str:
-    """Returns the assignments that tell a session which board started it and where its state is."""
-    return " ".join(f"{name}={shlex.quote(value)}" for name, value in board_env_pairs())
+    """Returns the command that exports which board started a session and where its state is.
+
+    It opens every launch line, so later words name state files through `_state_word`.
+    """
+    pairs = " ".join(f"{name}={shlex.quote(value)}" for name, value in board_env_pairs())
+    return f"export {pairs};"
+
+
+def _state_word(path: Path) -> str:
+    """Returns `path` as a shell word, through `$PULLMAN_STATE_DIR` when it is in the state dir.
+
+    Naming the state dir once keeps the launch line under the terminal's 1024-byte limit.
+    """
+    try:
+        rest = path.relative_to(todos.state_dir())
+    except ValueError:
+        return shlex.quote(str(path))
+    return f'"$PULLMAN_STATE_DIR"/{shlex.quote(str(rest))}'
 
 
 def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
@@ -563,7 +588,7 @@ def _prompt_words(pr: str, kind: str, prompt: str | None) -> str:
         return ""
     path = _save_prompt(f"{pr}-{kind}", prompt)
     # `--` keeps a prompt that starts with a dash from being read as a flag.
-    return f' -- "$(cat {shlex.quote(str(path))})"'
+    return f' -- "$(cat {_state_word(path)})"'
 
 
 def _save_prompt(name: str, prompt: str, folder: str = LAUNCH_PROMPTS_SUBDIR) -> Path:
@@ -586,14 +611,11 @@ def _codex_start(
     the prompt from a file of this launch's own and removes it. A replay after Codex exits
     never sends the first prompt again.
     """
-    line = _codex_launch(model, brief=brief)
     if not prompt:
-        return line
-    path = shlex.quote(str(_save_prompt(f"{pr}-{kind}-{uuid.uuid4().hex[:12]}", prompt)))
-    return (
-        f'if [ -e {path} ]; then set -- -- "$(cat {path})"; rm -f {path}; '
-        f'else set --; fi; {line} "$@"'
-    )
+        return _codex_launch(model, brief=brief)
+    path = _state_word(_save_prompt(f"{pr}-{kind}-{uuid.uuid4().hex[:12]}", prompt))
+    before = f'if [ -e {path} ]; then set -- -- "$(cat {path})"; rm -f {path}; else set --; fi; '
+    return f'{_codex_launch(model, brief=brief, before=before)} "$@"'
 
 
 def _plan_conversation(
@@ -719,18 +741,18 @@ def _terminal_line(launch: Launch) -> str:
             line = _codex_launch(resume=agents.codex_id(cid), mode=launch.mode)
             return f"{line}{_prompt_words(pr, kind, prompt)}"
         return _codex_start(pr, kind, launch.model, prompt, launch.brief)
-    cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
     if launch.resume:
+        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
         return f"{cmd} --resume {cid}{_prompt_words(pr, kind, prompt)}"
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
     path = shlex.quote(str(_conversation_path(launch.cwd, cid)))
     first = _prompt_words(pr, kind, prompt)
-    return (
-        f"if [ -e {path} ]; then set -- --resume {cid}; "
-        f'else set -- --session-id {cid}{first}; fi; {cmd} "$@"'
+    before = (
+        f"if [ -e {path} ]; then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
     )
+    return f'{_claude_launch(kind, launch.model, launch.brief, launch.mode, before)} "$@"'
 
 
 # Upper bound only: wait_until_ready returns as soon as the prompt appears.

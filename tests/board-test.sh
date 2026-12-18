@@ -6117,9 +6117,10 @@ pr_brief = actions.claude._brief('main', '7')
 transcript(workflow.claude_id('7', 'main'))
 pr_moved = actions.accounts.move_command(sessions.Session('rocket-pr-7', '7', 'main', 1.0), home, home, None)
 codex_line = actions.claude._claude_command('7', 'review', home, fresh=True, model='codex:gpt-6-luna')[0]
-print('pr brief', f'--append-system-prompt-file {pr_brief}' in pr_line, 'they mean #7.' in pr_brief.read_text(),
-      f'--append-system-prompt-file {pr_brief}' in pr_moved[0],
-      f'-c \"developer_instructions=\$(cat {pr_brief})\"' in codex_line,
+word = actions.claude._state_word(pr_brief)
+print('pr brief', f'--append-system-prompt-file {word}' in pr_line, 'they mean #7.' in pr_brief.read_text(),
+      f'--append-system-prompt-file {word}' in pr_moved[0],
+      f'-c \"developer_instructions=\$(cat {word})\"' in codex_line,
       actions.claude._brief('work', 'a1b2c3') is None)
 class NoZmx(Engine):
     def available(self): return False
@@ -6174,13 +6175,13 @@ cmd, _ = actions.claude._claude_command('ask', 'ask', pathlib.Path('/Users/someo
 print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
-# The longest usual line: an added account, prompts off, and the long paths of a pipx install.
-OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "
+# The longest usual line: an added account, prompts off, a long home and worktree name, and the long paths of a pipx install.
+OUT=$(HOME=/Users/christopher PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 import pullman.actions.claude as launch
 from pullman import accounts, agents, backends, config, sessions, state, todos
 from pullman.accounts import store
-home = pathlib.Path('/Users/someone')
+home = pathlib.Path('/Users/christopher')
 package = home / '.local/pipx/venvs/pullman-board/lib/python3.13/site-packages/pullman'
 agents.SHELL_DIR = package / 'shell'
 launch.PROMPTS_DIR = package / 'prompts'
@@ -6196,8 +6197,8 @@ for kind in sessions.FIXED:
 # The pipx and state folders do not exist, so the brief and the prompt are only named, never read or written.
 launch._read_brief = lambda path: ''
 launch._save_prompt = lambda name, text, folder=launch.LAUNCH_PROMPTS_SUBDIR: todos.state_dir() / folder / f'{name}.txt'
-line = launch._launch_command('15750', 'converge', home / 'src/rocket/.claude/worktrees/fix-resync-more-storage', True,
-                              prompt='/converge 15750')[0]
+tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap'
+line = launch._launch_command('15750', 'converge', tree, True, prompt='/converge 15750')[0]
 assert '--append-system-prompt-file' in line, line
 backends.ZmxBackend()._check_typed_length(line)
 print('ok')
