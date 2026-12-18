@@ -14,6 +14,7 @@ mod codex;
 mod files;
 mod prepare;
 mod provider;
+mod sign_ins;
 mod store;
 
 use std::collections::{HashMap, HashSet};
@@ -28,6 +29,7 @@ use serde_json::{Value, json};
 use crate::accounts::checks::{Checks, IN_USE_SECONDS, OTHERS_SECONDS};
 use crate::accounts::cli::Call;
 use crate::accounts::provider::{Login, Machine, PROVIDERS, Provider, Usage};
+use crate::accounts::sign_ins::SignIn;
 use crate::accounts::store::{Account, Store};
 use crate::machine::epoch;
 use crate::panel::Panel;
@@ -112,6 +114,8 @@ pub(crate) struct Accounts {
     timeouts: Timeouts,
     /// The round running now, or the last one.
     round: Mutex<Option<JoinHandle<()>>>,
+    /// The sign-in the page started, until it is closed.
+    sign_in: Mutex<Option<Arc<SignIn>>>,
 }
 
 impl Accounts {
@@ -131,10 +135,12 @@ impl Accounts {
             },
             timeouts,
             round: Mutex::new(None),
+            sign_in: Mutex::new(None),
         }
     }
 
-    /// Returns `{"accounts": <panel>}`, and starts the checks that are due.
+    /// Returns `{"accounts": <panel>, "sign_in": <the page's sign-in or null>}`, and starts
+    /// the checks that are due.
     /// Reads files and may start a round, so it runs off the async workers.
     pub(crate) fn read(self: &Arc<Self>) -> Value {
         self.start(false);
@@ -147,7 +153,7 @@ impl Accounts {
                 ..Panel::read("accounts".to_string(), TITLE, now, TTL, Value::Null)
             },
         };
-        json!({ "accounts": panel })
+        json!({ "accounts": panel, "sign_in": self.sign_in_shown() })
     }
 
     /// Checks every account now. Returns false when a round is running already.

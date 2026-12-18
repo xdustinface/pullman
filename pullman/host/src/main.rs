@@ -74,11 +74,15 @@ async fn run() -> Result<(), String> {
         open(&started.url);
     }
     let mut term = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
+    let closer = started.closer();
     tokio::select! {
-        () = started.serve() => Ok(()),
-        _ = ctrl_c() => Ok(()),
-        _ = term.recv() => Ok(()),
+        () = started.serve() => {}
+        _ = ctrl_c() => {}
+        _ = term.recv() => {}
     }
+    tokio::task::spawn_blocking(move || closer.close())
+        .await
+        .map_err(|e| format!("the host did not close cleanly: {e}"))
 }
 
 #[tokio::main]

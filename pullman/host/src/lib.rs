@@ -99,7 +99,23 @@ pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
     }))
 }
 
+/// Ends what the host leaves running in the background when it stops.
+pub struct Closer(Arc<Accounts>);
+
+impl Closer {
+    /// Cancels a sign-in still waiting, and waits a moment for it to take its half-added
+    /// folder away again. Blocks, so it runs off the async workers.
+    pub fn close(self) {
+        self.0.close();
+    }
+}
+
 impl Started {
+    /// Returns what ends the host's background work once it stops serving.
+    pub fn closer(&self) -> Closer {
+        Closer(self.host.accounts.clone())
+    }
+
     /// Starts the boards the bar shows, then answers requests until the future is dropped,
     /// which also lets go of the lock.
     pub async fn serve(self) {

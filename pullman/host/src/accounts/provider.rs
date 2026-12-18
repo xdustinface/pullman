@@ -84,8 +84,16 @@ impl Provider {
         PROVIDERS.into_iter().find(|p| p.id() == id)
     }
 
+    /// The words after the CLI's own that sign its folder out.
+    pub(super) fn sign_out_words(self) -> &'static [&'static str] {
+        match self {
+            Self::Claude => &["auth", "logout"],
+            Self::Codex => &["logout"],
+        }
+    }
+
     /// The variable that points the CLI at an account's folder.
-    fn home_env(self) -> &'static str {
+    pub(super) fn home_env(self) -> &'static str {
         match self {
             Self::Claude => "CLAUDE_CONFIG_DIR",
             Self::Codex => "CODEX_HOME",

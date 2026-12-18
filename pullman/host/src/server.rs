@@ -251,17 +251,22 @@ struct AccountRequest {
     provider: String,
     #[serde(default)]
     account: String,
+    /// A sign-in code the page pasted. It goes to the sign-in waiting for it and nowhere else.
+    #[serde(default)]
+    code: String,
 }
 
-/// Does what the page asks of the accounts: `refresh` checks them all, `use` switches one in.
+/// Does what the page asks of the accounts: `refresh` checks them all, `use` switches one in,
+/// and `add`, `sign_in`, `code`, `cancel` and `remove` sign in and out as a board does.
 async fn account_action_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
     let AccountRequest {
         op,
         provider,
         account,
+        code,
     } = match json_body(
         req,
-        "{\"op\": \"refresh\"} or {\"op\": \"use\", \"provider\": \"<agent>\", \"account\": \"<id>\"}",
+        "{\"op\": \"<action>\"}, with the \"provider\", \"account\" or \"code\" it needs",
     )
     .await
     {
@@ -271,7 +276,22 @@ async fn account_action_route(req: Request<Incoming>, host: &Host) -> Response<B
     match op.as_str() {
         "refresh" => refresh_route(host).await,
         "use" => use_route(host, provider, account).await,
-        _ => error(StatusCode::BAD_REQUEST, "unknown account action"),
+        _ => {
+            let accounts = host.accounts.clone();
+            let done =
+                tokio::task::spawn_blocking(move || accounts.act(&op, &provider, &account, &code))
+                    .await;
+            match done {
+                Ok(Ok(message)) => {
+                    json_response(StatusCode::OK, &json!({ "ok": true, "message": message }))
+                }
+                Ok(Err(refusal)) => refused(refusal),
+                Err(e) => error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    &format!("the account action failed: {e}"),
+                ),
+            }
+        }
     }
 }
 

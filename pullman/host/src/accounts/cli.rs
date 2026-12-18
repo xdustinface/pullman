@@ -4,13 +4,16 @@
 
 use std::collections::HashMap;
 use std::ffi::CString;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How often a wait for the CLI's exit looks again.
+const EXIT_POLL: Duration = Duration::from_millis(20);
 
 /// How to run one CLI: the program and its words, the whole environment and the folder.
 pub(super) struct Call {
@@ -40,6 +43,22 @@ impl Running {
         talk: bool,
         deadline: Instant,
     ) -> io::Result<Self> {
+        Self::spawn(call, extra, talk, false, deadline)
+    }
+
+    /// Starts `call` as `start` does with `talk`, reading what it writes to stderr as lines of
+    /// its output too, as Python's `stderr=STDOUT`.
+    pub(super) fn start_merged(call: &Call, extra: &[&str], deadline: Instant) -> io::Result<Self> {
+        Self::spawn(call, extra, true, true, deadline)
+    }
+
+    fn spawn(
+        call: &Call,
+        extra: &[&str],
+        talk: bool,
+        merged: bool,
+        deadline: Instant,
+    ) -> io::Result<Self> {
         let (program, words) = call
             .argv
             .split_first()
@@ -51,9 +70,15 @@ impl Running {
             .env_clear()
             .envs(&call.env)
             .current_dir(&call.cwd)
-            .stdin(if talk { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stdin(if talk { Stdio::piped() } else { Stdio::null() });
+        let merged_output = if merged {
+            let (reader, writer) = io::pipe()?;
+            command.stdout(writer.try_clone()?).stderr(writer);
+            Some(reader)
+        } else {
+            command.stdout(Stdio::piped()).stderr(Stdio::null());
+            None
+        };
         // A session of its own, as Python's `start_new_session`, so its group can be killed.
         unsafe {
             command.pre_exec(|| {
@@ -64,11 +89,18 @@ impl Running {
             });
         }
         let mut child = command.spawn()?;
+        // The command holds the write end of a merged pipe, which would keep it from ever ending.
+        drop(command);
         let stdin = child.stdin.take();
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("no stdout"))?;
+        let stdout: Box<dyn Read + Send> = match merged_output {
+            Some(reader) => Box::new(reader),
+            None => Box::new(
+                child
+                    .stdout
+                    .take()
+                    .ok_or_else(|| io::Error::other("no stdout"))?,
+            ),
+        };
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
@@ -108,11 +140,31 @@ impl Running {
 
     /// Returns the CLI's next line, or None once it closed its output.
     pub(super) fn recv(&self) -> Result<Option<String>, TimedOut> {
-        let left = self.deadline.saturating_duration_since(Instant::now());
+        self.recv_by(self.deadline)
+    }
+
+    /// Returns the CLI's next line as `recv` does, giving up at `by` if that comes first.
+    pub(super) fn recv_by(&self, by: Instant) -> Result<Option<String>, TimedOut> {
+        let left = by
+            .min(self.deadline)
+            .saturating_duration_since(Instant::now());
         match self.lines.recv_timeout(left) {
             Ok(line) => Ok(Some(line)),
             Err(RecvTimeoutError::Timeout) => Err(TimedOut),
             Err(RecvTimeoutError::Disconnected) => Ok(None),
+        }
+    }
+
+    /// Waits until `by` for the CLI to exit, and returns whether it exited with success.
+    pub(super) fn succeeded(&mut self, by: Instant) -> Result<bool, TimedOut> {
+        loop {
+            if let Ok(Some(status)) = self.child.try_wait() {
+                return Ok(status.success());
+            }
+            if Instant::now() >= by {
+                return Err(TimedOut);
+            }
+            thread::sleep(EXIT_POLL);
         }
     }
 
@@ -215,6 +267,26 @@ pub(super) mod tests {
         drop(running);
         assert!(until(|| gone(child)), "the CLI's child outlived it");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_merged_cli_gives_its_stderr_as_lines_and_tells_how_it_exited() {
+        let dir = env::temp_dir();
+        for (code, ok) in [(0, true), (3, false)] {
+            let call = Call {
+                argv: vec![
+                    "/bin/sh".into(),
+                    "-c".into(),
+                    format!("echo out; echo err >&2; exit {code}"),
+                ],
+                env: HashMap::new(),
+                cwd: dir.clone(),
+            };
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let mut running = Running::start_merged(&call, &[], deadline).unwrap();
+            assert_eq!(running.output(), Ok("out\nerr".to_string()));
+            assert_eq!(running.succeeded(deadline), Ok(ok));
+        }
     }
 
     #[test]
