@@ -4274,8 +4274,8 @@ expect_accounts() {
 OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_accounts "read host@example.org GET /host/api/accounts" "under a host the page reads the accounts from the host"
 expect_accounts "chip true" "and the chip draws the host's accounts, not the board's"
-expect_accounts 'posts POST /host/api/accounts {"op":"refresh"}|GET /host/api/accounts|POST /b/rocket/api/account {"op":"use","provider":"claude","account":"claude-a"}' \
-    "Check now goes to the host and reads it again, while a switch still goes to the repo's board"
+expect_accounts 'posts POST /host/api/accounts {"op":"refresh"}|GET /host/api/accounts|POST /host/api/accounts {"op":"use","provider":"claude","account":"claude-a"}' \
+    "Check now and a switch go to the host, which does them for every board"
 OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - 2>&1)
 expect_accounts "read board@example.org " "a board on its own reads its own accounts and never the host"
 expect_accounts 'posts POST /api/account {"op":"refresh"}|POST /api/account {"op":"use","provider":"claude","account":"claude-a"}' \
