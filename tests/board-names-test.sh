@@ -1,43 +1,53 @@
 #!/usr/bin/env bash
-# Guard that no tracked file names the first downstream project.
+# On a trusted checkout, set LEAK_DENYLIST as in the leak-check workflow (one private term per line).
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
-# Built from parts so this file is no match of its own.
-WORD="patch""ly"
-
-# `leaks <root> [allowed...]` prints each tracked file under <root> whose path or content holds the word.
-leaks() {
-    local root="$1"
-    shift
-    {
-        git -C "$root" grep -il -e "$WORD" || true
-        git -C "$root" ls-files | grep -i -e "$WORD" || true
-    } | LC_ALL=C sort -u | grep -vxF -f <(printf '%s\n' "$@") || true
+# Keep terms out of command arguments and matching paths out of the report.
+terms="$PULLMAN_TEST_HOME/terms"
+write_terms() {
+    printf '%s\n' "$1" | tr -d '\r' | sed '/^[[:space:]]*$/d' >"$terms"
 }
 
-if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    skip "$ROOT is not a git checkout, so its tracked files cannot be listed"
-    finish
-fi
-
-OUT=$(leaks "$ROOT")
-[ -z "$OUT" ] && pass "no tracked file names the downstream project" ||
-    fail "tracked files name the downstream project: $(echo "$OUT" | tr '\n' ' ')"
+check_names() {
+    local root="$1"
+    git -C "$root" ls-files -z | tr '\0' '\n' >"$PULLMAN_TEST_HOME/paths" || return 2
+    if grep -iF -f "$terms" "$PULLMAN_TEST_HOME/paths" >/dev/null; then
+        echo "path"
+    elif [ "$?" -ne 1 ]; then
+        return 2
+    fi
+    if git -C "$root" grep -ilF -f "$terms" >/dev/null; then
+        echo "content"
+    elif [ "$?" -ne 1 ]; then
+        return 2
+    fi
+}
 
 REPO="$PULLMAN_TEST_HOME/names-repo"
-mkdir -p "$REPO/tests" "$REPO/docs"
+mkdir -p "$REPO/docs"
 git -C "$REPO" init -q
-echo "see Patch""ly" >"$REPO/docs/notes.md"
-echo "x" >"$REPO/docs/${WORD}-notes.md"
-echo "$WORD" >"$REPO/tests/allowed.sh"
-echo "nothing" >"$REPO/README.md"
-echo "$WORD" >"$REPO/untracked.md"
-git -C "$REPO" add docs tests README.md
-OUT=$(leaks "$REPO" tests/allowed.sh | tr '\n' ' ')
-[ "$OUT" = "docs/notes.md docs/${WORD}-notes.md " ] &&
-    pass "and the guard finds the word in any case, in a path too, skipping allowed and untracked files" ||
-    fail "guard on a known-broken repo: $OUT"
+echo "see Demo.Client" >"$REPO/docs/notes.md"
+echo "x" >"$REPO/docs/TEAM-notes.md"
+echo "DemoXClient" >"$REPO/README.md"
+echo "demo.client" >"$REPO/untracked.md"
+git -C "$REPO" add docs README.md
+
+write_terms $'team-notes\r\n   \n\ndemo.client\r'
+OUT=$(check_names "$REPO")
+[ "$OUT" = $'path\ncontent' ] && pass "the guard checks tracked names and contents in any case" ||
+    fail "expected matches in both names and contents"
+git -C "$REPO" rm -qf -r docs
+OUT=$(check_names "$REPO")
+[ -z "$OUT" ] && pass "the guard ignores blank terms and untracked files and matches literally" ||
+    fail "unexpected match in a clean repo"
+
+write_terms "${LEAK_DENYLIST:-}"
+if [ -s "$terms" ]; then
+    OUT=$(check_names "$ROOT")
+    [ -z "$OUT" ] && pass "no tracked names or contents match the private list" ||
+        fail "a tracked name or content matches the private list"
+fi
 
 finish
