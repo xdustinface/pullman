@@ -107,6 +107,34 @@ check(
     [platforms.sysctl_swap_gb("used = 3.50G"), platforms.sysctl_swap_gb("nothing")] == [3.5, None],
 )
 
+# -- the cores ----------------------------------------------------------------
+
+platforms.SYSTEM = "linux"
+ticks = []
+for name, text in {
+    # Waiting on a disk is idle time, and guest time is in user already.
+    "full": "cpu  100 20 30 800 50 4 3 2 60 5\ncpu0 50 10 15 400 25 0 0 0 0 0\n",
+    "old-kernel": "cpu 100 20 30 800\n",
+    "empty": "",
+    "short": "cpu 1 2 3\n",
+    "words": "cpu a b c d\n",
+    "other-line": "intr 1 2 3 4 5\n",
+}.items():
+    platforms.PROC = proc(f"proc-stat-{name}", {"stat": text})
+    ticks.append(platforms.cpu_ticks())
+check(
+    "Linux core time is the `cpu` line of /proc/stat as busy and idle ticks, or nothing",
+    ticks == [(159, 850), (150, 800), None, None, None, None],
+)
+platforms.PROC = WORK / "nowhere"
+check("an unreadable /proc/stat says nothing", platforms.cpu_ticks() is None)
+platforms.SYSTEM = "darwin"
+read = platforms.cpu_ticks()
+check(
+    "macOS core time comes from the kernel, and a system without the call says nothing",
+    (read is not None and min(read) >= 0 and sum(read) > 0) if os.uname().sysname == "Darwin" else read is None,
+)
+
 # -- swap ---------------------------------------------------------------------
 
 platforms.SYSTEM = "linux"
@@ -373,6 +401,7 @@ check(
     "a system nobody wrote a path for offers nothing and reads nothing",
     platforms.capabilities("iterm") == {"clipboard": False, "reveal": False, "terminal": False}
     and platforms.memory_pressure() is None
+    and platforms.cpu_ticks() is None
     and platforms.swap_gb() is None,
 )
 os.environ["PATH"] = BASE_PATH

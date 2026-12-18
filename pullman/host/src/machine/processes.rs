@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::machine::config::ProcessConfig;
-use crate::machine::platform::{self, pressure_rank};
+use crate::machine::platform::{self, CpuTicks, pressure_rank};
 use crate::machine::round_to;
 
 // `-ww` stops macOS `ps` cutting a command at the terminal's width.
@@ -26,6 +26,8 @@ const COMMAND_CHARS: usize = 160;
 const MAX_PATH_TOKENS: usize = 4;
 // `%CPU` on macOS is a decaying average, so a process under this has been quiet a while.
 const IDLE_PERCENT: f64 = 0.5;
+// How many refreshes old a reading may be and still be compared with the next for `cpu_busy`.
+const CPU_BASELINE_REFRESHES: f64 = 6.0;
 
 pub(super) const ACTIVE: &str = "active";
 pub(super) const DAEMON: &str = "daemon";
@@ -49,7 +51,26 @@ pub(super) struct PsReading {
     pub(super) load: Option<[f64; 3]>,
     pub(super) cores: i64,
     pub(super) load_per_core: Option<f64>,
+    /// The percent of core time spent busy since the reading before, once `since` set it.
+    pub(super) cpu_busy: Option<f64>,
     pub(super) pressure: Option<&'static str>,
+    ticks: Option<CpuTicks>,
+    taken: Instant,
+}
+
+impl PsReading {
+    /// Sets `cpu_busy` from the reading taken before this one.
+    ///
+    /// A reading more than `CPU_BASELINE_REFRESHES` refreshes of `ttl` seconds old is not
+    /// compared with. The share would average a stretch nobody watched.
+    pub(super) fn since(mut self, before: Option<&PsReading>, ttl: f64) -> Self {
+        self.cpu_busy = before
+            .filter(|b| {
+                self.taken.duration_since(b.taken).as_secs_f64() <= CPU_BASELINE_REFRESHES * ttl
+            })
+            .and_then(|b| self.ticks?.busy_since(b.ticks?));
+        self
+    }
 }
 
 pub(super) fn read() -> Result<PsReading, String> {
@@ -61,7 +82,10 @@ pub(super) fn read() -> Result<PsReading, String> {
         load,
         cores,
         load_per_core: load.map(|l| round_to(l[0] / cores as f64, 2)),
+        cpu_busy: None,
         pressure: platform::memory_pressure(),
+        ticks: platform::cpu_ticks(),
+        taken: Instant::now(),
     })
 }
 
@@ -1061,6 +1085,30 @@ mod tests {
             subtree_pids(&rows, 100),
             HashSet::from([100, 101, 110, 111, 200, 201, 600, 601])
         );
+    }
+
+    #[test]
+    fn a_reading_is_busy_by_the_ticks_since_a_recent_one() {
+        let start = Instant::now();
+        let at = |ticks: Option<(u64, u64)>, seconds| PsReading {
+            rows: Vec::new(),
+            load: None,
+            cores: 12,
+            load_per_core: None,
+            cpu_busy: None,
+            pressure: None,
+            ticks: ticks.map(|(busy, idle)| CpuTicks { busy, idle }),
+            taken: start + Duration::from_secs(seconds),
+        };
+        let first = at(Some((100, 100)), 0);
+        let busy = |next: PsReading, before| next.since(before, 10.0).cpu_busy;
+        assert_eq!(busy(at(Some((175, 125)), 10), Some(&first)), Some(75.0));
+        assert_eq!(busy(at(Some((175, 125)), 60), Some(&first)), Some(75.0));
+        // Nothing to compare with: no reading before, a long past one, or an unreadable one.
+        assert_eq!(busy(at(Some((175, 125)), 10), None), None);
+        assert_eq!(busy(at(Some((175, 125)), 61), Some(&first)), None);
+        assert_eq!(busy(at(None, 10), Some(&first)), None);
+        assert_eq!(busy(at(Some((175, 125)), 10), Some(&at(None, 0))), None);
     }
 
     #[test]

@@ -387,9 +387,10 @@ for _ in range(100):
         break
     time.sleep(0.1)
 
-# The board's queue controls are its own, and the load and pressure change between readings.
+# The board's queue controls are its own, and the load, the busy share and the pressure
+# change between readings.
 DROPPED = {"ts", "stale", "control"}
-LOAD = {"load", "load_per_core", "pressure", "level", "level_reason", "condition"}
+LOAD = {"load", "load_per_core", "cpu_busy", "pressure", "level", "level_reason", "condition"}
 
 
 def plain(value, key=None):

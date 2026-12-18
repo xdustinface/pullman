@@ -265,6 +265,7 @@ fn process_panel(
             "load": reading.and_then(|r| r.load),
             "cores": outside.cores,
             "load_per_core": outside.load_per_core,
+            "cpu_busy": reading.and_then(|r| r.cpu_busy),
             "pressure": outside.pressure,
             "level": level,
             "level_reason": reason,

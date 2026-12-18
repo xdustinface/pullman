@@ -7,6 +7,8 @@ A reading this system cannot give returns None, and an action it cannot take rai
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import functools
 import json
 import os
 import re
@@ -14,7 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 # Read at call time, so a test can stand in another system and another `/proc`.
@@ -34,6 +36,10 @@ PSI_AVG10_RE = re.compile(r"^(some|full)\s.*\bavg10=([\d.]+)", re.MULTILINE)
 SWAP_USED_RE = re.compile(r"used = ([\d.]+)([MG])")
 MEMINFO_KB_RE = re.compile(r"^(SwapTotal|SwapFree):\s+(\d+)\s+kB", re.MULTILINE)
 GB = 1024**3
+
+# Darwin's `host_statistics` flavor for the CPU counters, and how many counters it fills in.
+HOST_CPU_LOAD_INFO = 3
+HOST_CPU_LOAD_COUNT = 4
 
 # The macOS login session process. It is replaced on each login, so its start time
 # is when the current login began.
@@ -187,6 +193,72 @@ def meminfo_swap_gb(raw: str | None) -> float | None:
     if "SwapTotal" not in found or "SwapFree" not in found:
         return None
     return (int(found["SwapTotal"]) - int(found["SwapFree"])) * 1024 / GB
+
+
+# -- the cores ------------------------------------------------------------------
+
+
+def cpu_ticks() -> tuple[int, int] | None:
+    """The core time spent busy and idle since boot, in clock ticks, or None if unknown.
+
+    Two readings say how busy the cores were between them. A load average cannot say
+    that: it counts the threads that want a core, so it passes the core count on a
+    machine whose cores still have time to spare.
+    """
+    if is_darwin():
+        return _host_cpu_ticks()
+    if is_linux():
+        return proc_stat_ticks(_read(PROC / "stat"))
+    return None
+
+
+def proc_stat_ticks(raw: str | None) -> tuple[int, int] | None:
+    """Busy and idle ticks from the `cpu` line of `/proc/stat`, which sums every core."""
+    words = (raw or "").split("\n", 1)[0].split()
+    if len(words) < 5 or words[0] != "cpu":
+        return None
+    try:
+        # Guest time is counted in user already, so the fields after steal are left out.
+        user, nice, system, idle, *later = (int(word) for word in words[1:9])
+    except ValueError:
+        return None
+    # An old kernel leaves the later fields out.
+    iowait, *interrupts_and_steal = [*later, 0]
+    return user + nice + system + sum(interrupts_and_steal), idle + iowait
+
+
+@functools.cache
+def _host_statistics() -> tuple[Callable[..., int], int] | None:
+    """Darwin's `host_statistics` call and this host's port, or None where it is missing.
+
+    Kept after the first call, since every `mach_host_self` adds a reference to the port.
+    """
+    try:
+        lib = ctypes.CDLL(None)
+        lib.mach_host_self.restype = ctypes.c_uint32
+        lib.host_statistics.argtypes = [
+            ctypes.c_uint32,
+            ctypes.c_int,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.POINTER(ctypes.c_uint32),
+        ]
+        return lib.host_statistics, lib.mach_host_self()
+    except (OSError, AttributeError):
+        return None
+
+
+def _host_cpu_ticks() -> tuple[int, int] | None:
+    found = _host_statistics()
+    if found is None:
+        return None
+    host_statistics, host = found
+    ticks = (ctypes.c_uint32 * HOST_CPU_LOAD_COUNT)()
+    count = ctypes.c_uint32(HOST_CPU_LOAD_COUNT)
+    failed = host_statistics(host, HOST_CPU_LOAD_INFO, ticks, ctypes.byref(count))
+    if failed or count.value != HOST_CPU_LOAD_COUNT:
+        return None
+    user, system, idle, nice = ticks
+    return user + system + nice, idle
 
 
 # -- processes ------------------------------------------------------------------

@@ -317,7 +317,7 @@ function makeFixture(calm) {
         }),
         processes: panelOf("processes", "outside the lanes", {
           lanes_known: true, heavy: [], heavy_count: 6, load: [18.4, 16.0, 14.2],
-          cores: 12, load_per_core: 1.53, pressure: "normal",
+          cores: 12, load_per_core: 1.53, cpu_busy: 46.2, pressure: "normal",
           level: "informational", level_reason: "Machine healthy: load 18 on 12 cores, memory normal.", condition: "calm",
           alert_unslotted: 3,
           lane_activity: {
@@ -589,7 +589,7 @@ function makeFixture(calm) {
       }),
       processes: panelOf("processes", "outside the lanes", {
         lanes_known: true, heavy: [], heavy_count: 12, load: [499.1, 421.0, 388.4],
-        cores: 12, load_per_core: 41.6, pressure: "critical",
+        cores: 12, load_per_core: 41.6, cpu_busy: 97.4, pressure: "critical",
         level: "alarm", condition: "strained",
         level_reason: "Machine overloaded: load 499 on 12 cores and memory pressure is critical. Uncapped builds are using about 4 of the 12 cores and holding 7.0 GB.",
         alert_unslotted: 3,
