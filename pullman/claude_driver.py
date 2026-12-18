@@ -297,6 +297,10 @@ class ClaudeSession(Emitter):
         self.turn: str | None = None
         self.cwd: Path | None = None
         self.model: str | None = None
+        # Whether `model` was picked and no reply came from it yet, so the transcript does not
+        # name it, and whether the running turn started after the pick.
+        self._picked = False
+        self._pick_runs = False
         self.mode: dict = {}
         self.info: dict = {}
         # Set once the child is gone, whether stopped or not.
@@ -372,6 +376,8 @@ class ClaudeSession(Emitter):
         records = conversations.claude_records(conversation) if resume else []
         self._cost = _saved_cost(records)
         cid = conversation or str(uuid.uuid4())
+        # Set before Claude starts, since a turn it opens by itself can end the pick.
+        self._picked = resume and self._still_picked(cid)
         argv = [*self.claude, *STREAM_FLAGS, "--resume" if resume else "--session-id", cid]
         if self.model:
             argv += ["--model", self.model]
@@ -465,6 +471,9 @@ class ClaudeSession(Emitter):
         if self._alive():
             self._control({"subtype": "set_model", "model": model or None})
         self.model = model or None
+        # A reply already under way can still come from the model before.
+        self._pick_runs = False
+        self._picked = True
         self._save()
 
     def set_mode(self, mode: dict) -> None:
@@ -586,6 +595,15 @@ class ClaudeSession(Emitter):
             self._set_state("exited")
         self.exited.set()
 
+    def _still_picked(self, conversation: str) -> bool:
+        """Whether the last host of `conversation` saved `model` as picked, with no reply since."""
+        try:
+            meta = load_meta(self.session)
+        except AgentError:
+            return False
+        same = meta.get("conversation") == conversation and meta.get("model") == self.model
+        return same and bool(meta.get("model_picked"))
+
     def _save(self) -> None:
         if self.conversation is None:
             return
@@ -597,6 +615,7 @@ class ClaudeSession(Emitter):
                 "cwd": str(self.cwd),
                 "model": self.model,
                 "mode": self.mode,
+                **({"model_picked": True} if self._picked else {}),
             },
         )
 
@@ -798,6 +817,7 @@ class ClaudeSession(Emitter):
             self.turn = turn or str(uuid.uuid4())
             self._interrupted = False
             self._begun = False
+            self._pick_runs = self._picked
             self._emit("turn.start", turn=self.turn)
             self._settle()
 
@@ -819,6 +839,12 @@ class ClaudeSession(Emitter):
         elif subtype == "commands_changed":
             self._commands = message.get("commands") or []
             self._list_skills()
+        elif subtype == "status":
+            # Claude also changes its mode by itself, such as when a plan is approved.
+            mode = message.get("permissionMode")
+            if mode in config.PERMISSION_MODES and mode != self.mode.get("permission_mode"):
+                self.mode = {"permission_mode": mode}
+                self._save()
         elif subtype == "task_started":
             task, item = message.get("task_id"), message.get("tool_use_id")
             if isinstance(task, str) and isinstance(item, str):
@@ -959,6 +985,10 @@ class ClaudeSession(Emitter):
 
     def _on_assistant(self, message: dict, parent: str | None = None) -> None:
         msg = message.get("id") or ""
+        # Claude's own stand-in replies, such as a usage limit, come from no model.
+        if self._pick_runs and not parent and message.get("model") not in (None, "<synthetic>"):
+            self._picked = self._pick_runs = False
+            self._save()
         # Claude sends a message's blocks one line each, all with the usage of the request, which
         # is how full the context is. A subagent's requests fill a context of its own.
         if not parent and msg not in self._blocks and isinstance(message.get("usage"), dict):
@@ -1310,6 +1340,15 @@ def list_models(claude: list[str], timeout: float = START_TIMEOUT) -> list[dict]
     return _models(reply.get("response") or {})
 
 
+def _host_env() -> dict[str, str]:
+    """Returns the environment a host starts with, which finds this package wherever it runs."""
+    env = dict(os.environ)
+    env[HOST_PYTHONPATH] = env.get("PYTHONPATH", "")
+    root = str(Path(__file__).resolve().parent.parent)
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env[HOST_PYTHONPATH]) if p)
+    return env
+
+
 class ClaudeDriver:
     """The board's handle on one Claude session, whose conversation runs in its host process."""
 
@@ -1476,6 +1515,27 @@ class ClaudeDriver:
 
     # -- the host -------------------------------------------------------------
 
+    def check_host(self) -> None:
+        """Raises `AgentError` when a new host could not load its code.
+
+        Asked before a working host is ended, so broken code on disk does not end its session.
+        """
+        try:
+            proc = subprocess.run(  # noqa: S603 - argv chosen by the board, never the page
+                [*self.host_argv, "--help"],
+                capture_output=True,
+                text=True,
+                cwd=socket_path(self.session).parent,
+                env=_host_env(),
+                timeout=START_TIMEOUT,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise AgentError(f"the Claude host's code could not be tried: {exc}") from exc
+        if proc.returncode != 0:
+            said = proc.stderr.strip().splitlines() or ["no reason given"]
+            raise AgentError(f"the Claude host's code fails to load: {said[-1]}")
+
     def _start_host(
         self, cwd: Path, conversation: str | None, model: str | None, mode: dict | None
     ) -> None:
@@ -1494,11 +1554,6 @@ class ClaudeDriver:
             argv += ["--model", model]
         if mode:
             argv += ["--mode", json.dumps(mode)]
-        env = dict(os.environ)
-        env[HOST_PYTHONPATH] = env.get("PYTHONPATH", "")
-        # The host imports this package, wherever the board runs it from.
-        root = str(Path(__file__).resolve().parent.parent)
-        env["PYTHONPATH"] = os.pathsep.join(p for p in (root, env[HOST_PYTHONPATH]) if p)
         with open(sock_path.with_suffix(".host.log"), "ab") as errors:
             try:
                 proc = subprocess.Popen(  # noqa: S603 - argv chosen by the board, never the page
@@ -1509,7 +1564,7 @@ class ClaudeDriver:
                     # `python -m` puts its cwd ahead of `PYTHONPATH`, so a `pullman/` folder in
                     # the session's directory would replace the board's package in the host.
                     cwd=sock_path.parent,
-                    env=env,
+                    env=_host_env(),
                     start_new_session=True,
                 )
             except OSError as exc:

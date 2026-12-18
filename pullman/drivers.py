@@ -40,6 +40,9 @@ DRIVERS = {agents.CLAUDE: ClaudeDriver, agents.CODEX: CodexDriver}
 ASK_CHARS = 200
 # How long a failed start waits for its Claude host to exit, so the board may log the failure.
 FAILED_START_WAIT = 2.0
+# Claude's tools that wake its session later. Unless told to save it, Claude keeps the timer in
+# its own process.
+TIMER_TOOLS = ("CronCreate", "ScheduleWakeup")
 
 
 class Starting:
@@ -80,8 +83,14 @@ class Followed:
 
     def __init__(self, path: Path):
         self._tail = LogTail(path)
-        # The background workflows that have not ended.
+        self._clear()
+
+    def _clear(self) -> None:
+        # The background workflows that have not ended, and whether Claude lists any other task.
         self.runs: set[str] = set()
+        self.tasks = False
+        # Whether the agent set itself a timer. Its firing is not logged, so this stays set.
+        self.timer = False
         # The requests nobody has answered, by key, oldest first.
         self.requests: dict[str, dict] = {}
 
@@ -97,9 +106,12 @@ class Followed:
             elif kind == "approval.resolved":
                 self.requests.pop(event["request"], None)
             elif kind == "state" and state in ("starting", "exited"):
-                # Both end with their process, which may have had no time to log that.
-                self.runs.clear()
-                self.requests.clear()
+                # All of it ends with the process, which may have had no time to log that.
+                self._clear()
+            elif kind == "tasks":
+                self.tasks = bool(event.get("tasks"))
+            elif kind == "tool.start" and not event.get("backfill"):
+                self.timer = self.timer or event.get("title") in TIMER_TOOLS
         return self
 
 
@@ -165,6 +177,12 @@ class Drivers:
         with self._changed:
             self._drivers[session] = driver
             self._last[session] = last or time.time()
+
+    def touch(self, session: str) -> None:
+        """Counts `session` as heard from now, before its agent logs what it was just sent."""
+        with self._changed:
+            if session in self._drivers:
+                self._last[session] = time.time()
 
     def get(self, session: str) -> AgentDriver | None:
         with self._changed:
@@ -310,12 +328,17 @@ class Drivers:
             "mode": meta.get("mode") or {},
         }
         if isinstance(driver, ClaudeDriver):
-            if driver.outdated():
+            if self.outdated(session):
                 found["outdated"] = True
             commands = driver.host_commands()
             if commands is not None:
                 found["commands"] = commands
         return found
+
+    def outdated(self, session: str) -> bool:
+        """Whether `session` runs in a Claude host on older code than the board's package."""
+        driver = self.running(session)
+        return isinstance(driver, ClaudeDriver) and driver.outdated()
 
     def root(self, session: str) -> int | None:
         """Returns the pid at the root of the processes running `session`, or None.
@@ -382,13 +405,16 @@ class Drivers:
             found[session] = (state, quiet)
         return found
 
-    def runs_workflow(self, session: str) -> bool:
-        """Whether a background workflow still runs in `session`, by its log.
-
-        The state says nothing about it, since the conversation is idle meanwhile.
-        """
+    def runs_background(self, session: str) -> bool:
+        """Whether a workflow, subagent or other background task still runs in `session`."""
         with self._changed:
-            return bool(self._follow(session).runs)
+            followed = self._follow(session)
+            return bool(followed.runs) or followed.tasks
+
+    def keeps_timer(self, session: str) -> bool:
+        """Whether the agent of `session` set a timer since it started, which dies with it."""
+        with self._changed:
+            return self._follow(session).timer
 
     def _follow(self, session: str) -> Followed:
         return self._followed.setdefault(session, Followed(log_path(session))).read()

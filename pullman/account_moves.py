@@ -609,13 +609,13 @@ def stuck(
     """Whether a session owed a restart for an ended login has stopped for good.
 
     `asked_at` is when it was last seen waiting on an answer. That wait is the user's, and an
-    approved command can write nothing until it ends, so the time counts from there.
+    approved command can write nothing until it ends, so the time counts from there. A session
+    that delegated to subagents writes nothing itself, so their transcripts count too.
     """
     if name not in record.get("login_owed", []) or transcript is None:
         return False
-    try:
-        written = transcript.stat().st_mtime
-    except OSError:
+    written = conversations.last_write(conversations.with_subagents(transcript))
+    if written is None:
         return False
     return (time.time() if now is None else now) - max(written, asked_at) >= LOGIN_STUCK_SECONDS
 

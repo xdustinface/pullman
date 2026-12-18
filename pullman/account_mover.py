@@ -14,6 +14,7 @@ from . import (
     agents,
     attention,
     backends,
+    conversations,
     platforms,
     sessions,
     workflow,
@@ -35,6 +36,9 @@ from .providers import UnreadableState
 LOGIN_CHECK_SECONDS = 30.0
 # Polls follow each other at once, so transcripts are checked for a usage limit less often.
 LIMIT_CHECK_SECONDS = 10.0
+# How long a session and its subagents may write nothing before it counts as resting. A
+# subagent writes nothing while it composes a reply, which can take over a minute.
+WORK_QUIET_SECONDS = 180.0
 
 CARRY_ON = (
     "Check where you were and carry on with what was interrupted, restarting any subagent"
@@ -113,6 +117,10 @@ def advance_account_move(
             else:
                 running, busy_below = account_moves.agent_under(rows or [], root, agent)
                 command = running and running["command"]
+            # Claude's subagents and workflows run inside its process. A usage limit stops those
+            # of a session it cut off.
+            if driver is not None and name not in cut_off:
+                busy_below = busy_below or server.drivers.runs_background(name)
             term = server.terminals.get(name)
             try:
                 found = launched_in and move_conversation(sess, launched_in, repo_root)
@@ -388,6 +396,8 @@ def move_in_background(
                     return
                 if state in BUSY_STATES and not stuck:
                     return
+                if not (stuck or carry_on) and server.drivers.runs_background(sess.name):
+                    return
                 at_rest = state not in BUSY_STATES
                 launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)
                 pending = reopen(launch, "agent", engine, server.drivers)
@@ -486,6 +496,43 @@ def left_running(driver) -> bool:
         return driver.background_commands() > 0
     except AgentError:
         return True
+
+
+def runs_unseen(
+    server,
+    engine,
+    sess: sessions.Session,
+    driver_facts: dict,
+    rows: list[dict] | None,
+    now: float,
+) -> bool:
+    """Whether a session at its prompt may still run something, such as a workflow or a build.
+
+    One whose record or processes cannot be read counts, since ending it could cut work off.
+    """
+    name = sess.name
+    agent = running_agent(sess, server.drivers)
+    # Claude's subagents run inside its process, so only their transcripts show all they do.
+    try:
+        written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
+    except UnreadableState:
+        return True
+    if written is not None and now - written < WORK_QUIET_SECONDS:
+        return True
+    if name in driver_facts:
+        # A Codex subagent's steps show only in the driver's log.
+        if driver_facts[name][1] < WORK_QUIET_SECONDS or server.drivers.runs_background(name):
+            return True
+        root = server.drivers.root(name)
+        if root is None:
+            # A Codex session has no processes of its own, only Codex's server knows its commands.
+            driver = server.drivers.running(name)
+            return driver is not None and agent == agents.CODEX and left_running(driver)
+    else:
+        root = engine.launched(name)[1]
+    if rows is None or root is None or agent is None:
+        return True
+    return account_moves.agent_under(rows, root, agent)[1]
 
 
 def _launched(server, engine, name: str, driver) -> tuple[Path | None, int | None]:

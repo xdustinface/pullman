@@ -18,6 +18,7 @@ from . import (
     agents,
     backends,
     backlog,
+    code_restart,
     conversations,
     error_retry,
     labels,
@@ -33,8 +34,8 @@ from .account_mover import (
     REASK_PROMPT,
     advance_account_move,
     agent_started,
-    left_running,
     open_stop,
+    runs_unseen,
 )
 from .actions.accounts import running_agent
 from .actions.claude import session_agent
@@ -51,9 +52,6 @@ CONVERGE_QUIET_SECONDS = 45.0
 # How long a live converge run may write no transcript before it is reported stalled. Its
 # agents write on every reply and tool result, so an hour of nothing means it stopped moving.
 CONVERGE_STALL_SECONDS = 3600.0
-# How long a work session and its subagents may write nothing before it counts as resting. A
-# subagent writes nothing while it composes a reply, which can take over a minute.
-WORK_QUIET_SECONDS = 180.0
 # Each check reads the whole process table, so it does not ride every poll.
 BACKGROUND_CHECK_SECONDS = 10.0
 # No idle timeout by default: an idle session for an open pull request holds findings a fix
@@ -264,6 +262,15 @@ def poll(server) -> dict:
     # A session the board is getting going again after an API error waits on nobody.
     for name in error_retry.advance(server, engine, live_sessions, facts, waiting, now):
         waiting[name] = None
+    code_restart.advance(
+        server,
+        engine,
+        [s for s in live_sessions if s.name in driver_facts and s.name not in facts],
+        driver_facts,
+        waiting,
+        by_pr,
+        now,
+    )
     work_attention = {
         s.pr: waiting[s.name]
         for s in live_sessions
@@ -407,46 +414,9 @@ def background_work(server, engine, resting: list, driver_facts: dict, now: floa
     expired = now - server.background_checked_at >= BACKGROUND_CHECK_SECONDS
     if names and (expired or names - found.keys()):
         rows = account_moves.process_table()
-        found = {s.name: _runs_unseen(server, engine, s, driver_facts, rows, now) for s in resting}
+        found = {s.name: runs_unseen(server, engine, s, driver_facts, rows, now) for s in resting}
         server.background, server.background_checked_at = found, now
     return sorted(s.pr for s in resting if found[s.name])
-
-
-def _runs_unseen(
-    server,
-    engine,
-    sess: sessions.Session,
-    driver_facts: dict,
-    rows: list[dict] | None,
-    now: float,
-) -> bool:
-    """Whether a session at its prompt may still run something, such as a workflow or a build.
-
-    One whose record or processes cannot be read counts, since ending it could cut work off.
-    """
-    name = sess.name
-    agent = running_agent(sess, server.drivers)
-    # Claude's subagents run inside its process, so only their transcripts show all they do.
-    try:
-        written = conversations.last_written(workflow.claude_id(sess.pr, sess.kind))
-    except UnreadableState:
-        return True
-    if written is not None and now - written < WORK_QUIET_SECONDS:
-        return True
-    if name in driver_facts:
-        # A Codex subagent's steps show only in the driver's log.
-        if driver_facts[name][1] < WORK_QUIET_SECONDS or server.drivers.runs_workflow(name):
-            return True
-        root = server.drivers.root(name)
-        if root is None:
-            # A Codex session has no processes of its own, only Codex's server knows its commands.
-            driver = server.drivers.running(name)
-            return driver is not None and agent == agents.CODEX and left_running(driver)
-    else:
-        root = engine.launched(name)[1]
-    if rows is None or root is None or agent is None:
-        return True
-    return account_moves.agent_under(rows, root, agent)[1]
 
 
 def driven_sessions(driver_facts: dict, terminal: set[str], now: float) -> list[sessions.Session]:

@@ -1027,11 +1027,17 @@ for bad in (lambda: driver.set_model("codex"), lambda: driver.set_model("gpt-6-l
 driver.set_model("sonnet")
 driver.set_mode({"permission_mode": "plan"})
 driver.set_mode({"permission_mode": "default"})
+if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
+    raise SystemExit("a model no turn ran on yet is not saved as picked")
 driver.send("Count slowly from 1 to 200, one number per line.")
 wait_for(driver, "the partial reply", lambda e: e["type"] == "message.delta")
+if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
+    raise SystemExit("a picked model was forgotten before it replied")
 driver.steer("Then say queued.")
 driver.interrupt()
 wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end")
+if "model_picked" in agent_driver.load_meta("rocket-cl-3"):
+    raise SystemExit("a model that replied still reads as only picked")
 driver.send("Say ok.")
 end = time.time() + 5
 while len(of(driver, "turn.end")) < 3 and time.time() < end:
@@ -1050,6 +1056,15 @@ if costs != [0.0303625, 0.095292, 0.0038532]:
 meta = agent_driver.load_meta("rocket-cl-3")
 if (meta["model"], meta["mode"]) != ("sonnet", {"permission_mode": "default"}):
     raise SystemExit("meta " + repr(meta))
+driver.stop(True)
+transcript(meta["conversation"])
+agent_driver.save_meta("rocket-cl-3", {**meta, "model_picked": True})
+driver = ClaudeDriver("rocket-cl-3", **fake("limit"))
+driver.open(WORK, conversation=meta["conversation"], model="sonnet")
+driver.send("What word did I ask you to say last time? One word.")
+wait_for(driver, "the turn the limit ended", lambda e: e["type"] == "turn.end" and e["status"] == "failed")
+if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
+    raise SystemExit("a picked model was forgotten by a turn it never replied in")
 driver.stop()
 print("ok")'
 
@@ -1105,6 +1120,26 @@ if refused(driver, items["Say banana."]) != "Claude already took that message" o
     raise SystemExit("a message taken first left " + repr(lists(driver)))
 driver.stop()
 refused(CodexDriver("rocket-cl-35", **argvs("turn")), "x")
+print("ok")'
+
+probe "a mode Claude changes to by itself is saved as the mode of the session, and a status that names none or an unknown one is not" '
+steps = [json.loads(line) for line in (CLAUDE / "turn.ndjson").read_text().splitlines()]
+result = next(s for s in steps if s["msg"]["type"] == "result")
+def status(**fields):
+    return {"dir": "in", "msg": {"type": "system", "subtype": "status", "status": None, **fields}}
+script = home / "own-mode.ndjson"
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:6] + [status(permissionMode="acceptEdits"), status(), status(permissionMode="yolo"), result]))
+claude = fake("turn")
+claude["claude"][2] = str(script)
+driver = ClaudeDriver("rocket-cl-49", **claude)
+driver.open(WORK, mode={"permission_mode": "plan"})
+if agent_driver.load_meta("rocket-cl-49")["mode"] != {"permission_mode": "plan"}:
+    raise SystemExit("opened with " + repr(agent_driver.load_meta("rocket-cl-49")))
+driver.send("Go ahead.")
+wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
+if agent_driver.load_meta("rocket-cl-49")["mode"] != {"permission_mode": "acceptEdits"} or controls("set_permission_mode"):
+    raise SystemExit("saved " + repr(agent_driver.load_meta("rocket-cl-49")) + " after " + repr(sent()))
+driver.stop()
 print("ok")'
 
 probe "a resume passes --resume, the models come from Claude, and a Claude that dies reads as exited" '
@@ -1974,7 +2009,7 @@ print("ok")'
 
 probe "the page learns which resting work session on a merged card still runs something in the background" '
 import types
-from pullman import account_moves, attention, conversations, labels, server, sessions, workflow, workflow_poll
+from pullman import account_mover, account_moves, attention, conversations, labels, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
 TODO = "2b3c4d5e6f70"
 labels.LABELS_DIR = home / "background-labels"
@@ -2076,7 +2111,7 @@ for view, driven in (("terminal", {}), ("driver", {"agents": ("idle", 3600.0)}))
     httpd.background_checked_at = 0.0
     if check(later, "agents", driven=driven) != ["agents"]:
         raise SystemExit("a " + view + " session whose subagent just wrote reads as having nothing running")
-    if check(later + workflow_poll.WORK_QUIET_SECONDS, "agents", driven=driven):
+    if check(later + account_mover.WORK_QUIET_SECONDS, "agents", driven=driven):
         raise SystemExit("a " + view + " session whose subagents went quiet still reads as running something")
 httpd.server_close()
 print("ok")'
@@ -2275,7 +2310,7 @@ board.end("rocket-pr-7-review")
 print("ok")'
 
 probe "a queued prompt runs in a driver session, and waits while it is busy unless forced" "$LAUNCH"'
-from pullman import backlog
+from pullman import account_moves, backlog
 class Stub:
     agent, session, listener = "claude", "rocket-pr-7", None
     def __init__(self): self.calls, self.now = [], "working"
@@ -2293,7 +2328,18 @@ try:
 except ActionError as exc:
     if "it is working" not in str(exc) or stub.calls:
         raise SystemExit("the refusal was " + str(exc))
+account_moves.claim("rocket-pr-7")
+try:
+    working.backlog_action({"action": "run", "subject": "pr-7", "force": True}, board)
+    raise SystemExit("a restarting session took a queued prompt")
+except ActionError as exc:
+    if "restarting" not in str(exc) or stub.calls:
+        raise SystemExit("the refusal was " + str(exc))
+account_moves.release("rocket-pr-7")
+board.add("rocket-pr-7", stub, time.time() - 60)
 working.backlog_action({"action": "run", "subject": "pr-7", "force": True}, board)
+if time.time() - board.live()[0].touched > 30:
+    raise SystemExit("a queued prompt did not count the session as heard from")
 stub.now = "idle"
 working.backlog_action({"action": "run", "subject": "pr-7"}, board)
 if stub.calls != [("steer", "first"), ("send", "second")] or backlog.load("pr-7")["items"]:
@@ -2356,19 +2402,36 @@ pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board)
 if len(started()) != before + 1:
     raise SystemExit("a session already in the agent view was started again")
 host = back.host_pid()
+# The fake Claude takes no such command, so this is what picking both on the page leaves.
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "mode": {"permission_mode": "plan"}, "model": "claude-haiku-5-5", "model_picked": True})
+settings.set_prompts("on")
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
 back = board.running("rocket-pr-7")
 if len(started()) != before + 2 or back is None or back.host_pid() in (None, host) or back.conversation != cid:
     raise SystemExit("the restart left " + repr((host, back and back.host_pid(), back and back.conversation)))
 if flag(started()[-1]["argv"], "--resume") != cid or term.order[-1][0] != "ended":
     raise SystemExit("the restart resumed " + repr(started()[-1]["argv"]))
+if flag(started()[-1]["argv"], "--permission-mode") != "plan" or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
+    raise SystemExit("the restart dropped the picked mode or model: " + repr(started()[-1]["argv"]))
+allow = "--allow-dangerously-skip-permissions"
+if allow in started()[-1]["argv"]:
+    raise SystemExit("with prompts on, the restart allowed never asking: " + repr(started()[-1]["argv"]))
+settings.set_prompts("off")
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
+back = board.running("rocket-pr-7")
+if len(started()) != before + 3 or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
+    raise SystemExit("a second restart before any turn dropped the picked model: " + repr(started()[-1]["argv"]))
+if flag(started()[-1]["argv"], "--permission-mode") != "plan" or allow not in started()[-1]["argv"]:
+    raise SystemExit("with prompts off, the restart cannot go back to never asking: " + repr(started()[-1]["argv"]))
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
         raise SystemExit(name + " moved to " + view)
     except ActionError:
         pass
-back.stop()
+pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board)
+if f"{allow} --permission-mode plan " not in term.lines[-1] or "bypassPermissions" in term.lines[-1]:
+    raise SystemExit("the terminal dropped the picked mode: " + term.lines[-1])
 print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
@@ -2458,6 +2521,171 @@ if board.running(name) is not new or len(why) != 1 or "could not be set up" not 
 new.stop()
 print("ok")'
 
+probe "a Claude host on older code is restarted once at rest, on its conversation and mode, and never over work or twice" "$LAUNCH"'
+import shutil, types
+from pullman import account_mover, account_moves, account_watch, code_restart, error_retry
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+account_mover.WORK_QUIET_SECONDS = 0
+code_restart.print = lambda *args, **kwargs: None
+name = "rocket-pr-7"
+current = [sys.executable, "-m", "pullman.agenthost"]
+copy = home / "older-code"
+shutil.copytree(pathlib.Path(agent_driver.__file__).parent, copy / "pullman", ignore=shutil.ignore_patterns("__pycache__"))
+boot = f"import sys, runpy; sys.path.insert(0, {str(copy)!r}); runpy.run_module(\"pullman.agenthost\", run_name=\"__main__\", alter_sys=True)"
+board = Drivers({"claude": {"timeout": 5, "host_argv": [sys.executable, "-c", boot]}})
+press("open", board=board)
+board.options["claude"].pop("host_argv")
+old = board.running(name)
+# A board that restarted on new code holds the old host through a driver that starts new ones.
+old.host_argv = current
+cid = workflow.claude_id("7", "main")
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+os.utime(saved, (time.time() - 60, time.time() - 60))
+agent_driver.save_meta(name, {**agent_driver.load_meta(name), "mode": {"permission_mode": "plan"}})
+settled(old, "idle")
+child = []
+def table():
+    root = board.root(name)
+    return [{"pid": root, "ppid": 1, "command": "python3 -m pullman.agenthost"}, {"pid": root + 100000, "ppid": root, "command": "claude -p"},
+            *({"pid": root + 100001, "ppid": root + 100000, "command": c} for c in child)]
+account_moves.process_table = table
+home_board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=WORK), forget_sessions=lambda: None)
+server = types.SimpleNamespace(board=home_board, drivers=board, account_watch=account_watch.Watch(),
+                               error_retry=error_retry.Watch(), code_watch=code_restart.Watch())
+live = [sessions.Session(name=name, pr="7", kind="main", touched=0.0)]
+def poll(facts=None, waiting=1.0, pulls={}):
+    """Runs one check and returns whether it restarted the session."""
+    before = board.running(name)
+    server.code_watch.checked_at = 0.0
+    code_restart.advance(server, engine, live, facts or board.facts(time.time()), {name: waiting}, pulls, time.time())
+    end = time.time() + 20
+    while account_moves.is_moving(name) and time.time() < end:
+        time.sleep(0.02)
+    return board.running(name) is not before
+# The log of the session as its host would go on writing it. Only the board reads these lines.
+def logged(kind, fields):
+    with agent_driver.log_path(name).open("a") as out:
+        out.write(json.dumps({"seq": 10**6, "at": 0, "session": name, "type": kind, **fields}) + "\n")
+def refuse(what, **args):
+    if poll(**args) or board.running(name) is not old or server.code_watch.tried:
+        raise SystemExit("a session was restarted " + what)
+
+for state in ("working", "waiting_approval", "waiting_input"):
+    refuse("while " + state, facts={name: (state, 500.0)})
+refuse("just after it finished", waiting=None)
+refuse("on a merged pull request", pulls={"7": {"state": "MERGED"}})
+child.append("/bin/zsh -c cargo build")
+refuse("over a background build")
+child.clear()
+logged("workflow", {"run": "wf_1", "status": "running"})
+refuse("over a workflow")
+logged("workflow", {"run": "wf_1", "status": "completed"})
+logged("tasks", {"tasks": [{"item": "a", "kind": "agent", "title": "Review"}]})
+refuse("over a subagent")
+logged("tasks", {"tasks": []})
+server.account_watch.cut_off = {name: account_watch.CUT_ACTIVE}
+refuse("after a usage limit stopped it")
+server.account_watch.cut_off = {}
+server.error_retry.current = {name}
+refuse("while its API error is retried")
+server.error_retry.current = set()
+account_moves.begin("work", [name])
+refuse("while an account move is owed")
+account_moves.settle(done=[name])
+code = server.code_watch.code
+server.code_watch.code = {**code, next(iter(code)): "older"}
+refuse("by a board that runs older code itself")
+server.code_watch.code = code
+account_mover.WORK_QUIET_SECONDS = 5
+os.utime(saved, (time.time() - 60, time.time() - 60))
+board.add(name, old, time.time() - 60)
+old.check_host = lambda: board.touch(name)
+refuse("over a message that came while the new code was tried")
+del old.check_host
+account_mover.WORK_QUIET_SECONDS = 0
+
+host, before = old.host_pid(), len(started())
+if not poll():
+    raise SystemExit("a session at rest on older code was not restarted")
+new, args = board.running(name), started()[-1]["argv"]
+if len(started()) != before + 1 or new.conversation != cid or flag(args, "--resume") != cid or new.outdated():
+    raise SystemExit("the restart resumed " + repr(args))
+if flag(args, "--permission-mode") != "plan" or said():
+    raise SystemExit("the restart changed the mode or sent a prompt: " + repr((args, said())))
+try:
+    os.kill(host, 0)
+    raise SystemExit("the old host still runs")
+except ProcessLookupError:
+    pass
+settled(new, "idle")
+if poll():
+    raise SystemExit("a current session was restarted")
+
+# Still on older code after its one try, it is left alone until the board runs again.
+board.outdated = lambda session: True
+if poll():
+    raise SystemExit("a session was restarted twice")
+server.code_watch.tried.clear()
+logged("tool.start", {"title": "CronCreate", "kind": "tool"})
+if poll() or server.code_watch.tried:
+    raise SystemExit("a session that set itself a timer was restarted")
+logged("state", {"state": "starting"})
+meta = agent_driver.load_meta(name)
+removed = home / "removed-tree"
+stray = launching._conversation_path(removed, cid)
+stray.parent.mkdir(parents=True, exist_ok=True)
+stray.write_text(json.dumps({"cwd": str(removed)}) + "\n")
+agent_driver.save_meta(name, {**meta, "cwd": str(removed)})
+if poll() or new.state() != "idle" or server.code_watch.tried != {name} or server.code_watch.failed:
+    raise SystemExit("a session whose folder is gone was ended")
+stray.unlink()
+agent_driver.save_meta(name, meta)
+server.code_watch.tried.clear()
+new.host_argv = [sys.executable, "-c", "import no_such_module"]
+if poll() or new.state() != "idle" or server.code_watch.tried != {name} or server.code_watch.failed:
+    raise SystemExit("code that does not load ended the session")
+server.code_watch.tried.clear()
+new.host_argv = current
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn", "--refuse", "no login")["claude"])))
+if not poll() or board.running(name) is not None or not server.code_watch.failed:
+    raise SystemExit("a start that failed was not noticed")
+# A message and Open both reopen the session in the mode it had before the failed start.
+settings.set_prompts("off")
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+for reopened in (lambda: pr_sessions.switch_view(WORK, name, "agent", engine, board), lambda: press("open", board=board)):
+    board.end(name)
+    reopened()
+    args = started()[-1]["argv"]
+    if board.running(name) is None or flag(args, "--resume") != cid or flag(args, "--permission-mode") != "plan":
+        raise SystemExit("after the failed start the session reopened with " + repr(args))
+# So does the start of a parked work card.
+card = todos.add("Rename the flag to --fast.")
+_, work = working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
+working.todo_action(WORK, {"action": "park", "id": card["id"]}, drivers=board)
+ran = workflow.claude_id(card["id"], "work")
+launching._conversation_path(WORK, ran).write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+agent_driver.save_meta(work, {**agent_driver.load_meta(work), "mode": {"permission_mode": "plan"}})
+working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
+args = started()[-1]["argv"]
+if flag(args, "--resume") != ran or flag(args, "--permission-mode") != "plan":
+    raise SystemExit("the parked work card reopened with " + repr(args))
+board.end(work)
+# Prompts turned on leave a running session in its mode, and hold for one that ended.
+never = {"permission_mode": "bypassPermissions"}
+settings.set_prompts("on")
+for ended, want in ((False, "bypassPermissions"), (True, None)):
+    if ended:
+        board.end(name)
+    agent_driver.save_meta(name, {**agent_driver.load_meta(name), "mode": never})
+    pr_sessions.switch_view(WORK, name, "agent", engine, board, force=True, restart=True)
+    args = started()[-1]["argv"]
+    if flag(args, "--resume") != cid or flag(args, "--permission-mode") != want:
+        raise SystemExit(f"with prompts on and ended={ended}, the session resumed with " + repr(args))
+board.end(name)
+print("ok")'
+
 probe "with the agent view chosen, the ask session runs through a driver with its brief, resumes, starts a fresh chat and moves to a terminal and back, asking first while busy" "$LAUNCH$TERMINALS"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
 board = Drivers({"claude": {"timeout": 5}})
@@ -2500,7 +2728,12 @@ pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board, force=True)
 back = board.running("rocket-ask")
 if back is None or flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--append-system-prompt-file") != brief:
     raise SystemExit("the ask came back to the agent view as " + repr(started()[-1]["argv"]))
-back.stop()
+board.end("rocket-ask")
+agent_driver.save_meta("rocket-ask", {**agent_driver.load_meta("rocket-ask"), "mode": {"permission_mode": "plan"}})
+working.start_ask(WORK, engine=term, drivers=board)
+if flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--permission-mode") != "plan":
+    raise SystemExit("the ended ask reopened with " + repr(started()[-1]["argv"]))
+board.end("rocket-ask")
 print("ok")'
 
 probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'
@@ -2520,10 +2753,19 @@ if driver is None or resumed["threadId"] != thread or resumed["config"].get("she
     raise SystemExit("the agent view resumed " + repr(resumed))
 if term.order != [("ended", "rocket-pr-7", 0)] or workflow.claude_id("7", "main") != agents.CODEX_PREFIX + thread:
     raise SystemExit("the terminal was not ended first: " + repr(term.order))
-pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board, force=True)
-line = term.lines[-1]
-if board.running("rocket-pr-7") or " resume " not in f" {line} " or not line.endswith(thread) or "PULLMAN_BOARD=rocket" not in line:
-    raise SystemExit("the terminal ran " + line)
+settings.set_prompts("off")
+# Codex refuses `untrusted` on its command line, so a terminal asks on request instead.
+for mode, want in (({"approval_policy": "on-request", "sandbox": "read-only"}, "--ask-for-approval on-request --sandbox read-only "),
+                   ({"approval_policy": "untrusted", "sandbox": "workspace-write"}, "--ask-for-approval on-request --sandbox workspace-write "),
+                   ({"approval_policy": "never", "sandbox": "danger-full-access"}, "--dangerously-bypass-approvals-and-sandbox ")):
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, force=True)
+    board.running("rocket-pr-7").set_mode(mode)
+    pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board, force=True)
+    line = term.lines[-1]
+    if board.running("rocket-pr-7") or " resume " not in f" {line} " or not line.endswith(thread) or "PULLMAN_BOARD=rocket" not in line:
+        raise SystemExit("the terminal ran " + line)
+    if want not in line or ("bypass" in line) != ("bypass" in want):
+        raise SystemExit("in " + repr(mode) + " the terminal ran " + line)
 print("ok")'
 
 probe "a running session stays in its view, and a new one follows Settings" "$LAUNCH"'

@@ -59,10 +59,32 @@ def permission_mode() -> str | None:
     return _CLAUDE.permission_mode
 
 
-def claude_cmd() -> str:
-    """Returns the Claude command with its permission flag."""
-    mode = permission_mode()
-    return f"{_CLAUDE.command} --permission-mode {mode}" if mode else _CLAUDE.command
+def claude_cmd(mode: dict | None = None) -> str:
+    """Returns the Claude command with its permission flags.
+
+    `mode` is the mode the session keeps, or None for the board's prompts setting.
+    """
+    chosen = permission_mode() if mode is None else mode.get("permission_mode")
+    flags = [*_allow_never_asking(mode), *(["--permission-mode", chosen] if chosen else [])]
+    return " ".join([_CLAUDE.command, *flags])
+
+
+def _allow_never_asking(mode: dict | None) -> list[str]:
+    """Returns the flag that lets a session kept in `mode` go back to never asking.
+
+    Claude refuses a later switch to `bypassPermissions` unless it was allowed at the start. The
+    flag is needed only with prompts off and a session that starts in another mode.
+    """
+    off = permission_mode() == PROMPTS_OFF_MODE
+    allow = off and mode is not None and mode.get("permission_mode") != PROMPTS_OFF_MODE
+    return ["--allow-dangerously-skip-permissions"] if allow else []
+
+
+def never_asks(mode: dict) -> bool:
+    """Whether an agent in `mode` runs anything without asking, as prompts off starts it."""
+    if mode.get("permission_mode") == PROMPTS_OFF_MODE:
+        return True
+    return (mode.get("approval_policy"), mode.get("sandbox")) == ("never", "danger-full-access")
 
 
 # Prefixed to every Claude launch, because sessions inherit the zmx daemon's
@@ -274,12 +296,30 @@ def next_agent(pr: str, kind: str, model: object) -> str:
     return _agent_for(kind, model)
 
 
-def _codex_launch(model: object = None, resume: str | None = None) -> str:
+def _codex_mode_flags(mode: dict | None) -> list[str]:
+    """Returns the approval and sandbox flags for `mode`, or for the prompts setting when None.
+
+    Codex's own config decides what the mode does not name.
+    """
+    mode = driver_mode(agents.CODEX) if mode is None else mode
+    if never_asks(mode):
+        return ["--dangerously-bypass-approvals-and-sandbox"]
+    policy, sandbox = mode.get("approval_policy"), mode.get("sandbox")
+    # Codex's command line refuses `untrusted`. `on-request` is the strictest policy it takes.
+    policy = "on-request" if policy == "untrusted" else policy
+    return [
+        *(["--ask-for-approval", policy] if policy else []),
+        *(["--sandbox", sandbox] if sandbox else []),
+    ]
+
+
+def _codex_launch(model: object = None, resume: str | None = None, mode: dict | None = None) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
-    Prompts off skips Codex's approvals and sandbox, as it skips Claude's permission prompts.
-    Otherwise Codex's own config decides. A resumed thread keeps its model. Codex runs inline,
-    as Claude does, because the page shows the saved conversation only above a normal screen.
+    `mode` is the mode the session keeps, or None for the board's prompts setting. Prompts off
+    skips Codex's approvals and sandbox, as it skips Claude's permission prompts. Otherwise
+    Codex's own config decides. A resumed thread keeps its model. Codex runs inline, as Claude
+    does, because the page shows the saved conversation only above a normal screen.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home) if home else ["env", *agents.own_codex_env()]
@@ -290,8 +330,7 @@ def _codex_launch(model: object = None, resume: str | None = None) -> str:
     # The shared background server can differ in version or features from this CLI, and then
     # Codex stops on a menu before the session starts.
     words.append("--no-daemon")
-    if permission_mode() == PROMPTS_OFF_MODE:
-        words.append("--dangerously-bypass-approvals-and-sandbox")
+    words += _codex_mode_flags(mode)
     chosen = None if resume else agents.codex_model(_chosen_model(model))
     if chosen:
         words += ["-m", chosen]
@@ -300,8 +339,12 @@ def _codex_launch(model: object = None, resume: str | None = None) -> str:
     return f"{board_env()} {' '.join(words)}"
 
 
-def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -> str:
+def _claude_launch(
+    kind: str, model: object = None, brief: Path | None = None, mode: dict | None = None
+) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
+
+    `mode` is the mode it keeps, or None for the board's prompts setting.
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
     could push the typed line past the terminal's 1024-byte limit.
@@ -313,15 +356,16 @@ def _claude_launch(kind: str, model: object = None, brief: Path | None = None) -
     env += "".join(f" {shlex.quote(word)}" for word in words)
     guard = CLAUDE_ENV_GUARD if home is None else ADDED_ACCOUNT_ENV_GUARD
     return (
-        f"{board_env()} {guard}{env} {claude_cmd()}{_model_flag(model)}"
+        f"{board_env()} {guard}{env} {claude_cmd(mode)}{_model_flag(model)}"
         f"{' ' + extra if extra else ''}"
     )
 
 
-def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
+def claude_argv(kind: str, brief: Path | None, session: str, mode: dict | None = None) -> list[str]:
     """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
-    The model, the permission mode and the conversation are the driver's to add.
+    The model, the permission mode and the conversation are the driver's to add. `mode` is the
+    mode it will open in, or None for the board's prompts setting.
     """
     env = [*CLAUDE_ENV_SET, *board_env_pairs(session), *_session_env(kind)]
     return [
@@ -330,6 +374,7 @@ def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
         *(f"{name}={value}" for name, value in env),
         *account_words(),
         *shlex.split(_CLAUDE.command),
+        *_allow_never_asking(mode),
         *_claude_args(kind, brief),
     ]
 
@@ -444,7 +489,8 @@ class Launch:
 
     `conversation` is the id resumed, or the id a new Claude conversation starts under. A new
     Codex conversation has none until Codex names it. `model` is the card's model, or the one
-    a resumed Claude conversation already ran on. `record` is what to record once it runs.
+    a resumed Claude conversation already ran on. `mode` is the permission mode it opens in, or
+    None for the board's prompts setting. `record` is what to record once it runs.
     """
 
     pr: str
@@ -457,6 +503,7 @@ class Launch:
     brief: Path | None = None
     prompt: str | None = None
     record: Callable[[], None] | None = None
+    mode: dict | None = None
 
 
 def plan_launch(
@@ -621,7 +668,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
         args: dict = {"env": dict(board_env_pairs(name)), "home": home and str(home)}
     else:
         model = _claude_model(launch.model)
-        args = {"claude": claude_argv(launch.kind, launch.brief, name)}
+        args = {"claude": claude_argv(launch.kind, launch.brief, name, launch.mode)}
 
     def started(driver: AgentDriver, cid: str) -> None:
         record = launch.record
@@ -641,7 +688,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
             launch.cwd,
             launch.conversation,
             model,
-            driver_mode(launch.agent),
+            driver_mode(launch.agent) if launch.mode is None else launch.mode,
             then=started,
             **args,
         )
@@ -654,9 +701,10 @@ def _terminal_line(launch: Launch) -> str:
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
     if launch.agent == agents.CODEX:
         if cid:
-            return f"{_codex_launch(resume=agents.codex_id(cid))}{_prompt_words(pr, kind, prompt)}"
+            line = _codex_launch(resume=agents.codex_id(cid), mode=launch.mode)
+            return f"{line}{_prompt_words(pr, kind, prompt)}"
         return _codex_start(pr, kind, launch.model, prompt)
-    cmd = _claude_launch(kind, launch.model, launch.brief)
+    cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
     if launch.resume:
         return f"{cmd} --resume {cid}{_prompt_words(pr, kind, prompt)}"
     # The line stays in the shell's history, so a replay after Claude exits must

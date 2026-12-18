@@ -2414,6 +2414,14 @@ print('codex', reopened[-1][0], stubs['rocket-pr-4'].sent == [account_mover.CARR
 poll(); poll()
 print('then', moved, [r[0] for r in reopened], sorted(m.pending()['sessions']), sorted(m.pending()['moved']), stubs['rocket-pr-6'].sent)
 stubs['rocket-pr-3'].now = 'idle'
+log = agent_driver.EventLog(agent_driver.log_path('rocket-pr-3'))
+def held(kind, fields):
+    log.append('rocket-pr-3', kind, fields)
+    return poll()['waiting'].get('rocket-pr-3')
+print('workflow', held('workflow', {'run': 'wf_1', 'status': 'running'}))
+log.append('rocket-pr-3', 'workflow', {'run': 'wf_1', 'status': 'completed'})
+print('subagent', held('tasks', {'tasks': [{'item': 'a', 'kind': 'agent', 'title': 'Review'}]}), [r[0] for r in reopened].count('rocket-pr-3'))
+log.append('rocket-pr-3', 'tasks', {'tasks': []})
 poll()
 print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
 # A driver waiting on an approval since before the login ended keeps it, and the stuck one
@@ -2450,7 +2458,9 @@ expect "reopened [('rocket-pr-2', 'cid-2', 'agent')] True" \
 expect "codex rocket-pr-4 True" "the cut-off Codex one goes next, and is told to carry on"
 expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] ['rocket-pr-1', 'rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] []" \
 	"the terminal session and the pinned driver one move in the same switch, one per poll, with no prompt"
-expect "idle rocket-pr-3 []" "and the working one moves once its turn ends"
+expect "workflow it is still running something in the background" "one at its prompt waits for the workflow it started"
+expect "subagent it is still running something in the background 0" "and for a background subagent"
+expect "idle rocket-pr-3 []" "and the working one moves once its turn and what it started end"
 expect "stuck ['rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] it waits for an approval" \
 	"a driver session waiting on an approval keeps it however long it waits, and does not hold up the one behind it"
 expect "raced 1 []" "nor is it restarted when the approval came up just before the restart"
@@ -2830,6 +2840,11 @@ print('account', m.stuck({'sessions': ['cut-off']}, 'cut-off', t))
 m.begin('codex-work', ['other'], agent='codex')
 print('kept', m.stuck(m.pending(), 'cut-off', t), m.pending()['login_owed'], m.pending()['login_at'])
 print('missing', m.stuck(rec, 'cut-off', None))
+agent = d / 'cut-off' / 'subagents' / 'workflows' / 'wf_1' / 'agent-a.jsonl'
+agent.parent.mkdir(parents=True, exist_ok=True); agent.write_text(open_turn)
+print('delegated', m.stuck(rec, 'cut-off', t))
+os.utime(agent, (old, old))
+print('silent', m.stuck(rec, 'cut-off', t))
 at = dict(ended=False, running=True, conversation=True, tree=True, reader=False, turn_open=True,
           busy_below=True, screen='working', at_rest=False)
 print('decide', m.decide(**at, stuck=True)[0], m.decide(**at)[0])
@@ -2846,6 +2861,8 @@ expect "fresh False" "one that wrote to it recently is not"
 expect "account False" "nor is one owed only an account move, which works normally and waits its turn"
 expect "kept True ['cut-off'] 1000.0" "a Codex switch meanwhile keeps the restart owed for the login"
 expect "missing False" "nor one whose conversation cannot be found"
+expect "delegated False" "nor one whose workflow still writes while it sits silent itself"
+expect "silent True" "but one whose workflow went silent as well is"
 expect "decide move wait" "a stuck session is restarted mid-turn and over what hangs under it, where a working one waits"
 expect "reader wait" "but never while it is open in the board"
 expect "notree leave" "and never when its folder is gone"

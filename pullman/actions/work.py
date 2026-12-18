@@ -33,6 +33,7 @@ from .claude import (
 from .common import ActionError, ActionResult
 from .pr_sessions import (
     _open_in_driver,
+    keep_settings,
     opens_in_driver,
     park_sessions,
     refuse_without_terminals,
@@ -176,7 +177,7 @@ def _park_card(item: dict, drivers=None) -> list[str]:
     Refused while the session moves to another account, since the move would start it again.
     """
     if account_moves.is_moving(str(item.get("session") or "")):
-        raise ActionError("that session is restarting on the new account — try again shortly", 409)
+        raise ActionError("that session is restarting, try again shortly", 409)
     return park_sessions(backends.current(), lambda s: s.name == item.get("session"), drivers)
 
 
@@ -217,7 +218,7 @@ def _todo_start(
     first_time = not item.get("started_at")
     name = sessions.session_name(item["id"], "work")
     if account_moves.is_moving(name):
-        raise ActionError("that session is restarting on the new account — try again shortly", 409)
+        raise ActionError("that session is restarting, try again shortly", 409)
     # Work sessions run in the main checkout, never the board's own root, so
     # their transcripts are filed where every board looks. `resuming` is read
     # first because `_launch_command` silently starts fresh when nothing is found.
@@ -233,10 +234,8 @@ def _todo_start(
             started = drivers.running(name) is None
             if started:
                 model = item.get("model")
-                launch_driver(
-                    drivers,
-                    plan_launch(item["id"], "work", home, False, model=model, prompt=prompt),
-                )
+                launch = plan_launch(item["id"], "work", home, False, model=model, prompt=prompt)
+                launch_driver(drivers, keep_settings(launch, drivers) if resuming else launch)
         else:
             refuse_without_terminals(engine)
             work_command, work_home, record = _launch_command(
@@ -316,9 +315,7 @@ def start_ask(
     engine = engine if engine is not None else backends.current()
     name = sessions.fixed_name(sessions.ASK_KIND)
     if account_moves.is_moving(name):
-        raise ActionError(
-            "the ask session is restarting on the new account, try again shortly", 409
-        )
+        raise ActionError("the ask session is restarting, try again shortly", 409)
     home = todos.main_checkout(repo_root)
     brief = _brief(sessions.ASK_KIND)
     driven = opens_in_driver(name, fresh, engine, drivers)
@@ -327,6 +324,7 @@ def start_ask(
             started = fresh or drivers.running(name) is None
             if started:
                 launch = plan_launch(sessions.ASK_ID, sessions.ASK_KIND, home, fresh, brief=brief)
+                launch = launch if fresh else keep_settings(launch, drivers)
                 _open_in_driver(name, launch, None, None, engine, drivers)
         else:
             refuse_without_terminals(engine)
@@ -372,9 +370,7 @@ def start_coordinator(
     if not engine.available():
         raise ActionError("no session backend is installed, so the board cannot hold sessions", 409)
     if account_moves.is_moving(sessions.fixed_name(sessions.COORD_KIND)):
-        raise ActionError(
-            "the coordinator is restarting on the new account, try again shortly", 409
-        )
+        raise ActionError("the coordinator is restarting, try again shortly", 409)
     home = todos.main_checkout(repo_root)
     command, where = _claude_command(
         sessions.COORD_ID,
@@ -465,6 +461,12 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     if not queued:
         raise ActionError("there is nothing queued to run")
     name = backlog_session(subject)
+    if drivers is not None:
+        # Marked before the check below, so a restart about to begin sees the session was used.
+        drivers.touch(name)
+    # Not overridable by `force`: a prompt sent during a restart is lost.
+    if account_moves.is_moving(name):
+        raise ActionError("that session is restarting, try again shortly", 409)
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
         if not force and driver.state() in BUSY_STATES:
@@ -483,9 +485,6 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     if not any(s.name == name for s in engine.live()):
         # Never started as a side effect of sending a prompt.
         raise ActionError("that session is not open — open it first, then run this", 409)
-    # Not overridable by `force`: a prompt sent during a restart is lost.
-    if account_moves.is_moving(name):
-        raise ActionError("that session is restarting on the new account — try again shortly", 409)
     if not force:
         pr, kind = sessions.parse_name(name)
         ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
