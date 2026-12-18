@@ -281,7 +281,7 @@ How the board launches Claude.
 | `model` | Claude's own default | The model a session gets when neither its card nor the default model in Settings names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
 | `brief_dir` | none | A directory with your own `ask.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs |
 
-Permission prompts in Settings overrides `permission_mode` for this board. Switching prompts off starts later sessions with `bypassPermissions`. Switching them on drops a configured `bypassPermissions`. The choice is stored in the state directory. See [Security](security.md#claude-sessions).
+Permission prompts in Settings overrides `permission_mode` for this board, and never for another repo's. Switching prompts off starts later sessions with `bypassPermissions`. Switching them on drops a configured `bypassPermissions`. The choice is stored in the state directory. See [Security](security.md#claude-sessions).
 
 ## `[codex]`
 
@@ -471,6 +471,28 @@ Every key of the output is optional:
 ```
 
 `tone` is `ok`, `warn` or `bad`. A row's `value` is drawn as a chip in its tone, and `at` (epoch seconds) as an age. A link must be `http` or `https`. Output in any other shape is shown as a fault, not drawn.
+
+## Settings every repo shares
+
+What you change in Settings is kept by Pullman, never in a config file. Some of it belongs to you or to the machine, and the rest to one repo.
+
+| Setting | Belongs to |
+|---------|------------|
+| Mode (system, day or night), shortcuts, editor, default model, session view | The machine. One value for every repo |
+| Theme, permission prompts, Work columns and categories, whether Claude files new cards, whether the coordinator merges, what the cards show | The repo, kept with its board |
+
+The theme stays with the repo so you can tell repos apart by it. Permission prompts stay with it because turning them off is a decision about one repo's code and who may send it pull requests.
+
+Under `pullman host`, Settings lists the machine's pages first, then one page for each repo on the bar. A change on a repo's page goes to that repo's board, whichever repo is on screen.
+
+The shared values are in `.host/settings.json` under the state root. The first host to start makes the file from what each board held, and never makes it again:
+
+- Each value comes from the board whose settings were saved last, among the boards that had picked one.
+- The mode is kept only when every board had the same one. Otherwise every repo follows the system.
+- Settings says which repo a value came from and what the others had, until you change it.
+- The boards' own files are only read.
+
+From then on every board reads and writes the shared file, also when no host runs. On a machine where no host ever ran there is no such file, and each board keeps all of its settings itself. If the file is damaged, the shared settings read as not set, and a save says which file to fix or move aside. With the file gone, each board goes back to its own old values until the next host start makes it again.
 
 ## The machine's file: `machine.toml`
 

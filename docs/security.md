@@ -95,7 +95,7 @@ A session is Claude Code (or Codex) running in your checkout, as you. It can rea
 
 By default a session starts with Claude's normal prompting: it asks before it runs a command or changes a file, and the request shows in its terminal, which the board flags as waiting on you. `[claude] permission_mode` sets another mode for every session the board starts, such as `acceptEdits`, which lets Claude edit files without asking but still asks before running commands.
 
-**Permission prompts** in Settings, under Agents, switches prompts off or on for this board, over the config:
+**Permission prompts** in Settings, under Agents or on the repo's own page under a host, switches prompts off or on for this board, over the config. No other repo's sessions follow it:
 
 - **Off** starts later sessions with `bypassPermissions`. Claude then runs commands and changes files without asking. Codex starts without its approvals and its sandbox.
 - **On** drops a configured `bypassPermissions`, so sessions ask again.

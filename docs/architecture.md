@@ -94,12 +94,12 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `launch-prompts/` | The prompt each session was started with |
 | `briefs/` | The brief each pull request's session starts with, which names its pull request |
 | `drops/` | Files dropped or pasted into a prompt or a session's terminal, removed again after a while |
-| `settings.json` | Settings changed on the page, such as permission prompts, the default model, the session view, the editor, the mode, the theme, the shortcuts, what the Work tab shows and its categories |
+| `settings.json` | Settings changed on the page, such as permission prompts, the theme, what the Work tab shows and its categories. Also the [shared settings](configuration.md#settings-every-repo-shares) while no host has run on the machine |
 | `account-*.json` | Account switches in progress |
 | `skills-*.json` | The commands and skills each agent last listed, offered by the New work prompt dialog. Kept here rather than in the temp directory so the list survives a reboot |
 | `zmx-size.json` | The terminal size the browser last reported |
 
-Settings live on the server, not in the browser, so the page, the app and every tab see one value.
+Settings live on the server, not in the browser, so the page, the app and every tab see one value. The ones that belong to the person or the machine sit in one file for every repo, `.host/settings.json` under the state root, once a host has made it. `settings.py` reads and writes that file in each board and checks every value it reads, since the model reaches a shell. The host only makes the file (`pullman/host/src/settings.rs`), so a page saves through its board, under a host too.
 
 Caches that are safe to lose (provider readings, transcripts, app run records) go to a temp directory private to your user, `$TMPDIR/pullman-<uid>/<name>/`.
 
