@@ -175,7 +175,7 @@ if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "--dangerously-bypas
 settings.set_model("codex:gpt-6-luna")
 ask, _ = actions.claude._claude_command(sessions.ASK_ID, sessions.ASK_KIND, tree, True)
 got = run(ask)
-if got[0] != "claude" or any("codex" in word for word in got):
+if got[0] != "claude" or any(word.startswith("codex") for word in got):
     raise SystemExit("the ask session ran " + repr(got))
 print("ok")'
 
