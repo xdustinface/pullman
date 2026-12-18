@@ -2347,6 +2347,8 @@ div.agworkh:hover { background: none; }
 .wmore:hover { color: var(--ink); background: var(--surf3); }
 .ws { font-size: 12px; line-height: 1.45; color: var(--ink2); overflow-wrap: anywhere; overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* Shown whole, since its last words say what to do. */
+.ws.lost { display: block; }
 .ws b { font-weight: 600; }
 .ws strong { font-weight: inherit; }
 /* What a session asks, in a box with the button that answers it. */

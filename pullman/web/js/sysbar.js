@@ -277,7 +277,7 @@ function goingOn(repo) {
    repo's answers in place of this one's until it returns. Nothing in it waits, so no poll can
    land while they are swapped. */
 function goingOnIn(name, { state, workflow }) {
-  const kept = [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
+  const kept = [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_LOST, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
     WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK];
   try {
     // The ages keep this page's clock, since the other repo's snapshot can be older or lack one.
@@ -288,7 +288,7 @@ function goingOnIn(name, { state, workflow }) {
     ENDING_WORK = new Map();
     return goingOn(name);
   } finally {
-    [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
+    [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_LOST, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
       WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK] = kept;
   }
 }

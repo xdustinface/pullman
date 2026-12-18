@@ -247,18 +247,21 @@ function workSaysBox(t) {
    requests, then any facts it is set to show and the button that starts it. Park is in its menu. */
 function workCard(t) {
   const id = esc(t.id), failed = workWaitNote(WORK_WAITS[t.id]), facts = workFactLine(t), open = workOpener(t);
+  const lost = !t.running && WORK_LOST[t.id];
   const act = !t.session ? `<button class="rbtn tiny" data-todo="start" data-id="${id}">Start</button>` : "";
   return `<div class="wc ${workAsk(t) ? "ask" : t.running ? "run" : ""}"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}">
     <div class="wt">${t.pinned ? `<span class="pp" title="Pinned">${PIN_GLYPH}</span>` : ""}
       <button class="wname" data-todo="${open}" data-id="${id}">${esc(cardName(t))}</button>${workAge(t)}${workMore(id)}</div>
-    ${workStateLine(t)}${workPrompt(t)}${workSaysBox(t)}${failed ? `<div class="ws">${failed}</div>` : ""}
+    ${workStateLine(t)}${workPrompt(t)}${workSaysBox(t)}
+    ${lost ? `<div class="ws lost">${esc(lost)}</div>` : ""}${failed ? `<div class="ws">${failed}</div>` : ""}
     ${workShows("prs") ? workPRList(t) : ""}${facts || act ? `<div class="wf">${facts}<span class="sp"></span>${act}</div>` : ""}
   </div>`;
 }
 
-/* Whether a card needs nothing now: nothing runs, asks or waits on it, and no pull request of it
-   is open. Such a card folds to a row at the foot of its column. A pinned one never does. */
-const workQuiet = t => !t.pinned && !t.running && !t.session_unknown && !workAsk(t) && !WORK_WAITS[t.id] && !workOpenPRs(t).length;
+/* Whether a card needs nothing now: nothing runs, asks or waits on it, the board did not lose its
+   session, and no pull request of it is open. Such a card folds to a row at the foot of its
+   column. A pinned one never does. */
+const workQuiet = t => !t.pinned && !t.running && !t.session_unknown && !workAsk(t) && !WORK_WAITS[t.id] && !WORK_LOST[t.id] && !workOpenPRs(t).length;
 // The columns, by name, whose quiet cards are folded away.
 const WORK_QUIET_HIDDEN = new Set();
 

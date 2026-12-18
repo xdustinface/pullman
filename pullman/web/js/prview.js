@@ -20,6 +20,8 @@ let WFLOW = {};
    request a work session opened is a separate card with its own marker. */
 let WORK_ATTENTION = {};
 let WORK_ERRORS = {};
+// Why the board could not reconnect to a work card's session after a restart, by card id.
+let WORK_LOST = {};
 // What a work card's own worktree waits on, by todo id: a plan to approve or a failed gate.
 let WORK_WAITS = {};
 // Todo id -> what its session asks, for one at a menu, an approval or a question.
@@ -318,6 +320,7 @@ function takeWorkflow(body) {
   WFLOW = body.workflow || {};
   WORK_ATTENTION = body.work_attention || {};
   WORK_ERRORS = body.work_errors || {};
+  WORK_LOST = body.work_lost || {};
   WORK_FOLDED = body.work_folded || {};
   WORK_WAITS = body.work_waits || {};
   WORK_CARDS = body.work_cards || {};
@@ -541,6 +544,7 @@ function foldedState(t) {
   const idle = WORK_ATTENTION[t.id], err = WORK_ERRORS[t.id];
   if (workAsk(t)) return { tone: "warn", word: "Waits for you", why: workAsk(t).ask };
   if (t.session_unknown) return { tone: "idle", word: "Checking…", why: "The board has not read the session list yet." };
+  if (!t.running && WORK_LOST[t.id]) return { tone: "warn", word: "Disconnected", why: WORK_LOST[t.id] };
   if (!t.running) return { tone: "ended", word: "Ended", why: "Opening it resumes the conversation." };
   if (err) return { tone: "warn", word: "Retrying", why: `Stopped on an API error, ${apiRetryWhen(err)}.` };
   if (idle) return { tone: "idle", word: `Idle ${ageSpan(idle, "", true)}`, why: `It has sat at its prompt this long. ${IDLE_NOTE}` };

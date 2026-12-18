@@ -515,8 +515,8 @@ class CodexDriver(Emitter):
             raise AgentError(f"{session} holds no Codex conversation to reattach to")
         if not meta.get("home"):
             raise AgentError(
-                f"{session} ran on the terminal's own Codex login, which Pullman no longer uses."
-                " Open it again to go on with it on the account in use"
+                "it ran on the login in ~/.codex, and Pullman uses only Codex accounts added in"
+                " Settings, Accounts"
             )
         kwargs.setdefault("env", meta.get("env"))
         kwargs.update(home=meta.get("home"), opened_at=meta.get("opened_at"))

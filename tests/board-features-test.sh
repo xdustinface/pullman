@@ -2058,6 +2058,11 @@ press("quiet", { workQuiet: "Merged" });
 console.log("quiet folded", rows(), html().includes('data-work-quiet="Merged" aria-expanded="false">At rest · 1 ▸'));
 press("quiet", { workQuiet: "Merged" });
 console.log("quiet shown", rows());
+WORK_LOST = { "6f708192a3b4": "It ran on <another> login." };
+renderWork();
+console.log("lost", rows(), card("6").includes("<i></i>Disconnected</span>"), card("6").includes('<div class="ws lost">It ran on &lt;another&gt; login.</div>'));
+WORK_LOST = {};
+renderWork();
 // Pinned, so the checks below read their full cards rather than their quiet rows.
 const pinQuiet = on => { ["5", "6"].forEach(c => { STATE.todos.find(t => t.id[0] === c).pinned = on; }); renderWork(); };
 pinQuiet(true);
@@ -2198,6 +2203,7 @@ JS
 	expect "hidden true true" "it is drawn only while its tab is picked"
 	expect "stage Planning:1|Building:24|In review:3|Merged:6|Not started:5" "a column per stage, without the empty ones"
 	expect "bar false" "where no card repeats its stage"
+	expect "lost 5 true true" "a card whose session the board could not reconnect to shows in full and says why"
 	expect "quiet 65 true true true" "a card with nothing running, asked or open is a row under an At rest line, which opens its session"
 	expect "quiet folded 5 true" "the line folds that column's rows away"
 	expect "quiet shown 65" "and shows them again"

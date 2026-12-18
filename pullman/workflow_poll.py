@@ -381,6 +381,7 @@ def poll(server) -> dict:
         pr: error["text"] for pr, error in errors.items() if error["needs_you"]
     }
     work_facts = server.board.work_facts()
+    lost = server.drivers.lost({s.name for s in live_sessions})
     return {
         "workflow": snapshot,
         "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
@@ -389,6 +390,12 @@ def poll(server) -> dict:
         # Todo id to what its work session asks, for one at a menu, an approval or a question.
         "work_choosing": work_choosing,
         "work_errors": work_errors,
+        # Todo id to why the board could not reconnect to its work session after a restart.
+        "work_lost": {
+            parsed[0]: reason
+            for name, reason in lost.items()
+            if (parsed := sessions.parse_name(name)) and parsed[1] == sessions.WORK_KIND
+        },
         # Todo ids on a merged or closed card whose work session rests at its prompt but may
         # still run something.
         "work_background": background_work(server, engine, resting, driver_facts, now),
