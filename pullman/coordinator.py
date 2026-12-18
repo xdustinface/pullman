@@ -469,7 +469,7 @@ def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | No
         if typed == wanted or (typed and f"\n{wanted}\n" in f"\n{typed}\n"):
             reports = (t for r, t in said[i + 1 :] if r == conversation_digest.REPORT)
             last = typed == wanted or typed.endswith(f"\n{wanted}")
-            return next(reports, None), i + last
+            return next(reports, None) or None, i + last
     return None, start
 
 

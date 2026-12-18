@@ -78,8 +78,8 @@ def build(cids: list[str], github=None) -> Digest | None:
 def exchange(cid: str, ended_only: bool = False) -> list[tuple[str, str]]:
     """Returns what the person said and what the agent reported at the end of each turn.
 
-    With `ended_only`, a Claude turn still running reports nothing. Raises OSError when the
-    transcript cannot be read.
+    With `ended_only`, a Claude turn still running reports nothing, and one that ended
+    without words reports "". Raises OSError when the transcript cannot be read.
     """
     if agents.of_conversation(cid) == agents.CODEX:
         said = []
@@ -108,6 +108,8 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
             if unclosed and not sent:
                 said.append((REPORT, unclosed))
                 unclosed = ""
+            elif ended_only and not sent and said and said[-1][0] == USER:
+                said.append((REPORT, ""))
             said.append((USER, text))
             continue
         message = rec.get("message")
