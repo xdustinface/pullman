@@ -1374,6 +1374,32 @@ async function refreshConversation(number, pr, force = false) {
   showLinkedThread(number);
 }
 
+// How long the pointer rests on a pull request before it is read ahead, so one crossing the
+// board reads nothing.
+const PR_AHEAD_MS = 120;
+const PR_AHEAD = { number: null, timer: null };
+
+/* Reads the conversation of a pull request the pointer rests on, so opening it need not wait
+   for GitHub. Each head is read once. */
+document.addEventListener("mouseover", ev => {
+  const row = ev.target.closest("[data-pr-open], [data-need-pr], [data-review-open], [data-pull-row]");
+  const { prOpen, needPr, reviewOpen, pullRow } = row ? row.dataset : {};
+  const number = prOpen || needPr || reviewOpen || pullRow || null;
+  if (number === PR_AHEAD.number) return;
+  clearTimeout(PR_AHEAD.timer);
+  PR_AHEAD.number = number;
+  PR_AHEAD.timer = number && setTimeout(readAhead, PR_AHEAD_MS, number);
+});
+
+async function readAhead(number) {
+  const pr = prByNumber(number);
+  if (!pr) return;
+  await refreshConversation(number, pr);
+  const entry = PR_CONV.get(number);
+  // Dropped, so opening the pull request asks again rather than showing an old failure.
+  if (entry && entry.error && !entry.data && String(PRVIEW) !== number) PR_CONV.delete(number);
+}
+
 // GitHub signs a private file's URL anew for each read. A signature expires after a few minutes.
 const unsigned = text => text.replace(/([?&]|&amp;)jwt=[\w.-]+/g, "");
 // A conversation as text to compare.

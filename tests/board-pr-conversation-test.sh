@@ -1196,6 +1196,36 @@ const open = () => {
   await answer("conversation", whole);
   console.log("reopened then", drawn(), "|", waits());
 
+  // Read ahead while the pointer rests on a card or row.
+  const timers = new Map();
+  const real = { setTimeout, clearTimeout };
+  setTimeout = (fn, ms, ...args) => (ms === PR_AHEAD_MS ? timers.set(timers.size + 1, () => fn(...args)).size : real.setTimeout(fn, ms, ...args));
+  clearTimeout = id => { if (!timers.delete(id)) real.clearTimeout(id); };
+  const rest = dataset => {
+    document.listeners.mouseover.forEach(f => f({ target: { closest: sel => (dataset && sel.includes("[data-pr-open]") ? { dataset } : null) } }));
+    return timers.size;
+  };
+  const fire = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
+  const kinds = () => asked.map(a => a.kind).join(" ") || "nothing";
+  STATE = { pulls: [{ number: 412, head_sha: "h1" }, { number: 9, head_sha: "h9" }] };
+  PRVIEW = null; asked = []; PR_CONV.clear();
+  console.log("crossed", rest({ prOpen: "412" }), rest(null), kinds());
+  rest({ prOpen: "412" });
+  console.log("moved inside", rest({ prOpen: "412" }));
+  fire();
+  console.log("rested", kinds());
+  await answer("opening", opening);
+  await answer("conversation", whole);
+  rest(null); rest({ needPr: "412" }); fire();
+  console.log("rested again", kinds());
+  rest({ pullRow: "77" }); fire();
+  console.log("not the board's", kinds());
+  rest({ reviewOpen: "9" }); fire();
+  await answer("opening", {}, false);
+  await answer("conversation", { error: "GitHub did not answer" }, false);
+  console.log("failed ahead", PR_CONV.has("9"));
+  Object.assign(globalThis, real);
+
   // A task ticked before the timeline is there.
   open();
   await answer("opening", opening);
@@ -1233,6 +1263,12 @@ JS
     expect "held failed held true settled" "one that fails says so over what was held"
     expect "reopened conversation held | ann | timeline | Reading what is new" "a page that read it long ago draws that at once, and says so too"
     expect "reopened then whole | ann | timeline | settled" "until the new read lands"
+    expect "crossed 1 0 nothing" "a pointer that only crosses a card reads nothing"
+    expect "moved inside 1" "moving inside it does not start the wait again"
+    expect "rested opening conversation" "one that rests on it reads the conversation before the click"
+    expect "rested again nothing" "and only once per head, whichever row it rests on next"
+    expect "not the board's nothing" "a row of a pull request the board does not hold reads nothing"
+    expect "failed ahead false" "a failed read ahead is forgotten, so opening asks again"
     expect "ticked ticked | ann | Reading the reviews and timeline" "a task of the description can be ticked before the timeline is there"
     expect "overtaken ticked | ann | Reading the reviews and timeline opening conversation" "and a read that began before the tick does not undo it"
     expect "overtaken opening cleared" "nor does an opening that began before it"
