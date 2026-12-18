@@ -343,7 +343,7 @@ const hasLabel = (i, name) => i.labels.some(l => l.name === name);
 function issueSetMenuHTML(menu, item) {
   const { labels, milestones, at, error } = ISSUE_OPTIONS;
   const list = issuesFor(ISSUE_MENU_FOR);
-  if (!at) return `<div class="empty">Reading from GitHub…</div>`;
+  if (!at) return `<div class="empty">${waitLine("Reading from GitHub")}</div>`;
   if (error) return `<div class="empty">${esc(error)}</div>`;
   if (menu === "setlabel") {
     return labels.map(l => item(l.name, issueLabel(l), null, list.every(i => hasLabel(i, l.name)))).join("")

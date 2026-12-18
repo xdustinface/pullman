@@ -1693,6 +1693,15 @@ console.log("escaped", el("review-list").innerHTML.includes("<b>&lt;b&gt;x&lt;/b
 STATE.review_pulls = [];
 renderReviewTab();
 console.log("empty", /Nothing is waiting on your review/.test(el("review-list").innerHTML));
+STATE.panels.review = { name: "review", present: true, ts: null, data: { loading: true } };
+renderReviewTab();
+const asks = html => /class="ghwait"/.test(html);
+console.log("asking", asks(el("review-list").innerHTML), /Nothing is waiting/.test(el("review-list").innerHTML),
+  JSON.stringify(el("review-sum").textContent));
+STATE.panels.review.error = "no token";
+renderReviewTab();
+console.log("review failed", asks(el("review-list").innerHTML), /Nothing is waiting/.test(el("review-list").innerHTML),
+  el("review-list").innerHTML.includes("no token"));
 const opened = [];
 openPRView = n => opened.push(`#${n}`);
 showPRTab = tab => opened.push(tab);
@@ -1708,6 +1717,37 @@ const counts = [{ textContent: "" }];
 document.querySelectorAll = sel => sel === "[data-queue-count]" ? counts : [];
 renderQueueColumns();
 console.log("count", counts[0].textContent > 0);
+const read = STATE.panels.github, pulls = STATE.pulls;
+const column = id => el(id).innerHTML;
+STATE.panels.github = { name: "github", present: true, ts: null, data: { loading: true } };
+STATE.pulls = [];
+const needOfWork = workNeed;
+workNeed = todo => (/rate-limit/.test(todo.title) ? { kind: "plan", ask: "", since: 0 } : null);
+renderQueueColumns();
+console.log("queue asking", el("buckets").classList.contains("asking"), asks(column("mq-wait")),
+  ["b-ready", "b-active", "b-stale"].every(id => column(id) === ""), JSON.stringify(counts[0].textContent));
+console.log("known", /Send rate-limit headers/.test(column("b-needs")));
+const otherNeeds = otherRepoNeeds;
+otherRepoNeeds = () => [{ repo: "cursors", need: { kind: "question", since: 0 }, html: `<div data-other-repo="cursors"></div>` }];
+renderQueueColumns();
+console.log("other repos", column("b-needs").includes('data-other-repo="cursors"'));
+otherRepoNeeds = otherNeeds;
+workNeed = needOfWork;
+STATE.todos = [];
+renderQueueColumns();
+console.log("no claim", JSON.stringify(column("b-needs")));
+STATE.panels.github.error = "not logged in";
+renderQueueColumns();
+console.log("queue failed", el("buckets").classList.contains("asking"), column("b-ready").includes("not logged in"),
+  ["b-needs", "b-active", "b-stale"].every(id => column(id) === ""));
+el("mqq").value = "launch panel";
+renderQueueColumns();
+console.log("failed search", GH_SEARCH.query, /asking GitHub/.test(column("b-ready")));
+el("mqq").value = "";
+STATE.panels.github = read;
+STATE.pulls = pulls;
+renderQueueColumns();
+console.log("queue read", el("buckets").classList.contains("asking"), column("b-ready") !== "");
 STATE.panels.github = { present: false, reason: "not read" };
 renderQueueColumns();
 console.log("count gone", JSON.stringify(counts[0].textContent));
@@ -1724,6 +1764,15 @@ JS
 	expect "open #431 files" "a row opens its pull request on Files changed"
 	expect "back true false none" "and the Merge queue tab brings the columns back"
 	expect "off true false none" "turning To review off while its tab is open brings the merge queue back"
+	expect 'asking true false ""' "before the first answer the tab shows it is asking, not that nothing waits"
+	expect "review failed false false true" "a first answer that failed shows its error, without the wait or a claim"
+	expect 'queue asking true true true ""' "so does the merge queue, with no column called empty and no count"
+	expect "known true" "while a work card that needs you still shows"
+	expect "other repos true" "and so do the asks of the other repos on its host"
+	expect 'no claim ""' "and without one, Needs you does not say nothing needs you"
+	expect "queue failed false true true" "a failed first read ends the wait, shows its error and still calls no column empty"
+	expect "failed search launch panel true" "and a search that matches nothing then still asks GitHub"
+	expect "queue read false true" "the first answer takes the wait away"
 	expect "count true" "the Merge queue tab counts the open pull requests"
 	expect 'count gone ""' "and drops the count once the queue can no longer be read"
 	OUT=$(draw_review '?fixture=1&features=github')

@@ -507,12 +507,16 @@ let PR_HISTORY_HEAD = null;
 
 async function refreshHistory(pr) {
   const host = el("pv-history");
-  if (!host || !pr) return;
+  if (!host) return;
+  if (!pr) {
+    if (!PR_HISTORY_HEAD) host.innerHTML = pullsPending() ? waitBlock("Reading the commits") : NO_PULL;
+    return;
+  }
   const number = String(pr.number);
   const key = `${number}:${(pr.local_head || {}).sha || ""}:${(pr.remote_head || {}).sha || ""}`;
   if (key === PR_HISTORY_HEAD) return;
   PR_HISTORY_HEAD = key;
-  if (!host.innerHTML) host.innerHTML = `<div class="empty">Reading the commits…</div>`;
+  if (!host.innerHTML || host.innerHTML === NO_PULL) host.innerHTML = waitBlock("Reading the commits");
   let body;
   try {
     if (FIXTURE) body = { commits: ((FIXTURE_STATE && FIXTURE_STATE.pr_commits) || {})[number] || null, limit: 30 };
@@ -568,7 +572,7 @@ function renderStack(number) {
   const host = el("pv-stack");
   if (!host) return;
   if (!pull) {
-    host.innerHTML = `<div class="empty">This pull request is not in the board's current read.</div>`;
+    host.innerHTML = pullsPending() ? waitLine("Reading") : NO_PULL;
     return;
   }
   const { root, tree, depthOf } = stackAround(pull);
@@ -617,10 +621,11 @@ function toggleStale() {
   renderMergeQueue();
 }
 
+// `count` is null until the pull requests have been read.
 function renderStaleToggle(count) {
   el("buckets").classList.toggle("nostale", STALE_HIDDEN);
   renderShowToggle("stale-toggle", !STALE_HIDDEN, "Stale", count, STALE_HIDDEN
-    ? `Show the stale column, ${count} pull request${count === 1 ? "" : "s"} in it`
+    ? `Show the stale column${count == null ? "" : `, ${count} pull request${count === 1 ? "" : "s"} in it`}`
     : "Hide the stale column and give its width to the other columns");
 }
 
@@ -628,7 +633,7 @@ function renderStaleToggle(count) {
    without pressing it. */
 function renderShowToggle(id, shown, label, count, title) {
   const btn = el(id);
-  btn.innerHTML = `<span class="cbox" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.6 9.6 3.6"/></svg></span>${label} <span class="mono">${count}</span>`;
+  btn.innerHTML = `<span class="cbox" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.6 9.6 3.6"/></svg></span>${label} <span class="mono">${count ?? ""}</span>`;
   btn.title = title;
   btn.setAttribute("aria-checked", String(shown));
 }
@@ -645,15 +650,12 @@ function renderReviewTab() {
   const scores = searchScores(el("rq").value || "", all);
   const pulls = !scores ? all
     : all.filter(p => scores.has(p.number)).sort((a, b) => scores.get(b.number) - scores.get(a.number));
-  el("review-sum").textContent = data.loading
-    ? "Asking which pull requests need your review…"
+  el("review-sum").textContent = data.loading ? ""
     : `${all.length} pull request${all.length === 1 ? "" : "s"} by other people ${all.length === 1 ? "waits" : "wait"} on your review`;
   let html = panelNotes(rv);
-  if (data.loading) {
-    html += `<div class="note"><b>Running the review command.</b> `
-      + `It reads every open pull request, so it can take a while.</div>`;
-  }
-  html += pulls.length
+  html += data.loading
+    ? rv.error ? "" : waitBlock("Asking which pull requests need your review", "This reads every open pull request, so it can take a while.")
+    : pulls.length
     ? stableOrder("toreview", pulls).map(p => reviewRowHTML(p, why[String(p.number)] || "")).join("")
     : scores
       ? `<div class="empty">Nothing waiting on your review matches that.</div>`
@@ -706,12 +708,27 @@ function renderMergeQueue() {
   renderWork();
 }
 
+/* The queue before GitHub has answered once. Only the work cards and other repos' asks under
+   Needs you are known, so no column says it is empty. `#mq-wait` shows only while `#buckets` is `asking`. */
+function drawQueueWait(readyHtml, needs) {
+  document.querySelectorAll("[data-queue-count]").forEach(n => { n.textContent = ""; });
+  for (const column of ["needs", "ready", "active", "stale"]) el(`c-${column}`).textContent = "";
+  renderStackedToggle(0);
+  renderStaleToggle(null);
+  el("b-needs").innerHTML = needs.length ? needsColumn(needs) : "";
+  writeTexts(el("b-ready"), readyHtml);
+  el("b-active").innerHTML = el("b-stale").innerHTML = "";
+  el("mq-wait").innerHTML = waitBlock("Asking GitHub for the open pull requests");
+}
+
 function renderQueueColumns() {
   const gh = panel("github");
   el("mq-caveat").textContent = gh.present ? verdictCaveat() : "";
   el("mq-why").hidden = !el("mq-caveat").textContent;
   if (el("mq-why").hidden) el("mq-caveat").hidden = true;
-  el("mq-fresh").innerHTML = panelChip(gh);
+  const unread = pullsRead() !== "read";
+  el("mq-fresh").innerHTML = unread ? "" : panelChip(gh);
+  el("buckets").classList.toggle("asking", pullsPending());
   if (!gh.present) {
     el("b-ready").innerHTML = "";
     el("b-active").innerHTML = "";
@@ -799,6 +816,21 @@ function renderQueueColumns() {
 
   const wscores = todoScores((el("mqq") || {}).value || "");
   const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)));
+  const asks = needs.concat(otherRepoNeeds());
+  let readyHtml = panelNotes(gh);
+  // Nothing on the board matched in any column, so GitHub is asked. Checked against
+  // the score map, or a pull request in Stale would still send the reader to GitHub.
+  const query = ((el("mqq") || {}).value || "").trim();
+  // A matching work card under Needs you counts as the board answering.
+  const workMatched = needs.some(i => i.todo);
+  if (!pullsPending() && scores && scores.size === 0 && query && !workMatched) {
+    ghSearchFor(query);
+    readyHtml += ghResultsHTML(query);
+  } else if (GH_SEARCH.state !== "idle") {
+    GH_SEARCH = { query: "", state: "idle", results: [], open: null };
+    clearTimeout(GH_SEARCH_TIMER);
+  }
+  if (unread) { drawQueueWait(readyHtml, asks); return; }
   const ready = green.filter(p => readyNumbers.has(p.number))
     .sort((a, b) => (a.behind_trunk ?? 1e9) - (b.behind_trunk ?? 1e9) || a.number - b.number);
 
@@ -808,7 +840,6 @@ function renderQueueColumns() {
   // The column holds the workflow cards too, so they count.
   el("c-ready").textContent = shown.settled.length + shown.green.length + merged.length + shown.rest.length;
   el("c-active").textContent = shown.active.length;
-  const asks = needs.concat(otherRepoNeeds());
   el("c-needs").textContent = asks.length;
   // This repo's count on the bar follows its own asks.
   if (HOSTED) drawSysbar();
@@ -816,25 +847,8 @@ function renderQueueColumns() {
   el("c-stale").textContent = shown.stale.length;
   renderStaleToggle(shown.stale.length);
 
-  let readyHtml = panelNotes(gh);
-  if (data.loading) {
-    readyHtml += `<div class="note"><b>Asking GitHub for the open pull requests.</b> `
-      + `This takes a few seconds on a busy repo and never blocks the rest of the board.</div>`;
-  }
   const empty = !merged.length && !shown.settled.length && !shown.green.length
     && !(coordinating && shown.rest.length);
-  // Nothing on the board matched in any column, so GitHub is asked. Checked against
-  // the score map, or a pull request in Stale would still send the reader to GitHub.
-  const query = ((el("mqq") || {}).value || "").trim();
-  // A matching work card under Needs you counts as the board answering.
-  const workMatched = needs.some(i => i.todo);
-  if (scores && scores.size === 0 && query && !workMatched) {
-    ghSearchFor(query);
-    readyHtml += ghResultsHTML(query);
-  } else if (GH_SEARCH.state !== "idle") {
-    GH_SEARCH = { query: "", state: "idle", results: [], open: null };
-    clearTimeout(GH_SEARCH_TIMER);
-  }
   if (scores) {
     if (empty && !(scores.size === 0 && query && !workMatched)) {
       readyHtml += workMatched

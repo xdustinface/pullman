@@ -282,6 +282,30 @@ function panelChip(p) {
   return `<span class="chip ${stale ? "warn" : ""} mono"${key}>as of ${ageSpan(p.ts, "", true)} ago</span>`;
 }
 
+/* The app icon's fan of pull request cards, its front card moving to the back over and over.
+   `--at` starts it where the clock says, so a redraw does not jump back to the first card. */
+const FAN_MS = 3000;
+function fan() {
+  const card = `<i><svg viewBox="0 0 16 16"><path d="${REF_STATES.open[2]}"/></svg></i>`;
+  return `<span class="fan" style="--at:-${Date.now() % FAN_MS}ms" aria-hidden="true">${card.repeat(3)}</span>`;
+}
+
+/* What an empty place shows while its data is read. `what` says what is read: `waitBlock`
+   for a whole panel, with `more` under it, and `waitLine` within a line of text. */
+const waitBlock = (what, more = "") =>
+  `<div class="ghwait">${fan()}<b>${what}</b>${more ? `<span>${more}</span>` : ""}</div>`;
+const waitLine = what => `<span class="ghwait line">${fan()}${what}</span>`;
+
+// How the first read of the pull requests stands. A failed one is retried, so the panel
+// still says `loading` then.
+const pullsRead = () => {
+  const gh = panel("github");
+  return !(gh.data || {}).loading ? "read" : gh.error ? "failed" : "asking";
+};
+// Whether a pull request the board lacks may still come from that read.
+const pullsPending = () => pullsRead() === "asking";
+const NO_PULL = `<div class="empty">This pull request is not in the board's current read.</div>`;
+
 /* Every panel in the snapshot by name, nested pool panels included, with the host's machine
    panels in place of the board's. */
 function panelsByName() {

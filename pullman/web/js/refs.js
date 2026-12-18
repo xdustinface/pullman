@@ -254,7 +254,7 @@ const REF_POP = { key: null, link: null, at: null, timer: 0, next: null, dismiss
 
 /* The popup's content for `key`. `card` is what `/api/ref` answered, or null before it has. */
 function refCardHTML(key, card, failed) {
-  if (!card) return failed ? `<p class="t-mut">GitHub did not answer.</p>` : `<div class="wait"><i></i><i></i><i></i></div>`;
+  if (!card) return failed ? `<p class="t-mut">GitHub did not answer.</p>` : waitLine("Asking GitHub");
   const pr = refOnBoard(key);
   const state = refState(key) || card.state;
   const [owner, repo] = card.repo.split("/");

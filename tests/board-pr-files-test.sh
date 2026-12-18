@@ -361,6 +361,13 @@ fetch = async (url, opts) => {
   PRVIEW = "999999";
   renderPRFiles(true);
   console.log("unknown", pane.innerHTML.includes("not in the board's current read"), pane.innerHTML.includes("docs/a.md"));
+  STATE.panels.github.error = null;
+  STATE.panels.github.data.loading = true;
+  renderPRFiles(true);
+  console.log("pending", /class="ghwait"/.test(pane.innerHTML), pane.innerHTML.includes("current read"));
+  STATE.panels.github.error = "gh: not logged in";
+  renderPRFiles(true);
+  console.log("failed", /class="ghwait"/.test(pane.innerHTML), pane.innerHTML.includes("current read"));
 })();
 JS
 )
@@ -420,6 +427,8 @@ JS
 	expect "closed false 3" "a read that ends after the view closed still settles"
 	expect "ahead true true true" "files GitHub answered for another head are read again after a minute, or at once when the board's head moves"
 	expect "unknown true false" "a pull request outside the board's read says so instead of showing another one's files"
+	expect "pending true false" "before the board has read its pull requests, one it lacks is still awaited"
+	expect "failed false true" "but no longer once that read has failed"
 fi
 
 section "the file tree's layout"

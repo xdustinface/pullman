@@ -534,8 +534,6 @@ button { font: inherit; color: inherit; }
 .refcard .foot .pvav { width: 16px; height: 16px; margin-right: 5px; font-size: 9px; vertical-align: middle; }
 .refcard .foot b { color: var(--ink); }
 .refcard .foot .pvbot { margin-left: 5px; }
-.refcard .wait i { display: block; width: 90%; height: 9px; margin: 6px 0; border-radius: 4px; background: var(--surf3); }
-.refcard .wait i:first-child { width: 40%; }
 
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--idle); flex: none; }
 .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); }
@@ -1843,6 +1841,12 @@ div.agworkh:hover { background: none; }
    minimum and one unwrappable line would widen its whole column. */
 .buckets { display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
+/* Over every column but Needs you, whose work cards are known before GitHub answers. */
+#mq-wait { display: none; }
+.buckets.asking { position: relative; }
+.buckets.asking #mq-wait { position: absolute; inset: 32px 0 0; grid-column-start: 2; display: grid; place-items: center;
+  padding-bottom: 12vh; pointer-events: none; }
+.buckets.asking .bucket:not(.needs) { border-color: transparent; }
 /* Removed from the grid, so the other columns take its width. */
 .buckets.nostale { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr); }
 .buckets.nostale .bucket.stale { display: none; }
@@ -2181,6 +2185,41 @@ div.agworkh:hover { background: none; }
   background: var(--surf); box-shadow: var(--shadow-lg); font-size: 12.5px; z-index: 300;
 }
 .toast.bad { border-color: var(--bad); color: var(--bad); }
+/* Shown while GitHub is asked: the app icon's fan, its front card moving to the back, and
+   what is being read. Each card plays the same loop a third apart. */
+.fan { position: relative; isolation: isolate; display: inline-block; flex: none; width: 1em; height: 1em; font-size: 76px;
+  --front: var(--surf); --mid: color-mix(in srgb, var(--accent) 42%, var(--surf)); --back: var(--accent); --glyph: var(--accent); }
+[data-theme="night"] .fan { --front: var(--ink); --mid: color-mix(in srgb, var(--accent) 60%, var(--surf));
+  --back: color-mix(in srgb, var(--accent) 32%, var(--surf)); --glyph: color-mix(in srgb, var(--accent) 35%, var(--canvas)); }
+.fan i { position: absolute; left: 24%; top: 12%; width: 50%; height: 68%; display: grid; place-items: center; border-radius: 13% / 10%;
+  box-shadow: 0 .04em .1em rgba(0, 0, 0, .22), inset 0 0 0 .014em color-mix(in srgb, var(--ink) 16%, transparent);
+  transform-origin: 50% 62%; animation: fan 3s cubic-bezier(.6, 0, .25, 1) var(--at, 0s) infinite; }
+/* The resting place of each card, all that shows with reduced motion. */
+.fan i:nth-child(1) { z-index: 3; transform: translate(16%, -5%) rotate(12deg); background: var(--front); color: var(--glyph); }
+.fan i:nth-child(2) { z-index: 1; transform: translate(-17%, 7%) rotate(-16deg); background: var(--back); color: transparent;
+  animation-delay: calc(var(--at, 0s) - 1s); }
+.fan i:nth-child(3) { z-index: 2; transform: rotate(-3deg); background: var(--mid); color: transparent;
+  animation-delay: calc(var(--at, 0s) - 2s); }
+.fan svg { width: 78%; fill: currentColor; }
+@keyframes fan {
+  0%, 18% { transform: translate(16%, -5%) rotate(12deg); background: var(--front); color: var(--glyph); z-index: 3; }
+  26% { transform: translate(78%, -14%) rotate(24deg); background: var(--front); color: var(--glyph); z-index: 3; }
+  26.1% { z-index: 1; }
+  33.3%, 55% { transform: translate(-17%, 7%) rotate(-16deg); background: var(--back); color: transparent; z-index: 1; }
+  66.6%, 84% { transform: translate(0, 0) rotate(-3deg); background: var(--mid); color: transparent; z-index: 2; }
+  92% { z-index: 3; }
+  100% { transform: translate(16%, -5%) rotate(12deg); background: var(--front); color: var(--glyph); z-index: 3; }
+}
+@media (prefers-reduced-motion: reduce) { .fan i { animation: none; } }
+.ghwait { display: grid; justify-items: center; gap: 4px; padding: 32px 16px; text-align: center; font-size: 12px; color: var(--mut); }
+.ghwait .fan { margin-bottom: 8px; }
+.ghwait b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.ilist > .ghwait, .pvnarrow > .ghwait { padding-top: 16vh; }
+.ghwait.line { display: inline-flex; align-items: center; gap: 8px; padding: 0; font-size: 12.5px; }
+.ghwait.line .fan { margin: 0; font-size: 20px; }
+.ghwait.line .fan i { box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 30%, transparent); }
+/* Too small to read there. */
+.ghwait.line .fan svg { display: none; }
 .empty { padding: 16px 8px; text-align: center; color: var(--faint); font-size: 11.5px; line-height: 1.5; }
 .boot { display: grid; place-items: center; height: 100vh; color: var(--mut); font-size: 13px; text-align: center; }
 
@@ -2383,7 +2422,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pvmeta { display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap;
   font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
-.pvmeta > :first-child:not(.stblock), #pv-branch { color: var(--accent); font-weight: 600; }
+.pvmeta > :first-child:not(.stblock, .ghwait), #pv-branch { color: var(--accent); font-weight: 600; }
 /* A status as GitHub's solid block. Each palette's `--bad-ink` is the ink for its status colours. */
 .stblock { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px;
   border-radius: var(--r-sm); background: var(--idle); color: var(--bad-ink); font: 600 12.5px var(--ui); }

@@ -636,6 +636,22 @@ renderPRView();
   el("pv-timeline").innerHTML = "";
   drawConversation("412");
   console.log("no issues", /no answer/.test(el("pv-issues").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
+  const gh = STATE.panels.github, pulls = STATE.pulls;
+  const labels = (over, list) => {
+    STATE.panels.github = { ...gh, ...over };
+    STATE.pulls = list;
+    renderPRView();
+    return el("pv-labels").innerHTML.replace(/<[^>]+>/g, "");
+  };
+  const commits = [];
+  Object.defineProperty(el("pv-history"), "innerHTML", { get: () => commits.at(-1) || "", set: html => commits.push(html) });
+  PR_HISTORY_HEAD = null;
+  el("pv-conv").innerHTML = "a comment being typed";
+  const unread = { ts: null, error: null, data: { ...gh.data, loading: true } };
+  console.log("labels", [labels(unread, []), labels({ ...unread, error: "gh is down" }, []),
+    labels({}, pulls.map(p => ({ ...p, labels: ["perf"] })))].join(" | "));
+  console.log("pane kept", el("pv-conv").innerHTML === "a comment being typed");
+  console.log("commits", commits.slice(0, 3).map(html => /class="ghwait"/.test(html) ? "wait" : html === NO_PULL ? "none" : "list").join(" "));
 })();
 JS
     }
@@ -663,6 +679,9 @@ JS
     expect 'bodies <div class="md gh" data-body="C9"><p>as rendered</p></div> <div class="md gh"><p><strong>md</strong></p></div>' \
         "a text is drawn as GitHub rendered it, and from markdown only without that"
     expect "no issues true true" "a failed read of the linked issues leaves the timeline drawing"
+    expect "labels Reading | None yet. | perf" "the labels stop waiting once the board's read fails, and fill in when a later one succeeds"
+    expect "pane kept true" "filling them in leaves a comment being typed alone"
+    expect "commits wait none wait" "the Commits tab waits again once a later read brings the pull request"
 
     fold_rounds() {
         page_js - --search '?fixture=1' 2>&1 <<'JS'
@@ -1124,18 +1143,18 @@ JS
     }
     OUT=$(draw_opening)
     expect "asked opening conversation" "a first read asks for the opening beside the whole conversation"
-    expect "early early | ann | Reading the reviews and timeline… null" "the description and reviewers show while the timeline is read"
+    expect "early early | ann | Reading the reviews and timeline null" "the description and reviewers show while the timeline is read"
     expect "then whole | ann | timeline" "and the whole read replaces them"
     expect "again conversation" "a read after a whole one asks for no opening"
     expect "late whole | ann | timeline" "an opening that lands after the whole read is dropped"
-    expect "no opening Reading the description… | Reading… | Reading the reviews and timeline…" "an opening that cannot be read says nothing"
+    expect "no opening Reading the description | Reading | Reading the reviews and timeline" "an opening that cannot be read says nothing"
     expect "no opening then whole | ann | timeline" "and the whole read draws as ever"
     expect "cut off early | ann | The reviews and timeline could not be read: GitHub did not answer." "a timeline that cannot be read leaves the description"
     expect "cut off then opening conversation early | ann | The reviews and timeline could not be read: GitHub did not answer." "also over the next try, which reads the opening again"
     expect "edited edited" "and the newer opening replaces the held one"
     expect "left other" "an opening that lands after another pull request was opened draws nothing there"
-    expect "ticked ticked | ann | Reading the reviews and timeline…" "a task of the description can be ticked before the timeline is there"
-    expect "overtaken ticked | ann | Reading the reviews and timeline… opening conversation" "and a read that began before the tick does not undo it"
+    expect "ticked ticked | ann | Reading the reviews and timeline" "a task of the description can be ticked before the timeline is there"
+    expect "overtaken ticked | ann | Reading the reviews and timeline opening conversation" "and a read that began before the tick does not undo it"
     expect "overtaken opening cleared" "nor does an opening that began before it"
 fi
 

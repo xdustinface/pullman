@@ -1562,19 +1562,21 @@ function drawConversation(number) {
     ? `${pvWho({ author, bot: opening && opening.bot })} opened this pull request ${pvAgo(created)}<span class="sp"></span><span class="chip">Author</span>`
     : "<b>Description</b>") + pvMore(description);
   writeTexts(el("pv-desc-body"), description && (pvSaid(description) || TEXT_EDITING.has(description.id)) ? pvText(description)
+    : !description && !conv && !(entry && entry.error) ? waitBlock("Reading the description")
     : `<div class="empty">${description ? "This pull request has no description."
       // The page is read from disk, so it can be newer than the board process behind it.
       : conv ? "The running board is older than this page and sent no description. Restart the board to read it."
-      : entry && entry.error ? "The description could not be read." : "Reading the description…"}</div>`);
+      : "The description could not be read."}</div>`);
   const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
-    : !conv ? `<div class="pvtlnote">Reading the reviews and timeline…</div>` : "";
+    : !conv ? `<div class="pvtlnote">${waitLine("Reading the reviews and timeline")}</div>` : "";
   writeTexts(host, note + (conv ? roundsHTML(number, conv, pr) : ""));
   const reviewers = (opening && opening.reviewers) || [];
   el("pv-reviewers").innerHTML = reviewers.map(r => {
     const [tone, glyph, title] = PV_STANDING[r.state] || PV_STANDING.COMMENTED;
     return `<div class="pvsr">${pvAvatar(r.author, r.bot, "xs")}<span class="nm">${esc(r.author)}</span>${pvBot(r.bot)}`
       + `<span class="sp"></span><span class="t-${tone}" title="${title}">${pvIcon(PV_GLYPH[glyph])}</span></div>`;
-  }).join("") || `<div class="t-mut">${opening ? "No reviews yet." : "Reading…"}</div>`;
+  }).join("") || (opening || (entry && entry.error)
+    ? `<div class="t-mut">${opening ? "No reviews yet." : "The reviewers could not be read."}</div>` : waitLine("Reading"));
   drawThreadBar(conv);
   putCaret(caret);
 }
@@ -1583,11 +1585,21 @@ function drawConversation(number) {
    threads, comments and events under it, with reviewers, labels, linked issues
    and the stack beside it. The stack is drawn on every visit, since merging a
    parent re-points its child at the trunk. */
+// Draws the labels and the stack, which come from the board's read of the pull requests.
+function drawPullSide(number) {
+  const pr = prByNumber(number);
+  el("pv-conv").dataset.pulls = pullsRead();
+  const labels = (pr && pr.labels) || [];
+  el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
+    || (!pr && pullsPending() ? waitLine("Reading") : `<div class="t-mut">None yet.</div>`);
+  renderStack(number);
+}
+
 async function renderConversation(number) {
   const host = el("pv-conv");
   if (!host) return;
-  const pr = prByNumber(number);
-  if (host.dataset.built !== number) {
+  const fresh = host.dataset.built !== number;
+  if (fresh) {
     host.dataset.built = number;
     // Kept when the linked issues fail and clear `built`, so the timeline still draws.
     host.dataset.conv = number;
@@ -1602,7 +1614,7 @@ async function renderConversation(number) {
       <aside class="pvside">
         <section><h4>Reviewers</h4><div id="pv-reviewers"></div></section>
         <section><h4>Labels</h4><div class="pvchips" id="pv-labels"></div></section>
-        <section><h4>Linked issues</h4><div id="pv-issues"><div class="t-mut">Reading…</div></div></section>
+        <section><h4>Linked issues</h4><div id="pv-issues">${waitLine("Reading")}</div></section>
         <section><h4>Stack</h4><div id="pv-stack"></div></section>
       </aside>
     </div>`;
@@ -1611,25 +1623,23 @@ async function renderConversation(number) {
     host.oninput = reviewInput;
     host.onchange = ev => taskChange(ev);
     drawConversation(number);
-    try {
-      const detail = await prDetail(number);
-      if (String(PRVIEW) !== number) return;
-      const issues = (detail.issues || []).map(i => `<div class="pvsr">${markRefs(extLink(i.url, `class="pvlink"`,
-        `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`))}</div>`);
-      el("pv-issues").innerHTML = issues.length
-        ? issues.join("") + `<div class="t-faint">Closes when this merges.</div>`
-        : `<div class="t-mut">No linked issues.</div>`;
-    } catch (err) {
-      if (String(PRVIEW) !== number) return;
-      // Read again on the next visit, since the failure may have been passing.
-      host.dataset.built = "";
-      el("pv-issues").innerHTML = `<div class="t-mut">${esc(String(err.message || err))}</div>`;
-    }
   }
-  const labels = (pr && pr.labels) || [];
-  el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
-    || `<div class="t-mut">None yet.</div>`;
-  renderStack(number);
+  drawPullSide(number);
+  if (!fresh) return;
+  try {
+    const detail = await prDetail(number);
+    if (String(PRVIEW) !== number) return;
+    const issues = (detail.issues || []).map(i => `<div class="pvsr">${markRefs(extLink(i.url, `class="pvlink"`,
+      `<span class="mono">#${esc(i.number)}</span> ${esc(i.title || "")}`))}</div>`);
+    el("pv-issues").innerHTML = issues.length
+      ? issues.join("") + `<div class="t-faint">Closes when this merges.</div>`
+      : `<div class="t-mut">No linked issues.</div>`;
+  } catch (err) {
+    if (String(PRVIEW) !== number) return;
+    // Read again on the next visit, since the failure may have been passing.
+    host.dataset.built = "";
+    el("pv-issues").innerHTML = `<div class="t-mut">${esc(String(err.message || err))}</div>`;
+  }
 }
 
 /* The PR view's check strip, and the Checks tab's list grouped by workflow. Written
@@ -1641,13 +1651,15 @@ function renderPRChecks(list) {
   const flows = [...new Set(list.map(c => c.workflow || "Checks"))];
   const shown = PR_TAB === "checks";
   const busy = busyRuns(list);
-  const sig = JSON.stringify([key, list, shown, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
+  const pending = !list.length && pullsPending();
+  const sig = JSON.stringify([key, list, shown, pending, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
   if (strip.dataset.sig === sig) return;
   strip.dataset.sig = sig;
   strip.innerHTML = checksStrip(list, key);
   if (!shown) return;
   if (!list.length) {
-    pane.innerHTML = `<div class="pvnarrow"><div class="empty">No checks have reported on this pull request.</div></div>`;
+    pane.innerHTML = `<div class="pvnarrow">${pending ? waitBlock("Reading the checks from GitHub")
+      : `<div class="empty">No checks have reported on this pull request.</div>`}</div>`;
     return;
   }
   const counts = checkCounts(list);
@@ -2045,7 +2057,7 @@ function renderPRView() {
       ? pr.state === "MERGED" ? "merged, the card stays until you remove it"
         : "closed, the card leaves once its sessions are idle for 10 minutes"
       : [verdictWord(pr), behind].filter(Boolean).join(" · ")
-    : "this pull request is not in the board's current read";
+    : pullsPending() ? "asking GitHub for this pull request" : "this pull request is not in the board's current read";
 
   // Built once per pull request, then only the text is updated. Rebuilding would
   // destroy the terminal mounted inside.
@@ -2137,6 +2149,9 @@ function renderPRView() {
   // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
   if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr) + diffBlocks(pr);
+  // Only the labels and stack, since a full redraw would take the caret out of a comment being typed.
+  const drawnAt = el("pv-conv").dataset.pulls;
+  if (drawnAt && drawnAt !== pullsRead()) drawPullSide(String(PRVIEW));
   renderPRChecks(gone ? [] : (pr && pr.check_list) || []);
   renderPRTabs(pr);
   // Redrawn on every poll, since samples keep arriving while the view is open.

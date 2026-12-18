@@ -285,13 +285,13 @@ function renderPulls() {
     html = `<div class="note"><b>The pull requests could not be read.</b> ${esc(PULLS.error)}
       <button class="rbtn tiny" data-pull-page="${PULLS.page}">Try again</button></div>`;
   } else if (PULLS.state === "loading" && !PULLS.rows.length) {
-    html = `<div class="empty">Asking GitHub…</div>`;
+    html = waitBlock("Asking GitHub for the pull requests");
   } else if (!PULLS.rows.length) {
     html = `<div class="empty">No pull requests match these filters.</div>`;
   } else {
     html = PULLS.rows.map(r => pullRowHTML(r, PULLS.open === r.number)).join("") + pagerHTML(PULLS.page, PULLS.pages);
   }
-  list.classList.toggle("reading", PULLS.state === "loading");
+  list.classList.toggle("reading", PULLS.state === "loading" && PULLS.rows.length > 0);
   issueWrite(list, html);
 }
 
