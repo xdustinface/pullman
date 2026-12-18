@@ -82,10 +82,16 @@ check("and keeps a limit column when no account has a limit, since `repeat(0)` i
   unread.includes('style="--limits:1"'), unread);
 const both = [...views.map(v => ({ ...v, vendor: "Claude" })),
   { ...view("codex", "one@example.com", [limit("Weekly", 95)]), vendor: "Codex" }, { ...view("codex-1", "three@example.com", []), vendor: "Codex" }];
-watch = accountWatchText({ offers: [offer, { provider: "codex", in_use: "codex", why: "it used 95% of its weekly limit", model: null, account: "codex-1" }], cut_off: {} }, both);
+const codexOffer = { provider: "codex", in_use: "codex", why: "it used 95% of its weekly limit", model: null, account: "codex-1" };
+watch = accountWatchText({ offers: [offer, codexOffer], cut_off: {} }, both);
 check("each provider gets its own offer, which says whose account it is about",
   watch.lines[0].startsWith("Claude, one@example.com used ") && watch.lines[1].startsWith("Codex, one@example.com used ")
     && watch.offers.map(o => o.to.id).join() === "claude-1,codex-1", JSON.stringify(watch));
+ACCOUNT_WATCH = { offers: [offer, codexOffer], cut_off: {} };
+const claudeList = accountPanel([claude], 1000);
+check("a provider's list says only what is about its own accounts",
+  claudeList.includes("one@example.com used 93%") && !claudeList.includes("95%") && !claudeList.includes("the account in use"),
+  claudeList);
 
 // A unit per provider, so neither hides the other.
 const codexView = extra => ({ ...view("codex", "three@example.com", [limit("Weekly", 6)], extra), active: true });

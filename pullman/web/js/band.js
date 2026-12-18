@@ -473,7 +473,10 @@ function accountHoverHTML(id) {
 
 function accountPanel(providers, t) {
   const busy = !!(ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed);
-  const watch = accountWatchText(ACCOUNT_WATCH, providers.flatMap(p => p.views));
+  // Another provider's offer would name an account this list does not hold.
+  const ids = new Set(providers.map(p => p.id));
+  const mine = ACCOUNT_WATCH && { ...ACCOUNT_WATCH, offers: (ACCOUNT_WATCH.offers || []).filter(o => ids.has(o.provider)) };
+  const watch = accountWatchText(mine, providers.flatMap(p => p.views));
   const move = accountMoveText(ACCOUNT_MOVE);
   const keys = limitKeys(providers.flatMap(p => p.views));
   // CSS `repeat()` rejects a count of 0, which would drop the table's whole grid.
