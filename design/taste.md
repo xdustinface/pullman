@@ -30,7 +30,7 @@ Follow the design-variations rule for running a round. In Pullman, record the re
 - Cards stretched across the full width with their content at the left: "a bit weird". A single list gets rows, or cards at their usual width.
 - A paragraph of prose with linked numbers in it where a few short facts would do: "still a hard read". Leave out commit hashes and the repo's name.
 - A page held to a narrow reading column: "why is it not full width?". Only running text keeps a line limit, and wide rows line up in columns.
-- Buttons used every day (App runner, Park) behind a ⋯ overflow menu. Keep them in sight. A menu is only for things opened now and then, such as the PR's drawers.
+- Buttons used every day in the PR view (App runner, Park) behind a ⋯ overflow menu. Keep them in sight. A menu is only for things opened now and then, such as the PR's drawers. A work card is the exception: its Park lives in its ⋯ menu, as asked for in `work-cards-3/`.
 
 ## Needs a reason
 

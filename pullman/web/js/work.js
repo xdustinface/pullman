@@ -13,31 +13,20 @@ const WORK_UNFOLDED = new Set();
 // The cards whose prompt shows whole rather than in two lines.
 const WORK_PROMPTS_OPEN = new Set();
 
-/* Each stage's name and its step on the bar, 0 for one that has no bar. */
+/* Each stage's name. */
 const WORK_STAGES = {
-  plan: ["Planning", 1],
-  build: ["Building", 2],
-  review: ["In review", 3],
-  merged: ["Merged", 4],
-  talk: ["Questions and research", 0],
-  saved: ["Not started", 0],
+  plan: "Planning",
+  build: "Building",
+  review: "In review",
+  merged: "Merged",
+  talk: "Questions and research",
+  saved: "Not started",
 };
 
 /* The card's key in `WORK_STAGES`. A board server older than the page sends no stages. */
 function workStage(t) {
   const stage = (WORK_CARDS[t.id] || {}).stage;
   return WORK_STAGES[stage] ? stage : t.session ? "talk" : "saved";
-}
-
-function stageBar(t) {
-  const stage = workStage(t);
-  const [word, at] = WORK_STAGES[stage];
-  if (!at) return "";
-  const steps = [1, 2, 3, 4].map(i =>
-    `<i class="${i < at || stage === "merged" ? "on" : i === at ? "at" : ""}"></i>`).join("");
-  const waits = stage === "plan" && (WORK_WAITS[t.id] || {}).plan;
-  return `<span class="stg s-${stage}${waits ? " waits" : ""}" title="Plan, build, review, merge">`
-    + `<span class="sb" aria-hidden="true">${steps}</span><span>${word}</span></span>`;
 }
 
 /* The card's session state as a tone and words, which may hold a live age. A finished
@@ -50,25 +39,34 @@ function workState(t) {
   return state.tone === "ended" ? { ...state, word: "At rest" } : state;
 }
 
-/* The session's state, then the stage when the columns do not already say it. */
+/* The session's state, with the model it last answered with at the right. */
 function workStateLine(t) {
   const { tone, word, why } = workState(t);
   return `<div class="wst"><span class="sdot ${tone}"${why ? ` title="${esc(why)}"` : ""}><i></i>${word}</span>`
-    + `${workShows("stage") && workBy() !== "stage" ? stageBar(t) : ""}</div>`;
+    + `${workShows("model") ? workModel(t) : ""}</div>`;
 }
 
 const isOpenPR = p => p.state === "open" || p.state === "draft";
 
-/* What an open pull request is up to, in a word or two, with its tone. */
-function workPRWord(p) {
-  if (p.state === "draft") return ["draft", "t-mut"];
-  const pr = prByNumber(p.number) || {};
-  if (pr.mergeable === "CONFLICTING") return ["conflicts", "t-bad"];
-  if (pr.checks === "failed") return ["checks fail", "t-bad"];
-  if (pr.checks === "running") return ["checks run", "t-warn"];
-  if (pr.review === "CHANGES_REQUESTED") return ["changes asked", "t-warn"];
-  if (pr.review === "APPROVED") return ["approved", "t-ok"];
-  return ["to review", "t-mut"];
+/* The one thing an open pull request waits on now, from the steps its card in the merge queue
+   shows, as a tone and words: the first problem, else review, else "Ready to merge". A pull
+   request the board has not read says only that it is open. */
+function workPRStatus(p) {
+  if (p.state === "draft") return ["idle", "Draft"];
+  const pr = prByNumber(p.number);
+  if (!pr) return ["idle", "Open"];
+  const steps = cardSteps(pr), step = key => steps.find(s => s.key === key) || {};
+  const review = step("review"), checks = step("checks"), gate = step("gate");
+  const failing = checkCounts(pr.check_list || []).failed;
+  if (step("merge").word === "rebase") return ["bad", "Conflicts, needs a rebase"];
+  if (checks.tone === "bad") return ["bad", `${failing} check${failing === 1 ? "" : "s"} failing`];
+  if (gate.tone === "bad") return ["bad", "Gate failed"];
+  if (review.word === "changes") return ["warn", "Changes requested"];
+  if (review.word === "asks you") return ["warn", "Review asks you"];
+  if (checks.tone === "run") return ["run", "Checks running"];
+  if (gate.word === "stale") return ["warn", "Gate is stale"];
+  if (review.tone === "idle") return ["idle", "Waiting for review"];
+  return ["ok", "Ready to merge"];
 }
 
 /* What resting on a pull request's line shows: the popup a mention has, or a plain tooltip on a
@@ -81,30 +79,41 @@ function workPRHover(p) {
   return ` data-ref="${esc(key)}"`;
 }
 
-/* One pull request's line. `openMention` opens one on the board here, and GitHub has the rest. */
+const workPRLink = p => `href="${esc((prByNumber(p.number) || {}).url || `https://github.com/${refBoardRepo()}/pull/${p.number}`)}"`
+  + ` target="_blank" rel="noopener" data-mention="${p.number}"${workPRHover(p)}`;
+
+/* A finished pull request's line. `openMention` opens one on the board here, and GitHub has the
+   rest. */
 function workPRRow(p) {
-  const [word, tone] = isOpenPR(p) ? workPRWord(p) : ["", ""];
-  const url = (prByNumber(p.number) || {}).url || `https://github.com/${refBoardRepo()}/pull/${p.number}`;
-  return `<a class="wpr" href="${esc(url)}" target="_blank" rel="noopener" data-mention="${p.number}"${workPRHover(p)}>`
-    + `${refIcon(p.state)}<span class="mono">#${p.number}</span>`
-    + `<span class="pt">${esc(bareTitle(p.title))}</span>`
-    + (word ? `<span class="pw ${tone}">${word}</span>` : "") + "</a>";
+  return `<a class="wpr" ${workPRLink(p)}>${refIcon(p.state)}<span class="mono">#${p.number}</span>`
+    + `<span class="pt">${esc(bareTitle(p.title))}</span></a>`;
+}
+
+/* An open pull request in a box: its number and title in two lines, then its status. Resting on
+   the status lists every step it comes from. */
+function workPRBox(p) {
+  const [tone, words] = workPRStatus(p), pr = prByNumber(p.number);
+  const steps = pr && p.state !== "draft" ? cardSteps(pr).map(s => `${s.label}: ${s.word}`).join(" · ") : "";
+  return `<a class="wpr2" ${workPRLink(p)}><span class="ic">${refIcon(p.state)}</span>`
+    + `<span class="tl"><b>#${p.number}</b>${esc(bareTitle(p.title))}</span>`
+    + `<span class="ic s t-${tone}">${stepIcon(tone)}</span>`
+    + `<span class="st t-${tone}"${steps ? ` title="${esc(steps)}"` : ""}>${esc(words)}</span></a>`;
 }
 
 // How many open pull requests a card lists before it counts the rest.
 const WORK_PR_LINES = 3;
-// Where an open pull request's word puts it in the list: the ones that need a fix first.
-const WORK_PR_ORDER = { conflicts: 0, "checks fail": 0, "changes asked": 1, "checks run": 2, draft: 4 };
+// Where an open pull request's status tone puts it in the list: the ones that need a fix first.
+const WORK_PR_ORDER = { bad: 0, warn: 1, run: 2, ok: 3, idle: 3 };
 
 /* Every pull request of a card: the first open ones a line each, those that need a fix first,
    and the rest counted until the count is clicked. A single finished one needs no count. */
 function workPRList(t) {
   const prs = (WORK_CARDS[t.id] || {}).prs || [];
   if (!prs.length) return "";
-  const rank = p => WORK_PR_ORDER[workPRWord(p)[0]] ?? 3;
+  const rank = p => (p.state === "draft" ? 4 : WORK_PR_ORDER[workPRStatus(p)[0]]);
   const open = prs.filter(isOpenPR).sort((a, b) => rank(a) - rank(b));
   const done = prs.filter(p => !isOpenPR(p));
-  const lines = open.slice(0, WORK_PR_LINES).map(workPRRow);
+  const lines = open.slice(0, WORK_PR_LINES).map(workPRBox);
   const more = open.slice(WORK_PR_LINES);
   if (!more.length && done.length === 1) lines.push(workPRRow(done[0]));
   else if (more.length || done.length) {
@@ -114,7 +123,7 @@ function workPRList(t) {
         .filter(([, n]) => n).map(([state, n]) => `<span class="s-${state}">${refIcon(state)}${n} ${state}</span>`).join("");
     lines.push(`<button class="wsum" data-todo="workprs" data-id="${esc(t.id)}" aria-expanded="${unfolded}">`
       + `${counts}<span class="car">${unfolded ? "▴" : "▾"}</span></button>`);
-    if (unfolded) lines.push(`<div class="wall">${more.concat(done).map(workPRRow).join("")}</div>`);
+    if (unfolded) lines.push(`<div class="wall">${more.map(workPRBox).join("")}${done.map(workPRRow).join("")}</div>`);
   }
   return `<div class="wprs">${lines.join("")}</div>`;
 }
@@ -125,7 +134,6 @@ const WORK_BYS = { category: "Category", stage: "Stage", time: "Last opened", cr
 /* What "Cards show" offers: its words, and whether it is on until the reader says otherwise. */
 const WORK_PARTS = {
   prompt: ["Your prompt, under its title", true],
-  stage: ["Stage", true],
   prs: ["Pull requests", true],
   said: ["What the agent said last", true],
   branch: ["Its branch, while no pull request is open", true],
@@ -170,9 +178,10 @@ function workModel(t) {
   const { agent, model } = workFacts(t);
   if (model) {
     return `<span class="wm" title="${esc(`It last answered with ${model}.`)}">`
-      + `${providerLogo(agent || "claude", agent)}${esc(sessionModelName(agent, model))}</span>`;
+      + `${providerLogo(agent || "claude", agent)}<span class="mn">${esc(sessionModelName(agent, model))}</span></span>`;
   }
-  return t.model ? `<span title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">${esc(modelName(t.model))}</span>` : "";
+  return t.model ? `<span class="wm" title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">`
+    + `<span class="mn">${esc(modelName(t.model))}</span></span>` : "";
 }
 
 /* The card's prompt, or "" when the card has no title or the prompt only repeats it. A leading
@@ -204,7 +213,6 @@ function workFactLine(t) {
   const facts = workFacts(t), branch = (WORK_CARDS[t.id] || {}).branch;
   return [
     workShows("branch") && branch && !workOpenPRs(t).length && `<span class="mono br" title="The branch it worked on last">⎇ ${esc(branch)}</span>`,
-    workShows("model") && workModel(t),
     workShows("context") && facts.context && `<span title="How much the conversation holds. Every new message reads it again.">${Math.round(facts.context / 1000)}k tokens</span>`,
     workShows("turns") && workCount(facts.turns, "message"),
     workShows("subagents") && workCount(facts.subagents, "subagent"),
@@ -214,7 +222,7 @@ function workFactLine(t) {
 }
 
 const workOpener = t => (t.session ? "opensession" : "edit");
-const workMore = id => `<button class="wmore" data-work-menu="card" data-id="${id}" aria-label="Pin, name, edit or remove this card" title="Pin, name, edit or remove">⋯</button>`;
+const workMore = id => `<button class="wmore" data-work-menu="card" data-id="${id}" aria-label="Park, pin, name, edit or remove this card" title="Park, pin, name, edit or remove">⋯</button>`;
 const workAge = t => `<span class="age">${ageSpan(workAt(t), "", true)}</span>`;
 
 /* What the card's session asks or said last. A question sits in a box with the button that
@@ -227,13 +235,11 @@ function workSaysBox(t) {
     + `${ask.kind === "plan" ? "Review plan" : "Answer"}</button></div>`;
 }
 
-/* A card in one fixed order: title, state, prompt, what the session says, its pull requests,
-   then the model and the button that starts or parks it. */
+/* A card in one fixed order: title, state and model, prompt, what the session says, its pull
+   requests, then any facts it is set to show and the button that starts it. Park is in its menu. */
 function workCard(t) {
   const id = esc(t.id), failed = workWaitNote(WORK_WAITS[t.id]), facts = workFactLine(t), open = workOpener(t);
-  const act = !t.session ? `<button class="rbtn tiny" data-todo="start" data-id="${id}">Start</button>`
-    : t.running && !t.session_unknown ? `<button class="rbtn tiny" data-todo="park" data-id="${id}"
-        title="Close this session and free its memory. The card stays and opening it resumes the conversation.">Park</button>` : "";
+  const act = !t.session ? `<button class="rbtn tiny" data-todo="start" data-id="${id}">Start</button>` : "";
   return `<div class="wc ${workAsk(t) ? "ask" : t.running ? "run" : ""}"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}">
     <div class="wt">${t.pinned ? `<span class="pp" title="Pinned">${PIN_GLYPH}</span>` : ""}
       <button class="wname" data-todo="${open}" data-id="${id}">${esc(cardName(t))}</button>${workAge(t)}${workMore(id)}</div>
@@ -248,14 +254,15 @@ const workQuiet = t => !t.pinned && !t.running && !t.session_unknown && !workAsk
 // The columns, by name, whose quiet cards are folded away.
 const WORK_QUIET_HIDDEN = new Set();
 
-/* A quiet card as one row: its state, name, merged count, stage and age. */
+/* A quiet card as one row: its state, name, merged count, stage or state, and age. Its merged count
+   says what a "Merged" stage would. */
 function workRow(t) {
   const id = esc(t.id), { tone, word } = workState(t), merged = ((WORK_CARDS[t.id] || {}).prs || []).filter(p => p.state === "merged").length;
-  const [stage, at] = WORK_STAGES[workStage(t)];
+  const stage = workStage(t), at = stage === "plan" || stage === "build";
   return `<div class="wrow"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${workOpener(t)}" data-id="${id}" title="${esc(t.prompt)}">`
     + `<span class="sdot ${tone}"><i></i></span><button class="wname" data-todo="${workOpener(t)}" data-id="${id}">${esc(cardName(t))}</button>`
     + `${merged ? `<span class="wrm" title="${merged} merged">${refIcon("merged")}${merged}</span>` : ""}`
-    + `<span class="wrs">${at ? esc(stage) : word}</span>${workAge(t)}${workMore(id)}</div>`;
+    + `<span class="wrs">${at ? WORK_STAGES[stage] : word}</span>${workAge(t)}${workMore(id)}</div>`;
 }
 
 /* A column's cards: the ones that need something in full, then the quiet ones as rows. */
@@ -288,7 +295,7 @@ function workColumns(cards, all) {
   const [keys, of] = by === "time" ? [["Now", ...WORK_DAYS], workWhen] : by === "created" ? [WORK_DAYS, workWhen]
     : by === "category" ? [[...workCategories().map(c => c.id), ""], workCategory]
     : [Object.keys(WORK_STAGES), workStage];
-  const name = key => (by === "time" || by === "created" ? key : by === "stage" ? WORK_STAGES[key][0]
+  const name = key => (by === "time" || by === "created" ? key : by === "stage" ? WORK_STAGES[key]
     : key ? workCategories().find(c => c.id === key).name : "Unsorted");
   const rank = t => (t.pinned ? 0 : by === "created" ? 3 : workAsk(t) ? 1 : t.running ? 2 : 3);
   const sorted = cards.slice().sort((a, b) => rank(a) - rank(b) || workAt(b) - workAt(a));
@@ -616,7 +623,10 @@ function workMenuHTML() {
   }
   const t = ((STATE && STATE.todos) || []).find(c => c.id === WORK_MENU);
   if (!t) return "";
-  return [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"],
+  const park = t.running && !t.session_unknown ? `<button role="menuitem" data-todo="park" data-id="${esc(t.id)}"`
+    + ` title="Close this session and free its memory. The card stays and opening it resumes the conversation.">`
+    + `Park<span class="hint">frees its memory</span></button><hr>` : "";
+  return park + [["pin", t.pinned ? "Unpin" : "Pin to the top"], ["rename", "Name…"], ["edit", "Edit the prompt…"],
     canAskWhatsLeft(t) && ["whatsleft", "What's left?"], ["remove", "Remove"]].filter(Boolean)
     .map(([act, name]) => `<button role="menuitem" data-todo="${act}" data-id="${esc(t.id)}">${name}</button>`).join("")
     + (workCategories().length ? `<hr>${[...workCategories(), { id: "", name: "Unsorted" }].map(c =>

@@ -370,7 +370,6 @@ WORK_COLUMNS = ("stage", "category", "time", "created")
 WORK_PARTS = frozenset(
     (
         "prompt",
-        "stage",
         "prs",
         "said",
         "branch",
@@ -382,6 +381,8 @@ WORK_PARTS = frozenset(
         "files",
     )
 )
+# Parts a work card no longer has. A view that still names one keeps its other parts.
+RETIRED_WORK_PARTS = frozenset(("stage",))
 
 
 # The parts of a pull request's card that can be turned on and off, its work session's included.
@@ -413,6 +414,9 @@ def clean_work_view(value: object) -> dict | None:
     """Returns `{by, show}` as the Work tab sends it, or `None` when it is not one."""
     if not isinstance(value, dict) or value.get("by") not in WORK_COLUMNS:
         return None
+    show = value.get("show")
+    if isinstance(show, dict):
+        value = {**value, "show": {k: on for k, on in show.items() if k not in RETIRED_WORK_PARTS}}
     show = _clean_show(value, WORK_PARTS)
     return None if show is None else {"by": value["by"], "show": show}
 
