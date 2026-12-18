@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .. import (
@@ -16,6 +19,7 @@ from .. import (
     workflow,
 )
 from ..agent_driver import BUSY_STATES, AgentError
+from ..providers import UnreadableState
 from . import categories, titles
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
@@ -399,7 +403,10 @@ def start_coordinator(
     return ActionResult(True, 0, message, [name]), True
 
 
-BACKLOG_ACTIONS = ("add", "edit", "remove", "move", "run", "restore")
+BACKLOG_ACTIONS = ("add", "edit", "remove", "move", "run", "restore", "hold", "skip")
+
+# How long the top prompt waits after a turn ends, so the reader can stop it from going.
+AUTOSEND_DELAY = 5.0
 
 
 def backlog_session(subject: str) -> str:
@@ -413,10 +420,111 @@ def backlog_session(subject: str) -> str:
     return sessions.session_name(subject[len("pr-") :], "main")
 
 
-def backlog_action(payload: dict, drivers=None) -> ActionResult:
-    """Applies an action to a session's prompt queue: add, edit, remove, move, run or restore.
+def backlog_subject(session: str) -> str | None:
+    """Returns the subject whose backlog sends into `session`, or None when none does.
+
+    The inverse of `backlog_session`.
+    """
+    parsed = sessions.parse_name(session)
+    if parsed is None:
+        return None
+    key, kind = parsed
+    subject = {sessions.WORK_KIND: f"work-{key}", "main": f"pr-{key}"}.get(kind)
+    if subject is None:
+        return None
+    try:
+        return backlog.clean_subject(subject)
+    except backlog.BacklogError:
+        return None
+
+
+class BacklogAutosend:
+    """Sends a driven session's top queued prompt `AUTOSEND_DELAY` seconds after a turn completes.
+
+    Only a turn that ended `completed` starts the wait, so an interrupt or a failure leaves
+    the queue alone. The send goes through `_backlog_run`, which refuses a session that is busy
+    or waits on a person by then. `on_sent` is called with the session a prompt went to.
+    """
+
+    def __init__(
+        self, drivers, on_sent: Callable[[str], None] | None = None, delay: float = AUTOSEND_DELAY
+    ):
+        self.drivers = drivers
+        self.on_sent = on_sent
+        self.delay = delay
+        self._lock = threading.Lock()
+        self._waits: dict[str, tuple[float, threading.Timer]] = {}
+
+    def heard(self, session: str, event: dict) -> None:
+        """Takes one event a driven session logged."""
+        kind = event.get("type")
+        if kind not in ("turn.start", "turn.end") or event.get("backfill"):
+            return
+        subject = backlog_subject(session)
+        if subject is None:
+            return
+        if kind == "turn.end" and event.get("status") == "completed":
+            self.arm(subject)
+        else:
+            self.cancel(subject)
+
+    def arm(self, subject: str) -> None:
+        """Starts the wait for `subject`, unless its queue is empty, held or unreadable."""
+        try:
+            data = backlog.load(subject)
+        except UnreadableState:
+            return
+        if data["held"] or not data["items"]:
+            return
+        timer = threading.Timer(self.delay, self._fire, (subject,))
+        timer.daemon = True
+        with self._lock:
+            old = self._waits.pop(subject, None)
+            self._waits[subject] = (time.time() + self.delay, timer)
+        if old is not None:
+            old[1].cancel()
+        timer.start()
+
+    def cancel(self, subject: str) -> None:
+        with self._lock:
+            wait = self._waits.pop(subject, None)
+        if wait is not None:
+            wait[1].cancel()
+
+    def due(self, subject: str) -> float | None:
+        """Returns when `subject`'s top prompt goes by itself, or None when it waits for a press."""
+        with self._lock:
+            wait = self._waits.get(subject)
+        return wait[0] if wait else None
+
+    def _fire(self, subject: str) -> None:
+        with self._lock:
+            if self._waits.pop(subject, None) is None:
+                return
+        name = backlog_session(subject)
+        # Only a driven session, since the terminal's screen says too little to type into safely.
+        if self.drivers.running(name) is None:
+            return
+        try:
+            if backlog.load(subject)["held"]:
+                return
+            result = _backlog_run(subject, False, self.drivers)
+        except (ActionError, UnreadableState) as exc:
+            print(f"board: kept {subject}'s next prompt queued: {exc}", flush=True)
+            return
+        if self.on_sent is not None:
+            self.on_sent(result.command[0])
+
+
+def backlog_action(
+    payload: dict, drivers=None, autosend: BacklogAutosend | None = None
+) -> ActionResult:
+    """Applies an action to a session's prompt queue: add, edit, remove, move, run, restore,
+    hold or skip.
 
     `run` sends the top prompt to a session in either view, a driver of `drivers` included.
+    `hold` sets whether the queue may send by itself, and `skip` stops the wait `autosend` runs
+    after this turn.
     """
     action = str(payload.get("action", "")).strip()
     if action not in BACKLOG_ACTIONS:
@@ -429,8 +537,25 @@ def backlog_action(payload: dict, drivers=None) -> ActionResult:
 
     try:
         if action == "add":
-            backlog.add(subject, str(payload.get("prompt", "")))
+            at = payload.get("at")
+            backlog.add(
+                subject, str(payload.get("prompt", "")), at if isinstance(at, int) else None
+            )
             return ActionResult(True, 0, "queued", [])
+        if action == "hold":
+            held = payload.get("held") is True
+            backlog.set_held(subject, held)
+            if autosend is not None:
+                autosend.cancel(subject)
+                # Let go while the session rests, the top prompt counts down as after a turn.
+                driver = drivers.running(backlog_session(subject)) if drivers is not None else None
+                if not held and driver is not None and driver.state() == "idle":
+                    autosend.arm(subject)
+            return ActionResult(True, 0, "held" if held else "sends by itself again", [])
+        if action == "skip":
+            if autosend is not None:
+                autosend.cancel(subject)
+            return ActionResult(True, 0, "it waits for the next turn", [])
         if action == "edit":
             if backlog.edit(subject, item_id, str(payload.get("prompt", ""))) is None:
                 raise ActionError("no queued prompt with that id")
@@ -449,17 +574,43 @@ def backlog_action(payload: dict, drivers=None) -> ActionResult:
             return ActionResult(True, 0, "back at the top", [])
     except backlog.BacklogError as exc:
         raise ActionError(str(exc)) from exc
-    return _backlog_run(subject, bool(payload.get("force")), drivers)
+    if autosend is not None:
+        # A prompt sent by hand starts the next turn, so the wait must not send another into it.
+        autosend.cancel(subject)
+    return _backlog_run(subject, bool(payload.get("force")), drivers, item_id)
 
 
-def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
+# One send at a time per subject. The autosend timer and a press of Send now can overlap, and
+# a hosted driver still reads idle while the first send is under way.
+_sending: set[str] = set()
+_sending_lock = threading.Lock()
+
+
+def _backlog_run(subject: str, force: bool, drivers=None, want: str = "") -> ActionResult:
     """Types the top prompt into the session, then takes it off the queue.
 
     The prompt is removed only after the send succeeds, so a failed send loses nothing.
+    A second send for `subject` while one is under way is refused, not run after it, because
+    the session has just been given a prompt. A `want` id that is no longer the top is refused,
+    so a press meant for a prompt the timer already sent does not send the next one.
     """
+    with _sending_lock:
+        if subject in _sending:
+            raise ActionError("a prompt is already on its way to that session", 409)
+        _sending.add(subject)
+    try:
+        return _send_top(subject, force, drivers, want)
+    finally:
+        with _sending_lock:
+            _sending.discard(subject)
+
+
+def _send_top(subject: str, force: bool, drivers=None, want: str = "") -> ActionResult:
     queued = backlog.load(subject)["items"]
     if not queued:
         raise ActionError("there is nothing queued to run")
+    if want and queued[0]["id"] != want:
+        raise ActionError("that prompt has already gone, or is no longer next", 409)
     name = backlog_session(subject)
     if drivers is not None:
         # Marked before the check below, so a restart about to begin sees the session was used.
@@ -477,7 +628,7 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
             raise ActionError(
                 f"the prompt did not reach the session, so it stays queued: {exc}", 409
             ) from exc
-        backlog.pop_top(subject)
+        backlog.mark_sent(subject, queued[0]["id"])
         return ActionResult(True, 0, "sent to the session", [name])
     engine = backends.current()
     if not engine.available():
@@ -493,5 +644,5 @@ def _backlog_run(subject: str, force: bool, drivers=None) -> ActionResult:
     item = queued[0]
     if not engine.send_prompt(name, item["prompt"]):
         raise ActionError("the prompt did not reach the session, so it stays queued", 409)
-    backlog.pop_top(subject)
+    backlog.mark_sent(subject, item["id"])
     return ActionResult(True, 0, "sent to the session", [name])

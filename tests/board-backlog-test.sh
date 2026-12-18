@@ -70,7 +70,7 @@ from pullman import backlog
 s = 'work-abc123'
 backlog.add(s, 'one')
 backlog.add(s, 'two')
-top = backlog.pop_top(s)
+top = backlog.mark_sent(s, backlog.load(s)['items'][0]['id'])
 print('popped', top['prompt'])
 print('left', [i['prompt'] for i in backlog.load(s)['items']])
 print('sent', [i['prompt'] for i in backlog.load(s)['sent']])
@@ -78,8 +78,11 @@ print('stamped', isinstance(backlog.load(s)['sent'][0]['sent_at'], float))
 backlog.restore_sent(s, top['id'])
 print('restored', [i['prompt'] for i in backlog.load(s)['items']])
 print('sent-now', [i['prompt'] for i in backlog.load(s)['sent']])
-backlog.pop_top(s); backlog.pop_top(s)
-print('empty', backlog.pop_top(s))
+items = backlog.load(s)['items']
+backlog.mark_sent(s, items[1]['id'])
+print('by-id', [i['prompt'] for i in backlog.load(s)['items']])
+backlog.mark_sent(s, items[0]['id'])
+print('gone', backlog.mark_sent(s, items[0]['id']), len(backlog.load(s)['sent']))
 " popping)
 [ "$(echo "$out" | sed -n 1p)" = "popped one" ] \
     && pass "the top of the queue is what fires" || fail "pop: $out"
@@ -93,8 +96,10 @@ print('empty', backlog.pop_top(s))
     && pass "putting one back makes it next, which is what a misfire wants" || fail "restore: $out"
 [ "$(echo "$out" | sed -n 6p)" = "sent-now []" ] \
     && pass "and it leaves the sent list, so the row cannot be pressed twice" || fail "sentnow: $out"
-[ "$(echo "$out" | sed -n 7p)" = "empty None" ] \
-    && pass "an empty queue fires nothing rather than raising" || fail "empty: $out"
+[ "$(echo "$out" | sed -n 7p)" = "by-id ['one']" ] \
+    && pass "the prompt that was sent is the one retired, wherever it sits" || fail "by id: $out"
+[ "$(echo "$out" | sed -n 8p)" = "gone None 2" ] \
+    && pass "a prompt no longer queued is retired once, never twice" || fail "gone: $out"
 
 echo
 echo "== the store is bounded, and a stored record survives its own round trip =="
@@ -113,8 +118,8 @@ try:
     print('blank ACCEPTED')
 except backlog.BacklogError:
     print('blank refused')
-for _ in range(backlog.MAX_SENT + 6):
-    backlog.pop_top(s)
+for row in backlog.load(s)['items'][: backlog.MAX_SENT + 6]:
+    backlog.mark_sent(s, row['id'])
 print('sent-cap', len(backlog.load(s)['sent']) == backlog.MAX_SENT)
 # The store rebuilds records field by field, so every field must survive a save.
 s2 = 'pr-3'
@@ -161,7 +166,7 @@ print('gone', backlog.load('pr-404'))
     && pass "and so is one holding the wrong shape" || fail "shape: $out"
 [ "$(echo "$out" | sed -n 3p)" = "partial ['ok']" ] \
     && pass "a row missing its id or its words is dropped, not half-rebuilt" || fail "partial: $out"
-[ "$(echo "$out" | sed -n 4p)" = "gone {'items': [], 'sent': []}" ] \
+[ "$(echo "$out" | sed -n 4p)" = "gone {'items': [], 'sent': [], 'held': False}" ] \
     && pass "a subject with no file yet reads as an empty queue" || fail "gone: $out"
 
 echo
@@ -336,5 +341,212 @@ echo "$out" | contains "sent ok:sent to the session:rocket-work-abc123.*'second'
 echo "$out" | contains "^names rocket-work-abc123 rocket-pr-77" \
     && pass "a work card fires into its own session and a pull into its main one" \
     || fail "names: $out"
+
+echo
+echo "== a driven session takes its top prompt by itself after a completed turn =="
+out=$(py "
+import time
+import types
+import pullman.actions.work as work
+from pullman import backlog, server
+from pullman.actions.common import ActionResult
+
+class Driver:
+    def __init__(self): self.now, self.sent = 'idle', []
+    def state(self): return self.now
+    def send(self, text): self.sent.append(text)
+    def steer(self, text): self.sent.append('steer:' + text)
+
+class Drivers:
+    def __init__(self): self.driver = Driver()
+    def running(self, name): return self.driver if name == 'rocket-pr-9' else None
+    def touch(self, name): pass
+
+drivers = Drivers()
+told = []
+auto = work.BacklogAutosend(drivers, told.append, delay=0.2)
+s = 'pr-9'
+first = backlog.add(s, 'first')
+backlog.add(s, 'second')
+backlog.add(s, 'second-and-a-half', at=1)
+print('at', [i['prompt'] for i in backlog.load(s)['items']])
+gone = backlog.remove(s, first['id'])
+backlog.add(s, gone['prompt'], at=0)
+print('undone', [i['prompt'] for i in backlog.load(s)['items']])
+print('subjects', work.backlog_subject('rocket-pr-9'), work.backlog_subject('rocket-work-abc123'),
+      work.backlog_subject('rocket-pr-9-review'), work.backlog_subject('elsewhere'))
+
+def settle(): time.sleep(0.4)
+def queue(): return [i['prompt'] for i in backlog.load(s)['items']]
+
+for status in ('interrupted', 'failed'):
+    auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': status})
+    print(status, auto.due(s))
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed', 'backfill': True})
+print('backfill', auto.due(s))
+auto.heard('rocket-pr-9-review', {'type': 'turn.end', 'status': 'completed'})
+print('other-kind', auto.due('pr-9'))
+
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+due = auto.due(s)
+print('counts-down', due is not None and 0 < due - time.time() <= 0.2)
+settle()
+print('sent', drivers.driver.sent, queue(), told, auto.due(s))
+
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+auto.heard('rocket-pr-9', {'type': 'turn.start'})
+settle()
+print('new-turn-stops-it', drivers.driver.sent[1:], auto.due(s))
+
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+work.backlog_action({'action': 'skip', 'subject': s}, drivers, auto)
+settle()
+print('not-now', drivers.driver.sent[1:], auto.due(s))
+
+drivers.driver.now = 'waiting_input'
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+settle()
+print('asked-by-then', drivers.driver.sent[1:], queue()[:1])
+drivers.driver.now = 'idle'
+
+r = work.backlog_action({'action': 'hold', 'subject': s, 'held': True}, drivers, auto)
+print('hold', r.message, backlog.load(s)['held'])
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+print('held-waits', auto.due(s))
+backlog.add(s, 'kept held')
+print('held-kept', backlog.load(s)['held'])
+
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+work.backlog_action({'action': 'hold', 'subject': s, 'held': False}, drivers, auto)
+print('released-at-rest', auto.due(s) is not None)
+backlog.move(s, backlog.load(s)['items'][1]['id'], -1)
+settle()
+print('sends-the-top-it-finds', drivers.driver.sent[1:])
+
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+work.backlog_action({'action': 'run', 'subject': s}, drivers, auto)
+print('send-now', auto.due(s))
+settle()
+print('send-now-alone', drivers.driver.sent[2:])
+
+board = types.SimpleNamespace(snapshot=lambda: {}, github=None, forget_sessions=lambda: None,
+    cfg=types.SimpleNamespace(repo_root=None, actions=None, coordinator=None, github=None))
+handler = types.SimpleNamespace(_pull_worktree=lambda *_: None, _reply=lambda *_: None,
+    server=types.SimpleNamespace(board=board, autosend=auto,
+        drivers=types.SimpleNamespace(describe=lambda name: {'view': 'agent'})))
+waits = []
+def pressed(root, payload, **_):
+    waits.append((payload['action'], auto.due(s) is not None))
+    return ActionResult(True, 0, '', ['rocket-pr-9'])
+server.session_action = pressed
+for action in ('open', 'rebase', 'merge'):
+    auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+    server.BoardHandler._session(handler, {'pr': '9', 'action': action})
+auto.cancel(s)
+print('buttons', waits)
+
+for i in backlog.load(s)['items']:
+    backlog.remove(s, i['id'])
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+print('empty', auto.due(s))
+" autosend)
+[ "$(echo "$out" | sed -n '/^at /p')" = "at ['first', 'second-and-a-half', 'second']" ] \
+    && pass "a prompt can be added at a place in the queue" || fail "at: $out"
+[ "$(echo "$out" | sed -n '/^undone/p')" = "undone ['first', 'second-and-a-half', 'second']" ] \
+    && pass "so a removal is undone back where it was" || fail "undone: $out"
+[ "$(echo "$out" | sed -n '/^subjects/p')" = "subjects pr-9 work-abc123 None None" ] \
+    && pass "only a pull request's main session and a work session send a backlog" || fail "subjects: $out"
+echo "$out" | contains "^interrupted None" && echo "$out" | contains "^failed None" \
+    && pass "an interrupted or failed turn leaves the queue alone" || fail "stopped: $out"
+echo "$out" | contains "^backfill None" && echo "$out" | contains "^other-kind None" \
+    && pass "and so does a turn read back from history, or another kind of session" || fail "backfill: $out"
+echo "$out" | contains "^counts-down True" \
+    && pass "a completed turn starts the wait the page counts down" || fail "counts: $out"
+[ "$(echo "$out" | sed -n '/^sent /p')" = "sent ['first'] ['second-and-a-half', 'second'] ['rocket-pr-9'] None" ] \
+    && pass "then the top prompt goes and leaves the queue" || fail "sent: $out"
+echo "$out" | contains "^new-turn-stops-it \[\] None" \
+    && pass "a turn started meanwhile stops the wait" || fail "new turn: $out"
+echo "$out" | contains "^not-now \[\] None" \
+    && pass "and so does Not now" || fail "not now: $out"
+[ "$(echo "$out" | sed -n '/^asked-by-then/p')" = "asked-by-then [] ['second-and-a-half']" ] \
+    && pass "a session that asks something by then keeps the prompt queued" || fail "asked: $out"
+echo "$out" | contains "^hold held True" && echo "$out" | contains "^held-waits None" \
+    && pass "a held queue never starts the wait" || fail "hold: $out"
+echo "$out" | contains "^held-kept True" \
+    && pass "and the hold is stored with the queue, so other changes keep it" || fail "held kept: $out"
+echo "$out" | contains "^released-at-rest True" \
+    && pass "letting go of the hold at rest starts the wait at once" || fail "released: $out"
+[ "$(echo "$out" | sed -n '/^sends-the-top-it-finds/p')" = "sends-the-top-it-finds ['second']" ] \
+    && pass "and what goes is the top prompt when the wait ends, after a reorder" || fail "top: $out"
+echo "$out" | contains "^send-now None" \
+    && pass "Send now during the wait stops it" || fail "send now: $out"
+[ "$(echo "$out" | sed -n '/^send-now-alone/p')" = "send-now-alone ['second-and-a-half']" ] \
+    && pass "so only the prompt sent by hand goes" || fail "send now alone: $out"
+[ "$(echo "$out" | sed -n '/^buttons/p')" = "buttons [('open', True), ('rebase', False), ('merge', False)]" ] \
+    && pass "Rebase and Merge stop the wait before they type, and opening the session keeps it" || fail "buttons: $out"
+echo "$out" | contains "^empty None" \
+    && pass "an empty queue has nothing to wait for" || fail "empty: $out"
+
+echo
+echo "== a send by hand while the wait is sending is refused, and only the sent prompt is retired =="
+out=$(py "
+import threading
+import pullman.actions.work as work
+from pullman import backlog
+from pullman.actions.common import ActionError
+
+class Driver:
+    def __init__(self): self.sent, self.entered, self.release = [], threading.Event(), threading.Event()
+    def state(self): return 'idle'
+    def send(self, text):
+        self.entered.set()
+        self.release.wait(5)
+        self.sent.append(text)
+    def steer(self, text): self.sent.append('steer:' + text)
+
+class Drivers:
+    def __init__(self): self.driver = Driver()
+    def running(self, name): return self.driver if name == 'rocket-pr-9' else None
+    def touch(self, name): pass
+
+drivers = Drivers()
+done = threading.Event()
+auto = work.BacklogAutosend(drivers, lambda name: done.set(), delay=0)
+s = 'pr-9'
+backlog.add(s, 'A')
+backlog.add(s, 'B')
+
+def fire_and_hold():
+    done.clear(); drivers.driver.entered.clear(); drivers.driver.release.clear()
+    auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+    return drivers.driver.entered.wait(5)
+
+print('sending', fire_and_hold())
+try:
+    work.backlog_action({'action': 'run', 'subject': s}, drivers, auto)
+    print('by-hand ACCEPTED')
+except ActionError as exc:
+    print('by-hand', exc.status)
+drivers.driver.release.set()
+done.wait(5)
+print('once', drivers.driver.sent, [i['prompt'] for i in backlog.load(s)['items']],
+      [i['prompt'] for i in backlog.load(s)['sent']])
+
+backlog.add(s, 'C')
+print('sending-again', fire_and_hold())
+backlog.move(s, backlog.load(s)['items'][1]['id'], -1)
+drivers.driver.release.set()
+done.wait(5)
+print('reordered', drivers.driver.sent, [i['prompt'] for i in backlog.load(s)['items']],
+      [i['prompt'] for i in backlog.load(s)['sent']])
+" overlap)
+echo "$out" | contains "^sending True" && echo "$out" | contains "^by-hand 409" \
+    && pass "Send now while the wait is sending is refused, so the prompt does not go twice" \
+    || fail "overlap: $out"
+[ "$(echo "$out" | sed -n '/^once/p')" = "once ['A'] ['B'] ['A']" ] \
+    && pass "and the prompt behind it stays queued rather than recorded as sent" || fail "once: $out"
+[ "$(echo "$out" | sed -n '/^reordered/p')" = "reordered ['A', 'B'] ['C'] ['B', 'A']" ] \
+    && pass "a reorder during the send retires the prompt that went, not the new top" \
+    || fail "reordered: $out"
 
 finish

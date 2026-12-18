@@ -820,7 +820,8 @@ function agentTurnHTML(t, m, spec, current) {
   return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}${bare ? " bare" : ""}">`
     + `<${tag} class="trow"${fold}><span class="chev">${bare ? "" : "›"}</span>`
     + `<span class="n">Turn ${t.n}${agentStamp(t.at)}</span>`
-    + `<span class="what"><span class="ask">${agentTurnAsk(t, spec, open)}</span>${got ? `<span class="got">${got}</span>` : ""}</span>`
+    + `<span class="what"><span class="ask">${agentTurnAsk(t, spec, open)}</span>${got ? `<span class="got">${got}</span>` : ""}`
+    + `${upnextFrom(t) ? `<span class="got upfrom">Sent from Up next</span>` : ""}</span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files" title="${esc(files.join(", "))}">${esc(files.join(", "))}</span>` : ""}</span></${tag}>`
     + `${body ? `<div class="tbody">${body}</div>` : ""}</div>`;
 }
@@ -1374,10 +1375,10 @@ function mountAgentView(host, opts) {
     <div class="agdock"><div class="agcol">
       <div class="agtasks" id="agv-tasks" hidden></div>
       <div class="cpstate"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span><span class="agus" id="agv-usage"></span></div>
+      <div class="upn" id="agv-upnext" hidden></div>
       <div class="cp" id="agv-cp">
         <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing. It restarts by itself once it is idle and the board runs the current code.
           <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops.">Restart</button></div></div>
-        <div class="cpq" id="agv-queued" hidden></div>
         <div class="sk" id="agv-skills" hidden></div>
         <div class="composefield"><prompt-field id="agv-in" placeholder="Message ${esc(spec.name)}. ${esc(spec.sigil)} for a skill."></prompt-field></div>
         <div class="cpbar">
@@ -1389,6 +1390,7 @@ function mountAgentView(host, opts) {
           <span class="sp"></span>
           <span class="cpacts"><button class="rbtn tiny" id="agv-bg" data-agact="background" hidden>Background ${agentKeycap(keyLabel("ctrl+b"))}</button>
           <button class="rbtn tiny stop" id="agv-stop" data-agact="interrupt">Interrupt ${agentKeycap("esc")}</button>
+          <button class="rbtn tiny" id="agv-later" data-agact="later" hidden title="Add it to Up next, to go after this turn">Later ${agentKeycap(shortcutLabel("queue"))}</button>
           <button class="rbtn tiny go" id="agv-send" data-agact="send">Send</button></span>
         </div>
       </div>
@@ -1424,6 +1426,7 @@ function mountAgentView(host, opts) {
   }, "[data-agown]");
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
+  mountUpnext(AGENT_VIEW);
   agentEvents(opts.events || []);
   agentFitComposer();
   const box = el("agv-in");
@@ -1467,6 +1470,7 @@ function closeAgentView() {
   AGENT_VIEW.host.removeEventListener("input", agentOwnInput);
   AGENT_VIEW.host.removeEventListener("compositionend", agentOwnInput);
   AGENT_VIEW = null;
+  labelBacklogToggle();
 }
 
 /* Whether the session's host runs older code than the board. */
@@ -1536,6 +1540,7 @@ function agentEvents(list) {
   agentRender();
   // A new list reaches a list already open.
   if (fresh.some(ev => ev.type === "skills")) agentRenderSkills();
+  upnextHeard(fresh);
 }
 
 /* Keeps a scroller at its bottom while the reader is already there, unless `hold`
@@ -1604,25 +1609,12 @@ function agentDraw(v) {
   agentDrawTasks(v);
   el("agv-stop").hidden = !busy;
   agentRenderHost(v);
-  if (!el("agv-in").held) el("agv-send").textContent = busy ? spec.busySend : "Send";
+  const held = el("agv-in").held;
+  if (!held || held.button !== el("agv-send")) el("agv-send").textContent = busy ? spec.busySend : "Send";
   el("agv-hint").hidden = asking;
   el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
   agentRenderUsage();
-  agentDrawQueued(v);
-}
-
-/* Draws the messages waiting for the agent. Only one the agent listed can be removed. */
-function agentDrawQueued(v) {
-  const box = el("agv-queued");
-  const row = (text, button = "") => `<div class="agquiet">Queued: <b>${chipPaths(esc(text))}</b>${button}</div>`;
-  const html = v.m.queued.map(q => row(q.text,
-    `<button class="rbtn tiny" data-agact="unqueue" data-item="${esc(q.item)}" title="Take this message back before ${esc(v.spec.name)} reads it">Remove</button>`))
-    .concat(v.queued.map(text => row(text))).join("");
-  box.hidden = !html;
-  // Redrawn only on a change, so a redraw between press and release never loses a click.
-  if (box.dataset.html === html) return;
-  box.innerHTML = html;
-  box.dataset.html = html;
+  upnextDraw(v);
 }
 
 /* The status line's count of what runs in the background, which opens their list. */
@@ -1832,11 +1824,12 @@ async function switchView(session, view, restart = false) {
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
-/* Sends one contract command to the session's driver. Its effect arrives as events. */
+/* Sends one contract command to the session's driver. Its effect arrives as events.
+   Returns whether the session took it. */
 async function agentCommand(command) {
   const v = AGENT_VIEW;
-  if (!v) return;
-  if (FIXTURE) { agentEvents(agentFixtureReply(v, command)); return; }
+  if (!v) return false;
+  if (FIXTURE) { agentEvents(agentFixtureReply(v, command)); return true; }
   let said;
   try {
     const res = await fetch(`${API}agent`, {
@@ -1845,7 +1838,7 @@ async function agentCommand(command) {
       body: JSON.stringify(Object.assign({ session: v.session }, command)),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) return;
+    if (res.ok && body.ok) return true;
     said = body.error || `the session refused ${command.command} (${res.status})`;
   } catch (err) {
     said = `the board could not reach the session: ${err}`;
@@ -1859,6 +1852,7 @@ async function agentCommand(command) {
     v.m = agentFold(v.events);
   }
   if ((unheld || unsent) && AGENT_VIEW === v) agentRender();
+  return false;
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
@@ -1938,7 +1932,7 @@ function agentAct(act, data = {}) {
   const v = AGENT_VIEW;
   if (!v) return;
   const r = data.req != null ? v.m.reqs[data.req] : null;
-  if (flowAct(act, data, v)) return;
+  if (flowAct(act, data, v) || upnextAct(act, data, v)) return;
   if (act === "fold") {
     v.open.delete(data.key);
     v.open.delete(`-${data.key}`);
@@ -2108,7 +2102,7 @@ function agentRecall(step) {
 /* Keys inside the view's own fields: the composer and a question's own answer. */
 function agentFieldKey(ev) {
   const v = AGENT_VIEW;
-  if (!v) return;
+  if (!v || upnextKey(ev, v)) return;
   // Enter in a question's own answer sends a lone question, else opens the next tab.
   const own = ev.target.dataset && ev.target.dataset.agown;
   if (own != null && ev.key === "Enter" && !ev.isComposing) {
@@ -2137,6 +2131,11 @@ function agentFieldKey(ev) {
       return;
     }
     if (ev.key === "Escape") { el("agv-skills").hidden = true; ev.stopPropagation(); return; }
+  }
+  if (upnextSubject() && shortcutIs("queue", ev)) {
+    ev.preventDefault();
+    if (!el("agv-in").held) agentAct("later");
+    return;
   }
   const plain = !ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.isComposing;
   const step = { ArrowUp: -1, ArrowDown: 1 }[ev.key];

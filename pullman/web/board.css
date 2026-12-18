@@ -1471,8 +1471,66 @@ div.agworkh:hover { background: none; }
 .agview .cpbar select { field-sizing: content; max-width: 190px; text-overflow: ellipsis; }
 .agview .cpbar .rbtn:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; font-size: 12.5px; white-space: nowrap; }
 .agview .cpq { padding: 0 0 8px; display: grid; gap: 3px; }
-.agview #agv-queued { max-height: 30vh; overflow-y: auto; }
-.agview #agv-queued b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Up next: everything waiting to reach the agent, between the status line and the message box. */
+.agview .upn { margin: 0 0 8px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); overflow: clip; }
+.agview .upnh { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 8px 2px 12px; font-size: 12.5px; color: var(--mut); }
+.agview .upnh b { font-weight: 600; color: var(--ink); }
+.agview .upnh .cnt { margin-left: -4px; font: 10.5px/18px var(--mono); color: var(--faint); }
+.agview .upnh .held { color: var(--warn); font-size: 12px; }
+.agview .upnh .tip { font-size: 11.5px; color: var(--faint); }
+.agview .upnh .rbtn[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 38%, transparent); font-weight: 600; }
+.agview .uplink { padding: 2px 6px; border: 0; border-radius: var(--r-sm); background: none; font: inherit; font-size: 12px; color: var(--mut); cursor: pointer; white-space: nowrap; }
+.agview .uplink:hover { background: var(--surf3); color: var(--ink); }
+.agview .uplink.on { color: var(--accent); }
+.agview .upns { max-height: 30vh; overflow-y: auto; padding: 0 6px 6px; }
+.agview .upcap { padding: 7px 6px 3px; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+.agview .upsent { border-top: 1px solid var(--line); margin-top: 2px; }
+/* One waiting prompt: a grip to drag it, its place, its words, then what it can do. */
+.agview .upr { position: relative; display: grid; grid-template-columns: 14px 16px minmax(0, 1fr) auto; align-items: start; gap: 8px;
+  min-height: 30px; padding: 5px 6px; border-radius: var(--r-sm); }
+.agview .upr:hover { background: var(--surf2); }
+.agview .upr .grip { display: grid; place-items: center; height: 20px; color: var(--faint); cursor: grab; visibility: hidden; }
+.agview .upr .grip svg { width: 8px; height: 13px; }
+.agview .upr.q:hover .grip { visibility: visible; }
+.agview .upr .n { font: 10.5px/20px var(--mono); color: var(--faint); text-align: right; }
+.agview .upr .tx { min-width: 0; padding: 0 4px; margin: 0 -4px; border-radius: 4px; font-size: 13px; line-height: 20px; color: var(--ink);
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A line with a file chip is taller, so it moves up to stay level with the row's mark. */
+.agview .upr .tx:has(> .filechip) { margin-top: -2px; line-height: 24px; }
+.agview .upr.q .tx { cursor: text; }
+.agview .upr.q .tx:hover { background: var(--surf3); }
+.agview .upr.st .tx { color: var(--ink2); }
+.agview .upr.sent .tx { color: var(--mut); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.agview .upr .end { display: flex; align-items: center; gap: 6px; min-height: 20px; }
+.agview .upr .end .rbtn.tiny { padding: 1px 8px; }
+.agview .upr .stt { font-size: 11.5px; color: var(--faint); white-space: nowrap; }
+.agview .upr .stt.go { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.agview .upr .when { display: inline-flex; gap: 4px; font: 10.5px/20px var(--mono); color: var(--faint); white-space: nowrap; }
+.agview .upr .hov { display: none; align-items: center; gap: 2px; }
+.agview .upr:hover .hov, .agview .upr:focus-within .hov { display: flex; }
+.agview .upr .agtaskx { display: grid; place-items: center; width: 22px; height: 20px; }
+.agview .upr .agtaskx.ar { font-size: 13px; }
+.agview .upr .agtaskx:disabled { opacity: .35; cursor: default; background: none; }
+/* The top prompt about to go after a turn: a soft fill and a bar that runs out with the count. */
+.agview .upr.cd { background: var(--accent-wash); }
+.agview .upr .bar { position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; border-radius: 1px; background: var(--accent);
+  transform-origin: left; animation: upbar 5s linear forwards; }
+@keyframes upbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.agview .upr.drag { opacity: .4; }
+.agview .upr.dropb::before, .agview .upr.dropa::after { content: ""; position: absolute; left: 6px; right: 6px; height: 2px; border-radius: 1px; background: var(--accent); }
+.agview .upr.dropb::before { top: -1px; }
+.agview .upr.dropa::after { bottom: -1px; }
+.agview .upmore { display: flex; width: calc(100% - 46px); margin: 0 0 0 46px; min-width: 0; gap: 10px; text-align: left; }
+.agview .upmore span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agview .upr.flash, .agview .upmore.flash { animation: upflash 1.4s ease-out; }
+@keyframes upflash { from { background: var(--accent-wash); } }
+.agview .upedit { grid-column: 3 / -1; }
+.agview .upedit textarea { display: block; width: 100%; resize: none; padding: 5px 9px; border: 0; background: transparent; color: var(--ink);
+  font: inherit; font-size: 13px; line-height: 20px; overflow: hidden; }
+.agview .upedit textarea:focus { outline: none; }
+.agview .upeditbar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.agview .upeditbar .hint { font-size: 11px; color: var(--faint); }
+.agview .agturn .trow .got.upfrom { color: var(--faint); font-size: 11.5px; }
 /* Context and the cost, at the right of the session's own line above the message box. */
 .agview .cpstate .agus { display: inline-flex; align-items: center; gap: 14px; flex: none; margin: 0; padding-left: 14px;
   border-left: 1px solid var(--line); font-size: 11.5px; color: var(--mut); white-space: nowrap; }
@@ -2549,7 +2607,9 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvblocks i.d { background: var(--bad); }
 /* The session's own drawers, at the end of its toolbar. */
 .pvquiet { display: inline-flex; gap: 6px; padding-left: 10px; border-left: 1px solid var(--line); }
-.pvquiet:not(:has(> :not([hidden]))) { display: none; }
+.pvquiet:not(:has(> :not([hidden], .inagent))) { display: none; }
+/* The agent view shows the backlog in its Up next stack instead. */
+#pv-backlog-toggle.inagent { display: none; }
 /* The panes other than the session, each in the session's place. */
 .pvpane { flex: 1; min-height: 0; overflow: auto; }
 .pvnarrow { max-width: 1060px; margin: 0 auto; padding: 6px 12px 48px; }

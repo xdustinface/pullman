@@ -7,7 +7,9 @@ operator was told the prompt is saved.
 
 from __future__ import annotations
 
+import functools
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -25,6 +27,22 @@ SUBJECT_RE = re.compile(r"^(pr-[0-9]{1,12}|work-[0-9a-f]{1,32})$")
 # Set by `state.adopt` at startup. `None` until then, so an early use fails loudly
 # instead of writing a backlog somewhere nobody looks.
 BACKLOG_DIR: Path | None = None
+
+
+# Every change loads a backlog, edits it and saves it back, and the autosend timer changes it
+# from its own thread.
+_lock = threading.Lock()
+
+
+def _locked(change):
+    """Runs `change` alone, so two threads changing a backlog never undo each other."""
+
+    @functools.wraps(change)
+    def alone(*args, **kwargs):
+        with _lock:
+            return change(*args, **kwargs)
+
+    return alone
 
 
 class BacklogError(Exception):
@@ -56,12 +74,16 @@ def _path(subject: str) -> Path:
 
 
 def load(subject: str) -> dict:
-    """Returns this subject's queue and fired prompts, or raises `UnreadableState`."""
+    """Returns this subject's queue, fired prompts and hold, or raises `UnreadableState`.
+
+    `held` stops the queue from sending by itself when a turn ends.
+    """
     subject = clean_subject(subject)
     raw = read_state(_path(subject), dict)
     return {
         "items": _rows(raw.get("items"), MAX_ITEMS),
         "sent": _rows(raw.get("sent"), MAX_SENT, sent=True),
+        "held": raw.get("held") is True,
     }
 
 
@@ -90,8 +112,12 @@ def _save(subject: str, data: dict) -> None:
     write_json(path, data, pretty=True)
 
 
-def add(subject: str, prompt: str) -> dict:
-    """Appends a prompt to the back of the queue, so the newest fires last."""
+@_locked
+def add(subject: str, prompt: str, at: int | None = None) -> dict:
+    """Appends a prompt to the back of the queue, so the newest fires last.
+
+    `at` puts it at that place instead, clamped to the queue, which is how a removal is undone.
+    """
     subject = clean_subject(subject)
     text = prompt.strip()[: todos.MAX_PROMPT]
     if not text:
@@ -102,11 +128,13 @@ def add(subject: str, prompt: str) -> dict:
             f"this session already has {MAX_ITEMS} prompts queued, which is as many as it holds"
         )
     item = {"id": uuid.uuid4().hex[:12], "prompt": text, "created_at": time.time()}
-    data["items"].append(item)
+    items = data["items"]
+    items.insert(len(items) if at is None else max(0, min(len(items), at)), item)
     _save(subject, data)
     return item
 
 
+@_locked
 def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     """Rewrite a queued prompt in place, keeping its position."""
     subject = clean_subject(subject)
@@ -122,8 +150,18 @@ def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     return None
 
 
+@_locked
+def set_held(subject: str, held: bool) -> None:
+    """Holds the queue, or lets it send by itself again when a turn ends."""
+    subject = clean_subject(subject)
+    data = load(subject)
+    data["held"] = bool(held)
+    _save(subject, data)
+
+
+@_locked
 def remove(subject: str, item_id: str) -> dict | None:
-    """Drops a queued prompt. There is no trash, so the page confirms first."""
+    """Drops a queued prompt. There is no trash, so the page confirms first or offers Undo."""
     subject = clean_subject(subject)
     data = load(subject)
     gone = next((i for i in data["items"] if i["id"] == item_id), None)
@@ -134,6 +172,7 @@ def remove(subject: str, item_id: str) -> dict | None:
     return gone
 
 
+@_locked
 def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
     """Shifts a queued prompt by `delta`, clamped at both ends.
 
@@ -153,22 +192,27 @@ def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
     return items
 
 
-def pop_top(subject: str) -> dict | None:
-    """Takes the next prompt off the queue and records it as fired.
+@_locked
+def mark_sent(subject: str, item_id: str) -> dict | None:
+    """Moves the queued prompt `item_id` to the sent list, or returns None when it is gone.
 
-    Call it only after the send succeeded, or a failed send loses the prompt.
+    Taken by id rather than from the top, so a reorder during the send never retires a
+    prompt that was not sent. Call it only after the send succeeded, or a failed send
+    loses the prompt.
     """
     subject = clean_subject(subject)
     data = load(subject)
-    if not data["items"]:
+    item = next((i for i in data["items"] if i["id"] == item_id), None)
+    if item is None:
         return None
-    item = data["items"].pop(0)
+    data["items"].remove(item)
     data["sent"].insert(0, {**item, "sent_at": time.time()})
     data["sent"] = data["sent"][:MAX_SENT]
     _save(subject, data)
     return item
 
 
+@_locked
 def restore_sent(subject: str, item_id: str) -> dict | None:
     """Puts a fired prompt back at the top of the queue, so it fires next."""
     subject = clean_subject(subject)

@@ -88,7 +88,7 @@ from .actions.queue import reprioritize
 from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
-from .actions.work import backlog_action, start_ask, todo_action
+from .actions.work import BacklogAutosend, backlog_action, backlog_subject, start_ask, todo_action
 from .agent_driver import AgentError, LogTail, log_path
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
@@ -236,6 +236,11 @@ class BoardServer(ThreadingHTTPServer):
             }
         )
         board.drivers = self.drivers
+        # A prompt sent by itself restarts the session's wait clock, as a pressed one does.
+        self.autosend = BacklogAutosend(
+            self.drivers, lambda name: self.attention.rearm(name, time.time())
+        )
+        self.drivers.observers.append(self.autosend.heard)
         self.last_maintenance = 0.0
         # Sessions that printed something between the last two workflow polls.
         self.printed_last: set[str] = set()
@@ -687,6 +692,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         if number and board.github is not None and not find_pull(pulls, number):
             board.cache.expire("github")
         drivers = self.server.drivers
+        # These can type into the main session, which starts a turn the wait must not send into.
+        if payload.get("action") in ("rebase", "merge"):
+            self.server.autosend.cancel(f"pr-{number}")
         result = session_action(
             board.cfg.repo_root,
             payload,
@@ -830,15 +838,21 @@ class BoardHandler(BaseHTTPRequestHandler):
         """
         subject = (query.get("subject") or [""])[0]
         try:
-            data = backlog.load(subject)
+            data = self._backlog_read(subject)
         except backlog.BacklogError as exc:
             raise ActionError(str(exc)) from exc
         self._json(HTTPStatus.OK, data)
 
+    def _backlog_read(self, subject: str) -> dict:
+        """Returns the stored backlog of `subject`, with `sends_at` for a prompt about to go."""
+        data = backlog.load(subject)
+        data["sends_at"] = self.server.autosend.due(backlog.clean_subject(subject))
+        return data
+
     def _backlog_post(self, payload: dict) -> None:
         """Changes a session's queue, or sends the top prompt into the session."""
         try:
-            result = backlog_action(payload, self.server.drivers)
+            result = backlog_action(payload, self.server.drivers, self.server.autosend)
         except backlog.BacklogError as exc:
             raise ActionError(str(exc)) from exc
         subject = backlog.clean_subject(payload.get("subject"))
@@ -846,7 +860,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             # A prompt was just typed in, so the session's wait clock restarts.
             self.server.attention.rearm(result.command[0], time.time())
         # Read back from disk, so the drawer shows the stored order.
-        self._reply(result, backlog.load(subject))
+        self._reply(result, self._backlog_read(subject))
 
     def _pin(self, payload: dict) -> None:
         """Pins a pull request to the top of its column, or unpins it."""
@@ -1736,6 +1750,10 @@ class BoardHandler(BaseHTTPRequestHandler):
                 raise ActionError("that session runs in a terminal now, open it there", 409)
             switch_view(board.cfg.repo_root, name, "agent", engine, drivers)
             board.forget_sessions()
+        subject = backlog_subject(name) if command in ("send", "steer") else None
+        if subject is not None:
+            # The driver reads idle until the new turn starts, so the wait could send into it.
+            self.server.autosend.cancel(subject)
         try:
             result = drivers.command(name, payload)
         except AgentError as exc:

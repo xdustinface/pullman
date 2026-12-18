@@ -4,6 +4,8 @@ const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name
 const text = html => String(html).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const sent = [];
 agentCommand = c => sent.push(c);
+// Every view starts with an empty backlog, rather than the fixture's.
+loadBacklog = async subject => { BACKLOG_SUBJECT = subject; return ""; };
 STATE = makeFixture(false);
 // The agent view draws no account limits, so these checks leave the accounts out.
 delete STATE.panels.accounts;
@@ -15,9 +17,11 @@ for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 // A conversation built event by event, numbered as the driver numbers them.
 let SEQ = 0;
 const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "s", type }, fields);
+// The PR view's main session, the one its backlog sends into.
+const SESSION = "rocket-pr-431";
 const mount = (agent, events, extra = {}) => {
   sent.length = 0;
-  mountAgentView(el("pv-term"), Object.assign({ session: "s", agent, events, model: "m1",
+  mountAgentView(el("pv-term"), Object.assign({ session: SESSION, agent, events, model: "m1",
     models: [["m1", "One"], ["m2", "Two"]] }, extra));
   return AGENT_VIEW;
 };
@@ -1089,48 +1093,54 @@ sent.length = 0;
 agentSubmit("   ");
 check("an empty message sends nothing", !sent.length, sent);
 agentEvents([E("state", { state: "working" })]);
-check("a busy Claude composer queues", el("agv-send").textContent === "Queue" && el("agv-hint").textContent === "Sent at Claude's next step"
+check("a busy Claude composer queues", el("agv-send").textContent === "Queue"
+  && el("agv-hint").textContent === `Sent at Claude's next step · ${shortcutLabel("queue")} after this turn`
   && !el("agv-stop").hidden, el("agv-send").textContent);
 agentSubmit("and the docs");
 check("a message to a busy Claude is sent to wait its turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"and the docs"}');
-check("it waits in the composer as queued", !el("agv-queued").hidden && text(el("agv-queued").innerHTML) === "Queued: and the docs", el("agv-queued").innerHTML);
+check("it waits in Up next as Claude's next step", !el("agv-upnext").hidden
+  && text(el("agv-upnext").innerHTML) === "Up next 1 At Claude's next step ↳ and the docs", el("agv-upnext").innerHTML);
 agentEvents([E("turn.start", { turn: "j" }), E("notice", { level: "warning", text: "Claude is retrying: overloaded" })]);
 check("a turn the queued message started never says Claude started it",
   text(open()).includes("No prompt recorded.") && !text(open()).includes("on its own"), open());
 agentEvents([E("message", { turn: "j", item: "uj", role: "user", text: "and the docs" })]);
-check("the queued message leaves once Claude takes it", el("agv-queued").hidden && !v.queued.length, v.queued);
+check("the queued message leaves once Claude takes it", el("agv-upnext").hidden && !v.queued.length, v.queued);
 
 // --- removing a queued message ------------------------------------------------------
-const waiting = () => el("agv-queued").innerHTML.split('<div class="agquiet">').slice(1).map(text);
+const waiting = () => el("agv-upnext").innerHTML.split('<div class="upr st">').slice(1).map(text);
 const listQueued = (...messages) => agentEvents([E("queued", { messages })]);
 const [m1, m2, m3] = [["m1", "again"], ["m2", "again"], ["m3", "<b>last</b>"]].map(([item, said]) => ({ item, text: said }));
 agentSubmit("again");
-check("a message Claude has not listed yet cannot be removed", waiting().join("|") === "Queued: again", waiting());
+check("a message Claude has not listed yet cannot be removed", waiting().join("|") === "↳ again", waiting());
 listQueued(m1);
-check("Claude's list takes over the view's own copy", waiting().join("|") === "Queued: again Remove" && !v.queued.length, waiting());
+check("Claude's list takes over the view's own copy", waiting().join("|") === "↳ again After this turn ×" && !v.queued.length, waiting());
 agentSubmit("again");
 agentSubmit("<b>last</b>");
 listQueued(m1, m2);
 listQueued(m1, m2, m3);
 check("each listed message has its own Remove", waiting().length === 3 && !v.queued.length
-  && ["m1", "m2", "m3"].every(item => el("agv-queued").innerHTML.includes(`data-agact="unqueue" data-item="${item}"`)), el("agv-queued").innerHTML);
-check("a queued message is escaped", el("agv-queued").innerHTML.includes("&lt;b&gt;last&lt;/b&gt;"), el("agv-queued").innerHTML);
+  && ["m1", "m2", "m3"].every(item => el("agv-upnext").innerHTML.includes(`data-agact="unqueue" data-item="${item}"`)), el("agv-upnext").innerHTML);
+check("a queued message is escaped", el("agv-upnext").innerHTML.includes("&lt;b&gt;last&lt;/b&gt;"), el("agv-upnext").innerHTML);
+noteAttached("/a/notes.txt");
+listQueued(m1, m2, m3, { item: "m4", text: "read /a/notes.txt" });
+check("a file in a queued message shows as a chip", el("agv-upnext").innerHTML.includes('data-file="/a/notes.txt"'), el("agv-upnext").innerHTML);
+listQueued(m1, m2, m3);
 sent.length = 0;
 agentAct("unqueue", { item: "m1" });
 check("Remove asks for that one message, at once", JSON.stringify(sent) === '[{"command":"unqueue","item":"m1"}]', sent);
 check("it stays until Claude drops it", waiting().length === 3, waiting());
 listQueued(m2, m3);
-check("only the removed one of two equal messages leaves", waiting().length === 2 && el("agv-queued").innerHTML.includes('data-item="m2"'), waiting());
+check("only the removed one of two equal messages leaves", waiting().length === 2 && el("agv-upnext").innerHTML.includes('data-item="m2"'), waiting());
 agentEvents([E("message", { turn: "j", item: "m3", role: "user", text: "again\n<b>last</b>" })]);
 check("messages Claude joins stay until its list drops them", waiting().length === 2, waiting());
 v = mount("claude", v.events);
 check("the queue is back after the view is mounted again", waiting().length === 2, waiting());
 listQueued();
-check("and leaves with Claude's list", el("agv-queued").hidden, waiting());
+check("and leaves with Claude's list", el("agv-upnext").hidden, waiting());
 listQueued(m1);
 agentSubmit("unlisted");
 agentEvents([E("state", { state: "exited" })]);
-check("a session that exits has nothing queued", el("agv-queued").hidden && !v.queued.length, waiting());
+check("a session that exits has nothing queued", el("agv-upnext").hidden && !v.queued.length, waiting());
 
 // --- a turn with nothing in it ------------------------------------------------------
 SEQ = 0;
@@ -1195,11 +1205,11 @@ agentEvents([E("tool.start", { turn: "g", item: "g4", kind: "command", title: "g
 check("a command still waiting on approval is nothing to move", el("agv-bg").hidden === true && !ctrlB() && !sent.length, sent);
 agentEvents([E("approval.resolved", { request: "rg", decision: "accept" }), E("state", { state: "working" })]);
 check("an approved command that still runs can be moved", el("agv-bg").hidden === false && ctrlB() && sent.pop().command === "background", sent);
-AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true, commands: ["send", "background"] } };
+AGENT_SESSIONS = { [SESSION]: { view: "agent", agent: "claude", outdated: true, commands: ["send", "background"] } };
 agentRender();
 check("a host on older code that takes Background shows its notice and Background", el("agv-old").hidden === false
   && el("agv-bg").hidden === false);
-AGENT_SESSIONS = { s: { view: "agent", agent: "claude", outdated: true, commands: ["send"] } };
+AGENT_SESSIONS = { [SESSION]: { view: "agent", agent: "claude", outdated: true, commands: ["send"] } };
 agentRender();
 check("a host that does not take Background offers none", el("agv-old").hidden === false
   && el("agv-bg").hidden === true && !ctrlB() && (agentAct("background"), !sent.length), sent);
@@ -1212,7 +1222,8 @@ check("Codex has no Background", el("agv-bg").hidden === true && !ctrlB() && (ag
 
 v = mount("codex", [E("turn.start", { turn: "k" }), E("message", { turn: "k", item: "uk", role: "user", text: "go" }),
   E("state", { state: "working" })]);
-check("a busy Codex composer steers", el("agv-send").textContent === "Steer" && el("agv-hint").textContent === "Added to the running turn", el("agv-send").textContent);
+check("a busy Codex composer steers", el("agv-send").textContent === "Steer"
+  && el("agv-hint").textContent === `Added to the running turn · ${shortcutLabel("queue")} after this turn`, el("agv-send").textContent);
 agentSubmit("use 20s");
 check("a message to a busy Codex steers the turn", JSON.stringify(sent.pop()) === '{"command":"steer","text":"use 20s"}' && !v.queued.length, v.queued);
 agentEvents([E("message", { turn: "k", item: "st", role: "user", text: "use 20s" })]);
@@ -1480,7 +1491,7 @@ sent.length = 0;
 agentAct("task-stop", { item: "*" });
 agentAct("task-stop", { item: "*" });
 check("Stop all stops every task, after asking", JSON.stringify(sent) === JSON.stringify([{ command: "stop_task", item: "ba" }, { command: "stop_task", item: "bc" }]), sent);
-AGENT_SESSIONS = { s: { view: "agent", agent: "claude", commands: ["send"] } };
+AGENT_SESSIONS = { [SESSION]: { view: "agent", agent: "claude", commands: ["send"] } };
 agentRender(true);
 check("a host that cannot stop a task offers no Stop", !tasksBox().includes('data-agact="task-stop"'), tasksBox());
 AGENT_SESSIONS = {};
@@ -1579,3 +1590,235 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentRender();
   check("without a selection the transcript follows new output to its bottom", tx.scrollTop === held + 20, tx.scrollTop);
 }
+
+// --- Up next: the backlog in the agent view ---------------------------------------
+(async () => {
+  const box = el("agv-in");
+  const settled = () => new Promise(done => setTimeout(done, 5));
+  // An earlier view's backlog read may still run, and a second one waits for it.
+  await settled();
+  const posted = [];
+  const toasts = [];
+  let loads = 0;
+  backlogPost = async payload => { posted.push(payload); return true; };
+  loadBacklog = async subject => { loads += 1; BACKLOG_SUBJECT = subject; return ""; };
+  toast = (said, undo) => toasts.push({ said, undo });
+  const stack = () => el("agv-upnext").innerHTML;
+  const later = shortcutLabel("queue");
+  SEQ = 0;
+  box.listeners = {};
+  v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "b1" }),
+    E("message", { turn: "b1", item: "ub1", role: "user", text: "first ask" }),
+    E("turn.end", { turn: "b1", status: "completed" }), E("state", { state: "idle" })]);
+  check("the view reads its backlog when it mounts", loads === 1 && BACKLOG_SUBJECT === "pr-431", loads);
+  BACKLOG_DATA = { items: [{ id: "a", prompt: "update the docs" }, { id: "b", prompt: "run /check" }, { id: "c", prompt: "<b>rebase</b>" }],
+    sent: [{ id: "s", prompt: "first ask", sent_at: 1001 }], held: false, sends_at: null };
+  upnextRefresh();
+  check("the backlog shows in Up next, the top prompt in full with Send now at rest",
+    !el("agv-upnext").hidden && text(stack()).startsWith("Up next 3 Sent (1) Hold") && stack().includes('data-agact="up-now" data-id="a"')
+    && stack().includes(">update the docs</div>") && !stack().includes("After this turn"), text(stack()));
+  check("the rest fold to one row that names them, escaped", text(stack()).includes("2 more run /check · &lt;b&gt;rebase&lt;/b&gt;")
+    && !stack().includes('data-up="b"'), text(stack()));
+  check("Later sits beside Send, and the hint names its key", !el("agv-later").hidden
+    && el("agv-hint").textContent === `↩ send · ${later} later · ⇧↩ new line`, el("agv-hint").textContent);
+  check("the toolbar's backlog button gives way to the stack", el("pv-backlog-toggle").classList.contains("inagent"),
+    el("pv-backlog-toggle").className);
+  agentAct("up-open");
+  check("opened, every prompt has its place and its moves", ["a", "b", "c"].every(id => stack().includes(`data-up="${id}"`))
+    && stack().includes('data-delta="-1" title="Move it up" aria-label="Move it up" disabled')
+    && stack().includes('data-agact="up-now" data-id="b"'), text(stack()));
+
+  box.value = "  then push  ";
+  agentFieldKey({ key: "Enter", metaKey: KEY_MAC, ctrlKey: !KEY_MAC, target: box, preventDefault() {} });
+  await settled();
+  check(`${later} adds the message box's text to the end of the backlog and empties the box`,
+    JSON.stringify(posted.pop()) === '{"action":"add","prompt":"then push"}' && box.value === "", posted);
+  box.value = "";
+  agentAct("later");
+  await settled();
+  check("Later with an empty box adds nothing", !posted.length, posted);
+  backlogPost = async payload => { posted.push(payload); box.value += " and more"; return true; };
+  box.value = "first";
+  agentAct("later");
+  await settled();
+  check("what is typed while Later saves stays in the box", posted.pop().prompt === "first" && box.value === "first and more", box.value);
+  backlogPost = async payload => { posted.push(payload); return true; };
+  const queued = BACKLOG_DATA;
+  BACKLOG_DATA = { ...queued, items: [{ id: "f", prompt: "read /a/notes.txt" }], sent: [{ id: "g", prompt: "see /a/notes.txt", sent_at: 1001 }] };
+  v.upSent = true;
+  upnextRefresh();
+  check("a file in a queued or sent prompt shows as a chip", stack().split('data-file="/a/notes.txt"').length === 3, stack());
+  BACKLOG_DATA = queued;
+  v.upSent = false;
+  upnextRefresh();
+  const holdFor = box.holdFor;
+  let landed = null;
+  box.holdFor = (button, go) => { landed = button === el("agv-later") ? go : null; return true; };
+  box.value = "look at this";
+  agentAct("later");
+  await settled();
+  check("Later waits for a file on its way, with the text left in the box", !!landed && !posted.length && box.value === "look at this", posted);
+  box.holdFor = holdFor;
+  landed();
+  await settled();
+  check("and adds the prompt once the file has landed",
+    JSON.stringify(posted.pop()) === '{"action":"add","prompt":"look at this"}' && box.value === "", posted);
+
+  agentAct("up-now", { id: "c" });
+  await settled();
+  check("Send now on a lower prompt moves it to the top, then sends it",
+    JSON.stringify(posted.splice(0)) === '[{"action":"move","id":"c","delta":-2},{"action":"run","id":"c"}]', posted);
+  agentAct("up-remove", { id: "b" });
+  await settled();
+  check("Remove takes it out at once and offers Undo", JSON.stringify(posted.pop()) === '{"action":"remove","id":"b"}'
+    && toasts.at(-1).said === "Removed “run /check”" && !!toasts.at(-1).undo, toasts);
+  toasts.at(-1).undo();
+  check("Undo puts it back where it was", JSON.stringify(posted.pop()) === '{"action":"add","prompt":"run /check","at":1}', posted);
+
+  BACKLOG_DATA.sends_at = Date.now() / 1000 + 4;
+  upnextRefresh();
+  check("after a turn the top prompt counts down, with Not now and Send now",
+    /class="upr q cd" data-up="a"/.test(stack()) && stack().includes("data-upleft") && text(stack()).includes("Not now Send now"), text(stack()));
+  agentAct("up-skip");
+  check("Not now stops this turn's wait", JSON.stringify(posted.pop()) === '{"action":"skip"}', posted);
+  agentAct("up-edit", { id: "a" });
+  check("editing the top prompt stops its wait, so it never goes half changed",
+    JSON.stringify(posted.pop()) === '{"action":"skip"}' && v.upEdit === "a" && stack().includes("data-upedit"), posted);
+  upnextSave(v, "  update docs/sync.md  ");
+  await settled();
+  check("a saved edit keeps the prompt's place", JSON.stringify(posted.pop()) === '{"action":"edit","id":"a","prompt":"update docs/sync.md"}' && !v.upEdit, posted);
+  // The stand-in DOM parses no HTML, so the edit field is built from the row as drawn.
+  let drawn = "", field = null;
+  el("agv-upnext").querySelector = sel => {
+    if (sel !== "[data-upedit]") return null;
+    if (drawn !== stack()) {
+      drawn = stack();
+      const row = /data-up="(\w+)"><span class="grip"><\/span>.*?data-upedit[^>]*>([^<]*)</.exec(drawn);
+      field = row && Object.assign(document.createElement("textarea"), { value: row[2], closest: () => ({ dataset: { up: row[1] } }) });
+    }
+    return field;
+  };
+  const editField = () => el("agv-upnext").querySelector("[data-upedit]");
+  agentAct("up-edit", { id: "a" });
+  editField().value = "update docs/api.md";
+  agentAct("up-edit", { id: "b" });
+  await settled();
+  check("opening a second row saves the first under its own id",
+    JSON.stringify(posted.splice(0)) === '[{"action":"edit","id":"a","prompt":"update docs/api.md"}]' && v.upEdit === "b", posted);
+  agentAct("up-save");
+  await settled();
+  check("and saves the second with its own text", JSON.stringify(posted.splice(0)) === '[{"action":"edit","id":"b","prompt":"run /check"}]', posted);
+  const stored = backlogPost;
+  backlogPost = async payload => { posted.push(payload); return false; };
+  agentAct("up-edit", { id: "a" });
+  editField().value = "typed while the board restarts";
+  agentAct("up-save");
+  upnextRefresh();
+  await settled();
+  agentAct("up-edit", { id: "b" });
+  await settled();
+  check("a save that fails keeps the field open with its text, also when another row is clicked",
+    posted.splice(0).length === 2 && v.upEdit === "a" && editField().value === "typed while the board restarts", [v.upEdit, stack()]);
+  backlogPost = stored;
+  agentAct("up-cancel");
+  agentAct("up-edit", { id: "a" });
+  BACKLOG_DATA.sends_at = Date.now() / 1000 + 4;
+  upnextRefresh();
+  check("a turn that ends during the edit has its wait stopped too",
+    JSON.stringify(posted.splice(0)) === '[{"action":"skip"}]' && !BACKLOG_DATA.sends_at && v.upEdit === "a", posted);
+  agentAct("up-cancel");
+  agentAct("up-edit", { id: "b" });
+  BACKLOG_DATA.sends_at = Date.now() / 1000 + 4;
+  upnextRefresh();
+  check("editing a lower prompt stops the wait too, since the countdown hides during any edit",
+    JSON.stringify(posted.splice(0)) === '[{"action":"skip"}]' && !BACKLOG_DATA.sends_at && v.upEdit === "b", posted);
+  upnextSave(v, "   ");
+  await settled();
+  check("an edit emptied removes the prompt, with Undo", JSON.stringify(posted.pop()) === '{"action":"remove","id":"b"}', posted);
+  agentEvents([E("state", { state: "working" })]);
+  check("a busy agent shows no countdown, and the backlog waits after this turn",
+    !/upr q cd/.test(stack()) && text(stack()).includes("After this turn 1 update the docs")
+    && el("agv-hint").textContent === `Sent at Claude's next step · ${later} after this turn`, text(stack()));
+
+  agentAct("up-hold");
+  check("Hold stores the hold", JSON.stringify(posted.pop()) === '{"action":"hold","held":true}', posted);
+  BACKLOG_DATA.held = true;
+  upnextRefresh();
+  check("a held backlog says nothing goes by itself", text(stack()).includes("Held. Nothing goes until you send it")
+    && stack().includes('aria-pressed="true"'), text(stack()));
+
+  agentEvents([E("queued", { messages: [{ item: "q1", text: "log the peer" }] })]);
+  check("Claude's own queue comes first, apart from the backlog",
+    text(stack()).includes("Up next 4 Held. Nothing goes until you send it Sent (1) Hold At Claude's next step ↳ log the peer After this turn ×"), text(stack()));
+  sent.length = 0;
+  agentAct("up-later", { item: "q1" });
+  await settled();
+  check("After this turn moves Claude's message to the backlog, then takes it back from Claude",
+    JSON.stringify(posted.pop()) === '{"action":"add","prompt":"log the peer"}' && JSON.stringify(sent) === '[{"command":"unqueue","item":"q1"}]', sent);
+  check("and keeps it there", !posted.length, posted);
+  const command = agentCommand, kept = BACKLOG_DATA;
+  agentCommand = async () => false;
+  backlogPost = async payload => {
+    posted.push(payload);
+    if (payload.action === "add") BACKLOG_DATA = { ...kept, items: [...kept.items, { id: "n", prompt: payload.prompt }] };
+    return true;
+  };
+  agentAct("up-later", { item: "q1" });
+  await settled();
+  check("a message Claude already took leaves no copy in the backlog",
+    JSON.stringify(posted.splice(0)) === '[{"action":"add","prompt":"log the peer"},{"action":"remove","id":"n"}]', posted);
+  agentCommand = command;
+  backlogPost = stored;
+  BACKLOG_DATA = kept;
+
+  agentAct("up-sent");
+  check("Sent lists what went, with the turn it started and Put back",
+    stack().includes('data-agact="up-turn" data-key="b1"') && text(stack()).includes("✓ first ask Put back Turn 1"), text(stack()));
+  check("and that turn says it came from Up next", open().includes('<span class="got upfrom">Sent from Up next</span>')
+    || past().includes('<span class="got upfrom">Sent from Up next</span>'), past());
+  agentAct("up-restore", { id: "s" });
+  check("Put back sends it to the top again", JSON.stringify(posted.pop()) === '{"action":"restore","id":"s"}', posted);
+
+  loads = 0;
+  agentEvents([E("turn.start", { turn: "b2" }), E("turn.end", { turn: "b2", status: "completed" })]);
+  check("a turn starting or ending reads the backlog again, for what the board sent", loads === 1, loads);
+
+  posted.length = 0;
+  loads = 0;
+  box.listeners = {};
+  mount("claude", [], { session: "rocket-pr-431-converge" });
+  box.value = "for the converge run";
+  agentFieldKey({ key: "Enter", metaKey: KEY_MAC, ctrlKey: !KEY_MAC, target: box, preventDefault() {} });
+  await settled();
+  check("another session of the PR view shows no stack and no Later, and its shortcut queues nothing",
+    el("agv-later").hidden && el("agv-upnext").hidden && !loads && !posted.length
+    && !el("pv-backlog-toggle").classList.contains("inagent"), posted);
+
+  BACKLOG_DATA = null;
+  loads = 0;
+  let why = "the backlog could not be read (409)";
+  loadBacklog = async subject => {
+    loads += 1;
+    BACKLOG_SUBJECT = subject;
+    if (!why) BACKLOG_DATA = { items: [{ id: "a", prompt: "update the docs" }], sent: [], held: false, sends_at: null };
+    return why;
+  };
+  box.listeners = {};
+  mount("claude", []);
+  await settled();
+  check("a backlog that cannot be read says why in Up next, after one read",
+    !el("agv-upnext").hidden && text(stack()) === `Up next ${why}` && loads === 1, [loads, text(stack())]);
+  why = "";
+  labelBacklogToggle();
+  await settled();
+  check("and the next poll reads it again", loads === 2 && text(stack()).startsWith("Up next 1 Hold"), [loads, text(stack())]);
+
+  BACKLOG_DATA = null;
+  const before = PRVIEW;
+  PRVIEW = "work:nocard";
+  box.listeners = {};
+  mount("claude", []);
+  check("a session with no card keeps no backlog, so there is no Later and no stack",
+    el("agv-later").hidden && el("agv-upnext").hidden, el("agv-later").hidden);
+  PRVIEW = before;
+})();

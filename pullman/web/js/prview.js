@@ -1736,18 +1736,40 @@ function wireBacklog() {
   };
 }
 
-/* Updated on every poll too, since other tabs and runs change the count. */
+/* Updated on every poll too, since other tabs and runs change the count. The agent view
+   shows the backlog in its own Up next stack, so the toggle and drawer give way to it. */
 function labelBacklogToggle() {
   const toggle = el("pv-backlog-toggle");
   const pane = el("pv-backlog");
   if (!toggle || !pane) return;
+  const inAgent = upnextShown();
+  toggle.classList.toggle("inagent", inAgent);
+  if (inAgent) pane.hidden = true;
   const subject = backlogSubject();
   const queued = BACKLOG_DATA && BACKLOG_SUBJECT === subject
     ? BACKLOG_DATA.items.length
     : backlogCount(subject);
+  // A read that failed left no backlog, so it is tried again on each poll.
+  if (inAgent && (upnextData() ? queued !== backlogCount(subject) : !UPNEXT_LOADING)) upnextLoad();
   const count = queued ? ` (${queued})` : "";
   toggle.textContent = pane.hidden ? `Show backlog${count}` : `Hide backlog${count}`;
   toggle.title = "Prompts queued for this session, in the order they will be sent.";
+}
+
+/* Reads the backlog of `subject` into `BACKLOG_DATA`. Returns why it could not, or "". */
+async function loadBacklog(subject) {
+  BACKLOG_SUBJECT = subject;
+  if (FIXTURE) { BACKLOG_DATA = makeBacklogFixture(); return ""; }
+  try {
+    const res = await fetch(`${API}backlog?subject=${encodeURIComponent(subject)}`);
+    if (!res.ok) throw new Error(`the backlog could not be read (${res.status})`);
+    const data = await res.json();
+    // A view opened on another session meanwhile owns the backlog now.
+    if (BACKLOG_SUBJECT === subject) BACKLOG_DATA = data;
+    return "";
+  } catch (err) {
+    return String(err.message || err);
+  }
 }
 
 async function openBacklog() {
@@ -1760,21 +1782,17 @@ async function openBacklog() {
       nowhere to keep a backlog for it.</div>`;
     return;
   }
-  BACKLOG_SUBJECT = subject;
   pane.innerHTML = `<div class="empty">Reading the backlog…</div>`;
-  try {
-    const res = await fetch(`${API}backlog?subject=${encodeURIComponent(subject)}`);
-    if (!res.ok) throw new Error(`the backlog could not be read (${res.status})`);
-    BACKLOG_DATA = await res.json();
-  } catch (err) {
-    pane.innerHTML = `<div class="empty">${esc(String(err.message || err))}</div>`;
+  const why = await loadBacklog(subject);
+  if (why) {
+    pane.innerHTML = `<div class="empty">${esc(why)}</div>`;
     return;
   }
   renderBacklog();
 }
 
-async function backlogPost(payload) {
-  const subject = BACKLOG_SUBJECT;
+/* Sends one backlog action to `subject`. `quiet` leaves the toast to the caller. Returns whether it worked. */
+async function backlogPost(payload, quiet, subject = BACKLOG_SUBJECT) {
   if (!subject) return false;
   try {
     const res = await fetch(`${API}backlog`, {
@@ -1788,9 +1806,12 @@ async function backlogPost(payload) {
       return false;
     }
     // Redrawn from the store's answer, so the order on screen always matches disk.
-    if (body.items) BACKLOG_DATA = { items: body.items, sent: body.sent || [] };
+    if (body.items && subject === BACKLOG_SUBJECT) {
+      BACKLOG_DATA = { items: body.items, sent: body.sent || [], held: !!body.held, sends_at: body.sends_at || null };
+    }
+    upnextRefresh();
     // Add and move confirm themselves: the row appears or moves.
-    if (payload.action !== "add" && payload.action !== "move") {
+    if (!quiet && payload.action !== "add" && payload.action !== "move") {
       toast(body.message, null, false);
     }
     // A run moves the toggle's count and the card's chip, so refetch the state.
