@@ -509,4 +509,101 @@ expect "raised 200 None None {'pools': {}}" "raising to the total gives every la
 rm -f "$MACHINE_TOML"
 rm -rf "$C"
 
+section "the accounts, checked once by the host"
+# The same stand-ins as the accounts test. A board's check and the host's must leave the same
+# file, and draw the same panel.
+# shellcheck source=tests/fixtures/agent-fakes.sh
+. "$(dirname "$0")/fixtures/agent-fakes.sh"
+ACCOUNTS="$HOME/.local/share/pullman"
+mkdir -p "$ACCOUNTS/accounts/claude/claude-aaaaaa" "$ACCOUNTS/accounts/codex/codex-bbbbbb"
+printf 'work@example.org' >"$ACCOUNTS/accounts/claude/claude-aaaaaa/.login"
+cp "$HOME/.claude/.usage.json" "$ACCOUNTS/accounts/claude/claude-aaaaaa/"
+printf 'other@example.org' >"$ACCOUNTS/accounts/codex/codex-bbbbbb/.login"
+cp "$HOME/.codex/.usage.json" "$ACCOUNTS/accounts/codex/codex-bbbbbb/"
+printf '{"accounts": [{"provider": "claude", "id": "claude-aaaaaa", "added_at": 1}, {"provider": "codex", "id": "codex-bbbbbb", "added_at": 2}], "in_use": {"claude": {"id": "claude-aaaaaa", "at": 3}}}' \
+    >"$ACCOUNTS/accounts.json"
+
+out=$(HOST_BIN="$HOST_BIN" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import json, os, stat, subprocess, time, urllib.error, urllib.request
+from pullman.accounts import checks, store
+from pullman.providers.accounts import AccountsProvider
+
+checks.run_round(force=True)
+board = json.loads((store.root() / "checks.json").read_text())
+(store.root() / "checks.json").unlink()
+
+
+def call(path, payload=None, kind="application/json", origin=None, raw=None):
+    headers = {"X-Board-Token": token}
+    data = raw if raw is not None else (json.dumps(payload).encode() if payload is not None else None)
+    if data is not None:
+        headers["Content-Type"] = kind
+        headers["Origin"] = origin or base
+    req = urllib.request.Request(base + path, data=data, headers=headers, method="POST" if data else "GET")
+    try:
+        with urllib.request.urlopen(req) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read() or b"{}")
+
+
+def until(check, what):
+    for _ in range(600):
+        if check():
+            return True
+        time.sleep(0.05)
+    print("timed out:", what)
+    return False
+
+
+def checking():
+    return call("/host/api/accounts")[1]["accounts"]["data"]["checking"]
+
+
+def same(entry):
+    entry = dict(entry, checked_at=None)
+    if entry["usage"]:
+        entry["usage"] = dict(entry["usage"], updated_at=None)
+    return entry
+
+
+host = subprocess.Popen([os.environ["HOST_BIN"], "--port", "0", "--no-open"],
+                        stderr=subprocess.PIPE, text=True, env={**os.environ, "PULLMAN_PYTHON": "python3"})
+base, token = host.stderr.readline().split(" at ", 1)[1].strip().split("/?t=")
+status, first = call("/host/api/accounts")
+panel = first["accounts"]
+print("read", status, panel["name"], panel["ok"], panel["data"]["checking"],
+      [(p["id"], p["in_use"], [a["state"] for a in p["accounts"]]) for p in panel["data"]["providers"]])
+until(lambda: not checking(), "the host's round")
+hosted = json.loads((store.root() / "checks.json").read_text())
+print("same checks", sorted(hosted) == sorted(board), all(same(hosted[k]) == same(board[k]) for k in board))
+print("states", sorted((k, v["state"], v["email"]) for k, v in hosted.items()))
+print("private", oct(stat.S_IMODE((store.root() / "checks.json").stat().st_mode)), oct(stat.S_IMODE(store.root().stat().st_mode)))
+mine = AccountsProvider()
+drawn = mine.read()
+print("board idle", mine.checker.running(), drawn["checking"])
+print("same panel", call("/host/api/accounts")[1]["accounts"]["data"]["providers"] == drawn["providers"])
+print("no identity", "identity" not in json.dumps(call("/host/api/accounts")[1]))
+print("refresh", *call("/host/api/accounts", {"op": "refresh"}))
+until(lambda: not checking(), "the forced round")
+print("refused", call("/host/api/accounts", {"op": "refresh"}, origin="http://evil.example")[0],
+      call("/host/api/accounts", raw=b"op=refresh", kind="application/x-www-form-urlencoded")[0],
+      call("/host/api/accounts", {"op": "use"})[0])
+host.terminate()
+print("stopped", host.wait(timeout=10))
+PY
+)
+expect "read 200 accounts True True [('claude', 'claude-aaaaaa', ['unchecked', 'unchecked']), ('codex', 'codex', ['unchecked', 'unchecked'])]" \
+    "the host serves every account in the board's panel shape, and a page's read starts the checks that are due"
+expect "same checks True True" "the host's check leaves the same file a board's check does"
+expect "states [('claude', 'ok', 'own@example.org'), ('claude-aaaaaa', 'ok', 'work@example.org'), ('codex', 'ok', 'own@example.org'), ('codex-bbbbbb', 'ok', 'other@example.org')]" \
+    "every account of both agents is checked"
+expect "private 0o600 0o700" "the checks stay readable by their owner only"
+expect "board idle False False" "a board under the host starts no check of its own"
+expect "same panel True" "and draws the same accounts the host serves"
+expect "no identity True" "an account's identity never leaves the host"
+expect "refresh 200 {'message': \"checking every account's limits\", 'ok': True}" "Check now asks the host"
+expect "refused 403 415 400" "the host takes only a JSON POST from its own page, and only the actions it does"
+expect "stopped 0" "the host stops cleanly"
+
 finish
