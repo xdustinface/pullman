@@ -103,8 +103,15 @@ def _use(_provider, account: store.Account, drivers) -> ActionResult:
         raise ActionError(str(exc), 409) from exc
     except OSError as exc:
         raise ActionError(f"the switch could not be saved: {exc}", 409) from exc
-    name = accounts.name(account)
-    account_moves.record_switch(name, accounts.name(previous), agent=kind)
+    return move_sessions(kind, accounts.name(account), accounts.name(previous), drivers)[0]
+
+
+def move_sessions(kind: str, name: str, previous: str | None, drivers) -> tuple[ActionResult, int]:
+    """Owes a move onto `name` to every running session of `kind`, after a switch from `previous`.
+
+    Returns what to say and how many sessions move.
+    """
+    account_moves.record_switch(name, previous, agent=kind)
     # Read after the switch, so a session opened during it is owed a move too.
     try:
         live = [
@@ -119,10 +126,10 @@ def _use(_provider, account: store.Account, drivers) -> ActionResult:
             f"switched to {name}. New sessions start on it, but the running ones could not be "
             "listed, so they stay on the previous account until they are restarted",
             [],
-        )
+        ), 0
     account_moves.begin(name, live, agent=kind)
     if not live:
-        return ActionResult(True, 0, f"switched to {name}", [])
+        return ActionResult(True, 0, f"switched to {name}", []), 0
     count = "session" if len(live) == 1 else "sessions"
     return ActionResult(
         True,
@@ -130,7 +137,7 @@ def _use(_provider, account: store.Account, drivers) -> ActionResult:
         f"switched to {name}. New sessions start on it now, and the {len(live)} running "
         f"{count} move over one by one as each finishes what it is doing",
         [],
-    )
+    ), len(live)
 
 
 def running_agent(sess: sessions.Session, drivers=None) -> str | None:
