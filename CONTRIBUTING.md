@@ -83,6 +83,8 @@ The whole suite loads a machine heavily, so `bash tests/run.sh` with no script n
 
 When `pullman-lane` is built, in this worktree's or the main checkout's `pullman/host/target/release`, or named by `PULLMAN_LANE_BINARY`, a whole-suite run first queues for a lane of the machine's `test` pool with [`pullman lane run --supersede`](docs/configuration.md#running-a-command-in-a-lane-pullman-lane), and takes a slot inside it. A waiting run then leaves the queue with exit 71 when a newer run of the same worktree arrives, or when the worktree's `HEAD` moves, which stops that push. `tests/run.sh` never compiles `pullman-lane`, and says on its first line which of the two the suite runs through. `pullman host` or `pullman lane status` in the main checkout builds it.
 
+A whole strict run that passes on a clean worktree records its tree. A later whole-suite run of the same tree, in any worktree of the clone, skips itself and names the earlier run, so a review's last check and the push after it run the suite once. A tree with uncommitted or untracked changes always runs. `PULLMAN_TEST_FORCE=1` runs it anyway.
+
 ## Lint
 
 pre-commit runs `ruff check`, `ruff format --check` and `shellcheck` on each commit, and the whole test suite on push. Run everything CI runs before you open a pull request:
