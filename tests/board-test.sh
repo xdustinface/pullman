@@ -4314,6 +4314,44 @@ expect_bar "held 0" "and opens none while hidden"
 expect_bar "reopened term?session=s1&from=e1%3A40 agent?session=s2&after=5" \
     "shown again, each stream resumes where it stopped"
 
+section "only a page on screen with the App runner open reads the devices again"
+# The app runner's timer and the page coming on screen both go through `refreshDevices`.
+DEVICES_JS='
+setInterval = () => 0;
+fetchWithin = async () => ({ ok: false, status: 503 });
+const asked = [];
+fetch = async url => { asked.push(url); return { ok: false, status: 503 }; };
+startSysbar();
+const board = appruns => { STATE = { features: { appruns } }; };
+const turn = hidden => { document.hidden = hidden; document.listeners.visibilitychange.forEach(f => f()); };
+const devices = () => asked.splice(0).filter(u => u.endsWith("api/devices")).length;
+const refreshed = () => { refreshDevices(); return devices(); };
+board(true);
+el("runner").hidden = false;
+console.log("open", refreshed());
+turn(true);
+console.log("hidden", devices(), refreshed());
+turn(false);
+console.log("back", devices());
+el("runner").hidden = true;
+turn(true);
+turn(false);
+console.log("closed", devices(), refreshed());
+el("runner").hidden = false;
+board(false);
+turn(false);
+console.log("off", devices(), refreshed());
+'
+for search in "" "b/rocket/?x=1"; do
+    where="on a board of its own"; [ -z "$search" ] || where="under a host"
+    OUT=$(printf '%s' "$DEVICES_JS" | page_js - --search "$search" 2>&1)
+    expect_bar "open 1" "$where, the open App runner reads its devices again"
+    expect_bar "hidden 0 0" "$where, a hidden page asks for no devices"
+    expect_bar "back 1" "$where, a page shown again with the App runner open asks once at once"
+    expect_bar "closed 0 0" "$where, one with it closed asks for nothing"
+    expect_bar "off 0 0" "$where, nor does a board without [appruns]"
+done
+
 section "under a host the lanes and the queue of a machine pool are set through the host"
 HOST_LANES_JS='
 setInterval = () => 0;

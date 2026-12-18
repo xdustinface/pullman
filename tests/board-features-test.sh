@@ -1034,8 +1034,8 @@ fi
 # Boot's only device read is in bootViews, behind the feature check.
 BOOT_READS=$(grep -v '^ *//' "$PKG/web/js/boot.js" | grep -c 'fetchDevices(' || true)
 BOOT_VIEWS=$(awk '/^function bootViews\(\) \{/,/^\}/' "$PKG/web/js/boot.js")
-if [ "$BOOT_READS" != 2 ] || ! printf '%s\n' "$BOOT_VIEWS" | grep -qF 'if (!FIXTURE && feature("appruns")) fetchDevices();' ||
-	! grep -q 'feature("appruns") && !el("runner").hidden' "$PKG/web/js/boot.js"; then
+if [ "$BOOT_READS" != 1 ] || ! printf '%s\n' "$BOOT_VIEWS" | grep -qF 'if (!FIXTURE && feature("appruns")) fetchDevices();' ||
+	! grep -q 'setInterval(refreshDevices,' "$PKG/web/js/boot.js"; then
 	fail "boot reads devices on a board without [appruns]"
 else
 	pass "boot reads devices only on a board with [appruns]"

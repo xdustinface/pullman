@@ -94,6 +94,13 @@ async function fetchDevices(quiet) {
   } catch (err) { /* the pickers keep what they had */ }
 }
 
+/* Reads the devices again while the App runner is open, so one that drops off is caught before
+   a run. A read runs device tools or the repo's runner, so only a page on screen asks. */
+function refreshDevices() {
+  if (FIXTURE || document.hidden || !feature("appruns") || el("runner").hidden) return;
+  fetchDevices(true);
+}
+
 /* The device each lane last ran on, kept in this browser. Storage that cannot be
    read just means no memory. */
 const LAST_DEVICE_KEY = "board.lastdevice";
