@@ -221,7 +221,9 @@ function prStanding(pr) {
   }
   if (shown && shown.rank === 3 && shown.tone === "idle")
     return says("idle", `Waits for ${trunkRedName()}`, capitalised(shown.label));
-  if ((shown && shown.rank === 3) || review.tone === "run") return prWorking(pr);
+  // A converge session working after its question closed is acting on the answer, as `prNeed` says.
+  const answered = cv.stop === "needs-input" && !cv.stale && wf.converge_session === "running";
+  if ((shown && shown.rank === 3) || review.tone === "run" || answered) return prWorking(pr);
   if (merge.tone === "bad") {
     const stopped = cv.stop === "base-conflict" && !cv.moved;
     return says("bad", `Conflicts with ${pr.base || "its base"}`,

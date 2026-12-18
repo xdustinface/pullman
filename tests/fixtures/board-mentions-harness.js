@@ -371,6 +371,8 @@ fetchWithin = async url => {
     ["reviewed and gated", {}, passed, ["ok", "Ready to merge", "Reviewed, and the gate passed"]],
     ["a converge's question", ungated, run({ stop: "needs-input", questions: ["Keep `/old`? <b>", "And the other?"] }),
       ["warn", "Waits for your answer", "Keep <code>/old</code>? &lt;b&gt; +1 more"]],
+    ["a converge acting on its answer", ungated, { converge_session: "running", ...run({ stop: "needs-input", questions: ["q"] }) },
+      ["run", "Converge is working", ""]],
     ["a spent cycle budget", ungated, run({ stop: "needs-approval" }),
       ["warn", "Cycle budget spent", "Approve more cycles, or take the branch over."]],
     ["a command to approve", ungated, { choosing: { session: "pr", kind: "command", text: "rm x", titled: false, reason: "Outside <repo>" } },
