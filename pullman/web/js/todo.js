@@ -790,7 +790,7 @@ async function confirmDismissPR(number) {
     + "\n\n" + leaving.map(t => `“${cardName(t)}”`).join("\n")
     + (staying.length ? "\n\n" + staying.map(t => `“${cardName(t)}” stays, ${why(t)}.`).join("\n") : ""),
     [{ value: "keep", label: one ? "Keep session" : "Keep sessions" },
-     { value: "both", label: "Remove both", danger: live, focus: true }]);
+     { value: "both", label: "Remove both", danger: true, focus: true }]);
   if (pick) dismissPR(key, pick === "both" ? leaving.map(t => t.id) : []);
 }
 
