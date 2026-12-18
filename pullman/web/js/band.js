@@ -427,7 +427,7 @@ function unitAccount(p) {
 }
 
 /* What a provider with no account says, since no session of it can start. */
-const noAccountText = p => `No ${p.label} account is added yet, so no ${p.label} session can start. Add one under Add and manage accounts`;
+const noAccountText = p => `No ${p.label} account is added yet, so no ${p.label} session can start`;
 
 /* One provider on the status bar, always the same width: its mark, the account, the limit
    nearest its end by name and number, and under them a segment per limit. `alert` marks it when
@@ -446,7 +446,7 @@ function accountUnit(p, t, alert, checking) {
     .filter(Boolean).join(" ");
   const segs = v ? v.limits.map(l => `<i class="${accountTone(l.pct)}"><b style="width:${l.pct}%"></b></i>`).join("") : "";
   const label = v ? `${p.label}, ${v.name}: ${say || `${lead.label} ${lead.pct}% used`}. Click for every ${p.label} account`
-    : noAccountText(p);
+    : `${noAccountText(p)}. Click for Add and manage accounts`;
   return `<button class="${cls}" data-unit="${esc(p.id)}" data-k="unit:${esc(p.id)}" aria-expanded="${ACCOUNT_OPEN && ACCOUNT_FOR === p.id}"`
     + ` aria-label="${esc(label)}">${providerLogo(p.id, p.label)}<span class="pu-b"><span class="pu-t">`
     + (v ? `<span class="who">${esc(v.name.split("@")[0])}</span>` : "")
@@ -463,7 +463,10 @@ function accountHoverHTML(id) {
   const p = data && accountProviders(data, t).find(q => q.id === id);
   if (!p) return "";
   const { v } = unitAccount(p);
-  if (!v) return `<div class="hh">${providerLogo(p.id, p.label)}<b>${esc(p.label)}</b></div><p class="hn bad">${esc(noAccountText(p))}</p>`;
+  if (!v) {
+    return `<div class="hh">${providerLogo(p.id, p.label)}<b>${esc(p.label)}</b></div><p class="hn bad">${esc(noAccountText(p))}.</p>`
+      + `<p class="hf">Click for Add and manage accounts</p>`;
+  }
   const lead = tightest(v, true);
   const [tone, note] = accountNote(v, t);
   const rows = v.limits.map(l => `<div class="hl${l === lead ? " lead" : ""}"><span class="k">${esc(l.label)}</span>`
