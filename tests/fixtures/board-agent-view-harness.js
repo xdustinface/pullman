@@ -1755,6 +1755,21 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await settled();
   check("After this turn moves Claude's message to the backlog, then takes it back from Claude",
     JSON.stringify(posted.pop()) === '{"action":"add","prompt":"log the peer"}' && JSON.stringify(sent) === '[{"command":"unqueue","item":"q1"}]', sent);
+  check("and keeps it there", !posted.length, posted);
+  const command = agentCommand, kept = BACKLOG_DATA;
+  agentCommand = async () => false;
+  backlogPost = async payload => {
+    posted.push(payload);
+    if (payload.action === "add") BACKLOG_DATA = { ...kept, items: [...kept.items, { id: "n", prompt: payload.prompt }] };
+    return true;
+  };
+  agentAct("up-later", { item: "q1" });
+  await settled();
+  check("a message Claude already took leaves no copy in the backlog",
+    JSON.stringify(posted.splice(0)) === '[{"action":"add","prompt":"log the peer"},{"action":"remove","id":"n"}]', posted);
+  agentCommand = command;
+  backlogPost = stored;
+  BACKLOG_DATA = kept;
 
   agentAct("up-sent");
   check("Sent lists what went, with the turn it started and Put back",

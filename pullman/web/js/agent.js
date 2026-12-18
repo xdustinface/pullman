@@ -1824,11 +1824,12 @@ async function switchView(session, view, restart = false) {
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
-/* Sends one contract command to the session's driver. Its effect arrives as events. */
+/* Sends one contract command to the session's driver. Its effect arrives as events.
+   Returns whether the session took it. */
 async function agentCommand(command) {
   const v = AGENT_VIEW;
-  if (!v) return;
-  if (FIXTURE) { agentEvents(agentFixtureReply(v, command)); return; }
+  if (!v) return false;
+  if (FIXTURE) { agentEvents(agentFixtureReply(v, command)); return true; }
   let said;
   try {
     const res = await fetch(`${API}agent`, {
@@ -1837,7 +1838,7 @@ async function agentCommand(command) {
       body: JSON.stringify(Object.assign({ session: v.session }, command)),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) return;
+    if (res.ok && body.ok) return true;
     said = body.error || `the session refused ${command.command} (${res.status})`;
   } catch (err) {
     said = `the board could not reach the session: ${err}`;
@@ -1851,6 +1852,7 @@ async function agentCommand(command) {
     v.m = agentFold(v.events);
   }
   if ((unheld || unsent) && AGENT_VIEW === v) agentRender();
+  return false;
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into

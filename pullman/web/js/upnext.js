@@ -300,12 +300,18 @@ async function upnextEdit(v, id) {
   upnextRefresh();
 }
 
-/* Moves a message out of Claude's own queue to the end of the backlog. */
+/* Moves a message out of Claude's own queue to the end of the backlog. When Claude already took
+   the message, the copy is removed from the backlog, so it never runs twice. */
 async function upnextLaterSteer(v, item) {
   const q = v.m.queued.find(x => x.item === item);
   if (!q || !upnextSubject()) return;
-  BACKLOG_SUBJECT = upnextSubject();
-  if (await backlogPost({ action: "add", prompt: q.text })) agentCommand({ command: "unqueue", item });
+  const subject = BACKLOG_SUBJECT = upnextSubject();
+  if (!await backlogPost({ action: "add", prompt: q.text })) return;
+  const data = upnextData();
+  const added = data && data.items[data.items.length - 1];
+  if (!await agentCommand({ command: "unqueue", item }) && added) {
+    await backlogPost({ action: "remove", id: added.id }, true, subject);
+  }
 }
 
 /* Runs one of the stack's actions. Returns whether `act` was one. */
