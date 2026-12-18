@@ -56,8 +56,10 @@ def recorder(table, route):
 for table in TABLES:
     setattr(H, table, {r: recorder(table, r) for r in getattr(H, table)})
 
+forgot = []
 ALL_ON = {name: True for name in features.ROUTE_FEATURES.values()}
-board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="routes"), features=ALL_ON)
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="routes"), features=ALL_ON,
+                              forget_snapshot=lambda: forgot.append(True))
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -80,8 +82,11 @@ def call(method, path, body=None, kind="application/json", token="tok"):
 
 
 missed = []
+# The routes whose reply left the last snapshot in place.
+kept = {"GET": [], "POST": []}
 for table, method in (("GET_ROUTES", "GET"), ("POST_ROUTES", "POST")):
     for route in WANT[table]:
+        forgot.clear()
         if method == "GET":
             status, got = call("GET", route + "?q=1")
             want_arg = {"q": ["1"]}
@@ -90,10 +95,15 @@ for table, method in (("GET_ROUTES", "GET"), ("POST_ROUTES", "POST")):
             want_arg = {"x": 1}
         if status != 200 or got != {"table": table, "route": route, "arg": want_arg}:
             missed.append((method, route, status, got))
+        if not forgot:
+            kept[method].append(route)
+forgot.clear()
 status, got = call("POST", "/api/drop?name=a.png", b"\x89PNG", "application/octet-stream")
 if got != {"table": "RAW_POST_ROUTES", "route": "/api/drop", "arg": {"name": ["a.png"]}}:
     missed.append(("POST", "/api/drop", status, got))
 print("reached", missed or "every route")
+print("reads keep the snapshot", len(kept["GET"]) == len(WANT["GET_ROUTES"]))
+print("writes keep it", sorted(kept["POST"]), "upload", not forgot)
 
 print("slash", call("GET", "/api/state/")[1]["route"])
 print("get unknown", *call("GET", "/api/nope"))
@@ -137,6 +147,9 @@ for table in GET_ROUTES POST_ROUTES RAW_POST_ROUTES; do
     expect "$table handlers all on the handler" "and each $table entry is a method of the handler"
 done
 expect "reached every route" "each route reaches its own entry with its query or body"
+expect "reads keep the snapshot True" "a read leaves the last snapshot in place"
+expect "writes keep it ['/api/term/input', '/api/term/note', '/api/term/paste', '/api/term/resize'] upload False" \
+    "every write but a terminal's keys drops it before the reply, so the next poll shows the write"
 expect "slash /api/state" "a trailing slash names the same route"
 expect 'get unknown 404 {'"'"'error'"'"': '"'"'no such endpoint'"'"'}' "an unknown GET is a 404"
 expect 'post unknown 404 {'"'"'error'"'"': '"'"'no such endpoint'"'"'}' "an unknown POST is a 404"

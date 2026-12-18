@@ -526,6 +526,7 @@ b._live_read_ok = False
 b._sessions_epoch = 0
 b._memo = None
 b._memo_lock = threading.Lock()
+b._build_lock = threading.Lock()
 b.cache = cache.Cache(name='board-workflow-test')
 conversations.follow = lambda live: {}
 
