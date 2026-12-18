@@ -1062,9 +1062,14 @@ button.seg:hover { background: var(--surf3); }
 .cvrow .t b { font-weight: 600; color: var(--ink); }
 .cvwhy { min-width: 0; font-size: 13px; color: var(--mut); text-wrap: pretty; }
 .cvrow .rbtn { justify-self: end; }
-.cvdot { width: 8px; height: 8px; margin: 0 7px; box-sizing: border-box; border: 1.5px solid var(--idle); border-radius: 50%; }
-.cvdot.run { border-color: var(--accent); background: var(--accent); }
-.cvdot.warn { border-color: var(--warn); background: var(--warn); }
+.cvdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.cvdot.run { background: var(--accent); }
+.cvdot.warn { background: var(--warn); }
+.cvdot.bad { background: var(--bad); }
+.cvdot.idle { background: var(--idle); }
+.coordview .cvdot { margin: 0 7px; box-sizing: border-box; border: 1.5px solid var(--idle); background: none; }
+.coordview .cvdot.run { border-color: var(--accent); background: var(--accent); }
+.coordview .cvdot.warn { border-color: var(--warn); background: var(--warn); }
 .cvask { max-width: none; border-radius: var(--r-lg); }
 .cvabout { margin-bottom: 4px; font-size: 12.5px; line-height: 18px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cvsplit { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 36px; }
