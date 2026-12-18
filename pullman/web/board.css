@@ -2155,7 +2155,7 @@ button.flowmark .to { color: var(--accent); }
 /* Under a host, which repos Needs you lists. Every heading takes its height, so they line up. */
 .deck.hosted .bucket > h3 { min-height: 36px; padding-top: 0; padding-bottom: 0; }
 .bucket > h3 .nyscope { margin-left: auto; height: 24px; flex: none; text-transform: none; letter-spacing: 0; background: var(--surf); }
-.bucket > h3 .nyscope + .c { margin-left: 4px; }
+.bucket > h3 .nyscope:not([hidden]) + .c { margin-left: 4px; }
 .nyscope .seg { padding: 0 10px; font-size: 12px; font-weight: 500; color: var(--mut); }
 .nyscope .seg[aria-current="page"] { color: var(--accent); font-weight: 600; }
 /* Every repo's asks, a section per repo. */
