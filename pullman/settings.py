@@ -148,7 +148,7 @@ def set_coordinator_merge(value: object) -> bool:
 
 
 # How a session shows: its agent's own terminal, or the agent view the board draws from the
-# agent's events. `terminal` is the default, so it is never stored.
+# agent's events.
 SESSION_VIEWS = ("terminal", "agent")
 
 
@@ -166,7 +166,10 @@ def session_view() -> str:
 def set_session_view(value: object) -> str:
     if value not in SESSION_VIEWS:
         raise ValueError(f"session view must be one of {', '.join(SESSION_VIEWS)}")
-    store("session_view", None if value == _default_session_view() else value)
+    # The default changes with `zmx`, so `agent` is always stored. Otherwise installing `zmx`
+    # would turn a chosen agent view into the terminal.
+    unset = value == "terminal" and _default_session_view() == "terminal"
+    store("session_view", None if unset else value)
     return value
 
 
