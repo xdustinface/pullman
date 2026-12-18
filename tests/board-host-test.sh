@@ -626,7 +626,7 @@ print("refresh", *call("/host/api/accounts", {"op": "refresh"}))
 until(lambda: not checking(), "the forced round")
 print("refused", call("/host/api/accounts", {"op": "refresh"}, origin="http://evil.example")[0],
       call("/host/api/accounts", raw=b"op=refresh", kind="application/x-www-form-urlencoded")[0],
-      call("/host/api/accounts", {"op": "add"})[0])
+      call("/host/api/accounts", {"op": "paint"})[0])
 
 # A switch asks every running board: one that moves its sessions, one with accounts off, and
 # one older than the request. The boards that are not running are not asked.
@@ -740,5 +740,167 @@ expect "prepared True ['file-history', 'plans', 'projects'] $HOME/.claude/settin
 expect "no switch (409, {'error': 'home@example.org is signed out. Run \`pullman accounts login claude-cccccc\` first'}) (409, {'error': 'that account is not in the list any more'}) (409, {'error': 'that account is not in the list any more'}) (409, {'error': 'that account is not in the list any more'}) 403 claude-aaaaaa None" \
     "an account no session could run on, a removed one, the terminal's own login of either agent, or another page's ask switches nothing"
 expect "stopped 0" "the host stops cleanly"
+
+section "signing in through the host"
+# The host runs the page's sign-ins as a board does, against the same stand-ins. Codex's page is
+# opened by the host, and this notes it. Claude opens its own.
+printf '#!/bin/sh\necho "$@" >>"$HOME/opened"\n' >"$HOME/bin/browser"
+chmod +x "$HOME/bin/browser"
+out=$(HOST_BIN="$HOST_BIN" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import json, os, pathlib, stat, subprocess, time, urllib.error, urllib.request
+from pullman import state
+from pullman.accounts import checks, store
+
+home = pathlib.Path.home()
+heard = []
+
+
+class Host:
+    def __init__(self, sign_in_as):
+        env = {**os.environ, "PULLMAN_PYTHON": "python3", "FAKE": "browser",
+               "SIGN_IN_AS": sign_in_as, "BROWSER": str(home / "bin/browser")}
+        self.proc = subprocess.Popen([os.environ["HOST_BIN"], "--port", "0", "--no-open"],
+                                     stderr=subprocess.PIPE, text=True, env=env)
+        first = self.proc.stderr.readline()
+        heard.append(first)
+        self.base, self.token = first.split(" at ", 1)[1].strip().split("/?t=")
+
+    def call(self, payload=None, origin=None):
+        headers = {"X-Board-Token": self.token}
+        data = None if payload is None else json.dumps(payload).encode()
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+            headers["Origin"] = origin or self.base
+        req = urllib.request.Request(self.base + "/host/api/accounts", data=data, headers=headers,
+                                     method="POST" if data else "GET")
+        try:
+            with urllib.request.urlopen(req) as res:
+                return res.status, json.loads(res.read())
+        except urllib.error.HTTPError as exc:
+            return exc.code, json.loads(exc.read() or b"{}")
+
+    def said(self, **payload):
+        status, body = self.call(payload)
+        return f"{status} {body.get('message') or body.get('error')}"
+
+    def shown(self):
+        return self.call()[1]["sign_in"]
+
+    def step(self, name):
+        return until(lambda: (s := self.shown()) and s["step"] == name and s, name)
+
+    def stop(self):
+        self.proc.terminate()
+        code = self.proc.wait(timeout=60)
+        heard.append(self.proc.stderr.read())
+        return code
+
+
+def until(check, what):
+    # Generous, for a machine under heavy load.
+    for _ in range(3000):
+        if found := check():
+            return found
+        time.sleep(0.05)
+    raise SystemExit("never: " + what)
+
+
+def homes(provider):
+    return sorted(p.name for p in (store.root() / "accounts" / provider).glob("*"))
+
+
+def listed():
+    return [a["id"] for a in json.loads((store.root() / "accounts.json").read_text())["accounts"]]
+
+
+# Claude: its page takes a pasted code, and the account is added with its first check.
+host = Host("page@example.org")
+had = homes("claude")
+print("add", host.said(op="add", provider="claude"))
+at = until(lambda: (s := host.shown()) and s["takes_code"] and s, "a page that takes a code")
+print("waiting", at["step"], at["url"], at["account"])
+print("bad code", host.said(op="code", code="two\nlines"), host.call({"op": "code", "code": "right"}, origin="http://evil.example")[0])
+print("code", host.said(op="code", code=" right "))
+done = host.step("done")
+print("done", done["email"], done["signed"] in listed())
+row = until(lambda: checks.read().get(done["signed"]), "its first check")
+print("checked", row["state"], row["email"])
+print("late code", host.said(op="code", code="right"))
+print("closed", host.said(op="cancel"), host.shown())
+folder = store.root() / "accounts/claude" / done["signed"]
+print("folder", len(homes("claude")) == len(had) + 1, oct(stat.S_IMODE(folder.stat().st_mode)), (folder / "projects").is_symlink())
+print("in use", host.said(op="remove", provider="claude", account="claude-aaaaaa"))
+print("removed", host.said(op="remove", provider="claude", account=done["signed"]), homes("claude") == had, done["signed"] in listed())
+print("stopped", host.stop())
+
+# A refused code and a login already listed leave no account and no folder. Neither does a
+# sign-in still waiting when the host stops.
+host = Host("own@example.org")
+before = homes("claude"), listed()
+host.said(op="add", provider="claude")
+until(lambda: (s := host.shown()) and s["takes_code"], "a code")
+host.said(op="code", code="wrong")
+print("refused", host.step("failed")["error"])
+host.said(op="add", provider="claude")
+until(lambda: (s := host.shown()) and s["takes_code"], "a code")
+host.said(op="code", code="right")
+print("already", host.step("already_added")["error"], (homes("claude"), listed()) == before)
+host.said(op="add", provider="claude")
+until(lambda: len(homes("claude")) > len(before[0]), "a folder")
+print("stopped mid sign-in", host.stop(), (homes("claude"), listed()) == before)
+
+# Codex: the host opens ChatGPT's page, and an account signs in again in place.
+host = Host("page@example.org")
+opened = home / "opened"
+
+
+def finish(error):
+    # Renamed into place, since the stand-in would take a file not written yet for a success.
+    (home / "finishing").write_text(error)
+    (home / "finishing").rename(home / "finish")
+
+
+host.said(op="add", provider="codex")
+at = until(lambda: (s := host.shown()) and s["url"] and s, "the page")
+print("codex page", at["url"], at["takes_code"], until(lambda: opened.exists() and opened.read_text(), "opened").strip())
+print("no code", host.said(op="code", code="right"))
+finish("")
+added = host.step("done")["signed"]
+host.said(op="sign_in", provider="codex", account=added)
+until(lambda: (s := host.shown()) and s["account"] == added and s["url"], "the page again")
+finish("access denied")
+print("again", host.step("failed")["error"])
+print("gone", host.said(op="remove", provider="codex", account=added),
+      host.said(op="remove", provider="codex", account=added),
+      host.said(op="remove", provider="codex", account="codex"),
+      host.said(op="add", provider="gemini"),
+      host.said(op="paint"))
+print("stopped", host.stop())
+everything = "".join(heard) + "".join(
+    f.read_text(errors="replace") for f in [*(state.state_root() / ".host").glob("*"), *store.root().glob("*.json")] if f.is_file())
+print("code kept nowhere", "right" not in everything)
+PY
+)
+expect "add 200 finish signing in to Claude in your browser" "adding a Claude account through the host starts its sign-in"
+expect "waiting waiting https://claude.example/code None" "and the page reads Claude's own page from the host"
+expect "bad code 400 that is not a sign-in code 403" "a code that is no code, or one from another page, is refused"
+expect "code 200 passed the code on" "a pasted code goes to the sign-in"
+expect "done page@example.org True" "and the account is added"
+expect "checked ok page@example.org" "with its first check"
+expect "late code 409 no sign-in is waiting for a code" "a code nobody waits for is refused"
+expect "closed 200 closed the sign-in None" "closing the sign-in clears it"
+expect "folder True 0o700 True" "the new account's folder is private and shares the conversations"
+expect "in use 409 work@example.org is in use. Switch to another account first" "the account in use is never removed"
+expect "removed 200 removed page@example.org True False" "removing signs out and deletes the folder"
+expect "refused That code was not accepted." "a refused code says why"
+expect "already own@example.org is already added True" "a login already listed adds nothing and leaves no folder"
+expect "stopped mid sign-in 0 True" "a host that stops during a sign-in leaves no folder behind"
+expect "codex page https://chatgpt.example/sign-in False https://chatgpt.example/sign-in" "Codex's page is opened by the host and shown on the page"
+expect "no code 409 no sign-in is waiting for a code" "a page that takes no code takes none"
+expect "again access denied" "an account signs in again in place, and a refusal says why"
+expect "gone 200 removed page@example.org 409 that account is not in the list any more 409 that account is not in the list any more 409 that agent is not installed 400 unknown account action" \
+    "removing works once, never on the terminal's own login, and an unknown agent or action is refused"
+expect "stopped 0" "the host stops cleanly after sign-ins"
+expect "code kept nowhere True" "a pasted code is never logged by the host or written to its files"
 
 finish
