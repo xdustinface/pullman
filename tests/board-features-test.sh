@@ -778,6 +778,26 @@ print("repo setting", json.loads(own("acme")), "palette" in json.loads(shared.re
 board("gizmo")
 print("other board", settings.model(), settings.palette(), oct(shared.stat().st_mode & 0o777), oct((shared.parent / "settings.lock").stat().st_mode & 0o777))
 
+# A running board holds its last snapshot, which a save in another board cannot drop.
+import time
+from pullman import snapshot
+running = snapshot.Board(load("name = \"rocket\"\n"))
+def polled():
+    return running.snapshot()["settings"]["model"]
+held = polled()
+subprocess.run([sys.executable, "-c", """
+import sys
+from pullman import settings, state
+state.adopt(state.default_dir("acme"))
+settings.store("model", "fable")
+"""], check=True)
+saved_at = time.time()
+while polled() != "fable" and time.time() - saved_at < 60:
+    time.sleep(0.05)
+# The memo is what kept the old value, and it ends before the page asks again.
+print("reaches", held, polled(), snapshot.SNAPSHOT_MEMO_SECONDS < 2)
+running.close()
+
 # Each board is the only one to save its key, so an older value read back is a lost save.
 saver = """
 import pathlib, sys, time
@@ -797,7 +817,6 @@ print(lost)
 gate = work / "gate"
 savers = [subprocess.Popen([sys.executable, "-c", saver, key, name, str(gate), *values], stdout=subprocess.PIPE, text=True)
           for key, name, values in (("mode", "acme", ("day", "night")), ("model", "gizmo", ("opus", "haiku")))]
-import time
 while not all(gate.with_suffix("." + key).exists() for key in ("mode", "model")):
     assert all(s.poll() is None for s in savers), "a board died before its first save"
     time.sleep(0.01)
@@ -818,6 +837,7 @@ expect "read day opus moss None ['mode', 'model']" "once it exists, a board take
 expect "own file True ['mode']" "a shared setting saved leaves the board's own file alone, and no longer says where it came from"
 expect "repo setting {'mode': 'night', 'palette': 'nord'} False" "a repo's setting stays in its board's file, beside what the board held before"
 expect "other board sonnet pullman 0o600 0o600" "every other board reads the new value, from a file only the owner reads"
+expect "reaches sonnet fable True" "a setting saved in one board shows in another running one within a poll"
 expect "lost ['0', '0'] night haiku" "two boards saving different settings at the same time lose neither"
 expect "damaged system None pullman" "a damaged shared file reads as nothing set"
 expect "refused True {" "and a save names the file and leaves it as it is"
