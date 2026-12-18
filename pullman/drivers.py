@@ -11,6 +11,7 @@ import contextlib
 import functools
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from . import agents, sessions
@@ -133,6 +134,8 @@ class Drivers:
         self._last: dict[str, float] = {}
         self._version: dict[str, int] = {}
         self._followed: dict[str, Followed] = {}
+        # Called with each event a session logs, after its readers are woken.
+        self.observers: list[Callable[[str, dict], None]] = []
 
     def reattach_all(self) -> None:
         """Joins every session the state directory holds that did not end."""
@@ -460,3 +463,8 @@ class Drivers:
             self._last[session] = event.get("at") or time.time()
             self._version[session] = self._version.get(session, 0) + 1
             self._changed.notify_all()
+        for observer in list(self.observers):
+            try:
+                observer(session, event)
+            except Exception as exc:  # noqa: BLE001 - an observer must not break the session's log
+                print(f"board: an observer of {session} failed: {exc}", flush=True)

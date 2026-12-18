@@ -248,7 +248,7 @@ for how in shapes("dict"):
 
 root = ROOT / "backlog-missing"
 state.adopt(root)
-check(backlog.load("pr-9") == {"items": [], "sent": []}, "a backlog with no file reads as empty")
+check(backlog.load("pr-9") == {"items": [], "sent": [], "held": False}, "a backlog with no file reads as empty")
 '
 
 section "the page is told why, and still draws the rest of the board"

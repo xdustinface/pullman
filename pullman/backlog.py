@@ -56,12 +56,16 @@ def _path(subject: str) -> Path:
 
 
 def load(subject: str) -> dict:
-    """Returns this subject's queue and fired prompts, or raises `UnreadableState`."""
+    """Returns this subject's queue, fired prompts and hold, or raises `UnreadableState`.
+
+    `held` stops the queue from sending by itself when a turn ends.
+    """
     subject = clean_subject(subject)
     raw = read_state(_path(subject), dict)
     return {
         "items": _rows(raw.get("items"), MAX_ITEMS),
         "sent": _rows(raw.get("sent"), MAX_SENT, sent=True),
+        "held": raw.get("held") is True,
     }
 
 
@@ -90,8 +94,11 @@ def _save(subject: str, data: dict) -> None:
     write_json(path, data, pretty=True)
 
 
-def add(subject: str, prompt: str) -> dict:
-    """Appends a prompt to the back of the queue, so the newest fires last."""
+def add(subject: str, prompt: str, at: int | None = None) -> dict:
+    """Appends a prompt to the back of the queue, so the newest fires last.
+
+    `at` puts it at that place instead, clamped to the queue, which is how a removal is undone.
+    """
     subject = clean_subject(subject)
     text = prompt.strip()[: todos.MAX_PROMPT]
     if not text:
@@ -102,7 +109,8 @@ def add(subject: str, prompt: str) -> dict:
             f"this session already has {MAX_ITEMS} prompts queued, which is as many as it holds"
         )
     item = {"id": uuid.uuid4().hex[:12], "prompt": text, "created_at": time.time()}
-    data["items"].append(item)
+    items = data["items"]
+    items.insert(len(items) if at is None else max(0, min(len(items), at)), item)
     _save(subject, data)
     return item
 
@@ -122,8 +130,16 @@ def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     return None
 
 
+def set_held(subject: str, held: bool) -> None:
+    """Holds the queue, or lets it send by itself again when a turn ends."""
+    subject = clean_subject(subject)
+    data = load(subject)
+    data["held"] = bool(held)
+    _save(subject, data)
+
+
 def remove(subject: str, item_id: str) -> dict | None:
-    """Drops a queued prompt. There is no trash, so the page confirms first."""
+    """Drops a queued prompt. There is no trash, so the page confirms first or offers Undo."""
     subject = clean_subject(subject)
     data = load(subject)
     gone = next((i for i in data["items"] if i["id"] == item_id), None)
