@@ -594,6 +594,8 @@ button { font: inherit; color: inherit; }
 .ident { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 0 1 168px; }
 .ident b { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
 .ident span { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
+/* Under a host the bar already names the repo on screen. */
+.deck.hosted .ident #proj { display: none; }
 
 /* --- The system bar: one host's repos, then the machine, above every repo's band --- */
 .deck.hosted { grid-template-rows: auto auto minmax(0, 1fr); }
