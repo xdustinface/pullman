@@ -17,6 +17,8 @@ const PINNED = Boolean(HOSTED) && qs("window") === "pinned";
 const POPPED_KEY = "pullman-popped";
 // What a page leaves for the repo it opens next in the same window, read once.
 const HANDOFF_KEY = "pullman-handoff";
+// What each repo had open when its page was left in this window, read once by that repo's next page.
+const VIEWS_KEY = "pullman-views";
 const HOST_POLL_MS = 10000;
 const START_POLL_MS = 1000;
 const START_WAIT_MS = 90000;
@@ -106,6 +108,12 @@ function startSysbar() {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
     if (pop) popOut(pop.dataset.pop);
     else if (seg) { dismissTabCard(seg.dataset.repo); openRepo(seg.dataset.repo); }
+    else if (ev.target.closest("[aria-current]")) showBoard();
+  });
+  el("repo-segs").addEventListener("keydown", ev => {
+    if (!["Enter", " "].includes(ev.key) || !ev.target.matches("[aria-current]")) return;
+    ev.preventDefault();
+    showBoard();
   });
   watchTabCard();
   el("repos-btn").addEventListener("click", () => (el("repo-menu").hidden ? openRepoMenu() : closeRepoMenu()));
@@ -115,13 +123,13 @@ function startSysbar() {
   });
   document.addEventListener("click", ev => { if (!ev.target.closest("#repos-btn, #repo-menu")) closeRepoMenu(); });
   document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeRepoMenu(); });
-  // ⌘1 to ⌘9 show the repos in the bar's order, from any view.
+  // ⌘1 to ⌘9 do what a click on the tab does, in the bar's order and from any view.
   document.addEventListener("keydown", ev => {
     const at = REPO_KEYS.findIndex(id => shortcutIs(id, ev));
     const board = barOrder()[at];
     if (at < 0 || !board) return;
     ev.preventDefault();
-    if (board.name !== HOSTED.name) openRepo(board.name);
+    if (board.name === HOSTED.name) showBoard(); else openRepo(board.name);
   });
   if (shellWindows()) window.addEventListener("focus", () => readShellPopped().then(drawSysbar));
   el("needs-scope").hidden = false;
@@ -434,8 +442,8 @@ const OWN_WINDOW_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColo
 
 /* One repo's tab on one line: a dot while a session works in it, its `org/repo`, how much waits
    for you in it, its state in a word where it has one, and the key that shows it. `clash` adds the
-   board's name, where another tab shows the same repo. The open tab also holds the button for a
-   window of its own. */
+   board's name, where another tab shows the same repo. The open tab goes back to the
+   board, and also holds the button for a window of its own. */
 function segment(board, popped, key, clash) {
   const name = esc(board.name);
   const here = board.name === HOSTED.name;
@@ -447,7 +455,7 @@ function segment(board, popped, key, clash) {
   const label = `${dot}<span class="id">${repoIdent(board)}</span>${clash ? `<span class="sw">${name}</span>` : ""}`;
   const kbd = cap ? `<span class="kcap" aria-hidden="true">${esc(cap)}</span>` : "";
   if (here) {
-    return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" aria-selected="true" aria-current="page">`
+    return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" tabindex="0" aria-selected="true" aria-current="page">`
       + `${label}${count}${PINNED ? `<span class="this">this window</span>` : ""}${kbd}`
       + `${PINNED ? "" : `<button class="pop" data-pop="${name}" aria-label="Open in its own window"`
         + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}</span>`;
@@ -646,7 +654,34 @@ function openRepo(name, hash = "") {
     return;
   }
   handOff(name);
+  keepView();
   location.href = url;
+}
+
+function keptViews() {
+  try { return JSON.parse(sessionStorage.getItem(VIEWS_KEY)) || {}; } catch { return {}; }
+}
+
+/* Remembers what this repo has open, for coming back to its tab. The desktop app needs none of
+   it, since it keeps each repo's page loaded. */
+function keepView() {
+  try {
+    const view = { hash: location.hash.slice(1), deck: sessionStorage.getItem(DECK_KEY) };
+    sessionStorage.setItem(VIEWS_KEY, JSON.stringify({ ...keptViews(), [HOSTED.name]: view }));
+  } catch { /* storage full or blocked: the repo opens on its board */ }
+}
+
+/* The view-hash this repo was left on, or "". It is forgotten once read, so a reload never brings
+   back a view closed since. */
+function takeKeptView() {
+  if (!HOSTED) return "";
+  const { [HOSTED.name]: view, ...rest } = keptViews();
+  if (!view) return "";
+  try {
+    sessionStorage.setItem(VIEWS_KEY, JSON.stringify(rest));
+    if (view.deck) sessionStorage.setItem(DECK_KEY, view.deck); else sessionStorage.removeItem(DECK_KEY);
+  } catch { return ""; }
+  return sessionEnded(view.hash) ? "" : view.hash;
 }
 
 /* Leaves the last answers read of repo `name` for its page, which draws them before the

@@ -529,6 +529,7 @@ html.shell .composedim { padding-top: 52px; }
 html.shell .palette { padding-top: calc(11vh + 28px); }
 /* Under a host the system bar is the title bar row instead, with the window buttons at its left. */
 html.shell .deck.hosted { padding-top: 10px; }
+html.shell .deck.hosted .runner { padding-top: 0; }
 html.shell .sysbar { padding-left: 84px; }
 a { color: inherit; }
 button { font: inherit; color: inherit; }
@@ -622,6 +623,7 @@ button { font: inherit; color: inherit; }
   /* One row per in-flow child. The overlays are positioned and take no row. A
      spare `auto` row would drop the columns onto it and scroll the whole page. */
   display: grid; grid-template-rows: auto minmax(0, 1fr);
+  --tabs-h: 0px;
   height: 100vh; height: 100dvh; padding: 10px 10px calc(var(--sb-h) + 10px); gap: 10px; overflow: hidden; min-width: 0;
   background: radial-gradient(1200px 400px at 50% -12%, var(--accent-wash), transparent 72%), var(--bg);
 }
@@ -643,9 +645,9 @@ button { font: inherit; color: inherit; }
    A tab is one line: the repo as `org/repo` with the org quiet, how much waits for you in it and
    the key that shows it. The open tab is a raised pill, which also holds the button for a window
    of its own. */
-.deck.hosted { grid-template-rows: auto auto minmax(0, 1fr); }
+.deck.hosted { --tabs-h: 42px; grid-template-rows: auto auto minmax(0, 1fr); }
 /* Full width at the window's top edge, so it reads as the window's and not the repo's. */
-.sysbar { display: flex; align-items: center; gap: 2px; min-width: 0; height: 42px;
+.sysbar { display: flex; align-items: center; gap: 2px; min-width: 0; height: var(--tabs-h);
   margin: -10px -10px 0; padding: 0 12px 0 14px;
   background: var(--surf2); border-bottom: 1px solid var(--line); }
 .sysbar .sp { flex: 1; min-width: 8px; }
@@ -655,6 +657,8 @@ button { font: inherit; color: inherit; }
 .repotabs button.seg:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .repotabs .seg[aria-current="page"] { padding-right: 4px; background: var(--surf); color: var(--ink); cursor: default;
   box-shadow: 0 0 0 1px var(--line2), 0 1px 2px rgba(0, 0, 0, .14); }
+/* With a view open, the open tab goes back to the board. */
+.deck:has(> .runner:not([hidden])) .repotabs .seg[aria-current="page"] { cursor: pointer; }
 .repotabs .seg.pinned { padding-right: 10px; }
 .repotabs .seg:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .repotabs .seg .org { font-weight: 400; color: var(--faint); }
@@ -954,8 +958,8 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 [hidden] { display: none !important; }
 /* `inset: 0` alone sizes this to the layout viewport, which can be taller than the
    visible one and push the prompt off screen. `100dvh` tracks the visible one. */
-/* Over the page down to the status bar, which stays in sight under every view. */
-.runner { position: fixed; inset: 0 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h)); z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+/* Between the repo tabs and the status bar, which both stay in sight around every view. */
+.runner { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h) - var(--tabs-h)); z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
 .runnerbar { display: flex; align-items: center; gap: 14px; padding: 11px 18px; background: var(--surf); border-bottom: 1px solid var(--line); }
 /* Tabs and buttons never wrap their text. Whole pieces move to a second row instead. */
 #runner > .runnerbar { flex-wrap: wrap; row-gap: 10px; }
@@ -1853,7 +1857,7 @@ div.agworkh:hover { background: none; }
 .machinesum .meter i.wedged { background: var(--bad); border-color: var(--bad); }
 .machinesum .meter i.reserved { border-style: dashed; }
 /* Over every view, up from the bar's machine unit at its left. */
-.mscrim { position: fixed; inset: 0 0 var(--sb-h) 0; z-index: 43; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.mscrim { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); z-index: 43; background: color-mix(in srgb, var(--ink) 16%, transparent); }
 .mdrawer { position: fixed; z-index: 44; bottom: calc(var(--sb-h) + 6px); left: 8px; width: 460px; max-width: calc(100vw - 16px);
   height: min(680px, calc(100dvh - 90px)); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); }
 .mdrawer > header .hint { font-size: 11px; color: var(--mut); white-space: nowrap; }
