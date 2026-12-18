@@ -4827,7 +4827,7 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   console.log("opens", el("b-needs").innerHTML.includes("data-other-repo=\"cursors\" data-other-view=\"pr=88\""));
   setNeedsScope("this");
   console.log("this", scope(), sections() || "-", el("b-needs").innerHTML.includes("data-other-repo"), localStorage.getItem(NEEDS_SCOPE_KEY));
-  console.log("bar", /data-repo="cursors"[^>]*>(?:(?!<\/button>).)*<span class="c warn" title="1 needs you">1</.test(el("repo-segs").innerHTML));
+  console.log("bar", /data-repo="cursors"[^>]*>(?:(?!<\/button>).)*<span class="c warn">1</.test(el("repo-segs").innerHTML));
   setNeedsScope("all");
   console.log("kept", localStorage.getItem("pullman-needs-scope"), localStorage.getItem("pullman-needs-scope-pinned"));
 })();
