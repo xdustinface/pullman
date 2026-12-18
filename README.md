@@ -43,7 +43,7 @@ git clone https://github.com/xdustinface/pullman.git ~/pullman
 python3 ~/pullman
 ```
 
-The first time, Pullman opens a short setup in your browser. It connects GitHub, lets you pick your repositories, finds or makes their checkouts, and offers to sign in to Claude and Codex. It saves your settings under `~/.config/pullman/` and then opens the board. If the project already has a Pullman config, the board opens right away. To add a repository later, run `python3 ~/pullman setup`.
+The first time, Pullman opens a short setup in your browser. It connects GitHub, lets you pick your repositories, finds or makes their checkouts, and offers to add a Claude or Codex account. It saves your settings under `~/.config/pullman/` and then opens the board. If the project already has a Pullman config, the board opens right away. To add a repository later, run `python3 ~/pullman setup`.
 
 Choose **Merge queue** and open a pull request to see its checks. Press `Ctrl+C` in the terminal to stop the board.
 

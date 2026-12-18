@@ -162,11 +162,12 @@ function accountRow(p, a) {
   const mine = flow && flow.provider === p.id && (a ? flow.account === a.id : !flow.account);
   const waits = mine && flow.step === "waiting";
   const ready = a && READY_STATES.includes(a.state);
-  const said = !p.installed ? "Not installed on this machine" : !a ? "" : a.state === "signed_out" ? "Not signed in"
+  const said = !p.installed ? "Not installed on this machine" : !a ? "No account added yet" : a.state === "signed_out" ? "Not signed in"
     : a.state === "no_plan" ? `${a.email || "Signed in"}, but with no paid plan` : a.state === "unknown" ? a.error
       : [a.email, a.plan && `${a.plan} plan`].filter(Boolean).join(", ") || "Signed in";
   const act = !p.installed ? `<a class="btn" href="${INSTALL[p.id]}" target="_blank" rel="noreferrer">How to install</a>`
-    : ready ? DONE : waits ? BUSY : a ? `<button class="btn" data-act="account" data-op="sign_in" data-provider="${esc(p.id)}" data-account="${esc(a.id)}">Sign in</button>` : "";
+    : ready ? DONE : waits ? BUSY : a ? `<button class="btn" data-act="account" data-op="sign_in" data-provider="${esc(p.id)}" data-account="${esc(a.id)}">Sign in</button>`
+      : `<button class="btn" data-act="account" data-op="add" data-provider="${esc(p.id)}" title="Opens ${esc(p.label)}'s own sign-in in your browser">Add account</button>`;
   const row = `<div class="row">${providerLogo(p.id)}<div class="two"><b>${esc(p.label)}</b><small><span>${esc(said)}</span></small></div><span class="sp"></span>${act}</div>`;
   return row + (waits ? signingRow(flow, p) : mine && flow.error ? `<div class="signing"><p class="note bad">${esc(flow.error)}</p></div>` : "");
 }
@@ -179,7 +180,7 @@ function signingRow(flow, p) {
 }
 
 function accountsScreen() {
-  const head = title("Who does the work?", "Use the Claude and Codex accounts you already have. One is enough to start.");
+  const head = title("Who does the work?", "Add the Claude or Codex account Pullman works with. One is enough to start.");
   if (!data.accounts) return head + `<div class="waits">${BUSY}Looking for your accounts</div>`;
   const rows = data.providers.map(p => {
     const mine = p.installed ? data.accounts.filter(a => a.provider === p.id) : [];

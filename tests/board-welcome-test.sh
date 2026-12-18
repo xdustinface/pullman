@@ -275,6 +275,13 @@ data.providers = [{ id: "claude", label: "Claude", installed: true }];
 assert(!accountsScreen().includes("Look again"), "offers to look again with nothing missing");
 data.accounts = [];
 assert(accountsScreen().includes("Look again"), "an agent installed meanwhile cannot be signed in");
+assert(accountsScreen().includes(`data-op="add" data-provider="claude"`), "an agent without an account cannot be given one");
+data.providers = [{ id: "claude", label: "Claude", installed: false }];
+assert(!accountsScreen().includes(`data-op="add"`), "offers an account for an agent that is not installed");
+data.providers = [{ id: "claude", label: "Claude", installed: true }];
+data.sign_in = { provider: "claude", account: null, step: "waiting", url: "", takes_code: false };
+assert(!accountsScreen().includes(`data-op="add"`) && accountsScreen().includes("Finish signing in to Claude"), "a sign-in under way still offers to start one");
+data.sign_in = null;
 assert(footer().includes("Continue without one"), "no way on without an account");
 // The page asks for news for as long as it is open.
 process.exit(0);
@@ -340,6 +347,8 @@ chmod +x "$PULLMAN_TEST_HOME/bin/claude"
 ask /api/welcome/account '{"op":"refresh"}' >/dev/null
 until_is 'd["providers"][0]["installed"] and [a["provider"] for a in d["accounts"]]' "['claude']" &&
     pass "and is found once it is installed"
+ask /api/welcome/account '{"op":"add","provider":"codex"}' | contains "that agent is not installed" &&
+    pass "an account is added only for an installed agent" || fail "added an account for a missing agent"
 ask /api/welcome/account '{"op":"remove","provider":"claude","account":"claude"}' | contains "unknown account action" &&
     pass "the setup removes no account" || fail "an account could be removed"
 

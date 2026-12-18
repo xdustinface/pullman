@@ -38,7 +38,7 @@ Run `pullman` in a terminal, in a folder that no config covers, and it opens the
 1. **GitHub.** It uses the login the GitHub CLI has. Without one, it shows the code GitHub asks for and opens the page to enter it on.
 2. **Repos.** Pick the ones you work on. Those you had Claude or Codex sessions in lately are picked already.
 3. **Folders.** It looks for checkouts and fills in what it finds. A repo that is not on your machine is checked out into a folder you choose. A checkout that is there stays as it is.
-4. **Accounts.** It shows your Claude and Codex logins, and signs you in to one that is logged out.
+4. **Accounts.** It shows the Claude and Codex accounts added to Pullman, and adds one by signing you in. The login your terminal has is never used.
 
 Each repo gets a personal config in `~/.config/pullman/`, so nothing is written into the repo. The setup then becomes the first repo's board, at the same address, and starts the others when you ask for them. Sessions on those boards start in Claude's default permission mode, which asks before it acts. Change `permission_mode` under `[claude]` in the config for another.
 
