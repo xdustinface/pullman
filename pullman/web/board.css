@@ -683,7 +683,6 @@ button { font: inherit; color: inherit; }
 .tabcard .top .rbtn { margin-left: auto; flex: none; }
 .tabcard > p { color: var(--mut); }
 .tabcard .nyrow { padding: 8px 8px 8px 12px; font-size: 13px; }
-.tabcard .nyrow .repo { display: none; }
 .sysbar #settingsbtn { align-self: center; width: 32px; height: 30px; padding: 0; display: inline-grid; place-items: center;
   border-color: transparent; background: none; color: var(--mut); }
 .sysbar #settingsbtn:hover { background: var(--surf3); color: var(--ink); }
