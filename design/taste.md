@@ -14,7 +14,8 @@ Follow the design-variations rule for running a round. In Pullman, record the re
 ## What wins
 
 - One compact overview that is always on screen, with the detail folded behind a click.
-- Choice over curation for colours: offer every palette that holds contrast, rather than a short list.
+- Choice over curation for colours: offer every palette that holds contrast, rather than a short list. No two of them may look almost the same.
+- A pull request card whose colour says its state at a glance, in a soft tint rather than a loud one.
 - The same component on the card and in the PR view, so it reads the same in both places.
 - A rail down the side of a long list of mixed entries, so where one ends and the next begins shows without reading.
 - Where a card sits saying who has it or what state it is in, rather than a label or a button state on the card that has to be read.
@@ -27,6 +28,7 @@ Follow the design-variations rule for running a round. In Pullman, record the re
 ## What loses
 
 - Olive, yellow-leaning greens on the surfaces and the accent: "just not my green". Fern's muted grey-green with a clean green accent replaced them.
+- Status tints that go muddy on a coloured page, and small text that only just passes contrast: "contrast / colour recognition issues in the PR cards".
 - Saving height by shrinking the everyday buttons and the padding around them: the compacted PR view header felt "so squashy" and harder to use. Win height by moving things, not by squeezing them.
 - Cards stretched across the full width with their content at the left: "a bit weird". A single list gets rows, or cards at their usual width.
 - A paragraph of prose with linked numbers in it where a few short facts would do: "still a hard read". Leave out commit hashes and the repo's name.

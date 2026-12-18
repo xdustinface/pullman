@@ -8,6 +8,8 @@
 #      merge queue column's header band shows against the column under it.
 #      The statuses look different from each other, and in the colour-blind
 #      safe palette also to a reader with each kind of colour blindness.
+#      A pull request card is told by its colour and its text reads on it, and
+#      no two palettes look alike.
 #   2. `[theme]` reaches the page as tokens per theme, an accent only when one
 #      is set, and the page sets and clears them as the theme flips.
 #   3. The defaults are Pullman's own: system fonts and the accent the
@@ -147,6 +149,10 @@ APART = 3.0
 RUN = 10.0
 # The least a column's header band may differ from the column under it.
 BAND = 5.0
+# The least two pull request cards may differ, by the softer tint they take.
+CARDS = 2.5
+# The least two palettes may differ, by `looks`.
+THEMES = 10.0
 # The least ink may differ from mut, so a title still leads the text around it.
 STEP = 1.6
 GROUNDS = ("bg", "canvas", "surf", "surf2", "surf3")
@@ -163,6 +169,20 @@ HEADS = {
         r"^([^\n{]*\.bucket[.\w]* > h3) \{[^}]*?\bcolor: var\(--(\w+)\);\s*background: var\(--(\w+)-wash\)", css, re.M
     )
 }
+
+
+# How much of each tone's wash a pull request card takes, by its state in the ready column.
+CARD = {
+    tone: int(share)
+    for tone, share in re.findall(
+        r"^\.bucket\.ready \.(?:pr)?card[^{]*\{[^}]*?\bbackground: color-mix\(in srgb, var\(--(\w+)-wash\) (\d+)%, var\(--surf2\)\)", css, re.M
+    )
+}
+
+
+def looks(a, b):
+    """How different two palettes look in one mode. The surfaces fill the page, so they weigh most."""
+    return 1.5 * apart(a["surf"], b["surf"]) + 1.5 * apart(a["bg"], b["bg"]) + 0.6 * apart(a["accent"], b["accent"])
 
 
 def palette(name):
@@ -191,10 +211,13 @@ ok = tick is not None and tick[1] == "var(--accent-ink)"
 print(("ok   " if ok else "FAIL ") + f"a checkbox's tick is in the ink for its accent fill: {tick and tick[1]}")
 ok = ".machinesum.bad { background: var(--bad-wash); color: var(--ink2); }\n.machinesum.bad :is(.wait, .cpu .k) { color: inherit; }" in css
 print(("ok   " if ok else "FAIL ") + "the status bar's quiet words take the stronger ink on its red wash")
+print(("ok   " if set(CARD) == {"ok", "warn", "bad", "merged"} else "FAIL ") + f"every pull request card takes its palette's own tint: {CARD}")
+themes = {"day": {}, "night": {}}
 for name in PALETTES:
     day, night, washes = palette(name)
     for theme, tokens in (("day", day), ("night", night)):
         c = {token: rgb(value) for token, value in tokens.items()}
+        themes[theme][name] = c
         worst = []
         for fg in TEXT:
             for ground in GROUNDS:
@@ -213,6 +236,15 @@ for name in PALETTES:
             worst.append((ratio(c["mut"], wash), f"mut on the {tone} wash over surf"))
             if colour.startswith("#"):
                 cards[tone] = wash
+        tinted = {}
+        for tone, part in CARD.items():
+            colour, share = washes[theme][tone]
+            tint = rgb(colour) if colour.startswith("#") else c[tone]
+            tinted[tone] = over(tint, c["surf2"], share / 100 * part / 100)
+            for fg in ("ink", "ink2", "mut", "faint", tone):
+                worst.append((ratio(c[fg], tinted[tone]), f"{fg} on the {tone} card"))
+        near, pair = closest(tinted)
+        print(("ok   " if near >= CARDS else "FAIL ") + f"{name} {theme}: pull request cards look different, the closest {pair} at {near:.1f}")
         for fg, ground in FILLS + TERMINAL:
             worst.append((ratio(c[fg], c[ground]), f"{fg} on {ground}"))
         # The Stale column is tinted with canvas, the others show the panel.
@@ -248,6 +280,9 @@ for name in PALETTES:
         if cards:
             near, pair = closest(cards)
             print(("ok   " if near >= APART else "FAIL ") + f"{name} {theme}: status cards look different, the closest {pair} at {near:.1f}")
+for theme, looked in themes.items():
+    near, pair = min((looks(looked[a], looked[b]), f"{a} and {b}") for a, b in itertools.combinations(looked, 2))
+    print(("ok   " if near >= THEMES else "FAIL ") + f"{theme}: no two palettes look alike, the closest {pair} at {near:.1f}")
 PY
 )
 report "$OUT"

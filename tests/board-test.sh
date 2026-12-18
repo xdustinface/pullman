@@ -4876,9 +4876,9 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
 '
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "switch true this=false all=true" "under a host Needs you has a switch, on every repo by default"
-expect_bar "sections acme/rocket:3 cursors:1:nord acme-web:1:fern" \
+expect_bar "sections acme/rocket:3 cursors:1:nord acme-web:1:umber" \
     "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
-expect_bar "waiting cursors:1:nord acme-web:1:fern" "and so they do while GitHub has not answered yet"
+expect_bar "waiting cursors:1:nord acme-web:1:umber" "and so they do while GitHub has not answered yet"
 expect_bar "own 1" "and this repo's section says so"
 expect_bar "accent true" "a repo's own accent paints its dot"
 expect_bar "opens true" "a row still opens its repo on the view that asks"
@@ -4974,7 +4974,7 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
 OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "tabs acme-web cursors [rocket] rocket-lumen own false /pr" \
     "the New work prompt has a tab per running repo, on this one by default, in its own colours"
-expect_bar "acme [acme-web] cursors rocket rocket-lumen fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
+expect_bar "acme [acme-web] cursors rocket rocket-lumen umber false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
 expect_bar "pressed [acme-web] cursors rocket rocket-lumen codex" "and pressing the open tab again keeps the picked model"
 expect_bar "names acme/acme-web⌘1 upstream/cursors⌘2 acme/rocket⌘3 lumen-labs/rocket⌘5" "each named as on the bar, in its order and with its key there, so a stopped repo's key is skipped"
 expect_bar "keyed acme-web acme-web cursors - view=" "the tabs' keys pick them while the prompt is open, a stopped repo's does nothing, and no view changes under it"
@@ -4982,7 +4982,7 @@ expect_bar "cursors nord true /create true" "with its own accent and command"
 expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
     "and the card goes to that repo's board"
 expect_bar "toast cursors: Saved" "saying which repo it went to"
-KEPT="[acme-web] cursors rocket rocket-lumen fern false /review opus c1 fix the cart |"
+KEPT="[acme-web] cursors rocket rocket-lumen umber false /review opus c1 fix the cart |"
 expect_bar "refused $KEPT acme-web: the acme-web board is not running" \
     "a prompt that board does not take opens again as written, with its command, model and category"
 expect_bar "unanswered $KEPT acme-web: the board did not answer" "and so it does when nothing answers"

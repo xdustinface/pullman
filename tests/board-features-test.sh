@@ -691,6 +691,9 @@ print("cold", settings.mode(), settings.palette(), settings.keys())
 print("night", settings_action({"mode": "night"}).message, settings.load().get("mode"))
 print("system", settings_action({"mode": "system"}).message, "mode" in settings.load())
 print("palette", settings_action({"palette": "pullman"}).message, "palette" in settings.load())
+settings.save({"palette": "fern"})
+print("retired", settings.palette())
+settings.save({})
 print("keys", [settings.clean_key(k) for k in ("Shift+Mod+Enter", "meta+w", "f5", "alt+,")])
 print("bad keys", [settings.clean_key(k) for k in ("k", "ctrl+r", "ctrl+shift+r", "mod+mod+k", "hyper+k", "meta+home", "")])
 settings_action({"keys": {"ask": "Meta+J"}})
@@ -737,6 +740,7 @@ expect "cold system pullman {}" "with nothing stored the mode follows the system
 expect "night the board stays night night" "a mode is stored with the board"
 expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
 expect "palette theme saved False" "and so is the default palette"
+expect "retired pullman" "a stored palette the board no longer has shows the default"
 expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Work tab shows is stored, its stages by default"
 expect "page parts True" "the board accepts every card part the Work tab offers"
 expect "retired {'by': 'time', 'show': {'said': False}} saved {'by': 'time', 'show': {}}" \
