@@ -255,6 +255,8 @@ class PromptField extends HTMLElement {
 
   disconnectedCallback() {
     document.removeEventListener("selectionchange", this.onSelection);
+    // Before the uploads stop, since a stopped one would send what was held.
+    this.release();
     this.stopSending(() => true);
   }
 

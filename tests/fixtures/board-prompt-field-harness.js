@@ -291,11 +291,13 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   uploads = [];
   drop(f, file("a.log"), file("b.log"));
   check("two dropped files both show, one sent after the other", states(f) === "sending sending" && uploads.length === 1);
-  f.holdFor(button, go);
+  let called = 0;
+  f.holdFor(button, () => { called++; });
   check("and the button counts them", button.textContent === "Waiting for 2 files. Cancel", button.textContent);
   f.disconnectedCallback();
   await turn();
-  check("a field taken off the page sends nothing more", uploads[0].aborted && uploads.length === 1, uploads.length);
+  check("a field taken off the page sends nothing more", uploads[0].aborted && uploads.length === 1 && !called && !f.held,
+    [uploads.length, called]);
 
   const p = newField();
   uploads = [];
