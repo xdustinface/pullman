@@ -800,6 +800,10 @@ const agentActive = (t, m) => t.status === "running" || t.items.some(i => i.t ==
    hangs under it. A pinned run's card sits below the conversation, so its turn may fold. */
 const agentInSight = (t, m) => agentActive(t, m) || m.runs.some(r => r.after === t.id && !flowPins(r));
 
+/* The error notices `turns` logged, each drawn, for showing under a fold that hides them. */
+const agentErrors = turns => turns.flatMap(t => t.notes.concat(t.items))
+  .filter(it => it.t === "note" && it.level === "error").map(it => agentNotice(it));
+
 /* A turn's prompt for its line, with its skill as a token. A folded turn cuts each path to
    its file name, which is what tells one prompt from another. An open turn links each path
    whole, as the rail does. */
@@ -829,16 +833,17 @@ function agentTurnAsk(t, spec, open) {
    holding a request not yet answered, since a subagent can ask in a turn that has ended.
    An open turn's line is no `<button>`, since its prompt holds links and text to select. A turn
    with nothing more to show than its line has no fold. A turn nobody sent folds to
-   `agentLineHTML` instead, and starts folded unless it is active. `under` draws the card open
-   under the reader's own messages, which `agentExchangeHTML` drew, so the line leaves out a
-   prompt of theirs. */
+   `agentLineHTML` instead, and starts folded unless it is active. A folded turn's errors show
+   under its line. `under` draws the card open under the reader's own messages, which
+   `agentExchangeHTML` drew, so the line leaves out a prompt of theirs. */
 function agentTurnHTML(t, m, spec, current, under) {
   const auto = agentAuto(t, spec);
   const bare = !under && !auto && !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
   const at = m.turns.indexOf(t);
   const dflt = agentActive(t, m) || (!auto && at >= m.turns.length - 2);
   const open = under || bare || agentOpen(t.id, dflt, t.items);
-  if (auto && !open) return agentLineHTML(t, m);
+  const errors = open ? "" : agentErrors([t]).join("");
+  if (auto && !open) return agentLineHTML(t, m) + errors;
   const tag = open ? "div" : "button";
   const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
@@ -855,7 +860,7 @@ function agentTurnHTML(t, m, spec, current, under) {
     + `<span class="what">${ask}${got ? `<span class="got">${got}</span>` : ""}`
     + `${upnextFrom(t) ? `<span class="got upfrom">Sent from Up next</span>` : ""}</span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files" title="${esc(files.join(", "))}">${esc(files.join(", "))}</span>` : ""}</span></${tag}>`
-    + `${body ? `<div class="tbody">${body}</div>` : ""}</div>`;
+    + `${body ? `<div class="tbody">${body}</div>` : ""}</div>${errors}`;
 }
 
 /* A folded turn nobody sent, as one line: when, what started it, the first line of what the
@@ -884,11 +889,11 @@ function agentRunFacts(run) {
 
 /* An opened run's turns, each drawn by `one`. Turns in a row whose reports open with the same
    sentence said nothing new, so they fold into one line with their count. A turn that stopped
-   short, has no report or has to stay in sight never joins them. */
+   short, logged an error, has no report or has to stay in sight never joins them. */
 function agentSameHTML(run, m, one) {
   const groups = [];
   for (const t of run) {
-    const alone = agentInSight(t, m) || agentStoppedShort(t);
+    const alone = agentInSight(t, m) || agentStoppedShort(t) || agentErrors([t]).length;
     const key = alone ? "" : agentOpening(t).replace(/[.!?:]$/, "").toLowerCase();
     const last = groups.at(-1);
     if (key && last && last.key === key) last.turns.push(t);
@@ -908,9 +913,9 @@ function agentSameHTML(run, m, one) {
 
 /* The turns the reader had no part in between two they wrote in, as one dashed line: how many
    the agent ran on its own, how many another session sent, and how many failed. Opening it shows
-   each turn as a line or a card. A turn that has to stay in sight shows under the closed line.
-   The run that reaches the newest turn says what the agent last reported, since that is where
-   the session stands. `dflt` is whether it starts open. */
+   each turn as a line or a card. Under the closed line show the errors its turns logged and any
+   turn that has to stay in sight. The run that reaches the newest turn says what the agent last
+   reported, since that is where the session stands. `dflt` is whether it starts open. */
 function agentRunHTML(run, v, dflt) {
   const { m, spec } = v;
   const cur = agentCurrent(m);
@@ -919,6 +924,7 @@ function agentRunHTML(run, v, dflt) {
   const open = agentOpen(key, dflt, run.flatMap(t => t.items));
   const first = run[0], last = run.at(-1);
   const shown = open ? run : run.filter(t => agentInSight(t, m));
+  const errors = agentErrors(run.filter(t => !shown.includes(t))).join("");
   const own = run.filter(t => agentAuto(t, spec));
   const peers = run.filter(t => t.prompt && !t.prompt.task && !t.prompt.board).length;
   const kinds = Object.keys(AGENT_CAUSES).map(k => [own.filter(t => agentCause(t).kind === k).length, k]).filter(([n]) => n)
@@ -936,7 +942,7 @@ function agentRunHTML(run, v, dflt) {
   const until = last.status === "running" ? "to now" : `to ${fmtClock(last.end != null ? last.end : last.at)}`;
   return `<div class="agbtw${open ? " open" : ""}">`
     + `<button class="agbtwh" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}" title="${esc(kinds.concat(agentRunFacts(run) || []).join(" · "))}">`
-    + `<span class="chev">›</span><span class="s">${words}</span><span class="tm">${agentStamp(first.at)}<span class="mono">${esc(until)}</span></span></button>`
+    + `<span class="chev">›</span><span class="s">${words}</span><span class="tm">${agentStamp(first.at)}<span class="mono">${esc(until)}</span></span></button>${errors}`
     + (shown.length ? `<div class="aglines">${open ? agentSameHTML(run, m, one) : shown.map(one).join("")}</div>` : "") + `</div>`;
 }
 
@@ -990,9 +996,9 @@ function agentExchangeHTML(t, v, full) {
     if (said && !(active && open)) html += agentAnswerRow(said, spec, full, meta, card);
     else if (meta || card) html += agentAside("", (meta ? `<div class="agmeta">${meta}</div>` : "") + card);
   });
-  const errors = open ? [] : t.notes.concat(t.items).filter(it => it.t === "note" && it.level === "error");
+  const errors = open ? [] : agentErrors([t]);
   const flows = flowsAfter(t, v);
-  return html + errors.map(it => agentAside("", agentNotice(it))).join("") + (flows ? agentAside("", flows) : "");
+  return html + errors.map(note => agentAside("", note)).join("") + (flows ? agentAside("", flows) : "");
 }
 
 /* The words a decision button carries. A session-wide yes names what it covers. */

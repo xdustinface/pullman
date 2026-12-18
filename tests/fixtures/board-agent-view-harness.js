@@ -548,6 +548,23 @@ check("a request made between turns is in sight, though the turn that holds it h
 agentEvents([E("approval.resolved", { request: "r3", decision: "accept" }), E("state", { state: "idle" })]);
 check("the turn folds back behind the run's line once the request is answered", !open().includes('class="agturn') && text(open()).includes("2 turns on its own · latest: Fine."), open());
 
+// The driver logs why the session died as a notice between turns, which lands in the last one.
+SEQ = 0;
+v = mount("claude", [
+  ...asked("u", 26000, "Watch it"),
+  ...woke("d1", 26100, "Fine."),
+  ...woke("d2", 26200, "Fine."),
+  E("notice", { level: "error", text: "lost the connection", at: 26300 }),
+  E("state", { state: "exited" })]);
+const died = html => count(html, 'class="agquiet error"') === 1 && text(html).includes("lost the connection");
+check("an error logged in a turn nobody sent shows under the run's closed line",
+  /class="agbtw">[^]*class="agquiet error"/.test(open()) && !open().includes(LINE) && died(open()), open());
+agentAct("fold", { key: "run:d1", open: "0" });
+check("the opened run shows it once, under its turn's own line",
+  count(open(), LINE) === 2 && !open().includes("agline same") && /data-key="d2"[^]*class="agquiet error"/.test(open()) && died(open()), open());
+agentAct("fold", { key: "d2", open: "0" });
+check("the opened turn shows it once, inside its card", /class="agturn cur open"[^]*class="agquiet error"/.test(open()) && died(open()), open());
+
 // A message from another session is none of the reader's, so its turn joins the run and keeps its card there.
 SEQ = 0;
 v = mount("claude", [
