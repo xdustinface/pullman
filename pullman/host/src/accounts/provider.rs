@@ -84,6 +84,15 @@ impl Provider {
         PROVIDERS.into_iter().find(|p| p.id() == id)
     }
 
+    /// Whether sessions can run on the CLI's own login, outside any added account. Claude's
+    /// belongs to the terminal, and changes with whatever signs in there.
+    pub(super) fn own_login(self) -> bool {
+        match self {
+            Self::Claude => false,
+            Self::Codex => true,
+        }
+    }
+
     /// The variable that points the CLI at an account's folder.
     fn home_env(self) -> &'static str {
         match self {

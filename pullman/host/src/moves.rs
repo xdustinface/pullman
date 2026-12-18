@@ -38,11 +38,11 @@ pub(crate) enum Answer {
 }
 
 /// Asks every running board at once to move its sessions of `provider` off the account called
-/// `previous`. Returns each board's answer, by board name.
+/// `previous`, which is None when none was in use. Returns each board's answer, by board name.
 pub(crate) async fn ask_boards(
     state_root: &Path,
     provider: &str,
-    previous: &str,
+    previous: Option<&str>,
 ) -> Vec<(String, Answer)> {
     let client: Asker = Client::builder(TokioExecutor::new()).build_http();
     let body = Bytes::from(json!({ "provider": provider, "previous": previous }).to_string());

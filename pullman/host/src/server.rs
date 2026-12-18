@@ -271,7 +271,7 @@ async fn use_route(host: &Host, provider: String, account: String) -> Response<B
     let message = match made {
         Ok(Ok(Switch::Kept(message))) => message,
         Ok(Ok(Switch::Made { name, previous })) => {
-            let answers = moves::ask_boards(&host.state_root, &provider, &previous).await;
+            let answers = moves::ask_boards(&host.state_root, &provider, previous.as_deref()).await;
             moves::summary(&name, &answers)
         }
         Ok(Err(why)) => return error(StatusCode::CONFLICT, &why),
