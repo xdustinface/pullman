@@ -210,7 +210,7 @@ check("a plan waiting for approval moves the run to Needs you, and its card says
   WORK_WAITS = { [RUN.id]: { plan: true } };
   const html = panelHtml();
   eq(html.includes("Plan to approve.</b> The plan is written") && html.includes('class="wc ask"'), true, "the card hid its plan");
-  eq(html.includes("Running</b>"), false, "the card still read as merely running");
+  eq(html.includes("<i></i>Plan waits for you") && !html.includes("<i></i>Working"), true, "the card still read as merely working");
   eq((workNeed(RUN) || {}).kind, "plan", "the run was not asked for in Needs you");
 });
 
@@ -224,7 +224,7 @@ check("a failed gate in its worktree says so, with the gate's own detail", () =>
 
 check("a card whose worktree waits on nothing keeps its usual state", () => {
   setUp();
-  eq(panelHtml().includes("Running</b>"), true, "the running card lost its state");
+  eq(panelHtml().includes('class="sdot run"><i></i>Working'), true, "the running card lost its state");
 });
 
 if (failures) {
