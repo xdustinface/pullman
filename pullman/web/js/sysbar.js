@@ -682,7 +682,10 @@ function takeHandoff() {
 }
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
+// A stopped one is started first, since the host starts a board only for its plain page.
 function popOut(name, hash = "") {
+  const board = HOST_BOARDS.find(b => b.name === name);
+  if (!FIXTURE && board && !board.running) return whenRunning(name, () => popOut(name, hash));
   const shell = shellWindows();
   if (shell) {
     shell.invoke("pop_out", { name, hash }).then(readShellPopped, () => {}).then(drawSysbar);
