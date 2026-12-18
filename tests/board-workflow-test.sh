@@ -1689,7 +1689,7 @@ print('nofile', actions.accounts.move_command(s, tree, tree, 'opus'))
 path = actions.claude._conversation_path(tree, 'cid-77'); path.parent.mkdir(parents=True); path.write_text('{}')
 cmd, where = actions.accounts.move_command(s, tree, tree, 'opus')
 print('resume', '--resume cid-77' in cmd, '--session-id' in cmd, '--model opus' in cmd, where == tree)
-print('badmodel', ';' in actions.accounts.move_command(s, tree, tree, 'opus; rm -rf /')[0])
+print('badmodel', 'rm -rf' in actions.accounts.move_command(s, tree, tree, 'opus; rm -rf /')[0])
 ")
 expect "nocid None" "a session with no remembered conversation cannot be moved"
 expect "nofile None" "nor one whose conversation is not on disk, rather than being emptied"
