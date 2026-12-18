@@ -44,7 +44,7 @@ cat >"$T/stopped-pullman/__main__.py" <<EOF
 import os, sys
 open("$T/started", "w").write(" ".join(sys.argv[1:]) + "\n" + os.getcwd() + "\n")
 EOF
-printf '{"pid": 1, "name": "stopped", "root": "%s", "home": "%s", "url": "http://127.0.0.1:1/?t=old", "started_at": 2}' \
+printf '{"pid": 1, "name": "stopped", "root": "%s", "home": "%s", "repo": "acme/stopped", "url": "http://127.0.0.1:1/?t=old", "started_at": 2}' \
     "$T/stopped-repo" "$T/stopped-pullman" >"$PULLMAN_STATE_ROOT/stopped/board.lock"
 # A board that started before it, and never said where it lives.
 mkdir -p "$PULLMAN_STATE_ROOT/older"
@@ -142,6 +142,7 @@ def body(path, **kw):
 status, boards = body("/host/api/boards")
 print("boards", status, [(b["name"], b["running"]) for b in boards["boards"]])
 print("listed root", next(b for b in boards["boards"] if b["name"] == "rocket")["root"] == str(pathlib.Path(os.environ["T"]).resolve()), "token" not in json.dumps(boards))
+print("listed repo", [next(b for b in boards["boards"] if b["name"] == n)["repo"] for n in ("stopped", "older")])
 print("get", *body("/b/rocket/api/state?x=1"))
 print("post", *body("/b/rocket/api/refresh", body=b'{"a": 1}', headers={"Origin": base}))
 print("post without origin", body("/b/rocket/api/refresh", body=b"{}")[1]["origin"])
@@ -234,6 +235,7 @@ expect "launched True" "the host starts every stopped board the bar shows when i
 expect "hidden not started False False" "but never a hidden one, nor one already running"
 expect "boards 200 [('asleep', False), ('older', False), ('rocket', True), ('stopped', False)]" "it lists every board that ran here, running or not"
 expect "listed root True True" "with its checkout, and never a board's token"
+expect "listed repo ['acme/stopped', None]" "and a stopped board's repo on GitHub, where its lock names one"
 expect "get 200 {'route': '/api/state', 'arg': {'x': ['1']}, 'origin': None}" "a board's route is reached under its path, with its query"
 printf '%s\n' "$out" | grep -qE "^post 200 \{'route': '/api/refresh', 'arg': \{'a': 1\}, 'origin': 'http://127\.0\.0\.1:[0-9]+'\}$" &&
     pass "a POST reaches the board with the board's own Origin in place of the host's" ||

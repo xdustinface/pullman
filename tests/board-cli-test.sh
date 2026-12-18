@@ -520,7 +520,7 @@ start_holder() {
     PYTHONPATH="$BOARD" python3 -c '
 import pathlib, sys, time
 from pullman import state
-state.hold(pathlib.Path(sys.argv[1]), "rocket-app", pathlib.Path(sys.argv[2]), url=sys.argv[3] or None)
+state.hold(pathlib.Path(sys.argv[1]), "rocket-app", pathlib.Path(sys.argv[2]), url=sys.argv[3] or None, repo="acme/rocket-app")
 pathlib.Path(sys.argv[4]).touch()
 time.sleep(300)
 ' "$LOCK_DIR" "$GHREPO" "$1" "$T/held" &
@@ -540,7 +540,7 @@ import json, sys
 lock = json.load(sys.stdin)
 assert lock["pid"] == int(sys.argv[1]), lock
 assert lock["url"] == sys.argv[2] and lock["name"] == "rocket-app", lock
-assert lock["root"] and lock["started_at"], lock
+assert lock["root"] and lock["started_at"] and lock["repo"] == "acme/rocket-app", lock
 ' "$HOLDER" "$URL" && pass "--json prints the lock's fields" || fail "locate --json: $out"
 out="$(cd "$T" && pullman locate --config "$GHREPO/.pullman.toml" --state-dir "$T/elsewhere" 2>&1)"
 [ $? = 1 ] && pass "--state-dir looks where it is told" || fail "locate --state-dir: $out"
