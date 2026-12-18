@@ -36,7 +36,7 @@ In the **Merge queue**, each change has its own review, checks, and discussion. 
 
 On **macOS or Linux**, use Python 3.11+, Git, and the [GitHub CLI](https://cli.github.com/). The board uses the Python standard library. You can browse issues and review pull requests without installing an agent.
 
-Run these commands from the **project checkout**.
+Run these commands from a **trusted project checkout**. If the project already has a Pullman config, read it and the scripts it calls before starting the board. Some commands run on refresh. See [Reviewing outside contributions](docs/security.md#reviewing-outside-contributions) before checking out someone else's changes.
 
 ```bash
 git clone https://github.com/xdustinface/pullman.git ~/pullman

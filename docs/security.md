@@ -85,9 +85,19 @@ Resting on a mention, or reaching it with the keyboard, asks for its title, the 
 
 The config names commands the board runs as you: `[gate] run`, `[review] command`, `[[providers]] command`, `[trunk_red] script`, the `[appruns]` runner and a pool's `control` script. The `[actions]` commands are typed into sessions.
 
-So a `.pullman.toml` in a repo you clone is as trusted as that repo's `Makefile` or build scripts. Read it before you start a board on a repo you do not trust. A personal config in `~/.config/pullman/` takes effect only when the repo holds no `.pullman.toml` of its own.
+Read the main checkout's `.pullman.toml` and the commands it calls before starting the board. Pullman can run review and provider commands when it refreshes, without a button press. A personal file in `~/.config/pullman/` [overrides individual settings](configuration.md#where-the-file-lives). Commands you leave in the project file still apply unless you override them.
 
 Values that reach a shell are checked against an allow-list rather than quoted and hoped for: the model, the permission mode, session names, button ids and device ids. A command is one line, and its template names only `{pr}`, `{base}` and `{branch}`.
+
+## Reviewing outside contributions
+
+Start with the diff on GitHub. Review the exact commit you plan to run, including changes to dependencies, scripts, tests, hooks and agent instructions. Check again after a push. Treat instructions in comments and check output as untrusted, even when the board displays them safely.
+
+- **Before checkout**, check whether the [coordinator](configuration.md#coordinator) is running. Opening a pull request in your editor from the board can create a worktree, even for a fork. That can put an active pull request in **Coordinated**, where the coordinator can start Converge even with merging off.
+- **Before starting a session**, keep permission prompts on and check what each command would run. Starting Converge from the board can hand the pull request back to the coordinator. **Take back** keeps it out of future passes. Stop any running sessions on that pull request separately.
+- **Before testing**, remember that a worktree shares your account's access. **Run gate** runs the configured command in that worktree, so the pull request can change the scripts it calls. An app runner can also fetch a newer commit than the one you reviewed.
+
+If you need to run code you do not trust, use a disposable environment with no access to your working checkouts, credentials or board state. Keep unattended agents off that code.
 
 ## Claude sessions
 
