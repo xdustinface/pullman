@@ -699,8 +699,9 @@ function leaveView(hash) {
   setViewHash(shownHash() || back || "", under);
 }
 
-/* Closes every open view at once, so the main panel shows. */
+/* Closes every open view and the machine drawer at once, so the main panel shows. */
 function showBoard() {
+  showMachine(false);
   if (!shownHash()) return;
   hideSettings();
   el("runner").hidden = true;

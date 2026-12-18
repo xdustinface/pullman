@@ -131,6 +131,8 @@ JS
 
   openPRView(1); openPRView(2); openIssue(50, true); openSettings("lanes"); showBoard();
   check("the open repo tab leaves every view at once", `${now()} ${JSON.stringify(history.state.under)}`, " #worktab []");
+  showMachine(true); showBoard();
+  check("and shuts the machine drawer with no view open", el("panel-machine").hidden && el("machine-scrim").hidden, true);
 
   openPRView(1); openPRView(2); mention(50); reload();
   check("a reload keeps the way back", [now(), close(), close(), close()].join(), [at("issue=50"), at("pr=2"), at("pr=1"), " #worktab"].join());
