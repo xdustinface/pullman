@@ -273,8 +273,8 @@ fake = types.SimpleNamespace(cfg=types.SimpleNamespace(processes=types.SimpleNam
     wedge_cpu_percent=1.0, gradle_markers=('gradle',))), slots=True,
     _pool_cfg=lambda title: cfg)
 
-rows = [{'pid': by_n[3].pid, 'ppid': 1, 'command': 'board', 'cpu': 0.0, 'time': 0.0},
-        {'pid': 1, 'ppid': 1, 'command': 'xcodebuild', 'cpu': 0.0, 'time': 0.0}]
+rows = [{'pid': by_n[3].pid, 'ppid': 1, 'command': 'board', 'exe': 'board', 'cpu': 0.0, 'time': 0.0},
+        {'pid': 1, 'ppid': 1, 'command': 'xcodebuild', 'exe': 'xcodebuild', 'cpu': 0.0, 'time': 0.0}]
 seen = snapshot.Board._lane_activity(fake, rows, panel, time.time())
 print('activity', sorted(seen), [a.wedged for a in seen.values()])
 ")

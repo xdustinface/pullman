@@ -1090,11 +1090,13 @@ cat >"$WORK/ps-human.txt" <<EOF
 EOF
 
 HUMAN=$(python3 - <<PYEOF 2>&1
-import json, sys
+import json, os, sys
 sys.path.insert(0, "$BOARD")
 from pullman.config import DEFAULT_PATTERNS, InteractiveApp, ProcessConfig
 from pullman.providers.processes import classify, interactive_builds, parse_ps
 rows = parse_ps(open("$WORK/ps-human.txt").read())
+# Every build classifies the rows again, so from here on nothing may ask the disk.
+os.path.exists = None
 APPS = (
     InteractiveApp("Android Studio", ("Android Studio.app/Contents/MacOS/studio",),
                    "Android Studio is running Gradle work"),
@@ -5919,6 +5921,114 @@ PY
     pass "a snapshot is assembled once per poll, never shared mutably, and dropped by a saved setting"
 else
     fail "snapshot memo: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+fi
+
+section "requests that meet share one snapshot build"
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
+import pathlib, sys, threading, time
+from pullman import config, snapshot, state
+from pullman.snapshot import Board
+
+cfg = config.load(pathlib.Path(sys.argv[1]))
+state.adopt(state.default_dir(cfg.name))
+# Only a write may drop the memo here, however slow the machine.
+snapshot.SNAPSHOT_MEMO_SECONDS = 3600
+bad = []
+
+
+class Scene:
+    """A board whose first build stops until `release`, with requests on threads of their own."""
+
+    def __init__(self, wait=60.0, first=None):
+        snapshot.SNAPSHOT_WAIT_SECONDS = wait
+        self.board, self.first = Board(cfg), first
+        self.builds, self.answers, self.threads = [], {}, []
+        self.written, self.building, self.release = 0, threading.Event(), threading.Event()
+        self.board._build = self.build
+
+    def build(self, *, blocking=False):
+        number, seen = len(self.builds) + 1, self.written
+        self.builds.append(number)
+        if number == 1:
+            self.building.set()
+            self.release.wait(60)
+            if self.first:
+                raise self.first
+        return {"build": number, "written": seen}
+
+    def ask(self, name):
+        def run():
+            try:
+                self.answers[name] = self.board.snapshot()
+            except RuntimeError as exc:
+                self.answers[name] = str(exc)
+        thread = threading.Thread(target=run, daemon=True)
+        self.threads.append(thread)
+        thread.start()
+        return thread
+
+    def finish(self):
+        self.release.set()
+        for thread in self.threads:
+            thread.join(60)
+        if any(thread.is_alive() for thread in self.threads):
+            bad.append(f"a request never got an answer, only {self.answers}")
+        self.board.close()
+        return {name: got if isinstance(got, str) else got["written"] for name, got in self.answers.items()}
+
+
+def settle():
+    """Gives the threads started last the time to reach the running build."""
+    time.sleep(0.3)
+
+
+s = Scene()
+s.ask("state")
+s.building.wait(60)
+s.ask("workflow")
+settle()
+s.finish()
+if len(s.builds) != 1 or len(s.answers) != 2:
+    bad.append(f"two requests at once took {len(s.builds)} builds: {s.answers}")
+
+# The write ends while a build that missed it runs. Who asks after it must see it.
+s = Scene()
+s.ask("before")
+s.building.wait(60)
+s.written = 1
+s.board.forget_snapshot()
+for name in ("after", "after too"):
+    s.ask(name)
+settle()
+got = s.finish()
+if got != {"before": 0, "after": 1, "after too": 1} or len(s.builds) != 2:
+    bad.append(f"a request got a snapshot from before a write that had ended: {got}, {len(s.builds)} builds")
+
+s = Scene(first=RuntimeError("git is gone"))
+s.ask("failed")
+s.building.wait(60)
+s.ask("waiting")
+settle()
+got = s.finish()
+if got != {"failed": "git is gone", "waiting": 0}:
+    bad.append(f"one failed build reached a request that only waited: {got}")
+
+# The first build never ends while the second request is answered.
+s = Scene(wait=0.1)
+s.ask("stuck")
+s.building.wait(60)
+s.ask("next").join(60)
+if "next" not in s.answers:
+    bad.append("a request hung behind a build that never ended")
+s.finish()
+if bad:
+    sys.exit("; ".join(bad))
+print("ok")
+PY
+    ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
+    pass "requests share a build, never one from before a write, and none waits for good on it"
+else
+    fail "shared snapshot build: $(echo "$OUT" | grep -v '^ok$' | tail -3 | tr '\n' ' ')"
 fi
 
 section "one poll reads a session's output once, not once per question"

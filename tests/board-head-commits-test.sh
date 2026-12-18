@@ -61,6 +61,30 @@ if snapshot.describe_heads([pull(1, None, None)], root)[0].local_head is not Non
 else:
     print("  ok  a pull request with no heads is left alone")
 
+# A poll asks git only for what no earlier one described.
+asked = []
+read = snapshot._read_commits
+snapshot._read_commits = lambda shas, where: asked.append(shas) or read(shas, where)
+snapshot.describe_heads([pull(1, real, real)], root)
+if asked:
+    failures.append(f"a commit described before was read again: {asked}")
+for _ in range(2):
+    snapshot.describe_heads([pull(1, real, missing)], root)
+if asked != [{missing}, {missing}]:
+    failures.append(f"a commit not fetched yet was not the only one asked for each time: {asked}")
+snapshot._read_commits = lambda shas, where: {sha: {"subject": sha, "ts": 1.0} for sha in shas}
+for n in range(snapshot.DESCRIBED_LIMIT + 10):
+    found = snapshot.describe_heads([pull(1, f"{n:040x}", None)], root)[0]
+    if found.local_head.get("subject") != f"{n:040x}":
+        failures.append(f"commit {n} lost its description")
+        break
+if len(snapshot._described) > snapshot.DESCRIBED_LIMIT:
+    failures.append(f"{len(snapshot._described)} descriptions are kept, over the limit")
+snapshot._read_commits = read
+snapshot._described.clear()
+if not failures:
+    print("  ok  a commit is read from git once, and the descriptions kept are bounded")
+
 out = snapshot.describe_heads([pull(1, real, real)], "/nonexistent-for-this-test")
 if out[0].local_head.get("sha") != real:
     failures.append("an unreadable repository lost the shas as well as the subjects")

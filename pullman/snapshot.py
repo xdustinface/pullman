@@ -82,6 +82,12 @@ FINISHED_PRS_TTL = 30.0
 
 # Under the page's poll interval, so the memo only merges requests of one poll.
 SNAPSHOT_MEMO_SECONDS = 1.0
+# How long a request waits for a build already under way before it builds its own, so one
+# that hangs never holds up the rest. The page gives up on a request after 20 seconds.
+SNAPSHOT_WAIT_SECONDS = 5.0
+
+# How many commits keep their description.
+DESCRIBED_LIMIT = 1024
 
 # How long the live-session list is reused. Handlers that create or end a session
 # drop it at once, so this only delays sessions started outside the board.
@@ -111,6 +117,8 @@ class Board:
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
         self._memo: tuple[float, int, dict] | None = None
         self._memo_lock = threading.Lock()
+        # Held by the request that builds, so the others of one page poll share its answer.
+        self._build_lock = threading.Lock()
         # The first slots pool is primary and owns the `lanes` panel names. Each
         # further pool is its own semaphore and is reported beside it, never merged.
         slot_cfgs = cfg.pools_of("slots")
@@ -302,21 +310,32 @@ class Board:
     def snapshot(self, *, blocking: bool = False) -> dict:
         """Returns the whole board, assembled from the panel caches.
 
-        Memoised for `SNAPSHOT_MEMO_SECONDS`, since one page poll asks for it twice.
-        Expiring any panel or calling `forget_snapshot` drops the memo, and `blocking`
-        callers bypass it.
+        Memoised for `SNAPSHOT_MEMO_SECONDS`, and built by one request at a time, since one
+        page poll asks for it twice at once. Expiring any panel or calling `forget_snapshot`
+        drops the memo, and `blocking` callers bypass it.
         """
-        if not blocking:
+        if blocking:
+            return dict(self._build(blocking=True))
+        cached = self._memoised()
+        if cached is not None:
+            return cached
+        held = self._build_lock.acquire(timeout=SNAPSHOT_WAIT_SECONDS)
+        try:
+            # A build that failed, or that a write overtook, left nothing here to share.
             cached = self._memoised()
-            if cached is not None:
-                return cached
+            return cached if cached is not None else self._build_and_keep()
+        finally:
+            if held:
+                self._build_lock.release()
+
+    def _build_and_keep(self) -> dict:
+        """Builds a snapshot and memoises it, unless something was written meanwhile."""
         generation = self.cache.generation
         epoch = self._sessions_epoch
-        built = self._build(blocking=blocking)
-        if not blocking:
-            with self._memo_lock:
-                if epoch == self._sessions_epoch:
-                    self._memo = (time.time(), generation, built)
+        built = self._build()
+        with self._memo_lock:
+            if epoch == self._sessions_epoch:
+                self._memo = (time.time(), generation, built)
         return dict(built)
 
     def _memoised(self) -> dict | None:
@@ -1277,47 +1296,26 @@ class Board:
 # -- joins and derivations --------------------------------------------------
 
 
-def describe_heads(pulls: list[PullRequest], root) -> list[PullRequest]:
-    """Adds each head sha's subject and date, in one `git log` over the shared object store.
+# What `git log` said of each commit. A commit never changes, so an answer stays true.
+_described: dict[str, dict] = {}
 
-    `--ignore-missing` stops one unfetched remote head from failing the whole list.
-    """
+
+def describe_heads(pulls: list[PullRequest], root) -> list[PullRequest]:
+    """Adds each head sha's subject and date, from one `git log` of those not described yet."""
     wanted = {
         head["sha"]
         for pull in pulls
         for head in (pull.local_head, pull.remote_head)
         if head and head.get("sha")
     }
-    if not wanted:
-        return pulls
-    described: dict[str, dict] = {}
-    try:
-        proc = subprocess.run(  # noqa: S603 - fixed argv, shas matched below
-            [
-                "git",
-                "-C",
-                str(root),
-                "log",
-                "--no-walk",
-                "--ignore-missing",
-                "--format=%H%x09%ct%x09%s",
-                *sorted(wanted),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        for line in proc.stdout.splitlines():
-            sha, _, rest = line.partition("\t")
-            stamp, _, subject = rest.partition("\t")
-            if sha not in wanted:
-                continue
-            described[sha] = {
-                "subject": subject,
-                "ts": float(stamp) if stamp.isdigit() else None,
-            }
-    except (OSError, subprocess.TimeoutExpired, ValueError):
+    described = {sha: found for sha in wanted if (found := _described.get(sha))}
+    if unknown := wanted - described.keys():
+        read = _read_commits(unknown, root)
+        if len(_described) + len(read) > DESCRIBED_LIMIT:
+            _described.clear()
+        _described.update(read)
+        described |= read
+    if not described:
         return pulls
 
     def fill(head: dict | None) -> dict | None:
@@ -1329,6 +1327,39 @@ def describe_heads(pulls: list[PullRequest], root) -> list[PullRequest]:
         dataclasses.replace(p, local_head=fill(p.local_head), remote_head=fill(p.remote_head))
         for p in pulls
     ]
+
+
+def _read_commits(shas: set[str], root) -> dict[str, dict]:
+    """Returns the subject and date of each of `shas` the shared object store holds.
+
+    `--ignore-missing` stops one unfetched remote head from failing the whole list.
+    """
+    try:
+        proc = subprocess.run(  # noqa: S603 - fixed argv, shas matched below
+            [
+                "git",
+                "-C",
+                str(root),
+                "log",
+                "--no-walk",
+                "--ignore-missing",
+                "--format=%H%x09%ct%x09%s",
+                *sorted(shas),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {}
+    found: dict[str, dict] = {}
+    for line in proc.stdout.splitlines():
+        sha, _, rest = line.partition("\t")
+        stamp, _, subject = rest.partition("\t")
+        if sha in shas:
+            found[sha] = {"subject": subject, "ts": float(stamp) if stamp.isdigit() else None}
+    return found
 
 
 HISTORY_LIMIT = 30

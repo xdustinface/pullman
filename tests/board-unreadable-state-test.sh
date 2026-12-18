@@ -267,6 +267,7 @@ backlog.directory().mkdir(parents=True, exist_ok=True)
 board = types.SimpleNamespace(
     cfg=types.SimpleNamespace(name="page", repo_root=root, work=types.SimpleNamespace(prefix=None)),
     features={name: True for name in features.ROUTE_FEATURES.values()},
+    forget_snapshot=lambda: None,
 )
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -466,6 +467,7 @@ backends.current = lambda: engine
 board = types.SimpleNamespace(
     cfg=types.SimpleNamespace(name="page", repo_root=root),
     features={name: True for name in features.ROUTE_FEATURES.values()},
+    forget_snapshot=lambda: None,
     pull=lambda number: None,
 )
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)

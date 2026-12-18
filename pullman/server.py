@@ -268,6 +268,9 @@ class LocalServer(ThreadingHTTPServer):
         host, port = self.server_address[0], self.server_address[1]
         return f"http://{host}:{port}/?{TOKEN_PARAM}={self.token}"
 
+    def forget_snapshot(self) -> None:
+        """Called before each answer to a write. The setup server keeps no snapshot."""
+
     def server_close(self) -> None:
         self.closed.set()
         super().server_close()
@@ -310,6 +313,9 @@ class BoardServer(LocalServer):
         self.account_watch = account_watch.Watch()
         self.error_retry = error_retry.Watch()
         self.code_watch = code_restart.Watch()
+
+    def forget_snapshot(self) -> None:
+        self.board.forget_snapshot()
 
 
 def pull_filters(query: dict) -> dict[str, str]:
@@ -378,6 +384,10 @@ class BoardHandler(BaseHTTPRequestHandler):
         """Logs nothing, since every poll would be logged."""
 
     def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
+        # Before the reply, because the page polls as soon as it has one. Keys typed into a
+        # terminal change nothing a snapshot shows.
+        if self.command == "POST" and not self.path.startswith("/api/term/"):
+            self.server.forget_snapshot()
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))

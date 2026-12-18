@@ -121,7 +121,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 def start(name):
-    board = types.SimpleNamespace(cfg=types.SimpleNamespace(name=name), features={})
+    board = types.SimpleNamespace(cfg=types.SimpleNamespace(name=name), features={}, forget_snapshot=lambda: None)
     httpd = server.BoardServer(('127.0.0.1', 0), board, 'token-' + name, False)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd
@@ -172,7 +172,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 
-board = types.SimpleNamespace(cfg=types.SimpleNamespace(name='rocket'), features={})
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name='rocket'), features={}, forget_snapshot=lambda: None)
 httpd = server.BoardServer(('127.0.0.1', 0), board, 'token-rocket', False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 base = f'http://127.0.0.1:{httpd.server_address[1]}'

@@ -265,7 +265,11 @@ def parse_duration(value: str) -> float | None:
 
 
 def parse_ps(raw: str) -> list[dict]:
-    """Parse `pid ppid pcpu etime time rss command` rows, skipping the header and any junk."""
+    """Parse `pid ppid pcpu etime time rss command` rows, skipping the header and any junk.
+
+    Each row also names its executable as `exe`. Finding it asks the disk about the path, so it
+    is done once per reading rather than by each build that classifies the rows.
+    """
     rows: list[dict] = []
     for line in raw.splitlines():
         parts = line.split(None, 6)
@@ -283,6 +287,7 @@ def parse_ps(raw: str) -> list[dict]:
             continue
         row["age_seconds"] = parse_duration(parts[3])
         row["cpu_seconds"] = parse_duration(parts[4])
+        row["exe"] = exe_name(row["command"])
         rows.append(row)
     return rows
 
@@ -402,7 +407,7 @@ def classify(
     orphans = platforms.orphan_parents(rows)
     matched: dict[int, str] = {}
     for row in rows:
-        found = matches(row["command"], exe_name(row["command"]), cfg.patterns)
+        found = matches(row["command"], row["exe"], cfg.patterns)
         if found is not None:
             matched[row["pid"]] = found
 
@@ -462,7 +467,7 @@ def classify(
             HeavyProcess(
                 pid=pid,
                 ppid=row["ppid"],
-                name=exe_name(row["command"]),
+                name=row["exe"],
                 command=row["command"][:COMMAND_CHARS],
                 cpu=cpu,
                 rss_mb=round(sum(r["rss"] for r in tree) / 1024.0, 1),
@@ -549,7 +554,7 @@ def attribute(by_pid: dict[int, dict], pid: int, cfg: ProcessConfig) -> Attribut
             break
         chain.append(current)
 
-    if any(exe_name(row["command"]) == cfg.agent_process for row in chain):
+    if any(row["exe"] == cfg.agent_process for row in chain):
         return None
     # Each app is checked against the whole chain in configured order.
     for app in cfg.interactive_apps:
@@ -593,7 +598,7 @@ def interactive_builds(
     # A service is only a candidate: its ancestry still decides.
     services = {name for app in cfg.interactive_apps for name in app.services}
     for row in rows:
-        if exe_name(row["command"]) in services and row["pid"] not in known:
+        if row["exe"] in services and row["pid"] not in known:
             cpu, rss, count = rollup(row["pid"])
             candidates.append((row["pid"], cpu, rss, count, row["command"]))
 
@@ -692,7 +697,7 @@ def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
         unit
         for pid in visited
         if (row := by_pid.get(pid)) is not None
-        and exe_name(row["command"]) == "sccache"
+        and row["exe"] == "sccache"
         and (unit := compile_unit(row["command"])) is not None
     }
     delegated = [
@@ -716,7 +721,7 @@ def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
     served = bool(wanted) and any(
         compile_unit(row["command"]) is not None
         and (parent := by_pid.get(row["ppid"])) is not None
-        and exe_name(parent["command"]) == "sccache"
+        and parent["exe"] == "sccache"
         and " " not in parent["command"].strip()
         for row in rows
     )
@@ -729,7 +734,7 @@ def lane_activity(rows: list[dict], holder_pid: int | None) -> LaneActivity:
         cpu_percent=round(cpu_percent, 1),
         cpu_seconds=round(cpu_seconds, 2) if seen_cpu_seconds else None,
         idle_pid=idle["pid"] if idle else None,
-        idle_name=exe_name(idle["command"]) if idle else None,
+        idle_name=idle["exe"] if idle else None,
         idle_command=idle["command"][:COMMAND_CHARS] if idle else None,
         idle_depth=deepest[0] if deepest else 0,
     )
