@@ -105,7 +105,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", startedAt: 0, turns: [], reqs: {}, order: [], usage: null, limits: null, limitsAt: {}, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [] };
   const tools = {}, msgs = {};
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -127,7 +127,6 @@ function agentFold(events, sent) {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
       m.state = ev.state;
-      if (ev.state === "starting") m.startedAt = ev.at;
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
@@ -195,13 +194,6 @@ function agentFold(events, sent) {
       const r = m.reqs[ev.request];
       if (r) r.decision = ev.decision;
     } else if (ev.type === "usage") {
-      // A session repeats a window's last reading when only the other one changed, so each has
-      // its own time. The first reading after a start is always a fresh one.
-      for (const [, name] of ev.limits ? AGENT_WINDOWS : []) {
-        const a = m.limits && m.limits[name], b = ev.limits[name];
-        if (b && (!a || m.limitsAt[name] < m.startedAt
-          || a.used_percentage !== b.used_percentage || a.resets_at !== b.resets_at)) m.limitsAt[name] = ev.at;
-      }
       if (ev.limits) m.limits = ev.limits;
       if (ev.limits && t && t.status === "running") t.limits = ev.limits;
       // Only the last request's tokens fill the context. `tokens` counts a whole turn or thread.
