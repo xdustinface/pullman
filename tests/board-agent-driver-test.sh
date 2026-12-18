@@ -3117,18 +3117,18 @@ said = lambda role, text, **more: {"type": role, "message": {"role": role, "cont
 transcript(cid, [said("user", "Make it", uuid="u-1", promptId="p-1"),
     {"type": "assistant", "message": {"id": "msg_1", "model": "claude-haiku-4-5", "content": [{"type": "text", "text": "Made."}]}}])
 ran = len(sent())
-events = saved_events("rocket-pr-61", cid, WORK)
+events = saved_events("rocket-pr-62", cid, WORK)
 read = lambda events: [(e["type"], e.get("text") or e.get("status") or e.get("state")) for e in events]
 if read(events) != [("message", "Make it"), ("message", "Made."), ("turn.end", "completed"), ("state", "exited")]:
     raise SystemExit("read back " + repr(read(events)))
-path = agent_driver.log_path("rocket-pr-61")
+path = agent_driver.log_path("rocket-pr-62")
 if path.exists() or len(sent()) != ran:
     raise SystemExit("reading it back wrote a log or ran something")
 log = agent_driver.EventLog(path)
-log.append("rocket-pr-61", "message", {"turn": "p-1", "item": "u-1", "role": "user", "text": "Make it"})
-log.append("rocket-pr-61", "state", {"state": "working"})
+log.append("rocket-pr-62", "message", {"turn": "p-1", "item": "u-1", "role": "user", "text": "Make it"})
+log.append("rocket-pr-62", "state", {"state": "working"})
 before = path.read_bytes()
-events = saved_events("rocket-pr-61", cid, WORK)
+events = saved_events("rocket-pr-62", cid, WORK)
 if read(events)[:2] != [("message", "Make it"), ("state", "working")] or read(events)[-1] != ("state", "exited"):
     raise SystemExit("with a log: " + repr(read(events)))
 if path.read_bytes() != before or [e["seq"] for e in events] != list(range(1, len(events) + 1)):
