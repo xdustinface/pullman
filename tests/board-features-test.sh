@@ -1951,6 +1951,11 @@ STATE.pulls = [pull(1, { mergeable: "CONFLICTING", check_list: checks("failed") 
   pull(8, { verdict: "unverified" }), pull(9, { check_list: [] })];
 console.log("status", [{ number: 6, state: "draft" }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 99].map(number => ({ number, state: "open" }))]
   .map(p => workPRStatus(p).join(":")).join("|"));
+const keptSteps = STATE.project.steps;
+STATE.project.steps = [{ name: "Hygiene", check: "H" }];
+STATE.pulls = [pull(10, { check_list: checks("running"), step_checks: { H: "failed" } })];
+console.log("failed", workPRStatus({ number: 10, state: "open" }).join(":"));
+STATE.project.steps = keptSteps;
 STATE.pulls = keptPulls;
 const gh = STATE.panels.github;
 STATE.panels.github = { present: false, reason: "off" };
@@ -2015,6 +2020,7 @@ JS
 	expect "lines 407,9 true true" "an open one has a box with its status, and a single finished one is named rather than counted"
 	expect "status idle:Draft|bad:Conflicts, needs a rebase|bad:2 checks failing|warn:Changes requested|run:Checks running|idle:Waiting for review|ok:Ready to merge|warn:Merge: stacked|idle:Gate: not run|ok:Ready to merge|idle:Open" \
 		"an open pull request's status is its first problem, else its review, else any unfinished step but missing checks, else ready, and one the board has not read is just open"
+	expect "failed bad:Hygiene: failed" "a failed step of the repo's own outranks running checks"
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone true true" "and without the Needs you column as well"
 	expect "land true true false false" "a pull request ready to merge is the first group of Needs you, and still counts as landable"

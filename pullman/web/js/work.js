@@ -62,11 +62,13 @@ function workPRStatus(p) {
   if (step("merge").word === "rebase") return ["bad", "Conflicts, needs a rebase"];
   if (checks.tone === "bad") return ["bad", `${failing} check${failing === 1 ? "" : "s"} failing`];
   if (gate.tone === "bad") return ["bad", "Gate failed"];
+  const failed = steps.find(s => s.tone === "bad" && !(s === review && s.word === "changes"));
+  if (failed) return ["bad", `${failed.label}: ${failed.word}`];
   if (review.word === "changes") return ["warn", "Changes requested"];
   if (review.word === "asks you") return ["warn", "Review asks you"];
   if (checks.tone === "run") return ["run", "Checks running"];
   if (gate.word === "stale") return ["warn", "Gate is stale"];
-  const open = steps.find(s => s.tone === "bad") || steps.find(s => s.tone === "warn") || steps.find(s => s.tone === "run");
+  const open = steps.find(s => s.tone === "warn") || steps.find(s => s.tone === "run");
   if (open) return [open.tone, `${open.label}: ${open.word}`];
   if (review.tone === "idle") return ["idle", "Waiting for review"];
   // A repo without checks has none to wait on.
