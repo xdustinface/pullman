@@ -1,6 +1,6 @@
 // A background workflow in the agent view: one card between the turns, right after the turn that
 // started it. A converge run also shows its cycles and findings, which the driver reads for it.
-// The newest converge run's card is pinned above the conversation, and a line marks where it started.
+// The newest converge run's card is pinned below the conversation, and a line marks where each earlier run started.
 
 // How a converge run that ended says so, as `[headline, tone]`.
 const FLOW_OUTCOMES = {
@@ -67,10 +67,8 @@ const flowReplaced = (r, m) => m.runs.slice(m.runs.indexOf(r) + 1).some(x => x.n
 const flowLive = m => [...m.runs].reverse().find(r => r.status === "running");
 /* Whether the view pins run `r`. A converge run's first event names no phases yet, and it is pinned too. */
 const flowPins = r => flowIsConverge(r) || (r.name === "converge" && !r.phases.length);
-/* The converge run pinned above the conversation: the newest one still going, else the newest, or undefined. */
+/* The converge run pinned below the conversation: the newest one still going, else the newest, or undefined. */
 const flowPinned = m => m.runs.findLast(r => flowPins(r) && r.status === "running") || m.runs.findLast(flowPins);
-/* The fold of the pinned card. A run whose status or outcome changes shows whole again. */
-const flowPinKey = r => `${r.run}:${r.status}:${r.outcome || ""}:pin`;
 /* How far a run got in cycles, or "" for a run that counts none. */
 function flowCount(r) {
   if (!flowIsConverge(r) || !r.steps.length) return "";
@@ -274,12 +272,12 @@ function flowPastHTML(r, v) {
 }
 
 /* The pinned card: the converge run `flowPinned` picks, with the other converge runs behind
-   History. Folded, it is one line, with the steps and the findings on its head. "" for a
-   session without a converge run. */
+   History. It starts folded to one line, with the steps and the findings on its head. "" for
+   a session without a converge run. */
 function flowPinHTML(v) {
   const r = flowPinned(v.m);
   if (!r) return "";
-  const key = flowPinKey(r), open = agentOpen(key, true), tally = flowTally(r);
+  const key = `${r.run}:pin`, open = agentOpen(key, false), tally = flowTally(r);
   const past = v.m.runs.filter(x => x !== r && flowPins(x)).reverse();
   const listed = past.length > 0 && agentOpen(FLOW_HISTORY, false);
   const fold = (k, on, more, words) => `<button ${more} data-agact="fold" data-key="${esc(k)}" data-open="${on ? 1 : 0}" aria-expanded="${on}">${words}</button>`;
@@ -292,24 +290,24 @@ function flowPinHTML(v) {
     + `${listed ? `<div class="flowrows flowhist"><div class="flowhh">Earlier runs</div>${past.map(x => flowPastHTML(x, v)).join("")}</div>` : ""}</div></div>`;
 }
 
-/* The line a pinned kind of run leaves in the conversation where it started. An earlier
-   run's line opens it under History. */
+/* The line an earlier converge run leaves in the conversation where it started. It opens the
+   run under History. */
 function flowMarkHTML(r, v) {
-  const [head, tone] = flowHead(r, v.m), live = r.status === "running", shown = r === flowPinned(v.m);
-  const words = `${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span>${[esc(head), live ? "" : flowCount(r), live ? "" : flowTook(r)].filter(Boolean).join(" · ")}</span>`
-    + `<span class="to">${shown ? "shown above" : "show above"}</span>`;
-  return shown ? `<div class="flowmark">${words}</div>` : `<button class="flowmark" data-agact="flowpast" data-run="${esc(r.run)}">${words}</button>`;
+  const [head, tone] = flowHead(r, v.m), live = r.status === "running";
+  return `<button class="flowmark" data-agact="flowpast" data-run="${esc(r.run)}">${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span>${[esc(head), live ? "" : flowCount(r), live ? "" : flowTook(r)].filter(Boolean).join(" · ")}</span>`
+    + `<span class="to">show below</span></button>`;
 }
 
-/* What the runs turn `t` started leave under it: a line for a run that is pinned or listed above, else its card. */
-const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id).map(r => (flowPins(r) ? flowMarkHTML(r, v) : flowCardHTML(r, v))).join("");
+/* What the runs turn `t` started leave under it: nothing for the pinned run, a line for an earlier converge run, else the card. */
+const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id && r !== flowPinned(v.m)).map(r => (flowPins(r) ? flowMarkHTML(r, v) : flowCardHTML(r, v))).join("");
 
-/* What the line above the message box says while a run goes on and no turn does, or "". */
+/* What the line above the message box says while a run goes on and no turn does, or "". The
+   pinned card sits right over that line and already says how its run is going. */
 function flowNote(m, spec) {
   const r = m.state === "idle" ? flowLive(m) : null;
   if (!r) return "";
   const word = flowIsConverge(r) ? "converging" : `running ${String(r.name || "a workflow")}`;
-  return `<span class="chip accent">${esc(word)}</span><span>${esc(flowHead(r, m)[0])}. A message reaches ${esc(spec.name)} now and leaves the run going.</span>`;
+  return `<span class="chip accent">${esc(word)}</span><span>${flowPins(r) ? "" : `${esc(flowHead(r, m)[0])}. `}A message reaches ${esc(spec.name)} now and leaves the run going.</span>`;
 }
 
 /* Runs one of the card's actions, and returns whether `act` is one. */

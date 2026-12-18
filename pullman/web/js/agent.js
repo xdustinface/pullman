@@ -767,7 +767,7 @@ function agentTurnFacts(t) {
 const agentActive = (t, m) => t.status === "running" || agentPending(m).some(r => r.turn === t.id);
 
 /* Whether turn `t` has to stay in sight wherever it sits: it is active, or a workflow's card
-   hangs under it. A pinned run's card sits above the conversation, so its turn may fold. */
+   hangs under it. A pinned run's card sits below the conversation, so its turn may fold. */
 const agentInSight = (t, m) => agentActive(t, m) || m.runs.some(r => r.after === t.id && !flowPins(r));
 
 /* A turn's prompt for its line, with its skill as a token. A folded turn cuts each path to
@@ -1371,8 +1371,8 @@ function mountAgentView(host, opts) {
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
-    <div class="agflow" id="agv-flow" hidden></div>
     <div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
+    <div class="agflow" id="agv-flow" hidden></div>
     <div class="agdock"><div class="agcol">
       <div class="agtasks" id="agv-tasks" hidden></div>
       <div class="cpstate"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span><span class="agus" id="agv-usage"></span></div>
@@ -1544,14 +1544,16 @@ function agentEvents(list) {
   upnextHeard(fresh);
 }
 
-/* Keeps a scroller at its bottom while the reader is already there, unless `hold`
-   keeps it where it is. What is drawn above the scroller can move its top edge, and the
-   text then stays where it was on screen. */
-function agentPinned(box, draw, hold) {
+/* Keeps a scroller at its bottom while the reader is already there. Drawing around the
+   scroller can resize it. `hold` follows no new text, but still keeps the last lines in sight
+   for a reader at the bottom. `still` keeps the text where it was on screen, as it stays for
+   a reader further up. */
+function agentPinned(box, draw, hold, still) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  const top = box.scrollTop, edge = box.offsetTop;
+  const top = box.scrollTop, edge = box.offsetTop, seen = box.clientHeight;
   draw();
-  box.scrollTop = atEnd && !hold ? box.scrollHeight : top + (box.offsetTop - edge || 0);
+  const moved = atEnd && !still ? seen - box.clientHeight : box.offsetTop - edge;
+  box.scrollTop = atEnd && !hold && !still ? box.scrollHeight : top + (moved || 0);
 }
 
 /* Draws the view. `hold` keeps the transcript's scroll, so a fold the reader clicks
@@ -1565,7 +1567,7 @@ function agentRender(hold) {
   // The request bar and the composer come and go with a question and resize the
   // transcript, so the pin spans them too.
   // A selection in the transcript holds it still, so the text never moves under the pointer.
-  agentPinned(el("agv-tx"), () => agentDraw(v), hold || selectionLive("#agv-tx"));
+  agentPinned(el("agv-tx"), () => agentDraw(v), hold, selectionLive("#agv-tx"));
   const back = own && v.host.querySelector(`[data-agown="${own.dataset.agown}"][data-q="${own.dataset.q}"]`);
   if (back && back !== own) {
     back.focus();
