@@ -1809,6 +1809,50 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("without a selection the transcript follows new output to its bottom", tx.scrollTop === held + 20, tx.scrollTop);
 }
 
+// --- the status line and the running turn's own ------------------------------------
+{
+  let watch = null;
+  window.IntersectionObserver = IntersectionObserver = class {
+    constructor(report, opts) { Object.assign(this, { report, opts, on: null }); watch = this; }
+    observe(node) { this.on = node; }
+    disconnect() { this.on = null; }
+  };
+  const col = el("agv-col"), note = el("agv-note");
+  let chip = { chip: 1 };
+  col.querySelector = () => chip;
+  const told = () => note.classList.contains("told");
+  const scrolled = (intersectionRatio, target = chip) => watch.report([{ target, intersectionRatio }]);
+  mount("claude", base);
+  check("the status line watches the running turn's chip in the transcript", watch.on === chip && watch.opts.root === el("agv-tx"), watch.opts);
+  scrolled(1);
+  check("the status line hides while the running turn's line is in view", told() && text(note.innerHTML).includes("working"), note.className);
+  agentRender();
+  check("a redraw keeps it hidden", told() && watch.on === chip, note.className);
+  scrolled(.2);
+  check("it shows once that line is scrolled out of view", !told(), note.className);
+  scrolled(1);
+  const old = chip;
+  chip = { chip: 2 };
+  agentRender();
+  check("a chip drawn anew is watched in place of the old one", watch.on === chip, watch.on);
+  scrolled(0, old);
+  check("a late report on the old chip changes nothing", told(), note.className);
+  agentEvents([E("approval.request", { turn: "t1", request: "rs", item: "cs", kind: "command", title: "make deploy", choices: ["accept", "decline"] })]);
+  check("a request shows the status line wherever the turn's line is", !told() && !watch.on && text(note.innerHTML).includes("Answer"), note.className);
+  agentEvents([E("approval.resolved", { request: "rs", decision: "accept" })]);
+  scrolled(1);
+  chip = null;
+  agentEvents([E("turn.end", { turn: "t1", status: "completed" }), E("state", { state: "idle" })]);
+  check("an idle agent's status line shows", !told() && !watch.on && text(note.innerHTML).startsWith("idle"), [note.className, text(note.innerHTML)]);
+  chip = { chip: 3 };
+  mount("claude", base);
+  const left = watch;
+  closeAgentView();
+  check("closing the view stops the watch", left.on === null, left.on);
+  delete col.querySelector;
+  window.IntersectionObserver = IntersectionObserver = undefined;
+}
+
 // --- Up next: the backlog in the agent view ---------------------------------------
 (async () => {
   const box = el("agv-in");
