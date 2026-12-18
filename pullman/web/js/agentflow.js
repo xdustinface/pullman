@@ -327,8 +327,8 @@ function flowAct(act, data, v) {
       v.open.add(key);
     }
     agentRender(true);
-    // The list ends the pinned card, so its end brings the run into sight.
-    el("agv-flow").scrollTop = el("agv-flow").scrollHeight;
+    const row = [...el("agv-flow").querySelectorAll(".flowfold")].find(b => b.dataset.key === `${data.run}:run`);
+    if (row) row.scrollIntoView({ block: "start" });
     return true;
   } else if (act === "flowfile") {
     showPRTab("files");
