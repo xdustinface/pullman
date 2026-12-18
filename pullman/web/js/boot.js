@@ -37,9 +37,8 @@ function bootViews() {
   restoreView();
   if (!FIXTURE && feature("appruns")) fetchDevices();
 }
-// Re-read while the runner is open, so a device that drops off is caught before a run.
 const DEVICE_REFRESH_MS = 10000;
-setInterval(() => { if (!FIXTURE && feature("appruns") && !el("runner").hidden) fetchDevices(true); }, DEVICE_REFRESH_MS);
+setInterval(refreshDevices, DEVICE_REFRESH_MS);
 // These prompts Claude reads are rendered, so one mount on the document covers each draw. A
 // `<prompt-field>` takes files by itself.
 mountPathTarget(document, (text, box) => { if (box.isConnected) insertAtCaret(box, text); },

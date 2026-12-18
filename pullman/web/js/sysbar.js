@@ -142,6 +142,7 @@ function startSysbar() {
    not on screen. A hidden page under a host holds no session stream, and one shown again is
    never stale. */
 function pageShownOrHidden() {
+  refreshDevices();
   if (!HOSTED) return;
   if (document.hidden) { pauseSessionStream(); return; }
   resumeSessionStream();
