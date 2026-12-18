@@ -179,6 +179,7 @@ XMLHttpRequest = class {
 };
 const DROP = "/Users/me/board/drops/1797500002-a1b2c3d4/";
 const LOG = `${DROP}drive.log`, SHOT = `${DROP}pasted-2026-12-17-200135.png`;
+const PHOTO = `${DROP}IMG_8440.HEIC`, PICTURES = [SHOT, PHOTO, `${DROP}scan.heif`, `${DROP}pasted-2026-12-17-200135.tiff`, `${DROP}scan.tif`];
 const file = (name, size = 10) => ({ name, size });
 const drop = (f, ...files) => f.attach({ files, getData: () => "" }, false);
 const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
@@ -204,6 +205,9 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("a sent message draws its file as a chip and keeps the rest",
     sent.startsWith(`<b>see</b> <span class="filechip" data-file="${LOG}">`) && sent.endsWith("</span> &lt;b&gt; <code>x</code>"), sent);
   check("a tag's own attributes are left alone", chipPaths(`<a title="${LOG}">x</a>`) === `<a title="${LOG}">x</a>`);
+  const drawn = path => chipInner(fileLabel(path), path).startsWith(`<img src="/api/drop?path=${encodeURIComponent(path)}" alt="">`);
+  check("a stored picture's chip shows it, in any format the board serves", PICTURES.every(drawn) && !drawn(LOG), PICTURES.filter(p => !drawn(p)));
+  check("and a picture still on its way has a picture's icon", chipInner("IMG_8440.HEIC").startsWith(CHIP_IMAGE_SVG) && chipInner("drive.log").startsWith(CHIP_FILE_SVG));
 
   // --- the text ---
   const f = newField();
@@ -317,6 +321,15 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
     peekHTML(LOG, { size: 5 }, true).includes("Remove") && !peekHTML(LOG, { size: 5 }, false).includes("Remove"));
   check("and says when the board no longer has it", peekHTML(SHOT, { gone: true }, false).includes("this one is gone")
     && !peekHTML(SHOT, { gone: true }, false).includes("<img"));
+  check("it shows a stored picture", PICTURES.every(p => peekHTML(p, { size: 5 }, false).includes(`<img src="/api/drop?`)) && !peekHTML(LOG, { size: 5 }, false).includes("<img"));
+  // A picture that fails to load, as the browser reports it. `inside` is the one selector it sits in.
+  const failed = inside => {
+    const img = { tagName: "IMG", closest: sel => (sel === inside ? {} : null), remove() { img.left = "removed"; }, set outerHTML(html) { img.left = html; } };
+    document.listeners.error.forEach(fn => fn({ target: img }));
+    return img.left;
+  };
+  check("a picture that does not load leaves the popup, and leaves its icon in a chip",
+    failed("#filepeek") === "removed" && failed(".filechip") === CHIP_IMAGE_SVG && failed(".other") === undefined, [failed("#filepeek"), failed(".filechip")]);
 
   process.exit(fails ? 1 : 0);
 })();

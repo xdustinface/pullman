@@ -140,13 +140,18 @@ ASSET_TYPES = {
     ".js": "text/javascript; charset=utf-8",
 }
 ASSET_DIRS = ("", "js", "vendor")
-# The pictures a prompt can show. No SVG, which can carry script.
+# The pictures a prompt can show. No SVG, which can carry script. Only WebKit shows HEIC
+# and TIFF, and the page falls back to an icon in any other browser.
 DROP_IMAGE_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
     ".gif": "image/gif",
     ".webp": "image/webp",
+    ".heic": "image/heic",
+    ".heif": "image/heif",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
 }
 # Inline style stays allowed: the page and xterm.js set `style` attributes and
 # xterm injects `<style>`.
