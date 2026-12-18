@@ -4691,7 +4691,7 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
 '
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "switch true this=false all=true" "under a host Needs you has a switch, on every repo by default"
-expect_bar "sections rocket:3 cursors:1:nord acme-web:1:fern" \
+expect_bar "sections acme/rocket:3 cursors:1:nord acme-web:1:fern" \
     "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
 expect_bar "waiting cursors:1:nord acme-web:1:fern" "and so they do while GitHub has not answered yet"
 expect_bar "own 1" "and this repo's section says so"
@@ -4724,6 +4724,7 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   if (HOSTED) await readBoards();
   await todoAction("open");
   console.log("tabs", tabs(), look());
+  console.log("names", (el("compose-repos").innerHTML.match(/>[^<]+</g) || []).map(t => t.slice(1, -1)).join(" "));
   await todoAction("repo", "acme-web");
   console.log("acme", tabs(), look(), cats(), el("todo-category-chip").hidden);
   await todoAction("repo", "cursors");
@@ -4737,8 +4738,12 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   await todoAction("repo", "acme-web");
   FIXTURE_STATE.host_boards.find(b => b.name === "acme-web").running = false;
   await readBoards();
+  let released = 0;
+  el("todo-prompt").release = () => { released++; };
   renderModels();
-  console.log("gone", tabs(), look());
+  console.log("gone", tabs(), look(), released);
+  const drop = "/state/cursors/drops/1-0a1b2c3d/a.png";
+  console.log("drops", dropUrl(drop), dropUrl(drop.replace("cursors", "rocket")), dropUrl(drop.replace("cursors", "sandbox"), "drop/look"));
   STATE.todos = [{ id: "a", plain: false, prompt: "do it" }];
   await todoAction("edit", "a");
   console.log("edit", tabs(), look());
@@ -4748,12 +4753,16 @@ OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "tabs [rocket] acme-web cursors rocket-lumen own false /pr" \
     "the New work prompt has a tab per running repo, on this one by default, in its own colours"
 expect_bar "acme rocket [acme-web] cursors rocket-lumen fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
+expect_bar "names acme/rocket acme-web cursors lumen-labs/rocket" "each named as on its bar tab, with the org where two share a name"
 expect_bar "cursors nord true /create true" "with its own accent and command"
 expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
     "and the card goes to that repo's board"
 expect_bar "toast cursors: Saved" "saying which repo it went to"
 expect_bar "again [rocket] acme-web cursors rocket-lumen own false /pr" "the next prompt starts on this repo again"
-expect_bar "gone [rocket] cursors rocket-lumen own false /pr" "a repo that stops leaves the tabs, and its prompt goes back to this repo"
+expect_bar "gone [rocket] cursors rocket-lumen own false /pr 1" "a repo that stops leaves the tabs, and its prompt goes back to this repo without being sent there by itself"
+P="path=%2Fstate%2F" Q="%2Fdrops%2F1-0a1b2c3d%2Fa.png"
+expect_bar "drops /b/cursors/api/drop?${P}cursors$Q /api/drop?${P}rocket$Q /api/drop/look?${P}sandbox$Q" \
+    "a file is read from the running board that stored it"
 expect_bar "edit hidden own false /pr" "editing a card has no tabs, since the card stays where it is"
 OUT=$(printf '%s' "${COMPOSE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"

@@ -463,7 +463,7 @@ function renderComposeRepos() {
   if (COMPOSE_REPO && !names.includes(COMPOSE_REPO)) { pickComposeRepo(null); return; }
   row.hidden = names.length < 2;
   const html = row.hidden ? "" : names.map(name => `<button role="tab" data-todo="repo" data-id="${esc(name)}"`
-    + ` aria-selected="${name === (COMPOSE_REPO || HOSTED.name)}">${esc(name)}</button>`).join("");
+    + ` aria-selected="${name === (COMPOSE_REPO || HOSTED.name)}">${esc(repoLabel(name))}</button>`).join("");
   if (row.innerHTML !== html) row.innerHTML = html;
   // Painted on every draw, so a change of theme reaches it too.
   if (HOSTED) paintAsRepo(el("compose-card"), COMPOSE_REPO);
@@ -472,6 +472,8 @@ function renderComposeRepos() {
 /* Points the sheet at repo `name`, or this page's repo for null: its colours, its command, its
    models and its categories. */
 function pickComposeRepo(name) {
+  // A prompt waiting for its files would otherwise go to the new repo by itself.
+  el("todo-prompt").release();
   COMPOSE_REPO = HOSTED && name !== HOSTED.name ? name : null;
   TODO_CMD = STATE ? workPrefixCommand() : null;
   TODO_SKILLS_ALL = false;
@@ -704,7 +706,7 @@ async function todoAction(kind, id, confirmed = null) {
     if (repo) {
       // Its card is on that repo's board, so that is where it opens.
       const started = res.ok && body.session;
-      toast(`${repo}: ${said}`, started ? () => openRepo(repo, `work=${body.session}`) : null,
+      toast(`${repoLabel(repo)}: ${said}`, started ? () => openRepo(repo, `work=${body.session}`) : null,
         !(res.ok && body.ok), started ? "Open it" : null);
       readBoards();
       return;

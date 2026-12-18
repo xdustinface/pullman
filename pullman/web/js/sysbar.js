@@ -282,7 +282,7 @@ function setNeedsScope(scope) {
 function drawNeedsScope() {
   const pick = (scope, label, title) => `<button role="radio" data-needs-scope="${scope}" title="${esc(title)}"`
     + ` aria-checked="${NEEDS_SCOPE === scope}">${esc(label)}</button>`;
-  const html = pick("this", HOSTED.name, `Only what ${HOSTED.name} asks`)
+  const html = pick("this", repoText(HOSTED), `Only what ${repoLabel(HOSTED.name)} asks`)
     + pick("all", "All repos", "What every repo asks, a section per repo");
   if (el("needs-scope").innerHTML !== html) el("needs-scope").innerHTML = html;
 }
@@ -301,7 +301,7 @@ function needsByRepo(items) {
   others.sort((a, b) => (longest(a[1]) - longest(b[1])) || 0);
   const sections = [own, ...others].filter(([, list]) => list.length);
   if (!sections.length) return needsColumn([]);
-  return sections.map(([name, list]) => `<section class="nyrepo"><h4><span class="dot" ${repoPaint(name)}></span>${esc(name)}`
+  return sections.map(([name, list]) => `<section class="nyrepo"><h4><span class="dot" ${repoPaint(name)}></span>${esc(repoLabel(name))}`
     + `${name === HOSTED.name ? `<span class="here">this repo</span>` : ""}<span class="c">${list.length}</span></h4>`
     + `${needsColumn(list)}</section>`).join("");
 }
@@ -380,6 +380,13 @@ function repoSlug(board) {
 
 /* A repo's name on its tab: the repo half of its `org/repo`, else its board's name. */
 const repoText = board => (repoSlug(board) ? repoSlug(board).split("/")[1] : board.name);
+
+/* A repo's name as its tab reads, with its org in front where another tab shares the name. */
+function repoLabel(name) {
+  const text = repoText({ name });
+  const shared = barOrder().filter(b => repoText(b) === text).length > 1;
+  return (shared && repoSlug({ name })) || text;
+}
 
 /* One repo's tab: its name, its org under it on the open tab and where `clash` says another tab
    shares the name, the asks waiting in it and the key that shows it. */
