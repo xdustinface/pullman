@@ -105,7 +105,11 @@ impl Running {
             loop {
                 raw.clear();
                 match reader.read_until(b'\n', &mut raw) {
-                    Ok(0) | Err(_) => break,
+                    Ok(0) => break,
+                    Err(e) => {
+                        eprintln!("pullman-host: a CLI's output could not be read: {e}");
+                        break;
+                    }
                     Ok(_) => {
                         let line = String::from_utf8_lossy(&raw)
                             .trim_end_matches(['\r', '\n'])
