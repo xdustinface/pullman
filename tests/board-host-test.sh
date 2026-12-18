@@ -835,7 +835,7 @@ print("stopped", host.stop())
 
 # A refused code and a login already listed leave no account and no folder. Neither does a
 # sign-in still waiting when the host stops.
-host = Host("own@example.org")
+host = Host("work@example.org")
 before = homes("claude"), listed()
 host.said(op="add", provider="claude")
 until(lambda: (s := host.shown()) and s["takes_code"], "a code")
@@ -876,6 +876,30 @@ print("gone", host.said(op="remove", provider="codex", account=added),
       host.said(op="add", provider="gemini"),
       host.said(op="paint"))
 print("stopped", host.stop())
+
+# The account in use goes when it is the last one, and takes its pick with it. The first one
+# added after it is in use at once, and may be the login the terminal has.
+host = Host("own@example.org")
+
+
+def claude():
+    return next(p for p in host.call()[1]["accounts"]["data"]["providers"] if p["id"] == "claude")
+
+
+def pick():
+    return json.loads((store.root() / "accounts.json").read_text())["in_use"].get("claude")
+
+
+print("another", host.said(op="remove", provider="claude", account="claude-cccccc"), pick()["id"])
+print("last", host.said(op="remove", provider="claude", account="claude-aaaaaa"), pick(), claude()["in_use"], claude()["accounts"])
+print("terminal", host.said(op="remove", provider="claude", account="claude"), host.said(op="sign_in", provider="claude", account="claude"))
+host.said(op="add", provider="claude")
+until(lambda: (s := host.shown()) and s["takes_code"], "a code")
+host.said(op="code", code="right")
+first = host.step("done")
+print("first", first["email"], claude()["in_use"] == first["signed"], [a["id"] for a in claude()["accounts"]] == [first["signed"]], pick())
+print("own login kept", (home / ".claude/.login").read_text())
+print("stopped", host.stop())
 everything = "".join(heard) + "".join(
     f.read_text(errors="replace") for f in [*(state.state_root() / ".host").glob("*"), *store.root().glob("*.json")] if f.is_file())
 print("code kept nowhere", "right" not in everything)
@@ -890,16 +914,22 @@ expect "checked ok page@example.org" "with its first check"
 expect "late code 409 no sign-in is waiting for a code" "a code nobody waits for is refused"
 expect "closed 200 closed the sign-in None" "closing the sign-in clears it"
 expect "folder True 0o700 True" "the new account's folder is private and shares the conversations"
-expect "in use 409 work@example.org is in use. Switch to another account first" "the account in use is never removed"
+expect "in use 409 work@example.org is in use. Switch to another account first" "the account in use is not removed while another could take over"
 expect "removed 200 removed page@example.org True False" "removing signs out and deletes the folder"
 expect "refused That code was not accepted." "a refused code says why"
-expect "already own@example.org is already added True" "a login already listed adds nothing and leaves no folder"
+expect "already work@example.org is already added True" "a login already listed adds nothing and leaves no folder"
 expect "stopped mid sign-in 0 True" "a host that stops during a sign-in leaves no folder behind"
 expect "codex page https://chatgpt.example/sign-in False https://chatgpt.example/sign-in" "Codex's page is opened by the host and shown on the page"
 expect "no code 409 no sign-in is waiting for a code" "a page that takes no code takes none"
 expect "again access denied" "an account signs in again in place, and a refusal says why"
 expect "gone 200 removed page@example.org 409 that account is not in the list any more 409 that account is not in the list any more 409 that agent is not installed 400 unknown account action" \
     "removing works once, never on the terminal's own login, and an unknown agent or action is refused"
+expect "another 200 removed home@example.org claude-aaaaaa" "removing another account keeps the one in use"
+expect "last 200 removed work@example.org None None []" "the last Claude account can be removed while in use, which leaves none in use"
+expect "terminal 409 that account is not in the list any more 409 that account is not in the list any more" \
+    "the terminal's own Claude login is never signed in to or removed"
+expect "first own@example.org True True None" "the first Claude account added is in use until another is picked, and may be the terminal's login"
+expect "own login kept own@example.org" "which the terminal keeps"
 expect "stopped 0" "the host stops cleanly after sign-ins"
 expect "code kept nowhere True" "a pasted code is never logged by the host or written to its files"
 
