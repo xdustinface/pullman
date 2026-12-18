@@ -69,8 +69,6 @@ const flowLive = m => [...m.runs].reverse().find(r => r.status === "running");
 const flowPins = r => flowIsConverge(r) || (r.name === "converge" && !r.phases.length);
 /* The converge run pinned above the conversation: the newest one still going, else the newest, or undefined. */
 const flowPinned = m => m.runs.findLast(r => flowPins(r) && r.status === "running") || m.runs.findLast(flowPins);
-/* The fold of the pinned card. A run whose status or outcome changes shows whole again. */
-const flowPinKey = r => `${r.run}:${r.status}:${r.outcome || ""}:pin`;
 /* How far a run got in cycles, or "" for a run that counts none. */
 function flowCount(r) {
   if (!flowIsConverge(r) || !r.steps.length) return "";
@@ -274,12 +272,12 @@ function flowPastHTML(r, v) {
 }
 
 /* The pinned card: the converge run `flowPinned` picks, with the other converge runs behind
-   History. Folded, it is one line, with the steps and the findings on its head. "" for a
-   session without a converge run. */
+   History. It starts folded to one line, with the steps and the findings on its head. "" for
+   a session without a converge run. */
 function flowPinHTML(v) {
   const r = flowPinned(v.m);
   if (!r) return "";
-  const key = flowPinKey(r), open = agentOpen(key, true), tally = flowTally(r);
+  const key = `${r.run}:pin`, open = agentOpen(key, false), tally = flowTally(r);
   const past = v.m.runs.filter(x => x !== r && flowPins(x)).reverse();
   const listed = past.length > 0 && agentOpen(FLOW_HISTORY, false);
   const fold = (k, on, more, words) => `<button ${more} data-agact="fold" data-key="${esc(k)}" data-open="${on ? 1 : 0}" aria-expanded="${on}">${words}</button>`;

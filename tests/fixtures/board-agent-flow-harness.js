@@ -19,6 +19,11 @@ const open = () => el("agv-col").innerHTML;
 const past = () => el("agv-pastcol").innerHTML;
 // The slot above the conversation, where a converge run's card is pinned.
 const pin = () => el("agv-flow").innerHTML;
+// Presses the arrow that folds and opens the pinned card.
+const pressPin = () => {
+  const [, key, open] = pin().match(/class="flowchev"[^>]*data-key="([^"]*)" data-open="(\d)"/);
+  agentAct("fold", { key, open });
+};
 const note = () => text(el("agv-note").innerHTML);
 const turn = (id, say) => [E("state", { state: "working" }), E("turn.start", { turn: id }),
   E("message", { turn: id, item: `${id}u`, role: "user", text: say }), E("message", { turn: id, item: `${id}m`, role: "assistant", text: `Did ${id}.` }),
@@ -35,6 +40,7 @@ const ended = { status: "completed", ended: 1600 };
 // --- a run going on ------------------------------------------------------------
 let v = mount([...turn("a", "/converge"), run([], [])]);
 check("a run just started says so", card(pin()).startsWith("Converge Starting"), card(pin()));
+pressPin();
 agentEvents([run([step(1, "Review", "running", "", { models: ["Opus", "Sonnet"], agents: 2 })], [])]);
 check("the reviewers show while they read", card(pin()).includes("Two reviewers are reading the change") && card(pin()).includes("cycle 1 of 5")
   && card(pin()).includes("Opus + Sonnet"), card(pin()));
@@ -64,6 +70,7 @@ const fold = key => agentAct("fold", { key, open: "0" });
 const held = step(2, "Verdict", "done", "1 to fix first", { hold: true });
 v = mount([...turn("a", "/converge"), run([review, step(1, "Fix", "done", "1 fixed"), step(2, "Review", "done", "Nothing found"), held, step(2, "Fix", "running")],
   [find("1", "later"), find("2", "fixed", { commit: "abcdef1" }), find("3", "fixing", { by: ["the verdict"], cycle: 2 })])]);
+pressPin();
 fold("wf_1:finds");
 check("what is being worked on comes first, what waits after it",
   pin().indexOf("Thing &lt;3&gt;") < pin().indexOf("Thing &lt;2&gt;") && pin().indexOf("Thing &lt;2&gt;") < pin().indexOf("Thing &lt;1&gt;"), text(pin()));
@@ -109,6 +116,7 @@ check("a run ends with its session", card(pin()).includes("Stopped when the sess
 // --- how a run ends ----------------------------------------------------------------
 const whole = [review, step(1, "Fix", "done", "1 fixed"), step(2, "Review", "done", "Nothing found"), step(2, "Verdict", "done", "Ready"), step(2, "Gate", "done", "Passed")];
 v = mount([...turn("a", "/converge"), run(whole, [find("1", "fixed")], { ...ended, outcome: "ready" })]);
+pressPin();
 check("a ready run drops its steps and keeps its cycles", pin().includes("flowcard done") && !pin().includes("flowstrip")
   && card(pin()) === "Converge Ready to merge 2 cycles 10m › 1 finding 1 fixed › All 2 cycles what each one found and did ›", card(pin()));
 fold("wf_1:past");
@@ -125,6 +133,7 @@ v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "ga
 check("a gate that did not finish is named", pin().includes("flowcard bad") && card(pin()).includes("The gate did not finish"), card(pin()));
 const blocked = cycle => step(cycle, "Gate", "done", "Could not run", { hold: true });
 v = mount([...turn("a", "/converge"), run([step(1, "Review", "done", "Nothing found"), step(1, "Verdict", "done", "Ready"), blocked(1), blocked(2)], [], { ...ended, outcome: "gate-blocked" })]);
+pressPin();
 check("a gate run again needed no new verdict", card(pin()).includes("The gate could not run") && card(pin()).includes("Verdict not needed ! Gate Could not run")
   && !card(pin()).includes("not reached"), card(pin()));
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "some-new-word" })]);
@@ -154,8 +163,7 @@ check("an earlier run opens to what its card held", pin().split('class="flowold"
   && text(pin().slice(pin().indexOf("flowold"))).includes("1 finding 1 fixed › All 2 cycles what each one found and did"), card(pin()));
 check("an earlier run that ended has no buttons",pin().split('data-agact="flowstop"').length === 2 && !pin().includes("flowagain"), pin());
 v = mount(three());
-agentAct("fold", { key: flowPinKey(flowPinned(v.m)), open: "1" });
-check("folded, the card is one line with its steps, its findings and its buttons", !pin().includes("flowstrip") && !pin().includes("flowrows")
+check("the card starts folded to one line with its steps, its findings and its buttons", !pin().includes("flowstrip") && !pin().includes("flowrows")
   && card(pin()).startsWith("Converge Fixing 1 finding Review Verify Fix Verdict Gate 1 being fixed cycle 1 of 5") && pin().includes('data-agact="flowstop"'), card(pin()));
 agentAct("flowstop", { item: "w3" });
 check("folded, Stop still asks first", !sent.length && card(pin()).includes("The step in progress is lost. Stop it Keep going"), card(pin()));
@@ -163,7 +171,14 @@ agentAct("flowkeep");
 agentEvents([run([review, step(1, "Fix", "done", "1 fixed"), step(2, "Review", "running")], [find("1", "fixed")], { turn: "c", item: "w3", run: "wf_3" })]);
 check("a new step leaves the card folded", !pin().includes("flowstrip") && card(pin()).startsWith("Converge Reading the change"), card(pin()));
 agentEvents([run([review, step(1, "Fix", "done", "1 fixed"), step(2, "Review", "stopped")], [find("1", "fixed")], { turn: "c", item: "w3", run: "wf_3", status: "stopped", outcome: "user", ended: 1600 })]);
-check("a new status shows the card whole again", pin().includes("flowstrip") && card(pin()).startsWith("Converge Stopped by you"), card(pin()));
+check("a new status leaves the card folded", !pin().includes("flowstrip") && card(pin()).startsWith("Converge Stopped by you"), card(pin()));
+v = mount(three());
+pressPin();
+check("the arrow shows the whole card", pin().includes("flowstrip") && pin().includes("flowrows"), card(pin()));
+agentEvents([run(going, [find("1", "fixing")], { turn: "c", item: "w3", run: "wf_3", status: "stopped", outcome: "user", ended: 1600 })]);
+check("a new status leaves an opened card open", pin().includes("flowstrip") && card(pin()).startsWith("Converge Stopped by you"), card(pin()));
+pressPin();
+check("the arrow folds it again", !pin().includes("flowstrip") && !pin().includes("flowrows"), card(pin()));
 v = mount([...turn("a", "/converge"), run(going, [find("1", "fixing")]),
   ...turn("b", "/converge"), run([review], [], { turn: "b", item: "w2", run: "wf_2", ...ended, outcome: "gate-failed" })]);
 check("a run still going stays pinned over a newer one that ended", card(pin()).startsWith("Converge Fixing 1 finding") && text(pin()).includes("History 1"), card(pin()));
