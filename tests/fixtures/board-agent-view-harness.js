@@ -1121,6 +1121,10 @@ listQueued(m1, m2, m3);
 check("each listed message has its own Remove", waiting().length === 3 && !v.queued.length
   && ["m1", "m2", "m3"].every(item => el("agv-upnext").innerHTML.includes(`data-agact="unqueue" data-item="${item}"`)), el("agv-upnext").innerHTML);
 check("a queued message is escaped", el("agv-upnext").innerHTML.includes("&lt;b&gt;last&lt;/b&gt;"), el("agv-upnext").innerHTML);
+noteAttached("/a/notes.txt");
+listQueued(m1, m2, m3, { item: "m4", text: "read /a/notes.txt" });
+check("a file in a queued message shows as a chip", el("agv-upnext").innerHTML.includes('data-file="/a/notes.txt"'), el("agv-upnext").innerHTML);
+listQueued(m1, m2, m3);
 sent.length = 0;
 agentAct("unqueue", { item: "m1" });
 check("Remove asks for that one message, at once", JSON.stringify(sent) === '[{"command":"unqueue","item":"m1"}]', sent);
@@ -1633,6 +1637,18 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentAct("later");
   await settled();
   check("Later with an empty box adds nothing", !posted.length, posted);
+  const holdFor = box.holdFor;
+  let landed = null;
+  box.holdFor = (button, go) => { landed = button === el("agv-later") ? go : null; return true; };
+  box.value = "look at this";
+  agentAct("later");
+  await settled();
+  check("Later waits for a file on its way, with the text left in the box", !!landed && !posted.length && box.value === "look at this", posted);
+  box.holdFor = holdFor;
+  landed();
+  await settled();
+  check("and adds the prompt once the file has landed",
+    JSON.stringify(posted.pop()) === '{"action":"add","prompt":"look at this"}' && box.value === "", posted);
 
   agentAct("up-now", { id: "c" });
   await settled();

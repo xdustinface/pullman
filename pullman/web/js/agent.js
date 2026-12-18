@@ -2131,7 +2131,7 @@ function agentFieldKey(ev) {
   }
   if (upnextSubject() && shortcutIs("queue", ev)) {
     ev.preventDefault();
-    agentAct("later");
+    if (!el("agv-in").held) agentAct("later");
     return;
   }
   const plain = !ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.isComposing;

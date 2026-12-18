@@ -233,6 +233,7 @@ const upnextShort = text => (text.length > 48 ? `${text.slice(0, 46).trimEnd()}â
 /* Adds the composer's text to the end of the backlog. */
 async function upnextLater(v) {
   const box = el("agv-in");
+  if (box.holdFor(el("agv-later"), () => agentAct("later"))) return;
   const prompt = box.value.trim();
   if (!prompt) { box.focus(); return; }
   if (!upnextSubject()) { toast("this session has no saved card, so it keeps no backlog", null, true); return; }
