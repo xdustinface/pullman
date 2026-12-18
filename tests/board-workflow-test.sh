@@ -1056,6 +1056,99 @@ echo "$out" | contains -x "when True True" \
 	&& pass "each listed conversation carries when it was replaced, and only listed ones do" \
 	|| fail "replaced-at: $out"
 
+echo "== a converge question no session asks is asked again on the reader's click =="
+
+# The row's click is the only caller, so a second click or window must never type it twice.
+out=$(py "
+import pullman.actions.common
+from pathlib import Path
+from pullman import account_mover, workflow
+from pullman.actions import pr_sessions
+
+RESTING = '────\\n❯\\n────\\n  ⏵⏵ bypass permissions on'
+MENU = 'Which one?\\n❯ 1. Keep it\\nEnter to select · Esc to cancel'
+
+class Engine:
+    def __init__(self, screen=None): self.view = screen
+    def exists(self, nm): return self.view is not None
+    def exited(self, nm): return False
+    def screen(self, nm): return self.view
+
+class Driver:
+    def __init__(self, state): self.now = state
+    def state(self): return self.now
+
+class Drivers:
+    def __init__(self, state=None): self.driver = Driver(state) if state else None
+    def running(self, nm): return self.driver
+
+sent, nested = [], []
+def opened(root, payload, cwd=None, engine=None, pulls=None, actions=None, drivers=None, prompt=None):
+    sent.append((payload['action'], prompt == account_mover.REASK_PROMPT))
+    if nested == ['armed']:
+        nested[0] = ask(Engine(), Drivers('idle'))
+    return pullman.actions.common.ActionResult(ok=True, exit_code=0, message='opened', command=['rocket-pr-80-converge', prompt])
+real = pr_sessions.session_action
+pr_sessions.session_action = opened
+
+stopped = {'number': 80, 'pr_run': {'stop': 'needs-input', 'at': 150.0}}
+def ask(engine, drivers, pull=stopped):
+    try:
+        return pr_sessions.ask_converge_again(Path('/main'), {'pr': '80'}, account_mover.REASK_PROMPT,
+            cwd=Path('$WORK'), engine=engine, pulls=[pull], drivers=drivers).message
+    except pullman.actions.common.ActionError as exc:
+        return 'refused ' + str(exc.status) + ' ' + str(exc)
+
+for label, run in (('answered', {'stop': 'ready', 'at': 150.0}), ('running', {'stop': 'needs-input', 'running': True}),
+                   ('stale', {'stop': 'needs-input', 'stale': True})):
+    print(label, ask(Engine(), Drivers('idle'), {'number': 80, 'pr_run': run}))
+print('asking', ask(Engine(), Drivers('waiting_input')), '|', ask(Engine(MENU), Drivers()))
+print('busy', ask(Engine(), Drivers('working')), '|', ask(Engine('⏺ Reading'), Drivers()))
+print('nothing yet', sent, workflow.reasked('80'))
+print('idle', ask(Engine(), Drivers('idle')), workflow.reasked('80'))
+print('ended', ask(Engine(), Drivers()), '|', ask(Engine(RESTING), Drivers()))
+nested.append('armed')
+ask(Engine(), Drivers('idle'))
+print('twice', nested[0])
+print('sent', sent)
+
+# The prompt reaches the session as a typed command would.
+class Terminal:
+    def __init__(self): self.typed = []
+    def available(self): return True
+    def live(self): return []
+    def exists(self, nm): return False
+    def ensure(self, pr, cwd, cmd, kind): return ('rocket-pr-81', False)
+    def send(self, name, text): self.typed.append(text)
+pr_sessions.session_action = real
+term = Terminal()
+real(Path('/main'), {'pr': '81', 'action': 'open'}, cwd=Path('$WORK'), engine=term, prompt='ask again')
+print('typed', term.typed)
+")
+echo "$out" | contains -x "answered refused 409 #80's converge run no longer waits on a question" \
+	&& pass "a run that no longer waits on a question is not asked again" || fail "answered: $out"
+echo "$out" | contains -x "running refused 409 #80's converge run no longer waits on a question" \
+	&& echo "$out" | contains -x "stale refused 409 #80's converge run no longer waits on a question" \
+	&& pass "nor is one running again or one whose tree moved on" || fail "running or stale: $out"
+echo "$out" | contains -x "asking #80's converge already asks | #80's converge already asks" \
+	&& pass "a session already asking, in the agent view or at a terminal's menu, is sent nothing" \
+	|| fail "asking: $out"
+echo "$out" | contains -x "busy refused 409 #80's converge cannot be asked now: it is working | refused 409 #80's converge cannot be asked now: it is working" \
+	&& pass "and a busy one is refused, so the prompt never lands in its turn" || fail "busy: $out"
+echo "$out" | contains -x "nothing yet \[\] None" \
+	&& pass "none of those opened the session or recorded the stop" || fail "nothing yet: $out"
+echo "$out" | contains -x "idle #80's converge asks its question again 150.0" \
+	&& pass "a session at rest is asked again, and the stop is recorded so the poll does not ask too" \
+	|| fail "idle: $out"
+echo "$out" | contains -x "ended #80's converge asks its question again | #80's converge asks its question again" \
+	&& pass "an ended session and one resting at its terminal prompt are asked too" || fail "ended: $out"
+echo "$out" | contains -x "twice refused 409 #80's converge is being asked again already" \
+	&& pass "a second click while the first is sent is refused" || fail "twice: $out"
+echo "$out" | contains -x "sent \[('reopen-converge', True), ('reopen-converge', True), ('reopen-converge', True), ('reopen-converge', True)\]" \
+	&& pass "each ask brings the converge conversation back with the prompt to ask again" || fail "sent: $out"
+echo "$out" | contains -x "typed \['ask again'\]" \
+	&& pass "the prompt is typed into the session as a command would be" || fail "typed: $out"
+
 echo "== a dismissal remembers the branch its restore will need =="
 
 # A dismissed pull request's worktree is found by its remembered branch.

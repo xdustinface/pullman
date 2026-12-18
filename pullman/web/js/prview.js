@@ -761,6 +761,9 @@ function restoreView() {
 
 /* `kind` names the session to attach first, such as the one a Needs you row asks from. */
 async function openPRView(number, kind = "") {
+  // Opened from its hash, as another repo's Needs you row does, it attaches the session that asks.
+  const pull = !kind && prByNumber(number);
+  kind = kind || (pull && (prNeed(pull) || {}).session) || "";
   enterView(`pr=${number}`);
   PRVIEW = String(number);
   el("prview").hidden = false;

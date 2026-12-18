@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from ..agent_driver import BUSY_STATES, AgentError, load_meta
 from ..config import ActionsConfig, expand, template_fields
 from ..drivers import Starting
 from ..model import find_pull
+from ..providers import UnreadableState
 from .buttons import when_refusal
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
@@ -232,6 +235,7 @@ def session_action(
     pulls: list[dict] | None = None,
     actions: ActionsConfig | None = None,
     drivers=None,
+    prompt: str | None = None,
 ) -> ActionResult:
     """Opens a pull request's Claude session, or types a command into it.
 
@@ -239,12 +243,13 @@ def session_action(
     opens in the main checkout, never `repo_root`, which may be another
     branch's worktree. A running session stays in the view it runs in, and a new
     one starts in the view Settings chose: a terminal, or a driver of `drivers`.
+    `prompt` is sent when the action types no command of its own.
     """
     pr = pr_number(payload.get("pr"))
     action = str(payload.get("action", "open")).strip()
     actions = actions or ActionsConfig()
     spec = action_spec(action, actions)
-    send = typed_command(action, pr, actions, pulls or [])
+    send = typed_command(action, pr, actions, pulls or []) or prompt
     # A stacked pull request's base keeps moving, so it converges only once it
     # targets the trunk. Reopening a saved converge conversation stays allowed.
     if action == "converge" and pulls:
@@ -354,6 +359,86 @@ def session_action(
         message=f"{action} on #{pr}",
         command=[name, send or "(attach only)"],
     )
+
+
+# Held while a converge session is asked again, so two clicks never send the prompt twice.
+_ASKING_AGAIN = threading.Lock()
+
+
+def ask_converge_again(
+    repo_root: Path,
+    payload: dict,
+    text: str,
+    cwd: Path | None = None,
+    engine: object | None = None,
+    pulls: list[dict] | None = None,
+    actions: ActionsConfig | None = None,
+    drivers=None,
+) -> ActionResult:
+    """Has a pull request's converge session ask again the question its run stopped on.
+
+    Sends `text` to the session, bringing its conversation back first when it ended. Sends
+    nothing to a session already asking, and refuses one that is busy, so a second click
+    or another window never types `text` twice.
+    """
+    pr = pr_number(payload.get("pr"))
+    run = (find_pull(pulls or [], pr) or {}).get("pr_run") or {}
+    if run.get("stop") != "needs-input" or run.get("running") or run.get("stale"):
+        raise ActionError(f"#{pr}'s converge run no longer waits on a question", 409)
+    engine = engine if engine is not None else backends.current()
+    name = sessions.session_name(pr, "converge")
+    if not _ASKING_AGAIN.acquire(blocking=False):
+        raise ActionError(f"#{pr}'s converge is being asked again already", 409)
+    try:
+        if asks_already(pr, engine, drivers):
+            return ActionResult(
+                ok=True,
+                exit_code=0,
+                message=f"#{pr}'s converge already asks",
+                command=[name, "(attach only)"],
+            )
+        result = session_action(
+            repo_root,
+            {"pr": pr, "action": "reopen-converge"},
+            cwd=cwd,
+            engine=engine,
+            pulls=pulls,
+            actions=actions,
+            drivers=drivers,
+            prompt=text,
+        )
+        # The poll then leaves this stop alone, as it does one a restart asked again.
+        with contextlib.suppress(UnreadableState):
+            workflow.set_reasked(pr, run.get("at"))
+        return replace(result, message=f"#{pr}'s converge asks its question again")
+    finally:
+        _ASKING_AGAIN.release()
+
+
+def asks_already(pr: str, engine: object, drivers=None) -> bool:
+    """Whether the converge session of `pr` waits on a choice now. False when it rests or ended.
+
+    Raises `ActionError` for a session that is busy, since a prompt would land in its turn.
+    """
+    name = sessions.session_name(pr, "converge")
+    driver = drivers.running(name) if drivers is not None else None
+    if driver is not None:
+        state = driver.state()
+        if state in attention.DRIVER_CHOOSING:
+            return True
+        if state in BUSY_STATES:
+            raise ActionError(f"#{pr}'s converge cannot be asked now: {BUSY_STATES[state]}", 409)
+        return False
+    if not engine.exists(name) or engine.exited(name):
+        return False
+    agent = session_agent(pr, "converge")
+    screen = engine.screen(name)
+    if attention.choosing(screen, agent):
+        return True
+    ready, why = attention.ready_for_a_prompt(screen, agent)
+    if not ready:
+        raise ActionError(f"#{pr}'s converge cannot be asked now: {why}", 409)
+    return False
 
 
 def refuse_without_terminals(engine: object) -> None:

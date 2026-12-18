@@ -465,10 +465,19 @@ document.addEventListener("click", ev => {
     showMachine(machine.dataset.machine === "open");
     return;
   }
-  // A Needs you row opens the pull request on the session that asked.
+  // A Needs you row opens the pull request on the session that asked. One whose session no
+  // longer asks has it asked again first, so the view opens on the session that runs.
   const ask = ev.target.closest("[data-need-pr]");
   if (ask) {
-    openPRView(ask.dataset.needPr, ask.dataset.needSession);
+    const { needPr, needSession, reask } = ask.dataset;
+    if (reask) askAgain(API, reask).then(() => openPRView(needPr, needSession));
+    else openPRView(needPr, needSession);
+    return;
+  }
+  // Another repo's row opens that repo, and a question is asked again there through the host.
+  const elsewhere = ev.target.closest("[data-other-repo][data-reask]");
+  if (elsewhere) {
+    askAgain(repoUrl(elsewhere.dataset.otherRepo, "api/"), elsewhere.dataset.reask);
     return;
   }
   // The card is the affordance, but a link inside it still means that link, and
