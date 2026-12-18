@@ -964,7 +964,8 @@ function makeFixture(calm) {
 // ---------------------------------------------------------------------------
 /* Pull request 431's session driven by `agent` (`claude` or `codex`): two finished
    turns, and a third stopped on an approval and a question. With `&flow=1` the third is a
-   `/converge` whose run goes on, and with `&flow=done` the run has ended. With `&tasks=1`
+   `/converge` whose run goes on, and with `&flow=done` the run has ended. With `&flow=again`
+   an earlier `/converge` ended before the one that goes on. With `&tasks=1`
    the third starts two agents and a command in the background, and one agent is back. With
    `&watch=1` the third leaves Claude to watch a release, and it wakes itself 23 times. */
 function makeAgentFixture(agent) {
@@ -1073,13 +1074,17 @@ function makeAgentFixture(agent) {
 
   const flow = codex ? null : new URLSearchParams(location.search).get("flow");
   if (flow) {
-    start("t3", NOW - 24 * 60, "/converge");
-    say(6, "The branch is current with `main`, so I'll start the review now.", "commentary");
-    const call = tool(4, "tool", "Workflow", {}, {}, 0.1);
-    ev("workflow", makeFlowFixture("t3", call, clock, NOW, flow === "done"));
-    if (flow !== "done") ev("workflow.now", { turn, item: call, run: "wf_431", text: `Edit ${headers}` });
-    say(5, "Converge is running on `fix/header-retry` against `origin/main`, with up to five cycles. I'll report when it finishes or needs a decision.", "final_answer");
-    end(clock + 1, 0.12, 54000);
+    const converge = (id, at, run, ends, done) => {
+      start(id, at, "/converge");
+      say(6, "The branch is current with `main`, so I'll start the review now.", "commentary");
+      const call = tool(4, "tool", "Workflow", {}, {}, 0.1);
+      ev("workflow", makeFlowFixture(id, call, clock, ends, done, run));
+      if (!done) ev("workflow.now", { turn, item: call, run, text: `Edit ${headers}` });
+      say(5, "Converge is running on `fix/header-retry` against `origin/main`, with up to five cycles. I'll report when it finishes or needs a decision.", "final_answer");
+      end(clock + 1, 0.12, 54000);
+    };
+    if (flow === "again") converge("t3", NOW - 70 * 60, "wf_430", NOW - 45 * 60, true);
+    converge(flow === "again" ? "t4" : "t3", NOW - 24 * 60, "wf_431", NOW, flow === "done");
     return { session, agent, events, model: "opus", models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"]], mode: { permission_mode: "acceptEdits" } };
   }
   if (!codex && new URLSearchParams(location.search).get("tasks")) {
@@ -1236,7 +1241,7 @@ function makeBacklogFixture() {
 }
 
 /* A converge run as the driver reports it: fixing in its second cycle, or `done` after three. */
-function makeFlowFixture(turn, item, started, at, done) {
+function makeFlowFixture(turn, item, started, at, done, run = "wf_431") {
   const headers = "crates/sync/src/headers.rs", tests = "crates/sync/tests/header_sync.rs";
   const step = (cycle, phase, models, seconds, result, more = {}) =>
     Object.assign({ cycle, phase, models, agents: models.length, state: "done", seconds, result, hold: false }, more);
@@ -1250,7 +1255,7 @@ function makeFlowFixture(turn, item, started, at, done) {
     step(3, "Verdict", ["Opus"], 86, "Ready"), step(3, "Gate", ["Haiku", "Sonnet"], 190, "Passed")]
     : [step(2, "Fix", ["Opus"], null, "", { state: "running" })]);
   return {
-    turn, item, run: "wf_431", name: "converge", status: done ? "completed" : "running", started, ended: done ? at - 30 : null, earlier: 0,
+    turn, item, run, name: "converge", status: done ? "completed" : "running", started, ended: done ? at - 30 : null, earlier: 0,
     outcome: done ? "ready" : null, phases: ["Review", "Verify", "Fix", "Verdict", "Gate"], bot: false, budget: 5, steps,
     findings: [
       find("1.1", 1, "fixed", "A peer that answers late is dropped for good", headers, 212, ["Opus", "Sonnet"],

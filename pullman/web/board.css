@@ -957,7 +957,7 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 /* Hidden while the opening burst is collected. `visibility`, not `display`, so the
    fit addon still measures a real size rather than settling on 80x24. */
 .pvterm.loading .xterm { visibility: hidden; }
-.pvterm.loading .agscroll { visibility: hidden; }
+.pvterm.loading .agscroll, .pvterm.loading .agflow { visibility: hidden; }
 /* xterm paints its viewport black under the padding, so the box's own background shows instead. */
 .pvterm .xterm-viewport { background-color: transparent !important; }
 /* A thin rounded thumb that stays in sight while there is scrollback, where xterm's own
@@ -978,8 +978,8 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .agview .pathlink:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .agview .sp { flex: 1; }
 .agscroll { overflow-y: auto; min-height: 0; }
-.agscroll::-webkit-scrollbar { width: 9px; }
-.agscroll::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
+.agscroll::-webkit-scrollbar, .agflow::-webkit-scrollbar { width: 9px; }
+.agscroll::-webkit-scrollbar-thumb, .agflow::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
 #agv-tx { flex: 1; padding: 12px 0 10px; }
 .agcol { width: calc(100% - 40px); margin: 0 auto; }
 .agdock { flex: none; padding: 8px 0 12px; }
@@ -1428,6 +1428,36 @@ div.agworkh:hover { background: none; }
 .flowsts { padding: 0 6px 6px 16px; }
 .flowst { display: flex; align-items: center; gap: 9px; padding: 3px 0; font-size: 12.5px; line-height: 18px; color: var(--mut); }
 .flowst b { flex: none; min-width: 50px; font-weight: 500; color: var(--ink2); }
+/* The pinned card keeps its place above the conversation. A tall one scrolls inside its share of the view. */
+.agflow { flex: none; max-height: 46%; overflow-y: auto; padding-top: 10px; border-bottom: 1px solid var(--line); }
+.agflow .flowcard { margin-bottom: 10px; }
+.flowh .rbtn i { margin-left: 5px; font: 10.5px/1 var(--mono); color: var(--faint); }
+.flowh .rbtn.on { background: var(--accent-wash); color: var(--accent); }
+.flowchev { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: 15px/1 var(--ui); color: var(--mut); cursor: pointer; }
+.flowchev:hover { background: var(--surf2); color: var(--ink); }
+.flowchev .chev { transform: rotate(90deg); transition: transform .15s; }
+.flowchev[aria-expanded="true"] .chev { transform: rotate(-90deg); }
+.flowmarks { display: flex; flex: none; gap: 2px; margin-left: 4px; }
+.flowmarks > span { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px 2px 6px; font-size: 12px; line-height: 18px; color: var(--mut); white-space: nowrap; }
+.flowmarks > .wait, .flowmarks > .skip { color: var(--faint); }
+.flowmarks > .run { border-radius: 999px; background: var(--accent-wash); color: var(--ink); }
+.flowmarks .ckglyph, .flowmarks .flowq { width: 14px; height: 14px; font-size: 10px; }
+.flowmarks .flowring { width: 11px; height: 11px; margin: 1px; }
+.flowtally { min-width: 0; padding-left: 12px; border-left: 1px solid var(--line2); font-size: 12.5px; color: var(--mut); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flowhist { background: color-mix(in srgb, var(--ink) 2.5%, var(--surf)); }
+.flowhh { padding: 6px 6px 2px; font-size: 11.5px; font-weight: 600; color: var(--faint); }
+.flowfold .ckglyph, .flowfold .flowq { align-self: center; }
+.flowold { margin: 2px 6px 8px 22px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf); overflow: hidden; overflow: clip; }
+.flowold > :first-child { border-top: 0; }
+.flowacts { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 7px 12px; }
+.flowmark { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 8px; padding: 5px 12px; border: 1px dashed var(--line2); border-radius: var(--r); background: none; font: 12px/18px var(--ui); color: var(--mut); text-align: left; }
+button.flowmark { cursor: pointer; }
+button.flowmark:hover { background: var(--surf2); }
+.flowmark b { font-weight: 600; color: var(--ink2); }
+.flowmark .to { margin-left: auto; font-size: 11.5px; color: var(--faint); }
+button.flowmark .to { color: var(--accent); }
+.flowmark .ckglyph, .flowmark .flowq { flex: none; width: 14px; height: 14px; font-size: 10px; }
+.flowmark .ckglyph [stroke="var(--warn)"] { stroke: var(--accent); }
 .agview .cpstate { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; }
 .agview .cpstate .hint { flex: none; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .agview .cpnote { flex: 1; min-width: 0; font-size: 11.5px; color: var(--mut); display: flex; gap: 8px; align-items: center; }
