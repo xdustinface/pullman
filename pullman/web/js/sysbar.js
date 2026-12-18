@@ -151,7 +151,7 @@ function pageShownOrHidden() {
   refreshDevices();
   if (!HOSTED) return;
   // The app hides this page under the pointer, which then never leaves the tab.
-  if (document.hidden) { hideTabCard(); pauseSessionStream(); return; }
+  if (document.hidden) { hideTabCard(); TAB_CARD.dismissed = null; pauseSessionStream(); return; }
   resumeSessionStream();
   poll();
   readBoards();
