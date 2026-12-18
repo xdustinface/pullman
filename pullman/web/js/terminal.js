@@ -82,14 +82,22 @@ function focusTerminal() {
   return true;
 }
 
+/* Hide a new terminal while its history loads. The first stream's burst keeps
+   what this collects, so the history and the replay are revealed together. */
+function termOpenHold(host) {
+  TERM_OPENING = true;
+  TERM_OPEN_CHUNKS = [];
+  if (host) host.classList.add("loading");
+}
+
 /* Start collecting an opening burst. Armed per stream connect, since a reconnect
    is a fresh pty that replays everything again. */
 function termOpenArm(host) {
-  // Anything already collected belongs to the stream that just ended and is
-  // written out, not dropped.
-  termOpenFlush();
+  // A cap is set only while a stream's burst collects. What that burst holds belongs
+  // to the stream that just ended and is written out, not dropped. Without a cap,
+  // the collected bytes are the history `termOpenHold` waited for, and stay.
+  if (TERM_OPEN_CAP) termOpenFlush();
   TERM_OPENING = true;
-  TERM_OPEN_CHUNKS = [];
   clearTimeout(TERM_OPEN_QUIET);
   clearTimeout(TERM_OPEN_CAP);
   TERM_OPEN_QUIET = null;
@@ -368,12 +376,13 @@ function mountTerminal(session, force) {
   // The board's record of what this session printed before this terminal existed,
   // since a fresh pty replays only what the session still holds. Awaited before
   // attaching, so live bytes land after the history.
+  termOpenHold(host);
   fillTermHistory(session).then(() => {
     if (TERM_SESSION === session && TERM) attachTermStream(session, host);
   });
 }
 
-/* Write the board's record of this session into the terminal, oldest first, up
+/* Add the board's record of this session to the opening burst, oldest first, up
    to where the current pty began so it meets the live replay without overlap. */
 async function fillTermHistory(session) {
   try {
@@ -387,7 +396,7 @@ async function fillTermHistory(session) {
     const cursor = res.headers.get("X-Board-Cursor");
     if (cursor) TERM_CURSOR = cursor;
     if (!bytes.length) return;
-    TERM.write(bytes);
+    TERM_OPEN_CHUNKS.push(bytes);
   } catch (err) {
     // Reported, since a terminal starting at the wrong place is what this prevents.
     console.warn("the session's earlier history could not be loaded:", err);
@@ -451,6 +460,8 @@ function attachTermStream(session, host) {
   });
   TERM_STREAM.onerror = () => {
     if (TERM_SESSION !== session) return;
+    // A stream that fails before it opens shows the history held for it.
+    if (!TERM_OPEN_CAP) termOpenFlush();
     // An EventSource reconnects by itself, so only a stream it gave up on is
     // reported.
     if (TERM_STREAM && TERM_STREAM.readyState === EventSource.CLOSED && TERM) {

@@ -4,8 +4,14 @@ const check = (name, ok, detail) => console.log(ok ? `ok ${name}` : `FAIL ${name
 const later = ms => new Promise(done => setTimeout(done, ms));
 
 const streams = [];
+// Off while a check holds back the board's end-of-history marker.
+let AUTO_READY = true;
 EventSource = class {
-  constructor(url) { this.url = url; this.readyState = 1; streams.push(this); }
+  constructor(url) { this.url = url; this.readyState = 1; this.listeners = {}; streams.push(this); }
+  addEventListener(type, fn) {
+    this.listeners[type] = fn;
+    if (type === "ready" && AUTO_READY) queueMicrotask(fn);
+  }
   close() { this.readyState = 2; }
 };
 EventSource.CLOSED = 2;
@@ -45,6 +51,7 @@ agentEvents = list => { draws++; drawEvents(list); };
   // --- a terminal session moves to the agent view once the board drives it -------
   PRVIEW = "7";
   TERM_SESSION = "rocket-pr-7";
+  AUTO_READY = false;
   setAgentSessions({ "rocket-pr-7": { view: "agent", agent: "codex", model: "codex:gpt-6-luna",
     mode: { approval_policy: "never", sandbox: "danger-full-access" } } });
   const first = streams[0];
@@ -62,13 +69,23 @@ agentEvents = list => { draws++; drawEvents(list); };
   mountTerminal("rocket-pr-7", true);
   check("opening the session again keeps its stream", streams.length === 1 && first.readyState === 1, streams.length);
 
-  deliver(first, E("state", { state: "idle" }), E("skills", { skills: [{ name: "release-notes", description: "Draft release notes", kind: "skill" }] }),
-    E("turn.start", { turn: "t1" }),
-    E("message", { turn: "t1", item: "u1", role: "user", text: "Rename the flag" }),
-    E("message.delta", { turn: "t1", item: "m1", text: "On it" }));
+  const pane = el("pv-term");
+  const tx = el("agv-tx");
   draws = 0;
+  deliver(first, E("state", { state: "idle" }), E("skills", { skills: [{ name: "release-notes", description: "Draft release notes", kind: "skill" }] }),
+    E("turn.start", { turn: "t1" }));
   await later(5);
-  check("events that arrive together are drawn once", draws === 1 && AGENT_VIEW.events.length === 5, [draws, AGENT_VIEW.events.length]);
+  deliver(first, E("message", { turn: "t1", item: "u1", role: "user", text: "Rename the flag" }),
+    E("message.delta", { turn: "t1", item: "m1", text: "On it" }));
+  await later(5);
+  check("a new view's history is held and its transcript hidden until the board says it is all sent",
+    draws === 0 && !AGENT_VIEW.events.length && pane.classList.contains("loading"), [draws, pane.className]);
+  tx.scrollHeight = 900;
+  first.listeners.ready();
+  check("the held history is drawn once on the board's ready, shown at its end",
+    draws === 1 && AGENT_VIEW.events.length === 5 && !pane.classList.contains("loading") && tx.scrollTop === 900,
+    [draws, AGENT_VIEW.events.length, pane.className, tx.scrollTop]);
+  AUTO_READY = true;
   el("agv-in").value = "$re";
   agentRenderSkills();
   check("the composer offers the skills the session's stream lists", !el("agv-skills").hidden
@@ -143,6 +160,7 @@ agentEvents = list => { draws++; drawEvents(list); };
   await later(5);
   check("an event already held is not drawn twice", AGENT_VIEW.events.length === SEQ - 1
     && AGENT_VIEW.events.filter(e => e.text === "resumed").length === 1, [AGENT_VIEW.events.length, SEQ]);
+  check("a view that already shows its history is not hidden while its stream reopens", !pane.classList.contains("loading"), pane.className);
 
   // --- a host on older code offers a restart ------------------------------------------------
   check("a current host shows no notice", el("agv-old").hidden === true, el("agv-old").hidden);
@@ -275,6 +293,25 @@ agentEvents = list => { draws++; drawEvents(list); };
     [box.value, localStorage.getItem("board.agentdrafts")]);
   closeTerminal();
 
+  // --- a board that never says its history is all sent ---------------------------------
+  AUTO_READY = false;
+  mountAgentSession("rocket-pr-8");
+  const silent = streams[streams.length - 1];
+  draws = 0;
+  deliver(silent, E("state", { session: "rocket-pr-8", state: "idle" }), E("turn.start", { session: "rocket-pr-8", turn: "t8" }));
+  await later(5);
+  check("without the board's ready the history waits", draws === 0 && pane.classList.contains("loading"), [draws, pane.className]);
+  await later(TERM_OPEN_CAP_MS);
+  check("and is drawn once at the cap, its transcript shown", draws === 1 && AGENT_VIEW.events.length === 2
+    && !pane.classList.contains("loading"), [draws, AGENT_VIEW.events.length, pane.className]);
+  deliver(silent, E("state", { session: "rocket-pr-8", state: "working" }));
+  await later(5);
+  check("after the cap the view keeps following the stream", draws === 2 && AGENT_VIEW.events.length === 3, [draws, AGENT_VIEW.events.length]);
+  mountAgentSession("rocket-pr-8");
+  closeTerminal();
+  check("closing a view whose history is held drops the hold", !AGENT_HOLD && !pane.classList.contains("loading"), [AGENT_HOLD, pane.className]);
+  AUTO_READY = true;
+
   // --- a request in the history takes the caret back from the composer ---------------
   box.focus = () => { document.activeElement = box; };
   box.blur = () => { document.activeElement = null; };
@@ -363,7 +400,6 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("back in the window with a request waiting, the composer leaves the caret", document.activeElement !== box, document.activeElement === box);
   closeTerminal();
   const screen = {};
-  const pane = el("pv-term");
   pane.isConnected = true;
   pane.querySelector = () => screen;
   TERM = { focus() { document.activeElement = screen; }, dispose() {} };

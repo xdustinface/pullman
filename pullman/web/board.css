@@ -947,6 +947,7 @@ button.seg:hover { background: var(--surf3); }
 /* Hidden while the opening burst is collected. `visibility`, not `display`, so the
    fit addon still measures a real size rather than settling on 80x24. */
 .pvterm.loading .xterm { visibility: hidden; }
+.pvterm.loading .agscroll { visibility: hidden; }
 /* xterm paints its viewport black under the padding, so the box's own background shows instead. */
 .pvterm .xterm-viewport { background-color: transparent !important; }
 /* A thin rounded thumb that stays in sight while there is scrollback, where xterm's own
