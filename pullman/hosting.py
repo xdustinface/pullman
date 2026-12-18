@@ -20,8 +20,7 @@ HOST = "pullman-host"
 LANE = "pullman-lane"
 # Tests point these at a stub, so no test of a command compiles the crate.
 BINARY_ENVS = {HOST: "PULLMAN_HOST_BINARY", LANE: "PULLMAN_LANE_BINARY"}
-# The host's own directory under the state root, and the lock it holds while it runs.
-HOST_DIR = ".host"
+# The lock the host holds in its own directory while it runs.
 HOST_LOCK = "host.lock"
 
 
@@ -72,7 +71,7 @@ def host_running() -> bool:
     The probe takes the lock shared for a moment, and a host starting meanwhile retries its own.
     """
     try:
-        fd = os.open(state.state_root() / HOST_DIR / HOST_LOCK, os.O_RDONLY)
+        fd = os.open(state.state_root() / state.HOST_DIR / HOST_LOCK, os.O_RDONLY)
     except OSError:
         return False
     try:
