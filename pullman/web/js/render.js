@@ -1,14 +1,14 @@
 "use strict";
 
-/* Whether the reader holds a selection on the board. A render replaces markup
-   wholesale, which would destroy it, and skipping one is safe because the next
-   poll paints the state already fetched. */
-function selectionLive() {
+/* Whether the reader holds a selection inside `within`, the board unless named. A board
+   render replaces markup wholesale, which would destroy it, and skipping one is safe
+   because the next poll paints the state already fetched. */
+function selectionLive(within = "#deck") {
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed || !sel.rangeCount) return false;
   const node = sel.getRangeAt(0).commonAncestorContainer;
   const host = node.nodeType === 1 ? node : node.parentNode;
-  return !!(host && host.closest && host.closest("#deck"));
+  return !!(host && host.closest && host.closest(within));
 }
 
 /* Draws the whole board, and returns whether it did. */
@@ -46,7 +46,7 @@ function tickAges() {
   });
   // Nothing else redraws an idle conversation, and after midnight its times need their day.
   // The view outlives its markup while another pull request view mounts.
-  if (AGENT_VIEW && el("agv-tx") && !sameDay(AGENT_VIEW.drawn, t) && !selectionLive()) agentRender();
+  if (AGENT_VIEW && el("agv-tx") && !sameDay(AGENT_VIEW.drawn, t)) agentRender();
 }
 
 function connection(ok, message, tone) {

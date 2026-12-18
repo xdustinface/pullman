@@ -1562,6 +1562,80 @@ check("tasks end with the agent's process", !el("agv-note").innerHTML.includes("
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
   agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]));
 
+// --- a redraw keeps the reader's selection -----------------------------------
+// A stand-in for the browser's nodes, as much of them as `patchChildren` reads.
+class Node {
+  constructor(name, attrs = {}, kids = []) {
+    this.nodeType = name === "#text" ? 3 : 1;
+    this.nodeName = name;
+    this.nodeValue = null;
+    this.attrs = Object.assign({}, attrs);
+    this.childNodes = [];
+    this.parent = null;
+    kids.forEach(k => this.appendChild(k));
+  }
+  get attributes() { return Object.entries(this.attrs).map(([name, value]) => ({ name, value })); }
+  get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
+  hasAttribute(k) { return k in this.attrs; }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  setAttribute(k, val) { this.attrs[k] = String(val); }
+  removeAttribute(k) { delete this.attrs[k]; }
+  isEqualNode(o) {
+    return o.nodeType === this.nodeType && o.nodeName === this.nodeName && o.nodeValue === this.nodeValue
+      && JSON.stringify(o.attributes) === JSON.stringify(this.attributes)
+      && o.childNodes.length === this.childNodes.length && o.childNodes.every((c, i) => c.isEqualNode(this.childNodes[i]));
+  }
+  appendChild(c) { if (c.parent) c.parent.removeChild(c); this.childNodes.push(c); c.parent = this; return c; }
+  removeChild(c) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parent = null; return c; }
+  replaceChild(n, o) { if (n.parent) n.parent.removeChild(n); this.childNodes[this.childNodes.indexOf(o)] = n; n.parent = this; o.parent = null; return o; }
+}
+const T = s => Object.assign(new Node("#text"), { nodeValue: s });
+const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
+{
+  const prompt = T("Fix the copy bug");
+  const said = H("DIV", { class: "ask" }, prompt);
+  const step = T("running");
+  const row = H("DIV", { class: "agrow live", "data-open": "1" }, step);
+  const field = H("INPUT", { value: "" });
+  const gone = H("SPAN", {}, T("spinner"));
+  const tag = H("B", {}, T("x"));
+  const box = H("DIV", {}, said, row, field, tag, gone);
+  patchChildren(box, H("#fragment", {}, H("DIV", { class: "ask" }, T("Fix the copy bug")),
+    H("DIV", { class: "agrow" }, T("finished")), H("INPUT", { value: "typed" }), H("I", {}, T("x")), H("P", {}, T("next"))));
+  check("an unchanged part keeps its very nodes, so a selection in it survives",
+    box.childNodes[0] === said && said.childNodes[0] === prompt, box.childNodes.map(n => n.nodeName));
+  check("changed text is written into the node it was in", box.childNodes[1] === row && row.childNodes[0] === step
+    && step.nodeValue === "finished", step.nodeValue);
+  check("changed attributes are set on the kept node and dropped ones removed",
+    JSON.stringify(row.attrs) === JSON.stringify({ class: "agrow" }), row.attrs);
+  check("a form field that differs is replaced, so its typed value cannot linger",
+    box.childNodes[2] !== field && box.childNodes[2].getAttribute("value") === "typed", box.childNodes[2].attrs);
+  check("a node of another tag is replaced", box.childNodes[3] !== tag && box.childNodes[3].nodeName === "I", box.childNodes[3].nodeName);
+  check("a new trailing node is added and nothing is left over",
+    box.childNodes.length === 5 && box.childNodes[4].nodeName === "P" && box.childNodes[4].childNodes[0].nodeValue === "next", box.childNodes.length);
+  const same = box.childNodes[2];
+  patchChildren(box, H("#fragment", {}, H("DIV", { class: "ask" }, T("Fix the copy bug"))));
+  check("a shorter redraw drops the rest and keeps the first", box.childNodes.length === 1 && box.childNodes[0] === said && same.parent === null,
+    box.childNodes.length);
+}
+{
+  mount("claude", base);
+  const tx = el("agv-tx");
+  // Near the bottom, where a redraw follows new output down. The scroll still clamps as set up above.
+  tx.scrollHeight = 2000;
+  const held = tx.scrollHeight - tx.clientHeight - 20;
+  const nearEnd = () => { tx.scrollTop = held; };
+  const inside = { nodeType: 1, closest: sel => (sel === "#agv-tx" ? {} : null) };
+  window.getSelection = () => ({ isCollapsed: false, rangeCount: 1, getRangeAt: () => ({ commonAncestorContainer: inside }) });
+  nearEnd();
+  agentRender();
+  check("a selection in the transcript holds its scroll still", tx.scrollTop === held, tx.scrollTop);
+  window.getSelection = () => null;
+  nearEnd();
+  agentRender();
+  check("without a selection the transcript follows new output to its bottom", tx.scrollTop === held + 20, tx.scrollTop);
+}
+
 // --- a dropped file ----------------------------------------------------------
 // The upload answers after the drop's event has ended, so these wait for it.
 (async () => {
