@@ -85,6 +85,7 @@ function notePopped(name, open) {
 }
 
 function startSysbar() {
+  if (!FIXTURE) document.addEventListener("visibilitychange", pageShownOrHidden);
   if (!HOSTED) return;
   el("deck").classList.add("hosted");
   el("sysbar").hidden = false;
@@ -135,16 +136,19 @@ function startSysbar() {
   setInterval(readMachine, MACHINE_POLL_MS);
   readAccounts();
   setInterval(readAccounts, ACCOUNTS_POLL_MS);
-  // The app hides the pages of the repos not on screen. A hidden page holds no session stream,
-  // and a page shown again is never stale.
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { pauseSessionStream(); return; }
-    resumeSessionStream();
-    poll();
-    readBoards();
-    readMachine();
-    readAccounts();
-  });
+}
+
+/* Runs when the page leaves the screen or comes back. The app hides the pages of the repos
+   not on screen. A hidden page under a host holds no session stream, and one shown again is
+   never stale. */
+function pageShownOrHidden() {
+  if (!HOSTED) return;
+  if (document.hidden) { pauseSessionStream(); return; }
+  resumeSessionStream();
+  poll();
+  readBoards();
+  readMachine();
+  readAccounts();
 }
 
 /* Reads the machine from the host, which reads it once for every repo. Only a page on screen
