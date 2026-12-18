@@ -884,6 +884,28 @@ print("gone", host.said(op="remove", provider="codex", account=added),
       host.said(op="remove", provider="codex", account="codex"),
       host.said(op="add", provider="gemini"),
       host.said(op="paint"))
+
+
+# A sign-in again that works keeps the account's id, and notes who it is signed in as now.
+def entries():
+    held = json.loads((store.root() / "accounts.json").read_text())
+    return {a["id"]: a for a in held["accounts"]}, held["in_use"]
+
+
+renewed = "claude-cccccc"
+(store.root() / "accounts/claude" / renewed / ".status.json").write_text('{"planTier": "pro"}')
+old, picks = entries()
+host.said(op="sign_in", provider="claude", account=renewed)
+at = until(lambda: (s := host.shown()) and s["takes_code"] and s, "a code")
+host.said(op="code", code="right")
+done = host.step("done")
+new, kept = entries()
+print("renewing", at["account"], done["account"] == done["signed"] == renewed, done["email"])
+print("renewed", [(e[renewed]["email"], e[renewed]["plan"]) for e in (old, new)])
+print("the rest", sorted(new) == sorted(old), {**new, renewed: 0} == {**old, renewed: 0},
+      new[renewed]["added_at"] == old[renewed]["added_at"], kept == picks, kept["claude"]["id"])
+row = until(lambda: (r := checks.read().get(renewed)) and r["email"] == done["email"] and r, "its new check")
+print("rechecked", row["state"], row["plan"])
 print("stopped", host.stop())
 
 # The account in use goes when it is the last one, and takes its pick with it. The first one
@@ -934,7 +956,11 @@ expect "no code 409 no sign-in is waiting for a code" "a page that takes no code
 expect "again access denied" "an account signs in again in place, and a refusal says why"
 expect "gone 200 removed page@example.org 409 that account is not in the list any more 409 that account is not in the list any more 409 that agent is not installed 400 unknown account action" \
     "removing works once, never on the terminal's own login, and an unknown agent or action is refused"
-expect "another 200 removed home@example.org claude-aaaaaa" "removing another account keeps the one in use"
+expect "renewing claude-cccccc True page@example.org" "signing in again works through the host, on the same account"
+expect "renewed [('home@example.org', 'Max 20x'), ('page@example.org', 'Pro')]" "its email and plan are the new login's"
+expect "the rest True True True True claude-aaaaaa" "with no second entry, and every other account and the one in use as before"
+expect "rechecked ok Pro" "and it is checked at once"
+expect "another 200 removed page@example.org claude-aaaaaa" "removing another account keeps the one in use"
 expect "last 200 removed work@example.org None None []" "the last Claude account can be removed while in use, which leaves none in use"
 expect "terminal 409 that account is not in the list any more 409 that account is not in the list any more" \
     "the terminal's own Claude login is never signed in to or removed"
