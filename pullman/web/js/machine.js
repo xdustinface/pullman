@@ -459,7 +459,7 @@ function machineSummary() {
     outside && outside !== "alarm" ? OUTSIDE_WORDS[condition] || null : null,
   ].filter(Boolean);
   const words = [...bad, ...facts];
-  return { cells, open: open.length, busy, waiting, read: !!(lanes.present && lanes.data), bad,
+  return { cells, open: open.length, busy, waiting, lanes: lanes.present, read: !!(lanes.present && lanes.data), bad,
     words: words.length ? words : ["not read yet"], tone: bad.length ? "bad" : "ok" };
 }
 
@@ -528,7 +528,7 @@ function renderMachineSummary() {
     trouble.length ? `<span class="alert">${esc(trouble.join(" · "))}</span>` : "",
     (s.cells.length ? `<span class="meter">${s.cells.map(c => `<i class="${c.state}"></i>`).join("")}</span>` : "")
       + (s.open ? `<span class="lanes"><b>${s.busy} of ${s.open}</b> busy</span>`
-        : !trouble.length && !s.read ? `<span class="lanes">not read yet</span>` : "")
+        : !trouble.length && s.lanes && !s.read ? `<span class="lanes">not read yet</span>` : "")
       + (s.read ? `<span class="wait${s.waiting ? "" : " none"}">${s.waiting ? `${s.waiting} waiting` : "nobody waiting"}</span>` : ""),
     cpu != null ? `<span class="cpu ${cpuTone(cpu)}">${cpuSpark()}<span class="k">CPU</span><b>${Math.min(cpu, 100)}%</b></span>` : "",
     mem ? `<span class="mem ${mem === "critical" ? "bad" : "warn"}">memory ${esc(mem)}</span>` : "",
