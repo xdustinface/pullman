@@ -194,6 +194,47 @@ expect "default 6" "an unset preference is the pool's own total"
 expect "stored 3" "a stored count is what the board applies"
 expect "cleared None 6" "choosing the pool's own total stores nothing, so a resize still moves it"
 
+echo "== a pool the host keeps is left to the host =="
+# The host holds its lock while it runs. A stand-in holds it the same way, and says so in a file.
+mkdir -p "$HOME/.config/pullman" "$PULLMAN_STATE_ROOT/.host" "$WORK/hostpool"
+printf '[[pools]]\nname = "build"\ndir = "%s"\ntotal = 4\n' "$WORK/hostpool" >"$HOME/.config/pullman/machine.toml"
+keeps() {
+    py "
+import pathlib
+from pullman import hosting
+from pullman.actions.common import ActionError
+from pullman.actions.preferences import _lanes_action
+from pullman.config import PoolConfig
+print('keeps', hosting.keeps_lanes(pathlib.Path('$WORK/hostpool')), hosting.keeps_lanes(pathlib.Path('$WORK/pool')))
+try:
+    _lanes_action({'lanes': 3}, PoolConfig(name='build', kind='slots', dir=pathlib.Path('$WORK/hostpool'), total=4))
+    print('refused', None)
+except ActionError as exc:
+    print('refused', exc.status)
+"
+}
+out=$(keeps)
+expect "keeps False False" "without a host a board keeps every pool's count itself"
+mkfifo "$WORK/host-fifo"
+python3 -c "
+import fcntl, os, sys
+f = open('$PULLMAN_STATE_ROOT/.host/host.lock', 'a+')
+fcntl.flock(f, fcntl.LOCK_EX)
+open('$WORK/host-up', 'w').close()
+sys.stdin.read()
+" <"$WORK/host-fifo" &
+HOST_PID=$!
+exec 9>"$WORK/host-fifo"
+for _ in $(seq 600); do [ -e "$WORK/host-up" ] && break; sleep 0.05; done
+out=$(keeps)
+expect "keeps True False" "while a host runs, a pool machine.toml declares is the host's, and any other stays the board's"
+expect "refused 409" "and the board's own lanes dialog refuses it, pointing at the host"
+exec 9>&-
+wait "$HOST_PID"
+out=$(keeps)
+expect "keeps False False" "once the host stops, the board keeps the count again"
+rm -f "$HOME/.config/pullman/machine.toml"
+
 echo "== the dialog offers exactly the builds the server would take =="
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"

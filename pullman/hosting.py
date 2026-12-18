@@ -7,18 +7,22 @@ again whenever its code changed. They need a clone of Pullman and Rust, as the d
 from __future__ import annotations
 
 import argparse
+import fcntl
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-from . import desktop, platforms
+from . import config, desktop, platforms, state
 
 MANIFEST = Path(__file__).resolve().parent / "host" / "Cargo.toml"
 HOST = "pullman-host"
 LANE = "pullman-lane"
 # Tests point these at a stub, so no test of a command compiles the crate.
 BINARY_ENVS = {HOST: "PULLMAN_HOST_BINARY", LANE: "PULLMAN_LANE_BINARY"}
+# The host's own directory under the state root, and the lock it holds while it runs.
+HOST_DIR = ".host"
+HOST_LOCK = "host.lock"
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
@@ -60,6 +64,45 @@ def run_lane(argv: list[str]) -> int:
     except OSError as exc:
         _say(f"cannot run {binary}: {exc}")
     return 1
+
+
+def host_running() -> bool:
+    """Whether a host runs on this machine. Its `flock` decides, never the pid in the file.
+
+    The probe takes the lock shared for a moment, and a host starting meanwhile retries its own.
+    """
+    try:
+        fd = os.open(state.state_root() / HOST_DIR / HOST_LOCK, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    else:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        return False
+    finally:
+        os.close(fd)
+
+
+def keeps_lanes(pool_dir: Path) -> bool:
+    """Whether the host keeps this lane pool's count for every repo, so a board leaves it be.
+
+    That is while a host runs and `machine.toml` declares a lane pool in the same directory.
+    A board on its own, or a pool the file does not declare, keeps its own count.
+    """
+    try:
+        machine = config.load_machine()
+    except (config.ConfigError, OSError):
+        return False
+    if machine is None:
+        return False
+    wanted = Path(pool_dir).resolve()
+    declared = any(p.kind == "slots" and Path(p.dir).resolve() == wanted for p in machine.pools)
+    return declared and host_running()
 
 
 def problem() -> str | None:

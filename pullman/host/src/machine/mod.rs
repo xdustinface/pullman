@@ -4,6 +4,8 @@
 //!
 //! What to read comes from `~/.config/pullman/machine.toml`. Without that file the host
 //! reads nothing, and each repo's page keeps its own board's reading.
+//!
+//! The host also keeps each lane pool's cap, the count of lanes builds may use, for every repo.
 
 mod config;
 mod lane;
@@ -21,8 +23,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
+use crate::HOST_DIR;
+use crate::machine::config::{Kind, PoolConfig};
+use crate::machine::lane::cap::{self, Caps};
 pub use crate::machine::lane::main as lane_main;
 use crate::machine::processes::PsReading;
 use crate::machine::slots::HistoryReading;
@@ -34,11 +39,23 @@ pub(crate) struct Machine {
     ps: Arc<Mutex<Cached<PsReading>>>,
     // Keyed by the pool's directory and how many lines it reads.
     history: Mutex<HashMap<(PathBuf, usize), Cached<HistoryReading>>>,
+    caps: Caps,
+}
+
+/// Why the host turned down a change to a pool.
+pub(crate) enum Refusal {
+    /// `machine.toml` declares no lane pool of that name.
+    Unknown(String),
+    /// The request asks for something the pool cannot take.
+    Invalid(String),
+    /// The change was allowed but could not be made.
+    Failed(String),
 }
 
 impl Machine {
     pub(crate) fn new(config: PathBuf, state_root: PathBuf) -> Self {
         Self {
+            caps: Caps::load(cap::store_path(&state_root.join(HOST_DIR))),
             config,
             state_root,
             ps: Arc::new(Mutex::new(Cached::default())),
@@ -57,7 +74,77 @@ impl Machine {
         };
         let ps = cfg.processes.as_ref().map(|p| self.ps_entry(p.ttl, now));
         let panels = panels::build(&cfg, ps.as_ref(), |pool| self.history_entry(pool, now), now);
-        json!({ "machine": { "panels": panels } })
+        let lanes: Map<String, Value> = cfg
+            .pools
+            .iter()
+            .filter(|p| p.kind == Kind::Slots)
+            .map(|p| (p.name.clone(), self.caps.reading(p)))
+            .collect();
+        json!({ "machine": { "panels": panels, "lanes": lanes } })
+    }
+
+    /// Holds every lane pool to its stored count from now on: once at the start, taking over
+    /// a count a board left in force, then on a timer that reads nothing while no count is stored.
+    pub(crate) fn keep_lanes(self: &Arc<Self>) {
+        let machine = self.clone();
+        thread::spawn(move || {
+            for pool in machine.lane_pools() {
+                machine.caps.adopt(&pool);
+                machine.caps.keep(&pool);
+            }
+            loop {
+                thread::sleep(cap::TICK);
+                if !machine.caps.any() {
+                    continue;
+                }
+                for pool in machine.lane_pools() {
+                    machine.caps.keep(&pool);
+                }
+            }
+        });
+    }
+
+    /// Sets how many of pool `name`'s lanes builds may use, stopping the builds in lanes `stop`
+    /// that stand where a hold must go. Waits on the pool, so it runs off the async workers.
+    pub(crate) fn set_lanes(&self, name: &str, lanes: i64, stop: &[i64]) -> Result<Value, Refusal> {
+        self.caps.set(&self.lane_pool(name)?, lanes, stop)
+    }
+
+    /// Moves a waiter of pool `name` to `priority`, as `pullman-lane reprioritize` does.
+    pub(crate) fn reprioritize(
+        &self,
+        name: &str,
+        pid: &str,
+        arrival: &str,
+        priority: &str,
+    ) -> Result<String, Refusal> {
+        lane::reprioritize(self.lane_pool(name)?, pid, arrival, priority)
+    }
+
+    /// Every lane pool `machine.toml` declares, none when it is missing or broken.
+    fn lane_pools(&self) -> Vec<PoolConfig> {
+        config::load(&self.config, &self.state_root)
+            .ok()
+            .flatten()
+            .map(|cfg| cfg.pools)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| p.kind == Kind::Slots)
+            .collect()
+    }
+
+    fn lane_pool(&self, name: &str) -> Result<PoolConfig, Refusal> {
+        let cfg = config::load(&self.config, &self.state_root).map_err(Refusal::Failed)?;
+        cfg.map(|c| c.pools)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|p| p.kind == Kind::Slots && p.name == name)
+            .ok_or_else(|| {
+                Refusal::Unknown(format!(
+                    "{} declares no lane pool called {name}",
+                    self.config.display()
+                ))
+            })
     }
 
     /// The process table, refreshed off the request when older than `ttl`.

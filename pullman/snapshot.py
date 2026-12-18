@@ -20,6 +20,7 @@ from . import (
     conversations,
     coordinator,
     features,
+    hosting,
     labels,
     lanes,
     opened_prs,
@@ -1208,6 +1209,7 @@ class Board:
             "lanes_max": pool.total,
             "lanes_min": lanes.MIN_LANES,
             "lanes_agents": lanes.agent_cap(total, pool.reserve),
+            "lanes_host": hosting.keeps_lanes(pool.dir),
         }
 
     def apply_lane_cap(self, stop_lanes: object = ()) -> dict | None:
@@ -1216,7 +1218,7 @@ class Board:
         A busy lane not named in `stop_lanes` is taken once its build ends.
         """
         pool = self.lane_pool()
-        if pool is None or not pool.total:
+        if pool is None or not pool.total or hosting.keeps_lanes(pool.dir):
             return None
         total = settings.lane_total(pool.total)
         if total >= pool.total and not stop_lanes:

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import lanes, settings
+from .. import hosting, lanes, settings
 from .common import ActionError, ActionResult
 
 
@@ -157,6 +157,10 @@ def _filing_action(payload: dict) -> ActionResult:
 def _lanes_action(payload: dict, pool: object) -> ActionResult:
     if pool is None or not getattr(pool, "total", 0):
         raise ActionError("this board has no build-lane pool to resize", 409)
+    if hosting.keeps_lanes(pool.dir):
+        raise ActionError(
+            "the host keeps these lanes for every repo, so change them on the host's page", 409
+        )
     wanted = settings.clean_lanes(payload.get("lanes"), pool.total)
     if wanted is None:
         raise ActionError(f"lanes must be a number between {lanes.MIN_LANES} and {pool.total}")
