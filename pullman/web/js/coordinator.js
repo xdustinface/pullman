@@ -293,18 +293,27 @@ function coordPasses() {
       + `<span class="n">${n ? `${n} action${n === 1 ? "" : "s"}` : ""}</span></button>`;
     if (!open) return row;
     const said = p.kind === "message" ? `<div class="cvyou">${coordMd(p.woke[0] || "")}</div>` : "";
+    const reply = p.reply ? `<div class="agrep cvreply"><div class="am">${coordShort(prMarkdown(p.reply))}</div></div>` : "";
     // A pass woken by one change already names it in its title.
     const listed = p.kind === "start" || (p.kind === "pass" && p.woke.length > 1) ? p.woke : [];
     const woke = listed.length ? `<ul class="cvwoke">${listed.map(w => `<li>${coordMd(w)}</li>`).join("")}</ul>` : "";
     const lines = p.lines.map(l => `<li>${coordMd(l)}</li>`).join("");
-    return row + `<div class="cvpassbody">${said}${woke}${lines ? `<ul class="cvlines">${lines}</ul>` : ""}</div>`;
+    return row + `<div class="cvpassbody">${said}${reply}${woke}${lines ? `<ul class="cvlines">${lines}</ul>` : ""}</div>`;
   }).join("");
   return head + `<div class="cvlist">${rows}</div>`;
 }
 
-/* Reads its passes again once it has passed or reported since the last read. */
+// How long the page keeps reading the log for a reply to the newest message, in seconds.
+const COORD_REPLY_WAIT = 3600;
+
+/* Reads its passes again once it has passed or reported since the last read. While the newest
+   message has no reply, it also reads them at each check the board makes, since the
+   coordinator writes its report before the words that end its turn. */
 async function loadCoordLog(c) {
-  const key = `${(c.supervisor || {}).passed_at}|${(c.report || {}).at}`;
+  const sup = c.supervisor || {};
+  const last = (COORD_LOG || []).find(p => p.kind === "message");
+  const waits = !!last && !last.reply && now() - last.at < COORD_REPLY_WAIT;
+  const key = `${sup.passed_at}|${(c.report || {}).at}|${waits ? sup.checked_at : ""}`;
   if (key === COORD_LOG_KEY) return;
   COORD_LOG_KEY = key;
   if (FIXTURE) {

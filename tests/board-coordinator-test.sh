@@ -278,6 +278,12 @@ COORD_FOLD.set(990, false); COORD_FOLD.set(880, true);
 console.log("folded", (coordPasses().match(/cvpass open/g) || []).length, text(coordPasses()).includes("Until Monday."));
 COORD_LOG = [{ at: 800, kind: "start", woke: ["#7 conflicts with dev: rebase it"], lines: [] }];
 console.log("fresh-start", text(coordPasses()).includes("#7 conflicts with dev: rebase it"));
+COORD_LOG = [{ at: 700, kind: "message", woke: ["Why?"], lines: [], reply: "**Held** for #7.\n\n- one\n- <img src=x onerror=alert(1)>" },
+  { at: 690, kind: "message", woke: ["ok"], lines: ["#7 held."] }];
+COORD_FOLD.set(690, true);
+const replied = coordPasses();
+console.log("reply", /cvyou.*cvreply.*cvyou/s.test(replied), (replied.match(/cvreply/g) || []).length, replied.includes("<strong>Held</strong>"),
+  replied.includes("<li>one</li>"), replied.includes("<img"), text(replied).includes("Held for #7."));
 console.log("scope", coordScopeLine({ in_scope: 4, left_alone: { draft: 2, stacked: 1 } }), "|", coordScopeLine({}) || "none");
 console.log("short", text(coordMd("#7 and other/repo#7")));
 PAGEJS
@@ -306,6 +312,7 @@ expect "titles #7 conflicts | 2 changes | Routine check | hi | Answered: Yes | S
 expect "passes 1 true A pass,2 passes true" "only the newest pass that did something starts open, and passes that did nothing in a row are one line"
 expect "folded 1 false" "the reader can fold the newest and open an older one"
 expect "fresh-start true" "a start that a change caused lists that change"
+expect "reply true 1 true true false true" "a message shows what the coordinator replied under it, as markdown with its HTML escaped, also with no log line, and one without a reply shows none"
 expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch. | none" "the tooltip says what it watches and what it leaves alone, and nothing before the first read"
 expect "short #7 and other/repo#7" "the board's own pull requests are named by number alone, another repo's in full"
 
@@ -420,12 +427,29 @@ const coord = sessionNames().coordinator;
   FIXTURE_STATE.coordinator_log = [{ at: 5, kind: "start", woke: [], lines: [] }];
   openWorkSession(coord);
   console.log("reread", COORD_LOG.length, COORD_LOG[0].kind);
+  const sup = STATE.coordinator.supervisor;
+  const sent = reply => [{ at: now() - 5, kind: "message", woke: ["hi"], lines: [], ...reply }];
+  FIXTURE_STATE.coordinator_log = sent({});
+  openWorkSession(coord);
+  FIXTURE_STATE.coordinator_log = sent({ reply: "there" });
+  loadCoordLog(coordState());
+  console.log("unchecked", COORD_LOG[0].reply || "none");
+  sup.checked_at = (sup.checked_at || 0) + 60;
+  loadCoordLog(coordState());
+  console.log("checked", COORD_LOG[0].reply);
+  FIXTURE_STATE.coordinator_log = [];
+  sup.checked_at += 60;
+  loadCoordLog(coordState());
+  console.log("replied", COORD_LOG.length);
 })();
 PAGEJS
 OUT=$(page_js "$JS" --search '?fixture=1' 2>&1)
 expect "terminal true 1" "the coordinator's terminal opens when asked for"
 expect "back false 1" "going to a pull request and back opens the coordinator on its briefing again"
 expect "reread 1 start" "and opening it reads its passes again, so a start it just made shows"
+expect "unchecked none" "a message without a reply is not read for again before the board checks again"
+expect "checked there" "but at each check the board makes, so the reply shows soon after the turn ends"
+expect "replied 1" "and once it has its reply, a check alone reads nothing again"
 
 echo "== handing one over, and taking it back =="
 OUT=$(py <<'PY'
