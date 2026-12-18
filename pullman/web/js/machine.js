@@ -524,12 +524,15 @@ function renderMachineSummary() {
     d.pressure ? `memory pressure ${d.pressure}` : "",
   ].filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(". ")
     + ". Click for the lanes, the builds waiting and what runs outside them.";
-  btn.innerHTML = (trouble.length ? `<span class="alert">${esc(trouble.join(" · "))}</span>${sep}` : "")
-    + (s.cells.length ? `<span class="meter">${s.cells.map(c => `<i class="${c.state}"></i>`).join("")}</span>` : "")
-    + (s.open ? `<span class="lanes"><b>${s.busy} of ${s.open}</b> busy</span>` : `<span class="lanes">${esc(s.words[0])}</span>`)
-    + (s.read ? `<span class="wait${s.waiting ? "" : " none"}">${s.waiting ? `${s.waiting} waiting` : "nobody waiting"}</span>` : "")
-    + (cpu != null ? `${sep}<span class="cpu ${cpuTone(cpu)}">${cpuSpark()}<span class="k">CPU</span><b>${Math.min(cpu, 100)}%</b></span>` : "")
-    + (mem ? `${sep}<span class="mem ${mem === "critical" ? "bad" : "warn"}">memory ${esc(mem)}</span>` : "");
+  btn.innerHTML = [
+    trouble.length ? `<span class="alert">${esc(trouble.join(" · "))}</span>` : "",
+    (s.cells.length ? `<span class="meter">${s.cells.map(c => `<i class="${c.state}"></i>`).join("")}</span>` : "")
+      + (s.open ? `<span class="lanes"><b>${s.busy} of ${s.open}</b> busy</span>`
+        : !trouble.length && !s.read ? `<span class="lanes">not read yet</span>` : "")
+      + (s.read ? `<span class="wait${s.waiting ? "" : " none"}">${s.waiting ? `${s.waiting} waiting` : "nobody waiting"}</span>` : ""),
+    cpu != null ? `<span class="cpu ${cpuTone(cpu)}">${cpuSpark()}<span class="k">CPU</span><b>${Math.min(cpu, 100)}%</b></span>` : "",
+    mem ? `<span class="mem ${mem === "critical" ? "bad" : "warn"}">memory ${esc(mem)}</span>` : "",
+  ].filter(Boolean).join(sep);
   sbFit();
 }
 
