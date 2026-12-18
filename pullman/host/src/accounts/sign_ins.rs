@@ -7,6 +7,7 @@
 //! stays where the CLI keeps it, in the account's folder or the system's keychain.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::mem;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -171,7 +172,17 @@ pub(super) struct SignIn {
     account: Option<Account>,
     browser: Browser,
     outcome: Mutex<Outcome>,
-    thread: Mutex<Option<JoinHandle<()>>>,
+}
+
+/// The host's sign-ins, of which one at a time is the page's.
+#[derive(Default)]
+pub(super) struct SignIns {
+    /// The one the page shows, until it is closed.
+    current: Option<Arc<SignIn>>,
+    /// Every one not known to have ended. A cancelled one still signs out and deletes its folder.
+    running: Vec<JoinHandle<()>>,
+    /// Set once the host stops, after which none starts.
+    closed: bool,
 }
 
 impl SignIn {
@@ -212,8 +223,7 @@ impl Accounts {
                 if !self.installed().iter().any(|p| p.id() == provider) {
                     return Err(Refusal::Failed("that agent is not installed".to_string()));
                 }
-                self.start_sign_in(provider, None);
-                Ok(finish_in_browser(provider))
+                self.start_sign_in(provider, None)
             }
             "code" => {
                 let code = code.trim();
@@ -241,8 +251,7 @@ impl Accounts {
                         Refusal::Failed("that account is not in the list any more".to_string())
                     })?;
                 if op == "sign_in" {
-                    self.start_sign_in(provider, Some(account));
-                    return Ok(finish_in_browser(provider));
+                    return self.start_sign_in(provider, Some(account));
                 }
                 let called = name(&account);
                 self.remove(&account).map_err(Refusal::Failed)?;
@@ -254,29 +263,37 @@ impl Accounts {
 
     /// The current sign-in as the page gets it, or null.
     pub(super) fn sign_in_shown(&self) -> Value {
-        self.current_sign_in()
+        self.sign_ins()
+            .current
             .as_ref()
             .map_or(Value::Null, |s| s.shown())
     }
 
-    /// Cancels a waiting sign-in and waits a moment for it to end, so no CLI and no half-added
-    /// folder outlives the host.
+    /// Cancels a waiting sign-in, lets none start after it, and waits up to `CLOSE_TIMEOUT` for
+    /// every one to end, so no CLI and no half-added folder outlives the host.
     pub(crate) fn close(&self) {
-        let Some(thread) = self.cancel() else {
-            return;
+        let running = {
+            let mut sign_ins = self.sign_ins();
+            sign_ins.closed = true;
+            mem::take(&mut sign_ins.running)
         };
+        self.cancel();
         let gave_up = Instant::now() + CLOSE_TIMEOUT;
-        while !thread.is_finished() && Instant::now() < gave_up {
+        while running.iter().any(|r| !r.is_finished()) && Instant::now() < gave_up {
             thread::sleep(Duration::from_millis(20));
         }
     }
 
-    fn current_sign_in(&self) -> MutexGuard<'_, Option<Arc<SignIn>>> {
-        self.sign_in.lock().unwrap_or_else(PoisonError::into_inner)
+    fn sign_ins(&self) -> MutexGuard<'_, SignIns> {
+        self.sign_ins.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Starts a sign-in, in place of one still waiting.
-    fn start_sign_in(self: &Arc<Self>, provider: &str, account: Option<Account>) {
+    /// Starts a sign-in, in place of one still waiting. Returns what to say.
+    fn start_sign_in(
+        self: &Arc<Self>,
+        provider: &str,
+        account: Option<Account>,
+    ) -> Result<String, Refusal> {
         let begun = Arc::new(SignIn {
             provider: provider.to_string(),
             account,
@@ -286,20 +303,26 @@ impl Accounts {
                 error: String::new(),
                 signed: None,
             }),
-            thread: Mutex::new(None),
         });
         let accounts = Arc::clone(self);
         let running = Arc::clone(&begun);
         // One lock for the swap, so of two starts at once neither keeps running unseen.
         let dropped = {
-            let mut current = self.current_sign_in();
-            let handle = thread::spawn(move || accounts.run_sign_in(&running));
-            *begun.thread.lock().unwrap_or_else(PoisonError::into_inner) = Some(handle);
-            current.replace(begun)
+            let mut sign_ins = self.sign_ins();
+            if sign_ins.closed {
+                return Err(Refusal::Failed("the host is stopping".to_string()));
+            }
+            sign_ins.running.retain(|r| !r.is_finished());
+            sign_ins
+                .running
+                .push(thread::spawn(move || accounts.run_sign_in(&running)));
+            sign_ins.current.replace(begun)
         };
         if let Some(dropped) = dropped {
             dropped.browser.cancel();
         }
+        let label = Provider::of(provider).map_or(provider, |p| p.label());
+        Ok(format!("finish signing in to {label} in your browser"))
     }
 
     fn run_sign_in(&self, sign_in: &SignIn) {
@@ -333,7 +356,7 @@ impl Accounts {
 
     /// Hands the CLI a code its page showed. Returns whether one is awaited.
     fn paste(&self, code: &str) -> bool {
-        let current = self.current_sign_in().clone();
+        let current = self.sign_ins().current.clone();
         let Some(current) = current else {
             return false;
         };
@@ -344,15 +367,12 @@ impl Accounts {
         true
     }
 
-    /// Drops the current sign-in, ended or not. Returns the thread that still cleans up.
-    fn cancel(&self) -> Option<JoinHandle<()>> {
-        let dropped = self.current_sign_in().take()?;
-        dropped.browser.cancel();
-        dropped
-            .thread
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
+    /// Drops the current sign-in, ended or not.
+    fn cancel(&self) {
+        let dropped = self.sign_ins().current.take();
+        if let Some(dropped) = dropped {
+            dropped.browser.cancel();
+        }
     }
 
     /// Adds an account to `provider` once the operator signed in to its new folder. A failed
@@ -554,11 +574,6 @@ impl Accounts {
     }
 }
 
-fn finish_in_browser(provider: &str) -> String {
-    let label = Provider::of(provider).map_or(provider, |p| p.label());
-    format!("finish signing in to {label} in your browser")
-}
-
 /// Whether `text` holds only printable characters, as Python's `str.isprintable`: no control
 /// character and no whitespace but the plain space.
 fn printable(text: &str) -> bool {
@@ -643,6 +658,47 @@ exit 1
         );
         assert!(until(|| gone(pid)), "the cancelled CLI still runs");
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn closing_waits_for_a_sign_in_cancelled_just_before_and_lets_none_start_after() {
+        let home = env::temp_dir().join(format!("pullman-closing-{}", process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(home.join("bin")).unwrap();
+        let fake = home.join("bin/claude");
+        // Its sign-out is slow, so a close that did not wait would leave the folder.
+        let script = "#!/bin/sh\n\
+                      [ \"$2\" = logout ] && exec sleep 1\n\
+                      echo https://claude.example/code\nread -r code\n";
+        fs::write(&fake, script).unwrap();
+        fs::set_permissions(&fake, fs::Permissions::from_mode(0o755)).unwrap();
+        let env = HashMap::from([
+            (
+                "PATH".to_string(),
+                format!("{}:/bin:/usr/bin", home.join("bin").display()),
+            ),
+            ("TMPDIR".to_string(), home.display().to_string()),
+        ]);
+        let accounts = Arc::new(Accounts::new(&home, env));
+        let folders =
+            || fs::read_dir(accounts.store.root.join("accounts/claude")).map_or(0, Iterator::count);
+        assert!(accounts.act("add", "claude", "", "").is_ok());
+        assert!(until(
+            || accounts.sign_in_shown()["takes_code"] == json!(true)
+        ));
+        assert_eq!(folders(), 1);
+        assert!(accounts.act("cancel", "", "", "").is_ok());
+        let asked = Instant::now();
+        accounts.close();
+        // Gone by the time it returns, unless a loaded machine used up the time it waits.
+        assert!(folders() == 0 || asked.elapsed() >= CLOSE_TIMEOUT);
+        assert!(until(|| folders() == 0), "its folder was left");
+        assert!(matches!(
+            accounts.act("add", "claude", "", ""),
+            Err(Refusal::Failed(why)) if why == "the host is stopping"
+        ));
+        assert_eq!(folders(), 0);
+        fs::remove_dir_all(&home).unwrap();
     }
 
     #[test]

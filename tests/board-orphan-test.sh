@@ -152,5 +152,9 @@ grep -q -- '"--exit-with-parent"' "$RUST_SRC" \
 grep -q '\.stdin(Stdio::piped())' "$RUST_SRC" \
 	&& pass "and holds a pipe on its stdin, which the guarantee depends on" \
 	|| fail "the shell does not give the child a stdin pipe to hold"
+grep -A2 'RunEvent::Exit = event' "$RUST_SRC" | grep -qF 'host::Closing>().close()' \
+	&& grep -qF 'hold(started.closer())' "$PKG/shell/tauri/src/host.rs" \
+	&& pass "an app that serves the host ends its sign-ins on the one event every quit ends in" \
+	|| fail "the shell does not close the host's sign-ins on exit"
 
 finish

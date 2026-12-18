@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use pullman_host::{APP_PARAM, Claim, TOKEN_PARAM, claim};
+use pullman_host::{APP_PARAM, Claim, Closer, TOKEN_PARAM, claim};
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, Url, Webview, Window};
 
@@ -20,6 +20,25 @@ const COMMANDS: [&str; 3] = ["allow-pop-out", "allow-show-repo", "allow-popped-r
 /// The host's URL with its token, set once the host answers.
 #[derive(Default)]
 pub(crate) struct HostUrl(OnceLock<Url>);
+
+/// What ends the host's background work, held while this app serves the host.
+#[derive(Default)]
+pub(crate) struct Closing(Mutex<Option<Closer>>);
+
+impl Closing {
+    fn hold(&self, closer: Closer) {
+        *self.0.lock().unwrap() = Some(closer);
+    }
+
+    /// Ends a sign-in still waiting, so no CLI and no half-added folder outlives the app.
+    /// Blocks for a few seconds at most, and does nothing the second time.
+    pub(crate) fn close(&self) {
+        let closer = self.0.lock().unwrap().take();
+        if let Some(closer) = closer {
+            closer.close();
+        }
+    }
+}
 
 /// The repo pages the main window holds beside its own.
 #[derive(Default)]
@@ -37,6 +56,7 @@ pub(crate) fn start(app: &AppHandle, python: &'static str) {
         let shown = match claim(None, python.to_string()).await {
             Ok(Claim::Serving(started)) => match show(&app, &started.url) {
                 Ok(()) => {
+                    app.state::<Closing>().hold(started.closer());
                     started.serve().await;
                     Ok(())
                 }
@@ -232,7 +252,117 @@ fn shown_repo(url: &Url) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use std::env;
+    use std::fs;
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
     use super::*;
+
+    /// A sign-in that waits for a code until it is killed. It notes its pid.
+    const CLAUDE: &str = r#"#!/bin/sh
+[ "$1 $2" = "auth login" ] || exit 0
+echo $$ > "$HOME/pid"
+echo "https://claude.example/code"
+read -r code
+"#;
+
+    /// Longer than `Closer::close` may take, with room for a heavily loaded machine.
+    const PATIENCE: Duration = Duration::from_secs(60);
+
+    fn until(mut done: impl FnMut() -> bool) -> bool {
+        let gave_up = Instant::now() + PATIENCE;
+        while !done() {
+            if Instant::now() > gave_up {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+
+    /// Posts an account action to the host at `url` as its page does, and returns the answer.
+    fn post(url: &Url, body: &str) -> String {
+        let at = format!("127.0.0.1:{}", url.port().unwrap());
+        let token = url.query_pairs().find(|(k, _)| k == TOKEN_PARAM).unwrap().1;
+        let mut stream = TcpStream::connect(&at).unwrap();
+        write!(
+            stream,
+            "POST /host/api/accounts HTTP/1.1\r\nHost: {at}\r\nOrigin: http://{at}\r\n\
+             X-Board-Token: {token}\r\nContent-Type: application/json\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    fn folders(accounts: &Path) -> usize {
+        fs::read_dir(accounts).map_or(0, Iterator::count)
+    }
+
+    #[test]
+    fn closing_the_app_ends_a_waiting_sign_in_and_its_half_added_folder() {
+        let home = env::temp_dir().join(format!("pullman-shell-close-{}", process::id()));
+        let _ = fs::remove_dir_all(&home);
+        fs::create_dir_all(home.join("bin")).unwrap();
+        let claude = home.join("bin/claude");
+        fs::write(&claude, CLAUDE).unwrap();
+        fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: no other test of this crate reads or writes the environment.
+        unsafe {
+            env::set_var("HOME", &home);
+            env::set_var("PULLMAN_STATE_ROOT", home.join("state"));
+            env::set_var("TMPDIR", &home);
+            env::set_var(
+                "PATH",
+                format!("{}:/bin:/usr/bin", home.join("bin").display()),
+            );
+        }
+        let claimed = tauri::async_runtime::block_on(claim(Some(0), "python3".to_string()));
+        let Ok(Claim::Serving(started)) = claimed else {
+            panic!("the host did not start");
+        };
+        let url = Url::parse(&started.url).unwrap();
+        let closing = Closing::default();
+        closing.hold(started.closer());
+        tauri::async_runtime::spawn(started.serve());
+
+        let add = r#"{"op": "add", "provider": "claude"}"#;
+        assert!(post(&url, add).contains("finish signing in to Claude"));
+        let accounts = home.join(".local/share/pullman/accounts/claude");
+        let mut pid = None;
+        assert!(until(|| {
+            pid = fs::read_to_string(home.join("pid"))
+                .ok()
+                .and_then(|p| p.trim().parse::<i32>().ok());
+            pid.is_some()
+        }));
+        assert_eq!(folders(&accounts), 1);
+
+        let asked = Instant::now();
+        closing.close();
+        let took = asked.elapsed();
+        assert!(took < PATIENCE, "the quit hung for {took:?}");
+        // Gone by the time it returns, unless a loaded machine used up the time it waits.
+        assert!(folders(&accounts) == 0 || took >= Duration::from_secs(5));
+        assert!(until(|| folders(&accounts) == 0), "its folder was left");
+        // SAFETY: signal 0 only asks whether the process exists.
+        assert!(until(|| unsafe { libc::kill(pid.unwrap(), 0) } != 0));
+
+        // The page is still served while the app quits, and must not start another.
+        assert!(post(&url, add).contains("the host is stopping"));
+        assert_eq!(folders(&accounts), 0);
+        closing.close();
+        fs::remove_dir_all(&home).unwrap();
+    }
 
     fn host() -> Url {
         Url::parse("http://127.0.0.1:8699/?t=tok&app=key").unwrap()

@@ -434,6 +434,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Server::default())
         .manage(host::HostUrl::default())
+        .manage(host::Closing::default())
         .manage(host::Pages::default())
         .invoke_handler(tauri::generate_handler![
             host::pop_out,
@@ -466,7 +467,9 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("the app could not be built")
         .run(|app, event| {
+            // Every quit ends here: the menu, the ⌘Q hold, a signal, the last window and the system.
             if let RunEvent::Exit = event {
+                app.state::<host::Closing>().close();
                 app.state::<Server>().stop();
             }
         });

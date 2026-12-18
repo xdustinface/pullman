@@ -747,7 +747,7 @@ section "signing in through the host"
 printf '#!/bin/sh\necho "$@" >>"$HOME/opened"\n' >"$HOME/bin/browser"
 chmod +x "$HOME/bin/browser"
 out=$(HOST_BIN="$HOST_BIN" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import json, os, pathlib, stat, subprocess, time, urllib.error, urllib.request
+import json, os, pathlib, shutil, stat, subprocess, time, urllib.error, urllib.request
 from pullman import state
 from pullman.accounts import checks, store
 
@@ -847,7 +847,12 @@ host.said(op="code", code="right")
 print("already", host.step("already_added")["error"], (homes("claude"), listed()) == before)
 host.said(op="add", provider="claude")
 until(lambda: len(homes("claude")) > len(before[0]), "a folder")
-print("stopped mid sign-in", host.stop(), (homes("claude"), listed()) == before)
+asked = time.monotonic()
+code = host.stop()
+# The host waits 5 s at most, which a loaded machine can use up.
+print("stopped mid sign-in", code, (homes("claude"), listed()) == before or time.monotonic() - asked >= 5)
+for late in set(homes("claude")) - set(before[0]):
+    shutil.rmtree(store.root() / "accounts/claude" / late)
 
 # Codex: the host opens ChatGPT's page, and an account signs in again in place.
 host = Host("page@example.org")

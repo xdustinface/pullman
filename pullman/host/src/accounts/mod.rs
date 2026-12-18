@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use crate::accounts::checks::{Checks, IN_USE_SECONDS, OTHERS_SECONDS};
 use crate::accounts::cli::Call;
 use crate::accounts::provider::{Login, Machine, PROVIDERS, Provider, Usage};
-use crate::accounts::sign_ins::SignIn;
+use crate::accounts::sign_ins::SignIns;
 use crate::accounts::store::{Account, Store};
 use crate::machine::epoch;
 use crate::panel::Panel;
@@ -114,8 +114,8 @@ pub(crate) struct Accounts {
     timeouts: Timeouts,
     /// The round running now, or the last one.
     round: Mutex<Option<JoinHandle<()>>>,
-    /// The sign-in the page started, until it is closed.
-    sign_in: Mutex<Option<Arc<SignIn>>>,
+    /// The sign-ins the page started.
+    sign_ins: Mutex<SignIns>,
 }
 
 impl Accounts {
@@ -135,7 +135,7 @@ impl Accounts {
             },
             timeouts,
             round: Mutex::new(None),
-            sign_in: Mutex::new(None),
+            sign_ins: Mutex::default(),
         }
     }
 
