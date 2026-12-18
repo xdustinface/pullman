@@ -46,13 +46,6 @@
   --term-cursor: var(--accent);
   --term-sel:    #d5e0f2;
 
-  --ok-wash:   color-mix(in srgb, var(--ok) 12%, transparent);
-  --warn-wash: color-mix(in srgb, var(--warn) 14%, transparent);
-  --bad-wash:  color-mix(in srgb, var(--bad) 13%, transparent);
-  --merged-wash: color-mix(in srgb, var(--merged) 12%, transparent);
-  --idle-wash: color-mix(in srgb, var(--idle) 12%, transparent);
-  --accent-wash: color-mix(in srgb, var(--accent) 13%, transparent);
-
 }
 
 :root[data-theme="night"], [data-theme="night"][data-palette="pullman"], [data-theme="night"] [data-palette="pullman"] {
@@ -84,6 +77,20 @@
   --term-bg:     #13161a;
   --term-fg:     #d9dde2;
   --term-sel:    #2a3a52;
+}
+
+/* The washes, worked out on every node that carries a palette, so a part painted in another
+   repo's palette tints from its own colours. A palette that sets its own comes later and wins. */
+:root, [data-palette] {
+  --ok-wash:   color-mix(in srgb, var(--ok) 12%, transparent);
+  --warn-wash: color-mix(in srgb, var(--warn) 14%, transparent);
+  --bad-wash:  color-mix(in srgb, var(--bad) 13%, transparent);
+  --merged-wash: color-mix(in srgb, var(--merged) 12%, transparent);
+  --idle-wash: color-mix(in srgb, var(--idle) 12%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+:root[data-theme="night"], [data-theme="night"][data-palette], [data-theme="night"] [data-palette] {
   --ok-wash:   color-mix(in srgb, var(--ok) 15%, transparent);
   --warn-wash: color-mix(in srgb, var(--warn) 16%, transparent);
   --bad-wash:  color-mix(in srgb, var(--bad) 17%, transparent);
