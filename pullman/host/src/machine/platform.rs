@@ -1,5 +1,5 @@
-//! What the operating system says about the machine: its load, its cores and its memory
-//! pressure, and which parent an orphaned process gets.
+//! What the operating system says about the machine: its load, its cores, how busy they are
+//! and its memory pressure, and which parent an orphaned process gets.
 
 use std::collections::HashSet;
 use std::fs;
@@ -9,8 +9,11 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::ptr;
+#[cfg(target_os = "macos")]
+use std::sync::OnceLock;
 
 use crate::machine::processes::PsRow;
+use crate::machine::round_to;
 
 // Darwin's memory pressure levels, which a Linux reading is mapped onto.
 const NORMAL: i64 = 1;
@@ -108,6 +111,90 @@ pub(super) fn cores() -> i64 {
     (unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) } as i64).max(1)
 }
 
+/// The core time spent busy and idle since boot, in clock ticks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CpuTicks {
+    pub(super) busy: u64,
+    pub(super) idle: u64,
+}
+
+impl CpuTicks {
+    /// The percent of core time spent busy since `before`. None when a counter went
+    /// backwards, as the 32-bit counters of macOS do when they wrap.
+    pub(super) fn busy_since(self, before: CpuTicks) -> Option<f64> {
+        let busy = self.busy.checked_sub(before.busy)?;
+        let idle = self.idle.checked_sub(before.idle)?;
+        (busy + idle > 0).then(|| round_to(100.0 * busy as f64 / (busy + idle) as f64, 1))
+    }
+}
+
+/// The cores' busy and idle time, or None when the system cannot say.
+///
+/// Two readings say how busy the cores were between them. A load average cannot say that:
+/// it counts the threads that want a core, so it passes the core count on a machine whose
+/// cores still have time to spare.
+pub(super) fn cpu_ticks() -> Option<CpuTicks> {
+    if cfg!(target_os = "macos") {
+        darwin_cpu_ticks()
+    } else if cfg!(target_os = "linux") {
+        proc_stat_ticks(&fs::read_to_string("/proc/stat").ok()?)
+    } else {
+        None
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn darwin_cpu_ticks() -> Option<CpuTicks> {
+    // Kept, since every `mach_host_self` adds a reference to the port.
+    static HOST: OnceLock<libc::mach_port_t> = OnceLock::new();
+    // `libc` points at the `mach2` crate, which is not worth a dependency for one call.
+    #[allow(deprecated)]
+    let host = *HOST.get_or_init(|| unsafe { libc::mach_host_self() });
+    let mut info: libc::host_cpu_load_info = unsafe { mem::zeroed() };
+    let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
+    let read = unsafe {
+        libc::host_statistics(
+            host,
+            libc::HOST_CPU_LOAD_INFO,
+            (&raw mut info).cast(),
+            &raw mut count,
+        )
+    };
+    let [user, system, idle, nice] = info.cpu_ticks.map(u64::from);
+    (read == libc::KERN_SUCCESS && count == libc::HOST_CPU_LOAD_INFO_COUNT).then_some(CpuTicks {
+        busy: user + system + nice,
+        idle,
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn darwin_cpu_ticks() -> Option<CpuTicks> {
+    None
+}
+
+/// Busy and idle ticks from the `cpu` line of `/proc/stat`, which sums every core.
+fn proc_stat_ticks(raw: &str) -> Option<CpuTicks> {
+    let mut words = raw.lines().next()?.split_whitespace();
+    if words.next() != Some("cpu") {
+        return None;
+    }
+    // Guest time is counted in user already, so the fields after steal are left out.
+    let fields: Vec<u64> = words
+        .take(8)
+        .map(|w| w.parse().ok())
+        .collect::<Option<_>>()?;
+    // An old kernel leaves the fields after idle out.
+    let [user, nice, system, idle] = *fields.get(..4)? else {
+        return None;
+    };
+    let iowait = fields.get(4).copied().unwrap_or(0);
+    let interrupts_and_steal: u64 = fields.iter().skip(5).sum();
+    Some(CpuTicks {
+        busy: user + nice + system + interrupts_and_steal,
+        idle: idle + iowait,
+    })
+}
+
 /// When process `pid` started, in epoch seconds, or None when the system cannot say.
 pub(super) fn process_start(pid: i64) -> Option<f64> {
     let pid = libc::pid_t::try_from(pid).ok().filter(|&p| p > 0)?;
@@ -192,9 +279,35 @@ mod tests {
     }
 
     #[test]
+    fn the_cpu_line_of_proc_stat_gives_busy_and_idle_ticks() {
+        let ticks = |busy, idle| Some(CpuTicks { busy, idle });
+        // Waiting on a disk is idle time, and guest time is in user already.
+        let full = "cpu  100 20 30 800 50 4 3 2 60 5\ncpu0 50 10 15 400 25 0 0 0 0 0\n";
+        assert_eq!(proc_stat_ticks(full), ticks(159, 850));
+        assert_eq!(proc_stat_ticks("cpu 100 20 30 800\n"), ticks(150, 800));
+        for unread in ["", "cpu 1 2 3\n", "cpu a b c d\n", "intr 1 2 3 4 5\n"] {
+            assert_eq!(proc_stat_ticks(unread), None, "{unread:?}");
+        }
+    }
+
+    #[test]
+    fn two_readings_give_the_busy_share_between_them() {
+        let at = |busy, idle| CpuTicks { busy, idle };
+        assert_eq!(at(175, 125).busy_since(at(100, 100)), Some(75.0));
+        assert_eq!(at(101, 102).busy_since(at(100, 100)), Some(33.3));
+        // A wrapped counter and an unchanged one say nothing.
+        assert_eq!(at(90, 125).busy_since(at(100, 100)), None);
+        assert_eq!(at(175, 90).busy_since(at(100, 100)), None);
+        assert_eq!(at(100, 100).busy_since(at(100, 100)), None);
+    }
+
+    #[test]
     fn the_machine_reports_its_load_and_cores() {
         assert!(load().is_some());
         assert!(cores() >= 1);
+        if cfg!(any(target_os = "macos", target_os = "linux")) {
+            assert!(cpu_ticks().is_some_and(|t| t.busy + t.idle > 0));
+        }
         assert!(memory_pressure().is_none_or(|p| pressure_rank(Some(p)) > 0));
     }
 

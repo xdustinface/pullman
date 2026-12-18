@@ -160,8 +160,9 @@ impl Machine {
         if cached.expired(ttl, now) && !cached.refreshing {
             cached.refreshing = true;
             let slot = self.ps.clone();
+            let before = cached.value.clone();
             thread::spawn(move || {
-                let read = processes::read();
+                let read = processes::read().map(|r| r.since(before.as_deref(), ttl));
                 let mut cached = slot.lock().unwrap_or_else(PoisonError::into_inner);
                 cached.store(read, epoch());
                 cached.refreshing = false;

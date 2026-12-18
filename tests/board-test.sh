@@ -793,6 +793,57 @@ else
     ccheck subreaper_elsewhere active "while the same parent is a living one where it is not a subreaper"
 fi
 
+# How busy the cores are is the share of core time between two readings of the ticks.
+BUSY=$(python3 - <<PYEOF 2>&1
+import json, sys
+sys.path.insert(0, "$BOARD")
+from pullman.config import ProcessConfig
+from pullman.providers.processes import ProcessProvider
+
+cases = {
+    "first": [((100, 100), 0)],
+    "next": [((100, 100), 0), ((175, 125), 10), ((176, 127), 20)],
+    "backwards": [((100, 100), 0), ((90, 125), 10), ((165, 150), 20)],
+    "unchanged": [((100, 100), 0), ((100, 100), 10)],
+    "unreadable": [((100, 100), 0), (None, 10), ((200, 200), 20), ((260, 240), 30)],
+    "long_past": [((100, 100), 0), ((175, 125), 60), ((250, 150), 121)],
+}
+
+
+def readings(steps):
+    left = iter(steps)
+    now = [0]
+
+    def ticks():
+        found, now[0] = next(left)
+        return found
+
+    provider = ProcessProvider(ProcessConfig(), reader=lambda: "", pressure_reader=lambda: None,
+                               ticks_reader=ticks, clock=lambda: now[0])
+    return [provider.read()["cpu_busy"] for _ in steps]
+
+
+print(json.dumps({name: readings(steps) for name, steps in cases.items()}))
+PYEOF
+)
+echo "$BUSY" >"$WORK/busy.json"
+if ! python3 -c "import json;json.load(open('$WORK/busy.json'))" 2>/dev/null; then
+    fail "reading how busy the cores are failed: $BUSY"
+else
+    bcheck() {
+        local key="$1" want="$2" what="$3" got
+        got=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' \
+            "$WORK/busy.json" "$key")
+        if [ "$got" = "$want" ]; then pass "$what"; else fail "$what (got: $got)"; fi
+    }
+    bcheck first "[None]" "a first reading has no core time to compare with, so it claims no figure"
+    bcheck next "[None, 75.0, 33.3]" "each later one is the busy share of the core time since the one before"
+    bcheck backwards "[None, None, 75.0]" "a counter that wrapped says nothing once, and the reading after it counts again"
+    bcheck unchanged "[None, None]" "no core time between two readings is no figure"
+    bcheck unreadable "[None, None, None, 60.0]" "an unreadable reading is not compared with, nor from"
+    bcheck long_past "[None, 75.0, None]" "and a reading too long past is no baseline for the next"
+fi
+
 cat >"$WORK/procs.toml" <<EOF
 name = "board-procs"
 repo_root = "$REPO"
@@ -834,6 +885,8 @@ if dump "$WORK/procs.toml" "$WORK/procs.out"; then
         "a healthy machine reports the work outside the cap without alarming"
     check "$WORK/procs.out" "d['panels']['processes']['data']['cores'] is not None" \
         "the core count and load per core are carried for the panel's meta line"
+    check "$WORK/procs.out" "d['panels']['processes']['data']['cpu_busy'] is None" \
+        "and a dump, which reads once, carries no busy share"
 fi
 
 # With one floor dropped the same work is the alarm.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from collections.abc import Callable
 from typing import NamedTuple
 
@@ -39,6 +40,10 @@ REMNANT = "remnant"
 # A build daemon working for an admitted build, presumed while a gradle client holds a lane.
 SERVING = "serving"
 
+# How many refreshes old the last CPU reading may be and still be compared with the next.
+# Past that the share would average a stretch nobody watched, not the machine as it is.
+CPU_BASELINE_REFRESHES = 6
+
 
 class ProcessProvider:
     """Reads the process table. The `ps` call is injectable so tests can feed it one."""
@@ -51,10 +56,15 @@ class ProcessProvider:
         cfg: ProcessConfig,
         reader: Callable[[], str] | None = None,
         pressure_reader: Callable[[], str] | None = None,
+        ticks_reader: Callable[[], tuple[int, int] | None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.cfg = cfg
         self._read_ps = reader or (lambda: run(list(PS_ARGV), timeout=30))
         self._read_pressure = pressure_reader or _read_pressure
+        self._read_ticks = ticks_reader or platforms.cpu_ticks
+        self._clock = clock
+        self._ticks: tuple[tuple[int, int], float] | None = None
 
     def read(self) -> dict:
         cores = os.cpu_count() or 1
@@ -64,13 +74,41 @@ class ProcessProvider:
             "load": load,
             "cores": cores,
             "load_per_core": round(load[0] / cores, 2),
+            "cpu_busy": self._cpu_busy(),
             "pressure": self._read_pressure(),
             "patterns": list(self.cfg.patterns),
         }
 
+    def _cpu_busy(self) -> float | None:
+        """Returns the percent of core time spent busy since the last reading, or None.
+
+        The first reading has nothing to compare with, and neither has one that follows
+        an unreadable or a long past reading.
+        """
+        before, self._ticks = self._ticks, None
+        ticks = self._read_ticks()
+        if ticks is None:
+            return None
+        now = self._clock()
+        self._ticks = (ticks, now)
+        if before is None or now - before[1] > CPU_BASELINE_REFRESHES * self.cfg.ttl:
+            return None
+        return busy_share(before[0], ticks)
+
 
 def _read_pressure() -> str | None:
     return PRESSURE_NAMES.get(platforms.memory_pressure())
+
+
+def busy_share(before: tuple[int, int], after: tuple[int, int]) -> float | None:
+    """Returns the percent of core time spent busy between two `platforms.cpu_ticks` readings.
+
+    None when a counter went backwards, as the 32-bit counters of macOS do when they wrap.
+    """
+    busy, idle = after[0] - before[0], after[1] - before[1]
+    if busy < 0 or idle < 0 or busy + idle == 0:
+        return None
+    return round(100.0 * busy / (busy + idle), 1)
 
 
 def pressure_rank(name: str | None) -> int:

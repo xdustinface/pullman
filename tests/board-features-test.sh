@@ -2396,6 +2396,16 @@ renderMachine();
 console.log("drawn", el("machinesum").hidden, el("machinesum").innerHTML.includes("lane 2 wedged"));
 console.log("alarm", line());
 const procs = STATE.panels.processes.data;
+const cpu = busy => {
+  procs.cpu_busy = busy;
+  renderMachineSummary();
+  const unit = /class="cpu ([a-z]*)".*?<b>([^<]*)<\/b>/.exec(el("machinesum").innerHTML);
+  return unit ? `${unit[1] || "plain"} ${unit[2]}` : "none";
+};
+console.log("cpu", cpu(procs.cpu_busy), "|", cpu(84.4), cpu(84.6), cpu(94.4), cpu(94.6), cpu(0), cpu(null));
+console.log("cpuless", el("machinesum").title.includes("CPU"), el("machinesum").title.includes("Load 499 on 12 cores"));
+cpu(97.4);
+console.log("cputitle", el("machinesum").title.includes("CPU 97% busy, the line showing the last two minutes. Load 499 on 12 cores."));
 procs.level = "informational";
 Object.values(procs.lane_activity).forEach(pool => Object.values(pool).forEach(a => { a.wedged = false; }));
 STATE.panels.lanes.data.waiters = [];
@@ -2423,6 +2433,10 @@ JS
 	else
 		fail "the machine panel or its backdrop is not hidden when the page loads"
 	fi
+	expect "cpu bad 97% | plain 84% warn 85% warn 94% bad 95% plain 0% none" \
+		"the CPU figure is the cores' busy share, not the load over the cores, amber from 85 and red from 95"
+	expect "cpuless false true" "without a busy share the bar claims no CPU figure and still names the load"
+	expect "cputitle true" "and with one its title gives both"
 	expect "alarm bad busy,wedged,gone,reserved | lane 2 wedged, analyzer lanes 1 wedged, heavy load outside the lanes, 2 of 3 lanes busy, 4 waiting" \
 		"a wedged lane in any pool and an alarm outside the lanes lead, in red, before the counts"
 	expect "strain ok busy,busy,gone,reserved | 2 of 3 lanes busy, nobody waiting, strain outside the lanes" \

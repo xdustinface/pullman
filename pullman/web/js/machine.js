@@ -471,11 +471,11 @@ const MACH_SPAN = 120;
 // The machine's CPU as `[ts, percent]`, one sample per reading of the process table.
 let MACH_CPU = [];
 
-/* How busy the cores are, as the 1-minute load over the core count, in percent. Past 100 the
-   machine has more runnable work than cores. */
+/* The percent of core time spent busy since the reading before, or null without one. The load
+   is not that: it counts the threads that want a core, and passes the core count on a machine
+   whose cores still have time to spare. */
 function cpuPercent(d) {
-  const load = (d.load || [])[0];
-  return load != null && d.cores ? Math.round(load / d.cores * 100) : null;
+  return d.cpu_busy == null ? null : Math.round(d.cpu_busy);
 }
 
 function sampleCpu(procs) {
@@ -487,14 +487,14 @@ function sampleCpu(procs) {
   MACH_CPU = MACH_CPU.filter(([ts]) => ts > now() - MACH_SPAN);
 }
 
-const cpuTone = pct => (pct >= 100 ? "bad" : pct >= 85 ? "warn" : "");
+const cpuTone = pct => (pct >= 95 ? "bad" : pct >= 85 ? "warn" : "");
 
 /* The last two minutes of CPU as a small line, its scale topped at every core busy. */
 function cpuSpark() {
   const W = 48, H = 16, t = now();
   if (MACH_CPU.length < 2) return "";
   const x = ts => Math.max(0, W - (t - ts) / MACH_SPAN * W).toFixed(1);
-  const y = pct => (H - 1 - Math.min(100, pct) / 100 * (H - 2)).toFixed(1);
+  const y = pct => (H - 1 - pct / 100 * (H - 2)).toFixed(1);
   const pts = MACH_CPU.map(([ts, pct]) => `${x(ts)},${y(pct)}`);
   const first = x(MACH_CPU[0][0]);
   return `<svg class="spark" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">`
@@ -515,12 +515,14 @@ function renderMachineSummary() {
   const trouble = [...s.bad.filter(w => !w.endsWith(" wedged")),
     ...(wedged.length ? [`${wedged[0]}${wedged.length > 1 ? ` +${wedged.length - 1}` : ""}`] : [])];
   const cpu = cpuPercent(d);
+  const load = (d.load || [])[0];
   const mem = d.pressure && d.pressure !== "normal" ? d.pressure : "";
   const sep = `<span class="sep" aria-hidden="true"></span>`;
   const btn = el("machinesum");
   btn.className = `machinesum${s.tone === "bad" ? " bad" : ""}`;
   btn.title = [...s.words,
-    cpu != null ? `CPU ${cpu}%, load ${Math.round(d.load[0])} on ${d.cores} cores, the line showing the last two minutes` : "",
+    cpu != null ? `CPU ${cpu}% busy, the line showing the last two minutes` : "",
+    load != null && d.cores ? `load ${Math.round(load)} on ${d.cores} cores` : "",
     d.pressure ? `memory pressure ${d.pressure}` : "",
   ].filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(". ")
     + ". Click for the lanes, the builds waiting and what runs outside them.";
@@ -530,7 +532,7 @@ function renderMachineSummary() {
       + (s.open ? `<span class="lanes"><b>${s.busy} of ${s.open}</b> busy</span>`
         : !trouble.length && s.lanes && !s.read ? `<span class="lanes">not read yet</span>` : "")
       + (s.read ? `<span class="wait${s.waiting ? "" : " none"}">${s.waiting ? `${s.waiting} waiting` : "nobody waiting"}</span>` : ""),
-    cpu != null ? `<span class="cpu ${cpuTone(cpu)}">${cpuSpark()}<span class="k">CPU</span><b>${Math.min(cpu, 100)}%</b></span>` : "",
+    cpu != null ? `<span class="cpu ${cpuTone(cpu)}">${cpuSpark()}<span class="k">CPU</span><b>${cpu}%</b></span>` : "",
     mem ? `<span class="mem ${mem === "critical" ? "bad" : "warn"}">memory ${esc(mem)}</span>` : "",
   ].filter(Boolean).join(sep);
   sbFit();

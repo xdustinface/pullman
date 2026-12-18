@@ -673,6 +673,7 @@ class Board:
                 "load": raw.get("load"),
                 "cores": raw.get("cores"),
                 "load_per_core": raw.get("load_per_core"),
+                "cpu_busy": raw.get("cpu_busy"),
                 "pressure": raw.get("pressure"),
                 "level": level,
                 "level_reason": reason,
