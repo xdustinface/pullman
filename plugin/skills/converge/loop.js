@@ -235,13 +235,12 @@ const stampCmd = (ph, cyc, scope, areas) =>
   } --scope '${scope}' --areas '${areas}'`
 
 // Prepended to an agent that was going to run anyway.
-const stampFirstCmd = (cmd) => `Before anything else, run this one command:
+const stampFirstCmd = (cmd) => `Call this first. Send independent reads as separate calls in the same turn:
 
 ${cmd}
 
-It records progress for an ops board. It is bookkeeping, not part of the work described below, and
-its outcome is not your concern: run it once, ignore what it prints, never investigate or retry it,
-then carry on. Do not mention it in your result.
+Board bookkeeping only. Run once, ignore output and failures, never investigate or retry,
+and omit it from your result.
 
 `
 
@@ -597,9 +596,8 @@ reader to add. Both combinations are common. Do not let one answer pull the othe
 Working tree: ${cwd}
 Range: ${base}...HEAD
 
-Start with the file list and the stat:
+Request both in your opening turn. Read the stat first, then the diff:
   git -C ${cwd} diff --stat ${base}...HEAD
-Then read the diff itself:
   git -C ${cwd} diff ${base}...HEAD
 
 Read ONLY the diff. Do not open source files it does not contain, and do not explore the repository
@@ -728,8 +726,13 @@ const classifyPrompt = () => `Decide which review areas this change has subject 
 Working tree: ${cwd}
 Range: ${base}...HEAD
 
-Start with the file list (git -C ${cwd} diff --name-only ${base}...HEAD), then read as much of
-the diff as you need (git -C ${cwd} diff ${base}...HEAD). Do not read the whole repository.
+Request the file list, shortstat and commit log together in your opening turn:
+  git -C ${cwd} diff --name-only ${base}...HEAD
+  git -C ${cwd} diff --shortstat ${base}...HEAD
+  git -C ${cwd} log --oneline ${base}..HEAD
+
+Then read as much of the diff as you need (git -C ${cwd} diff ${base}...HEAD).
+Do not read the whole repository.
 
 For each area below answer ONE question: **is there anything here for this area to examine?**
 
@@ -748,7 +751,7 @@ matter in this diff", never "this looks fine to me".
 - tests — does it change testable logic, or change tests? Exclude only when neither.
 - conventions — did any file's content change? Almost always yes. Exclude only for a pure file
   rename or move with no content edit.
-- commits — does the range contain commits? Run: git -C ${cwd} log --oneline ${base}..HEAD
+- commits — does the range contain commits? Use the log above.
 
 Then one more, and this one IS a judgment: **pairCorrectness**. Set it true when the change
 involves reasoning a second independent reader would plausibly catch something in — concurrency,
@@ -762,7 +765,7 @@ will read.
 
 Finally report \`size\`, which is plain fact-gathering and not a judgment:
 
-- files and lines: from git -C ${cwd} diff --shortstat ${base}...HEAD
+- files and lines: from the shortstat above
 - allMechanical: true only when every changed file is formatting, an import reorder, or a pure
   rename with no logic change.
 - kinds: which of logic, api, test, config the changed files cover. \`api\` means a public or
@@ -775,8 +778,9 @@ count by shading them.`
 // every path and on both axes: a dead agent, a thrown error, or a malformed answer all mean two
 // readers at Opus, so a broken triage can never talk the run into reviewing a subtle change with
 // one agent, or into putting a checklist-grade reader on code that needed reasoning.
+const needsTriage = !BOT && forcedDepth !== 'deep' && (!forcedDepth || !forcedStrength)
 let triage = null
-if ((!forcedDepth || !forcedStrength) && !BOT) {
+if (needsTriage) {
   try {
     triage = await agent(
       // Being first, triage carries the run's opening board stamp. The depth is not known until it
@@ -822,7 +826,7 @@ if (triage) {
   )
 } else if (BOT) {
   log('Review: by ' + BOT.login + ' on GitHub, through its ' + BOT.check + ' check, no local reviewers')
-} else if (!forcedDepth || !forcedStrength) {
+} else if (needsTriage) {
   log('Triage: unavailable, reviewing at ' + depth + '/' + strength)
 }
 
@@ -830,7 +834,7 @@ if (triage) {
 // is nothing for an area classifier to decide, and measured it cost 87k tokens and 1m45s to pick
 // which agents to spawn — most of a reviewer's price for none of the review.
 let classification = null
-if (depth === 'deep') {
+if (!BOT && depth === 'deep') {
   try {
     classification = await agent(
       // The run's first review stamp rides here. The scope it would report is not known until this
@@ -1005,8 +1009,7 @@ const excluded = (classification && classification.areas ? classification.areas 
 
 // Keyed on whether triage RAN, not on whether the depth was forced: a caller may pin one axis and
 // leave triage to answer the other, and reporting that run as fully forced would hide who chose.
-const autoNote =
-  forcedDepth && forcedStrength ? '' : triage ? ' (triaged)' : ' (triage unavailable)'
+const autoNote = !needsTriage ? '' : triage ? ' (triaged)' : ' (triage unavailable)'
 
 const reviewScope = BOT
   ? 'review by ' + BOT.login + ' on GitHub' + (BOT.also.length ? ', also reading ' + BOT.also.join(', ') : '')
@@ -1293,7 +1296,7 @@ const reviewPrompt = (area) => `Review a code change and report findings in the 
 Working tree: ${cwd}
 Diff: git -C ${cwd} diff ${base}...HEAD
 
-Read these rubric files FIRST and apply them exactly as written:
+Read these rubrics FIRST, together in one turn. Apply each exactly as written:
 ${area.files.map((f) => R + '/' + f).join('\n')}
 ${
   area.areas && area.areas.length > 1
@@ -1885,7 +1888,7 @@ const verdictPrompt = () => `Give the final merge-readiness verdict on this chan
 Working tree: ${cwd}
 Diff: git -C ${cwd} diff ${base}...HEAD
 
-Read first:
+Read these rubrics FIRST, together in one turn:
 ${R}/finding-format.md
 ${R}/correctness.md
 ${R}/reuse.md

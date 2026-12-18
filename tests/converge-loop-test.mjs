@@ -820,6 +820,32 @@ console.log('\n26. Forcing deep cannot be talked down to a cheap tier')
   check('correctness still runs on opus', modelsOf(deep.calls, 'scan:correctness').includes('opus'), modelsOf(deep.calls, 'scan:').join())
 }
 
+{
+  // With no explicit strength, deep still gets its models from the area table alone.
+  const classification = {
+    areas: ['correctness', 'spec', 'tests'].map((key) => ({ key, include: true, why: 'changed' })),
+    pairCorrectness: true,
+    summary: 'New protocol with tests',
+    size: { files: 5, lines: 150, allMechanical: false, kinds: ['logic', 'test'] },
+  }
+  const { calls, labels, logs, result } = await run({
+    args: { ...BASE_ARGS, depth: 'deep' },
+    answer: (label) => {
+      if (label === 'classify') return classification
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+    },
+  })
+  check('deep opens with classification alone', labels[0] === 'classify' && !labels.includes('triage'), labels.join())
+  check('no spurious triage failure', !logs.some((l) => l.includes('Triage: unavailable')))
+  check('the classifier stamps the opening review', /--phase review --cycle 1/.test(calls.find((c) => c.label === 'classify')?.prompt))
+  check('the classifier still sets coverage', result.classification === classification && result.areasReviewed.join() === 'correctness,spec,tests')
+  check('both correctness readers remain', modelsOf(calls, 'scan:correctness').join() === 'opus,sonnet')
+  check('areas retain their tiers', modelsOf(calls, 'scan:spec').join() === 'opus' && modelsOf(calls, 'scan:tests').join() === 'sonnet')
+  check('deep still takes the verdict and gate', labels.slice(-2).join() === 'verdict:1,gate:1' && result.stop === 'ready')
+}
+
 console.log('\n27. An answer keyed by the QUESTION still reaches the fixer holding the finding')
 {
   // The reported failure, and the expensive one: a caller can only key an answer on what it was
@@ -1518,7 +1544,7 @@ console.log('\n60. The base check rides on every fixer and the gate, and on no r
   check('no finder, judge, verdict or triage carries it', readers.length > 0 && !readers.some(carries), readers.filter(carries).map((c) => c.label).join())
 
   // Every reader and fixer is told to batch its tool calls, since each turn rereads the whole
-  // context. Gate steps, triage and the classifier read nothing worth batching, so they are not.
+  // context. Triage and classification have specific opening reads instead of general advice.
   let verdicts = 0
   let fixes = 0
   const std = await run({
@@ -1553,8 +1579,14 @@ console.log('\n60. The base check rides on every fixer and the gate, and on no r
     const got = all.filter((c) => c.label.startsWith(k))
     check('every ' + k + ' prompt says to batch tool calls', got.length > 0 && got.every((c) => c.prompt.includes(BATCH)), k + ' x' + got.length)
   }
+  for (const label of ['triage', 'classify', 'verdict:1']) {
+    const prompt = all.find((c) => c.label === label)?.prompt || ''
+    check(label + ' shares the stamp turn with independent reads', prompt.includes('pullman stamp') && prompt.includes('same turn') && prompt.includes('independent reads'))
+  }
+  const readersWithRubrics = all.filter((c) => c.label.startsWith('scan:') || c.label.startsWith('verdict:'))
+  check('finders and verdict read their rubrics together first', readersWithRubrics.every((c) => c.prompt.includes('rubrics FIRST, together')))
   const quiet = all.filter((c) => c.label.startsWith('gate:') || c.label === 'triage' || c.label === 'classify')
-  check('no gate, triage or stamp-only prompt carries it', quiet.length > 0 && !quiet.some((c) => c.prompt.includes(BATCH)), quiet.filter((c) => c.prompt.includes(BATCH)).map((c) => c.label).join())
+  check('no gate, triage or classifier gets general batching advice', quiet.length > 0 && !quiet.some((c) => c.prompt.includes(BATCH)), quiet.filter((c) => c.prompt.includes(BATCH)).map((c) => c.label).join())
   check('it appears once per prompt', all.every((c) => c.prompt.split(BATCH).length <= 2))
 }
 
@@ -1692,6 +1724,14 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
   check('no body report, since no verdict agent wrote one', result.readyReport === null)
   check('the CI gate is returned as ci for the closing stamp', result.gateKind === 'ci', 'gateKind=' + result.gateKind)
   check('and no prompt names it, since prompts key the resume cache', !calls.some((c) => /--gate-kind|gateKind/.test(c.prompt)))
+}
+
+{
+  const { labels, result } = await run({
+    args: { ...BOT_ARGS, depth: 'deep' },
+    answer: botAnswer([{ state: 'approved', head: 'abcdef1234', draft: false, items: [] }], { 'gate:': GREEN }),
+  })
+  check('bot review ignores local depth even at deep', labels.join() === 'bot:wait:1,gate:1' && result.stop === 'ready', labels.join())
 }
 
 console.log('\n74. A bot run fixes and replies to bot items, and asks before touching a maintainer review')
