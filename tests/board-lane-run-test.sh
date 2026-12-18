@@ -350,6 +350,8 @@ printf '#!/usr/bin/env bash\necho "${PULLMAN_LANE_HELD:-none}" >>"%s"\n' "$T/sui
 git init -q -b main "$S"
 git -C "$S" add -A
 git -C "$S" commit -qm one
+# Both runs test the same tree, and the second must not skip what the first passed.
+export PULLMAN_TEST_FORCE=1
 out=$(cd "$S" && PULLMAN_LANE_BINARY="$LANE" bash tests/run.sh 2>&1)
 rc=$?
 [ "$rc" = 0 ] && [ "$(cat "$T/suite-ran")" = test:1 ] &&

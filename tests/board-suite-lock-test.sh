@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# `tests/run.sh`: whole-suite runs across a clone's worktrees share a few slots,
-# and a killed run never leaves its slot taken.
+# `tests/run.sh`: whole-suite runs across a clone's worktrees share a few slots, skip a
+# tree that already passed, and a killed run never leaves its slot taken.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -11,6 +11,8 @@ PREFIX="$R/.git/pullman-test-suite"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SLOTS=$(PYTHONPATH="$HERE" python3 -c 'import suite_lock; print(suite_lock.SLOTS)')
 export MARK="$PULLMAN_TEST_HOME/suite-lock-ran"
+# The suites under test run every time. Only the section on passed trees turns this off.
+export PULLMAN_TEST_FORCE=1
 mkdir -p "$R/tests"
 cp "$HERE/run.sh" "$HERE/suite_lock.py" "$R/tests/"
 # shellcheck disable=SC2016 # $MARK expands when the dummy test runs.
@@ -125,5 +127,47 @@ rc=$?
 [ "$rc" = 143 ] && pass "SIGTERM ends the run with 143" || fail "the run exited $rc"
 eventually "! suite_running '$PULLMAN_TEST_HOME/release-1'" && pass "and stops its suite" || fail "the suite runs on outside its slot"
 release_all
+
+section "a tree that already passed"
+# Prints how often <checkout>'s whole suite ran, with only <env> deciding force and strictness.
+runs() {
+    rm -f "$MARK"
+    (cd "$1" && env -u PULLMAN_TEST_FORCE -u PULLMAN_TEST_STRICT "${@:2}" bash tests/run.sh) >"$PULLMAN_TEST_HOME/run.out" 2>&1
+    grep -c ran "$MARK" 2>/dev/null || echo 0
+}
+strict=(PULLMAN_TEST_STRICT=1)
+# Forced strict runs above record their passes too.
+rm -f "$R/.git/pullman-test-passed"
+# An empty commit keeps the tree the other worktree holds.
+git -C "$R" commit -qm two --allow-empty
+[ "$(runs "$R" "${strict[@]}")" = 1 ] && pass "a strict whole suite runs" || fail "it did not run: $(cat "$PULLMAN_TEST_HOME/run.out")"
+[ "$(runs "$R" "${strict[@]}")" = 0 ] && pass "and the same clean tree skips it the next time" ||
+    fail "it ran again: $(cat "$PULLMAN_TEST_HOME/run.out")"
+contains "^tests/run.sh: skipped, this tree passed the whole strict suite in main in $R at [0-9-]* [0-9:]*. PULLMAN_TEST_FORCE=1 runs it again$" \
+    <"$PULLMAN_TEST_HOME/run.out" && pass "the skip names the earlier run" || fail "it printed: $(cat "$PULLMAN_TEST_HOME/run.out")"
+[ "$(runs "$W" "${strict[@]}")" = 0 ] && pass "another worktree with the same tree skips it too" ||
+    fail "the worktree ran it: $(cat "$PULLMAN_TEST_HOME/run.out")"
+# A push hook runs the suite with GIT_DIR set and no work tree named.
+[ "$(runs "$W" "${strict[@]}" GIT_DIR="$(git -C "$W" rev-parse --absolute-git-dir)")" = 0 ] &&
+    pass "a push hook skips it too" || fail "a push hook ran it: $(cat "$PULLMAN_TEST_HOME/run.out")"
+[ "$(runs "$R" "${strict[@]}" PULLMAN_TEST_FORCE=1)" = 1 ] && pass "PULLMAN_TEST_FORCE=1 runs it anyway" || fail "a forced run did not run"
+rm -f "$MARK"
+env -u PULLMAN_TEST_FORCE PULLMAN_TEST_STRICT=1 bash "$R/tests/run.sh" board-a-test.sh >/dev/null 2>&1
+[ "$(cat "$MARK" 2>/dev/null)" = ran ] && pass "a run of named scripts never skips" || fail "a run of named scripts skipped"
+touch "$W/untracked"
+[ "$(runs "$W" "${strict[@]}")" = 1 ] && pass "a worktree with uncommitted changes runs it" || fail "a dirty tree skipped it"
+[ "$(runs "$W" "${strict[@]}")" = 1 ] && pass "and records nothing for it" || fail "a dirty tree was recorded"
+rm "$W/untracked"
+printf 'x\n' >"$R/tracked" && git -C "$R" add tracked && git -C "$R" commit -qm four
+runs "$R" >/dev/null
+[ "$(runs "$R")" = 1 ] && pass "a pass that was not strict is not recorded" || fail "a pass that was not strict was recorded"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$R/tests/board-b-test.sh"
+git -C "$R" add -A && git -C "$R" commit -qm five
+runs "$R" "${strict[@]}" >/dev/null
+[ "$(runs "$R" "${strict[@]}")" = 1 ] && pass "a failed run is not recorded" || fail "a failed run was recorded"
+git -C "$R" rm -q tests/board-b-test.sh && git -C "$R" commit -qm six
+runs "$R" "${strict[@]}" GIT_DIR="$R/.git" >/dev/null
+[ "$(runs "$R" "${strict[@]}")" = 0 ] && pass "a pass in a push hook is recorded" ||
+    fail "a push hook's pass was not recorded: $(cat "$PULLMAN_TEST_HOME/run.out")"
 
 finish
