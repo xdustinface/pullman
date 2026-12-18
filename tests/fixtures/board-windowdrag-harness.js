@@ -41,6 +41,8 @@ const runnerbar = new Element("div", ["runnerbar"], runner, 28);
 const label = new Element("b", [], runnerbar);
 const tabs = new Element("div", ["rtabs"], runnerbar);
 const tab = new Element("button", ["rtab"], tabs);
+const sysbar = new Element("div", ["sysbar"], deck, 0);
+const repoTab = new Element("span", ["seg"], sysbar);
 
 check("an empty stretch of the band moves the window", startsWindowDrag(press(band)), true);
 check("and so does the board's name in it, as a title would", startsWindowDrag(press(title)), true);
@@ -48,6 +50,8 @@ check("a button in the band keeps its click", startsWindowDrag(press(button)), f
 check("a picker in the band keeps its click", startsWindowDrag(press(picker)), false);
 check("the top bar of the runner and pull-request views moves the window", startsWindowDrag(press(label)), true);
 check("a tab in that bar keeps its click", startsWindowDrag(press(tab)), false);
+check("the repo tabs' bar moves the window", startsWindowDrag(press(sysbar)), true);
+check("but the open repo's tab is dragged itself", startsWindowDrag(press(repoTab)), false);
 check("a press outside the bars is the page's own", startsWindowDrag(press(card)), false);
 check("the strip above the band, where the title bar sits, moves the window",
   startsWindowDrag(press(deck, { clientY: 12 })), true);

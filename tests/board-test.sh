@@ -4121,7 +4121,7 @@ el("sysbar").hidden = true;
     const opening = openRepo("sandbox");
     await new Promise(r => setTimeout(r, 0));
     const segs = el("repo-segs").innerHTML;
-    console.log("starting", location.href || "-", segs.includes("data-repo=\"sandbox\" aria-controls=\"tabcard\" aria-busy=\"true\">")
+    console.log("starting", location.href || "-", segs.includes("data-repo=\"sandbox\" aria-controls=\"tabcard\" draggable=\"true\" data-tab=\"sandbox\" aria-busy=\"true\">")
       && segs.includes("<span class=\"sw\">starting…</span>"), tabCardHTML(barOrder().find(b => b.name === "sandbox")).includes("<p>Starting its board…</p>"));
     await opening;
     console.log("went", location.href, el("repo-segs").innerHTML.includes("starting…"));
@@ -4142,9 +4142,9 @@ expect_bar() {
 expect_bar "shown true true true" "under a host the bar shows above the band, with the button that pops the open repo out"
 expect_bar "moved true" "and Settings moves to the end of the tabs, since they are every repo's"
 expect_bar "asked /host/api/boards" "the repos come from the host's list, beside the repo's path"
-expect_bar '<span class="seg" role="tab" aria-selected="true" aria-current="page"><span class="id"><span class="nm">rocket</span></span><span class="kcap" aria-hidden="true">⌘2</span><button class="pop" data-pop="rocket"' \
+expect_bar '<span class="seg" role="tab" tabindex="0" aria-selected="true" aria-current="page" draggable="true" data-tab="rocket"><span class="id"><span class="nm">rocket</span></span><span class="kcap" aria-hidden="true">⌘2</span><button class="pop" data-pop="rocket"' \
     "the repo on screen is marked as the current one, with the key that shows it and the button for a window of its own"
-expect_bar 'data-repo="sandbox" aria-controls="tabcard"><span class="id"><span class="nm">sandbox</span></span><span class="sw">stopped</span><span class="kcap" aria-hidden="true">⌘3</span>' \
+expect_bar 'data-repo="sandbox" aria-controls="tabcard" draggable="true" data-tab="sandbox"><span class="id"><span class="nm">sandbox</span></span><span class="sw">stopped</span><span class="kcap" aria-hidden="true">⌘3</span>' \
     "a stopped repo says so on one line, with its key"
 expect_bar "starting - true true" "picking a stopped repo starts it through the host and marks it starting on its tab and its card, keeping this page and its bar"
 expect_bar "went /b/sandbox/ false" "and opens it once the host lists it running"
@@ -4165,7 +4165,7 @@ expect_bar 'unhid /host/api/hidden {"name":"old","hidden":false} true true old i
 expect_bar "popped pullman-acme-web /b/acme-web/?window=pinned true" "and one in its own window brings that window forward"
 OUT=$(printf '%s' "$SYSBAR_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar "shown true true false" "a window of its own keeps the bar, without the pop-out button"
-expect_bar '<span class="seg pinned" role="tab" aria-selected="true" aria-current="page"><span class="id"><span class="nm">rocket</span></span><span class="this">this window</span><span class="kcap" aria-hidden="true">⌘1</span></span>' \
+expect_bar '<span class="seg pinned" role="tab" tabindex="0" aria-selected="true" aria-current="page"><span class="id"><span class="nm">rocket</span></span><span class="this">this window</span><span class="kcap" aria-hidden="true">⌘1</span></span>' \
     "and leads with its repo, pinned"
 expect_bar '<button class="seg other" role="tab" aria-selected="false" data-repo="acme-web"' "with the others shown in the main window"
 expect_bar 'pinned pullman-rocket ["rocket"]' "and records that its repo is open in a window of its own"
@@ -4189,7 +4189,7 @@ REPO_WORKING.set("rocket-lumen", ["", ""]);
 drawSysbar();
 const html = el("repo-segs").innerHTML;
 const tab = name => (html.split(/(?=<(?:button|span) class=.seg)/).find(t => t.includes(`data-repo="${name}"`)) || "");
-console.log("open", html.includes('aria-current="page"><span class="id"><span class="org">acme/</span><span class="nm">rocket</span></span><span class="sw">rocket</span>'));
+console.log("open", html.includes('data-tab="rocket"><span class="id"><span class="org">acme/</span><span class="nm">rocket</span></span><span class="sw">rocket</span>'));
 console.log("every", tab("web").includes('<span class="org">acme/</span><span class="nm">web</span>'),
   tab("rocket-lumen").includes('<span class="org">lumen-labs/</span><span class="nm">rocket</span>'));
 console.log("stopped", tab("cursors").includes('<span class="org">upstream/</span><span class="nm">cursors</span></span><span class="sw">stopped</span>'));
@@ -4867,7 +4867,14 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   if (HOSTED) await readBoards();
   await todoAction("open");
   console.log("tabs", tabs(), look());
-  console.log("names", (el("compose-repos").innerHTML.match(/>[^<]+</g) || []).map(t => t.slice(1, -1)).join(" "));
+  console.log("names", el("compose-repos").innerHTML.replace(/<button/g, " <").replace(/<[^>]*>/g, "").trim());
+  if (HOSTED) {
+    const pick = digit => {
+      document.listeners.keydown.forEach(fn => fn({ key: digit, metaKey: true, target: el("todo-prompt"), preventDefault() {} }));
+      return COMPOSE_REPO || "-";
+    };
+    console.log("keyed", pick("1"), pick("4"), pick("2"), pick("3"), `view=${shownHash()}`);
+  }
   await todoAction("repo", "acme-web");
   console.log("acme", tabs(), look(), cats(), el("todo-category-chip").hidden);
   el("todo-model").value = "codex";
@@ -4923,23 +4930,24 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
 })();
 '
 OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
-expect_bar "tabs [rocket] acme-web cursors rocket-lumen own false /pr" \
+expect_bar "tabs acme-web cursors [rocket] rocket-lumen own false /pr" \
     "the New work prompt has a tab per running repo, on this one by default, in its own colours"
-expect_bar "acme rocket [acme-web] cursors rocket-lumen fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
-expect_bar "pressed rocket [acme-web] cursors rocket-lumen codex" "and pressing the open tab again keeps the picked model"
-expect_bar "names acme/rocket acme-web cursors lumen-labs/rocket" "each named as on its bar tab, with the org where two share a name"
+expect_bar "acme [acme-web] cursors rocket rocket-lumen fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
+expect_bar "pressed [acme-web] cursors rocket rocket-lumen codex" "and pressing the open tab again keeps the picked model"
+expect_bar "names acme/acme-web⌘1 upstream/cursors⌘2 acme/rocket⌘3 lumen-labs/rocket⌘5" "each named as on the bar, in its order and with its key there, so a stopped repo's key is skipped"
+expect_bar "keyed acme-web acme-web cursors - view=" "the tabs' keys pick them while the prompt is open, a stopped repo's does nothing, and no view changes under it"
 expect_bar "cursors nord true /create true" "with its own accent and command"
 expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
     "and the card goes to that repo's board"
 expect_bar "toast cursors: Saved" "saying which repo it went to"
-KEPT="rocket [acme-web] cursors rocket-lumen fern false /review opus c1 fix the cart |"
+KEPT="[acme-web] cursors rocket rocket-lumen fern false /review opus c1 fix the cart |"
 expect_bar "refused $KEPT acme-web: the acme-web board is not running" \
     "a prompt that board does not take opens again as written, with its command, model and category"
 expect_bar "unanswered $KEPT acme-web: the board did not answer" "and so it does when nothing answers"
 expect_bar "unstarted shut Open the prompt" "a card whose start was refused may be saved, so its prompt is only offered"
 expect_bar "reopened $KEPT" "and opens again from the toast"
-expect_bar "again [rocket] acme-web cursors rocket-lumen own false /pr" "the next prompt starts on this repo again"
-expect_bar "gone [rocket] cursors rocket-lumen own false /pr 1" "a repo that stops leaves the tabs, and its prompt goes back to this repo without being sent there by itself"
+expect_bar "again acme-web cursors [rocket] rocket-lumen own false /pr" "the next prompt starts on this repo again"
+expect_bar "gone cursors [rocket] rocket-lumen own false /pr 1" "a repo that stops leaves the tabs, and its prompt goes back to this repo without being sent there by itself"
 expect_bar "told acme-web stopped or was hidden, so this prompt now goes to acme/rocket" "and the open sheet says where the prompt goes now"
 P="path=%2Fstate%2F" Q="%2Fdrops%2F1-0a1b2c3d%2Fa.png"
 expect_bar "drops /b/cursors/api/drop?${P}cursors$Q /api/drop?${P}rocket$Q /api/drop/look?${P}sandbox$Q" \
@@ -4947,6 +4955,106 @@ expect_bar "drops /b/cursors/api/drop?${P}cursors$Q /api/drop?${P}rocket$Q /api/
 expect_bar "edit hidden own false /pr" "editing a card has no tabs, since the card stays where it is"
 OUT=$(printf '%s' "${COMPOSE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"
+
+section "the repo tabs stay above every view, in an order of the reader's own"
+grep -qF '.runner { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h) - var(--tabs-h));' "$PKG/web/board.css" &&
+    grep -qF '.deck.hosted { --tabs-h: 42px;' "$PKG/web/board.css" &&
+    grep -qF 'height: var(--tabs-h);' "$PKG/web/board.css" &&
+    pass "a view opens under the tabs, which keep their place" ||
+    fail "a view covers the repo tabs"
+ORDER_JS='
+setInterval = () => 0;
+const listed = ["acme-web", "old", "rocket", "sandbox"].map(name => ({ name, running: name !== "sandbox", hidden: name === "old" }));
+fetchWithin = async url => ({ ok: true, json: async () => (url.endsWith("/boards") ? { boards: listed.map(b => ({ ...b })) } : {}) });
+const posted = [];
+let refused = false;
+fetch = async (url, opts) => {
+  posted.push(`${url} ${opts.body}`);
+  if (refused) return { ok: false, status: 409, json: async () => ({ error: "order.json is broken" }) };
+  const { order } = JSON.parse(opts.body);
+  listed.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+  return { ok: true, json: async () => ({ ok: true }) };
+};
+const bar = () => repoTabs().map(t => `${t.board.name}${t.key.slice(-1)}`).join(" ");
+const segs = el("repo-segs");
+// A tab as the drag and the keys see it, at 100 to 200 across.
+const tab = name => {
+  const classes = new Set(), node = { dataset: { tab: name }, getBoundingClientRect: () => ({ left: 100, width: 100, top: 0, height: 30 }),
+    classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) }, matches: () => true, focus() {} };
+  node.closest = () => node;
+  return node;
+};
+const fire = (type, target, extra = {}) => segs.dispatchEvent({ type, target, preventDefault() {}, dataTransfer: { setData() {} }, ...extra });
+const settle = () => new Promise(r => setTimeout(r, 5));
+requestAnimationFrame = fn => fn();
+(async () => {
+  startSysbar();
+  await settle();
+  console.log("first", bar(), (segs.innerHTML.match(/draggable="true" data-tab="[^"]+"/g) || []).map(t => t.split("\"")[3]).join(" "));
+  const web = tab("acme-web"), sandbox = tab("sandbox");
+  fire("dragstart", sandbox);
+  fire("dragover", web, { clientX: 120 });
+  segs.innerHTML = "held"; SEGS_DRAWN = "";
+  drawSysbar();
+  console.log("held", segs.innerHTML, web.classList.contains("dropb"), web.classList.contains("dropa"));
+  fire("drop", web, { clientX: 120 });
+  await settle();
+  console.log("dropped", bar(), posted.join(" "), el("toast-text").textContent || "quiet");
+  fire("dragstart", sandbox);
+  fire("dragover", web, { clientX: 180 });
+  fire("drop", web);
+  await settle();
+  console.log("after", bar());
+  posted.length = 0;
+  fire("dragstart", web); fire("dragover", web, { clientX: 120 }); fire("drop", web); fire("dragend", web);
+  console.log("itself", posted.length, SORTING);
+  segs.children = [web, sandbox];
+  fire("keydown", web, { key: "ArrowLeft", altKey: true });
+  fire("keydown", web, { key: "ArrowRight", altKey: false });
+  console.log("edge", posted.length);
+  fire("keydown", web, { key: "ArrowRight", altKey: true });
+  await settle();
+  console.log("keys", bar());
+  refused = true;
+  await moveTab("rocket", "sandbox", false);
+  console.log("refused", bar(), el("toast-text").textContent);
+})();
+'
+OUT=$(printf '%s' "$ORDER_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "first acme-web1 rocket2 sandbox3 acme-web rocket sandbox" "every tab can be dragged, the open one too"
+expect_bar "held held true false" "a tab over the left half of another lands before it, and no poll redraws the tabs meanwhile"
+expect_bar 'dropped sandbox1 acme-web2 rocket3 /host/api/order {"order":["sandbox","acme-web","old","rocket"]} quiet' \
+    "dropping it keeps the order with the host, hidden repos included, and the keys follow the new order"
+expect_bar "after acme-web1 sandbox2 rocket3" "over the right half it lands after it"
+expect_bar "itself 0 null" "a tab dropped on itself stays"
+expect_bar "edge 0" "Alt with an arrow at the end of the bar, or an arrow alone, moves nothing"
+expect_bar "keys sandbox1 acme-web2 rocket3" "and Alt with an arrow moves the tab that has the focus"
+expect_bar "refused sandbox1 acme-web2 rocket3 order.json is broken" "an order the host refuses is put back, saying why"
+OUT=$(printf '%s' "$ORDER_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
+expect_bar "first rocket1 acme-web2 sandbox3 acme-web sandbox" "a window of one repo keeps that repo first, so its tab is not dragged"
+
+KEPT_JS='
+STATE = { project: {}, pulls: [], todos: [{ id: "w", session: "rocket-work-w", running: true }] };
+HOST_BOARDS = [{ name: "rocket", running: true }, { name: "acme-web", running: true }];
+const leave = (hash, deck) => {
+  location = { hash, href: "" };
+  if (deck) sessionStorage.setItem(DECK_KEY, deck); else sessionStorage.removeItem(DECK_KEY);
+  openRepo("acme-web");
+  sessionStorage.setItem(DECK_KEY, "work");
+};
+const back = () => `${takeKeptView() || "-"},${sessionStorage.getItem(DECK_KEY) || "-"}`;
+leave("#pr=412/files", "issues");
+console.log("back", location.href, back(), back());
+leave("", null);
+console.log("board", back());
+leave("#work=rocket-work-w", null);
+STATE.todos = [];
+console.log("ended", back());
+'
+OUT=$(printf '%s' "$KEPT_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "back /b/acme-web/ pr=412/files,issues -,issues" "in a browser a repo comes back on the view it was left on, over its own panel tab, once"
+expect_bar "board -,-" "and on its board when nothing was open"
+expect_bar "ended -,-" "or when the session left open has ended since"
 
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&

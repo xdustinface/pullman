@@ -450,26 +450,27 @@ function placeComposeCmd() {
   tag.style.clipPath = top > tag.offsetTop ? `inset(${top - tag.offsetTop}px 0 0)` : "";
 }
 
-/* The repos a new prompt can go to under a host: this one, then every other one read. */
-function composeRepos() {
+/* The tabs of the repos a new prompt can go to under a host: this one and every other one read,
+   in the bar's order and with the bar's keys. */
+function composeTabs() {
   if (!HOSTED || TODO_EDITING) return [];
-  return [HOSTED.name, ...knownRepos().map(b => b.name).filter(name => name !== HOSTED.name && REPO_READS.has(name))];
+  return repoTabs().filter(({ board }) => board.name === HOSTED.name || REPO_READS.has(board.name));
 }
 
 /* A tab per repo the prompt can go to, with the sheet in the picked repo's colours. */
 function renderComposeRepos() {
-  const row = el("compose-repos"), names = composeRepos();
+  const row = el("compose-repos"), tabs = composeTabs();
   // A repo that stopped or left the bar is no longer read, so the prompt goes back to this one.
-  if (COMPOSE_REPO && !names.includes(COMPOSE_REPO)) {
+  if (COMPOSE_REPO && !tabs.some(t => t.board.name === COMPOSE_REPO)) {
     const gone = repoLabel(COMPOSE_REPO);
     pickComposeRepo(null);
     // A board that restarts can read as stopped too, so the writer is told before pressing Start.
     if (!el("compose").hidden) toast(`${gone} stopped or was hidden, so this prompt now goes to ${repoLabel(HOSTED.name)}`, null, true);
     return;
   }
-  row.hidden = names.length < 2;
-  const html = row.hidden ? "" : names.map(name => `<button role="tab" data-todo="repo" data-id="${esc(name)}"`
-    + ` aria-selected="${name === (COMPOSE_REPO || HOSTED.name)}">${esc(repoLabel(name))}</button>`).join("");
+  row.hidden = tabs.length < 2;
+  const html = row.hidden ? "" : tabs.map(tab => `<button class="seg" role="tab" data-todo="repo" data-id="${esc(tab.board.name)}"`
+    + ` aria-selected="${tab.board.name === (COMPOSE_REPO || HOSTED.name)}">${tabName(tab)}${tabKey(tab)}</button>`).join("");
   if (row.innerHTML !== html) row.innerHTML = html;
   // Painted on every draw, so a change of theme reaches it too.
   if (HOSTED) paintAsRepo(el("compose-card"), COMPOSE_REPO);

@@ -129,6 +129,9 @@ JS
   check("a sheet over a view keeps the view", close(), at("pr=1/checks"));
   close();
 
+  openPRView(1); openPRView(2); openIssue(50, true); openSettings("lanes"); showBoard();
+  check("the open repo tab leaves every view at once", `${now()} ${JSON.stringify(history.state.under)}`, " #worktab []");
+
   openPRView(1); openPRView(2); mention(50); reload();
   check("a reload keeps the way back", [now(), close(), close(), close()].join(), [at("issue=50"), at("pr=2"), at("pr=1"), " #worktab"].join());
   history.state = null; location.hash = "#pr=3"; reload();
