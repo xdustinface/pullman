@@ -718,15 +718,27 @@ function agentTurnSpend(t) {
   return "";
 }
 
+/* Whether nobody sent turn `t`: a background task's notice started it, or Claude did with no
+   prompt at all. Claude echoes a prompt before it answers, so a turn that opens with its own
+   work had none. */
+function agentAuto(t, spec) {
+  if (t.prompt) return !!t.prompt.task;
+  const first = t.items.find(i => i.t !== "note");
+  return spec === AGENT_SPECS.claude && !!first && first.t !== "user";
+}
+
+/* A turn's facts for its line: its tools, how long it took and what it cost. */
+function agentTurnFacts(t) {
+  return [agentCount(agentToolCount(t), "1 tool", "# tools"),
+    t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
+}
+
 /* A turn's prompt for its line, with its skill as a token. A folded turn cuts each path to
    its file name, which is what tells one prompt from another. An open turn links each path
    whole, as the rail does. */
 function agentTurnAsk(t, spec, open) {
   if (!t.prompt) {
-    // Claude echoes a prompt before it answers, so a turn that opens with its own work had none.
-    const first = t.items.find(i => i.t !== "note");
-    const own = spec === AGENT_SPECS.claude && first && first.t !== "user";
-    return `<span class="t-faint">${own ? `${esc(spec.name)} started this turn on its own.` : "No prompt recorded."}</span>`;
+    return `<span class="t-faint">${agentAuto(t, spec) ? `${esc(spec.name)} started this turn on its own.` : "No prompt recorded."}</span>`;
   }
   const [skill, rest] = agentSkill(t.prompt.text, spec);
   let at = 0, text = "";
@@ -760,8 +772,7 @@ function agentTurnHTML(t, m, spec, current) {
   const got = t.status === "running" ? `${agentStateChip(m)} ${esc(agentCap(agentNowDoing(m)))}`
     : behind.length ? `<span class="agbehind">${checkGlyph("running")}${esc(agentTaskWords(behind))} still working</span>`
     : esc(agentStoppedShort(t));
-  const facts = [agentCount(agentToolCount(t), "1 tool", "# tools"),
-    t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
+  const facts = agentTurnFacts(t);
   return `<div class="agturn${current ? " cur" : ""}${open ? " open" : ""}${bare ? " bare" : ""}">`
     + `<${tag} class="trow"${fold}><span class="chev">${bare ? "" : "›"}</span>`
     + `<span class="n">Turn ${t.n}${agentStamp(t.at)}</span>`
