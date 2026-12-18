@@ -4676,6 +4676,9 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   renderMergeQueue();
   console.log("switch", !el("needs-scope").hidden, scope());
   console.log("sections", sections());
+  drawQueueWait("", otherRepoNeeds());
+  console.log("waiting", sections());
+  renderMergeQueue();
   console.log("own", (el("b-needs").innerHTML.match(/this repo/g) || []).length);
   console.log("accent", /<span class="dot" data-palette="nord" style="--accent: #(b99af0|7a4cc2)">/.test(el("b-needs").innerHTML));
   console.log("opens", el("b-needs").innerHTML.includes("data-other-repo=\"cursors\" data-other-view=\"pr=88\""));
@@ -4691,6 +4694,7 @@ OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "switch true this=false all=true" "under a host Needs you has a switch, on every repo by default"
 expect_bar "sections rocket:3 cursors:1:nord acme-web:1:fern" \
     "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
+expect_bar "waiting cursors:1:nord acme-web:1:fern" "and so they do while GitHub has not answered yet"
 expect_bar "own 1" "and this repo's section says so"
 expect_bar "accent true" "a repo's own accent paints its dot"
 expect_bar "opens true" "a row still opens its repo on the view that asks"

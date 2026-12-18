@@ -715,7 +715,7 @@ function drawQueueWait(readyHtml, needs) {
   for (const column of ["needs", "ready", "active", "stale"]) el(`c-${column}`).textContent = "";
   renderStackedToggle(0);
   renderStaleToggle(null);
-  el("b-needs").innerHTML = needs.length ? needsColumn(needs) : "";
+  el("b-needs").innerHTML = !needs.length ? "" : needsShowsAll() ? needsByRepo(needs) : needsColumn(needs);
   writeTexts(el("b-ready"), readyHtml);
   el("b-active").innerHTML = el("b-stale").innerHTML = "";
   el("mq-wait").innerHTML = waitBlock("Asking GitHub for the open pull requests");
