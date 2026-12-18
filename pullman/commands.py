@@ -531,11 +531,9 @@ def _machine_check() -> dict:
         machine = config.load_machine()
     except config.ConfigError as exc:
         return {"name": "machine", "state": "broken", "detail": str(exc)}
-    if machine is None:
-        detail = (
-            f"no {config.machine_path()}, so under a host each repo still shows its own "
-            "board's lanes and builds"
-        )
+    if machine is None or not (machine.pools or machine.processes):
+        why = f"no {config.machine_path()}" if machine is None else "it lists no pools or processes"
+        detail = f"{why}, so under a host each repo still shows its own board's lanes and builds"
         return {"name": "machine", "state": "off", "detail": detail}
     pools = ", ".join(f"{p.name} ({p.kind})" for p in machine.pools) or "no pools"
     outside = "builds outside the lanes" if machine.processes else "no process reporting"

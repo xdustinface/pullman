@@ -15,8 +15,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
+use crate::MACHINE_CONFIG;
 use crate::accounts::{Accounts, Switch};
-use crate::auth::{self, Secrets, TOKEN_HEADER, TOKEN_PARAM};
+use crate::auth::{self, APP_KEY_FILE, APP_PARAM, Secrets, TOKEN_HEADER, TOKEN_PARAM};
 use crate::boards::{self, Board};
 use crate::machine::{Machine, Refusal};
 use crate::moves;
@@ -80,14 +81,30 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
     }
     // The URL token is swapped for the cookie, so the secret leaves the address bar and history.
     if query_token.is_some_and(|t| host.secrets.is_token(t)) && req.method() == Method::GET {
-        let rest = without(&query, TOKEN_PARAM);
+        let rest = without(&without(&query, TOKEN_PARAM), APP_PARAM);
         let mut res = redirect(StatusCode::FOUND, &with_query(&path, &rest));
         insert(
             res.headers_mut(),
             header::SET_COOKIE,
             &host.secrets.set_cookie(),
         );
+        // The desktop app's key becomes a cookie of its own the same way.
+        if let (Some(given), Some(key)) = (param(&query, APP_PARAM), app_key(host))
+            && auth::same(given, &key)
+            && let Ok(value) = HeaderValue::from_str(&auth::app_cookie(&key))
+        {
+            res.headers_mut().append(header::SET_COOKIE, value);
+        }
         return res;
+    }
+    if is_page(req.method(), &path, headers)
+        && host.machine.desktop_only()
+        && !auth::from_app(
+            text(headers, header::COOKIE.as_str()),
+            app_key(host).as_deref(),
+        )
+    {
+        return desktop_only();
     }
     let reads = matches!(*req.method(), Method::GET | Method::HEAD);
     if !reads && !auth::origin_ok(text(headers, header::ORIGIN.as_str()), host.port) {
@@ -119,6 +136,20 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
             None => error(StatusCode::NOT_FOUND, "no such route on the host"),
         },
     }
+}
+
+/// Whether the request asks for a page a person sees: the home or a repo's page. Every other
+/// route, such as a board's API that tools call with the token, is never kept to the app.
+fn is_page(method: &Method, path: &str, headers: &HeaderMap) -> bool {
+    let repo = path
+        .strip_prefix("/b/")
+        .and_then(|rest| rest.strip_suffix('/'))
+        .is_some_and(|name| !name.is_empty() && !name.contains('/'));
+    matches!(*method, Method::GET | Method::HEAD) && (path == "/" || repo) && wants_html(headers)
+}
+
+fn app_key(host: &Host) -> Option<String> {
+    auth::read_app_key(&host.state_root.join(APP_KEY_FILE))
 }
 
 fn with_query(path: &str, query: &str) -> String {
@@ -519,6 +550,18 @@ fn locked() -> Response<Body> {
     )
 }
 
+fn desktop_only() -> Response<Body> {
+    page(
+        StatusCode::FORBIDDEN,
+        "Pullman is set to open only in the desktop app",
+        &format!(
+            "<p>This browser is not the Pullman app, so the board is not shown here. Open the Pullman app instead.</p>\
+             <p>To open Pullman in a browser again, remove <code>only = true</code> under <code>[desktop]</code> \
+             in <code>~/{MACHINE_CONFIG}</code>.</p>"
+        ),
+    )
+}
+
 fn page(status: StatusCode, title: &str, body: &str) -> Response<Body> {
     let html = format!(
         "<!doctype html><html lang=en><meta charset=utf-8><title>{title}</title>\
@@ -611,6 +654,30 @@ mod tests {
         assert_eq!(param("", "t"), None);
         assert_eq!(without("t=abc&pr=4&theme=night", "t"), "pr=4&theme=night");
         assert_eq!(without("t=abc", "t"), "");
+    }
+
+    #[test]
+    fn only_the_home_and_a_repos_page_are_pages() {
+        let html = {
+            let mut h = HeaderMap::new();
+            h.insert(header::ACCEPT, HeaderValue::from_static("text/html,*/*"));
+            h
+        };
+        let page = |method, path| is_page(&method, path, &html);
+        assert!(page(Method::GET, "/"));
+        assert!(page(Method::GET, "/b/rocket/"));
+        assert!(page(Method::HEAD, "/b/rocket/"));
+        for path in [
+            "/b/rocket",
+            "/b//",
+            "/b/rocket/api/state",
+            "/b/rocket/board.css",
+            "/host/api/boards",
+        ] {
+            assert!(!page(Method::GET, path), "{path}");
+        }
+        assert!(!page(Method::POST, "/b/rocket/"));
+        assert!(!is_page(&Method::GET, "/b/rocket/", &HeaderMap::new()));
     }
 
     #[test]

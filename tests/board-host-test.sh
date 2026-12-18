@@ -193,6 +193,28 @@ for name in ("older", "stopped"):
 print("hidden page", call("GET", "/b/rocket/api/state")[0])
 print("show", hide("rocket", False, headers={"Origin": base}), call("GET", "/")[1].get("Location"))
 
+# With `[desktop] only`, the pages open only where the app's key became a cookie.
+machine = pathlib.Path(os.environ["HOME"], ".config", "pullman", "machine.toml")
+machine.parent.mkdir(parents=True, exist_ok=True)
+machine.write_text("[desktop]\nonly = true\n")
+html = {"Accept": "text/html"}
+status, headers, raw = call("GET", "/b/rocket/", headers=html)
+print("desktop only", status, b"set to open only in the desktop app" in raw, b"class=hostpage" in raw,
+      b"~/.config/pullman/machine.toml" in raw)
+print("desktop only home", call("GET", "/", headers=html)[0])
+print("desktop only api", call("GET", "/b/rocket/api/state")[0], call("GET", "/host/api/boards")[0])
+print("desktop only machine", body("/host/api/machine"))
+status, headers, _ = call("GET", f"/b/rocket/?t={token}&app=guess", token="")
+print("no app key", headers.get_all("Set-Cookie") == [headers.get("Set-Cookie")])
+(state.state_root() / ".app-key").write_text("the-key\n")
+status, headers, _ = call("GET", f"/b/rocket/?window=pinned&t={token}&app=the-key", token="")
+cookies = [c.split(";")[0] for c in headers.get_all("Set-Cookie")]
+print("app swap", status, headers.get("Location"), [c.split("=")[0] for c in cookies], "pullman-app=the-key" in cookies)
+print("app page", *call("GET", "/b/rocket/", token="", headers={**html, "Cookie": "; ".join(cookies)})[::2])
+print("wrong app cookie", call("GET", "/b/rocket/", headers={**html, "Cookie": "pullman-app=nope"})[0])
+machine.unlink()
+print("desktop only off", call("GET", "/b/rocket/", headers=html)[0])
+
 second = subprocess.run([os.environ["HOST_BIN"], "--no-open"], capture_output=True, text=True, timeout=10)
 print("second", second.returncode, second.stderr.strip() == f"pullman-host: already serving every board at {url}")
 lock = state.state_root() / ".host"
@@ -245,6 +267,16 @@ expect "hidden home 302 /b/stopped/" "with no running repo on the bar, the host 
 expect "all hidden 200 True True True" "with every repo hidden it links them all"
 expect "hidden page 200" "a hidden repo still answers at its own address"
 expect "show 200 /b/rocket/" "showing it again puts it back"
+expect "desktop only 403 True True True" "with [desktop] only, a browser gets a host page saying the page opens only in the app"
+expect "desktop only home 403" "and so does the host's home"
+expect "desktop only api 200 200" "while a board's API and the host's own still answer the token"
+expect "desktop only machine (200, {'machine': None})" "a machine.toml with no pools or processes reads no machine"
+expect "no app key True" "before any app made its key, none is swapped for the app's cookie"
+expect "app swap 302 /b/rocket/?window=pinned ['pullman_host', 'pullman-app'] True" \
+    "the app's key in a window's first URL is swapped for a cookie of its own and dropped from the address"
+expect "app page 200 b'<!doctype html><script src=js/core.js></script>'" "and that cookie gets the page"
+expect "wrong app cookie 403" "a cookie with another key does not"
+expect "desktop only off 200" "without the setting, the page opens in a browser again"
 expect "second 0 True" "a second host points at the first rather than starting"
 expect "private 0o600 0o600" "the host's token and lock are readable by their owner only"
 expect "stopped on SIGTERM 0" "the host stops cleanly on SIGTERM"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # What the board keeps private: the lock file that records its tokenised URL,
-# the temp folder its transcripts and traces go in, and the session cookie that
-# stands in for the token in the browser.
+# the temp folder its transcripts and traces go in, the session cookie that
+# stands in for the token in the browser, and the page when it opens only in the
+# desktop app.
 #
 # Everything runs in a work directory: HOME, TMPDIR and the state root all point
 # into it, and the one server started is bound to an ephemeral loopback port
@@ -155,5 +156,73 @@ finally:
     && pass "so two boards on one host keep each other signed in" || fail "shared jar: $out"
 [ "$(echo "$out" | sed -n 3p)" = "other 401" ] \
     && pass "and one board's cookie does not open the other" || fail "cross cookie: $out"
+
+echo "== with [desktop] only, the page opens in the desktop app alone =="
+# The app opens its first URL with the key it keeps under the state root, and the board swaps
+# that key for a cookie of its own. Every other caller still reaches the API with the token.
+mkdir -p "$WORK/home/.config/pullman" "$WORK/root"
+out=$(py "
+import pathlib, threading, types, urllib.request, urllib.error
+from pullman import server
+
+machine = pathlib.Path('$WORK/home/.config/pullman/machine.toml')
+key = pathlib.Path('$WORK/root/.app-key')
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name='rocket'), features={})
+httpd = server.BoardServer(('127.0.0.1', 0), board, 'token-rocket', False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+base = f'http://127.0.0.1:{httpd.server_address[1]}'
+opener = urllib.request.build_opener(NoRedirect)
+
+def get(path, cookie='', token=False):
+    headers = {'Accept': 'text/html', 'Cookie': cookie}
+    if token:
+        headers['X-Board-Token'] = 'token-rocket'
+    try:
+        res = opener.open(urllib.request.Request(base + path, headers=headers))
+    except urllib.error.HTTPError as exc:
+        res = exc
+    cookies = [c.split(';')[0] for c in res.headers.get_all('Set-Cookie') or []]
+    return res.status if hasattr(res, 'status') else res.code, res.headers.get('Location'), cookies, res.read()
+
+try:
+    session = get('/?t=token-rocket')[2][0]
+    print('off', get('/', session)[0])
+    machine.write_text('[desktop]\nonly = true\n')
+    status, _, cookies, raw = get('/', session)
+    print('browser', status, cookies, b'set to open only in the desktop app' in raw,
+          b'class=hostpage' in raw, b'~/.config/pullman/machine.toml' in raw, b'<style' not in raw)
+    print('api', get('/api/healthz', session)[0])
+    print('host', get('/', token=True)[0])
+    print('no key yet', get('/?t=token-rocket&app=guess')[2] == [session])
+    key.write_text('the-key\n')
+    status, location, cookies, _ = get('/?t=token-rocket&app=the-key&pr=4')
+    print('swap', status, location, cookies == [session, 'pullman-app=the-key'])
+    print('app', get('/', session + '; pullman-app=the-key')[0])
+    print('wrong key', get('/?t=token-rocket&app=nope')[2] == [session], get('/', session + '; pullman-app=nope')[0],
+          get('/?t=token-rocket&app=%C3%A9')[0])
+    machine.write_text('[desktop]\nonly = true\n[')
+    print('broken file', get('/', session)[0])
+    machine.unlink()
+finally:
+    httpd.shutdown()
+")
+expect_line() {
+    printf '%s\n' "$out" | contains -xF "$1" && pass "$2" || fail "$2 (wanted '$1'): $out"
+}
+expect_line "off 200" "without the setting, a browser with the cookie gets the page"
+expect_line "browser 403 [] True True True True" \
+    "with it, a browser gets a host page saying so and naming the file, in the board's look"
+expect_line "api 200" "while the API still answers the browser's cookie, as it answers a tool's token"
+expect_line "host 200" "and the host in front of the board, which sends the token in its header, still gets the page"
+expect_line "no key yet True" "before any app made its key, no key in the address is swapped for the app's cookie"
+expect_line "swap 302 /?pr=4 True" "the app's key is swapped for a cookie of its own and dropped from the address"
+expect_line "app 200" "and that cookie gets the page"
+expect_line "wrong key True 403 302" "a wrong key is neither swapped nor let in, and one that is not ASCII is no error"
+expect_line "broken file 200" "a machine.toml that is not TOML leaves the setting off"
 
 finish

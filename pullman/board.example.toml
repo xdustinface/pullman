@@ -35,6 +35,11 @@ name = "my-project"
 # restart, or the next free one in that range when it is taken.
 # port = 8839
 
+# Opening the page only in the desktop app is a machine setting, not a board's:
+# `only = true` under `[desktop]` in `~/.config/pullman/machine.toml`. It holds
+# for every board and the host, and a browser then gets a page saying so. The
+# API is never refused. Default: off. See docs/configuration.md.
+
 # Where the board keeps everything it must not lose: the saved work prompts and
 # their trash, each session's Claude conversation id, the review verdicts and the
 # gate logs. Default `~/.local/state/pullman/<name>`.

@@ -34,6 +34,18 @@ def state_root() -> Path:
     return Path(os.path.expanduser(os.environ.get(ROOT_ENV) or DEFAULT_ROOT))
 
 
+# The desktop app's key, under the state root. The app makes it, and the servers only read it.
+APP_KEY_FILE = ".app-key"
+
+
+def app_key() -> str | None:
+    """Returns the key the desktop app opens its pages with, or None while no app has made one."""
+    try:
+        return (state_root() / APP_KEY_FILE).read_text("utf-8").strip() or None
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
 TODOS_FILE = "todos.json"
 TRASH_FILE = "todos-removed.json"
 WORKFLOW_SUBDIR = "workflow"

@@ -261,6 +261,10 @@ MACHINE="$HOME/.config/pullman/machine.toml"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
 printf '%s\n' "$out" | contains -E "^off +machine +no $MACHINE, so under a host each repo still shows its own board's lanes and builds" &&
     pass "without machine.toml the doctor says the host reads no machine" || fail "machine off: $out"
+printf '[desktop]\nonly = true\n' >"$MACHINE"
+out="$(cd "$REPO" && pullman doctor 2>&1)"
+printf '%s\n' "$out" | contains -E "^off +machine +it lists no pools or processes, so under a host each repo still shows its own board's lanes and builds" &&
+    pass "and so does one that only keeps the page to the desktop app" || fail "machine desktop only: $out"
 printf '[[pools]]\nname = "test"\ntotal = 3\n\n[[pools]]\nkind = "leases"\nname = "sims"\ndir = "sims"\n\n[processes]\n' >"$MACHINE"
 out="$(cd "$REPO" && pullman doctor 2>&1)"
 printf '%s\n' "$out" | contains -E '^on +machine +test \(slots\), sims \(leases\), builds outside the lanes, read by the host' &&

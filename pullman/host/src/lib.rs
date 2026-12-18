@@ -32,8 +32,8 @@ use serde_json::json;
 use tokio::net::TcpListener;
 
 use crate::accounts::Accounts;
-use crate::auth::Secrets;
-pub use crate::auth::TOKEN_PARAM;
+use crate::auth::{APP_KEY_FILE, Secrets};
+pub use crate::auth::{APP_PARAM, TOKEN_PARAM};
 use crate::machine::Machine;
 pub use crate::machine::lane_main;
 use crate::server::Host;
@@ -125,6 +125,11 @@ impl Started {
             });
         }
     }
+}
+
+/// The desktop app's key, which it opens every page with, made the first time an app asks.
+pub fn app_key() -> Result<String, String> {
+    auth::app_key_at(&state_root(&home()?).join(APP_KEY_FILE))
 }
 
 fn home() -> Result<PathBuf, String> {

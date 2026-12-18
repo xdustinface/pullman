@@ -498,6 +498,7 @@ extra_patterns = ["java detekt.jar"]
 - No board may be called `machine`, since its personal file would be this one.
 - The host reads the file on every request, so an edit shows without a restart.
 - The host never writes this file. It stays yours to edit by hand, and what the host changes goes to its own state (see below).
+- A file that lists no pools and no processes reads nothing, as if it were missing.
 
 ### How many lanes builds may use
 
@@ -517,6 +518,17 @@ Two host endpoints serve this, both POSTs with a JSON body. Like every POST to t
 | `/host/api/reprioritize` | `{"pool": "build", "pid": 4242, "arrival": 1766000000, "priority": "high"}` | A `message`. `arrival` must be the waiter's own, so a reused pid is never moved. |
 
 An unknown pool answers `404`, a count or priority the pool cannot take `400`, and a change that could not be made `409`. `/host/api/machine` lists every lane pool under `lanes`, with its `dir`, current count (`lanes`), `max`, `min`, `agents`, and `others`: the pids of live holds the host did not write.
+
+### Only in the desktop app: `[desktop]`
+
+```toml
+[desktop]
+only = true
+```
+
+With `only = true`, Pullman's page opens only in the desktop app, on a board on its own, under the host and in a repo's own window. A browser gets a short page saying so, with how to change it. Only the page is refused: the API still answers its token, so `pullman context`, the plugin and `POST /api/session` work as before. Every board and the host read it when the page is asked for, so an edit counts without a restart. It is off by default, and a file that is not valid TOML leaves it off.
+
+The app proves itself with a key it keeps in `.app-key` under the state root, readable by you only. It opens each window's first page with `app=<key>` beside the token, and the server swaps the key for a cookie of its own, as it swaps the token. This keeps a browser from opening the page by accident. It does not stop you on purpose: you hold the token and the key file anyway.
 
 ### Running a command in a lane: `pullman lane`
 
