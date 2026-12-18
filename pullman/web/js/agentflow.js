@@ -62,6 +62,14 @@ const flowName = r => agentCap(String(r.name || "workflow").replace(/[-_]+/g, " 
 const flowReplaced = (r, m) => m.runs.slice(m.runs.indexOf(r) + 1).some(x => x.name === r.name);
 /* The newest run still going, or undefined. */
 const flowLive = m => [...m.runs].reverse().find(r => r.status === "running");
+/* How far a run got in cycles, or "" for a run that counts none. */
+function flowCount(r) {
+  if (!flowIsConverge(r) || !r.steps.length) return "";
+  const cycle = flowCycle(r);
+  return r.status === "running" ? `cycle ${cycle} of ${Math.max(cycle, r.budget)}` : agentCount(cycle, "1 cycle", "# cycles");
+}
+/* How long a run took, counting on while it goes. */
+const flowTook = r => (r.status === "running" ? ageSpan(r.started - r.earlier, "", true) : esc(fmtShort(r.ended - r.started + r.earlier)));
 
 /* How a run is going, as `[headline, tone]`. The tones are `run`, `done`, `ask`, `bad` and `stopped`. */
 function flowHead(r, m) {
@@ -194,12 +202,19 @@ function flowButtons(r, v) {
     ? `<button class="rbtn tiny" data-agact="flowagain" data-run="${esc(r.run)}" title="Asks Claude to resume this run where it stopped">Carry on</button>` : "";
 }
 
-/* The card of one run. */
-function flowCardHTML(r, v) {
-  const [head, tone] = flowHead(r, v.m), converge = flowIsConverge(r), live = r.status === "running";
-  const cycle = flowCycle(r), step = flowStep(r), settled = tone === "done";
-  const count = !converge || !r.steps.length ? "" : live ? `cycle ${cycle} of ${Math.max(cycle, r.budget)}` : agentCount(cycle, "1 cycle", "# cycles");
-  const took = live ? ageSpan(r.started - r.earlier, "", true) : esc(fmtShort(r.ended - r.started + r.earlier));
+/* A run's head: how it is going, how far it got and how long it took. `mid` follows the
+   headline and `acts` ends the line. */
+function flowHeadHTML(r, m, mid, acts) {
+  const [head, tone] = flowHead(r, m), count = flowCount(r);
+  return `<div class="flowh">${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span class="flowhd">${esc(head)}</span>${mid}<span class="sp"></span>`
+    + `${count ? `<span class="flowm">${count}</span>` : ""}<span class="flowm">${flowTook(r)}</span>${acts}</div>`;
+}
+
+/* What a run's card holds under its head: the steps of the cycle in hand, the command
+   running now, then the findings and the earlier cycles as folded rows. */
+function flowBodyHTML(r, v) {
+  const converge = flowIsConverge(r), live = r.status === "running";
+  const cycle = flowCycle(r), step = flowStep(r), settled = flowHead(r, v.m)[1] === "done";
   const strip = !settled && r.phases.length && r.phases.length <= FLOW_STRIP_MAX
     ? `<div class="flowstrip">${flowPhases(r, cycle).map(p => `<div class="flowp ${p.s}">${flowPhaseGlyph(p)}<span><b>${esc(p.phase)}</b><i title="${esc(p.words)}">${esc(p.words)}</i></span></div>`).join("")}</div>` : "";
   const who = live && step && step.models.length ? step.models.join(" and ") : "";
@@ -230,9 +245,12 @@ function flowCardHTML(r, v) {
     rows.push(flowFoldRow(key, `<b>${agentCount(r.steps.length, "1 phase", "# phases")}</b><span class="r">${agentCount(r.steps.reduce((n, s) => n + s.agents, 0), "1 agent", "# agents")}</span>`));
     if (agentOpen(key, false)) rows.push(`<div class="flowsts">${flowPhases(r, 1).filter(p => p.step).map(flowStepHTML).join("")}</div>`);
   }
-  return `<div class="flowcard ${tone}"><div class="flowh">${flowHeadGlyph(tone)}<b>${esc(flowName(r))}</b><span class="flowhd">${esc(head)}</span><span class="sp"></span>`
-    + `${count ? `<span class="flowm">${count}</span>` : ""}<span class="flowm">${took}</span>${flowButtons(r, v)}</div>`
-    + `${strip}${now}${rows.length ? `<div class="flowrows">${rows.join("")}</div>` : ""}</div>`;
+  return `${strip}${now}${rows.length ? `<div class="flowrows">${rows.join("")}</div>` : ""}`;
+}
+
+/* The card of one run. */
+function flowCardHTML(r, v) {
+  return `<div class="flowcard ${flowHead(r, v.m)[1]}">${flowHeadHTML(r, v.m, "", flowButtons(r, v))}${flowBodyHTML(r, v)}</div>`;
 }
 
 /* The cards of the runs turn `t` started. */
