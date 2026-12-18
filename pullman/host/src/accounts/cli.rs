@@ -1,6 +1,6 @@
 //! Runs an agent's CLI for a few questions over its stdin and stdout, as `accounts/base.py`
-//! does. The CLI runs in a session of its own and is always killed with its whole process
-//! group, since an npm install runs the real binary as a child.
+//! does. The CLI runs in a process group of its own and is always killed with the whole group,
+//! since an npm install runs the real binary as a child.
 
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -70,7 +70,10 @@ impl Running {
             .env_clear()
             .envs(&call.env)
             .current_dir(&call.cwd)
-            .stdin(if talk { Stdio::piped() } else { Stdio::null() });
+            .stdin(if talk { Stdio::piped() } else { Stdio::null() })
+            // Never `pre_exec`, which makes `spawn` fork. macOS can abort the fork of a process
+            // with threads before it runs the CLI, and `spawn` reports that as a start.
+            .process_group(0);
         let merged_output = if merged {
             let (reader, writer) = io::pipe()?;
             command.stdout(writer.try_clone()?).stderr(writer);
@@ -79,15 +82,6 @@ impl Running {
             command.stdout(Stdio::piped()).stderr(Stdio::null());
             None
         };
-        // A session of its own, as Python's `start_new_session`, so its group can be killed.
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() == -1 {
-                    return Err(io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
         let mut child = command.spawn()?;
         // The command holds the write end of a merged pipe, which would keep it from ever ending.
         drop(command);
@@ -216,6 +210,7 @@ fn executable(path: &Path) -> bool {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use std::cell::Cell;
     use std::env;
     use std::fs;
     use std::process;
@@ -287,6 +282,31 @@ pub(super) mod tests {
             assert_eq!(running.output(), Ok("out\nerr".to_string()));
             assert_eq!(running.succeeded(deadline), Ok(ok));
         }
+    }
+
+    #[test]
+    fn a_cli_is_started_without_forking_the_host() {
+        thread_local! {
+            static FORKS: Cell<u32> = const { Cell::new(0) };
+        }
+        // Runs in the thread that forks, so a test beside this one is never counted.
+        extern "C" fn count() {
+            FORKS.set(FORKS.get() + 1);
+        }
+        assert_eq!(unsafe { libc::pthread_atfork(Some(count), None, None) }, 0);
+        let call = Call {
+            argv: vec!["/bin/sh".into(), "-c".into(), "echo out".into()],
+            env: HashMap::from([("PATH".to_string(), "/bin".to_string())]),
+            cwd: env::temp_dir(),
+        };
+        let deadline = Instant::now() + Duration::from_secs(60);
+        for running in [
+            Running::start(&call, &[], false, deadline),
+            Running::start_merged(&call, &[], deadline),
+        ] {
+            assert_eq!(running.unwrap().output(), Ok("out".to_string()));
+        }
+        assert_eq!(FORKS.get(), 0);
     }
 
     #[test]
