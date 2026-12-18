@@ -42,12 +42,13 @@ function upnextData() {
 /* Reads the view's backlog and draws the stack. One asked for while a read runs follows it,
    since the running read may predate what the new one is for, such as a countdown's `sends_at`. */
 async function upnextLoad() {
+  const v = AGENT_VIEW;
   const subject = upnextSubject();
   if (!subject) return;
   if (UPNEXT_LOADING) { UPNEXT_AGAIN = true; return; }
   UPNEXT_LOADING = true;
   try {
-    await loadBacklog(subject);
+    v.upWhy = await loadBacklog(subject);
   } finally {
     UPNEXT_LOADING = false;
   }
@@ -152,6 +153,7 @@ function upnextDraw(v) {
   const steer = v.m.queued.map(q => [q.text, q.item]).concat(v.queued.map(text => [text, null]));
   const total = steer.length + items.length;
   const subject = upnextSubject();
+  const why = subject && !data ? v.upWhy : "";
   if (v.upEdit && !items.some(i => i.id === v.upEdit)) v.upEdit = null;
   // An edit hides the countdown, so the top prompt must not go by itself, also when a turn ends during it.
   if (data && data.sends_at && v.upEdit) {
@@ -166,11 +168,12 @@ function upnextDraw(v) {
   }
   const shown = box.querySelector("[data-upedit]");
   const editing = !!shown && shown.closest("[data-up]").dataset.up === v.upEdit;
-  box.hidden = !total && !sent.length;
+  box.hidden = !total && !sent.length && !why;
   if (box.hidden || editing) return upnextTicking(data, v);
   const open = v.upOpen || items.findIndex(i => i.id === v.upEdit) > 0;
   let html = `<div class="upnh"><b>Up next</b>`
-    + (total ? `<span class="cnt">${total}</span>` : `<span class="tip">Nothing waiting. ${esc(shortcutLabel("queue"))} in the box adds a prompt here</span>`)
+    + (total ? `<span class="cnt">${total}</span>` : why ? "" : `<span class="tip">Nothing waiting. ${esc(shortcutLabel("queue"))} in the box adds a prompt here</span>`)
+    + (why ? `<span class="held">${esc(why)}</span>` : "")
     + (items.length && data.held ? `<span class="held">Held. Nothing goes until you send it</span>` : "")
     + `<span class="sp"></span>`
     + (sent.length ? `<button class="uplink${v.upSent ? " on" : ""}" data-agact="up-sent">${v.upSent ? "Hide sent" : `Sent (${sent.length})`}</button>` : "")
@@ -342,6 +345,8 @@ function mountUpnext(v) {
   v.upOpen = false;
   v.upSent = false;
   v.upEdit = null;
+  // Why the last read of the backlog failed, or "".
+  v.upWhy = "";
   box.addEventListener("input", ev => { if (ev.target.matches("[data-upedit]")) upnextFit(ev.target); });
   const clear = () => box.querySelectorAll(".dropb, .dropa, .drag").forEach(r => r.classList.remove("dropb", "dropa", "drag"));
   box.addEventListener("dragstart", ev => {

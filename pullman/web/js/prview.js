@@ -1749,7 +1749,8 @@ function labelBacklogToggle() {
   const queued = BACKLOG_DATA && BACKLOG_SUBJECT === subject
     ? BACKLOG_DATA.items.length
     : backlogCount(subject);
-  if (inAgent && BACKLOG_SUBJECT === subject && queued !== backlogCount(subject)) upnextLoad();
+  // A read that failed left no backlog, so it is tried again on each poll.
+  if (inAgent && (upnextData() ? queued !== backlogCount(subject) : !UPNEXT_LOADING)) upnextLoad();
   const count = queued ? ` (${queued})` : "";
   toggle.textContent = pane.hidden ? `Show backlog${count}` : `Hide backlog${count}`;
   toggle.title = "Prompts queued for this session, in the order they will be sent.";

@@ -1767,6 +1767,25 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     && !el("pv-backlog-toggle").classList.contains("inagent"), posted);
 
   BACKLOG_DATA = null;
+  loads = 0;
+  let why = "the backlog could not be read (409)";
+  loadBacklog = async subject => {
+    loads += 1;
+    BACKLOG_SUBJECT = subject;
+    if (!why) BACKLOG_DATA = { items: [{ id: "a", prompt: "update the docs" }], sent: [], held: false, sends_at: null };
+    return why;
+  };
+  box.listeners = {};
+  mount("claude", []);
+  await settled();
+  check("a backlog that cannot be read says why in Up next, after one read",
+    !el("agv-upnext").hidden && text(stack()) === `Up next ${why}` && loads === 1, [loads, text(stack())]);
+  why = "";
+  labelBacklogToggle();
+  await settled();
+  check("and the next poll reads it again", loads === 2 && text(stack()).startsWith("Up next 1 Hold"), [loads, text(stack())]);
+
+  BACKLOG_DATA = null;
   const before = PRVIEW;
   PRVIEW = "work:nocard";
   box.listeners = {};
