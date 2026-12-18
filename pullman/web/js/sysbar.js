@@ -47,6 +47,8 @@ let ACCOUNTS_DRAWN = "";
 
 // The stopped repos the bar is starting, each opened once the host lists it running.
 const STARTING = new Set();
+// The stopped repos whose own window is open and waits for their board to run.
+const POPPING = new Set();
 
 // Which repos Needs you lists, `this` or `all`. A window of one repo starts on its own, and each
 // kind of window keeps its own choice, since a browser's windows share their storage.
@@ -596,24 +598,24 @@ async function showOnBar(name, shown) {
 }
 
 /* Starts stopped repo `name` through the host and calls `then` once the host lists it running.
+   Resolves to whether it called `then`. It does not while a start is already under way or when
+   the board never runs.
    The bar marks it starting meanwhile, and a failure says why in a toast. */
 async function whenRunning(name, then) {
-  if (STARTING.has(name)) return;
+  if (STARTING.has(name)) return false;
   STARTING.add(name);
   drawSysbar();
-  const failed = why => { STARTING.delete(name); drawSysbar(); toast(why, null, true); };
+  const failed = why => { STARTING.delete(name); drawSysbar(); toast(why, null, true); return false; };
   try {
     const res = await fetchWithin(`${HOSTED.root}host/api/start`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
     }, POLL_TIMEOUT_MS);
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
-      failed(body.error || `${name} could not be started (${res.status})`);
-      return;
+      return failed(body.error || `${name} could not be started (${res.status})`);
     }
   } catch (err) {
-    failed(`${name} could not be started: ${err}`);
-    return;
+    return failed(`${name} could not be started: ${err}`);
   }
   for (const until = Date.now() + START_WAIT_MS; Date.now() < until;) {
     await readBoards();
@@ -621,11 +623,11 @@ async function whenRunning(name, then) {
       STARTING.delete(name);
       drawSysbar();
       then();
-      return;
+      return true;
     }
     await new Promise(r => setTimeout(r, START_POLL_MS));
   }
-  failed(`${name} did not start within ${START_WAIT_MS / 1000} seconds. Its output is in .host/${name}.log under the state root.`);
+  return failed(`${name} did not start within ${START_WAIT_MS / 1000} seconds. Its output is in .host/${name}.log under the state root.`);
 }
 
 /* Shows repo `name`, on the view `hash` names when given. A stopped one is started first,
@@ -688,8 +690,16 @@ function popOut(name, hash = "") {
   if (!FIXTURE && board && !board.running) {
     // A browser opens a window only during the click, so it opens now and loads the board once it runs.
     const win = shellWindows() ? null : window.open("", windowName(name), "popup");
+    if (!win) return whenRunning(name, () => popOut(name, hash));
+    // A second click gets the same window back, which the first one loads.
+    if (POPPING.has(name)) return;
+    POPPING.add(name);
     const load = () => { win.location.href = repoUrl(name, `?window=pinned${hash && `#${hash}`}`); win.focus(); };
-    return whenRunning(name, win ? load : () => popOut(name, hash));
+    // A window left blank because the board never ran is closed again.
+    return whenRunning(name, load).then(ran => {
+      POPPING.delete(name);
+      if (!ran && !win.closed) win.close();
+    });
   }
   const shell = shellWindows();
   if (shell) {
