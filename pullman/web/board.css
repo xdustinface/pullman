@@ -1495,6 +1495,8 @@ div.agworkh:hover { background: none; }
 .agview .upr .n { font: 10.5px/20px var(--mono); color: var(--faint); text-align: right; }
 .agview .upr .tx { min-width: 0; padding: 0 4px; margin: 0 -4px; border-radius: 4px; font-size: 13px; line-height: 20px; color: var(--ink);
   white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A line with a file chip is taller, so it moves up to stay level with the row's mark. */
+.agview .upr .tx:has(> .filechip) { margin-top: -2px; line-height: 24px; }
 .agview .upr.q .tx { cursor: text; }
 .agview .upr.q .tx:hover { background: var(--surf3); }
 .agview .upr.st .tx { color: var(--ink2); }

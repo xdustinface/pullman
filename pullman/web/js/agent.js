@@ -1609,7 +1609,8 @@ function agentDraw(v) {
   agentDrawTasks(v);
   el("agv-stop").hidden = !busy;
   agentRenderHost(v);
-  if (!el("agv-in").held) el("agv-send").textContent = busy ? spec.busySend : "Send";
+  const held = el("agv-in").held;
+  if (!held || held.button !== el("agv-send")) el("agv-send").textContent = busy ? spec.busySend : "Send";
   el("agv-hint").hidden = asking;
   el("agv-hint").textContent = busy ? spec.busyHint : "↩ send · ⇧↩ new line";
   agentRenderUsage();

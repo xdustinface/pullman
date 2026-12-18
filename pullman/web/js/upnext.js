@@ -123,7 +123,7 @@ function upnextRow(item, at, data, v) {
   const bar = left != null ? `<span class="bar"></span>` : "";
   return `<div class="upr q${left != null ? " cd" : ""}" data-up="${id}" draggable="true">`
     + `<span class="grip" title="Drag to reorder">${UPNEXT_GRIP}</span><span class="n">${at + 1}</span>`
-    + `<div class="tx" data-agact="up-edit" data-id="${id}" title="Click to edit">${esc(item.prompt)}</div>`
+    + `<div class="tx" data-agact="up-edit" data-id="${id}" title="Click to edit">${chipPaths(esc(item.prompt))}</div>`
     + `<span class="end">${end}</span>${bar}</div>`;
 }
 
@@ -131,7 +131,7 @@ function upnextRow(item, at, data, v) {
 function upnextSentRow(item, v) {
   const t = upnextTurnOf(v.m, item);
   const when = item.sent_at ? agentStamp(item.sent_at) : "";
-  return `<div class="upr sent"><span class="grip"></span><span class="n">✓</span><div class="tx">${esc(item.prompt)}</div>`
+  return `<div class="upr sent"><span class="grip"></span><span class="n">✓</span><div class="tx">${chipPaths(esc(item.prompt))}</div>`
     + `<span class="end"><span class="hov"><button class="rbtn tiny" data-agact="up-restore" data-id="${esc(item.id)}"
       title="Back to the top of Up next">Put back</button></span>`
     + (t ? `<button class="uplink" data-agact="up-turn" data-key="${esc(t.id)}" title="Show this turn">Turn ${t.n}</button>` : "")
@@ -234,14 +234,16 @@ const upnextShort = text => (text.length > 48 ? `${text.slice(0, 46).trimEnd()}�
 async function upnextLater(v) {
   const box = el("agv-in");
   if (box.holdFor(el("agv-later"), () => agentAct("later"))) return;
-  const prompt = box.value.trim();
+  const taken = box.value, prompt = taken.trim();
   if (!prompt) { box.focus(); return; }
   if (!upnextSubject()) { toast("this session has no saved card, so it keeps no backlog", null, true); return; }
   BACKLOG_SUBJECT = upnextSubject();
   if (!await backlogPost({ action: "add", prompt })) return;
-  box.value = "";
+  // What the reader typed while the board answered stays.
+  if (box.value === taken) box.value = "";
   v.recall = null;
   agentKeepDraft();
+  agentRenderSkills();
   agentFitComposer();
   box.focus();
   const data = upnextData();
