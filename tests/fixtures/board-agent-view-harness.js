@@ -406,13 +406,135 @@ v = mount("claude", [
   E("turn.start", { turn: "z", at: 9000 }), E("message", { turn: "z", item: "uz", role: "user", text: "Go on", at: 9000 }),
   E("message", { turn: "z", item: "uz2", role: "user", text: "Agent \"<scan>\" completed", origin: "task", at: 9010 }),
   E("state", { state: "working" })]);
+const LINE = '<button class="agline';
+check("turns nobody sent fold into one line saying how many, what started them and the last report",
+  text(past()).includes("2 turns Claude started itself 1 background task, 1 wake-up · latest: Noted.")
+  && (past().match(/class="agturn agrun"/g) || []).length === 1 && !past().includes(LINE), past());
+agentAct("fold", { key: "run:k", open: "0" });
+check("an opened run shows a line per turn: when, what started it and what the agent reported",
+  /class="agline"[^>]*data-key="k"[^]*<span class="why">Task<\/span><span class="res">Pushed\.<\/span>/.test(past())
+  && /class="agline"[^>]*data-key="q"[^]*<span class="why">Woke up<\/span><span class="res">Noted\.<\/span>/.test(past()), past());
+agentAct("fold", { key: "k", open: "0" });
+agentAct("fold", { key: "q", open: "0" });
 check("a turn a background task started names the task's notice as its prompt",
   past().includes('<span class="ask">Background task: Monitor event: &quot;push&quot;: <code>PUSH-EXIT=0</code></span>'), past());
 check("a turn started with no notice says the agent started it", text(past()).includes("Claude started this turn on its own."), past());
+agentAct("fold", { key: "k", open: "1" });
+check("closing such a turn brings its line back", /class="agline"[^>]*data-key="k"/.test(past()) && /class="agturn open"/.test(past()), past());
 check("a notice that arrives during a turn shows as the task's own row",
   /class="agrow user peer"><span class="at"><span><b>Task<\/b>/.test(open())
   && open().includes('<div class="from"><b>Background task</b><span>sent while it worked</span></div><div class="txt">Agent &quot;&lt;scan&gt;&quot; completed</div>'), open());
 check("Up never brings back a background task's notice", agentSentTexts(v).join("|") === "Go on", agentSentTexts(v));
+
+// --- runs of turns nobody sent -----------------------------------------------------
+// A turn Claude started itself: a task's `notice` or nothing, a step, its report, its cost.
+const woke = (id, at, report, more = {}) => [
+  E("turn.start", { turn: id, at }),
+  ...(more.notice ? [E("message", { turn: id, item: `u${id}`, role: "user", text: more.notice, origin: "task", at })] : []),
+  E("tool.start", { turn: id, item: `c${id}`, kind: "command", title: `check ${id}`, at }),
+  E("tool.end", { turn: id, item: `c${id}`, kind: "command", title: `check ${id}`, status: "completed", exit_code: 0, at: at + 1 }),
+  ...(report == null ? [] : [said(id, `r${id}`, report, at + 2)]),
+  ...(more.free ? [] : [E("usage", { turn: id, cost_usd: 0.1, at: at + 2 })]),
+  E("turn.end", Object.assign({ turn: id, status: more.status || "completed", at: at + 3 }, more.error ? { error: more.error } : {})),
+];
+const asked = (id, at, words) => [E("turn.start", { turn: id, at }), E("message", { turn: id, item: `u${id}`, role: "user", text: words, at }),
+  said(id, `r${id}`, "Done.", at + 1), E("turn.end", { turn: id, status: "completed", at: at + 2 })];
+const count = (html, what) => html.split(what).length - 1;
+SEQ = 0;
+v = mount("claude", [
+  ...asked("u", 10000, "Watch it"),
+  ...woke("w1", 10100, "No change. Builds compile."),
+  ...woke("w2", 10200, "no change", { free: true }),
+  ...woke("w3", 10300, "**No change.** Still waiting."),
+  ...woke("w4", 10400, "- Uploaded `v1`.\nMore below.", { notice: 'Background command "Upload <b>" completed (exit code 0)' }),
+  ...woke("w5", 10500, "No change!"),
+  E("state", { state: "idle" })]);
+check("the run that reaches the newest turn sits with it and keeps its last three lines in sight",
+  !past().includes("agrun") && text(open()).includes("5 turns Claude started itself 4 wake-ups, 1 finished command 5 tools · $0.40 Show 2 earlier")
+  && count(open(), LINE) === 3 && !text(open()).includes("Builds compile") && !text(open()).includes("latest:"), text(open()));
+check("a run adds up its tools and what its turns cost", open().includes('<span class="facts">5 tools · $0.40</span></button><div class="aglines">'), open());
+check("a line leads with the task's name, escaped, and shows the report's first line without its list mark",
+  open().includes('<span class="why">Command</span><span class="res"><span class="of">Upload &lt;b&gt;:</span> Uploaded <code>v1</code>.</span>')
+  && !open().includes("<b>") && !text(open()).includes("More below"), open());
+check("a line carries no handler of its own", !/\son\w+=/.test(open()), open());
+agentAct("fold", { key: "run:w1", open: "0" });
+check("an opened run folds turns in a row that open with the same sentence, whatever its case or emphasis",
+  count(open(), 'class="agline same"') === 1 && !text(open()).includes("Show 2 earlier")
+  && text(open()).includes(`3 times No change. until ${fmtClock(10300)} 3 tools · $0.20`) && !text(open()).includes("Builds compile"), text(open()));
+check("a turn that reports the same alone keeps its own line", /data-key="w5"[^]*<span class="res">No change!<\/span>/.test(open()), open());
+agentAct("fold", { key: "same:w1", open: "0" });
+check("the folded turns open to a line each", text(open()).includes("No change. Builds compile.") && count(open(), LINE) === 6, text(open()));
+agentEvents(woke("w6", 10600, "No change!"));
+check("what the reader opened stays open as another turn joins the run",
+  text(open()).includes("6 turns Claude started itself") && text(open()).includes("No change. Builds compile.")
+  && text(open()).includes(`2 times No change! until ${fmtClock(10600)}`), text(open()));
+agentEvents([E("turn.start", { turn: "w7", at: 10700 })]);
+check("a turn that has only begun leaves the run above it as it was", past().includes("agrun") && text(past()).includes("No change. Builds compile."), text(past()));
+agentEvents([E("tool.start", { turn: "w7", item: "cw7", kind: "command", title: "check w7", at: 10701 })]);
+check("a running turn nobody sent is the run's last entry, drawn open",
+  !past().includes("agrun") && text(open()).includes("7 turns Claude started itself")
+  && /class="agturn cur open"[^]*Claude started this turn on its own\./.test(open()) && open().includes(`<span class="mono">to now</span>`), open());
+
+// What has to stay in sight does, and what stopped short says so.
+SEQ = 0;
+v = mount("claude", [
+  ...asked("u", 20000, "Watch it"),
+  ...woke("a1", 20100, "Fine."),
+  ...woke("a2", 20200, "Fine."),
+  E("approval.request", { request: "r2", turn: "a2", item: "ca2", kind: "command", title: "git push", cwd: "/w", choices: ["accept", "decline"], at: 20204 }),
+  ...woke("a3", 20300, "Fine."),
+  ...woke("a4", 20400, "Partial.", { status: "failed", error: "rate limited" }),
+  ...woke("a5", 20500, null),
+  E("turn.start", { turn: "y", at: 20600 }), E("message", { turn: "y", item: "uy", role: "user", text: "ok", at: 20600 }),
+  E("state", { state: "waiting_approval" })]);
+check("a folded run keeps the turn that waits on the reader in sight, with its request",
+  text(past()).includes("5 turns Claude started itself 5 wake-ups · 1 failed 5 tools · $0.50 Show 4 earlier")
+  && /class="agturn open"[^]*data-agact="approve"/.test(past()) && !past().includes(LINE), past());
+agentAct("fold", { key: "run:a1", open: "0" });
+check("a turn that failed says so on its line, in the colour of a failure",
+  /class="agline bad"[^>]*data-key="a4"[^]*<span class="res">Failed: rate limited<\/span>/.test(past()), past());
+check("a turn without a report says so", /data-key="a5"[^]*<span class="res">No report\.<\/span>/.test(past()), past());
+check("the turn in sight keeps the same reports around it apart", !past().includes("agline same"), past());
+
+// A message from another session is somebody's, so it splits a run and keeps its card.
+SEQ = 0;
+v = mount("claude", [
+  ...woke("p1", 30000, "One."),
+  E("turn.start", { turn: "p2", at: 30100 }),
+  E("message", { turn: "p2", item: "up2", role: "user", text: '<cross-session-message from="x" from-name="lead">status?</cross-session-message>', at: 30100 }),
+  said("p2", "rp2", "All good.", 30101), E("turn.end", { turn: "p2", status: "completed", at: 30102 }),
+  ...woke("p3", 30200, "Two."),
+  ...asked("p4", 30300, "thanks")]);
+check("a message from another session splits a run and keeps its card",
+  !past().includes("agrun") && count(past(), LINE) === 2 && text(past()).includes("lead: status?"), past());
+
+SEQ = 0;
+v = mount("codex", [...woke("x1", 40000, "One."), ...woke("x2", 40100, "Two."), ...asked("x3", 40200, "go")]);
+check("Codex has no turns of its own making, so a turn without a prompt keeps its card",
+  !past().includes("agrun") && !past().includes(LINE) && count(text(past()), "No prompt recorded.") === 2, text(past()));
+
+SEQ = 0;
+v = mount("claude", [...asked("u", 50000, "Watch it"), ...woke("s1", 50100, "No change."), ...woke("s2", 50200, "No change."), ...asked("y", 50300, "thanks"),
+  ...asked("y2", 50400, "bye")]);
+agentAct("task-show", { item: "cs1" });
+check("showing a step opens the run, the folded turns and the turn it sits in",
+  /data-key="run:s1" data-open="1"/.test(past()) && /data-key="same:s1" data-open="1"/.test(past()) && /data-key="s1" data-open="1"/.test(past())
+  && /data-key="s2" data-open="0"/.test(past()) && text(past()).includes("check s1"), past());
+
+SEQ = 0;
+v = mount("claude", [...asked("u", 60000, "Watch it"), ...Array.from({ length: 300 }, (_, i) => woke(`m${i}`, 60100 + i * 10, `Update ${i}.`)).flat(),
+  ...asked("y", 70000, "thanks"), ...asked("y2", 70100, "bye")]);
+check("a long run draws as its one line, with no turn built behind it",
+  count(past(), 'class="agturn agrun"') === 1 && !past().includes(LINE) && text(past()).includes("300 turns Claude started itself 300 wake-ups · latest: Update 299."),
+  text(past()).slice(0, 300));
+
+location.search = "?fixture=1&watch=1";
+mountAgentView(el("pv-term"), makeAgentFixture("claude"));
+check("the fixture's watch folds into two runs around the question asked between them",
+  count(past() + open(), 'class="agturn agrun"') === 2 && text(past()).includes("11 turns Claude started itself 7 wake-ups, 3 background tasks, 1 finished command · latest: Both iOS tests")
+  && text(open()).includes("12 turns Claude started itself 8 wake-ups, 3 background tasks, 1 finished command 15 tools · $1.80 Show 9 earlier")
+  && count(open(), LINE) === 3, text(past() + open()));
+location.search = "?fixture=1";
 
 // --- a turn read back from history ----------------------------------------------
 SEQ = 0;

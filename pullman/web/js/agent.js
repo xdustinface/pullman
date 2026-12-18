@@ -44,6 +44,18 @@ const AGENT_SENT_LINES = 4;
 const AGENT_PAUSE = 240;
 // A finished stretch of work shows this many of its first notes and of its last ones.
 const AGENT_WORK_EDGE = 2;
+// The newest run of turns nobody sent keeps this many of its last lines in sight.
+const AGENT_RUN_KEEP = 3;
+// What started a turn nobody sent: its word on the turn's line, then how a run counts it.
+const AGENT_CAUSES = {
+  command: ["Command", "1 finished command", "# finished commands"],
+  agent: ["Agent", "1 finished agent", "# finished agents"],
+  workflow: ["Workflow", "1 finished workflow", "# finished workflows"],
+  task: ["Task", "1 background task", "# background tasks"],
+  own: ["Woke up", "1 wake-up", "# wake-ups"],
+};
+// Claude's notice that a background task ended: which kind, its name, then how it went.
+const AGENT_TASK_NOTICE = /^(Background command|Agent|Dynamic workflow) "(.*)" (completed|finished|failed|was stopped|is waiting)\b/;
 // Matched at the start only, so a person quoting the tag mid-sentence is untouched. A message
 // that arrived mid-turn is replayed as the bare tag, without the sentence before it.
 const AGENT_PEER_LEAD = /^\s*(?:Another Claude session sent a message:\s*)?<(?:cross-session-message|teammate-message|agent-message)\b/;
@@ -727,11 +739,41 @@ function agentAuto(t, spec) {
   return spec === AGENT_SPECS.claude && !!first && first.t !== "user";
 }
 
+/* What started a turn nobody sent, as `{ kind, name, bad }`. `kind` is a key of `AGENT_CAUSES`.
+   Only a notice in Claude's own words names its task, so any other one is a plain task. */
+function agentCause(t) {
+  if (!t.prompt) return { kind: "own", name: "", bad: false };
+  const found = AGENT_TASK_NOTICE.exec(t.prompt.text.split("\n")[0]);
+  if (!found) return { kind: "task", name: "", bad: false };
+  const kind = { "Background command": "command", Agent: "agent", "Dynamic workflow": "workflow" }[found[1]];
+  return { kind, name: found[2], bad: found[3] === "failed" || found[3] === "was stopped" };
+}
+
+/* The first line of the last thing the agent said in turn `t`, without the mark of a
+   heading, a list or a quote, or "". */
+function agentReport(t) {
+  const said = t.items.filter(i => i.t === "msg" && String(i.text || "").trim()).at(-1);
+  const line = said ? said.text.trim().split("\n")[0] : "";
+  return line.replace(/^(#{1,6}|[-*+>])\s+/, "");
+}
+
+/* The sentence turn `t`'s report opens with, as plain text, or "". */
+function agentOpening(t) {
+  return agentReport(t).replace(/\*\*|`/g, "").split(/(?<=[.!?:])\s/)[0];
+}
+
 /* A turn's facts for its line: its tools, how long it took and what it cost. */
 function agentTurnFacts(t) {
   return [agentCount(agentToolCount(t), "1 tool", "# tools"),
     t.status === "running" ? "running" : agentDur(t.end - t.at), agentTurnSpend(t)].filter(Boolean).join(" · ");
 }
+
+/* Whether turn `t` runs or waits on the reader. */
+const agentActive = (t, m) => t.status === "running" || agentPending(m).some(r => r.turn === t.id);
+
+/* Whether turn `t` has to stay in sight wherever it sits: it is active, or a workflow's card
+   hangs under it. */
+const agentInSight = (t, m) => agentActive(t, m) || m.runs.some(r => r.after === t.id);
 
 /* A turn's prompt for its line, with its skill as a token. A folded turn cuts each path to
    its file name, which is what tells one prompt from another. An open turn links each path
@@ -758,12 +800,16 @@ function agentTurnAsk(t, spec, open) {
    The newest two turns start unfolded, so a follow-up leaves the answer before it in sight.
    So does the turn holding the approval card, since a subagent can ask in a turn that has
    ended. An open turn's line is no `<button>`, since its
-   prompt holds links and text to select. A turn with nothing more to show than its line has no fold. */
+   prompt holds links and text to select. A turn with nothing more to show than its line has no fold.
+   A turn nobody sent folds to `agentLineHTML` instead, and starts folded unless it is active. */
 function agentTurnHTML(t, m, spec, current) {
-  const bare = !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
+  const auto = agentAuto(t, spec);
+  const bare = !auto && !agentTurnItems(t, m).length && !t.notes.length && !(t.prompt && agentLong(t.prompt.text));
   const last = agentApprovals(m).at(-1);
   const at = m.turns.indexOf(t);
-  const open = bare || agentOpen(t.id, at >= m.turns.length - 2 || (last && last.turn === t.id), t.items);
+  const dflt = auto ? agentActive(t, m) : at >= m.turns.length - 2 || (last && last.turn === t.id);
+  const open = bare || agentOpen(t.id, dflt, t.items);
+  if (auto && !open) return agentLineHTML(t, m);
   const tag = open ? "div" : "button";
   const fold = bare ? "" : `${open ? ` role="button" tabindex="0"` : ""} data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"`;
   const files = agentFiles(t);
@@ -779,6 +825,101 @@ function agentTurnHTML(t, m, spec, current) {
     + `<span class="what"><span class="ask">${agentTurnAsk(t, spec, open)}</span>${got ? `<span class="got">${got}</span>` : ""}</span>`
     + `<span class="facts">${esc(facts)}${files.length ? `<span class="files">${esc(files.join(", "))}</span>` : ""}</span></${tag}>`
     + `${body ? `<div class="tbody">${body}</div>` : ""}</div>`;
+}
+
+/* A folded turn nobody sent, as one line: when, what started it, the first line of what the
+   agent reported, and its facts. A task's name leads the report when the notice gave one. */
+function agentLineHTML(t, m) {
+  const cause = agentCause(t);
+  const short = agentStoppedShort(t);
+  const report = agentReport(t);
+  const behind = agentTurnTasks(t, m);
+  const name = cause.name ? `<span class="of">${esc(cause.name)}:</span> ` : "";
+  const still = behind.length ? `<span class="agbehind">${checkGlyph("running")}${esc(agentTaskWords(behind))} still working</span> ` : "";
+  return `<button class="agline${short || cause.bad ? " bad" : ""}" data-agact="fold" data-key="${esc(t.id)}" data-open="0">`
+    + `<span class="chev">›</span><span class="tm">${agentStamp(t.at)}</span><span class="why">${esc(AGENT_CAUSES[cause.kind][0])}</span>`
+    + `<span class="res">${still}${name}${short ? esc(short) : report ? mdInline(report, false) : "No report."}</span>`
+    + `<span class="facts">${esc(agentTurnFacts(t))}</span></button>`;
+}
+
+/* The tools and the cost of the turns `run`, added up. A plan's limits do not add up, so a
+   run without costs shows its tools alone. */
+function agentRunFacts(run) {
+  const paid = run.filter(t => t.cost != null);
+  const tools = run.reduce((n, t) => n + agentToolCount(t), 0);
+  return [tools ? agentCount(tools, "1 tool", "# tools") : "",
+    paid.length ? `$${paid.reduce((n, t) => n + t.cost, 0).toFixed(2)}` : ""].filter(Boolean).join(" · ");
+}
+
+/* An opened run's turns, each drawn by `one`. Turns in a row whose reports open with the same
+   sentence said nothing new, so they fold into one line with their count. A turn that stopped
+   short, has no report or has to stay in sight never joins them. */
+function agentSameHTML(run, m, one) {
+  const groups = [];
+  for (const t of run) {
+    const alone = agentInSight(t, m) || agentStoppedShort(t);
+    const key = alone ? "" : agentOpening(t).replace(/[.!?:]$/, "").toLowerCase();
+    const last = groups.at(-1);
+    if (key && last && last.key === key) last.turns.push(t);
+    else groups.push({ key, turns: [t] });
+  }
+  return groups.map(({ turns }) => {
+    if (turns.length === 1) return one(turns[0]);
+    const key = `same:${turns[0].id}`;
+    const open = agentOpen(key, false, turns.flatMap(t => t.items));
+    return `<button class="agline same${open ? " open" : ""}" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}">`
+      + `<span class="chev">›</span><span class="tm">${agentStamp(turns[0].at)}</span><span class="why">${turns.length} times</span>`
+      + `<span class="res">${esc(agentOpening(turns[0]))}<span class="till">until ${esc(fmtClock(turns.at(-1).at))}</span></span>`
+      + `<span class="facts">${esc(agentRunFacts(turns))}</span></button>`
+      + (open ? `<div class="aglines in">${turns.map(one).join("")}</div>` : "");
+  }).join("");
+}
+
+/* The turns nobody sent between two that somebody did. One is its own line. More fold into
+   one line saying how many, what started them and what the last one reported. The run that
+   reaches the newest turn keeps its last lines in sight, since that is where the session stands. */
+function agentRunHTML(run, v) {
+  const { m, spec } = v;
+  const cur = agentCurrent(m);
+  const one = t => agentTurnHTML(t, m, spec, t === cur) + flowsAfter(t, v);
+  if (run.length === 1) return `<div class="aglines">${one(run[0])}</div>`;
+  const key = `run:${run[0].id}`;
+  const open = agentOpen(key, false, run.flatMap(t => t.items));
+  const first = run[0], last = run.at(-1);
+  // A turn that has only begun may yet join the run, so the run stays the newest until it is known.
+  const begun = m.turns[m.turns.indexOf(last) + 1] === cur && !cur.prompt && !cur.items.length;
+  const kept = last === cur || begun ? run.length - AGENT_RUN_KEEP : run.length;
+  const shown = open ? run : run.filter((t, i) => i >= kept || agentInSight(t, m));
+  const kinds = Object.keys(AGENT_CAUSES).map(k => [run.filter(t => agentCause(t).kind === k).length, k]).filter(([n]) => n)
+    .sort((a, b) => b[0] - a[0]).map(([n, k]) => agentCount(n, AGENT_CAUSES[k][1], AGENT_CAUSES[k][2])).join(", ");
+  const failed = run.filter(t => t.status === "failed").length;
+  const behind = run.flatMap(t => agentTurnTasks(t, m));
+  const report = agentReport(last);
+  const got = esc(kinds) + (failed ? ` · <span class="bad">${failed} failed</span>` : "")
+    + (behind.length ? ` · <span class="agbehind">${checkGlyph("running")}${esc(agentTaskWords(behind))} still working</span>`
+      : !shown.length && report ? ` · latest: ${mdInline(report, false)}` : "");
+  const until = last.status === "running" ? "to now" : `to ${fmtClock(last.end != null ? last.end : last.at)}`;
+  const more = run.length - shown.length;
+  return `<div class="agturn agrun${open ? " open" : ""}">`
+    + `<button class="trow" data-agact="fold" data-key="${esc(key)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
+    + `<span class="n">${agentStamp(first.at)}<span class="mono">${esc(until)}</span></span>`
+    + `<span class="what"><span class="ask">${run.length} turns ${esc(spec.name)} started itself</span><span class="got">${got}</span></span>`
+    + `<span class="facts">${esc(agentRunFacts(run))}</span></button>`
+    + (shown.length ? `<div class="aglines">`
+      + (more ? `<button class="agmore" data-agact="fold" data-key="${esc(key)}" data-open="0">Show ${more} earlier</button>` : "")
+      + (open ? agentSameHTML(run, m, one) : shown.map(one).join("")) + `</div>` : "") + `</div>`;
+}
+
+/* The conversation's turns in order as stretches: one turn somebody sent, or a run of turns
+   nobody did. */
+function agentStretches(m, spec) {
+  const out = [];
+  for (const t of m.turns) {
+    const last = out.at(-1);
+    if (last && agentAuto(t, spec) && agentAuto(last[0], spec)) last.push(t);
+    else out.push([t]);
+  }
+  return out;
 }
 
 /* The words a decision button carries. A session-wide yes names what it covers. */
@@ -1467,14 +1608,13 @@ function agentDraw(v) {
     bar.dataset.html = html;
   }
   // Finished turns sit above the open one in the same scroller, so they show only when
-  // the reader scrolls back up.
+  // the reader scrolls back up. A run that reaches the open turn stays whole beside it.
   const cur = agentCurrent(m);
-  const past = m.turns.filter(t => t !== cur);
+  const stretches = agentStretches(m, spec).map(s => (agentAuto(s[0], spec) ? agentRunHTML(s, v)
+    : agentTurnHTML(s[0], m, spec, s[0] === cur) + flowsAfter(s[0], v)));
   // The notes from before the first turn come first.
-  el("agv-pastcol").innerHTML = m.notes.map(agentNotice).join("")
-    + past.map(t => agentTurnHTML(t, m, spec, false) + flowsAfter(t, v)).join("");
-  el("agv-col").innerHTML = (cur ? agentTurnHTML(cur, m, spec, true) + flowsAfter(cur, v) : "")
-    + m.held.map(agentNotice).join("");
+  el("agv-pastcol").innerHTML = m.notes.map(agentNotice).join("") + stretches.slice(0, -1).join("");
+  el("agv-col").innerHTML = stretches.slice(-1).join("") + m.held.map(agentNotice).join("");
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the answers are the only way on.
   // It stays while the reader types in it, so their next keys never pick an answer.

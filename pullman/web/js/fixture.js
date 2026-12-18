@@ -951,7 +951,8 @@ function makeFixture(calm) {
 /* Pull request 431's session driven by `agent` (`claude` or `codex`): two finished
    turns, and a third stopped on an approval and a question. With `&flow=1` the third is a
    `/converge` whose run goes on, and with `&flow=done` the run has ended. With `&tasks=1`
-   the third starts two agents and a command in the background, and one agent is back. */
+   the third starts two agents and a command in the background, and one agent is back. With
+   `&watch=1` the third leaves Claude to watch a release, and it wakes itself 23 times. */
 function makeAgentFixture(agent) {
   const codex = agent === "codex";
   const NOW = Date.parse("2026-07-26T14:32:10+10:00") / 1000;
@@ -1095,6 +1096,61 @@ function makeAgentFixture(agent) {
     end(clock + 1, 0.04, 57000);
     clock = NOW - 40;
     ev("tool.start", { turn: "t3", item: next(), kind: "tool", title: "Read crates/sync/src/qrinfo.rs", parent: mnlist.item });
+    return { session, agent, events, model: "opus", models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"]], mode: { permission_mode: "acceptEdits" } };
+  }
+  if (!codex && new URLSearchParams(location.search).get("watch")) {
+    const checks = ["tail -n 20 /tmp/release-check.done", "just slots", "gh run list --branch release/2.4.0 --limit 5"];
+    // A turn Claude starts itself `ago` minutes back. A timer logs no notice, a task logs its own.
+    const woke = (ago, notice, report, steps = 1) => {
+      clock = NOW - ago * 60;
+      turn = `w${ago}`;
+      ev("state", { state: "working" });
+      ev("turn.start", { turn });
+      if (notice) ev("message", { turn, item: next(), role: "user", text: notice, origin: "task" });
+      checks.slice(0, steps).forEach(check => command(1, check, "", 1.5));
+      say(2, report, "final_answer");
+      end(clock + 1, 0.1 + 0.04 * steps, 60000);
+    };
+    const watch = "2.4.0 builds and test runs";
+    const expired = (ago, report) => woke(ago, watch, report);
+    start("t3", NOW - 76 * 60, "Cut the 2.4.0 release. Bump the versions, start the iOS and Android builds and both full test runs, then keep an eye on them until both builds are uploaded. Check every 5 minutes and stay quiet if nothing changed.");
+    command(8, "scripts/bump-version.sh 2.4.0", "", 2); command(6, "git push -u origin release/2.4.0", "", 3);
+    command(5, "just release-build ios android", "Command running in background with ID: b41xe.", 1);
+    command(4, "just test-all ios android", "Command running in background with ID: b7n2q.", 1);
+    say(9, "**2.4.0 is bumped to iOS 65 and Android 63**, and all four jobs are started:\n\n- the iOS and Android release builds\n- the full test run for each\n\n"
+      + "I'll check every 5 minutes and only speak up when something changes.", "final_answer");
+    end(clock + 1, 1.12, 58000);
+    woke(71, "", "No change. Both builds are compiling, and both test runs are waiting for a build slot.");
+    woke(66, "", "No change.");
+    expired(65, "No change. The watch on the four jobs expired with nothing new, so I restarted it.");
+    woke(61, "", "The Android build is done and signed. It won't go to Play's internal track until its full test run passes, and that run is still waiting for a build slot.", 2);
+    woke(56, "", "No change. The iOS build is compiling the shared core, which is slow on this machine.");
+    expired(55, "No change. The watch expired again, so I restarted it.");
+    woke(51, "", "No change.");
+    woke(49, "Background command \"Run the full Android test suite\" completed (exit code 0)",
+      "All 4,536 Android tests pass. Android 63 is on Play's internal track now, so internal testers get it within the hour.", 2);
+    woke(46, "", "**The iOS test run failed 2 of its 175 tests.** Build 64 passed both, so I'm running the two alone on the same commit to see whether they fail by themselves.\n\n"
+      + "1. **Onboarding walk-through:** the colour picker never appeared.\n2. **Tutorial:** timed out waiting for the map.", 3);
+    expired(45, "No change. The watch expired, so I restarted it.");
+    woke(41, "", "Both iOS tests that failed in the full run pass when run alone on the same commit. That points at the test machine being short of memory, not at the app.", 2);
+    start("t4", NOW - 38 * 60, "are those two test failures a real bug or just flaky? i dont want to ship if its real");
+    read(3, "ios/UITests/OnboardingTests.swift"); read(2, "ios/UITests/TutorialTests.swift");
+    command(4, "just test ios OnboardingTests TutorialTests --repeat 5", "Executed 10 tests, with 0 failures", 48);
+    say(6, "**They're flaky, not a bug in the app.** Both tests pass 5 times out of 5 alone, and both failed in the full run at the moment the machine ran out of free memory: "
+      + "three other builds were compiling beside it.\n\nI'll run the full suite once more when the build queue is empty, so the release still gets a clean run before it goes out.", "final_answer");
+    end(clock + 1, 0.61, 61000);
+    woke(36, "", "No change. The iOS archive is second in line for a build slot.");
+    expired(35, "No change. The watch expired again, so I restarted it.");
+    woke(31, "", "No change.");
+    woke(26, "", "The iOS archive has its build slot and is building.");
+    expired(25, "No change. The watch expired again, so I restarted it.");
+    woke(21, "", "No change. The archive is compiling.");
+    woke(16, "", "The iOS 65 build is finished and is uploading to TestFlight now. I confirmed it's the tester build, from commit `4ef4b85`, with a clean tree.", 3);
+    woke(14, "Background command \"Upload iOS 65 to TestFlight\" completed (exit code 0)", "iOS 65 is uploaded to TestFlight, and the release is tagged `v2.4.0-65`.", 2);
+    expired(13, "Nothing new since iOS 65 was uploaded and tagged. The watch had timed out, so I restarted it.");
+    woke(11, "", "No change. Build 65 is processed in TestFlight and not yet given to any tester group.");
+    woke(6, "", "No change.");
+    woke(1, "", "No change. Both builds are out, and the second full iOS test run is still waiting for an empty build queue.");
     return { session, agent, events, model: "opus", models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"]], mode: { permission_mode: "acceptEdits" } };
   }
   start("t3", NOW - 30 * 60, "CI's macOS job fails `header_sync_retries_after_stall`. Fix it, then push.");

@@ -1146,6 +1146,34 @@ button.seg:hover { background: var(--surf3); }
 .agturn .trow .facts { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; text-align: right; }
 .agturn .trow .facts .files { display: block; margin-top: 2px; }
 .agturn .tbody { padding: 14px 18px 4px 38px; border-top: 1px solid var(--line); }
+/* A turn nobody sent, folded to one line on the columns of a turn's line. Its report is the
+   ink, so a list of them reads as what happened. */
+.aglines { display: grid; margin: -2px 0 6px; }
+.agline { display: grid; grid-template-columns: 16px 62px 64px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; width: 100%; padding: 5px 13px;
+  border: 0; border-radius: var(--r-sm); background: none; text-align: left; cursor: pointer; font: inherit; color: var(--ink2); }
+.agline:hover { background: var(--surf2); }
+.agline .tm .mono { font-size: 10.5px; color: var(--faint); }
+.agline .tm .day { display: none; }
+.agline .why { font-size: 11.5px; color: var(--mut); white-space: nowrap; }
+.agline .res { min-width: 0; font-size: 13px; line-height: 19px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.agline .res .of { color: var(--mut); }
+.agline.bad .why, .agline.bad .res .of { color: var(--bad); }
+.agline .facts { font-family: var(--mono); font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+/* Turns in a row that reported the same, as one quieter line. */
+.agline.same .res { color: var(--mut); }
+.agline.same .why { color: var(--faint); }
+.agline.same .till { margin-left: 10px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); }
+.agline.same.open .chev { transform: rotate(90deg); }
+.aglines.in { margin: 0 0 4px 21px; border-left: 1px solid var(--line2); }
+.aglines > .agturn { margin: 4px 0; }
+/* A run of such turns: one dashed line where they happened, so the turns somebody sent stay the only cards. */
+.agturn.agrun { border-style: dashed; border-color: var(--line2); background: none; }
+.agturn.agrun > .trow .ask { color: var(--ink2); }
+.agturn.agrun > .trow .n .mono:first-child { color: var(--mut); }
+.agturn.agrun > .trow .got .bad { color: var(--bad); }
+.agturn.agrun > .aglines { margin: 0; padding: 4px 0 6px; border-top: 1px dashed var(--line2); }
+.agturn.agrun > .aglines .agturn { margin: 4px 8px; }
+.agturn.agrun > .aglines > .agmore { justify-self: start; margin: 2px 0 2px 97px; }
 
 /* The open turn's rail. Each entry is a row: a gutter naming who it is from and when, in
    the column the turn's line uses for its number, then the rail's mark, then the entry.
