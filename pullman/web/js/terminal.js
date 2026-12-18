@@ -399,6 +399,7 @@ async function fillTermHistory(session) {
    session behind a name may have changed, and the terminal is kept. */
 function attachTermStream(session, host) {
   if (TERM_STREAM) { TERM_STREAM.close(); TERM_STREAM = null; }
+  if (streamsPaused()) return;
   // Where the last stream got to. Empty on a new terminal, which wants a full
   // repaint.
   const from = TERM_CURSOR;
@@ -458,6 +459,26 @@ function attachTermStream(session, host) {
       TERM.write("\r\n\x1b[2m— this session has ended —\x1b[0m\r\n");
     }
   };
+}
+
+/* Whether the page holds its streams closed: a hosted page out of sight, since every repo's
+   page shares the host's connections. */
+function streamsPaused() {
+  return Boolean(HOSTED) && document.hidden;
+}
+
+/* Closes the shown session's stream and keeps its terminal or agent view, so a page out of
+   sight holds no connection to the board. */
+function pauseSessionStream() {
+  if (TERM_STREAM) { TERM_STREAM.close(); TERM_STREAM = null; }
+  agentDrain();
+  agentUnfollow();
+}
+
+/* Opens the shown session's stream again, from where the closed one stopped. */
+function resumeSessionStream() {
+  if (TERM && TERM_SESSION && !TERM_STREAM) attachTermStream(TERM_SESSION, el("pv-term"));
+  if (AGENT_VIEW && !AGENT_STREAM) agentFollow(AGENT_VIEW);
 }
 
 // Keystrokes need order and delivery, so they go one request at a time, in order,

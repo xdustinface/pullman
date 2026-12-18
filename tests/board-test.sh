@@ -4131,6 +4131,40 @@ expect_bar "hidden 0" "a hidden page reads neither the other repos nor the machi
 expect_bar "shown /b/acme-web/api/state /b/rocket/api/state /b/rocket/api/workflow /host/api/boards /host/api/machine" \
     "shown again, it reads its own repo, the bar and the machine at once"
 
+STREAMS_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+fetchWithin = async () => ({ ok: false, status: 503 });
+const opened = [];
+let closed = 0;
+EventSource = class { constructor(url) { opened.push(url.replace(/^.*api\//, "")); } addEventListener() {} close() { closed++; } };
+(async () => {
+  startSysbar();
+  TERM = {};
+  TERM_SESSION = "s1";
+  TERM_CURSOR = "e1:40";
+  attachTermStream("s1", el("pv-term"));
+  AGENT_VIEW = { session: "s2", events: [{ seq: 5 }] };
+  agentFollow(AGENT_VIEW);
+  opened.length = 0;
+  document.hidden = true;
+  document.listeners.visibilitychange.forEach(f => f());
+  console.log("hidden", closed, TERM_STREAM, AGENT_STREAM, Boolean(TERM), Boolean(AGENT_VIEW));
+  attachTermStream("s1", el("pv-term"));
+  agentFollow(AGENT_VIEW);
+  console.log("held", opened.length);
+  document.hidden = false;
+  document.listeners.visibilitychange.forEach(f => f());
+  await settle();
+  console.log("reopened", opened.join(" "));
+})();
+'
+OUT=$(printf '%s' "$STREAMS_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "hidden 2 null null true true" "a hidden page closes its terminal and agent streams, keeping both views"
+expect_bar "held 0" "and opens none while hidden"
+expect_bar "reopened term?session=s1&from=e1%3A40 agent?session=s2&after=5" \
+    "shown again, each stream resumes where it stopped"
+
 section "in the desktop app the shell opens each repo's window"
 SHELL_JS='
 setInterval = () => 0;

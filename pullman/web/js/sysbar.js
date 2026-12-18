@@ -102,9 +102,14 @@ function startSysbar() {
   setInterval(readBoards, HOST_POLL_MS);
   readMachine();
   setInterval(readMachine, MACHINE_POLL_MS);
-  // The app hides the pages of the repos not on screen, so a page shown again is never stale.
+  // The app hides the pages of the repos not on screen. A hidden page holds no session stream,
+  // and a page shown again is never stale.
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) { poll(); readBoards(); readMachine(); }
+    if (document.hidden) { pauseSessionStream(); return; }
+    resumeSessionStream();
+    poll();
+    readBoards();
+    readMachine();
   });
 }
 

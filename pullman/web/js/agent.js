@@ -1605,7 +1605,7 @@ function agentModels(agent, model) {
    dropped stream by itself and resumes after the last id it got. A stream it gave up
    on is opened again. */
 function agentFollow(v) {
-  if (FIXTURE || !v) return;
+  if (FIXTURE || !v || streamsPaused()) return;
   agentDrain();
   if (AGENT_STREAM) AGENT_STREAM.close();
   const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
