@@ -19,15 +19,15 @@ const KEYMAP = [
   { id: "queue", label: "Add to the session's queue", where: "PR view", keys: "mod+enter", field: true },
   { id: "settings", label: "Open settings", where: "Anywhere", keys: "mod+," },
   // The repo tabs, in their order. A browser keeps these keys for its own tabs, the desktop app does not.
-  { id: "repo1", label: "Show the repo in tab 1", where: "Repo tabs", keys: "mod+1" },
-  { id: "repo2", label: "Show the repo in tab 2", where: "Repo tabs", keys: "mod+2" },
-  { id: "repo3", label: "Show the repo in tab 3", where: "Repo tabs", keys: "mod+3" },
-  { id: "repo4", label: "Show the repo in tab 4", where: "Repo tabs", keys: "mod+4" },
-  { id: "repo5", label: "Show the repo in tab 5", where: "Repo tabs", keys: "mod+5" },
-  { id: "repo6", label: "Show the repo in tab 6", where: "Repo tabs", keys: "mod+6" },
-  { id: "repo7", label: "Show the repo in tab 7", where: "Repo tabs", keys: "mod+7" },
-  { id: "repo8", label: "Show the repo in tab 8", where: "Repo tabs", keys: "mod+8" },
-  { id: "repo9", label: "Show the repo in tab 9", where: "Repo tabs", keys: "mod+9" },
+  { id: "repo1", label: "Show the repo in tab 1", where: "Anywhere", keys: "mod+1" },
+  { id: "repo2", label: "Show the repo in tab 2", where: "Anywhere", keys: "mod+2" },
+  { id: "repo3", label: "Show the repo in tab 3", where: "Anywhere", keys: "mod+3" },
+  { id: "repo4", label: "Show the repo in tab 4", where: "Anywhere", keys: "mod+4" },
+  { id: "repo5", label: "Show the repo in tab 5", where: "Anywhere", keys: "mod+5" },
+  { id: "repo6", label: "Show the repo in tab 6", where: "Anywhere", keys: "mod+6" },
+  { id: "repo7", label: "Show the repo in tab 7", where: "Anywhere", keys: "mod+7" },
+  { id: "repo8", label: "Show the repo in tab 8", where: "Anywhere", keys: "mod+8" },
+  { id: "repo9", label: "Show the repo in tab 9", where: "Anywhere", keys: "mod+9" },
 ];
 // The repo tabs' keys, the first tab's first.
 const REPO_KEYS = KEYMAP.filter(s => /^repo\d$/.test(s.id)).map(s => s.id);
