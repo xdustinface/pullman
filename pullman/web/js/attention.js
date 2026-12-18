@@ -202,8 +202,8 @@ function otherView(pr, work) {
 }
 
 /* One row of Needs you. All of it is the button that opens the session that asks, or the pull
-   request to merge. A row from another repo opens that repo there. A converge question no
-   session asks any more carries `data-reask`, so the click has it asked again. */
+   request to merge. A row from another repo opens it on that repo's page. A converge question
+   no session asks any more carries `data-reask`, so the click has it asked again. */
 function needRow({ pr, todo, need, repo }) {
   const work = todo ? todo.id : need.todo;
   const reask = need.reask ? ` data-reask="${pr.number}"` : "";

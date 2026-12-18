@@ -4682,10 +4682,9 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   console.log("own", (el("b-needs").innerHTML.match(/this repo/g) || []).length);
   console.log("accent", /<span class="dot" data-palette="nord" style="--accent: #(b99af0|7a4cc2)">/.test(el("b-needs").innerHTML));
   console.log("opens", el("b-needs").innerHTML.includes("data-other-repo=\"cursors\" data-other-view=\"pr=88\""));
-  el("needs-scope").querySelector = () => null;
   setNeedsScope("this");
   console.log("this", scope(), sections() || "-", el("b-needs").innerHTML.includes("data-other-repo"), localStorage.getItem(NEEDS_SCOPE_KEY));
-  console.log("bar", /data-repo="cursors"[^>]*>cursors<span class="c warn" title="1 needs you">1</.test(el("repo-segs").innerHTML));
+  console.log("bar", /data-repo="cursors"[^>]*>(?:(?!<\/button>).)*<span class="c warn" title="1 needs you">1</.test(el("repo-segs").innerHTML));
   setNeedsScope("all");
   console.log("kept", localStorage.getItem("pullman-needs-scope"), localStorage.getItem("pullman-needs-scope-pinned"));
 })();
@@ -4746,15 +4745,15 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
 })();
 '
 OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
-expect_bar "tabs [rocket] acme-web cursors own false /pr" \
+expect_bar "tabs [rocket] acme-web cursors rocket-lumen own false /pr" \
     "the New work prompt has a tab per running repo, on this one by default, in its own colours"
-expect_bar "acme rocket [acme-web] cursors fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
+expect_bar "acme rocket [acme-web] cursors rocket-lumen fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
 expect_bar "cursors nord true /create true" "with its own accent and command"
 expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
     "and the card goes to that repo's board"
 expect_bar "toast cursors: Saved" "saying which repo it went to"
-expect_bar "again [rocket] acme-web cursors own false /pr" "the next prompt starts on this repo again"
-expect_bar "gone [rocket] cursors own false /pr" "a repo that stops leaves the tabs, and its prompt goes back to this repo"
+expect_bar "again [rocket] acme-web cursors rocket-lumen own false /pr" "the next prompt starts on this repo again"
+expect_bar "gone [rocket] cursors rocket-lumen own false /pr" "a repo that stops leaves the tabs, and its prompt goes back to this repo"
 expect_bar "edit hidden own false /pr" "editing a card has no tabs, since the card stays where it is"
 OUT=$(printf '%s' "${COMPOSE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"

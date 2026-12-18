@@ -280,8 +280,8 @@ function setNeedsScope(scope) {
 }
 
 function drawNeedsScope() {
-  const pick = (scope, label, title) => `<button class="seg" role="radio" data-needs-scope="${scope}" title="${esc(title)}"`
-    + ` aria-checked="${NEEDS_SCOPE === scope}"${NEEDS_SCOPE === scope ? ` aria-current="page"` : ""}>${esc(label)}</button>`;
+  const pick = (scope, label, title) => `<button role="radio" data-needs-scope="${scope}" title="${esc(title)}"`
+    + ` aria-checked="${NEEDS_SCOPE === scope}">${esc(label)}</button>`;
   const html = pick("this", HOSTED.name, `Only what ${HOSTED.name} asks`)
     + pick("all", "All repos", "What every repo asks, a section per repo");
   if (el("needs-scope").innerHTML !== html) el("needs-scope").innerHTML = html;
