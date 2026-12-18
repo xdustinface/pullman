@@ -2,6 +2,7 @@
 //! on one loopback port, behind a token of the host's own, and forwards the page's requests
 //! to that board. `pullman-host` runs it on its own, and the desktop app runs it in-process.
 
+mod accounts;
 mod auth;
 mod boards;
 mod machine;
@@ -29,6 +30,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use serde_json::json;
 use tokio::net::TcpListener;
 
+use crate::accounts::Accounts;
 use crate::auth::Secrets;
 pub use crate::auth::TOKEN_PARAM;
 use crate::machine::Machine;
@@ -78,6 +80,7 @@ pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
     let url = format!("http://127.0.0.1:{port}/?{}={}", TOKEN_PARAM, secrets.token);
     note(&mut lock, &url).map_err(|e| format!("the host's lock file: {e}"))?;
     let host = Arc::new(Host {
+        accounts: Arc::new(Accounts::new(&home, env::vars().collect())),
         machine: Arc::new(Machine::new(home.join(MACHINE_CONFIG), state_root.clone())),
         state_root,
         port,

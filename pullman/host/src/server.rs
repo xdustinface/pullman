@@ -15,6 +15,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
+use crate::accounts::Accounts;
 use crate::auth::{self, Secrets, TOKEN_HEADER, TOKEN_PARAM};
 use crate::boards::{self, Board};
 use crate::machine::{Machine, Refusal};
@@ -40,6 +41,7 @@ pub(crate) struct Host {
     /// When the host last started each board.
     pub(crate) started: Mutex<HashMap<String, Instant>>,
     pub(crate) machine: Arc<Machine>,
+    pub(crate) accounts: Arc<Accounts>,
 }
 
 pub(crate) async fn handle(
@@ -97,6 +99,8 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
             &json!({ "boards": boards::scan(&host.state_root) }),
         ),
         (&Method::GET, "/host/api/machine") => machine_route(host).await,
+        (&Method::GET, "/host/api/accounts") => accounts_route(host).await,
+        (&Method::POST, "/host/api/accounts") => account_action_route(req, host).await,
         (&Method::POST, "/host/api/start") => start_route(req, host).await,
         (&Method::POST, "/host/api/hidden") => hidden_route(req, host).await,
         (&Method::POST, "/host/api/lanes") => lanes_route(req, host).await,
@@ -192,6 +196,49 @@ async fn machine_route(host: &Host) -> Response<Body> {
         Err(e) => error(
             StatusCode::INTERNAL_SERVER_ERROR,
             &format!("reading the machine failed: {e}"),
+        ),
+    }
+}
+
+/// The agent accounts, read once for every repo. A read starts the checks that are due.
+async fn accounts_route(host: &Host) -> Response<Body> {
+    let accounts = host.accounts.clone();
+    match tokio::task::spawn_blocking(move || accounts.read()).await {
+        Ok(reading) => json_response(StatusCode::OK, &reading),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("reading the accounts failed: {e}"),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct AccountRequest {
+    op: String,
+}
+
+/// Does what the page asks of the accounts. The host checks them, so it takes `refresh`.
+async fn account_action_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let AccountRequest { op } = match json_body(req, "{\"op\": \"refresh\"}").await {
+        Ok(body) => body,
+        Err(res) => return res,
+    };
+    if op != "refresh" {
+        return error(StatusCode::BAD_REQUEST, "unknown account action");
+    }
+    let accounts = host.accounts.clone();
+    match tokio::task::spawn_blocking(move || accounts.refresh()).await {
+        Ok(started) => {
+            let message = if started {
+                "checking every account's limits"
+            } else {
+                "a limits check is already running"
+            };
+            json_response(StatusCode::OK, &json!({ "ok": true, "message": message }))
+        }
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("checking the accounts failed: {e}"),
         ),
     }
 }

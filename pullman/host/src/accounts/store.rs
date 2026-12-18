@@ -1,0 +1,234 @@
+//! The accounts the operator added, in `accounts.json`, which every board on the machine shares
+//! and changes under `accounts.lock`, as `accounts/store.py` does.
+//!
+//! The CLI's own folder is an account too, called after its provider. It is never stored.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::accounts::files;
+
+const LIST_FILE: &str = "accounts.json";
+const LOCK_FILE: &str = "accounts.lock";
+const HOMES_SUBDIR: &str = "accounts";
+
+/// One account. `email`, `identity` and `plan` are what it was last signed in as.
+/// Unknown keys are refused, as the boards refuse them, so an entry is never written back short.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Account {
+    pub(super) provider: String,
+    pub(super) id: String,
+    #[serde(default)]
+    pub(super) email: String,
+    #[serde(default)]
+    pub(super) identity: String,
+    #[serde(default)]
+    pub(super) plan: String,
+    #[serde(default)]
+    pub(super) added_at: f64,
+}
+
+impl Account {
+    /// The account in the CLI's own folder.
+    pub(super) fn default(provider: &str) -> Self {
+        Self {
+            provider: provider.to_string(),
+            id: provider.to_string(),
+            email: String::new(),
+            identity: String::new(),
+            plan: String::new(),
+            added_at: 0.0,
+        }
+    }
+
+    pub(super) fn is_default(&self) -> bool {
+        self.id == self.provider
+    }
+}
+
+/// The account a provider's sessions start on, and when it was switched to, as stored.
+pub(super) struct InUse {
+    pub(super) account: Account,
+    pub(super) switched_at: Value,
+}
+
+/// The list in the folder every board keeps it in.
+pub(super) struct Store {
+    pub(super) root: PathBuf,
+}
+
+impl Store {
+    /// Returns an added account's folder, or None for the CLI's own.
+    pub(super) fn home(&self, account: &Account) -> Option<PathBuf> {
+        (!account.is_default()).then(|| {
+            self.root
+                .join(HOMES_SUBDIR)
+                .join(&account.provider)
+                .join(&account.id)
+        })
+    }
+
+    /// Whether `value` names the folder of an added account, or something in it.
+    pub(super) fn is_account_home(&self, value: &Path) -> bool {
+        value.starts_with(self.root.join(HOMES_SUBDIR))
+    }
+
+    fn read(&self) -> Result<Map<String, Value>, String> {
+        files::read_object(&self.root.join(LIST_FILE))
+    }
+
+    /// Returns the added accounts, oldest first.
+    pub(super) fn added(&self) -> Result<Vec<Account>, String> {
+        let entries = self.read()?.remove("accounts").unwrap_or(json!([]));
+        serde_json::from_value(entries).map_err(|_| {
+            format!(
+                "{} does not hold a list of accounts",
+                self.root.join(LIST_FILE).display()
+            )
+        })
+    }
+
+    /// Returns the account in use, the CLI's own until another is picked.
+    pub(super) fn in_use(&self, provider: &str) -> Result<InUse, String> {
+        let held = self.read()?;
+        let picked = held
+            .get("in_use")
+            .and_then(|picks| picks.get(provider))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let id = picked.get("id").and_then(Value::as_str);
+        let account = self
+            .added()?
+            .into_iter()
+            .find(|a| a.provider == provider && Some(a.id.as_str()) == id)
+            .unwrap_or_else(|| Account::default(provider));
+        Ok(InUse {
+            account,
+            switched_at: picked.get("at").cloned().unwrap_or(Value::Null),
+        })
+    }
+
+    /// Returns `account` as just signed in, and updates its entry in the list when that
+    /// changed. An account removed in the meantime stays removed.
+    pub(super) fn note(
+        &self,
+        account: &Account,
+        email: &str,
+        identity: &str,
+        plan: &str,
+    ) -> Result<Account, String> {
+        let seen = Account {
+            email: email.to_string(),
+            identity: identity.to_string(),
+            plan: plan.to_string(),
+            ..account.clone()
+        };
+        if seen != *account && !account.is_default() {
+            let path = self.root.join(LOCK_FILE);
+            let _held = files::lock(&path, true).map_err(|e| format!("{}: {e}", path.display()))?;
+            let list = self
+                .added()?
+                .into_iter()
+                .map(|a| if a.id == seen.id { seen.clone() } else { a })
+                .collect();
+            self.write(list)?;
+        }
+        Ok(seen)
+    }
+
+    /// Writes the list, oldest first, keeping what is in use.
+    fn write(&self, mut accounts: Vec<Account>) -> Result<(), String> {
+        accounts.sort_by(|a, b| {
+            a.added_at
+                .total_cmp(&b.added_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let picks = self.read()?.remove("in_use").unwrap_or(json!({}));
+        let path = self.root.join(LIST_FILE);
+        files::write_json(
+            &path,
+            &json!({ "accounts": accounts, "in_use": picks }),
+            true,
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::env;
+    use std::fs;
+    use std::process;
+
+    use super::*;
+
+    fn store(name: &str) -> Store {
+        let root = env::temp_dir().join(format!("pullman-store-{name}-{}", process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        Store { root }
+    }
+
+    #[test]
+    fn the_account_in_use_is_read_and_a_new_sign_in_is_noted() {
+        let s = store("note");
+        assert_eq!(
+            s.in_use("claude").unwrap().account,
+            Account::default("claude")
+        );
+        let list = json!({
+            "accounts": [
+                {"provider": "claude", "id": "claude-b", "email": "b@x", "identity": "o:b@x", "plan": "Pro", "added_at": 2},
+                {"provider": "claude", "id": "claude-a", "added_at": 1}],
+            "in_use": {"claude": {"id": "claude-b", "at": 5}, "codex": {"id": "gone"}}});
+        fs::write(s.root.join(LIST_FILE), list.to_string()).unwrap();
+        let in_use = s.in_use("claude").unwrap();
+        assert_eq!(
+            (in_use.account.id.as_str(), in_use.switched_at),
+            ("claude-b", json!(5))
+        );
+        assert_eq!(
+            s.in_use("codex").unwrap().account,
+            Account::default("codex")
+        );
+        let a = s.added().unwrap().pop().unwrap();
+        assert_eq!(s.home(&a), Some(s.root.join("accounts/claude/claude-a")));
+        assert_eq!(s.home(&Account::default("claude")), None);
+        assert!(s.is_account_home(&s.root.join("accounts/claude/claude-a/x")));
+
+        let seen = s.note(&a, "a@x", "o:a@x", "Max").unwrap();
+        let written: Value =
+            serde_json::from_str(&fs::read_to_string(s.root.join(LIST_FILE)).unwrap()).unwrap();
+        assert_eq!(written["accounts"][0]["email"], "a@x");
+        assert_eq!(written["accounts"][0]["identity"], "o:a@x");
+        assert_eq!(written["accounts"][1]["id"], "claude-b");
+        assert_eq!(written["in_use"]["claude"]["id"], "claude-b");
+        // An account removed meanwhile is not written back.
+        s.write(vec![]).unwrap();
+        s.note(&a, "z@x", "", "").unwrap();
+        assert_eq!(seen.email, "a@x");
+        assert!(s.added().unwrap().is_empty());
+        fs::remove_dir_all(&s.root).unwrap();
+    }
+
+    #[test]
+    fn a_list_the_boards_would_refuse_is_refused() {
+        let s = store("broken");
+        fs::write(
+            s.root.join(LIST_FILE),
+            r#"{"accounts": [{"provider": "claude", "id": "c", "extra": 1}]}"#,
+        )
+        .unwrap();
+        assert!(
+            s.added()
+                .unwrap_err()
+                .contains("does not hold a list of accounts")
+        );
+        fs::write(s.root.join(LIST_FILE), "[]").unwrap();
+        assert!(s.in_use("claude").is_err());
+        fs::remove_dir_all(&s.root).unwrap();
+    }
+}
