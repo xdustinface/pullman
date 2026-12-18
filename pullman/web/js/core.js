@@ -85,14 +85,22 @@ let THEME_TOKENS = [];
 // Kept here, because `setTheme` first runs before `STATE` exists.
 let THEME_PROJECT = {};
 
+/* The theme the page shows now, `day` or `night`. */
+const shownTheme = () => (document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day");
+
+/* The colours `project` sets over its palette in the theme shown now, its accent included. */
+function projectTokens(project) {
+  const theme = shownTheme();
+  const tokens = Object.assign({}, ((project || {}).theme || {})[theme]);
+  const accent = ((project || {}).accent || {})[theme];
+  if (accent) tokens.accent = accent;
+  return tokens;
+}
+
 // Inline on the root element, so it wins over both palette blocks.
 function applyThemeTokens(project) {
   if (project) THEME_PROJECT = project;
-  project = THEME_PROJECT;
-  const theme = document.documentElement.getAttribute("data-theme") === "night" ? "night" : "day";
-  const tokens = Object.assign({}, (project.theme || {})[theme]);
-  const accent = (project.accent || {})[theme];
-  if (accent) tokens.accent = accent;
+  const tokens = projectTokens(THEME_PROJECT);
   const style = document.documentElement.style;
   for (const name of THEME_TOKENS) if (!(name in tokens)) style.removeProperty(`--${name}`);
   for (const [name, value] of Object.entries(tokens)) style.setProperty(`--${name}`, value);

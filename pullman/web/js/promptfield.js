@@ -70,7 +70,15 @@ const CHIP_IMAGE_SVG = chipSvg(`<rect x="2" y="3" width="12" height="10" rx="1.2
 
 // Only what the board stored can be shown. It serves no file from anywhere else.
 const showsImage = path => !FIXTURE && DROP_PATH_RE.test(path) && CHIP_IMAGE_RE.test(path);
-const dropUrl = path => `${API}drop?${new URLSearchParams({ path })}`;
+
+/* The address of `route` for the file at `path`, on the board that stored it. A prompt written on
+   one repo's page can go to another's, and its files stay in the first one's state directory. */
+function dropUrl(path, route = "drop") {
+  const name = path.split("/drops/")[0].split("/").pop();
+  const other = HOSTED && name !== HOSTED.name && knownRepos().some(b => b.name === name && b.running);
+  return `${other ? repoUrl(name, "api/") : API}${route}?${new URLSearchParams({ path })}`;
+}
+
 const chipIcon = name => (CHIP_IMAGE_RE.test(name) ? CHIP_IMAGE_SVG : CHIP_FILE_SVG);
 
 /* The inside of a chip. A long name is cut in the middle, since its end tells two files apart. */
@@ -584,7 +592,7 @@ const FILE_LOOKS = new Map();
 async function fileLook(path) {
   if (FIXTURE || !DROP_PATH_RE.test(path)) return null;
   if (!FILE_LOOKS.has(path)) {
-    const res = await fetch(`${API}drop/look?${new URLSearchParams({ path })}`).catch(() => null);
+    const res = await fetch(dropUrl(path, "drop/look")).catch(() => null);
     if (!res) return null;
     FILE_LOOKS.set(path, res.ok ? await res.json() : { gone: true });
   }

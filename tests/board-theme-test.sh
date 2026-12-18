@@ -57,10 +57,11 @@ def declared_washes(rule):
     return {tone: (colour, int(share)) for tone, colour, share in WASH.findall(rule)}
 
 
-pullman_washes = {"day": declared_washes(block('[data-palette="pullman"] {'))}
+# The washes every palette works out from its own colours, unless it sets its own.
+pullman_washes = {"day": declared_washes(block(":root, [data-palette] {"))}
 pullman_washes["night"] = {
     **pullman_washes["day"],
-    **declared_washes(block('[data-theme="night"] [data-palette="pullman"] {')),
+    **declared_washes(block('[data-theme="night"] [data-palette] {')),
 }
 
 

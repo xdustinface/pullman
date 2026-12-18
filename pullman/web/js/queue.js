@@ -715,7 +715,7 @@ function drawQueueWait(readyHtml, needs) {
   for (const column of ["needs", "ready", "active", "stale"]) el(`c-${column}`).textContent = "";
   renderStackedToggle(0);
   renderStaleToggle(null);
-  el("b-needs").innerHTML = needs.length ? needsColumn(needs) : "";
+  el("b-needs").innerHTML = !needs.length ? "" : needsShowsAll() ? needsByRepo(needs) : needsColumn(needs);
   writeTexts(el("b-ready"), readyHtml);
   el("b-active").innerHTML = el("b-stale").innerHTML = "";
   el("mq-wait").innerHTML = waitBlock("Asking GitHub for the open pull requests");
@@ -877,7 +877,7 @@ function renderQueueColumns() {
     ],
   ).map(([p, cls]) => prCard(p, cls)).join("");
   writeTexts(el("b-ready"), readyHtml);
-  el("b-needs").innerHTML = needsColumn(asks);
+  el("b-needs").innerHTML = needsShowsAll() ? needsByRepo(asks) : needsColumn(asks);
   el("b-active").innerHTML = shown.active.length
     ? pinnedPRs(stableOrder("active", shown.active)).map(p => prCard(p)).join("")
     : STACKED_HIDDEN && stackedAll.length

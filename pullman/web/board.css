@@ -46,13 +46,6 @@
   --term-cursor: var(--accent);
   --term-sel:    #d5e0f2;
 
-  --ok-wash:   color-mix(in srgb, var(--ok) 12%, transparent);
-  --warn-wash: color-mix(in srgb, var(--warn) 14%, transparent);
-  --bad-wash:  color-mix(in srgb, var(--bad) 13%, transparent);
-  --merged-wash: color-mix(in srgb, var(--merged) 12%, transparent);
-  --idle-wash: color-mix(in srgb, var(--idle) 12%, transparent);
-  --accent-wash: color-mix(in srgb, var(--accent) 13%, transparent);
-
 }
 
 :root[data-theme="night"], [data-theme="night"][data-palette="pullman"], [data-theme="night"] [data-palette="pullman"] {
@@ -84,6 +77,20 @@
   --term-bg:     #13161a;
   --term-fg:     #d9dde2;
   --term-sel:    #2a3a52;
+}
+
+/* The washes, worked out on every node that carries a palette, so a part painted in another
+   repo's palette tints from its own colours. A palette that sets its own comes later and wins. */
+:root, [data-palette] {
+  --ok-wash:   color-mix(in srgb, var(--ok) 12%, transparent);
+  --warn-wash: color-mix(in srgb, var(--warn) 14%, transparent);
+  --bad-wash:  color-mix(in srgb, var(--bad) 13%, transparent);
+  --merged-wash: color-mix(in srgb, var(--merged) 12%, transparent);
+  --idle-wash: color-mix(in srgb, var(--idle) 12%, transparent);
+  --accent-wash: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+
+:root[data-theme="night"], [data-theme="night"][data-palette], [data-theme="night"] [data-palette] {
   --ok-wash:   color-mix(in srgb, var(--ok) 15%, transparent);
   --warn-wash: color-mix(in srgb, var(--warn) 16%, transparent);
   --bad-wash:  color-mix(in srgb, var(--bad) 17%, transparent);
@@ -2114,9 +2121,6 @@ button.flowmark .to { color: var(--accent); }
 .nyrow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .nyrow .tx { flex: 1; min-width: 0; }
 .nyrow .nm { display: block; font-weight: 600; text-wrap: pretty; overflow-wrap: anywhere; }
-/* Another repo's ask, under one host, names its repo first. */
-.nyrow .repo { margin-right: 7px; padding: 1px 6px; border-radius: var(--r-sm); background: var(--surf3);
-  color: var(--mut); font-family: var(--mono); font-size: 11px; font-weight: 500; }
 .nyrow .num { font-weight: 400; color: var(--mut); }
 .nyrow .ask { display: flex; gap: 8px; margin-top: 2px; font-size: 12.5px; color: var(--mut); white-space: nowrap; }
 .nyrow .ask .q { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -2148,6 +2152,30 @@ button.flowmark .to { color: var(--accent); }
 }
 .bucket.ready > h3 { color: var(--ok); background: var(--ok-wash); }
 .bucket > h3 .c { margin-left: auto; font-family: var(--mono); font-size: 11px; letter-spacing: 0; }
+/* Under a host, which repos Needs you lists. Every heading takes its height, so they line up. */
+.deck.hosted .bucket > h3 { min-height: 36px; padding-top: 0; padding-bottom: 0; }
+.bucket > h3 .nyscope { margin-left: auto; height: 24px; flex: none; text-transform: none; letter-spacing: 0; }
+.bucket > h3 .nyscope:not([hidden]) + .c { margin-left: 4px; }
+.nyscope { display: flex; align-items: stretch; box-sizing: border-box; overflow: hidden;
+  border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf); }
+.nyscope button { padding: 0 10px; border: 0; background: none; color: var(--mut);
+  font: 500 12px var(--ui); white-space: nowrap; cursor: pointer; }
+.nyscope button + button { border-left: 1px solid var(--line2); }
+.nyscope button:hover { background: var(--surf3); }
+.nyscope button[aria-checked="true"] { background: var(--accent-wash); color: var(--accent); font-weight: 600; cursor: default; }
+.nyscope button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Every repo's asks, a section per repo. */
+.nyrepo + .nyrepo { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.nyrepo > h4 { display: flex; align-items: center; gap: 8px; margin: 2px 2px 10px; font-size: 14px; font-weight: 650; color: var(--ink); }
+.nyrepo > h4 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--accent); }
+.nyrepo > h4 .here { font-size: 11.5px; font-weight: 400; color: var(--faint); }
+.nyrepo > h4 .c { margin-left: auto; font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: var(--mut); }
+.nyrepo .nygrp + .nygrp { margin-top: 12px; }
+.nyrepo .nygrp h4 { margin-bottom: 6px; font-size: 11.5px; font-weight: 500; color: var(--mut); }
+.nyrepo .nygrp h4 .pvicon { width: 13px; height: 13px; }
+/* Under a host, the repo a new prompt goes to. */
+.composetabs { margin: -4px -18px 0; padding: 0 6px; border-bottom: 1px solid var(--line); }
+.composetabs button { height: 36px; font-size: 13.5px; }
 .bucket .list { overflow: auto; min-height: 0; padding: 8px 11px 12px; }
 .bucket.stale { background: color-mix(in srgb, var(--canvas) 55%, transparent); }
 .card { padding: 9px 11px; margin-bottom: 7px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf2); }

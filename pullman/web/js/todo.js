@@ -7,12 +7,15 @@
    path that closes the sheet, or the next New would overwrite the last card edited. */
 let TODO_EDITING = null;
 
-function boardModels() {
-  return ((STATE && STATE.settings && STATE.settings.models) || []);
+// The repo a new prompt goes to under a host, or null for the repo on screen.
+let COMPOSE_REPO = null;
+
+function boardModels(state = STATE) {
+  return ((state && state.settings && state.settings.models) || []);
 }
 
-function modelName(id) {
-  const found = boardModels().find(m => m.id === id);
+function modelName(id, models = boardModels()) {
+  const found = models.find(m => m.id === id);
   return found ? found.label : id;
 }
 
@@ -28,11 +31,11 @@ function sessionModelName(agent, id) {
 
 // The empty value means the installed agent's default on the board and "the board's default"
 // on a card. It is the first option in both, ahead of each agent's models under its name.
-function modelOptions(selected, emptyLabel) {
+function modelOptions(selected, emptyLabel, models = boardModels()) {
   const option = m =>
     `<option value="${esc(m.id)}"${m.id === (selected || "") ? " selected" : ""}>${esc(m.label)}</option>`;
   const groups = new Map();
-  for (const m of boardModels()) groups.set(m.agent, (groups.get(m.agent) || "") + option(m));
+  for (const m of models) groups.set(m.agent, (groups.get(m.agent) || "") + option(m));
   return option({ id: "", label: emptyLabel }) + [...groups].map(([agent, opts]) =>
     `<optgroup label="${esc((AGENT_SPECS[agent] || {}).name || agent)}">${opts}</optgroup>`).join("");
 }
@@ -55,12 +58,13 @@ function settingSaving(key) {
 
 // Rebuilt only when the markup changes, so a poll never shuts the open list.
 function renderModels() {
+  renderComposeRepos();
   renderTodoCategory();
   const cardSel = el("todo-model");
   if (cardSel) {
     // Built around the current pick, so a poll mid-edit keeps it.
-    const board = boardSetting("model");
-    const wanted = modelOptions(cardSel.value, board ? `Board default · ${modelName(board)}` : "Board default");
+    const board = composeSetting("model"), models = boardModels(composeState());
+    const wanted = modelOptions(cardSel.value, board ? `Board default · ${modelName(board, models)}` : "Board default", models);
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
     if (TODO_CMD === null && STATE) { TODO_CMD = workPrefixCommand(); renderCompose(); } else renderComposeModel();
   }
@@ -337,6 +341,7 @@ function openWorkSession(session) {
 function composeReset() {
   el("todo-prompt").release();
   TODO_EDITING = null;
+  COMPOSE_REPO = null;
   const head = el("compose-head");
   if (head) head.innerHTML = `New work prompt<span class="mono" data-keycap="new">${esc(shortcutLabel("new"))}</span>`;
   const note = el("compose-note");
@@ -356,14 +361,27 @@ let TODO_CMD = "";
 let TODO_SKILL = 0;
 let TODO_SKILLS_ALL = false;
 
+/* The snapshot of the repo the compose sheet writes to. */
+function composeState() {
+  const read = COMPOSE_REPO && REPO_READS.get(COMPOSE_REPO);
+  return read ? read.state : STATE;
+}
+
+/* A setting of the repo the compose sheet writes to. */
+function composeSetting(key) {
+  const state = composeState();
+  return state === STATE ? boardSetting(key) : ((state && state.settings) || {})[key];
+}
+
 function workPrefixCommand() {
-  return (((STATE && STATE.project) || {}).work_prefix || "").trim();
+  const state = composeState();
+  return (((state && state.project) || {}).work_prefix || "").trim();
 }
 
 /* The agent the sheet's model runs on. No model is Claude, as on the board. */
 function composeAgent() {
-  const id = (el("todo-model") || { value: "" }).value || boardSetting("model") || "";
-  const found = boardModels().find(m => m.id === id);
+  const id = (el("todo-model") || { value: "" }).value || composeSetting("model") || "";
+  const found = boardModels(composeState()).find(m => m.id === id);
   return found ? found.agent : "claude";
 }
 
@@ -376,9 +394,10 @@ function composeCall(cmd) {
   return /^[/$][A-Za-z0-9]/.test(cmd) ? composeSigil() + cmd.slice(1) : cmd;
 }
 
-/* The commands and skills the sheet's agent last listed on this board. */
+/* The commands and skills the sheet's agent last listed on the sheet's board. */
 function composeSkills() {
-  return ((STATE && STATE.skills) || {})[composeAgent()] || [];
+  const state = composeState();
+  return ((state && state.skills) || {})[composeAgent()] || [];
 }
 
 /* A saved card's command and the text after it. A plain card starts with a command only
@@ -431,9 +450,71 @@ function placeComposeCmd() {
   tag.style.clipPath = top > tag.offsetTop ? `inset(${top - tag.offsetTop}px 0 0)` : "";
 }
 
+/* The repos a new prompt can go to under a host: this one, then every other one read. */
+function composeRepos() {
+  if (!HOSTED || TODO_EDITING) return [];
+  return [HOSTED.name, ...knownRepos().map(b => b.name).filter(name => name !== HOSTED.name && REPO_READS.has(name))];
+}
+
+/* A tab per repo the prompt can go to, with the sheet in the picked repo's colours. */
+function renderComposeRepos() {
+  const row = el("compose-repos"), names = composeRepos();
+  // A repo that stopped or left the bar is no longer read, so the prompt goes back to this one.
+  if (COMPOSE_REPO && !names.includes(COMPOSE_REPO)) {
+    const gone = repoLabel(COMPOSE_REPO);
+    pickComposeRepo(null);
+    // A board that restarts can read as stopped too, so the writer is told before pressing Start.
+    if (!el("compose").hidden) toast(`${gone} stopped or was hidden, so this prompt now goes to ${repoLabel(HOSTED.name)}`, null, true);
+    return;
+  }
+  row.hidden = names.length < 2;
+  const html = row.hidden ? "" : names.map(name => `<button role="tab" data-todo="repo" data-id="${esc(name)}"`
+    + ` aria-selected="${name === (COMPOSE_REPO || HOSTED.name)}">${esc(repoLabel(name))}</button>`).join("");
+  if (row.innerHTML !== html) row.innerHTML = html;
+  // Painted on every draw, so a change of theme reaches it too.
+  if (HOSTED) paintAsRepo(el("compose-card"), COMPOSE_REPO);
+}
+
+/* Points the sheet at repo `name`, or this page's repo for null: its colours, its command, its
+   models and its categories. */
+function pickComposeRepo(name) {
+  // A prompt waiting for its files would otherwise go to the new repo by itself.
+  el("todo-prompt").release();
+  COMPOSE_REPO = HOSTED && name !== HOSTED.name ? name : null;
+  TODO_CMD = STATE ? workPrefixCommand() : null;
+  TODO_SKILLS_ALL = false;
+  renderModels();
+  el("todo-model").value = "";
+  el("todo-category").value = "";
+  renderCompose();
+}
+
+/* Opens the sheet on `kept`, a prompt another repo's board did not take. */
+function reopenPrompt(kept) {
+  todoAction("open");
+  pickComposeRepo(kept.repo);
+  el("todo-prompt").value = kept.text;
+  // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
+  if (COMPOSE_REPO !== kept.repo) return;
+  TODO_CMD = kept.cmd;
+  el("todo-model").value = kept.model || "";
+  el("todo-category").value = kept.category || "";
+  renderCompose();
+}
+
+/* Says why another repo's board did not take `kept`, and gives the prompt back. `offer` leaves
+   opening it to a press on the toast. */
+function returnPrompt(kept, why, offer) {
+  // A prompt begun since then is not written over unasked.
+  const ask = offer || !el("compose").hidden;
+  toast(why, ask ? () => reopenPrompt(kept) : null, true, "Open the prompt");
+  if (!ask) reopenPrompt(kept);
+}
+
 /* Draws the command in front of the prompt, the way back to the work prefix once it is
    removed, and the command list. */
 function renderCompose() {
+  renderComposeRepos();
   const cmd = composeCall(TODO_CMD), prefix = workPrefixCommand();
   el("todo-cmd").hidden = !cmd;
   el("todo-cmd-name").textContent = cmd;
@@ -478,6 +559,10 @@ const COMPOSE_CMD_ACTS = {
     renderCompose();
     el("todo-prompt").focus();
   },
+  repo(name) {
+    if (name !== (COMPOSE_REPO || HOSTED.name)) pickComposeRepo(name);
+    el("todo-prompt").focus();
+  },
 };
 
 /* Handles a key in the prompt box while the command list is open, and Backspace at the
@@ -518,8 +603,9 @@ el("compose").addEventListener("click", ev => {
   renderComposeSkills();
 });
 
-async function postTodo(payload) {
-  const res = await fetch(`${API}todo`, {
+/* Sends a card action to this repo's board, or to repo `repo`'s through the host. */
+async function postTodo(payload, repo = null) {
+  const res = await fetch(repo ? repoUrl(repo, "api/todo") : `${API}todo`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -591,6 +677,10 @@ async function todoAction(kind, id, confirmed = null) {
   if (kind === "delete") { await confirmDeleteWork(id); return; }
   let payload = null;
   let editedId = null;
+  // Another repo's board, for a new prompt written for it.
+  let repo = null;
+  // That prompt as written, given back when the board does not take it.
+  let kept = null;
   if (kind === "add" || kind === "addstart") {
     const box = el("todo-prompt");
     if (box.holdFor(el(kind === "add" ? "todo-save" : "todo-start"), () => todoAction(kind))) return;
@@ -605,8 +695,10 @@ async function todoAction(kind, id, confirmed = null) {
         // Empty follows the board's default, resolved at start rather than copied now.
         model };
     }
-    // Kept before the reset clears it: Start while editing saves, then starts this card.
+    // Kept before the reset clears them: Start while editing saves, then starts this card.
     editedId = TODO_EDITING;
+    repo = TODO_EDITING ? null : COMPOSE_REPO;
+    if (repo) kept = { repo, text: box.value, cmd: TODO_CMD, model, category: payload.category };
     box.value = "";
     el("compose").hidden = true;
     composeReset();
@@ -636,19 +728,31 @@ async function todoAction(kind, id, confirmed = null) {
   }
   if (!payload) return;
   try {
-    let { res, body } = await postTodo(payload);
+    let { res, body } = await postTodo(payload, repo);
     if (!res.ok && body.retry) {
       if (!await askConfirm(body.error, { ok: "Start again" })) return;
-      ({ res, body } = await postTodo({ ...payload, again: true }));
+      ({ res, body } = await postTodo({ ...payload, again: true }, repo));
+    }
+    const said = body.message || body.error || `that did not work (${res.status})`;
+    if (kept && !res.ok) {
+      // A start refused with 409 has usually saved the card, so a second press could save it twice.
+      returnPrompt(kept, `${repoLabel(repo)}: ${said}`, payload.start && res.status === 409);
+      readBoards();
+      return;
+    }
+    if (repo) {
+      // Its card is on that repo's board, so that is where it opens.
+      const started = body.session;
+      toast(`${repoLabel(repo)}: ${said}`, started ? () => openRepo(repo, `work=${body.session}`) : null,
+        !body.ok, started ? "Open it" : null);
+      readBoards();
+      return;
     }
     if (res.ok) noteSessionView(body.session, body);
     const undo = body.removed ? () => todoAction("restore", body.removed) : null;
     // A start from the sheet offers the way in rather than taking the reader there.
     const started = res.ok && body.session && kind === "addstart";
-    toast(body.message || body.error || `that did not work (${res.status})`,
-      started ? () => openWorkSession(body.session) : undo,
-      !(res.ok && body.ok),
-      started ? "Open it" : null);
+    toast(said, started ? () => openWorkSession(body.session) : undo, !(res.ok && body.ok), started ? "Open it" : null);
     ETAG = null;
     await poll();
     // The whole board: the overview cards may show the removed prompt too.
@@ -657,7 +761,10 @@ async function todoAction(kind, id, confirmed = null) {
     if (res.ok && body.ok && editedId && kind === "addstart") {
       await todoAction("start", editedId);
     }
-  } catch { toast("the board did not answer", null, true); }
+  } catch {
+    if (kept) returnPrompt(kept, `${repoLabel(repo)}: the board did not answer`);
+    else toast("the board did not answer", null, true);
+  }
 }
 
 /* Close a pull request's sessions and keep its card. The next open resumes their

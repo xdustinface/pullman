@@ -4442,7 +4442,7 @@ const wflow = WFLOW;
   console.log("restored", STATE === own, WFLOW === wflow, FOLD_HOSTS.size);
   console.log("rows", rows.map(i => `${i.repo}:${i.need.kind}`).sort().join(" "));
   const html = rows.map(i => i.html).join("");
-  console.log("labelled", html.includes("<span class=\"repo\">cursors</span>"), html.includes("<span class=\"repo\">acme-web</span>"));
+  console.log("labelled", html.includes("class=\"repo\""));
   console.log("views", [...html.matchAll(/data-other-view="([^"]+)"/g)].map(m => m[1]).sort().join(" "));
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
   console.log("aged", html.includes(">6m<"), html.includes(">41m<"));
@@ -4462,7 +4462,7 @@ const wflow = WFLOW;
 OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "rows acme-web:question cursors:question" "another repo's asks are worked out by the same code as this repo's"
 expect_bar "restored true true 0" "and this repo's own answers are back in place afterwards"
-expect_bar "labelled true true" "each row names its repo"
+expect_bar "labelled false" "a row carries no repo tag, since its repo's section names it"
 expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the work session that asks"
 expect_bar "asked true" "with what it asks"
 expect_bar "aged true true" "and how long it has waited, by this page's clock"
@@ -4657,6 +4657,153 @@ fetch = async (url, opts) => { posted.push(`${url} ${opts.method} ${opts.keepali
 OUT=$(printf '%s' "$ASK_JS" | page_js - 2>&1)
 expect_bar 'posted /b/x/api/pr/ask-again POST true {"pr":"5"}' "asking again posts the pull request to that board, kept alive past the page change"
 expect_bar "toasts bad #5 is working | bad the question could not be asked again: Error: gone" "a refusal or a failure says why, and a success says nothing"
+
+section "Needs you lists this repo or every repo, a section per repo"
+SCOPE_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+// As the markup has it.
+el("needs-scope").hidden = true;
+const scope = () => [...el("needs-scope").innerHTML.matchAll(/data-needs-scope="(\w+)"[^>]*aria-checked="(\w+)"/g)]
+  .map(m => `${m[1]}=${m[2]}`).join(" ");
+const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyrepo"><h4><span class="dot" ?([^>]*)><\/span>([^<]+)(?:<span class="here">this repo<\/span>)?<span class="c">(\d+)/g)]
+  .map(m => `${m[2]}:${m[3]}${/data-palette="(\w+)"/.test(m[1]) ? `:${RegExp.$1}` : ""}`).join(" ");
+(async () => {
+  await poll();
+  await new Promise(r => setTimeout(r, 0));
+  startSysbar();
+  if (HOSTED) await readBoards();
+  renderMergeQueue();
+  console.log("switch", !el("needs-scope").hidden, scope());
+  console.log("sections", sections());
+  drawQueueWait("", otherRepoNeeds());
+  console.log("waiting", sections());
+  renderMergeQueue();
+  console.log("own", (el("b-needs").innerHTML.match(/this repo/g) || []).length);
+  console.log("accent", /<span class="dot" data-palette="nord" style="--accent: #(b99af0|7a4cc2)">/.test(el("b-needs").innerHTML));
+  console.log("opens", el("b-needs").innerHTML.includes("data-other-repo=\"cursors\" data-other-view=\"pr=88\""));
+  setNeedsScope("this");
+  console.log("this", scope(), sections() || "-", el("b-needs").innerHTML.includes("data-other-repo"), localStorage.getItem(NEEDS_SCOPE_KEY));
+  console.log("bar", /data-repo="cursors"[^>]*>(?:(?!<\/button>).)*<span class="c warn" title="1 needs you">1</.test(el("repo-segs").innerHTML));
+  setNeedsScope("all");
+  console.log("kept", localStorage.getItem("pullman-needs-scope"), localStorage.getItem("pullman-needs-scope-pinned"));
+})();
+'
+OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "switch true this=false all=true" "under a host Needs you has a switch, on every repo by default"
+expect_bar "sections acme/rocket:3 cursors:1:nord acme-web:1:fern" \
+    "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
+expect_bar "waiting cursors:1:nord acme-web:1:fern" "and so they do while GitHub has not answered yet"
+expect_bar "own 1" "and this repo's section says so"
+expect_bar "accent true" "a repo's own accent paints its dot"
+expect_bar "opens true" "a row still opens its repo on the view that asks"
+expect_bar "this this=true all=false - false this" "only this repo lists its own asks without sections, and the pick is kept"
+expect_bar "bar true" "while the bar still counts the other repos"
+expect_bar "kept all null" "the main window keeps its pick for itself"
+OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
+expect_bar "switch true this=true all=false" "a window of one repo starts on its own"
+expect_bar "kept null all" "and keeps its own pick apart from the main window's"
+OUT=$(printf '%s' "${SCOPE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
+expect_bar "switch false " "a board on its own has no switch"
+
+section "the New work prompt writes to any running repo, in that repo's colours"
+COMPOSE_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+STATE = FIXTURE_STATE;
+const posted = [];
+fetch = async (url, opts) => { posted.push(`${url} ${opts.body}`); return { ok: true, json: async () => ({ ok: true, message: "Saved", session: "s1" }) }; };
+poll = async () => {};
+const card = el("compose-card");
+const tabs = () => el("compose-repos").hidden ? "hidden"
+  : [...el("compose-repos").innerHTML.matchAll(/data-id="([^"]+)" aria-selected="(\w+)"/g)].map(m => m[2] === "true" ? `[${m[1]}]` : m[1]).join(" ");
+const look = () => `${card.getAttribute("data-palette") || "own"} ${/--accent/.test(card.getAttribute("style") || "")} ${el("todo-cmd-name").textContent}`;
+const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^>]*>[^<]*/g) || []).map(o => o.replace(/.*>/, "")).join(",");
+(async () => {
+  startSysbar();
+  if (HOSTED) await readBoards();
+  await todoAction("open");
+  console.log("tabs", tabs(), look());
+  console.log("names", (el("compose-repos").innerHTML.match(/>[^<]+</g) || []).map(t => t.slice(1, -1)).join(" "));
+  await todoAction("repo", "acme-web");
+  console.log("acme", tabs(), look(), cats(), el("todo-category-chip").hidden);
+  el("todo-model").value = "codex";
+  await todoAction("repo", "acme-web");
+  console.log("pressed", tabs(), el("todo-model").value);
+  await todoAction("repo", "cursors");
+  console.log("cursors", look(), el("todo-category-chip").hidden);
+  el("todo-prompt").value = "decode faster";
+  await todoAction("addstart");
+  console.log("posted", posted.join(" | "));
+  console.log("toast", el("toast-text").textContent);
+  const taken = fetch;
+  const sheet = () => el("compose").hidden ? "shut"
+    : [tabs(), look(), el("todo-model").value, el("todo-category").value, el("todo-prompt").value].join(" ");
+  const refuse = (status, error) => { fetch = async () => ({ ok: false, status, json: async () => ({ error }) }); };
+  if (HOSTED) {
+    await todoAction("open");
+    await todoAction("repo", "acme-web");
+    await todoAction("cmdset", "review");
+    el("todo-model").value = "opus";
+    el("todo-category").value = "c1";
+    el("todo-prompt").value = "fix the cart ";
+    refuse(503, "the acme-web board is not running");
+    await todoAction("addstart");
+    console.log("refused", `${sheet()}|`, el("toast-text").textContent);
+    fetch = async () => { throw new Error("gone"); };
+    await todoAction("add");
+    console.log("unanswered", `${sheet()}|`, el("toast-text").textContent);
+    refuse(409, "zmx is not installed");
+    await todoAction("addstart");
+    console.log("unstarted", sheet(), el("toast-undo").textContent);
+    el("toast-undo").click();
+    console.log("reopened", `${sheet()}|`);
+    await todoAction("close");
+    el("todo-prompt").value = "";
+    fetch = taken;
+  }
+  await todoAction("open");
+  console.log("again", tabs(), look());
+  await todoAction("repo", "acme-web");
+  FIXTURE_STATE.host_boards.find(b => b.name === "acme-web").running = false;
+  await readBoards();
+  let released = 0;
+  el("todo-prompt").release = () => { released++; };
+  renderModels();
+  console.log("gone", tabs(), look(), released);
+  console.log("told", el("toast-text").textContent);
+  const drop = "/state/cursors/drops/1-0a1b2c3d/a.png";
+  console.log("drops", dropUrl(drop), dropUrl(drop.replace("cursors", "rocket")), dropUrl(drop.replace("cursors", "sandbox"), "drop/look"));
+  STATE.todos = [{ id: "a", plain: false, prompt: "do it" }];
+  await todoAction("edit", "a");
+  console.log("edit", tabs(), look());
+})();
+'
+OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "tabs [rocket] acme-web cursors rocket-lumen own false /pr" \
+    "the New work prompt has a tab per running repo, on this one by default, in its own colours"
+expect_bar "acme rocket [acme-web] cursors rocket-lumen fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
+expect_bar "pressed rocket [acme-web] cursors rocket-lumen codex" "and pressing the open tab again keeps the picked model"
+expect_bar "names acme/rocket acme-web cursors lumen-labs/rocket" "each named as on its bar tab, with the org where two share a name"
+expect_bar "cursors nord true /create true" "with its own accent and command"
+expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
+    "and the card goes to that repo's board"
+expect_bar "toast cursors: Saved" "saying which repo it went to"
+KEPT="rocket [acme-web] cursors rocket-lumen fern false /review opus c1 fix the cart |"
+expect_bar "refused $KEPT acme-web: the acme-web board is not running" \
+    "a prompt that board does not take opens again as written, with its command, model and category"
+expect_bar "unanswered $KEPT acme-web: the board did not answer" "and so it does when nothing answers"
+expect_bar "unstarted shut Open the prompt" "a card whose start was refused may be saved, so its prompt is only offered"
+expect_bar "reopened $KEPT" "and opens again from the toast"
+expect_bar "again [rocket] acme-web cursors rocket-lumen own false /pr" "the next prompt starts on this repo again"
+expect_bar "gone [rocket] cursors rocket-lumen own false /pr 1" "a repo that stops leaves the tabs, and its prompt goes back to this repo without being sent there by itself"
+expect_bar "told acme-web stopped or was hidden, so this prompt now goes to acme/rocket" "and the open sheet says where the prompt goes now"
+P="path=%2Fstate%2F" Q="%2Fdrops%2F1-0a1b2c3d%2Fa.png"
+expect_bar "drops /b/cursors/api/drop?${P}cursors$Q /api/drop?${P}rocket$Q /api/drop/look?${P}sandbox$Q" \
+    "a file is read from the running board that stored it"
+expect_bar "edit hidden own false /pr" "editing a card has no tabs, since the card stays where it is"
+OUT=$(printf '%s' "${COMPOSE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
+expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"
 
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&
