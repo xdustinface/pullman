@@ -6,7 +6,7 @@
 # Codex steers, and a subagent is one block under the tool call that started it.
 # Wired to the board, Settings switches it on, it follows a session's event stream and
 # resumes it, every command is posted to the board, and the top bar moves a session
-# between the terminal and the agent view. A background workflow has a card between the turns, and a converge run's is pinned above them.
+# between the terminal and the agent view. A background workflow has a card between the turns, and a converge run's is pinned below them.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
