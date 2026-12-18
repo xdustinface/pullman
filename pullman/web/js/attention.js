@@ -118,10 +118,13 @@ function prNeed(pr) {
   const cv = wf.converge && !wf.converge.stale ? wf.converge : {};
   // The converge artifact's stamp dates only its own stop.
   const since = wf.attention || cv.at || null;
-  if (cv.stop === "needs-input") {
+  // A session that is not asking is told to ask again when the row is clicked. One working
+  // after the question closed is acting on the answer, so the row waits for its next stop.
+  const asking = (wf.choosing || {}).session === "converge";
+  if (cv.stop === "needs-input" && (asking || wf.converge_session !== "running")) {
     const asks = cv.questions || [];
     return { kind: "question", since, session: "converge", more: Math.max(0, asks.length - 1),
-      ask: asks[0] || "The converge run stopped on a decision." };
+      ask: asks[0] || "The converge run stopped on a decision.", reask: !asking };
   }
   if (cv.stop === "needs-approval")
     return { kind: "approval", since, session: "converge", ask: "Approve more cycles, or take the branch over." };
@@ -199,12 +202,14 @@ function otherView(pr, work) {
 }
 
 /* One row of Needs you. All of it is the button that opens the session that asks, or the pull
-   request to merge. A row from another repo names that repo and opens it there. */
+   request to merge. A row from another repo names that repo and opens it there. A converge
+   question no session asks any more carries `data-reask`, so the click has it asked again. */
 function needRow({ pr, todo, need, repo }) {
   const work = todo ? todo.id : need.todo;
-  const opens = repo ? `data-other-repo="${esc(repo)}" data-other-view="${esc(otherView(pr, work))}"`
+  const reask = need.reask ? ` data-reask="${pr.number}"` : "";
+  const opens = (repo ? `data-other-repo="${esc(repo)}" data-other-view="${esc(otherView(pr, work))}"`
     : work ? `data-todo="opensession" data-id="${esc(work)}"`
-    : `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`;
+    : `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`) + reask;
   // Only a plain word is capitalised, so a name like `iOS` keeps its own spelling.
   const title = pr ? `${esc(bareTitle(pr.title).replace(/^[a-z]+(?=[\s-])/, w => w[0].toUpperCase() + w.slice(1)))} <span class="num">#${pr.number}</span>` : esc(cardName(todo));
   const hint = [need.kind === "merge" ? mergeHolds(pr) || need.ask : need.ask, need.reason].filter(Boolean).join("\n");
@@ -212,6 +217,25 @@ function needRow({ pr, todo, need, repo }) {
   return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${from}${title}</span>${needLine(need, work, pr)}</span>`
     + (need.since ? `<span class="age" title="How long it has waited for you">${ageSpan(need.since, "", true)}</span>` : "")
     + `<span class="chev" aria-hidden="true">›</span></button>`;
+}
+
+/* Has pull request `pr`'s converge session ask its run's question again, through the board
+   whose API is at `api`. Kept alive past a page change, since another repo's row also leaves
+   for that repo. */
+async function askAgain(api, pr) {
+  if (FIXTURE) return;
+  try {
+    const res = await fetch(`${api}pr/ask-again`, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pr }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.ok) toast(body.error || `the question could not be asked again (${res.status})`, null, true);
+  } catch (err) {
+    toast(`the question could not be asked again: ${err}`, null, true);
+  }
 }
 
 /* What of `pulls` and the work cards `todos` waits on the reader: `{ pr }` or `{ todo }`, each

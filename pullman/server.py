@@ -58,6 +58,7 @@ from . import (
     workflow,
     workflow_poll,
 )
+from .account_mover import REASK_PROMPT
 from .actions import whats_left
 from .actions.accounts import account_action
 from .actions.buttons import run_button
@@ -75,6 +76,7 @@ from .actions.desktop import (
 from .actions.gate import start_gate
 from .actions.pr_sessions import (
     RESUMABLE_KINDS,
+    ask_converge_again,
     dismiss_sessions,
     live_sessions,
     park_sessions,
@@ -698,6 +700,25 @@ class BoardHandler(BaseHTTPRequestHandler):
         if payload.get("attach", False) and view["view"] == "terminal":
             attach_terminal(name, board.cfg.terminal)
         self._reply(result, {"session": name, **view})
+
+    def _ask_again(self, payload: dict) -> None:
+        """Has a pull request's converge session ask again the question its run stopped on."""
+        board = self.server.board
+        number = pr_number(payload.get("pr"))
+        snap = board.snapshot()
+        drivers = self.server.drivers
+        result = ask_converge_again(
+            board.cfg.repo_root,
+            payload,
+            REASK_PROMPT,
+            cwd=self._pull_worktree(board, number),
+            pulls=snap.get("pulls") or [],
+            actions=board.cfg.actions,
+            drivers=drivers,
+        )
+        board.forget_sessions()
+        name = result.command[0]
+        self._reply(result, {"session": name, **drivers.describe(name)})
 
     def _ask(self, payload: dict) -> None:
         """Opens the ask session, starting it or a fresh chat in it as asked."""
@@ -2058,6 +2079,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/pr/dismiss": _dismiss,
         "/api/pr/pin": _pin,
         "/api/pr/hand": _hand,
+        "/api/pr/ask-again": _ask_again,
         "/api/pr/restore": _restore_pr,
         "/api/pr/park": _park,
         "/api/pr/self-review": _self_review,

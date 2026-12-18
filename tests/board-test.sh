@@ -4204,6 +4204,85 @@ printf '%s\n' "$OUT" | contains -xF "rows " \
     && pass "a window of one repo keeps the other repos' asks out of its column" \
     || fail "a pinned window drew another repo's asks: $OUT"
 
+section "Needs you: a converge question no session asks is asked again"
+REASK_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+STATE = FIXTURE_STATE;
+WFLOW = STATE.workflow_api.workflow;
+const opened = [], asked = [];
+const tick = () => new Promise(done => setTimeout(done, 0));
+globalThis.Element = class {};
+// A row as the click sees it: its data attributes, matched by a selector made only of them.
+const rowAt = html => {
+  const data = Object.fromEntries([...html.matchAll(/data-([a-z-]+)="([^"]*)"/g)]
+    .map(([, k, v]) => [k.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), v]));
+  const has = a => a.slice(6, -1).replace(/-([a-z])/g, (_, c) => c.toUpperCase()) in data;
+  const row = { dataset: data, closest: sel => (/^(\[data-[a-z-]+\])+$/.test(sel) && sel.match(/\[[^\]]+\]/g).every(has) ? row : null) };
+  return row;
+};
+const click = async html => { (document.listeners.click || []).forEach(fn => fn({ target: rowAt(html), stopPropagation() {} })); await tick(); await tick(); };
+(async () => {
+  const pr = prByNumber(405);
+  mountTerminal = name => opened.push(name);
+  renderPRView = () => {};
+  fetch = async () => ({ ok: true, json: async () => ({ sessions: [
+    { kind: "main", name: "rocket-pr-405", touched: 9 }, { kind: "converge", name: "rocket-pr-405-converge", touched: 1 }] }) });
+  await openPRView("405");
+  await openPRView("405", "main");
+  console.log("attached", opened.join(" "));
+  askAgain = async (api, n) => { asked.push(`${api} ${n}`); };
+  openPRView = (n, kind) => opened.push(`view ${n} ${kind}`);
+  opened.length = 0;
+  const html = needRow({ pr, need: prNeed(pr) });
+  console.log("resting", prNeed(pr).reask, /data-need-session="converge" data-reask="405"/.test(html));
+  await click(html);
+  console.log("clicked", asked.join(), "|", opened.join());
+  WFLOW[405].choosing = { session: "converge", kind: "question", at: 5, text: "Keep the old URL?" };
+  console.log("asking", prNeed(pr).reask, needRow({ pr, need: prNeed(pr) }).includes("data-reask"));
+  asked.length = opened.length = 0;
+  await click(needRow({ pr, need: prNeed(pr) }));
+  console.log("opened", asked.length, opened.join());
+  delete WFLOW[405].choosing;
+  WFLOW[405].converge_session = "running";
+  console.log("answered", JSON.stringify(prNeed(pr)));
+  await readBoards();
+  const other = otherRepoNeeds().find(i => i.repo === "cursors");
+  console.log("other", /data-other-repo="cursors" data-other-view="pr=88" data-reask="88"/.test(other.html));
+  asked.length = 0;
+  await click(other.html);
+  console.log("elsewhere", asked.join());
+})();
+'
+OUT=$(printf '%s' "$REASK_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "attached rocket-pr-405-converge rocket-pr-405" "a pull request opened with no session named attaches the one its Needs you row asks from, and a named one wins"
+expect_bar "resting true true" "a converge question whose session is not asking marks its row to be asked again"
+expect_bar "clicked /api/ 405 | view 405 converge" "its click has the session asked again, then opens the pull request on it"
+expect_bar "asking false false" "a session that asks leaves the row unmarked"
+expect_bar "opened 0 view 405 converge" "and its click only opens the question"
+expect_bar "answered null" "a session working after its question closed takes the row away until the run stops again"
+expect_bar "other true" "another repo's converge question is marked the same way"
+expect_bar "elsewhere /b/cursors/api/ 88" "and is asked again through the host on that repo's board"
+
+ASK_JS='
+const posted = [], toasts = [];
+poll = async () => {};
+toast = (msg, undo, bad) => toasts.push((bad ? "bad " : "") + msg);
+const replies = [{ ok: true, status: 200, json: async () => ({ ok: true }) },
+  { ok: false, status: 409, json: async () => ({ error: "#5 is working" }) }, Promise.reject(new Error("gone"))];
+fetch = async (url, opts) => { posted.push(`${url} ${opts.method} ${opts.keepalive} ${opts.body}`); return replies.shift(); };
+(async () => {
+  await askAgain("/b/x/api/", "5");
+  await askAgain("/b/x/api/", "5");
+  await askAgain("/b/x/api/", "5");
+  console.log("posted", posted[0]);
+  console.log("toasts", toasts.join(" | "));
+})();
+'
+OUT=$(printf '%s' "$ASK_JS" | page_js - 2>&1)
+expect_bar 'posted /b/x/api/pr/ask-again POST true {"pr":"5"}' "asking again posts the pull request to that board, kept alive past the page change"
+expect_bar "toasts bad #5 is working | bad the question could not be asked again: Error: gone" "a refusal or a failure says why, and a success says nothing"
+
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&
     grep -q 'await fetchWithin(`${API}state`' "$PAGE_JS" &&
