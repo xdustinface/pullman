@@ -65,6 +65,8 @@ function workPRStatus(p) {
   if (review.word === "asks you") return ["warn", "Review asks you"];
   if (checks.tone === "run") return ["run", "Checks running"];
   if (gate.word === "stale") return ["warn", "Gate is stale"];
+  const open = steps.find(s => s.tone === "bad") || steps.find(s => s.tone === "warn") || steps.find(s => s.tone === "run");
+  if (open) return [open.tone, `${open.label}: ${open.word}`];
   if (review.tone === "idle") return ["idle", "Waiting for review"];
   return ["ok", "Ready to merge"];
 }

@@ -1947,8 +1947,8 @@ console.log("older", /class="wprs/.test(el("work").innerHTML));
 const keptPulls = STATE.pulls, checks = (...states) => states.map(state => ({ name: state, state }));
 const pull = (number, extra = {}) => ({ number, base: "main", mergeable: "MERGEABLE", review: "APPROVED", check_list: checks("passed"), ...extra });
 STATE.pulls = [pull(1, { mergeable: "CONFLICTING", check_list: checks("failed") }), pull(2, { check_list: checks("failed", "failed", "running") }),
-  pull(3, { review: "CHANGES_REQUESTED", check_list: checks("running") }), pull(4, { check_list: checks("running") }), pull(5, { review: "" }), pull(6)];
-console.log("status", [{ number: 6, state: "draft" }, ...[1, 2, 3, 4, 5, 6, 99].map(number => ({ number, state: "open" }))]
+  pull(3, { review: "CHANGES_REQUESTED", check_list: checks("running") }), pull(4, { check_list: checks("running") }), pull(5, { review: "" }), pull(6), pull(7, { base: "feat/x" })];
+console.log("status", [{ number: 6, state: "draft" }, ...[1, 2, 3, 4, 5, 6, 7, 99].map(number => ({ number, state: "open" }))]
   .map(p => workPRStatus(p).join(":")).join("|"));
 STATE.pulls = keptPulls;
 const gh = STATE.panels.github;
@@ -2012,8 +2012,8 @@ JS
 	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"
 	expect "again none" "and folds again"
 	expect "lines 407,9 true true" "an open one has a box with its status, and a single finished one is named rather than counted"
-	expect "status idle:Draft|bad:Conflicts, needs a rebase|bad:2 checks failing|warn:Changes requested|run:Checks running|idle:Waiting for review|ok:Ready to merge|idle:Open" \
-		"an open pull request's status is its first problem, else its review, else ready, and one the board has not read is just open"
+	expect "status idle:Draft|bad:Conflicts, needs a rebase|bad:2 checks failing|warn:Changes requested|run:Checks running|idle:Waiting for review|ok:Ready to merge|warn:Merge: stacked|idle:Open" \
+		"an open pull request's status is its first problem, else any unfinished step, else its review, else ready, and one the board has not read is just open"
 	expect "older false" "a board server without the stages draws the cards without them"
 	expect "alone true true" "and without the Needs you column as well"
 	expect "land true true false false" "a pull request ready to merge is the first group of Needs you, and still counts as landable"
