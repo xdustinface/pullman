@@ -15,7 +15,7 @@ import secrets
 import shutil
 import stat
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +33,9 @@ def state_root() -> Path:
     """Returns the root every board's directory and pool lock sit under."""
     return Path(os.path.expanduser(os.environ.get(ROOT_ENV) or DEFAULT_ROOT))
 
+
+# The host's own directory under the state root.
+HOST_DIR = ".host"
 
 # The desktop app's key, under the state root. The app makes it, and the servers only read it.
 APP_KEY_FILE = ".app-key"
@@ -94,6 +97,18 @@ def private_dir(path: Path) -> bool:
         return False
     path.chmod(0o700)
     return True
+
+
+@contextlib.contextmanager
+def locked(path: Path) -> Iterator[None]:
+    """Holds the `flock` on `path`, so two boards, or a board and the host, take turns."""
+    private_dir(path.parent)
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
 
 
 def default_dir(name: str) -> Path:

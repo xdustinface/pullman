@@ -427,7 +427,7 @@ from pullman import hosting, state
 from pullman.accounts import checks
 from pullman.providers.accounts import AccountsProvider
 (store.root() / "checks.json").unlink()
-lock = state.state_root() / hosting.HOST_DIR / hosting.HOST_LOCK
+lock = state.state_root() / state.HOST_DIR / hosting.HOST_LOCK
 lock.parent.mkdir(parents=True, exist_ok=True)
 held = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
 fcntl.flock(held, fcntl.LOCK_EX)

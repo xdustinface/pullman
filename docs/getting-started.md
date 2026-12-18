@@ -131,7 +131,7 @@ In Terminal view, zmx keeps the session alive when you close the board. The term
 
 By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
 
-**Session view** in Settings, under Sessions, chooses how the sessions this board starts next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Open in terminal** or **Open in agent view** in the view's top bar moves it to the other one on the same conversation. The ask session follows the setting too. The coordinator and the trunk-red lead always run in a terminal.
+**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Open in terminal** or **Open in agent view** in the view's top bar moves it to the other one on the same conversation. The ask session follows the setting too. The coordinator and the trunk-red lead always run in a terminal.
 
 ## Turn on more
 
@@ -200,6 +200,8 @@ The bar shows every repo whose board has run on this machine, found from the `bo
 The host is a small Rust program in `pullman/host/`. `pullman host` compiles it the first time, and again after it changes, so it needs Rust and a clone of Pullman. A board started on its own with `pullman` works as before.
 
 The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine on the status bar and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
+
+Settings lists the machine's pages first: the default model, the session view, the editor, build lanes, accounts, day or night, and the shortcuts. A change there applies in every repo. Below them each repo on the bar has a page with its theme, permission prompts, Work tab and coordinator. The first time the host starts, it takes the shared settings over from the boards. See [the settings every repo shares](configuration.md#settings-every-repo-shares).
 
 `pullman lane run` makes a command wait for a free lane of one of the machine's pools, whichever repo it comes from, and runs it there. Pullman's own test suite runs through it once it is built. See [Running a command in a lane](configuration.md#running-a-command-in-a-lane-pullman-lane).
 

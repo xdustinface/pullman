@@ -11,7 +11,7 @@ mod checks;
 mod claude;
 mod cli;
 mod codex;
-mod files;
+pub(crate) mod files;
 mod prepare;
 mod provider;
 mod sign_ins;

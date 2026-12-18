@@ -752,6 +752,97 @@ expect "cleared ['model']" "every setter writes through one store, so clearing t
 expect "snapshot day pullman {} sonnet acceptEdits" "the snapshot carries the mode, the palette, the shortcuts and the config's fallbacks"
 expect "script [(200, 'window.BOARD_THEME = {\"mode\": \"day\", \"palette\": \"pullman\"};\n', 'text/javascript; charset=utf-8')]" "the board serves its mode and palette as a script for the first paint"
 
+OUT=$(PULLMAN_STATE_ROOT="$WORK/shared" py '
+import json, subprocess
+from pullman import settings
+from pullman.actions.preferences import settings_action
+from pullman.providers import UnreadableState
+def board(name):
+    state.adopt(state.default_dir(name))
+own = lambda name: (state.default_dir(name) / "settings.json").read_text()
+shared = state.state_root() / ".host" / "settings.json"
+board("acme"); settings_action({"mode": "night"}); settings_action({"palette": "moss"})
+board("gizmo")
+print("apart", settings.mode(), settings.shared(), shared.parent.exists())
+shared.parent.mkdir()
+settings_action({"mode": "day"})
+print("no file yet", json.loads(own("gizmo")), shared.exists())
+shared.write_text(json.dumps({"mode": "day", "model": "opus", "prompts": "off", "moved": {
+    "model": {"from": "acme", "others": {"gizmo": "haiku"}}, "mode": {"from": None, "others": {"acme": "night"}}}}))
+board("acme"); before = own("acme")
+print("read", settings.mode(), settings.model(), settings.palette(), settings.prompts(), sorted(settings.moved()))
+settings_action({"model": "sonnet"})
+print("own file", own("acme") == before, sorted(settings.moved()))
+settings_action({"palette": "nord"})
+print("repo setting", json.loads(own("acme")), "palette" in json.loads(shared.read_text()))
+board("gizmo")
+print("other board", settings.model(), settings.palette(), oct(shared.stat().st_mode & 0o777), oct((shared.parent / "settings.lock").stat().st_mode & 0o777))
+
+# A running board holds its last snapshot, which a save in another board cannot drop.
+import time
+from pullman import snapshot
+running = snapshot.Board(load("name = \"rocket\"\n"))
+def polled():
+    return running.snapshot()["settings"]["model"]
+held = polled()
+subprocess.run([sys.executable, "-c", """
+import sys
+from pullman import settings, state
+state.adopt(state.default_dir("acme"))
+settings.store("model", "fable")
+"""], check=True)
+saved_at = time.time()
+while polled() != "fable" and time.time() - saved_at < 60:
+    time.sleep(0.05)
+# The memo is what kept the old value, and it ends before the page asks again.
+print("reaches", held, polled(), snapshot.SNAPSHOT_MEMO_SECONDS < 2)
+running.close()
+
+# Each board is the only one to save its key, so an older value read back is a lost save.
+saver = """
+import pathlib, sys, time
+from pullman import settings, state
+key, gate = sys.argv[1], pathlib.Path(sys.argv[3])
+state.adopt(state.default_dir(sys.argv[2]))
+gate.with_suffix("." + key).touch()
+while not gate.exists():
+    time.sleep(0.005)
+lost = 0
+for n in range(150):
+    value = sys.argv[4 + n % 2]
+    settings.store(key, value)
+    lost += settings.load().get(key) != value
+print(lost)
+"""
+gate = work / "gate"
+savers = [subprocess.Popen([sys.executable, "-c", saver, key, name, str(gate), *values], stdout=subprocess.PIPE, text=True)
+          for key, name, values in (("mode", "acme", ("day", "night")), ("model", "gizmo", ("opus", "haiku")))]
+while not all(gate.with_suffix("." + key).exists() for key in ("mode", "model")):
+    assert all(s.poll() is None for s in savers), "a board died before its first save"
+    time.sleep(0.01)
+gate.touch()
+print("lost", [s.communicate()[0].strip() for s in savers], settings.mode(), settings.model())
+
+shared.write_text("{")
+print("damaged", settings.mode(), settings.model(), settings.palette())
+try:
+    settings_action({"mode": "day"})
+except UnreadableState as exc:
+    print("refused", str(shared) in str(exc), shared.read_text())
+print("repo still saves", settings_action({"palette": "fern"}).ok, settings.palette())
+')
+expect "apart system () False" "where no host ever ran, each board keeps its own settings"
+expect "no file yet {'mode': 'day'} False" "and still does while the host has not made the shared file"
+expect "read day opus moss None ['mode', 'model']" "once it exists, a board takes the shared settings from it and the repo's from its own file"
+expect "own file True ['mode']" "a shared setting saved leaves the board's own file alone, and no longer says where it came from"
+expect "repo setting {'mode': 'night', 'palette': 'nord'} False" "a repo's setting stays in its board's file, beside what the board held before"
+expect "other board sonnet pullman 0o600 0o600" "every other board reads the new value, from a file only the owner reads"
+expect "reaches sonnet fable True" "a setting saved in one board shows in another running one within a poll"
+expect "lost ['0', '0'] night haiku" "two boards saving different settings at the same time lose neither"
+expect "damaged system None pullman" "a damaged shared file reads as nothing set"
+expect "refused True {" "and a save names the file and leaves it as it is"
+expect "repo still saves True fern" "while a repo's own settings still save"
+
 PAGE_HEAD=$(sed -n '/<head>/,/<\/head>/p' "$PKG/web/index.html")
 if printf '%s\n' "$PAGE_HEAD" | grep -A1 'src="board-theme.js"' | contains -F 'src="js/theme.js"'; then
 	pass "the page loads the board's theme straight before the script that paints it"
@@ -770,11 +861,19 @@ registry = theme[theme.index("var PALETTES = ["):theme.index("];", theme.index("
 css = open(sys.argv[3]).read()
 blocks = re.findall(r"\[data-palette=\"(\w+)\"\] \{", css)
 print("palettes", tuple(re.findall(r"id: \"(\w+)\"", registry)) == settings.palettes() == tuple(dict.fromkeys(blocks)))
-' "$PKG/web/js/keys.js" "$PKG/web/js/theme.js" "$PKG/web/board.css" 2>&1)
+host = re.search(r"const SHARED: .*? = \[(.*?)\];", open(sys.argv[4]).read(), re.S).group(1)
+print("shared", {"mode", *re.findall(r"\"(\w+)\"", host)} == set(settings.SHARED))
+' "$PKG/web/js/keys.js" "$PKG/web/js/theme.js" "$PKG/web/board.css" "$PKG/host/src/settings.rs" 2>&1)
+expect "shared True" "the host and the boards name the same shared settings"
 expect "ids True" "the page's keymap and the board's list of shortcuts name the same commands"
 expect "palettes True" "the page's palettes and the stylesheet's blocks, which the board reads, name the same palettes"
 
 if have node "the Settings screen cannot be driven"; then
+	if OUT=$(page_js "$FIXTURES/board-settings-host-harness.js" --search 'b/rocket/?x=1' 2>&1); then
+		pass "under a host, Settings lists the machine's pages, then one per repo ($(printf '%s\n' "$OUT" | grep -c '^ok') checks)"
+	else
+		fail "settings under a host: $(printf '%s\n' "$OUT" | grep -v '^ok' | tr '\n' ' ')"
+	fi
 	if OUT=$(page_js "$FIXTURES/board-settings-harness.js" 2>&1); then
 		pass "the Settings screen, its keymap and the theme work as drawn ($(printf '%s\n' "$OUT" | grep -c '^ok') checks)"
 	else

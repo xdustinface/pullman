@@ -10,6 +10,7 @@ mod moves;
 mod panel;
 mod proxy;
 mod server;
+mod settings;
 
 use std::collections::HashMap;
 use std::env;
@@ -119,6 +120,10 @@ impl Started {
     /// Starts the boards the bar shows, then answers requests until the future is dropped,
     /// which also lets go of the lock.
     pub async fn serve(self) {
+        // Before any board starts, so each one reads the shared settings from its first page on.
+        if let Err(why) = settings::share(&self.host.state_root) {
+            eprintln!("pullman-host: the repos keep their own settings: {why}");
+        }
         self.host.machine.keep_lanes();
         let host = self.host.clone();
         // Off the async workers, since starting a board reads files and spawns a process.

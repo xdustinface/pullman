@@ -7,18 +7,15 @@ own folder, which belongs to the terminal.
 from __future__ import annotations
 
 import contextlib
-import fcntl
-import os
 import secrets
 import shutil
 import time
-from collections.abc import Iterator
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from ..agents import accounts_root as root
 from ..providers import UnreadableState, read_state, write_json
-from ..state import private_dir
+from ..state import locked, private_dir
 
 LIST_FILE = "accounts.json"
 LOCK_FILE = "accounts.lock"
@@ -141,16 +138,9 @@ def note(account: Account, email: str, identity: str, plan: str) -> Account:
     return seen
 
 
-@contextlib.contextmanager
-def _locked() -> Iterator[None]:
+def _locked() -> contextlib.AbstractContextManager[None]:
     """Holds the list, so two boards never write over each other's change."""
-    private_dir(root())
-    fd = os.open(root() / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        os.close(fd)
+    return locked(root() / LOCK_FILE)
 
 
 def _write(accounts: list[Account], in_use: dict | None = None) -> None:

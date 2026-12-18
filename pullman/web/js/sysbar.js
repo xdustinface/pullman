@@ -237,7 +237,7 @@ async function readBoards() {
   takeRepoNeeds();
   if (shellWindows()) await readShellPopped();
   drawSysbar();
-  if (STATE) renderMergeQueue();
+  if (STATE) { renderMergeQueue(); renderSettings(); }
 }
 
 /* Reads another repo's snapshot and workflow through the host, each answered 304 while unchanged. */

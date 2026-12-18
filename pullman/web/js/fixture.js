@@ -151,7 +151,11 @@ function makeFixture(calm) {
       prompts: "off", permission_mode: "bypassPermissions", config_permission_mode: null,
       editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
       ...(features.lanes ? { lanes: 4, lanes_max: 6, lanes_min: 2, lanes_agents: 3 } : {}),
-      mode: "system", palette: "pullman", keys: {}, session_view: "agent", filing: "on",
+      mode: "system", palette: "pullman", keys: {}, session_view: "agent", filing: "on", coordinator_merge: true,
+      // Only a host makes the settings shared, and says where each came from.
+      ...(HOSTED ? { shared: ["mode", "keys", "editor", "model", "session_view"], moved: {
+        model: { from: "rocket", others: { "acme-web": "haiku" } },
+        mode: { from: null, others: { cursors: "night" } } } } : {}),
       categories: [{ id: "a1b2c3", name: "Billing", note: "Invoices and payments" }, { id: "b2c3d4", name: "Public API", note: "" },
         { id: "c3d4e5", name: "Docs", note: "" }, { id: "d4e5f6", name: "Desktop", note: "" }],
     },
@@ -718,14 +722,14 @@ function makeFixture(calm) {
         state: { project: { trunk: "main", repo: "acme/acme-web", work_prefix: "/pr " }, features: {}, pulls: [], todos: [
           { id: "aw1", title: "Move the pricing page to the new grid", session: "acme-web-work-aw1" },
           { id: "aw2", title: "Send receipts from the new template", session: "acme-web-work-aw2", running: true }],
-          settings: { palette: "fern", categories: [{ id: "c1", name: "Checkout", note: "" }] } },
+          settings: { palette: "fern", prompts: "on", work_view: { by: "category", show: {} }, categories: [{ id: "c1", name: "Checkout", note: "" }] } },
         workflow: { work_choosing: { aw1: { kind: "question", at: ago(m(6)),
           text: "Should the old pricing URL redirect, or answer 410?" } },
           work_cards: { aw2: { facts: { said: "The template renders. Checking the totals against three old receipts." } } } },
       },
       cursors: {
         state: { project: { trunk: "main", repo: "upstream/cursors", work_prefix: "/create ", accent: { day: "#7a4cc2", night: "#b99af0" } },
-          settings: { palette: "nord" }, features: {}, todos: [], pulls: [
+          settings: { palette: "nord", prompts: "off", coordinator_merge: false }, features: {}, todos: [], pulls: [
           { number: 88, title: "fix: decode an empty cursor as the first page", base: "main", state: "OPEN" }] },
         workflow: { workflow: { 88: { attention: ago(m(41)), converge: { stop: "needs-input", at: ago(m(41)),
           questions: ["Is an empty cursor the first page, or an error?"] } } } },

@@ -734,7 +734,7 @@ function openViewForHash(h, back = true) {
   const pr = h.match(PR_HASH);
   const work = h.match(/^work=([A-Za-z0-9_.-]+)$/);
   const runner = h.match(RUNNER_HASH);
-  const settings = h.match(/^settings(?:=([a-z]+))?$/);
+  const settings = h.match(/^settings(?:=([a-z]+(?:\/[A-Za-z0-9_.-]+)?))?$/);
   if (pr) { openPRView(pr[1]); if (pr[2]) showPRTab(pr[2]); }
   else if (work && work[1] === sessionNames().ask) openAsk(false, back ? h : "");
   else if (work && work[1] === sessionNames().coordinator) openCoordinator(false, back ? h : "");

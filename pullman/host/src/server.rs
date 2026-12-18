@@ -22,6 +22,7 @@ use crate::boards::{self, Board};
 use crate::machine::{Machine, Refusal};
 use crate::moves;
 use crate::proxy::{self, Body, Upstream};
+use crate::settings;
 
 /// How long a board the host started may take to claim its lock before it is started again.
 const START_GRACE: Duration = Duration::from_secs(30);
@@ -62,7 +63,10 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
     // The page's own look, which holds no secret, so the locked page can use it too.
     match path.as_str() {
         "/host/board.css" => return asset("text/css; charset=utf-8", BOARD_CSS),
-        "/host/theme.js" => return asset("text/javascript; charset=utf-8", THEME_JS),
+        "/host/theme.js" => {
+            let script = theme_script(settings::mode(&host.state_root));
+            return asset("text/javascript; charset=utf-8", &script);
+        }
         _ => {}
     }
     let query = req.uri().query().unwrap_or("").to_string();
@@ -595,6 +599,14 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response<Body> {
         PAGE_POLICY,
     );
     res
+}
+
+/// The page's theme script, told the mode every repo shares when there is one.
+fn theme_script(mode: Option<&str>) -> String {
+    mode.map_or_else(
+        || THEME_JS.to_string(),
+        |mode| format!("window.BOARD_THEME = {{\"mode\": \"{mode}\"}};\n{THEME_JS}"),
+    )
 }
 
 fn asset(kind: &str, body: &str) -> Response<Body> {

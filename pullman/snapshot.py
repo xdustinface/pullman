@@ -571,7 +571,7 @@ class Board:
                 # In the snapshot so undoing a misclicked Remove needs no round trip.
                 "trash": self._trash_view(),
                 "state": self._state_view(),
-                # Board-wide preferences, with the models the launcher accepts, so
+                # The preferences set on the page, with the models the launcher accepts, so
                 # the page never offers an option that would be ignored.
                 "settings": {
                     "model": settings.model(),
@@ -589,6 +589,11 @@ class Board:
                     "queue_view": settings.queue_view(),
                     "categories": settings.categories(),
                     "filing": "on" if settings.filing() else "off",
+                    "coordinator_merge": self.cfg.coordinator
+                    and coordinator.merging(self.cfg.coordinator),
+                    # Which of these every repo shares, and where their values came from.
+                    "shared": settings.shared(),
+                    "moved": settings.moved(),
                     # What applies with nothing set on the board, which Settings names.
                     "config_model": self.cfg.claude.model,
                     "config_permission_mode": self.cfg.claude.permission_mode,

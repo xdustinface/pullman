@@ -45,10 +45,35 @@ function modelOptions(selected, emptyLabel, models = boardModels()) {
 // can still carry the old value.
 const BOARD_SETTING_HELD = new Map();
 
-/* A board setting as the page should show it: the held pick, else the board's value. */
+/* The repo and setting `key` names. `acme-web/palette` is another repo's, and a key alone is
+   this page's board's. */
+function settingAt(key) {
+  const [, repo, name] = /^([A-Za-z0-9_.-]+)\/(\w+)$/.exec(key) || [];
+  return repo ? { repo, name } : { repo: null, name: key };
+}
+
+/* The last snapshot of another repo, or this page's own for null. */
+function repoState(repo) {
+  return repo ? (REPO_READS.get(repo) || {}).state : STATE;
+}
+
+/* A setting as the page should show it: the held pick, else its board's value. */
 function boardSetting(key) {
   if (BOARD_SETTING_HELD.has(key)) return BOARD_SETTING_HELD.get(key).value;
-  return ((STATE && STATE.settings) || {})[key];
+  const { repo, name } = settingAt(key);
+  return ((repoState(repo) || {}).settings || {})[name];
+}
+
+/* Puts a saved `change` into the snapshots read of the other repos: `repo`'s own, or every one
+   for a setting they share. Their next read can be seconds away. */
+function noteSaved(change, repo) {
+  const shared = ((STATE && STATE.settings) || {}).shared || [];
+  for (const [name, read] of REPO_READS) {
+    if (!read.state || !(repo ? name === repo : Object.keys(change).some(key => shared.includes(key)))) continue;
+    read.state.settings = { ...read.state.settings, ...change };
+    // Read in full next time, since the tag names the snapshot from before the save.
+    if (read.tags) read.tags.state = null;
+  }
 }
 
 /* Whether a pick for `key` still waits for the board's answer. */
@@ -73,36 +98,44 @@ function renderModels() {
 // Long enough for a lane change, which waits several seconds for each build it stops.
 const SETTING_TIMEOUT_MS = 120000;
 
-/* Sends `change` to the board once `earlier` is answered, so the last of two quick picks is
-   stored last. Never rejects: a failure comes back as `{ok: false, message}`. */
-async function postSetting(change, earlier) {
+/* Sends `change` to the board, or to `repo`'s, once `earlier` is answered, so the last of two
+   quick picks is stored last. Never rejects: a failure comes back as `{ok: false, message}`. */
+async function postSetting(change, earlier, repo = null) {
   await earlier;
   // The demo has no server, so a pick lasts until the page is loaded again.
-  if (FIXTURE) { Object.assign(STATE.settings, change); return { ok: true, message: "saved" }; }
+  if (FIXTURE) {
+    if (!repo) Object.assign(STATE.settings, change);
+    noteSaved(change, repo);
+    return { ok: true, message: "saved" };
+  }
   try {
-    const res = await fetchWithin(`${API}settings`, {
+    const res = await fetchWithin(repo ? repoUrl(repo, "api/settings") : `${API}settings`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(change),
     }, SETTING_TIMEOUT_MS);
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) return { ok: true, message: body.message || "saved" };
+    if (res.ok && body.ok) {
+      noteSaved(change, repo);
+      return { ok: true, message: `${repo ? `${repoLabel(repo)}: ` : ""}${body.message || "saved"}` };
+    }
     return { ok: false, message: body.message || body.error || `the board refused this (${res.status})` };
   } catch (err) {
     return { ok: false, message: `the board could not save that: ${err}` };
   }
 }
 
-/* Saves a board-wide setting, then redraws with `render`. Empty is sent as null,
-   the setting's "no preference". `said` replaces the board's message, `undo` replaces
+/* Saves a setting, then redraws with `render`. `key` names it as `settingAt` reads it. Empty is
+   sent as null, the setting's "no preference". `said` replaces the board's message, `undo` replaces
    putting the previous value back, and `extra` is sent along with the setting. `quiet` says
    nothing when it worked, for a pick that shows on screen at once. `post` saves it somewhere
    other than the board, taking and answering what `postSetting` does. */
 async function setBoardSetting(key, value, render, { said, undo, extra, quiet, post = postSetting } = {}) {
   const previous = boardSetting(key) || "";
   const earlier = BOARD_SETTING_HELD.get(key);
-  const held = { value: value || null, after: null };
-  held.saved = post({ [key]: held.value, ...extra }, earlier && earlier.saved);
+  const held = { value: value === false ? value : value || null, after: null };
+  const { repo, name } = settingAt(key);
+  held.saved = post({ [name]: held.value, ...extra }, earlier && earlier.saved, repo);
   BOARD_SETTING_HELD.set(key, held);
   render();
   const { ok, message } = await held.saved;
