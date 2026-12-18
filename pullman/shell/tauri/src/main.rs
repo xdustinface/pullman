@@ -51,7 +51,7 @@ const HOST_NOT_CONFIGURED: &str = "This build is missing its Python interpreter.
 
 /// Where the macOS window buttons sit in a host build, centred in the page's system bar.
 #[cfg(target_os = "macos")]
-const SYSBAR_BUTTONS: LogicalPosition = LogicalPosition { x: 16.0, y: 23.0 };
+const SYSBAR_BUTTONS: LogicalPosition = LogicalPosition { x: 16.0, y: 21.0 };
 
 /// What `build.sh` bakes in at compile time. A double-clicked app gets no
 /// arguments, no useful working directory and launchd's bare `PATH`, which hides

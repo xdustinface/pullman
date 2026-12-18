@@ -25,14 +25,10 @@
   <!-- The repos as tabs, shown only when one host serves every repo (`sysbar.js`). -->
   <div class="sysbar" id="sysbar" hidden>
     <nav class="repotabs" id="repo-segs" role="tablist" aria-label="Repos"></nav>
-    <button class="rbtn popbtn reposbtn" id="repos-btn" aria-haspopup="menu" aria-expanded="false"
+    <button class="popbtn reposbtn" id="repos-btn" aria-haspopup="menu" aria-expanded="false"
       aria-controls="repo-menu" aria-label="Repos on the bar"><span class="hid" id="repos-hidden" hidden></span><svg
       viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path
       d="M4 6.5l4 4 4-4"/></svg></button>
-    <button class="rbtn popbtn" id="popout" aria-label="Open in its own window"
-      title="Open this repo in a window of its own, for another screen"><svg viewBox="0 0 16 16" fill="none"
-      stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="4.5" width="10" height="10"
-      rx="1.5"/><path d="M5 2.5V2.2c0-.4.3-.7.7-.7h8.1c.4 0 .7.3.7.7v8.1c0 .4-.3.7-.7.7h-.3"/></svg></button>
     <span class="sp"></span>
   </div>
   <div class="band">
@@ -419,6 +415,9 @@
 
 <!-- A look at a file in a prompt or a message, drawn by `showPeek`. -->
 <div class="refcard filepeek" id="filepeek" role="tooltip" hidden></div>
+
+<!-- What goes on in another repo, under its tab on the system bar. -->
+<div class="refcard below tabcard" id="tabcard" role="group" aria-label="What goes on in this repo" hidden></div>
 
 <!-- The people an `@` in a comment box completes to, drawn by `settlePeople`. -->
 <div class="people" id="people" role="listbox" aria-label="People to mention" hidden></div>

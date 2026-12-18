@@ -24,6 +24,8 @@ pub(crate) struct Board {
     pub(crate) name: String,
     /// The repo's main checkout.
     pub(crate) root: Option<String>,
+    /// Its `org/repo` on GitHub, which a stopped board cannot answer itself.
+    pub(crate) repo: Option<String>,
     /// The folder of the Pullman code it ran, which starts it again.
     #[serde(skip)]
     pub(crate) home: Option<String>,
@@ -54,6 +56,7 @@ struct HiddenList {
 struct Holder {
     name: Option<String>,
     root: Option<String>,
+    repo: Option<String>,
     home: Option<String>,
     url: Option<String>,
     started_at: Option<f64>,
@@ -145,6 +148,7 @@ pub(crate) fn read(dir: &Path) -> Option<Board> {
     Some(Board {
         name,
         root: holder.root,
+        repo: holder.repo,
         home: holder.home,
         running: live.is_some(),
         live,
@@ -251,7 +255,7 @@ mod tests {
         };
         write(
             "rocket",
-            r#"{"name":"rocket","root":"/src/rocket","home":"/src/pullman","url":"http://127.0.0.1:8701/?t=tok"}"#,
+            r#"{"name":"rocket","root":"/src/rocket","repo":"acme/rocket","home":"/src/pullman","url":"http://127.0.0.1:8701/?t=tok"}"#,
         );
         write(
             "manki",
@@ -283,6 +287,8 @@ mod tests {
             "a stopped board's old URL is never used"
         );
         assert_eq!(boards[1].home.as_deref(), Some("/src/pullman"));
+        assert_eq!(boards[1].repo.as_deref(), Some("acme/rocket"));
+        assert_eq!(boards[0].repo, None);
         // Unlocked, not only closed: a process another test is spawning shares the open file
         // until it execs, and would keep the lock held past a close.
         unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_UN) };
@@ -355,6 +361,7 @@ mod tests {
         let board = Board {
             name: "rocket".into(),
             root: None,
+            repo: None,
             home: None,
             live: None,
             running: false,

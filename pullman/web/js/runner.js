@@ -544,6 +544,7 @@ document.addEventListener("keydown", ev => {
   // only by its key code, 229.
   if (ev.key === "Escape" && !ev.isComposing && ev.keyCode !== 229) {
     if (refCardEscape()) return;
+    if (tabCardEscape()) return;
     if (settingsEscape()) return;
     if (reviewEscape()) return;
     if (agentLeaveField(ev.target)) return;

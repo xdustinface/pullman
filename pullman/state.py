@@ -236,12 +236,17 @@ _HOLDER: dict = {}
 
 
 def hold(
-    state_dir: Path, name: str, root: Path, url: str | None = None, home: Path | None = None
+    state_dir: Path,
+    name: str,
+    root: Path,
+    url: str | None = None,
+    home: Path | None = None,
+    repo: str | None = None,
 ) -> None:
     """Claims this state directory for this process, or raises `AlreadyRunning`.
 
-    The lock file names the board, its repo's main checkout `root`, its URL and
-    `home`, the folder of the Pullman code it runs.
+    The lock file names the board, its repo's main checkout `root`, its URL,
+    `home`, the folder of the Pullman code it runs, and `repo`, its `org/repo` on GitHub.
     `flock` is released by the kernel when the holder dies, so a crash never
     strands the directory.
     """
@@ -271,6 +276,8 @@ def hold(
     _HOLDER.update(name=name, root=str(Path(root).resolve()), started_at=time.time())
     if home is not None:
         _HOLDER["home"] = str(home)
+    if repo:
+        _HOLDER["repo"] = repo
     _write_holder(fd, url)
     _LOCK_FD = fd
 
