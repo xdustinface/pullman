@@ -1790,9 +1790,8 @@ async function openBacklog() {
   renderBacklog();
 }
 
-/* Sends one backlog action. `quiet` leaves the toast to the caller. Returns whether it worked. */
-async function backlogPost(payload, quiet) {
-  const subject = BACKLOG_SUBJECT;
+/* Sends one backlog action to `subject`. `quiet` leaves the toast to the caller. Returns whether it worked. */
+async function backlogPost(payload, quiet, subject = BACKLOG_SUBJECT) {
   if (!subject) return false;
   try {
     const res = await fetch(`${API}backlog`, {
@@ -1806,7 +1805,7 @@ async function backlogPost(payload, quiet) {
       return false;
     }
     // Redrawn from the store's answer, so the order on screen always matches disk.
-    if (body.items) {
+    if (body.items && subject === BACKLOG_SUBJECT) {
       BACKLOG_DATA = { items: body.items, sent: body.sent || [], held: !!body.held, sends_at: body.sends_at || null };
     }
     upnextRefresh();

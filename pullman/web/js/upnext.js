@@ -244,8 +244,9 @@ async function upnextRemove(id) {
   const at = data ? data.items.findIndex(i => i.id === id) : -1;
   if (at < 0) return;
   const prompt = data.items[at].prompt;
-  if (!await backlogPost({ action: "remove", id }, true)) return;
-  toast(`Removed “${upnextShort(prompt)}”`, () => backlogPost({ action: "add", prompt, at }, true));
+  const subject = BACKLOG_SUBJECT;
+  if (!await backlogPost({ action: "remove", id }, true, subject)) return;
+  toast(`Removed “${upnextShort(prompt)}”`, () => backlogPost({ action: "add", prompt, at }, true, subject));
 }
 
 /* Saves the row being edited as `text`. Emptied, it is removed. */
