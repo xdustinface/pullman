@@ -88,7 +88,7 @@ from .actions.queue import reprioritize
 from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
-from .actions.work import BacklogAutosend, backlog_action, start_ask, todo_action
+from .actions.work import BacklogAutosend, backlog_action, backlog_subject, start_ask, todo_action
 from .agent_driver import AgentError, LogTail, log_path
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
@@ -1747,6 +1747,10 @@ class BoardHandler(BaseHTTPRequestHandler):
                 raise ActionError("that session runs in a terminal now, open it there", 409)
             switch_view(board.cfg.repo_root, name, "agent", engine, drivers)
             board.forget_sessions()
+        subject = backlog_subject(name) if command in ("send", "steer") else None
+        if subject is not None:
+            # The driver reads idle until the new turn starts, so the wait could send into it.
+            self.server.autosend.cancel(subject)
         try:
             result = drivers.command(name, payload)
         except AgentError as exc:

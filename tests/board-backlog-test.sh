@@ -417,6 +417,12 @@ backlog.move(s, backlog.load(s)['items'][1]['id'], -1)
 settle()
 print('sends-the-top-it-finds', drivers.driver.sent[1:])
 
+auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+work.backlog_action({'action': 'run', 'subject': s}, drivers, auto)
+print('send-now', auto.due(s))
+settle()
+print('send-now-alone', drivers.driver.sent[2:])
+
 for i in backlog.load(s)['items']:
     backlog.remove(s, i['id'])
 auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
@@ -450,6 +456,10 @@ echo "$out" | contains "^released-at-rest True" \
     && pass "letting go of the hold at rest starts the wait at once" || fail "released: $out"
 [ "$(echo "$out" | sed -n '/^sends-the-top-it-finds/p')" = "sends-the-top-it-finds ['second']" ] \
     && pass "and what goes is the top prompt when the wait ends, after a reorder" || fail "top: $out"
+echo "$out" | contains "^send-now None" \
+    && pass "Send now during the wait stops it" || fail "send now: $out"
+[ "$(echo "$out" | sed -n '/^send-now-alone/p')" = "send-now-alone ['second-and-a-half']" ] \
+    && pass "so only the prompt sent by hand goes" || fail "send now alone: $out"
 echo "$out" | contains "^empty None" \
     && pass "an empty queue has nothing to wait for" || fail "empty: $out"
 

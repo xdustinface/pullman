@@ -574,6 +574,9 @@ def backlog_action(
             return ActionResult(True, 0, "back at the top", [])
     except backlog.BacklogError as exc:
         raise ActionError(str(exc)) from exc
+    if autosend is not None:
+        # A prompt sent by hand starts the next turn, so the wait must not send another into it.
+        autosend.cancel(subject)
     return _backlog_run(subject, bool(payload.get("force")), drivers)
 
 
