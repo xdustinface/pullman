@@ -269,29 +269,33 @@ async function upnextSendNow(id) {
   await backlogPost({ action: "run", id }, true);
 }
 
+/* Removes a queued prompt and offers to undo it. Returns whether it went. */
 async function upnextRemove(id) {
   const data = upnextData();
   const at = data ? data.items.findIndex(i => i.id === id) : -1;
-  if (at < 0) return;
+  if (at < 0) return false;
   const prompt = data.items[at].prompt;
   const subject = BACKLOG_SUBJECT;
-  if (!await backlogPost({ action: "remove", id }, true, subject)) return;
+  if (!await backlogPost({ action: "remove", id }, true, subject)) return false;
   toast(`Removed “${upnextShort(prompt)}”`, () => backlogPost({ action: "add", prompt, at }, true, subject));
+  return true;
 }
 
-/* Saves the row being edited as `text`. Emptied, it is removed. */
+/* Saves the row being edited as `text`. Emptied, it is removed. The field stays open until
+   the board has stored the change, so a failed save keeps the text. Returns whether it saved. */
 async function upnextSave(v, text) {
   const id = v.upEdit;
   const prompt = String(text || "").trim();
-  v.upEdit = null;
-  if (!prompt) { await upnextRemove(id); return; }
-  if (!await backlogPost({ action: "edit", id, prompt }, true)) upnextRefresh();
+  if (!await (prompt ? backlogPost({ action: "edit", id, prompt }, true) : upnextRemove(id))) return false;
+  if (v.upEdit === id) v.upEdit = null;
+  upnextRefresh();
+  return true;
 }
 
-/* Opens row `id` for editing. Another row still open is saved first. */
+/* Opens row `id` for editing. Another row still open is saved first, and stays open when that fails. */
 async function upnextEdit(v, id) {
   const field = el("agv-upnext").querySelector("[data-upedit]");
-  if (field && v.upEdit && v.upEdit !== id) await upnextSave(v, field.value);
+  if (field && v.upEdit && v.upEdit !== id && !await upnextSave(v, field.value)) return;
   v.upEdit = id;
   upnextRefresh();
 }
