@@ -14,6 +14,8 @@ const UPNEXT_WAIT_MS = 5000;
 const UPNEXT_LATE_MS = 3000;
 let UPNEXT_TICK = null;
 let UPNEXT_LOADING = false;
+// Whether a read was asked for while one ran, so it runs once that one finishes.
+let UPNEXT_AGAIN = false;
 // The row being dragged, by id.
 let UPNEXT_DRAG = null;
 
@@ -37,16 +39,19 @@ function upnextData() {
   return subject && BACKLOG_SUBJECT === subject && BACKLOG_DATA ? BACKLOG_DATA : null;
 }
 
-/* Reads the view's backlog and draws the stack. A read already running is left to finish. */
+/* Reads the view's backlog and draws the stack. One asked for while a read runs follows it,
+   since the running read may predate what the new one is for, such as a countdown's `sends_at`. */
 async function upnextLoad() {
   const subject = upnextSubject();
-  if (!subject || UPNEXT_LOADING) return;
+  if (!subject) return;
+  if (UPNEXT_LOADING) { UPNEXT_AGAIN = true; return; }
   UPNEXT_LOADING = true;
   try {
     await loadBacklog(subject);
   } finally {
     UPNEXT_LOADING = false;
   }
+  if (UPNEXT_AGAIN) { UPNEXT_AGAIN = false; return upnextLoad(); }
   upnextRefresh();
 }
 
