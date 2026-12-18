@@ -13,6 +13,7 @@ use crate::machine::processes::{
 };
 use crate::machine::slots::{self, HistoryReading, Lanes};
 use crate::machine::{Entry, leases, round_to};
+use crate::panel::Panel;
 
 const LANES_TITLE: &str = "build lanes";
 const OUTSIDE_TITLE: &str = "outside the lanes";
@@ -22,36 +23,7 @@ const NO_LANES: &str =
 const NO_PROCESSES: &str =
     "process reporting is off, so builds running outside the lane cap are not shown";
 
-#[derive(Serialize)]
-struct Panel {
-    name: String,
-    title: String,
-    present: bool,
-    ok: bool,
-    ts: Option<f64>,
-    stale: bool,
-    error: Option<String>,
-    reason: Option<String>,
-    ttl: Option<f64>,
-    data: Value,
-}
-
 impl Panel {
-    fn read(name: String, title: &str, ts: f64, ttl: f64, data: Value) -> Self {
-        Self {
-            name,
-            title: title.to_string(),
-            present: true,
-            ok: true,
-            ts: Some(ts),
-            stale: false,
-            error: None,
-            reason: None,
-            ttl: Some(ttl),
-            data,
-        }
-    }
-
     /// A panel of a cached reading, which has data even before its first reading arrives.
     fn cached<T>(name: &str, title: &str, entry: &Entry<T>, ttl: f64, data: Value) -> Self {
         Self {
@@ -60,21 +32,6 @@ impl Panel {
             stale: entry.stale,
             error: entry.error.clone(),
             ..Self::read(name.to_string(), title, 0.0, ttl, data)
-        }
-    }
-
-    fn absent(name: &str, title: &str, reason: &str) -> Self {
-        Self {
-            name: name.to_string(),
-            title: title.to_string(),
-            present: false,
-            ok: false,
-            ts: None,
-            stale: false,
-            error: None,
-            reason: Some(reason.to_string()),
-            ttl: None,
-            data: Value::Null,
         }
     }
 

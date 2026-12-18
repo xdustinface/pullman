@@ -370,6 +370,8 @@ The agent accounts on this machine and their limits. Every board shares them, an
 
 Accounts are added, signed in again and removed in Settings, Accounts, or with [`pullman accounts`](contract.md#pullman-accounts) in a terminal, not here. The board checks the account in use every 5 minutes and the others every 15.
 
+Under [`pullman host`](architecture.md#the-host) the host checks the accounts once for every repo, and each repo's page reads them from `/host/api/accounts`. Check now posts `{"op": "refresh"}` there, which, like every POST to the host, needs its token, its own Origin and a JSON body. A board under a host checks nothing on its own.
+
 | Key | Default | Meaning |
 |-----|---------|---------|
 | `enabled` | `true` | `false` hides the accounts on this board. Its sessions still start on the account in use |

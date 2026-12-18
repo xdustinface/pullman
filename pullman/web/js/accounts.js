@@ -147,7 +147,7 @@ function accountNotices(views) {
 }
 
 function accountsPane() {
-  const p = panel("accounts");
+  const p = accountsPanel();
   const data = p.present && p.data;
   if (!data || !Array.isArray(data.providers)) {
     return `<p class="blurb">${p.error ? `The accounts could not be read: ${esc(p.error)}` : "Reading the accounts…"}</p>`;
@@ -179,8 +179,7 @@ async function accountAct(body, says) {
     result = { ok: false, message: `the board could not reach the server: ${err}` };
   }
   if (says || !result.ok) toast(result.message, null, !result.ok);
-  ETAG = null;
-  await poll();
+  await rereadAccounts();
   return result.ok;
 }
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .. import accounts
+from .. import accounts, hosting
 from ..accounts import checks, sign_ins, store
 
 TTL = 5.0
@@ -19,8 +19,12 @@ class AccountsProvider:
         self.sign_ins = sign_ins.SignIns()
 
     def read(self) -> dict:
-        """Returns every account with its last check, and starts the checks that are due."""
-        self.checker.start()
+        """Returns every account with its last check, and starts the checks that are due.
+
+        A running host checks the accounts for every board, so a board then only reads them.
+        """
+        if not hosting.host_running():
+            self.checker.start()
         last = checks.read()
         found = []
         for account in accounts.listed():

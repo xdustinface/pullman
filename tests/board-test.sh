@@ -4137,8 +4137,8 @@ fetchWithin = async url => {
 '
 OUT=$(printf '%s' "$HIDDEN_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "hidden 0" "a hidden page reads neither the other repos nor the machine"
-expect_bar "shown /b/acme-web/api/state /b/rocket/api/state /b/rocket/api/workflow /host/api/boards /host/api/machine" \
-    "shown again, it reads its own repo, the bar and the machine at once"
+expect_bar "shown /b/acme-web/api/state /b/rocket/api/state /b/rocket/api/workflow /host/api/accounts /host/api/boards /host/api/machine" \
+    "shown again, it reads its own repo, the bar, the machine and the accounts at once"
 
 STREAMS_JS='
 setInterval = () => 0;
@@ -4240,6 +4240,46 @@ expect_lanes "asked lanes:test 3 0" "lowering past a running build asks first, u
 expect_lanes 'set /host/api/lanes {"pool":"test","lanes":3,"stop":[4]} 3' \
     "and applying posts to the host, drawing the new count at once"
 expect_lanes "kept true" "a board's page whose pool the host keeps says to change it on the host's page"
+
+section "under a host the accounts come from the host"
+HOST_ACCOUNTS_JS='
+setInterval = () => 0;
+renderSettings = () => {};
+toast = () => {};
+poll = async () => {};
+const calls = [];
+const answer = body => ({ ok: true, status: 200, json: async () => body });
+const panelOf = email => ({ name: "accounts", present: true, ok: true, ts: 1, data: { checking: false, providers: [
+  { id: "claude", label: "Claude", in_use: "claude-a", switched_at: null, accounts: [
+    { id: "claude-a", is_default: false, email, plan: "Max", state: "ok", usage: null, error: "", checked_at: 1 }] }] } });
+fetchWithin = async url => { calls.push(`GET ${url}`); return answer({ accounts: panelOf("host@example.org") }); };
+fetch = async (url, opts) => { calls.push(`POST ${url} ${opts.body}`); return answer({ ok: true, message: "m" }); };
+STATE = { settings: {}, panels: { accounts: panelOf("board@example.org") }, features: {}, worktrees: [], capabilities: { queues: [] } };
+const email = () => accountsPanel().data.providers[0].accounts[0].email;
+(async () => {
+  console.log("before", email());
+  if (HOSTED) await readAccounts();
+  console.log("read", email(), calls.filter(c => c.startsWith("GET")).join("|"));
+  renderAccounts();
+  console.log("chip", el("accounts").innerHTML.includes(email()));
+  calls.length = 0;
+  await refreshAccounts();
+  await accountPost({ op: "use", provider: "claude", account: "claude-a" });
+  console.log("posts", calls.join("|"));
+})();
+'
+expect_accounts() {
+    if printf '%s\n' "$OUT" | contains -xF -- "$1"; then pass "$2"; else fail "$2 (wanted '$1' in: $(printf '%s' "$OUT" | tr '\n' '|'))"; fi
+}
+OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_accounts "read host@example.org GET /host/api/accounts" "under a host the page reads the accounts from the host"
+expect_accounts "chip true" "and the chip draws the host's accounts, not the board's"
+expect_accounts 'posts POST /host/api/accounts {"op":"refresh"}|GET /host/api/accounts|POST /b/rocket/api/account {"op":"use","provider":"claude","account":"claude-a"}' \
+    "Check now goes to the host and reads it again, while a switch still goes to the repo's board"
+OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - 2>&1)
+expect_accounts "read board@example.org " "a board on its own reads its own accounts and never the host"
+expect_accounts 'posts POST /api/account {"op":"refresh"}|POST /api/account {"op":"use","provider":"claude","account":"claude-a"}' \
+    "and asks its own server for everything"
 
 section "in the desktop app the shell opens each repo's window"
 SHELL_JS='

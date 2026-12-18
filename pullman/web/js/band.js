@@ -195,6 +195,10 @@ let ACCOUNT_OPEN = false;
 let ACCOUNT_MOVE = null;
 let ACCOUNT_WATCH = null;
 
+// The accounts panel: the host's reading under a host, which checks them for every repo,
+// else this board's.
+const accountsPanel = () => HOST_ACCOUNTS || panel("accounts");
+
 function accountWindow(w, t) {
   const pct = Math.max(0, Math.min(100, Math.round(Number(w.used_percentage) || 0)));
   // A window whose reset time has passed is empty now, whatever it last said.
@@ -463,7 +467,7 @@ function accountProviders(data, t) {
 
 function renderAccounts() {
   agentRenderUsage();
-  const p = panel("accounts");
+  const p = accountsPanel();
   const data = p.present && p.ok && p.data;
   const box = el("accounts");
   if (!data || !Array.isArray(data.providers) || !data.providers.length) {
@@ -516,7 +520,9 @@ function closeAccounts() {
 }
 
 async function accountPost(body) {
-  const res = await fetch(`${API}account`, {
+  // Under a host the host checks the accounts, so a check goes there. The rest is still the board's.
+  const url = HOSTED && body.op === "refresh" ? `${HOSTED.root}host/api/accounts` : `${API}account`;
+  const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -526,7 +532,7 @@ async function accountPost(body) {
 }
 
 async function switchAccount(to) {
-  const p = panel("accounts");
+  const p = accountsPanel();
   const own = p.present && p.data && p.data.providers.find(q => q.accounts.some(a => a.id === to));
   if (!own || (ACCOUNT_SWITCH && !ACCOUNT_SWITCH.failed) || own.in_use === to) return;
   const from = own.in_use;
@@ -565,8 +571,14 @@ async function switchAccount(to) {
       () => switchAccount(to), true, "Retry");
   }
   renderAccounts();
+  rereadAccounts();
+}
+
+/* Reads what an account action changed: the board's snapshot, and under a host its accounts. */
+function rereadAccounts() {
   ETAG = null;
-  poll();
+  if (HOSTED) readAccounts();
+  return poll();
 }
 
 async function refreshAccounts() {
@@ -577,8 +589,7 @@ async function refreshAccounts() {
     result = { ok: false, message: `the board could not reach the server: ${err}` };
   }
   toast(result.message, null, !result.ok);
-  ETAG = null;
-  poll();
+  rereadAccounts();
 }
 
 el("accounts").addEventListener("click", e => {

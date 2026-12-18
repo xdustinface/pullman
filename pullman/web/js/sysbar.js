@@ -21,6 +21,8 @@ const HOST_POLL_MS = 10000;
 const START_POLL_MS = 1000;
 const START_WAIT_MS = 90000;
 const MACHINE_POLL_MS = 2000;
+// As often as a board's snapshot reads them.
+const ACCOUNTS_POLL_MS = 5000;
 // The boards the host knows, as `/host/api/boards` lists them.
 let HOST_BOARDS = [];
 let SEGS_DRAWN = "";
@@ -35,6 +37,9 @@ let REPO_NEEDS = new Map();
 let HOST_MACHINE = null;
 // The last reading drawn, without its times, so an unchanged one only refreshes the ages.
 let MACHINE_DRAWN = "";
+// The accounts as the host reads them, or null while it reads none and the board's own are drawn.
+let HOST_ACCOUNTS = null;
+let ACCOUNTS_DRAWN = "";
 
 // The stopped repos the bar is starting, each opened once the host lists it running.
 const STARTING = new Set();
@@ -104,6 +109,8 @@ function startSysbar() {
   setInterval(readBoards, HOST_POLL_MS);
   readMachine();
   setInterval(readMachine, MACHINE_POLL_MS);
+  readAccounts();
+  setInterval(readAccounts, ACCOUNTS_POLL_MS);
   // The app hides the pages of the repos not on screen. A hidden page holds no session stream,
   // and a page shown again is never stale.
   document.addEventListener("visibilitychange", () => {
@@ -112,6 +119,7 @@ function startSysbar() {
     poll();
     readBoards();
     readMachine();
+    readAccounts();
   });
 }
 
@@ -131,6 +139,23 @@ async function readMachine() {
   if (selectionLive()) return;
   MACHINE_DRAWN = drawn;
   renderMachine();
+}
+
+/* Reads the accounts from the host, which checks them once for every repo. A read starts the
+   checks that are due, so only a page on screen reads them. */
+async function readAccounts() {
+  if (document.hidden) return;
+  try {
+    const res = await fetchWithin(`${HOSTED.root}host/api/accounts`, { cache: "no-store" }, POLL_TIMEOUT_MS);
+    if (!res.ok) return;
+    HOST_ACCOUNTS = (await res.json()).accounts || null;
+  } catch { return; }
+  if (!STATE) return;
+  const drawn = JSON.stringify(HOST_ACCOUNTS, (key, value) => (key === "ts" ? undefined : value));
+  if (drawn === ACCOUNTS_DRAWN || selectionLive()) return;
+  ACCOUNTS_DRAWN = drawn;
+  renderAccounts();
+  renderSettings();
 }
 
 /* Reads the host's repos and the other repos' answers. Only a page on screen reads them. */
