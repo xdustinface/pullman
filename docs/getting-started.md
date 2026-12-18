@@ -12,7 +12,7 @@ This guide takes you from nothing to a running board for one repo. The examples 
 For coding agent sessions, install the agent you want to use.
 
 - **[zmx](https://github.com/neurosnap/zmx)** on your `PATH`. It holds each session in a terminal, so a session outlives the board and the browser tab. Only the terminal view needs it: with **Agent view** chosen under Session view in Settings, sessions run without zmx.
-- **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** or **[Codex](https://github.com/openai/codex)**, installed and signed in. Choose the model for a session on the board. Claude sessions run on an account you add to Pullman in Settings, Accounts, or with `pullman accounts add claude`, never on the login your terminal has.
+- **[Claude Code](https://docs.anthropic.com/en/docs/claude-code)** or **[Codex](https://github.com/openai/codex)**, installed and signed in. Choose the model for a session on the board. Sessions run on an account you add to Pullman in Settings, Accounts, or with `pullman accounts add claude` or `add codex`, never on the login your terminal has.
 
 Without zmx the board still shows everything it reads, and sessions run once you choose **Agent view** in Settings. A terminal launch refuses.
 

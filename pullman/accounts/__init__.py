@@ -68,20 +68,10 @@ def installed() -> list[str]:
 
 
 def listed(provider: str | None = None) -> list[Account]:
-    """Returns every account of the installed providers, each provider's own login first.
-
-    Raises `UnreadableState`.
-    """
+    """Returns every account added to the installed providers. Raises `UnreadableState`."""
+    names = [name for name in installed() if provider in (None, name)]
     added = store.added()
-    return [
-        account
-        for name in installed()
-        if provider in (None, name)
-        for account in (
-            *((store.default(name),) if PROVIDERS[name].own_login else ()),
-            *(a for a in added if a.provider == name),
-        )
-    ]
+    return [account for name in names for account in added if account.provider == name]
 
 
 def in_use(provider: str) -> store.InUse | None:
@@ -89,7 +79,7 @@ def in_use(provider: str) -> store.InUse | None:
 
     Raises `UnreadableState`.
     """
-    return store.in_use(provider, PROVIDERS[provider].own_login)
+    return store.in_use(provider)
 
 
 def current(provider: str) -> Account:
@@ -104,17 +94,6 @@ def current(provider: str) -> Account:
             f" or run `pullman accounts add {provider}`"
         )
     return found.account
-
-
-def identified(account: Account) -> Account:
-    """Returns `account` with who it is, asking the CLI only about its own login."""
-    if not account.is_default:
-        return account
-    try:
-        login = PROVIDERS[account.provider].login(None)
-    except ProviderError:
-        return account
-    return replace(account, email=login.email, identity=login.identity, plan=login.plan)
 
 
 def check(account: Account, now: float | None = None, limits: bool = True) -> Report:
@@ -158,8 +137,6 @@ def check_all(accounts: list[Account]) -> list[Report]:
 
 def prepare(account: Account) -> None:
     """Makes `account` ready for a session to start on. Raises `ProviderError`."""
-    if account.is_default:
-        return
     try:
         PROVIDERS[account.provider].prepare(account.home)
     except OSError as exc:
@@ -168,8 +145,7 @@ def prepare(account: Account) -> None:
 
 def name(account: Account) -> str:
     """Returns what to call an account in a sentence."""
-    own = f"{PROVIDERS[account.provider].label}'s own login" if account.is_default else account.id
-    return account.email or own
+    return account.email or account.id
 
 
 def use(account: Account) -> Account:
@@ -188,7 +164,7 @@ def use(account: Account) -> Account:
     if report.state == UNKNOWN:
         raise ProviderError(f"{name(account)} could not be checked: {report.error}")
     prepare(account)
-    store.use(account, PROVIDERS[account.provider].own_login)
+    store.use(account)
     return account
 
 
@@ -222,11 +198,10 @@ def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
 
 def sign_in_again(account: Account, sign_in: Callable[[Provider, Account], None]) -> Account:
     """Signs in to `account`'s folder again. Raises `ProviderError` as `add` does."""
-    if not account.is_default:
-        # Codex refuses to sign in to a folder that is gone.
-        private_dir(account.home)
-        # Before the sign-in, as in `add`.
-        prepare(account)
+    # Codex refuses to sign in to a folder that is gone.
+    private_dir(account.home)
+    # Before the sign-in, as in `add`.
+    prepare(account)
     sign_in(PROVIDERS[account.provider], account)
     signed = _signed_in(account)
     return store.note(account, signed.email, signed.identity, signed.plan)
@@ -238,8 +213,6 @@ def remove(account: Account) -> None:
     Raises `ProviderError` when a session still runs on it or the sign-out failed, and then keeps
     both the folder and the entry. The account in use goes only when no other could take over.
     """
-    if account.is_default:
-        raise ProviderError("this is the login your own terminal uses, so Pullman leaves it alone")
     current = in_use(account.provider)
     others = [a for a in listed(account.provider) if a.id != account.id]
     if current is not None and current.account.id == account.id and others:
@@ -315,9 +288,8 @@ def _signed_in(account: Account) -> Account:
     for other in listed(account.provider):
         if other.id == account.id or not login.identity:
             continue
-        if identified(other).identity == login.identity:
-            if not account.is_default:
-                with contextlib.suppress(ProviderError):
-                    _sign_out(account)
+        if other.identity == login.identity:
+            with contextlib.suppress(ProviderError):
+                _sign_out(account)
             raise AlreadyAdded(f"{login.email} is already added")
     return replace(account, email=login.email, identity=login.identity, plan=login.plan)

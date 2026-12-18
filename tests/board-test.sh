@@ -4338,7 +4338,7 @@ const calls = [];
 const answer = body => ({ ok: true, status: 200, json: async () => body });
 const panelOf = email => ({ name: "accounts", present: true, ok: true, ts: 1, data: { checking: false, providers: [
   { id: "claude", label: "Claude", in_use: "claude-a", switched_at: null, accounts: [
-    { id: "claude-a", is_default: false, email, plan: "Max", state: "ok", usage: null, error: "", checked_at: 1 }] }] } });
+    { id: "claude-a", email, plan: "Max", state: "ok", usage: null, error: "", checked_at: 1 }] }] } });
 fetchWithin = async url => { calls.push(`GET ${url}`); return answer({ accounts: panelOf("host@example.org") }); };
 fetch = async (url, opts) => { calls.push(`POST ${url} ${opts.body}`); return answer({ ok: true, message: "m" }); };
 STATE = { settings: {}, panels: { accounts: panelOf("board@example.org") }, features: {}, worktrees: [], capabilities: { queues: [] } };

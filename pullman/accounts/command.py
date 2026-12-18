@@ -89,9 +89,7 @@ def _refuse(why: str) -> int:
 
 def _find(name: str) -> Account:
     known = accounts.listed()
-    found = [a for a in known if a.id == name] or [
-        a for a in map(accounts.identified, known) if a.email == name
-    ]
+    found = [a for a in known if a.id == name] or [a for a in known if a.email == name]
     if len(found) == 1:
         return found[0]
     raise ProviderError(
@@ -124,11 +122,10 @@ def _print(reports: list[accounts.Report], as_json: bool) -> None:
         return
     for report in reports:
         account = report.account
-        own = " (your terminal's own login)" if account.is_default else ""
         head = [accounts.PROVIDERS[account.provider].label, account.email or "no email"]
         if account.plan:
             head.append(account.plan)
-        print(f"{account.id}: {', '.join(head)}{own}")
+        print(f"{account.id}: {', '.join(head)}")
         ends = ", ended" if report.state == accounts.SIGNED_OUT else " until"
         until = f"{ends} {_day(report.expires_at)}" if report.expires_at else ""
         print(f"  {STATES[report.state]}{until}")

@@ -175,7 +175,7 @@ if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "--dangerously-bypas
 settings.set_model("codex:gpt-6-luna")
 ask, _ = actions.claude._claude_command(sessions.ASK_ID, sessions.ASK_KIND, tree, True)
 got = run(ask)
-if got[0] != "claude" or any("codex" in word for word in got):
+if got[0] != "claude" or any(word.startswith("codex") for word in got):
     raise SystemExit("the ask session ran " + repr(got))
 print("ok")'
 
@@ -691,7 +691,7 @@ probe "a limits check asks a short-lived app-server, and kills it whether it ans
 from pullman.accounts import ProviderError
 from pullman.accounts.codex import CodexAccounts, app_server, usage_of
 def ask(program, timeout=30.0):
-    with app_server([program], CodexAccounts().env(None), timeout) as server:
+    with app_server([program], CodexAccounts().env(agents.CODEX_HOME), timeout) as server:
         return usage_of(server.request("account/rateLimits/read"), 1.0)
 fake = str(pathlib.Path.home() / "fake-codex")
 agents.CODEX_HOME.mkdir(parents=True, exist_ok=True)

@@ -167,27 +167,23 @@ class CodexAccounts(Provider):
     def sign_in_argv(self, email: str = "") -> list[str]:  # noqa: ARG002 - Codex takes none
         return [*self.command(), "login"]
 
-    def sign_in(self, home: Path | None, email: str, browser: BrowserSignIn) -> None:  # noqa: ARG002 - Codex takes no email
+    def sign_in(self, home: Path, email: str, browser: BrowserSignIn) -> None:  # noqa: ARG002 - Codex takes no email
         with app_server(self.command(), self.env(home)) as server:
             server.sign_in(browser)
 
     def sign_out_argv(self) -> list[str]:
         return [*self.command(), "logout"]
 
-    def own_home(self) -> str | None:
-        # Codex refuses a `CODEX_HOME` that does not exist, but creates its default one.
-        return str(agents.CODEX_HOME) if agents.CODEX_HOME.is_dir() else super().own_home()
-
     def prepare(self, home: Path) -> None:
         for name in SHARED_DIRS:
             (agents.CODEX_HOME / name).mkdir(parents=True, exist_ok=True)
         link_shared(agents.CODEX_HOME, home, _private)
 
-    def login(self, home: Path | None) -> Login:
+    def login(self, home: Path) -> Login:
         with app_server(self.command(), self.env(home)) as server:
             return login_of(server.request("account/read", {}))
 
-    def usage(self, home: Path | None) -> Usage:
+    def usage(self, home: Path) -> Usage:
         with app_server(self.command(), self.env(home)) as server:
             return usage_of(server.request("account/rateLimits/read"), time.time())
 

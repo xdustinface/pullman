@@ -123,18 +123,23 @@ mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DA
     "$XDG_RUNTIME_DIR" "$TMPDIR" "$PULLMAN_STATE_ROOT"
 chmod 700 "$XDG_RUNTIME_DIR"
 
-# Pullman starts Claude only on an account added to it, so every test home has one. A test of the
-# first account added deletes it.
+# Pullman starts an agent only on an account added to it, so every test home has one of each. A
+# test of the first account added deletes them.
 PULLMAN_TEST_ACCOUNT=claude-000000
-export PULLMAN_TEST_ACCOUNT
+PULLMAN_TEST_CODEX_ACCOUNT=codex-000000
+export PULLMAN_TEST_ACCOUNT PULLMAN_TEST_CODEX_ACCOUNT
 
-# `add_test_account <home>` adds the Claude account `$PULLMAN_TEST_ACCOUNT` to a home a check runs in.
+# `add_test_account <home>` adds `$PULLMAN_TEST_ACCOUNT` and `$PULLMAN_TEST_CODEX_ACCOUNT` to a home
+# a check runs in.
 add_test_account() {
     local root="$1/.local/share/pullman"
-    mkdir -p "$root/accounts/claude/$PULLMAN_TEST_ACCOUNT"
-    chmod 700 "$root" "$root/accounts" "$root/accounts/claude" "$root/accounts/claude/$PULLMAN_TEST_ACCOUNT"
-    printf '{"accounts": [{"provider": "claude", "id": "%s", "email": "test@example.org", "identity": "", "plan": "Max 20x", "added_at": 0}], "in_use": {}}\n' \
-        "$PULLMAN_TEST_ACCOUNT" >"$root/accounts.json"
+    mkdir -p "$root/accounts/claude/$PULLMAN_TEST_ACCOUNT" "$root/accounts/codex/$PULLMAN_TEST_CODEX_ACCOUNT"
+    chmod 700 "$root" "$root/accounts" "$root/accounts/claude" "$root/accounts/codex" \
+        "$root/accounts/claude/$PULLMAN_TEST_ACCOUNT" "$root/accounts/codex/$PULLMAN_TEST_CODEX_ACCOUNT"
+    printf '{"accounts": [%s, %s], "in_use": {}}\n' \
+        "{\"provider\": \"claude\", \"id\": \"$PULLMAN_TEST_ACCOUNT\", \"email\": \"test@example.org\", \"identity\": \"\", \"plan\": \"Max 20x\", \"added_at\": 0}" \
+        "{\"provider\": \"codex\", \"id\": \"$PULLMAN_TEST_CODEX_ACCOUNT\", \"email\": \"test@example.org\", \"identity\": \"\", \"plan\": \"Pro\", \"added_at\": 0}" \
+        >"$root/accounts.json"
 }
 add_test_account "$HOME"
 

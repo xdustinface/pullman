@@ -38,6 +38,13 @@ def refused(call, why):
     raise SystemExit("not refused: " + why)
 def rows(limits):
     return [(l.id, l.label, l.used_percentage, l.resets_at, l.model) for l in limits]
+def loose(provider):
+    # An account off the list whose folder is the CLI folder, for the checks of a single login.
+    account = store.Account(provider, provider + "-loose")
+    account.home.parent.mkdir(parents=True, exist_ok=True)
+    if not account.home.is_symlink():
+        account.home.symlink_to(home / ("." + provider))
+    return account
 def signs_in_as(email):
     def sign_in(provider, account):
         (account.home / ".login").write_text(email)
@@ -49,11 +56,11 @@ section "limits and logins"
 
 probe "Claude's weekly limit and each model's own one are read, and a field that moved is left out" '
 os.environ["CLAUDE_CODE_SESSION_ID"] = "the-session-the-board-runs-in"
-usage = claude.usage(None)
+usage = claude.usage(home / ".claude")
 same(rows(usage.limits), [("seven_day", "Weekly", 13.0, 1893456000.0, None),
     ("seven_day:fable", "Weekly, Fable", 91.5, None, "Fable"),
     ("seven_day:sonnet", "Weekly, Sonnet", 6.0, None, "Sonnet"), ("seven_day:opus", "Weekly, Opus", 40.0, None, "Opus")], "limits")
-login = claude.login(None)
+login = claude.login(home / ".claude")
 same((login.signed_in, login.email, login.plan, login.expires_at), (True, "own@example.org", "Max 20x", 1893542400.0), "login")
 if "the-session" in (home / "heard").read_text():
     raise SystemExit("Claude was told it runs inside another session")
@@ -62,30 +69,31 @@ print("ok")'
 probe "a Claude that cannot report its limits is an error, never an empty limit or a signed-out account" '
 for mode, why in (("old", "does not report its limits"), ("exit", "closed before")):
     os.environ["FAKE"] = mode
-    refused(lambda: claude.usage(None), why)
-    report = accounts.check(store.default("claude"))
+    refused(lambda: claude.usage(home / ".claude"), why)
+    report = accounts.check(loose("claude"))
     same((report.state, report.usage, bool(report.error)), (accounts.OK, None, True), mode)
 os.environ["FAKE"] = "garbled"
-same(accounts.check(store.default("claude")).state, accounts.UNKNOWN, "garbled status")
+same(accounts.check(loose("claude")).state, accounts.UNKNOWN, "garbled status")
+loose("claude").home.unlink()
 from pullman.accounts.claude import usage_of
 for empty in ({}, {"rate_limits": None}, {"rate_limits": {"seven_day": {"utilization": None}}}):
     refused(lambda: usage_of(empty, 0), "limits")
 print("ok")'
 
 probe "Codex's limits are named by length and meter, its own first, with the reset credits" '
-usage = codex.usage(None)
+usage = codex.usage(home / ".codex")
 same(rows(usage.limits), [("seven_day", "Weekly", 2.0, 1900000000.0, None), ("five_hour", "5 hours", 3.0, None, None),
     ("seven_day:gpt-spark", "Weekly, Spark", 50.0, 1900000000.0, "Spark")], "limits")
 same((usage.reset_credits, usage.credits_expire_at), (2, 1800000200), "credits")
-login = codex.login(None)
+login = codex.login(home / ".codex")
 same((login.email, login.plan, login.identity), ("own@example.org", "Pro", "w1:own@example.org"), "login")
 (home / ".codex/.login").rename(home / ".codex/.away")
-same(codex.login(None).signed_in, False, "signed out")
+same(codex.login(home / ".codex").signed_in, False, "signed out")
 (home / ".codex/.away").rename(home / ".codex/.login")
 print("ok")'
 
 probe "an account is expiring, signed out or without a plan when its CLI says so" '
-own = store.default("claude")
+own = loose("claude")
 end = 1893542400.0
 same([accounts.check(own, now=at).state for at in (end - 4 * 86400, end - 2 * 86400, end + 86400)],
     [accounts.OK, accounts.EXPIRING, accounts.SIGNED_OUT], "expiry")
@@ -93,11 +101,12 @@ status = home / ".claude/.status.json"
 status.write_text(json.dumps({"planTier": None}))
 same(accounts.check(own).state, accounts.NO_PLAN, "no plan")
 status.write_text(json.dumps({"planTier": None, "authMethod": "api_key"}))
-same((accounts.check(own).state, claude.login(None).plan), (accounts.OK, "API billing"), "billed by use")
+same((accounts.check(own).state, claude.login(own.home).plan), (accounts.OK, "API billing"), "billed by use")
 status.unlink()
 (home / ".claude/.login").rename(home / ".claude/.away")
 same(accounts.check(own).state, accounts.SIGNED_OUT, "signed out")
 (home / ".claude/.away").rename(home / ".claude/.login")
+own.home.unlink()
 print("ok")'
 
 section "adding"
@@ -105,26 +114,24 @@ section "adding"
 probe "an added account gets a private folder of its own and keeps its name once signed out" '
 added = accounts.add("claude", signs_in_as("work@example.org"))
 same(added.home.stat().st_mode & 0o777, 0o700, "mode")
-same([a.id for a in accounts.listed("claude")], [added.id], "listed, without the own login")
-same((home / ".claude/.login").read_text(), "own@example.org", "the own login")
+same([a.id for a in accounts.listed("claude")], [added.id], "listed, without the terminal login")
+same((home / ".claude/.login").read_text(), "own@example.org", "the terminal login")
 (added.home / ".login").unlink()
 report = accounts.check(accounts.listed("claude")[0])
 same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out")
-# A login in the environment signs in the own login, never an added account.
+# A login in the environment never signs in an added account.
 for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE", "CLAUDE_CODE_USE_MANTLE"):
     os.environ[name] = "1"
     report = accounts.check(accounts.listed("claude")[0])
     same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside " + name)
-    own = claude.login(None)
-    same((own.plan, own.identity), ("API billing", ""), "the own login by " + name)
     del os.environ[name]
-# Nor does a variable that points Claude at the own login, which a failed add leaves signed in.
+# Nor does a variable that points Claude at the terminal login, which a failed add leaves signed in.
 for folder in ("", str(home / ".claude")):
     os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"] = folder
     report = accounts.check(accounts.listed("claude")[0])
-    same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside the own login")
+    same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside the terminal login")
     refused(lambda: accounts.add("claude", lambda provider, account: None), "nobody signed in")
-    same((home / ".claude/.login").exists(), True, "the own login after a failed add")
+    same((home / ".claude/.login").exists(), True, "the terminal login after a failed add")
 del os.environ["CLAUDE_SECURESTORAGE_CONFIG_DIR"]
 # Nor does a shared Anthropic profile, which signs in a folder without a login.
 profile = home / ".config/anthropic/profile"
@@ -132,9 +139,6 @@ profile.parent.mkdir(parents=True)
 profile.touch()
 report = accounts.check(accounts.listed("claude")[0])
 same((report.state, report.account.email), (accounts.SIGNED_OUT, "work@example.org"), "signed out beside a profile")
-(home / ".claude/.login").rename(home / ".claude/away")
-same(claude.login(None).plan, "API billing", "the own login by a profile")
-(home / ".claude/away").rename(home / ".claude/.login")
 profile.unlink()
 # Nor does the project the caller stands in.
 os.chdir(home / "checkout")
@@ -177,10 +181,9 @@ shutil.rmtree(store.root() / "accounts/claude" / stuck)
 accounts.add("codex", signs_in_as("new@example.org"))
 print("ok")'
 
-probe "a Codex login in the environment replaces the own login, never an added account" '
+probe "a Codex login in the environment never signs in an added account" '
 os.environ["CODEX_ACCESS_TOKEN"] = "broken"
-own, added = (accounts.check(a) for a in accounts.listed("codex"))
-same(own.state, accounts.SIGNED_OUT, "the own login")
+(added,) = (accounts.check(a) for a in accounts.listed("codex"))
 same((added.state, added.account.email), (accounts.OK, "new@example.org"), "the added account")
 print("ok")'
 
@@ -328,10 +331,11 @@ own = home / ".codex"
 for name in ("config.toml", "state_5.sqlite", "state_5.sqlite-wal", "models_cache.json", "auth.json", "log"):
     (own / name).touch()
 (own / "app-server-control").mkdir()
+first = accounts.listed("codex")[0]
 other = accounts.add("codex", signs_in_as("codex-work@example.org"))
 same(sorted(p.name for p in other.home.iterdir() if p.is_symlink()), ["archived_sessions", "config.toml", "plugins", "rules",
     "sessions", "shell_snapshots", "skills", "state_5.sqlite", "thread-writer-locks"], "linked")
-same(f"env -u CODEX_HOME CODEX_HOME={own} codex" in launch._codex_launch(), True, "the own login")
+same(f"codex-account.sh {first.id} codex" in launch._codex_launch(), True, "the first one added")
 accounts.use(other)
 same(f"codex-account.sh {other.id} codex" in launch._codex_launch(resume="x"), True, "a terminal session")
 same(other.id in launch._claude_launch("main"), False, "a Claude session")
@@ -346,13 +350,13 @@ ran = json.loads(subprocess.check_output(words))
 same((ran["CODEX_HOME"], [n for n in codex.login_env if n in ran]), (str(other.home), []), "its environment")
 for name in codex.login_env:
     del os.environ[name]
-# A board started inside a session on that account still reads the terminal own login.
+# A board started inside a session on that account still shares the files of `~/.codex`.
 out = subprocess.check_output([sys.executable, "-c", "from pullman import agents; print(agents.CODEX_HOME)"],
     env={**os.environ, "CODEX_HOME": str(other.home)}, text=True)
 same(out.strip(), str(own), "an inherited account folder")
-accounts.use(store.default("codex"))
+accounts.use(first)
 accounts.remove(other)
-same((own / "config.toml").exists(), True, "the own settings")
+same((own / "config.toml").exists(), True, "the shared settings")
 print("ok")'
 
 probe "an account no session could run on is refused, and the one in use stays" '
@@ -380,14 +384,14 @@ panel = provider.read()
 same(panel["checking"] and not provider.refresh(), True, "a first look starts a check")
 provider.checker._thread.join()
 (store.root() / "checks.json").unlink()
-same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 3, "before any check")
+same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 2, "before any check")
 checks.run_round(force=True)
 first = checks.read()
 same(sorted(first), sorted(a.id for a in accounts.listed()), "checked")
 now = first[work.id]["checked_at"]
 same(checks.due(now + 10), [], "fresh")
-same([a.id for a in checks.due(now + 400)], [work.id, "codex"], "the accounts in use")
-same(len(checks.due(now + 1000)), 3, "all of them")
+same([a.id for a in checks.due(now + 400)], [work.id, accounts.listed("codex")[0].id], "the accounts in use")
+same(len(checks.due(now + 1000)), 2, "all of them")
 os.environ["FAKE"] = "exit"
 checks.run_round(force=True)
 kept = checks.read()[work.id]
@@ -410,8 +414,8 @@ same(checks.read()[work.id]["email"], "other@example.org", "another board is che
 os.close(held)
 checks.run_round(force=True)
 row = AccountsProvider().read()["providers"][0]
-same((row["id"], row["in_use"], [(a["id"], a["email"], a["is_default"]) for a in row["accounts"]]),
-    ("claude", work.id, [(work.id, "work@example.org", False)]), "panel")
+same((row["id"], row["in_use"], [(a["id"], a["email"]) for a in row["accounts"]]),
+    ("claude", work.id, [(work.id, "work@example.org")]), "panel")
 same("identity" in row["accounts"][0], False, "the identity stays out")
 (store.root() / "checks.json").write_text("{")
 same(checks.read(), {}, "a torn cache")
@@ -430,7 +434,7 @@ fcntl.flock(held, fcntl.LOCK_EX)
 board = AccountsProvider()
 panel = board.read()
 same((board.checker.running(), panel["checking"], (store.root() / "checks.json").exists()), (False, False, False), "under a host")
-same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 3, "still read")
+same([a["state"] for p in panel["providers"] for a in p["accounts"]], ["unchecked"] * 2, "still read")
 os.close(held)
 same(board.read()["checking"], True, "on its own again")
 board.checker._thread.join()
@@ -531,7 +535,6 @@ same((home / ".claude/.login").exists(), True, "the own login")
 if "claude auth logout " + work.id not in (home / "heard").read_text():
     raise SystemExit("it was not signed out")
 same([a.id for a in accounts.listed("claude")], [], "listed")
-refused(lambda: accounts.remove(store.default("claude")), "leaves it alone")
 # With none left no session starts, and the page still offers to add one.
 from pullman import sessions, state
 from pullman.actions import claude as launch
@@ -698,7 +701,7 @@ same(step("done")["account"], added, "the same account")
 until(lambda: checks.read()[added]["state"] != "signed_out", "a new check")
 asked(op="remove", provider="codex", account=added)
 turned_down("not in the list", op="remove", provider="codex", account=added)
-turned_down("leaves it alone", op="remove", provider="codex", account="codex")
+turned_down("not in the list", op="remove", provider="codex", account="codex")
 turned_down("not installed", op="add", provider="gemini")
 print("ok")'
 export BROWSER=true
@@ -722,7 +725,7 @@ out=$(pullman --json)
 if python3 -c '
 import json, sys
 rows = json.load(sys.stdin)["accounts"]
-assert [r["state"] for r in rows] == ["ok"] * 3, rows
+assert [r["state"] for r in rows] == ["ok"] * 2, rows
 assert "identity" not in rows[0]["account"]
 ' <<<"$out"; then pass "--json lists the same accounts"; else fail "--json said: $out"; fi
 out=$(pullman use cli@example.org)
@@ -734,23 +737,25 @@ out=$(PYTHONPATH="$BOARD" python3 -m pullman claude --run --resume x 2>&1)
 SIGN_IN_AS=spare@example.org pullman add claude >/dev/null
 out=$(pullman remove cli@example.org) && fail "removed the account in use: $out" || pass "the account in use is not removed ($out)"
 pullman use spare@example.org >/dev/null
+CODEX_ACCOUNT=$(find "$HOME/.local/share/pullman/accounts/codex" -mindepth 1 -maxdepth 1)
 out=$(PYTHONPATH="$BOARD" python3 -m pullman codex --run --resume x 2>&1)
-[ "$out" = "ran --run --resume x $HOME/.codex" ] && pass "pullman codex runs Codex on the account in use, with its own arguments" ||
+[ "$out" = "ran --run --resume x $CODEX_ACCOUNT" ] && pass "pullman codex runs Codex on the account in use, with its own arguments" ||
     fail "pullman codex said: $out"
 out=$(pullman add claude) && fail "a sign-in that did not finish passed" || pass "a sign-in that did not finish fails ($out)"
 out=$(pullman remove nobody@example.org) && fail "an unknown account was removed" || pass "an unknown account is refused ($out)"
-out=$(pullman remove claude) && fail "removed the own login: $out" || pass "the terminal's own Claude login is no account ($out)"
-printf 'terminal@example.org' >"$HOME/.codex/.login"
-out=$(SIGN_IN_AS=terminal@example.org pullman login terminal@example.org)
-[ "$out" = "pullman: signed in to terminal@example.org" ] && pass "the terminal's own login is found by its email" || fail "login said: $out"
-printf 'cli@example.org' >"$HOME/.codex/.login"
-out=$(pullman remove cli@example.org)
-if contains "several accounts are called cli@example.org" <<<"$out"; then
-    pass "an email the terminal's own login shares is refused as ambiguous"
+for own in claude codex; do
+    out=$(pullman remove $own) && fail "removed the $own login: $out" || pass "the terminal's own $own login is no account ($out)"
+done
+SIGN_IN_AS=new@example.org pullman add claude >/dev/null
+out=$(pullman remove new@example.org)
+if contains "several accounts are called new@example.org" <<<"$out"; then
+    pass "an email two accounts share is refused as ambiguous"
 else
     fail "remove by a shared email said: $out"
 fi
-printf 'own@example.org' >"$HOME/.codex/.login"
+pullman remove "$(pullman --json | python3 -c 'import json, sys
+print(next(r["account"]["id"] for r in json.load(sys.stdin)["accounts"]
+    if r["account"]["provider"] == "claude" and r["account"]["email"] == "new@example.org"))')" >/dev/null
 out=$(pullman remove cli@example.org)
 [ "$out" = "pullman: removed cli@example.org" ] && pass "remove takes an email" || fail "remove said: $out"
 pullman remove spare@example.org >/dev/null
@@ -763,14 +768,5 @@ if contains "claude auth login" <"$HOME/heard" && contains "claude auth logout" 
 else
     fail "claude ran in: $(cat "$HOME/heard")"
 fi
-rm -r "$HOME/.codex"
-out=$(pullman)
-if contains "  signed out" <<<"$out" && ! contains "could not be read" <<<"$out"; then
-    pass "a Codex that never ran is signed out"
-else
-    fail "a Codex that never ran was listed as: $out"
-fi
-out=$(SIGN_IN_AS=first@example.org pullman login codex)
-[ "$out" = "pullman: signed in to first@example.org" ] && pass "a Codex that never ran can be signed in" || fail "login said: $out"
 
 finish

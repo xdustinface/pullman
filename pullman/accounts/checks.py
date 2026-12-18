@@ -35,16 +35,6 @@ def read() -> dict[str, dict]:
         return {}
 
 
-def known(account: Account) -> Account:
-    """Returns `account` with the email and plan it was last seen with, for the CLI's own login."""
-    if not account.is_default:
-        return account
-    seen = read().get(account.id, {})
-    return Account(
-        account.provider, account.id, email=seen.get("email", ""), plan=seen.get("plan", "")
-    )
-
-
 class Checker:
     """Runs checks in the background, one round at a time across every board."""
 

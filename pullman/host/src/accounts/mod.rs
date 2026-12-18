@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use crate::accounts::checks::{Checks, IN_USE_SECONDS, OTHERS_SECONDS};
 use crate::accounts::cli::Call;
 use crate::accounts::provider::{Login, Machine, PROVIDERS, Provider, Usage};
-use crate::accounts::store::{Account, InUse, Store};
+use crate::accounts::store::{Account, Store};
 use crate::machine::epoch;
 use crate::panel::Panel;
 
@@ -212,6 +212,7 @@ impl Accounts {
         let mut found = Vec::new();
         for account in self.listed()? {
             let current = self
+                .store
                 .in_use(&account.provider)?
                 .is_some_and(|in_use| in_use.account.id == account.id);
             let checked = last
@@ -245,24 +246,14 @@ impl Accounts {
         }
     }
 
-    /// Returns every account of the installed providers, a provider's own login first.
+    /// Returns every account added to the installed providers.
     fn listed(&self) -> Result<Vec<Account>, String> {
         let added = self.store.added()?;
         Ok(self
             .installed()
             .into_iter()
-            .flat_map(|p| {
-                let own = p.own_login().then(|| Account::default(p.id()));
-                let others = added.iter().filter(move |a| a.provider == p.id()).cloned();
-                own.into_iter().chain(others)
-            })
+            .flat_map(|p| added.iter().filter(move |a| a.provider == p.id()).cloned())
             .collect())
-    }
-
-    /// Returns the account `provider`'s sessions start on, or None when it has none.
-    fn in_use(&self, provider: &str) -> Result<Option<InUse>, String> {
-        let own_login = Provider::of(provider).is_some_and(Provider::own_login);
-        self.store.in_use(provider, own_login)
     }
 
     /// Every installed provider with its accounts and their last checks, as a board's panel
@@ -273,7 +264,7 @@ impl Accounts {
         let listed = self.listed()?;
         let mut found: Vec<Value> = Vec::new();
         for provider in self.installed() {
-            let in_use = self.in_use(provider.id())?;
+            let in_use = self.store.in_use(provider.id())?;
             let rows: Vec<Value> = listed
                 .iter()
                 .filter(|a| a.provider == provider.id())
@@ -298,7 +289,7 @@ impl Accounts {
             .into_iter()
             .find(|a| a.provider == provider && a.id == id)
             .ok_or("that account is not in the list any more")?;
-        let previous = self.in_use(provider)?.map(|i| self.known(i.account));
+        let previous = self.store.in_use(provider)?.map(|i| i.account);
         if let Some(previous) = previous.as_ref().filter(|p| p.id == account.id) {
             return Ok(Switch::Kept(format!(
                 "{} is already in use",
@@ -327,9 +318,8 @@ impl Accounts {
         }
         self.prepare(&account)
             .map_err(|e| format!("the folder of {called} could not be set up: {e}"))?;
-        let own_login = Provider::of(provider).is_some_and(Provider::own_login);
         self.store
-            .use_account(&account, own_login, epoch())
+            .use_account(&account, epoch())
             .map_err(|e| format!("the switch could not be saved: {e}"))?;
         Ok(Switch::Made {
             name: called,
@@ -337,30 +327,9 @@ impl Accounts {
         })
     }
 
-    /// Returns `account` with the email and plan it was last seen with, for the CLI's own login.
-    fn known(&self, account: Account) -> Account {
-        if !account.is_default() {
-            return account;
-        }
-        let last = self.checks.read();
-        let seen = |key: &str| {
-            last.get(&account.id)
-                .and_then(|c| c[key].as_str())
-                .unwrap_or_default()
-                .to_string()
-        };
-        Account {
-            email: seen("email"),
-            plan: seen("plan"),
-            ..Account::default(&account.provider)
-        }
-    }
-
     /// Links an added account's folder to the CLI's own one, so a session can start on it.
     fn prepare(&self, account: &Account) -> io::Result<()> {
-        let Some(folder) = self.store.home(account) else {
-            return Ok(());
-        };
+        let folder = self.store.home(account);
         let home = &self.machine.home;
         match Provider::of(&account.provider) {
             Some(Provider::Claude) => prepare::claude(&home.join(".claude"), home, &folder),
@@ -427,10 +396,7 @@ impl Accounts {
         let call = self.call(provider, account)?;
         match provider {
             Provider::Claude => {
-                let folder = self
-                    .store
-                    .home(account)
-                    .unwrap_or_else(|| self.machine.home.clone());
+                let folder = self.store.home(account);
                 claude::login(&call, &folder, Instant::now() + self.timeouts.status)
             }
             Provider::Codex => codex::login(&call, self.timeouts.codex),
@@ -448,12 +414,9 @@ impl Accounts {
     /// How to run `provider`'s CLI on `account`: the plain command, as `pullman accounts` runs
     /// it, in an empty folder so no project's settings apply.
     fn call(&self, provider: Provider, account: &Account) -> Result<Call, String> {
-        let home = self.store.home(account);
         Ok(Call {
             argv: vec![provider.id().to_string()],
-            env: self
-                .machine
-                .env(provider, home.as_deref(), |p| self.store.is_account_home(p)),
+            env: self.machine.env(provider, &self.store.home(account)),
             cwd: self.machine.neutral_dir()?,
         })
     }
@@ -461,13 +424,10 @@ impl Accounts {
 
 /// Returns what to call an account in a sentence.
 fn name(account: &Account) -> String {
-    if !account.email.is_empty() {
-        account.email.clone()
-    } else if account.is_default() {
-        let label = Provider::of(&account.provider).map_or("", Provider::label);
-        format!("{label}'s own login")
-    } else {
+    if account.email.is_empty() {
         account.id.clone()
+    } else {
+        account.email.clone()
     }
 }
 
@@ -497,7 +457,6 @@ fn row(account: &Account, last: &Value) -> Value {
     let field = |key: &str| last.get(key).cloned().unwrap_or(Value::Null);
     json!({
         "id": account.id,
-        "is_default": account.is_default(),
         "email": or_last(&account.email, last, "email"),
         "plan": or_last(&account.plan, last, "plan"),
         "state": last.get("state").cloned().unwrap_or(json!(UNCHECKED)),
@@ -737,7 +696,7 @@ echo "$@" >> "$HOME/asked"
             (name.as_str(), previous.as_deref()),
             ("a@x", Some("claude-first"))
         );
-        let in_use = accounts.in_use("claude").unwrap().unwrap();
+        let in_use = accounts.store.in_use("claude").unwrap().unwrap();
         assert_eq!(in_use.account.id, "claude-a");
         assert!(in_use.switched_at.as_f64().is_some());
         let projects = root.join("accounts/claude/claude-a/projects");
@@ -772,7 +731,7 @@ echo "$@" >> "$HOME/asked"
             assert_eq!(accounts.switch("claude", id).err().as_deref(), Some(why));
         }
         assert_eq!(
-            accounts.in_use("claude").unwrap().unwrap().account.id,
+            accounts.store.in_use("claude").unwrap().unwrap().account.id,
             "claude-a"
         );
 

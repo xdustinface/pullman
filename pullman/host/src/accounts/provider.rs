@@ -84,15 +84,6 @@ impl Provider {
         PROVIDERS.into_iter().find(|p| p.id() == id)
     }
 
-    /// Whether sessions can run on the CLI's own login, outside any added account. Claude's
-    /// belongs to the terminal, and changes with whatever signs in there.
-    pub(super) fn own_login(self) -> bool {
-        match self {
-            Self::Claude => false,
-            Self::Codex => true,
-        }
-    }
-
     /// The variable that points the CLI at an account's folder.
     fn home_env(self) -> &'static str {
         match self {
@@ -183,39 +174,16 @@ impl Machine {
             .cloned()
     }
 
-    /// Returns the environment `provider`'s CLI runs in to use the account in `home`, None
-    /// for the CLI's own login.
-    pub(super) fn env(
-        &self,
-        provider: Provider,
-        home: Option<&Path>,
-        is_account_home: impl Fn(&Path) -> bool,
-    ) -> HashMap<String, String> {
+    /// Returns the environment `provider`'s CLI runs in to use the account in `home`.
+    pub(super) fn env(&self, provider: Provider, home: &Path) -> HashMap<String, String> {
         let mut picked: Vec<(&str, Option<String>)> = Vec::new();
-        match home {
-            None => {
-                let own = match provider {
-                    Provider::Claude => self.not_ours(provider.home_env(), &is_account_home),
-                    Provider::Codex => self.own_codex_home(&is_account_home),
-                };
-                picked.push((provider.home_env(), own));
-                if provider == Provider::Claude {
-                    picked.push((
-                        ANTHROPIC_CONFIG_DIR,
-                        self.not_ours(ANTHROPIC_CONFIG_DIR, &is_account_home),
-                    ));
-                }
-            }
-            Some(home) => {
-                picked.extend(provider.login_env().iter().map(|name| (*name, None)));
-                picked.push((provider.home_env(), Some(home.display().to_string())));
-                if provider == Provider::Claude {
-                    picked.push((
-                        ANTHROPIC_CONFIG_DIR,
-                        Some(home.join("anthropic").display().to_string()),
-                    ));
-                }
-            }
+        picked.extend(provider.login_env().iter().map(|name| (*name, None)));
+        picked.push((provider.home_env(), Some(home.display().to_string())));
+        if provider == Provider::Claude {
+            picked.push((
+                ANTHROPIC_CONFIG_DIR,
+                Some(home.join("anthropic").display().to_string()),
+            ));
         }
         let mut env: HashMap<String, String> = self
             .env
@@ -237,16 +205,6 @@ impl Machine {
     pub(super) fn codex_folder(&self, is_account_home: impl Fn(&Path) -> bool) -> PathBuf {
         self.not_ours(Provider::Codex.home_env(), is_account_home)
             .map_or_else(|| self.home.join(".codex"), PathBuf::from)
-    }
-
-    /// Codex refuses a `CODEX_HOME` that does not exist, but creates its default one.
-    fn own_codex_home(&self, is_account_home: impl Fn(&Path) -> bool) -> Option<String> {
-        let own = self.codex_folder(&is_account_home);
-        if own.is_dir() {
-            Some(own.display().to_string())
-        } else {
-            self.not_ours(Provider::Codex.home_env(), &is_account_home)
-        }
     }
 
     /// Returns an empty private folder to run a CLI in, so no project's own settings apply,

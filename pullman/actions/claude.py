@@ -328,7 +328,7 @@ def _codex_launch(
     `before` runs first, once `board_env` has exported the board's environment.
     """
     home = _account_home(agents.CODEX)
-    account = agents.account_words(agents.CODEX, home) if home else ["env", *agents.own_codex_env()]
+    account = agents.account_words(agents.CODEX, home)
     words = [shlex.join(account), _CODEX.command]
     if resume:
         words.append("resume")
@@ -415,8 +415,8 @@ def account_words() -> list[str]:
     return accounts.PROVIDERS[agents.CLAUDE].launch_words(_account_home(agents.CLAUDE))
 
 
-def _account_home(agent: str) -> Path | None:
-    """Returns the folder of the account in use, ready for a launch, or None for the CLI's own.
+def _account_home(agent: str) -> Path:
+    """Returns the folder of the account in use, ready for a launch.
 
     Raises `ActionError`, also when the agent has no account.
     """
@@ -694,7 +694,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     if launch.agent == agents.CODEX:
         model = None if launch.conversation else _chosen_model(launch.model)
         home = _account_home(agents.CODEX)
-        args: dict = {"env": dict(board_env_pairs(name)), "home": home and str(home)}
+        args: dict = {"env": dict(board_env_pairs(name)), "home": str(home)}
         # A resumed thread already holds its developer instructions.
         if launch.brief and not launch.conversation:
             args["instructions"] = _read_brief(launch.brief)

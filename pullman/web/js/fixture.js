@@ -508,7 +508,7 @@ function makeFixture(calm) {
       mergeable: "CONFLICTING", bucket: "stale" }),
   ];
 
-  const account = (id, email, plan, rest) => ({ id, email, plan, is_default: false, state: "ok", expires_at: null,
+  const account = (id, email, plan, rest) => ({ id, email, plan, state: "ok", expires_at: null,
     subscribed_at: NOW - d(40), usage: null, error: "", checked_at: ago(m(2)), ...rest });
   const limitId = { "5 hours": "five_hour", Weekly: "seven_day", "Weekly, Fable": "seven_day:fable" };
   const usage = (minutes, limits, reset_credits = 0) => ({ updated_at: ago(m(minutes)), reset_credits,
@@ -539,8 +539,8 @@ function makeFixture(calm) {
               usage: usage(48, [["5 hours", 3, h(4)], ["Weekly", 71, d(1) + h(2)]]) }),
             account("claude-c3", "four@example.com", "Max 20x", { state: "signed_out" }),
           ] },
-          { id: "codex", label: "Codex", in_use: "codex", switched_at: null, accounts: [
-            account("codex", "one@example.com", "Plus", { is_default: true, subscribed_at: null,
+          { id: "codex", label: "Codex", in_use: "codex-y8", switched_at: null, accounts: [
+            account("codex-y8", "one@example.com", "Plus", { subscribed_at: null,
               usage: usage(9, [["5 hours", 18, h(3)], ["Weekly", 63, d(2) + h(5)]], 1) }),
           ] },
         ],

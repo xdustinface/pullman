@@ -88,8 +88,12 @@ mod tests {
     fn report(email: &str, usage: bool) -> Report {
         Report {
             account: Account {
+                provider: "claude".to_string(),
+                id: "claude-a".to_string(),
                 email: email.to_string(),
-                ..Account::default("claude")
+                identity: String::new(),
+                plan: String::new(),
+                added_at: 0.0,
             },
             state: "unknown",
             expires_at: None,

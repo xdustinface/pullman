@@ -21,7 +21,7 @@ check("no start date, no renewal", accountRenewal(null, at(2026, 10, 14)), null)
 
 const t = at(2026, 10, 14);
 const limit = (label, pct, resets = null, model = null) => ({ id: label, label, used_percentage: pct, resets_at: resets, model });
-const account = (extra, ...limits) => ({ id: "claude-1", email: "one@example.com", plan: "Max 20x", is_default: false,
+const account = (extra, ...limits) => ({ id: "claude-1", email: "one@example.com", plan: "Max 20x",
   state: "ok", expires_at: null, subscribed_at: at(2026, 5, 20, 9), error: "",
   usage: { updated_at: t, limits, reset_credits: 0 }, ...extra });
 const view = (extra, ...limits) => accountView(account(extra, ...limits), "claude", t);
@@ -65,9 +65,8 @@ const unread = view({ usage: null, error: "Claude did not answer" });
 check("with nothing read it offers a check and names what failed",
   has(card(unread), "could not be read", 'data-acct="refresh"', "Claude did not answer") && has(row(unread), "The last check failed: Claude did not answer"), true);
 check("an account not checked yet says that", has(row(view({ usage: null, state: "unchecked" })), "Not checked yet"), true);
-const own = accountView({ id: "codex", email: "", is_default: true, state: "unchecked" }, "codex", t);
-check("the terminal's own login is named before its first check", own.name, "Your terminal's login");
-check("and is never offered for removal", card({ ...own, active: false }).includes('data-acct="remove"'), false);
+check("an account is named by its id before its first check",
+  accountView({ id: "codex-1", email: "", state: "unchecked" }, "codex-1", t).name, "codex-1");
 check("the account in use says so when its sign-in ends soon", has(row({ ...ending, active: true }), "Its sign-in ends Thu 12:00"), true);
 check("the account in use is marked, and offers neither a switch to itself nor its removal",
   has(row({ ...full, active: true }), 'aria-checked="true"') && !row({ ...full, active: true }).includes("data-to")
@@ -80,7 +79,7 @@ check("a name never reaches the page as markup", (row(view({ email: "<b>@x.y" })
 const screen = (signIn, ...accounts) => {
   STATE = { ...STATE, account_sign_in: signIn, panels: { accounts: { present: true, ok: true, data: { checking: false, providers: [
     { id: "claude", label: "Claude", in_use: "claude-0", accounts: [account({ id: "claude-0" }, limit("Weekly", 10)), ...accounts] },
-    { id: "gemini", label: "Gemini", in_use: "gemini", accounts: [account({ id: "gemini", is_default: true })] },
+    { id: "gemini", label: "Gemini", in_use: "gemini-1", accounts: [account({ id: "gemini-1" })] },
   ] } } } };
   return accountsPane();
 };
