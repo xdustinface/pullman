@@ -2129,7 +2129,7 @@ function agentFieldKey(ev) {
     }
     if (ev.key === "Escape") { el("agv-skills").hidden = true; ev.stopPropagation(); return; }
   }
-  if (backlogSubject() && shortcutIs("queue", ev)) {
+  if (upnextSubject() && shortcutIs("queue", ev)) {
     ev.preventDefault();
     agentAct("later");
     return;

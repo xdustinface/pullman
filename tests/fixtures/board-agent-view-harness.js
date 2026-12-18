@@ -17,9 +17,10 @@ for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
 // A conversation built event by event, numbered as the driver numbers them.
 let SEQ = 0;
 const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, session: "s", type }, fields);
+// The PR view's main session, the one its backlog sends into.
 const mount = (agent, events, extra = {}) => {
   sent.length = 0;
-  mountAgentView(el("pv-term"), Object.assign({ session: "s", agent, events, model: "m1",
+  mountAgentView(el("pv-term"), Object.assign({ session: "rocket-pr-431", agent, events, model: "m1",
     models: [["m1", "One"], ["m2", "Two"]] }, extra));
   return AGENT_VIEW;
 };
@@ -1697,6 +1698,17 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   loads = 0;
   agentEvents([E("turn.start", { turn: "b2" }), E("turn.end", { turn: "b2", status: "completed" })]);
   check("a turn starting or ending reads the backlog again, for what the board sent", loads === 1, loads);
+
+  posted.length = 0;
+  loads = 0;
+  box.listeners = {};
+  mount("claude", [], { session: "rocket-pr-431-converge" });
+  box.value = "for the converge run";
+  agentFieldKey({ key: "Enter", metaKey: KEY_MAC, ctrlKey: !KEY_MAC, target: box, preventDefault() {} });
+  await settled();
+  check("another session of the PR view shows no stack and no Later, and its shortcut queues nothing",
+    el("agv-later").hidden && el("agv-upnext").hidden && !loads && !posted.length
+    && !el("pv-backlog-toggle").classList.contains("inagent"), posted);
 
   BACKLOG_DATA = null;
   const before = PRVIEW;

@@ -17,21 +17,30 @@ let UPNEXT_LOADING = false;
 // The row being dragged, by id.
 let UPNEXT_DRAG = null;
 
-/* Whether the mounted agent view belongs to the open PR view, so the stack stands in for the drawer. */
+/* Whether the mounted agent view is the session the open PR view's backlog sends into, as
+   `backlog_session` names it, so the stack stands in for the drawer. A PR view's converge or
+   review session keeps the drawer, since its text would otherwise go to the main session. */
 function upnextShown() {
-  return !!AGENT_VIEW && AGENT_VIEW.pr === PRVIEW;
+  if (!AGENT_VIEW || AGENT_VIEW.pr !== PRVIEW || !PRVIEW) return false;
+  const view = String(PRVIEW);
+  return AGENT_VIEW.session === (view.startsWith("work:") ? view.slice(5) : prSessionName(PRVIEW, "main"));
+}
+
+/* The backlog the agent view queues into, or null when the view is not that backlog's session. */
+function upnextSubject() {
+  return upnextShown() ? backlogSubject() : null;
 }
 
 /* The backlog this view shows, or null while it is not loaded or belongs to another session. */
 function upnextData() {
-  const subject = backlogSubject();
+  const subject = upnextSubject();
   return subject && BACKLOG_SUBJECT === subject && BACKLOG_DATA ? BACKLOG_DATA : null;
 }
 
 /* Reads the view's backlog and draws the stack. A read already running is left to finish. */
 async function upnextLoad() {
-  const subject = backlogSubject();
-  if (!upnextShown() || !subject || UPNEXT_LOADING) return;
+  const subject = upnextSubject();
+  if (!subject || UPNEXT_LOADING) return;
   UPNEXT_LOADING = true;
   try {
     await loadBacklog(subject);
@@ -78,7 +87,7 @@ function upnextEditHTML(text) {
 /* One message in Claude's own queue. Only one Claude has listed can be taken back. */
 function upnextSteerRow(text, item, v) {
   const acts = item == null ? "" : `<span class="hov">`
-    + (backlogSubject() ? `<button class="rbtn tiny" data-agact="up-later" data-item="${esc(item)}"
+    + (upnextSubject() ? `<button class="rbtn tiny" data-agact="up-later" data-item="${esc(item)}"
       title="Take it out of this turn and queue it as a turn of its own">After this turn</button>` : "")
     + `<button class="agtaskx" data-agact="unqueue" data-item="${esc(item)}"
       title="Take this message back before ${esc(v.spec.name)} reads it" aria-label="Remove">×</button></span>`;
@@ -133,7 +142,7 @@ function upnextDraw(v) {
   const sent = data ? data.sent : [];
   const steer = v.m.queued.map(q => [q.text, q.item]).concat(v.queued.map(text => [text, null]));
   const total = steer.length + items.length;
-  const subject = backlogSubject();
+  const subject = upnextSubject();
   if (v.upEdit && !items.some(i => i.id === v.upEdit)) v.upEdit = null;
   // The top prompt must not go while it is being changed, also when a turn ends during the edit.
   if (data && data.sends_at && v.upEdit && items[0].id === v.upEdit) {
@@ -221,8 +230,8 @@ async function upnextLater(v) {
   const box = el("agv-in");
   const prompt = box.value.trim();
   if (!prompt) { box.focus(); return; }
-  if (!backlogSubject()) { toast("this session has no saved card, so it keeps no backlog", null, true); return; }
-  BACKLOG_SUBJECT = backlogSubject();
+  if (!upnextSubject()) { toast("this session has no saved card, so it keeps no backlog", null, true); return; }
+  BACKLOG_SUBJECT = upnextSubject();
   if (!await backlogPost({ action: "add", prompt })) return;
   box.value = "";
   v.recall = null;
@@ -266,8 +275,8 @@ async function upnextSave(v, text) {
 /* Moves a message out of Claude's own queue to the end of the backlog. */
 async function upnextLaterSteer(v, item) {
   const q = v.m.queued.find(x => x.item === item);
-  if (!q) return;
-  BACKLOG_SUBJECT = backlogSubject();
+  if (!q || !upnextSubject()) return;
+  BACKLOG_SUBJECT = upnextSubject();
   if (await backlogPost({ action: "add", prompt: q.text })) agentCommand({ command: "unqueue", item });
 }
 
