@@ -41,6 +41,7 @@ PULL = {
         {"author": who("dana"), "state": "APPROVED"},
         {"author": who("alice"), "state": "APPROVED"},
     ]},
+    "closingIssuesReferences": {"nodes": [{"number": 3, "url": "https://github.com/o/r/issues/3", "title": "broken"}]},
     "reviewThreads": {"nodes": [
         {"id": "T2", "isResolved": False, "isOutdated": True, "path": "b.rs", "line": None, "originalLine": 9,
          "diffSide": "RIGHT", "comments": {"nodes": [comment("bot", "2026-12-01T11:59:00Z", "R3", True)]}},
@@ -87,9 +88,9 @@ calls = []
 # What each query fails with, by the connection it reads, one per try.
 FAIL = {}
 def part(argv):
-    query = next(a for a in argv if a.startswith("query="))
+    query = next((a for a in argv if a.startswith("query=")), "")
     return next((name for name in ("reviewThreads", "timelineItems") if name in query), "opening")
-def fake(argv, timeout=None):
+def fake(argv, timeout=None, stdin=None):
     calls.append(argv)
     name = part(argv)
     if FAIL.get(name):
@@ -163,9 +164,30 @@ g = gh.GitHubPRProvider(Cfg())
 calls.clear()
 early = g.opening("7")
 print("opening", [part(a) for a in calls], len(g._conversations), "timeline" in early,
-      all(early[k] == c[k] for k in ("author", "bot", "created", "description", "reviewers")))
+      all(early[k] == c[k] for k in ("author", "bot", "created", "description", "reviewers", "issues")))
+print("issues", early["issues"])
+calls.clear()
+print("nothing held", "timeline" in g.opening("7", True), len(calls))
+g.conversation("7", "h1")
+calls.clear()
+print("held", g.opening("7", True) == c, len(calls), "asked", "timeline" in g.opening("7"), len(calls))
+g.comment("7", "hi")
+print("written", "timeline" in g.opening("7", True))
 FAIL["opening"] = [RuntimeError("gh is down")]
 print("no opening", g.opening("7"))
+
+# GitHub answers what it can beside its errors, and `gh` then exits 1.
+LINKED = ["repository", "pullRequest", "closingIssuesReferences"]
+def partly(found, *paths, only="timelineItems"):
+    pull = {**{k: v for k, v in PULL.items() if k != "reviewThreads"}, "closingIssuesReferences": found}
+    answer = {"data": {"repository": {"pullRequest": pull}}, "errors": [{"message": "no", "path": p} for p in paths]}
+    FAIL[only] = [CommandFailed("gh api graphql: gh: no", json.dumps(answer))]
+    g = gh.GitHubPRProvider(Cfg())
+    got = g.conversation("7", "h1")
+    return got and (got["issues"], got["timeline"] == c["timeline"], len(g._conversations))
+print("one issue unread", partly({"nodes": [None, PULL["closingIssuesReferences"]["nodes"][0]]}, [*LINKED, "nodes", 0]))
+print("issues unread", partly(None, LINKED))
+print("more unread", partly(None, LINKED, ["repository", "pullRequest", "timelineItems"]))
 PULL = None
 print("missing", g.conversation("8", ""), g.opening("8"), len(g._conversations))
 PYSRC
@@ -220,7 +242,21 @@ done
 echo "$out" | contains -x "parallel True" \
     && pass "the threads and the rest are read at the same time" || fail "parallel: $out"
 echo "$out" | contains -xF "opening ['opening'] 0 False True" \
-    && pass "the opening is the description and reviewers alone, the same as in the whole read, and is not cached" || fail "opening: $out"
+    && pass "the opening is the description, reviewers and linked issues alone, the same as in the whole read, and is not cached" || fail "opening: $out"
+echo "$out" | contains -xF "issues [{'number': '3', 'url': 'https://github.com/o/r/issues/3', 'title': 'broken'}]" \
+    && pass "the linked issues come in that one request, with their titles" || fail "issues: $out"
+echo "$out" | contains -xF "nothing held False 1" \
+    && pass "with nothing held, the opening is asked for" || fail "nothing held: $out"
+echo "$out" | contains -xF "held True 0 asked False 1" \
+    && pass "a held conversation answers without a request, but only when asked for" || fail "held: $out"
+echo "$out" | contains -xF "written False" \
+    && pass "and never once something was written since" || fail "written: $out"
+echo "$out" | contains -xF "one issue unread ([{'number': '', 'url': '', 'title': ''}, {'number': '3', 'url': 'https://github.com/o/r/issues/3', 'title': 'broken'}], True, 1)" \
+    && pass "a linked issue that cannot be read leaves the others and the timeline" || fail "one issue: $out"
+echo "$out" | contains -xF "issues unread (None, True, 1)" \
+    && pass "so do all of them, without reading as no linked issues" || fail "issues unread: $out"
+echo "$out" | contains -xF "more unread None" \
+    && pass "anything else that fails still fails the read" || fail "more unread: $out"
 echo "$out" | contains -x "no opening None" \
     && pass "a failed read of the opening answers nothing" || fail "no opening: $out"
 echo "$out" | contains -x "missing None None 0" \
@@ -487,7 +523,7 @@ class Gh:
     def conversation(self, number, head):
         self.asked.append((number, head))
         return self.conv
-    def opening(self, number):
+    def opening(self, number, held=False):
         self.asked.append(number)
         return self.conv
 
@@ -630,12 +666,12 @@ renderPRView();
   PR_AVATARS.set("bot[bot]", "https://avatars.githubusercontent.com/in/1");
   console.log("avatar", pvAvatar("bot", true), pvAvatar("bot", false).includes("<img"));
   console.log("bodies", pvBody({ id: "C9", html: "<p>as rendered</p>", body: "no" }), pvBody({ body: "**md**" }));
-  prDetail = async () => { throw new Error("no answer"); };
-  el("pv-conv").dataset.built = "";
-  await renderConversation("412");
-  el("pv-timeline").innerHTML = "";
-  drawConversation("412");
-  console.log("no issues", /no answer/.test(el("pv-issues").innerHTML), /class="pvthread/.test(el("pv-timeline").innerHTML));
+  const one = { number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search" };
+  for (const issues of [[one], [one, { number: "", url: "", title: "" }], [], null]) {
+    PR_CONV.set("412", { head: before.head, at: Date.now(), busy: false, data: { ...before.data, issues }, error: null });
+    drawConversation("412");
+    console.log("issues", issues && issues.length, el("pv-issues").innerHTML.replace(/<[^>]+>/g, "").trim(), /class="pvthread/.test(el("pv-timeline").innerHTML));
+  }
   const gh = STATE.panels.github, pulls = STATE.pulls;
   const labels = (over, list) => {
     STATE.panels.github = { ...gh, ...over };
@@ -678,7 +714,10 @@ JS
         "an avatar lies over the initial, and a person does not get the bot's of the same name"
     expect 'bodies <div class="md gh" data-body="C9"><p>as rendered</p></div> <div class="md gh"><p><strong>md</strong></p></div>' \
         "a text is drawn as GitHub rendered it, and from markdown only without that"
-    expect "no issues true true" "a failed read of the linked issues leaves the timeline drawing"
+    expect "issues 1 rocket#398 SearchCloses when this merges. true" "the linked issues show with their titles"
+    expect "issues 2 rocket#398 SearchOne issue could not be read.Closes when this merges. true" "one that could not be read is said beside the others"
+    expect "issues 0 No linked issues. true" "a pull request without any says so"
+    expect "issues null The linked issues could not be read. true" "and failing to read them is not the same, with the timeline still drawn"
     expect "labels Reading | None yet. | perf" "the labels stop waiting once the board's read fails, and fill in when a later one succeeds"
     expect "pane kept true" "filling them in leaves a comment being typed alone"
     expect "commits wait none wait" "the Commits tab waits again once a later read brings the pull request"
@@ -1067,7 +1106,7 @@ JS
     draw_opening() {
         page_js - 2>&1 <<'JS'
 let asked = [];
-fetchWithin = url => new Promise(land => asked.push({ kind: url.match(/pr-(\w+)\?|pr\/(task)/).slice(1).find(Boolean), land }));
+fetchWithin = url => new Promise(land => asked.push({ url, kind: url.match(/pr-(\w+)\?|pr\/(task)/).slice(1).find(Boolean), land }));
 renderPRTabs = renderPRFiles = () => {};
 toast = () => {};
 const turn = () => new Promise(r => setTimeout(r, 0));
@@ -1121,9 +1160,41 @@ const open = () => {
   console.log("edited", plain("pv-desc-body"));
 
   open();
-  PRVIEW = "9"; el("pv-conv").dataset.conv = "9"; el("pv-desc-body").innerHTML = "other";
+  PRVIEW = "9"; el("pv-conv").dataset.conv = "9"; el("pv-desc-body").innerHTML = el("pv-timeline").innerHTML = "other";
   await answer("opening", opening);
   console.log("left", plain("pv-desc-body"));
+  await answer("conversation", whole);
+  console.log("left whole", plain("pv-desc-body"), plain("pv-timeline"));
+  PRVIEW = "412"; el("pv-conv").dataset.conv = "412";
+  refreshConversation("412", null);
+  drawConversation("412");
+  console.log("back", drawn(), asked.length);
+
+  // The board read it before, so it answers with that whole read at once.
+  const held = { ...whole, description: { id: "PR1", html: "held", digest: "d0" } };
+  const waits = () => plain("pv-tlwait") || "settled";
+  open();
+  console.log("held asked", asked.map(a => a.url.replace(/.*\/api\//, "")).join(" "));
+  await answer("opening", held);
+  console.log("held", drawn(), "|", waits());
+  await answer("conversation", whole);
+  console.log("held then", drawn(), "|", waits());
+  for (const [name, body, ok] of [["same", held, true], ["failed", { error: "GitHub did not answer" }, false]]) {
+    open();
+    await answer("opening", held);
+    el("pv-desc-body").innerHTML = "as drawn";
+    await answer("conversation", structuredClone(body), ok);
+    console.log("held", name, plain("pv-desc-body"), /could not be read: GitHub/.test(el("pv-timeline").innerHTML), waits());
+  }
+
+  // Opened again on a page that read it long ago.
+  PR_CONV.set("412", { head: "", at: Date.now() - 2 * PR_CONV_EVERY_MS, data: held, error: null });
+  asked = [];
+  refreshConversation("412", null);
+  drawConversation("412");
+  console.log("reopened", asked.map(a => a.kind).join(" "), drawn(), "|", waits());
+  await answer("conversation", whole);
+  console.log("reopened then", drawn(), "|", waits());
 
   // A task ticked before the timeline is there.
   open();
@@ -1153,6 +1224,15 @@ JS
     expect "cut off then opening conversation early | ann | The reviews and timeline could not be read: GitHub did not answer." "also over the next try, which reads the opening again"
     expect "edited edited" "and the newer opening replaces the held one"
     expect "left other" "an opening that lands after another pull request was opened draws nothing there"
+    expect "left whole other other" "nor does the whole read"
+    expect "back whole | ann | timeline 0" "but it is kept, so going back draws it without a request"
+    expect "held asked pr-opening?number=412&held=1 pr-conversation?number=412" "the page takes what the board holds while it asks for a new read"
+    expect "held held | ann | timeline | Reading what is new" "a conversation the board holds is drawn at once, and says a newer one is on its way"
+    expect "held then whole | ann | timeline | settled" "and the new read replaces it"
+    expect "held same as drawn false settled" "a new read that changes nothing redraws nothing, so focus and scroll stay"
+    expect "held failed held true settled" "one that fails says so over what was held"
+    expect "reopened conversation held | ann | timeline | Reading what is new" "a page that read it long ago draws that at once, and says so too"
+    expect "reopened then whole | ann | timeline | settled" "until the new read lands"
     expect "ticked ticked | ann | Reading the reviews and timeline" "a task of the description can be ticked before the timeline is there"
     expect "overtaken ticked | ann | Reading the reviews and timeline opening conversation" "and a read that began before the tick does not undo it"
     expect "overtaken opening cleared" "nor does an opening that began before it"

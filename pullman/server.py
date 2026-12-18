@@ -1384,19 +1384,15 @@ in <code>{path}</code>.</p></main>
             return
         self._json(HTTPStatus.OK, {**pairing.view(), "svg": pairing.svg})
 
-    def _pr_detail(self, query: dict) -> None:
-        """Returns a pull request's linked issues, empty when unreadable."""
-        # Validated as a number because it reaches a `gh` argument.
-        number = pr_number((query.get("number") or [""])[0])
-        provider = self.server.board.github
-        detail = provider.detail(number) if provider is not None else None
-        self._json(HTTPStatus.OK, detail or {"issues": []})
-
     def _pr_opening(self, query: dict) -> None:
-        """Returns a pull request's description and reviewers, without its timeline."""
+        """Returns a pull request's description, reviewers and linked issues.
+
+        With `held=1` it answers at once with the last conversation read, timeline included, if any.
+        """
         number = pr_number((query.get("number") or [""])[0])
+        held = (query.get("held") or [""])[0] == "1"
         provider = self.server.board.github
-        found = provider.opening(number) if provider is not None else None
+        found = provider.opening(number, held) if provider is not None else None
         if found is None:
             self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
             return
@@ -2157,7 +2153,6 @@ in <code>{path}</code>.</p></main>
         "/api/workflow": _workflow,
         "/api/review": _review,
         "/api/backlog": _backlog,
-        "/api/pr-detail": _pr_detail,
         "/api/pr-commits": _pr_commits,
         "/api/pr-opening": _pr_opening,
         "/api/pr-conversation": _pr_conversation,

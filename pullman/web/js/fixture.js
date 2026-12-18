@@ -763,10 +763,6 @@ function makeFixture(calm) {
       { login: "carol", name: "Carol Díaz", avatar: "" }, { login: "dev", name: "Dev Account", avatar: "" },
       { login: "erin", name: "Erin Alvarez", avatar: "" }, { login: "kim", name: "", avatar: "" },
     ],
-    // What `/api/pr-detail` and `/api/pr-commits` would answer, for the PR view's tabs.
-    pr_details: {
-      412: { issues: [{ number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search returns every match in one response" }] },
-    },
     // What `/api/pr-conversation` would answer, with every kind of timeline entry an open pull request can show.
     issues: fixtureIssues(ago),
     // What `/api/pulls` and its counts would answer, filtered here as GitHub's search would.
@@ -786,6 +782,7 @@ function makeFixture(calm) {
           { author: "manki-review", bot: true, state: "COMMENTED" },
           { author: "carol", bot: false, state: "REQUESTED" },
         ],
+        issues: [{ number: "398", url: "https://github.com/acme/rocket/issues/398", title: "Search returns every match in one response" }],
         timeline: [
           { kind: "commit", sha: "5a2c8e4b6d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c", subject: "feat(api): paginate the search endpoint",
             author: "dev", checks: "passed", at: ago(h(5) + m(40)) },
@@ -912,6 +909,7 @@ function makeFixture(calm) {
         { path: "assets/search-empty.png", status: "added", additions: 0, deletions: 0, viewed: false, patch: null },
       ] },
     },
+    // What `/api/pr-commits` would answer.
     pr_commits: {
       412: [
         { sha: "9e1c5a7f0b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f", subject: "docs(api): describe the cursor", ts: ago(m(25)), unpushed: true },

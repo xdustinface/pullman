@@ -249,8 +249,10 @@ _OPENING = f"""
       reviewRequests(first: 20) {{ nodes {{ requestedReviewer {_REVIEWER} }} }}
       reviews(last: 100) {{ nodes {{ author {_ACTOR} state }} }}
       latestOpinionatedReviews(first: 100) {{ nodes {{ author {_ACTOR} state }} }}
+      closingIssuesReferences(first: 100) {{ nodes {{ number url title }} }}
 """
-# A pull request's description and reviewers, which GitHub answers long before the rest.
+# A pull request's description, reviewers and linked issues. GitHub answers them long before
+# the rest.
 OPENING_QUERY = _pull_query(_OPENING)
 # The Conversation tab's whole content takes two queries, since GitHub cuts one off after about
 # 10 seconds. Each reads its newest end, so a long pull request drops its oldest items.
@@ -399,7 +401,6 @@ class GitHubPRProvider:
     def __init__(self, cfg: GitHubConfig) -> None:
         self.cfg = cfg
         self._lookups: dict[str, dict] = {}
-        self._details: dict[str, dict] = {}
         # Each pull request's conversation as (head, read at, conversation).
         self._conversations: dict[str, tuple[str, float, dict]] = {}
         # When each pull request was last written to from the board, and one tick at a time.
@@ -1055,86 +1056,48 @@ class GitHubPRProvider:
             raise RuntimeError(f"gh returned something other than pull request #{number}")
         return payload
 
-    def detail(self, number: str) -> dict | None:
-        """Returns the closing issues of one pull request, fetched on demand.
-
-        Kept out of `FIELDS` because the list poll fetches those for every open pull.
-        Each issue title costs its own call, since `closingIssuesReferences` has none.
-        A failed title is left empty, since the number still links out.
-        """
-        cached = self._details.get(number)
-        if cached is not None:
-            return cached
-        try:
-            raw = run(
-                [
-                    "gh",
-                    "pr",
-                    "view",
-                    number,
-                    "--repo",
-                    self.cfg.repo,
-                    "--json",
-                    "closingIssuesReferences",
-                ],
-                timeout=30,
-            )
-            payload = json.loads(raw)
-        except (RuntimeError, ValueError, OSError):
-            return None
-        if not isinstance(payload, dict):
-            return None
-        issues = []
-        for ref in payload.get("closingIssuesReferences") or []:
-            num = str(ref.get("number") or "").strip()
-            if not num.isdigit():
-                continue
-            entry = {"number": num, "url": ref.get("url") or "", "title": ""}
-            try:
-                got = json.loads(
-                    run(
-                        ["gh", "issue", "view", num, "--repo", self.cfg.repo, "--json", "title"],
-                        timeout=20,
-                    )
-                )
-                entry["title"] = str(got.get("title") or "")
-            except (RuntimeError, ValueError, OSError):
-                pass
-            issues.append(entry)
-        out = {"issues": issues}
-        # Cached for the process lifetime: a newly linked issue shows after a restart.
-        self._details[number] = out
-        return out
-
     def _pull(self, query: str, number: str) -> dict:
         """Returns the fields of one pull request that `query` reads.
 
         Asks again once when GitHub cut the query off. It keeps the comments it had rendered
-        by then, so the second try is faster.
+        by then, so the second try is faster. A linked issue that cannot be read fails no
+        more than itself.
         """
         owner, _, name = self.cfg.repo.partition("/")
         argv = ["gh", "api", "graphql", "-f", f"query={query}"]
         argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
+
+        def ask() -> str:
+            try:
+                return run(argv, timeout=30)
+            except CommandFailed as exc:
+                if only_issues_failed(exc.stdout):
+                    return exc.stdout
+                raise
+
         try:
-            raw = run(argv, timeout=30)
+            raw = ask()
         except CommandFailed as exc:
             if not CUT_OFF.search(str(exc)):
                 raise
-            raw = run(argv, timeout=30)
+            raw = ask()
         return json.loads(raw)["data"]["repository"]["pullRequest"]
 
-    def opening(self, number: str) -> dict | None:
-        """Returns one pull request's description and reviewers, or None on failure.
+    def opening(self, number: str, held: bool = False) -> dict | None:
+        """Returns one pull request's description, reviewers and linked issues, or None on failure.
 
-        Never cached. The page draws it while `conversation` is still reading.
+        Never cached. The page draws it while `conversation` is still reading. With `held`, the
+        last whole conversation read is returned instead when there is one, however old.
         """
+        if held and (hit := self._conversations.get(number)) is not None:
+            return hit[2]
         try:
             return to_opening(self._pull(OPENING_QUERY, number), self._page(number))
         except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
             return None
 
     def conversation(self, number: str, head: str = "") -> dict | None:
-        """Returns one pull request's description, reviewers and timeline, or None on failure.
+        """Returns what `opening` reads and the timeline, or None on failure.
 
         Cached per pull request and `head`, and for CONVERSATION_TTL_SECONDS at most.
         A failure caches nothing, so the next read retries.
@@ -1781,8 +1744,32 @@ def reviewers(pull: dict, author: str) -> list[dict]:
     return list(out.values())
 
 
+def only_issues_failed(answer: str) -> bool:
+    """Whether the linked issues are all that a pull request's GraphQL `answer` failed to read."""
+    path = ["repository", "pullRequest", "closingIssuesReferences"]
+    try:
+        errors = json.loads(answer)["errors"]
+        return bool(errors) and all(error["path"][:3] == path for error in errors)
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def linked_issues(pull: dict) -> list[dict] | None:
+    """Returns the issues the pull request closes, or None when they could not be read.
+
+    An issue that could not be read itself has no number.
+    """
+    found = pull.get("closingIssuesReferences")
+    if not isinstance(found, dict):
+        return None
+    return [
+        {key: str((node or {}).get(key) or "") for key in ("number", "url", "title")}
+        for node in found.get("nodes") or []
+    ]
+
+
 def to_opening(pull: dict, page: str) -> dict:
-    """Returns who opened the pull request at `page`, its description and its reviewers."""
+    """Returns who opened the pull request at `page`, its description, reviewers and issues."""
     author = _who(pull["author"])
     return {
         **author,
@@ -1790,6 +1777,7 @@ def to_opening(pull: dict, page: str) -> dict:
         "description": written(pull, page),
         "avatars": avatars(pull),
         "reviewers": reviewers(pull, author["author"]),
+        "issues": linked_issues(pull),
     }
 
 

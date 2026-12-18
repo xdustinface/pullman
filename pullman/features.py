@@ -53,7 +53,6 @@ ROUTE_FEATURES = {
     "/api/account/moved": "accounts",
     "/api/reprioritize": "lanes",
     "/api/history": "lanes",
-    "/api/pr-detail": "github",
     "/api/pr-opening": "github",
     "/api/pr-conversation": "github",
     "/api/pr-files": "github",
