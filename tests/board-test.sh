@@ -4742,6 +4742,7 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   el("todo-prompt").release = () => { released++; };
   renderModels();
   console.log("gone", tabs(), look(), released);
+  console.log("told", el("toast-text").textContent);
   const drop = "/state/cursors/drops/1-0a1b2c3d/a.png";
   console.log("drops", dropUrl(drop), dropUrl(drop.replace("cursors", "rocket")), dropUrl(drop.replace("cursors", "sandbox"), "drop/look"));
   STATE.todos = [{ id: "a", plain: false, prompt: "do it" }];
@@ -4760,6 +4761,7 @@ expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster",
 expect_bar "toast cursors: Saved" "saying which repo it went to"
 expect_bar "again [rocket] acme-web cursors rocket-lumen own false /pr" "the next prompt starts on this repo again"
 expect_bar "gone [rocket] cursors rocket-lumen own false /pr 1" "a repo that stops leaves the tabs, and its prompt goes back to this repo without being sent there by itself"
+expect_bar "told acme-web stopped or was hidden, so this prompt now goes to acme/rocket" "and the open sheet says where the prompt goes now"
 P="path=%2Fstate%2F" Q="%2Fdrops%2F1-0a1b2c3d%2Fa.png"
 expect_bar "drops /b/cursors/api/drop?${P}cursors$Q /api/drop?${P}rocket$Q /api/drop/look?${P}sandbox$Q" \
     "a file is read from the running board that stored it"

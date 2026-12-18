@@ -460,7 +460,13 @@ function composeRepos() {
 function renderComposeRepos() {
   const row = el("compose-repos"), names = composeRepos();
   // A repo that stopped or left the bar is no longer read, so the prompt goes back to this one.
-  if (COMPOSE_REPO && !names.includes(COMPOSE_REPO)) { pickComposeRepo(null); return; }
+  if (COMPOSE_REPO && !names.includes(COMPOSE_REPO)) {
+    const gone = repoLabel(COMPOSE_REPO);
+    pickComposeRepo(null);
+    // A board that restarts can read as stopped too, so the writer is told before pressing Start.
+    if (!el("compose").hidden) toast(`${gone} stopped or was hidden, so this prompt now goes to ${repoLabel(HOSTED.name)}`, null, true);
+    return;
+  }
   row.hidden = names.length < 2;
   const html = row.hidden ? "" : names.map(name => `<button role="tab" data-todo="repo" data-id="${esc(name)}"`
     + ` aria-selected="${name === (COMPOSE_REPO || HOSTED.name)}">${esc(repoLabel(name))}</button>`).join("");
