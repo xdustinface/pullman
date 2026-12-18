@@ -1655,6 +1655,12 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   upnextSave(v, "  update docs/sync.md  ");
   await settled();
   check("a saved edit keeps the prompt's place", JSON.stringify(posted.pop()) === '{"action":"edit","id":"a","prompt":"update docs/sync.md"}' && !v.upEdit, posted);
+  agentAct("up-edit", { id: "a" });
+  BACKLOG_DATA.sends_at = Date.now() / 1000 + 4;
+  upnextRefresh();
+  check("a turn that ends during the edit has its wait stopped too",
+    JSON.stringify(posted.splice(0)) === '[{"action":"skip"}]' && !BACKLOG_DATA.sends_at && v.upEdit === "a", posted);
+  agentAct("up-cancel");
   agentAct("up-edit", { id: "b" });
   upnextSave(v, "   ");
   await settled();

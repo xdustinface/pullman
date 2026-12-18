@@ -135,6 +135,11 @@ function upnextDraw(v) {
   const total = steer.length + items.length;
   const subject = backlogSubject();
   if (v.upEdit && !items.some(i => i.id === v.upEdit)) v.upEdit = null;
+  // The top prompt must not go while it is being changed, also when a turn ends during the edit.
+  if (data && data.sends_at && v.upEdit && items[0].id === v.upEdit) {
+    data.sends_at = null;
+    backlogPost({ action: "skip" }, true);
+  }
   el("agv-later").hidden = !subject;
   const busy = AGENT_BUSY.has(v.m.state);
   if (subject && !el("agv-hint").hidden) {
@@ -280,13 +285,8 @@ function upnextAct(act, data, v) {
   else if (act === "up-remove") upnextRemove(id);
   else if (act === "up-restore") backlogPost({ action: "restore", id }, true);
   else if (act === "up-later") upnextLaterSteer(v, data.item);
-  else if (act === "up-edit") {
-    const d = upnextData();
-    // The top prompt must not go while it is being changed.
-    if (d && d.sends_at && d.items[0] && d.items[0].id === id) backlogPost({ action: "skip" }, true);
-    v.upEdit = id;
-    upnextDraw(v);
-  } else if (act === "up-cancel") { v.upEdit = null; upnextDraw(v); }
+  else if (act === "up-edit") { v.upEdit = id; upnextDraw(v); }
+  else if (act === "up-cancel") { v.upEdit = null; upnextDraw(v); }
   else if (act === "up-save") upnextSave(v, (el("agv-upnext").querySelector("[data-upedit]") || {}).value);
   else if (act === "up-turn") {
     v.open.delete(`-${data.key}`);
