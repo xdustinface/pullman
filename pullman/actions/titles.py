@@ -12,6 +12,7 @@ from . import haiku
 from .common import ActionError
 
 THREAD_NAME = "board-card-title"
+BACKFILL_THREAD_NAME = "board-card-titles-backfill"
 
 SYSTEM_PROMPT = """\
 You name cards on a developer's work board. Each message is one prompt that starts a coding \
@@ -30,6 +31,25 @@ screenshot is only what was on screen, never the task."""
 def request(item: dict) -> None:
     """Titles a card in the background. The card keeps its prompt as its name if that fails."""
     threading.Thread(target=_title, args=(item,), name=THREAD_NAME, daemon=True).start()
+
+
+def backfill() -> None:
+    """Titles every card that has none yet, one at a time, in the background.
+
+    Cards saved before automatic titles existed would otherwise show their raw prompt for good.
+    A card that still gets no title is tried again on the next start.
+    """
+    if haiku.installed():
+        threading.Thread(target=_backfill, name=BACKFILL_THREAD_NAME, daemon=True).start()
+
+
+def _backfill() -> None:
+    try:
+        untitled = [c for c in todos.load() if not c["title"] and not c["auto_title"]]
+    except UnreadableState:
+        return
+    for item in untitled:
+        _title(item)
 
 
 def _title(item: dict) -> None:

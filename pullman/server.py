@@ -59,7 +59,7 @@ from . import (
     workflow_poll,
 )
 from .account_mover import REASK_PROMPT
-from .actions import whats_left
+from .actions import titles, whats_left
 from .actions.accounts import account_action
 from .actions.buttons import run_button
 from .actions.categories import categories_action
@@ -2191,6 +2191,7 @@ def serve(
         threading.Thread(
             target=_keep_coordinator, args=(httpd,), name="board-coordinator", daemon=True
         ).start()
+    titles.backfill()
     return httpd
 
 

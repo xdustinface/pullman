@@ -1918,16 +1918,21 @@ for (const query of ["slow queries", "changelog into the docs"]) {
 el("mqq").value = ""; renderMergeQueue();
 WORK_CARDS = api.work_cards;
 keepWorkView({ by: "time" });
-const row = id => el("work").innerHTML.split('<div class="wc ').find(r => r.includes(`data-id="${id}"`)) || "";
+const row = id => el("work").innerHTML.split(/<div class="(?:wc |wrow")/).find(r => r.includes(`data-id="${id}"`)) || "";
 const prs = id => [...row(id).matchAll(/class="wpr"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",") || "none";
 console.log("stages", ["1a2b3c4d5e6f", "2b3c4d5e6f70", "6f708192a3b4", "5e6f708192a3"].map(id =>
-  (row(id).match(/class="stg [^]*?<\/span><span>([^<]*)</) || [, "none"])[1]).join("|"));
+  (row(id).match(/class="stg [^]*?<\/span><span>([^<]*)<|class="wrs">([^<]*)</) || [, "none"]).slice(1).find(Boolean)).join("|"));
+console.log("state", ["1a2b3c4d5e6f", "2b3c4d5e6f70"].map(id => (row(id).match(/class="sdot (\w+)"[^>]*><i><\/i>([^<]*)/) || []).slice(1).join(":").trim()).join("|"));
+// Pinned, so it stays a full card with its pull requests rather than a quiet row.
+STATE.todos.find(t => t.id === "6f708192a3b4").pinned = true;
+renderWork();
 const sum = /wsum[^]*?2 merged[^]*?1 closed/;
 console.log("folded", prs("6f708192a3b4"), sum.test(row("6f708192a3b4")));
 todoAction("workprs", "6f708192a3b4");
 console.log("unfolded", prs("6f708192a3b4"), row("6f708192a3b4").includes("github.com/acme/rocket/pull/366"));
 todoAction("workprs", "6f708192a3b4");
 console.log("again", prs("6f708192a3b4"));
+STATE.todos.find(t => t.id === "6f708192a3b4").pinned = false;
 WORK_CARDS["2b3c4d5e6f70"] = { stage: "review", branch: "", prs: [{ number: 407, title: "feat(x)!: <b>", state: "open" },
   { number: 9, title: "t", state: "merged" }] };
 WORK_WAITS["2b3c4d5e6f70"] = { plan: true };
@@ -1994,7 +1999,8 @@ JS
 	expect "work 2 true false" "a work card waiting on the reader is marked in Work too, which shows in the merge queue's place"
 	expect "search slow queries true false" "a search that finds only a work card waiting on the reader points at Needs you"
 	expect "search changelog into the docs false true" "and one that finds a card only the Work tab draws asks GitHub"
-	expect "stages Planning, waits for you|Building|Merged|none" "a work card names its stage, and one never started has none"
+	expect "stages Planning|Building|Merged|Not started" "a work card names its stage, and a quiet one's row its stage or that it never started"
+	expect "state warn:Plan waits for you|idle:Idle" "and its state line says what its session is doing before the stage"
 	expect "folded none true" "its finished pull requests are one line of counts"
 	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"
 	expect "again none" "and folds again"
@@ -2030,13 +2036,25 @@ console.log("hidden", el("panel-work").hidden, html() === "");
 showDeck("work");
 console.log("stage", cols());
 console.log("bar", html().includes('class="stg'));
+const rows = () => [...html().matchAll(/class="wrow"[^>]*data-id=.(\w)/g)].map(m => m[1]).join("") || "none";
+console.log("quiet", rows(), /data-work-quiet="Merged" aria-expanded="true">At rest · 1 ▾/.test(html()), !/class=.wc [^>]*data-id=.6/.test(html()),
+  /class="wrow"[^>]*data-todo="opensession" data-id="6f708192a3b4"/.test(html()));
+press("quiet", { workQuiet: "Merged" });
+console.log("quiet folded", rows(), html().includes('data-work-quiet="Merged" aria-expanded="false">At rest · 1 ▸'));
+press("quiet", { workQuiet: "Merged" });
+console.log("quiet shown", rows());
+// Pinned, so the checks below read their full cards rather than their quiet rows.
+const pinQuiet = on => { ["5", "6"].forEach(c => { STATE.todos.find(t => t.id[0] === c).pinned = on; }); renderWork(); };
+pinQuiet(true);
 console.log("says", card("1").includes("Plan to approve.</b> The plan has <strong>two steps</strong>"),
-  card("3").includes("Now:</b> Columns are in."), /Now:|Running/.test(card("2")), card("4").includes("gate failed</span>, the `lint` gate"));
+  card("3").includes('<div class="ws">Columns are in.'), /Now:|Running/.test(card("2")), card("4").includes("gate failed</span>, the `lint` gate"));
 console.log("facts", card("2").includes("feat/health-check"), card("3").includes("feat/web-invoice-export"),
   card("6").includes("conversation not found"), html().includes("k tokens"));
 console.log("model", /class="plogo claude[^]*?<\/svg><\/span>Opus 5\.5<\/span>/.test(card("1")),
   /class="plogo codex[^]*?<\/svg><\/span>gpt-6-luna</.test(card("2")), card("3").includes("Sonnet 5.5"),
   card("5").includes(">Opus</span>"), card("6").includes("plogo"), sessionModelName("claude", "claude-haiku-4-5-20251001"));
+console.log("answer", /class="ws ask"><div class="tx">[^]*?data-todo="opensession" data-id="1a2b3c4d5e6f">Review plan</.test(card("1")),
+  card("3").includes("ws ask"));
 console.log("act", card("1").includes('data-todo="park"'), card("4").includes('data-todo="park"'), card("5").includes('data-todo="start"'),
   card("5").startsWith('" data-todo="edit"'));
 console.log("prompt", card("4").split(">")[0].includes('data-todo="opensession"') && card("4").includes('<div class="wq">')
@@ -2048,6 +2066,16 @@ console.log("repeated", card("6").includes('class="wq"'));
 Object.assign(six, { prompt: "/pr docs move, from the issue" }); renderWork();
 console.log("contains", card("6").includes('<span class="tx">/pr docs move, from the issue</span>'));
 Object.assign(six, was);
+pinQuiet(false);
+const three = WORK_CARDS["3c4d5e6f7081"], keptPRs = three.prs;
+three.prs = [[1, "draft"], [2, "open"], [3, "open"], [4, "draft"], [5, "open"], [6, "merged"]].map(([number, state]) => ({ number, title: `t${number}`, state }));
+renderWork();
+const lines = () => [...card("3").matchAll(/class="wpr"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",");
+console.log("capped", lines(), /wsum[^]*?\+2 more open[^]*?1 merged/.test(card("3")));
+todoAction("workprs", "3c4d5e6f7081");
+console.log("capped open", lines());
+todoAction("workprs", "3c4d5e6f7081");
+three.prs = keptPRs; renderWork();
 const boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
 const pressFold = () => {
   const [, todo, id] = card("4").match(/<button [^>]*data-todo="(workprompt)" data-id="(\w+)"/);
@@ -2154,13 +2182,19 @@ JS
 	expect "hidden true true" "it is drawn only while its tab is picked"
 	expect "stage Planning:1|Building:24|In review:3|Merged:6|Not started:5" "a column per stage, without the empty ones"
 	expect "bar false" "where no card repeats its stage"
+	expect "quiet 65 true true true" "a card with nothing running, asked or open is a row under an At rest line, which opens its session"
+	expect "quiet folded 5 true" "the line folds that column's rows away"
+	expect "quiet shown 65" "and shows them again"
 	expect "says true true false true" "a card says what it asks, what a busy session does, and a failed gate, and an idle one is not called busy"
+	expect "answer true false" "what a session asks sits in a box with the button that answers it"
 	expect "facts true false true false" "it names its branch until a pull request is open, and a lost conversation, and no size until asked to"
 	expect "model true true true true false Haiku 4.5" "a card names the provider and model that last answered, or the model it overrides before that"
 	expect "act true false true true" "a running card can be parked, and one not started can be started or opens its prompt"
 	expect "prompt true true false" "a card with an automatic title quotes its prompt under it, with a button to show it all, and one named by its prompt does not"
 	expect "repeated false" "nor does one whose prompt only repeats its title"
 	expect "contains true" "but one whose prompt says more than its title does"
+	expect "capped 2,3,5 true" "a card lists three open pull requests, drafts after the rest, and counts the others"
+	expect "capped open 2,3,5,1,4,6" "which a click lists"
 	expect "unfold true true true" "Show all shows the whole prompt"
 	expect "fold true" "and Show less folds it again"
 	expect "find 415 In review:3" "a card is found by a pull request's number"

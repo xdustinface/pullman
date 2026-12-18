@@ -2156,14 +2156,15 @@ div.agworkh:hover { background: none; }
 .wcol > h3 .c, .wcol > h3 .o { font: 11px var(--mono); color: var(--faint); }
 .wcol > h3 .o { color: var(--ok); }
 .wcol > .list { display: grid; gap: 7px; align-content: start; padding: 8px 8px 60px; overflow: auto; min-height: 0; }
-.wc { position: relative; display: grid; gap: 5px; min-width: 0; padding: 8px 10px 9px; border: 1px solid var(--line);
+.wc { position: relative; display: grid; gap: 7px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line);
   border-radius: var(--r-sm); background: var(--surf); cursor: pointer; }
 .wc:hover { border-color: var(--line2); box-shadow: var(--shadow); }
-.wc.run { border-left: 3px solid var(--ok); }
-.wc.ask { border-left: 3px solid var(--warn); }
+/* A card that waits for the reader keeps a faint edge in the colour of its state line. */
+.wc.ask { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
 .wt { display: flex; align-items: baseline; gap: 6px; }
-.wname { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: 600 12.5px/1.3 var(--ui); color: var(--ink);
-  text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.wname { flex: 1; min-width: 0; padding: 0; border: 0; background: none; font: 600 13px/1.35 var(--ui); color: var(--ink);
+  text-align: left; overflow-wrap: anywhere; cursor: pointer;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .wt .pp { font-size: 10px; }
 /* The prompt quoted like the reader's own message: two lines, and a button that shows the rest. */
 .wq { margin: 1px 0; padding: 1px 0 1px 9px; border-left: 2px solid var(--line2);
@@ -2175,26 +2176,55 @@ div.agworkh:hover { background: none; }
 .wt .age { font: 10.5px var(--mono); color: var(--mut); white-space: nowrap; }
 .wmore { padding: 0 3px; border: 0; border-radius: 4px; background: none; color: var(--faint); font-size: 14px; line-height: 1; cursor: pointer; }
 .wmore:hover { color: var(--ink); background: var(--surf3); }
-.ws { font-size: 11.5px; line-height: 1.4; color: var(--mut); overflow-wrap: anywhere; overflow: hidden;
+.ws { font-size: 12px; line-height: 1.45; color: var(--ink2); overflow-wrap: anywhere; overflow: hidden;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .ws b { font-weight: 600; }
 .ws strong { font-weight: inherit; }
-.wc.run .ws, .wc.ask .ws { color: var(--ink2); }
-.wf { display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 11px; color: var(--faint); }
+/* What a session asks, in a box with the button that answers it. */
+.ws.ask { display: flex; align-items: flex-start; gap: 8px; padding: 7px 9px; border-radius: var(--r-sm);
+  background: var(--warn-wash); color: var(--ink); }
+.ws.ask .tx { flex: 1; min-width: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ws.ask .rbtn { flex: none; border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); color: var(--warn); }
+/* The state line: the session's state as a dot and a word, then the stage. */
+.wst { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 11.5px; color: var(--mut); }
+.sdot { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; color: var(--mut); }
+.sdot i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
+.sdot.run { color: var(--ok); } .sdot.run i { background: var(--ok); animation: ckpulse 1.4s ease-in-out infinite; }
+.sdot.warn { color: var(--warn); } .sdot.warn i { background: var(--warn); }
+.sdot.ended i, .sdot.idle i { background: none; box-shadow: inset 0 0 0 1.5px var(--faint); }
+/* The footer: the model and branch, with Start or Park at the right. */
+.wf { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; padding-top: 7px;
+  border-top: 1px solid var(--line); font-size: 11px; color: var(--faint); }
+.wf .sp { flex: 1; }
 .wf .br { max-width: 100%; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wf .wm { display: inline-flex; align-items: center; gap: 4px; }
 .wf .wm .plogo { width: 11px; height: 11px; }
-.wc[draggable] { cursor: grab; }
+.wc[draggable], .wrow[draggable] { cursor: grab; }
+/* Quiet cards, a row each under one line that folds them. */
+.wquiet { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; padding: 4px 4px 2px; border: 0;
+  background: none; font: 600 10.5px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); cursor: pointer; }
+.wquiet::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.wquiet:hover { color: var(--ink2); }
+.wrows { display: grid; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf); overflow: hidden; }
+.wrow { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 10px; font-size: 12px; cursor: pointer; }
+.wrow + .wrow { border-top: 1px solid var(--line); }
+.wrow:hover { background: var(--surf3); }
+.wrow .wname { font: 500 12px/1.4 var(--ui); color: var(--ink2); display: block; white-space: nowrap; text-overflow: ellipsis; }
+.wrow .wrm { display: inline-flex; align-items: center; gap: 3px; flex: none; font: 10.5px var(--mono); color: var(--merged); }
+.wrow .wrm .ghicon { width: 11px; height: 11px; margin: 0; }
+.wrow .wrs { flex: none; font-size: 11px; color: var(--faint); }
+.wrow .age { flex: none; font: 10.5px var(--mono); color: var(--faint); }
+.wrow .wmore { visibility: hidden; } .wrow:hover .wmore, .wrow .wmore:focus-visible { visibility: visible; }
 .cname { margin-right: auto; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .cname:hover { color: var(--accent); }
 .ipop hr { margin: 5px 4px; border: 0; border-top: 1px solid var(--line); }
 .catfield { display: grid; gap: 4px; font-size: 12px; color: var(--mut); }
 /* How far a card is, one step each for plan, build, review and merge. */
-.stg { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; color: var(--ink2); }
+.stg { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--mut); white-space: nowrap; }
 .stg.waits { color: var(--warn); }
 .stg.s-merged { color: var(--merged); }
 .sb { display: inline-flex; gap: 2px; }
-.sb i { width: 15px; height: 4px; border-radius: 2px; background: var(--line2); }
+.sb i { width: 9px; height: 3px; border-radius: 2px; background: var(--line2); }
 .sb i.on { background: color-mix(in srgb, var(--accent) 45%, var(--line2)); }
 .sb i.at { background: var(--accent); }
 .waits .sb i.at { background: var(--warn); }
@@ -2211,6 +2241,10 @@ div.agworkh:hover { background: none; }
 .wpr .mono { font-size: 11px; color: var(--ink2); }
 .wpr .pt { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wpr .pw { font-size: 11px; font-weight: 600; }
+.wsum { gap: 10px; }
+.wsum > span:not(.car) { display: inline-flex; align-items: center; gap: 4px; }
+.wsum .ghicon { width: 12px; height: 12px; margin: 0; }
+.wsum .s-merged { color: var(--merged); }
 .wsum .car { margin-left: auto; font-size: 10px; color: var(--faint); }
 .wall { max-height: 190px; overflow: auto; margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--line); }
 
