@@ -971,4 +971,83 @@ expect "own login kept own@example.org" "which the terminal keeps"
 expect "stopped 0" "the host stops cleanly after sign-ins"
 expect "code kept nowhere True" "a pasted code is never logged by the host or written to its files"
 
+section "the settings every repo shares, put in one file by the host"
+out=$(HOST_BIN="$HOST_BIN" PULLMAN_STATE_ROOT="$(mktemp -d)" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import contextlib, json, os, pathlib, subprocess, tempfile, threading, types, urllib.error, urllib.request
+from pullman import features, server, settings, state
+
+root = state.state_root()
+own = {
+    "acme": '{"mode": "night", "model":  "opus", "palette": "moss"}',
+    "gizmo": '{"model": "haiku", "session_view": "agent", "prompts": "off"}',
+}
+for n, (name, text) in enumerate(own.items()):
+    (root / name).mkdir(parents=True)
+    (root / name / "settings.json").write_text(text)
+    os.utime(root / name / "settings.json", (1000 + n, 1000 + n))
+# Both have run here, and only acme runs now.
+(root / "gizmo" / "board.lock").write_text('{"name": "gizmo"}')
+state.adopt(root / "acme")
+board = types.SimpleNamespace(
+    cfg=types.SimpleNamespace(name="acme"), features={name: True for name in features.ROUTE_FEATURES.values()},
+    lane_pool=lambda: None, forget_snapshot=lambda: None)
+httpd = server.BoardServer(("127.0.0.1", 0), board, "board-tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+state.hold(root / "acme", "acme", pathlib.Path(tempfile.mkdtemp()), url=httpd.url)
+shared = root / ".host" / "settings.json"
+print("before", settings.mode(), settings.model(), settings.shared())
+
+
+@contextlib.contextmanager
+def hosting():
+    host = subprocess.Popen([os.environ["HOST_BIN"], "--port", "0", "--no-open"],
+                            stderr=subprocess.PIPE, text=True, env={**os.environ, "PULLMAN_PYTHON": "python3"})
+    base, token = host.stderr.readline().split(" at ", 1)[1].strip().split("/?t=")
+
+    def call(path, payload=None):
+        data = None if payload is None else json.dumps(payload).encode()
+        req = urllib.request.Request(base + path, data=data, headers={
+            "X-Board-Token": token, "Content-Type": "application/json", "Origin": base})
+        try:
+            with urllib.request.urlopen(req) as res:
+                return res.status, res.read().decode()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read().decode()
+    try:
+        yield call
+    finally:
+        host.terminate()
+        host.wait(timeout=60)
+
+
+with hosting() as call:
+    look = call("/host/theme.js")[1].splitlines()[0]
+    print("made", json.loads(shared.read_text()))
+    print("taken", settings.mode(), settings.model(), settings.session_view(), settings.palette(), settings.prompts())
+    print("look", look)
+    print("saved", call("/b/acme/api/settings", {"mode": "night"})[0], call("/host/theme.js")[1].splitlines()[0])
+print("host gone", settings.mode(), settings.set_model("sonnet"), json.loads(shared.read_text())["model"])
+kept = shared.read_bytes()
+with hosting() as call:
+    call("/host/api/boards")
+    print("second start", shared.read_bytes() == kept)
+    shared.write_text("{")
+    status, body = call("/b/acme/api/settings", {"mode": "day"})
+    print("damaged", status, str(shared) in json.loads(body)["error"], shared.read_text())
+    print("plain look", "BOARD_THEME = {" in call("/host/theme.js")[1])
+print("own files", all((root / name / "settings.json").read_bytes() == text.encode() for name, text in own.items()))
+PY
+)
+expect "before night opus ()" "before any host ran, a board goes by its own file"
+expect "made {'model': 'haiku', 'session_view': 'agent', 'moved': {'mode': {'from': None, 'others': {'acme': 'night'}}, 'model': {'from': 'gizmo', 'others': {'acme': 'opus'}}, 'session_view': {'from': 'gizmo', 'others': {}}}}" \
+    "the host takes each shared setting from the board saved last, and the mode only when all agree"
+expect "taken system haiku agent moss None" "a running board goes by them at once, and keeps its own theme and prompts"
+expect "look window.BOARD_THEME = {\"mode\": \"system\"};" "the host's own pages take the shared mode"
+expect "saved 200 window.BOARD_THEME = {\"mode\": \"night\"};" "a save through a board reaches them too"
+expect "host gone night sonnet sonnet" "once the host stopped, the boards still share the file"
+expect "second start True" "a second host start leaves the shared file alone"
+expect "damaged 409 True {" "a save that meets a damaged file is refused with its name, and leaves it"
+expect "plain look False" "and the host's pages then go by the browser"
+expect "own files True" "no board's own file changed by a byte"
+
 finish

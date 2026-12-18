@@ -1,5 +1,5 @@
-"""Board-wide preferences: the session model, prompts, session view, build lanes, editor, look and
-shortcuts."""
+"""Preferences set on the page: the session model, prompts, session view, build lanes, editor,
+look, shortcuts, and what each tab shows."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from .common import ActionError, ActionResult
 
 
 def settings_action(payload: dict, pool: object = None) -> ActionResult:
-    """Changes one board-wide preference, named by the payload's key.
+    """Changes one preference, named by the payload's key. Every repo shares some of them.
 
     A model or prompt mode reaches only sessions started afterwards. A lower
     lane count stops only the builds the request names by lane. Any other busy

@@ -1,5 +1,5 @@
-//! The accounts' files as the boards keep them: private folders, `flock` locks shared with
-//! every board, and JSON replaced whole so a reader never sees half a file.
+//! Files the host shares with the boards, as the boards keep them: private folders, `flock`
+//! locks every board takes too, and JSON replaced whole so a reader never sees half a file.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -28,7 +28,7 @@ pub(super) fn private_dir(path: &Path) -> io::Result<()> {
 
 /// Takes the `flock` on `path`, which every board takes on the same file. Returns None when
 /// `wait` is false and another process holds it. The lock lasts as long as the file.
-pub(super) fn lock(path: &Path, wait: bool) -> io::Result<Option<File>> {
+pub(crate) fn lock(path: &Path, wait: bool) -> io::Result<Option<File>> {
     if let Some(dir) = path.parent() {
         private_dir(dir)?;
     }
@@ -57,7 +57,7 @@ pub(super) fn lock(path: &Path, wait: bool) -> io::Result<Option<File>> {
 
 /// Returns the JSON object in `path`, or an empty one when the file does not exist.
 /// A file that exists but holds no object is refused, so it is never written over.
-pub(super) fn read_object(path: &Path) -> Result<Map<String, Value>, String> {
+pub(crate) fn read_object(path: &Path) -> Result<Map<String, Value>, String> {
     let why = match fs::read(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Map::new()),
         Err(e) => e.to_string(),
@@ -76,7 +76,7 @@ pub(super) fn read_object(path: &Path) -> Result<Map<String, Value>, String> {
 
 /// Replaces `path` with `value` as JSON, indented when `pretty`. The new file is written
 /// 0600 beside it and moved over it.
-pub(super) fn write_json(path: &Path, value: &Value, pretty: bool) -> io::Result<()> {
+pub(crate) fn write_json(path: &Path, value: &Value, pretty: bool) -> io::Result<()> {
     let mut text = if pretty {
         serde_json::to_string_pretty(value)?
     } else {

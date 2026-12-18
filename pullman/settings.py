@@ -1,5 +1,9 @@
-"""Board-wide preferences: session model, permission prompts, session view, lane count, editor,
-mode, palette, shortcuts, what the Work tab shows and its categories.
+"""Preferences set on the page: session model, permission prompts, session view, lane count,
+editor, mode, palette, shortcuts, what the Work tab shows and its categories.
+
+Those in `SHARED` belong to the person or the machine. Once a host has run on the machine they
+sit in one file that every board reads and writes, whether or not a host runs. The rest belong
+to the repo and stay in its board's own file, as they all do where no host ever ran.
 
 Stored server-side, not in `localStorage`, because the server builds each session's
 launch command, the native shell and browser tabs must all see one value, and the
@@ -8,15 +12,17 @@ app window forgets its `localStorage` on every launch.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import re
 import threading
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
-from . import agents, backends, lanes, platforms, todos
-from .providers import write_json
+from . import agents, backends, lanes, platforms, state, todos
+from .providers import read_state, write_json
 
 # Claude CLI model aliases. An allow-list because the chosen value is interpolated
 # into a command that reaches `bash -lc`.
@@ -34,8 +40,25 @@ MODEL_LABELS = {
 }
 
 
-def _path():
-    return todos.state_dir() / "settings.json"
+SETTINGS_FILE = "settings.json"
+# The host's `settings.rs` names the same keys, file and lock.
+SHARED = ("mode", "keys", "editor", "model", "session_view")
+SHARED_LOCK = "settings.lock"
+# Where each shared value came from, until it is next changed.
+MOVED = "moved"
+
+
+def _path() -> Path:
+    return todos.state_dir() / SETTINGS_FILE
+
+
+def _shared_path() -> Path:
+    return state.state_root() / state.HOST_DIR / SETTINGS_FILE
+
+
+def shared() -> tuple[str, ...]:
+    """Returns the settings every repo shares, or none where no host has made their file."""
+    return SHARED if _shared_path().exists() else ()
 
 
 def clean_model(value: object) -> str | None:
@@ -71,38 +94,73 @@ def default_label() -> str:
     return "Codex default" if agents.of_model(None) == agents.CODEX else "Claude default"
 
 
-def load() -> dict:
-    """Returns every stored preference, or `{}` when none can be read.
-
-    Never raises: a session's launch command is built from this.
-    """
+def _read(locate: Callable[[], Path]) -> dict:
+    """Returns the object in the file `locate` names, or `{}` when it cannot be read."""
     try:
-        raw = json.loads(_path().read_text("utf-8"))
+        raw = json.loads(locate().read_text("utf-8"))
     except (OSError, ValueError, RuntimeError):
         return {}
     return raw if isinstance(raw, dict) else {}
+
+
+def load() -> dict:
+    """Returns every stored preference, the shared ones from the shared file once it exists.
+
+    Never raises: a session's launch command is built from this. A file that cannot be read
+    counts as empty.
+    """
+    values = _read(_path)
+    if not shared():
+        return values
+    own = {key: value for key, value in values.items() if key not in SHARED}
+    return own | {key: value for key, value in _read(_shared_path).items() if key in SHARED}
+
+
+def moved() -> dict[str, dict]:
+    """Returns where the host took each shared value from, for those not changed since.
+
+    Each is `{"from": board, "others": {board: value}}`. A null `from` means the boards
+    disagreed and the default was taken.
+    """
+    found = _read(_shared_path).get(MOVED)
+    return found if isinstance(found, dict) else {}
 
 
 # Held from read to write, so two changes at once keep each other's value.
 _STORE_LOCK = threading.Lock()
 
 
-def save(values: dict) -> None:
-    write_json(_path(), values, pretty=True)
+def save(values: dict, path: Path | None = None) -> None:
+    """Replaces the board's own file, or the one at `path`, with `values`."""
+    write_json(path or _path(), values, pretty=True)
 
 
 def store(key: str, value: object) -> None:
     """Writes one preference, or removes it for `None`, keeping every other one.
 
-    Every setter goes through here with a value its `clean_*` check already passed.
+    Every setter goes through here with a value its `clean_*` check already passed. Raises
+    `UnreadableState` when the shared file is damaged, since every repo's settings are in it.
     """
-    with _STORE_LOCK:
-        values = load()
+    with _STORE_LOCK, _shared_turn(key):
+        if key in shared():
+            path, values = _shared_path(), read_state(_shared_path(), dict)
+            if isinstance(values.get(MOVED), dict):
+                values[MOVED].pop(key, None)
+        else:
+            path, values = _path(), _read(_path)
         if value is None:
             values.pop(key, None)
         else:
             values[key] = value
-        save(values)
+        save(values, path)
+
+
+def _shared_turn(key: str) -> contextlib.AbstractContextManager[None]:
+    """Holds the shared file for a shared `key`, against other boards and a host creating it."""
+    directory = _shared_path().parent
+    if key not in SHARED or not directory.is_dir():
+        return contextlib.nullcontext()
+    return state.locked(directory / SHARED_LOCK)
 
 
 def model() -> str | None:
