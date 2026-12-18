@@ -50,6 +50,7 @@ ROUTE_FEATURES = {
     "/api/coordinator/message": "coordinator",
     "/api/pr/hand": "coordinator",
     "/api/account": "accounts",
+    "/api/account/moved": "accounts",
     "/api/reprioritize": "lanes",
     "/api/history": "lanes",
     "/api/pr-detail": "github",

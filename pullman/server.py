@@ -60,7 +60,7 @@ from . import (
 )
 from .account_mover import REASK_PROMPT
 from .actions import titles, whats_left
-from .actions.accounts import account_action
+from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
 from .actions.claude import consume_fresh as actions_consume_fresh
@@ -650,6 +650,14 @@ class BoardHandler(BaseHTTPRequestHandler):
         result = account_action(board.accounts, payload, drivers=self.server.drivers)
         board.cache.expire("accounts")
         self._reply(result)
+
+    def _account_moved(self, payload: dict) -> None:
+        """Moves this board's sessions onto the account a host switched every board to."""
+        if self.server.board.accounts is None:
+            raise ActionError("accounts are off in the board config", 409)
+        drivers = self.server.drivers
+        result, moving = take_host_switch(payload.get("provider"), payload.get("previous"), drivers)
+        self._reply(result, {"moving": moving})
 
     def _stop_run(self, payload: dict) -> None:
         board = self.server.board
@@ -2110,6 +2118,7 @@ class BoardHandler(BaseHTTPRequestHandler):
         "/api/categories": _categories,
         "/api/whats-left": _whats_left,
         "/api/account": _account,
+        "/api/account/moved": _account_moved,
         "/api/adb-pair": _adb_pair,
         "/api/settings": _settings,
         "/api/session": _session,

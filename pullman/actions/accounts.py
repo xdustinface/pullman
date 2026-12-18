@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .. import account_moves, accounts, agents, backends, sessions, todos, workflow
 from ..accounts import checks, store
+from ..providers import UnreadableState
 from .claude import (
     _brief,
     _claude_launch,
@@ -138,6 +139,30 @@ def move_sessions(kind: str, name: str, previous: str | None, drivers) -> tuple[
         f"{count} move over one by one as each finishes what it is doing",
         [],
     ), len(live)
+
+
+def take_host_switch(kind: object, previous: object, drivers) -> tuple[ActionResult, int]:
+    """Moves this board's sessions of `kind` onto the account a host just switched every board to.
+
+    `previous` names the account switched from. A board that took the switch on at a poll
+    before the host asked keeps that move. Returns what to say and how many sessions move.
+    """
+    if kind not in accounts.PROVIDERS:
+        raise ActionError("unknown agent")
+    try:
+        in_use = store.in_use(kind)
+    except UnreadableState as exc:
+        raise ActionError(str(exc), 409) from exc
+    if in_use.switched_at is None:
+        raise ActionError("no switch was made", 409)
+    name = accounts.name(checks.known(in_use.account))
+    own = account_moves.last_switch(kind)
+    if own is not None and in_use.switched_at <= own["at"]:
+        record = account_moves.pending() or {}
+        ran = record.get("agents", {})
+        owed = [n for n in record.get("sessions", []) if ran.get(n, agents.CLAUDE) == kind]
+        return ActionResult(True, 0, f"already moving to {name}", []), len(owed)
+    return move_sessions(kind, name, previous if isinstance(previous, str) else None, drivers)
 
 
 def running_agent(sess: sessions.Session, drivers=None) -> str | None:
