@@ -179,6 +179,20 @@ agentEvents([run(going, [find("1", "fixing")], { turn: "c", item: "w3", run: "wf
 check("a new status leaves an opened card open", pin().includes("flowstrip") && card(pin()).startsWith("Converge Stopped by you"), card(pin()));
 pressPin();
 check("the arrow folds it again", !pin().includes("flowstrip") && !pin().includes("flowrows"), card(pin()));
+// As in a browser, the open card takes its height from the conversation and the scroll clamps.
+const tx = el("agv-tx");
+let txTop = 0;
+tx.scrollHeight = 1000;
+Object.defineProperties(tx, {
+  clientHeight: { get: () => pin().includes("flowstrip") ? 300 : 500, configurable: true },
+  scrollTop: { get: () => txTop, set: t => { txTop = Math.max(0, Math.min(t, tx.scrollHeight - tx.clientHeight)); }, configurable: true },
+});
+tx.scrollTop = 500;
+pressPin();
+check("opening the card keeps the newest lines in sight", tx.scrollTop === 700, tx.scrollTop);
+tx.scrollTop = 200;
+pressPin();
+check("folding the card leaves a reader further up in place", tx.scrollTop === 200, tx.scrollTop);
 v = mount([...turn("a", "/converge"), run(going, [find("1", "fixing")]),
   ...turn("b", "/converge"), run([review], [], { turn: "b", item: "w2", run: "wf_2", ...ended, outcome: "gate-failed" })]);
 check("a run still going stays pinned over a newer one that ended", card(pin()).startsWith("Converge Fixing 1 finding") && text(pin()).includes("History 1"), card(pin()));

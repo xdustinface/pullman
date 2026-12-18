@@ -1544,14 +1544,15 @@ function agentEvents(list) {
   upnextHeard(fresh);
 }
 
-/* Keeps a scroller at its bottom while the reader is already there, unless `hold`
-   keeps it where it is. What is drawn above the scroller can move its top edge, and the
-   text then stays where it was on screen. */
+/* Keeps a scroller at its bottom while the reader is already there. `hold` instead keeps the
+   text where it was on screen. Drawing around the scroller can resize it, so a held reader at
+   the bottom keeps the bottom edge in place, and any other reader keeps the top edge. */
 function agentPinned(box, draw, hold) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  const top = box.scrollTop, edge = box.offsetTop;
+  const top = box.scrollTop, edge = box.offsetTop, seen = box.clientHeight;
   draw();
-  box.scrollTop = atEnd && !hold ? box.scrollHeight : top + (box.offsetTop - edge || 0);
+  const moved = atEnd ? seen - box.clientHeight : box.offsetTop - edge;
+  box.scrollTop = atEnd && !hold ? box.scrollHeight : top + (moved || 0);
 }
 
 /* Draws the view. `hold` keeps the transcript's scroll, so a fold the reader clicks
