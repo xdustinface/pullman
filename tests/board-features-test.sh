@@ -2058,10 +2058,13 @@ press("quiet", { workQuiet: "Merged" });
 console.log("quiet folded", rows(), html().includes('data-work-quiet="Merged" aria-expanded="false">At rest · 1 ▸'));
 press("quiet", { workQuiet: "Merged" });
 console.log("quiet shown", rows());
-WORK_LOST = { "6f708192a3b4": "It ran on <another> login." };
+const told = { workflow: WFLOW, busy: [...WF_BUSY], pins: [...PINS], work_attention: WORK_ATTENTION, work_errors: WORK_ERRORS, work_folded: WORK_FOLDED,
+  work_waits: WORK_WAITS, work_cards: WORK_CARDS, work_choosing: WORK_CHOOSING, work_background: [...WORK_BACKGROUND] };
+applyWorkflow(told, null);
+applyWorkflow({ ...told, work_lost: { "6f708192a3b4": "It ran on <another> login." } }, null);
 renderWork();
 console.log("lost", rows(), card("6").includes("<i></i>Disconnected</span>"), card("6").includes('<div class="ws lost">It ran on &lt;another&gt; login.</div>'));
-WORK_LOST = {};
+applyWorkflow(told, null);
 renderWork();
 // Pinned, so the checks below read their full cards rather than their quiet rows.
 const pinQuiet = on => { ["5", "6"].forEach(c => { STATE.todos.find(t => t.id[0] === c).pinned = on; }); renderWork(); };

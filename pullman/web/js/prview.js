@@ -299,7 +299,7 @@ function applyWorkflow(body, askedAt) {
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
                                 body.pins || [], body.work_attention || {},
                                 body.work_folded || {}, body.work_waits || {}, body.work_choosing || {},
-                                body.work_errors || {},
+                                body.work_errors || {}, body.work_lost || {},
                                 body.work_background || [], body.work_cards || {},
                                 body.account_move || null,
                                 body.account_watch || null]);
