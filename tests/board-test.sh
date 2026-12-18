@@ -2048,15 +2048,23 @@ PY
     fi
 
     printf '\211PNG' >"$WORK/shot.png"
-    SHOT=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
-        --data-binary "@$WORK/shot.png" "$URL/api/drop?name=shot.png" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
-    OUT=$(curl -s -D - -o "$WORK/shot.back" -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$SHOT" "$URL/api/drop" | tr -d '\r')
-    if cmp -s "$WORK/shot.png" "$WORK/shot.back" && echo "$OUT" | grep -qix 'content-type: image/png' \
-        && [ "$(echo "$OUT" | grep -ic '^cache-control:')" = "1" ] && echo "$OUT" | grep -qi '^cache-control: private.*immutable'; then
-        pass "a stored picture is served back, for the browser to keep"
-    else
-        fail "a stored picture was not served: $OUT"
-    fi
+    while read -r NAME TYPE; do
+        SHOT=$(body -X POST -H "Content-Type: application/octet-stream" -H "X-Board-Token: $TOKEN" \
+            --data-binary "@$WORK/shot.png" "$URL/api/drop?name=$NAME" | sed -n 's/.*"path": *"\([^"]*\)".*/\1/p')
+        OUT=$(curl -s -D - -o "$WORK/shot.back" -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$SHOT" "$URL/api/drop" | tr -d '\r')
+        if cmp -s "$WORK/shot.png" "$WORK/shot.back" && echo "$OUT" | grep -qix "content-type: $TYPE" \
+            && [ "$(echo "$OUT" | grep -ic '^cache-control:')" = "1" ] && echo "$OUT" | grep -qi '^cache-control: private.*immutable'; then
+            pass "a stored picture is served back as $TYPE, for the browser to keep"
+        else
+            fail "the stored picture $NAME was not served: $OUT"
+        fi
+    done <<'PICTURES'
+shot.png image/png
+IMG_8440.HEIC image/heic
+scan.heif image/heif
+pasted.tiff image/tiff
+scan.tif image/tiff
+PICTURES
     [ "$(code -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$STORED" "$URL/api/drop")" = "404" ] \
         && [ "$(code -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=/etc/hosts" "$URL/api/drop/look")" = "404" ] \
         && pass "no other kind of file is served, and none the board did not store" \

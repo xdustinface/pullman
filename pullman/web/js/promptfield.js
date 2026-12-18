@@ -13,7 +13,7 @@
 const DROP_PATH = String.raw`\/drops\/\d+-[0-9a-f]{8}\/[\w.-]*\w`;
 const DROP_PATH_RE = new RegExp(`${DROP_PATH}$`);
 const DROP_IN_TEXT_RE = new RegExp(String.raw`'[^'\n]*${DROP_PATH}'|[~/][^\s'"\x60()<>\[\]]*${DROP_PATH}`, "g");
-const CHIP_IMAGE_RE = /\.(?:png|jpe?g|gif|webp)$/i;
+const CHIP_IMAGE_RE = /\.(?:png|jpe?g|gif|webp|hei[cf]|tiff?)$/i;
 // How long a file may take before its chip says how far along it is.
 const CHIP_SLOW_MS = 250;
 // A file this large counts its megabytes, since a percent would hardly move.
@@ -574,10 +574,13 @@ function pickFiles(field) {
   input.click();
 }
 
-// A picture the board no longer has, since it keeps a dropped file for a week.
+// A picture the board no longer has, since it keeps a dropped file for a week, or one in a
+// format this browser cannot show.
 document.addEventListener("error", ev => {
   const img = ev.target;
-  if (img.tagName === "IMG" && img.closest(".filechip")) img.outerHTML = CHIP_IMAGE_SVG;
+  if (img.tagName !== "IMG") return;
+  if (img.closest(".filechip")) img.outerHTML = CHIP_IMAGE_SVG;
+  else if (img.closest("#filepeek")) img.remove();
 }, true);
 
 // ---------------------------------------------------------------------------
