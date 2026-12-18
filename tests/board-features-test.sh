@@ -2287,6 +2287,50 @@ fi
 section "with a coordinator, the columns say who has each pull request"
 
 if have node "the Coordinated and WIP columns cannot be drawn"; then
+	draw_twice() {
+		page_js - --search '?fixture=1' 2>&1 <<'JS'
+renderPRView = () => {};
+STATE = makeFixture(false);
+WFLOW = STATE.workflow_api.workflow;
+const ids = ["b-needs", "b-ready", "b-active", "b-stale"];
+const written = [];
+for (const id of ids) {
+  let html = "";
+  Object.defineProperty(el(id), "innerHTML", { get: () => html, set: v => { html = v; written.push(id); } });
+}
+const draw = tag => { written.length = 0; renderMergeQueue(); console.log(tag, written.join() || "nothing"); };
+const ages = () => ids.map(id => (el(id).innerHTML.match(/class="age-live [^>]*>[^<]*/g) || []).join()).join();
+draw("first");
+draw("same");
+const before = ages();
+STATE.now += 120;
+draw("older");
+console.log("ages", before !== "" && before === ages());
+const shown = ids.map(id => el(id).innerHTML);
+ids.forEach(id => { el(id).dataset.html = ""; });
+renderMergeQueue();
+console.log("moved", ids.some((id, i) => el(id).innerHTML !== shown[i]));
+const pull = STATE.pulls.find(p => p.number === 412);
+pull.title += " again";
+draw("title");
+console.log("shows it", ids.filter(id => el(id).innerHTML.includes(esc(pull.title))).join());
+const github = STATE.panels.github;
+STATE.panels.github = { present: false };
+draw("no github");
+STATE.panels.github = github;
+draw("github back");
+JS
+	}
+	OUT=$(draw_twice)
+	expect "same nothing" "columns drawn again with nothing new are left alone, so focus, menus and scroll stay"
+	expect "older nothing" "and so are columns whose ages only grew, since those tick on their own"
+	expect "ages true" "which the skipped draw leaves to the tick"
+	expect "moved true" "though a full draw at that moment would have written other ages"
+	expect "title b-ready" "a changed card redraws its own column and no other"
+	expect "shows it b-ready" "with the change in it"
+	expect "no github b-needs,b-ready,b-active,b-stale" "without GitHub the columns are emptied"
+	expect "github back b-ready,b-needs,b-active,b-stale" "and drawn again once it is back"
+
 	draw_owners() {
 		page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = makeFixture(false);
@@ -2331,7 +2375,7 @@ const over = name => ({ closest: () => (name ? at(name) : null) });
   console.log("undo sent", sent.join(" | "), nums("b-active").includes("412"));
   DRAGGED = "412";
   console.log("drop", dropColumn(over("ready")).want, dropColumn(over("active")), dropColumn(over(null)));
-  el("b-ready").innerHTML = "held";
+  issueWrite(el("b-ready"), "held");
   renderMergeQueue();
   console.log("held", el("b-ready").innerHTML === "held");
   endDrag();

@@ -407,7 +407,7 @@ function panelNotes(p) {
   if (!p.present) return "";
   let html = "";
   if (p.error && p.ts != null) {
-    html += `<div class="note warn"><b>Showing data from ${fmtAge(now() - p.ts)} ago.</b> `
+    html += `<div class="note warn"><b>Showing data from ${ageSpan(p.ts)} ago.</b> `
       + `The last refresh failed: ${esc(p.error)}</div>`;
   } else if (p.error) {
     html += `<div class="note bad"><b>This panel has no data at all.</b> ${esc(p.error)}</div>`;
