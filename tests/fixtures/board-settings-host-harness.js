@@ -1,0 +1,122 @@
+// Drives the Settings screen under a host, loaded by load-page.js with the page at `/b/rocket/`.
+//
+// `fetch` records each save with its address and answers as that repo's board would.
+let fails = 0;
+function check(name, ok, got) {
+  if (ok) { console.log("ok   " + name); return; }
+  fails++;
+  console.log("FAIL " + name + " (got " + JSON.stringify(got) + ")");
+}
+
+const posted = [];
+// What this repo's board saved since its last poll. Another repo's snapshot is never read again.
+let stored = {};
+let answer = { ok: true, status: 200, json: async () => ({ ok: true, message: "saved" }) };
+fetch = async (url, opts) => {
+  posted.push([url, JSON.parse(opts.body)]);
+  if (answer.ok && url === "/b/rocket/api/settings") Object.assign(stored, JSON.parse(opts.body));
+  return answer;
+};
+// Answers as a poll issued after the save would.
+poll = () => {
+  Object.assign(STATE.settings, stored);
+  stored = {};
+  settleConfirmed(++POLL_SEQ);
+};
+const toasts = [];
+toast = (message, undo, bad) => { toasts.push({ message, undo, bad: !!bad }); };
+renderWork = () => {};
+const settle = () => new Promise(r => setTimeout(r, 0));
+const pane = () => el("settings-pane").innerHTML;
+const nav = () => el("settings-nav").innerHTML;
+const act = async (settings, data = {}) => { settingsAction({ dataset: { settings, ...data } }); await settle(); };
+const pick = (key, value) => act("pick", { key, value });
+const saved = () => JSON.stringify(posted.splice(0));
+const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value}"[^>]*aria-checked="true"`).test(pane());
+
+(async () => {
+  STATE = makeFixture(false);
+  for (const id of ["panel-machine", "issuedlg", "compose", "catdim", "trashdim", "palette", "runner", "issueview", "prview", "settings"]) el(id).hidden = true;
+  HOST_BOARDS = STATE.host_boards;
+  for (const [name, read] of Object.entries(STATE.host_repos)) REPO_READS.set(name, { ...read, tags: { state: "tag" } });
+  STATE.settings.model = "opus";
+
+  openSettings("agents");
+  const order = ["This machine", ">Agents<", ">Sessions<", ">Build lanes<", ">Accounts<", ">Appearance<", ">Shortcuts<",
+    ">Repos<", ">acme-web<", ">cursors<", ">acme/rocket<", ">sandbox<", ">lumen-labs/rocket<"].map(w => nav().indexOf(w));
+  check("the machine's pages come first, then one per repo on the bar",
+    order.every((at, i) => at >= 0 && (!i || at > order[i - 1])) && !nav().includes("old-site"), order);
+  check("a machine page names no repo's setting",
+    !pane().includes("Permission prompts") && pane().includes("applies next session, in every repo"), null);
+  check("a value the host took from one repo says so, with what the others had",
+    pane().includes("taken from acme/rocket, acme-web had Haiku"), pane());
+  openSettings("appearance");
+  check("Appearance holds the mode alone, and says why it follows the system",
+    pane().includes('data-key="mode"') && !pane().includes('class="swatch"')
+      && pane().includes("follows the system, since your repos did not agree, cursors had Night"), null);
+
+  // -- a setting every repo shares ---------------------------------------------
+  await pick("mode", "night");
+  check("a shared setting is saved by the repo on screen", saved() === '[["/b/rocket/api/settings",{"mode":"night"}]]', null);
+  check("and every other repo's last snapshot takes it, so opening one shows no old mode",
+    [...REPO_READS.values()].every(r => r.state.settings.mode === "night" && r.tags.state === null), null);
+
+  // -- a repo's page -----------------------------------------------------------
+  openViewForHash("settings=repo/rocket");
+  check("this repo's page holds its theme, colour, prompts, Work tab and coordinator",
+    SETTINGS_SECTION === "repo/rocket" && ["Theme", "Project colour", "Permission prompts", "Work columns", "Work categories",
+      "Claude files new cards", "Coordinator merges"].every(w => pane().includes(`>${w}<`)), SETTINGS_SECTION);
+  await pick("palette", "moss");
+  check("and saves with its own board", saved() === '[["/b/rocket/api/settings",{"palette":"moss"}]]', null);
+  check("without touching another repo's", REPO_READS.get("cursors").state.settings.palette === "nord", null);
+
+  openSettings("repo/cursors");
+  check("another repo's page shows that repo's values",
+    picked("cursors/palette", "nord") && picked("cursors/prompts", "off") && picked("cursors/coordinator_merge", "off")
+      && pane().includes("no Work categories yet") && !pane().includes("Claude files new cards"), null);
+  check("the repo on screen keeps its own theme", settingsNow().palette === "moss", settingsNow().palette);
+  await pick("cursors/palette", "fern");
+  check("a change there goes to that repo's board", saved() === '[["/b/cursors/api/settings",{"palette":"fern"}]]', null);
+  check("and shows at once, before that repo is read again",
+    picked("cursors/palette", "fern") && settingsNow().palette === "moss", null);
+  check("its Undo puts that repo's old theme back", toasts.at(-1).message === "cursors uses the Fern theme", toasts.at(-1));
+  toasts.at(-1).undo();
+  await settle();
+  check("on the same board", saved() === '[["/b/cursors/api/settings",{"palette":"nord"}]]', null);
+
+  await pick("cursors/coordinator_merge", "on");
+  await pick("cursors/coordinator_merge", "off");
+  check("the coordinator's merging is sent as yes or no", saved() === '[["/b/cursors/api/settings",{"coordinator_merge":true}],'
+    + '["/b/cursors/api/settings",{"coordinator_merge":false}]]', null);
+  openSettings("repo/acme-web");
+  REPO_READS.get("acme-web").state.settings.work_view = { by: "category", show: { said: false } };
+  await pick("acme-web/work_view", "time");
+  check("the Work columns change without losing what the cards show",
+    saved() === '[["/b/acme-web/api/settings",{"work_view":{"by":"time","show":{"said":false}}}]]', null);
+  check("a repo without a coordinator says so, with the lines that turn it on",
+    pane().includes("This repo has no coordinator.") && pane().includes("[coordinator]"), null);
+  await pick("acme-web/prompts", "off");
+  check("turning prompts off in another repo asks first, on its page",
+    SETTINGS_SECTION === "repo/acme-web" && pane().includes("Turn prompts off?") && !posted.length, posted);
+  await act("prompts-off");
+  check("and only that repo's sessions stop asking", saved() === '[["/b/acme-web/api/settings",{"prompts":"off"}]]'
+    && toasts.at(-1).message === "acme-web: saved", toasts.at(-1));
+  openSettings("repo/rocket");
+  check("with the question gone from the others", !pane().includes("Turn prompts off?"), null);
+
+  openSettings("repo/sandbox");
+  check("a stopped repo's page says how to start it",
+    pane().includes("board is not running. Open the repo from its tab") && nav().includes(">stopped<"), null);
+  openSettings("repo/not-listed-yet");
+  check("a repo the host has not listed yet keeps its page for when it does", SETTINGS_SECTION === "repo/not-listed-yet", SETTINGS_SECTION);
+
+  // -- a damaged shared file -----------------------------------------------------
+  answer = { ok: false, status: 409, json: async () => ({ error: "the board cannot read /state/.host/settings.json (it is not valid JSON)." }) };
+  openSettings("appearance");
+  await pick("mode", "day");
+  check("a save that meets a damaged file names it on the page and puts the old value back",
+    toasts.at(-1).bad && toasts.at(-1).message.includes("/state/.host/settings.json") && settingsNow().mode !== "day", toasts.at(-1));
+
+  console.log(fails ? `\n${fails} failed` : "\nall hosted settings checks passed");
+  process.exit(fails ? 1 : 0);
+})();

@@ -2,11 +2,12 @@
 
 // ---------------------------------------------------------------------------
 // Settings: a full-cover view with its sections down the left. Each change
-// applies at once, with the toast's Undo, and is kept with the board. A feature
-// that is not set up says why, with the config lines that turn it on.
+// applies at once, with the toast's Undo. Under a host the machine's sections come
+// first, then one page per repo, and `<repo>/<key>` names another repo's setting. A
+// feature that is not set up says why, with the config lines that turn it on.
 // ---------------------------------------------------------------------------
 let SETTINGS_SECTION = "agents";
-// A confirm or a choice unfolded under its row: `{kind: "prompts"}`,
+// A confirm or a choice unfolded under its row: `{kind: "prompts", key}`,
 // `{kind: "lanes", pool, value, picks, running}`, `{kind: "key", id, keys, conflict, swap}`
 // or `{kind: "account", id, busy}`.
 let SETTINGS_FOLD = null;
@@ -21,19 +22,37 @@ const SETTINGS_FIX = {
   lanes: '[[pools]]\nkind    = "slots"\nname    = "build lanes"\n'
     + 'dir     = "$TMPDIR/my-build-slots"\ntotal   = 4\nreserve = 1',
   accounts: "[accounts]\nenabled = true",
+  coordinator: "[coordinator]\nenabled = true",
 };
 
 const MODE_LABELS = { system: "System", day: "Day", night: "Night" };
 
+/* The key of setting `name` in `repo`, or of this page's own board when it is null. */
+const repoKeyOf = (repo, name) => (repo ? `${repo}/${name}` : name);
+/* The repos with a page in Settings besides this one. */
+const otherSettingsRepos = () => (HOSTED ? barOrder().map(b => b.name).filter(name => name !== HOSTED.name) : []);
+
+/* What belongs to a repo, as `settingsNow` names it. */
+function repoSettingsNow(repo) {
+  const key = name => repoKeyOf(repo, name), merge = boardSetting(key("coordinator_merge"));
+  return {
+    [key("prompts")]: boardSetting(key("prompts")) === "off" ? "off" : "on",
+    [key("palette")]: boardSetting(key("palette")) || PALETTES[0].id,
+    [key("work_view")]: (boardSetting(key("work_view")) || {}).by || "stage",
+    [key("filing")]: boardSetting(key("filing")) === "off" ? "off" : "on",
+    [key("coordinator_merge")]: typeof merge === "boolean" ? (merge ? "on" : "off") : null,
+  };
+}
+
 function settingsNow() {
   return {
     model: boardSetting("model") || "",
-    prompts: boardSetting("prompts") === "off" ? "off" : "on",
     session_view: boardSetting("session_view") === "agent" ? "agent" : "terminal",
     editor: boardSetting("editor") || "",
     lanes: boardSetting("lanes") || null,
     mode: boardSetting("mode") || "system",
-    palette: boardSetting("palette") || PALETTES[0].id,
+    ...repoSettingsNow(null),
+    ...Object.assign({}, ...otherSettingsRepos().filter(repoState).map(repoSettingsNow)),
     ...Object.fromEntries(lanePools().filter(p => p.host).map(p => [p.key, laneValue(p)])),
   };
 }
@@ -72,6 +91,27 @@ function segmented(key, value, options) {
 
 const fromConfig = key => `from <code class="cfg">${esc(key)}</code>`;
 
+/* "applies now" or "applies next session", and whether that is in every repo. */
+function appliesText(key, when) {
+  return `applies ${when}${(((STATE || {}).settings || {}).shared || []).includes(key) ? ", in every repo" : ""}`;
+}
+
+/* Which repo the value every repo shares was taken from, and what `label` calls the others'
+   values, until it is next changed. Only the mode can come from none. Not escaped. */
+function movedText(key, label) {
+  const move = (((STATE || {}).settings || {}).moved || {})[key];
+  if (!move || BOARD_SETTING_HELD.has(key)) return "";
+  const named = repo => (HOSTED ? repoLabel(repo) : repo);
+  return [move.from ? `taken from ${named(move.from)}` : "follows the system, since your repos did not agree",
+    ...Object.entries(move.others || {}).map(([repo, value]) => `${named(repo)} had ${label(value)}`)].join(", ");
+}
+
+/* The meta words of a shared setting: when it applies, and where its value came from. */
+function sharedMeta(key, when, label) {
+  const from = movedText(key, label);
+  return [appliesText(key, when), ...(from ? [esc(from)] : [])];
+}
+
 function promptsFold() {
   return `<div class="sfold">
     <div class="head">Turn prompts off?</div>
@@ -106,32 +146,36 @@ function lanesFold(fold) {
   </div>`;
 }
 
-function agentsRows(s, now) {
-  const promptsMode = s.config_permission_mode
+function modelRow(s, now) {
+  const unset = HOSTED ? `with nothing set: each repo's <code class="cfg">[claude] model</code>, else the agent's own default`
+    : s.config_model ? `with nothing set: ${esc(modelName(s.config_model))}, ${fromConfig("[claude] model")}`
+    : "with nothing set: the agent's own default";
+  return settingRow({
+    id: "model", label: "Default model",
+    help: "Used when a work prompt or a PR button names no model.",
+    control: `<select class="rbtn tiny" data-setting="model">`
+      + `${modelOptions(now.model, s.default_model_label || "Claude default")}</select>`,
+    meta: [...sharedMeta("model", "next session", modelName), unset],
+    reset: resetTo("model", v => (v ? modelName(v) : s.default_model_label || "Claude default")),
+  });
+}
+
+/* Permission prompts, of `repo` or of this page's own board. */
+function promptsRow(repo, s, now) {
+  const key = repoKeyOf(repo, "prompts");
+  const mode = s.config_permission_mode
     ? `${esc(s.config_permission_mode)}, ${fromConfig("[claude] permission_mode")}`
     : "Claude's normal prompting";
-  return [
-    settingRow({
-      id: "model", label: "Default model",
-      help: "Used when a work prompt or a PR button names no model.",
-      control: `<select class="rbtn tiny" data-setting="model">`
-        + `${modelOptions(now.model, s.default_model_label || "Claude default")}</select>`,
-      meta: ["applies next session", s.config_model
-        ? `with nothing set: ${esc(modelName(s.config_model))}, ${fromConfig("[claude] model")}`
-        : "with nothing set: the agent's own default"],
-      reset: resetTo("model", v => (v ? modelName(v) : s.default_model_label || "Claude default")),
-    }),
-    settingRow({
-      id: "prompts", label: "Permission prompts",
-      help: "On: each session asks before it runs a command or changes a file. Off: sessions act "
-        + "without asking, which is faster but lets them run anything on this machine. Off also "
-        + "starts Codex without approvals or sandbox.",
-      control: segmented("prompts", now.prompts, [["on", "On"], ["off", "Off"]]),
-      meta: ["applies next session", `with nothing set: ${promptsMode}`],
-      reset: resetTo("prompts", v => (v === "off" ? "Off" : "On")),
-      fold: SETTINGS_FOLD && SETTINGS_FOLD.kind === "prompts" ? promptsFold() : "",
-    }),
-  ];
+  return settingRow({
+    id: key, label: "Permission prompts",
+    help: "On: each session asks before it runs a command or changes a file. Off: sessions act "
+      + "without asking, which is faster but lets them run anything on this machine. Off also "
+      + "starts Codex without approvals or sandbox.",
+    control: segmented(key, now[key], [["on", "On"], ["off", "Off"]]),
+    meta: ["applies next session", `with nothing set: ${mode}`],
+    reset: resetTo(key, v => (v === "off" ? "Off" : "On")),
+    fold: SETTINGS_FOLD && SETTINGS_FOLD.kind === "prompts" && SETTINGS_FOLD.key === key ? promptsFold() : "",
+  });
 }
 
 const SESSION_VIEW_LABELS = { terminal: "Terminal", agent: "Agent view" };
@@ -143,7 +187,8 @@ function sessionsRows(s, now) {
     help: "Terminal shows each session in its agent's own terminal. Agent view draws the conversation "
       + "on the page, with each approval and question as buttons. A running session keeps the view it started in.",
     control: segmented("session_view", now.session_view, Object.entries(SESSION_VIEW_LABELS)),
-    meta: ["applies next session", "with nothing set: Terminal, or Agent view without zmx"],
+    meta: [...sharedMeta("session_view", "next session", v => SESSION_VIEW_LABELS[v] || v),
+      "with nothing set: Terminal, or Agent view without zmx"],
     reset: resetTo("session_view", v => SESSION_VIEW_LABELS[v]),
   }), settingRow({
     id: "editor", label: "Open worktrees in",
@@ -151,7 +196,7 @@ function sessionsRows(s, now) {
     control: `<select class="rbtn tiny" data-setting="editor">` + editors.map(e =>
       `<option value="${esc(e.id)}"${e.id === now.editor ? " selected" : ""}>${esc(e.label)}</option>`).join("")
       + `</select>`,
-    meta: editors.length ? ["applies now", `with nothing set: ${esc(editors[0].label)}, the first one installed`] : [],
+    meta: editors.length ? [...sharedMeta("editor", "now", v => (editors.find(e => e.id === v) || {}).label || v), `with nothing set: ${esc(editors[0].label)}, the first one installed`] : [],
     reset: resetTo("editor", v => ((editors.find(e => e.id === v) || {}).label || v)),
     off: editors.length ? null : { why: "No editor the board can open is installed on this machine." },
   })];
@@ -198,43 +243,106 @@ function laneCountRow(p) {
 }
 
 /* A card per palette, drawn in that palette's own colours by its `data-palette`. */
-function paletteCards(chosen) {
+function paletteCards(key, chosen) {
   return `<div class="swatches" role="radiogroup" aria-label="Theme">` + PALETTES.map(p =>
-    `<button class="swatch" role="radio" data-palette="${p.id}" data-settings="pick" data-key="palette"`
+    `<button class="swatch" role="radio" data-palette="${p.id}" data-settings="pick" data-key="${key}"`
     + ` data-value="${p.id}" aria-checked="${p.id === chosen}">`
     + `<span class="sw-board"><span class="sw-card"><b>Aa</b><i class="sw-accent"></i></span>`
     + `<span class="sw-dots"><i class="sw-ok"></i><i class="sw-warn"></i><i class="sw-bad"></i></span></span>`
     + `<span class="sw-name">${esc(p.label)}</span></button>`).join("") + `</div>`;
 }
 
-function appearanceRows(now) {
-  const accent = ((STATE && STATE.project) || {}).accent || {};
-  const paletteName = id => (PALETTES.find(p => p.id === id) || {}).label || id;
+const paletteName = id => (PALETTES.find(p => p.id === id) || {}).label || id;
+
+function modeRow(now) {
+  return settingRow({
+    id: "mode", label: "Mode",
+    help: "System follows the machine's appearance. The app window keeps it across launches.",
+    control: segmented("mode", now.mode, THEME_MODES.map(m => [m, MODE_LABELS[m]])),
+    meta: sharedMeta("mode", "now", v => MODE_LABELS[v] || v),
+    reset: resetTo("mode", v => MODE_LABELS[v]),
+  });
+}
+
+/* The theme of `repo`, or of this page's own board. */
+function paletteRow(repo, now) {
+  const key = repoKeyOf(repo, "palette");
+  return settingRow({
+    id: key, label: "Theme",
+    help: "The board's colours. Each theme has a day and a night version, which Mode picks between.",
+    wide: paletteCards(key, now[key]),
+    meta: ["applies now"],
+    reset: resetTo(key, paletteName),
+  });
+}
+
+/* The colour the repo's file sets, or no row when it sets none. */
+function accentRows(state) {
+  const accent = (state.project || {}).accent || {};
+  if (!accent.day && !accent.night) return [];
+  return [settingRow({
+    id: "accent", label: "Project colour",
+    help: "Part of the project's identity, so it lives in the repo's file. It replaces the theme's own accent.",
+    control: `<span class="mono t-mut">${esc([accent.day && `${accent.day} day`, accent.night && `${accent.night} night`].filter(Boolean).join(", "))}</span>`,
+    meta: [`${fromConfig("[theme] accent_day, accent_night")}, change it in the repo's file`],
+  })];
+}
+
+/* What Work shows and what the coordinator may do, in `repo` or on this page's own board. */
+function workflowRows(repo, s, now) {
+  const key = name => repoKeyOf(repo, name);
+  const onOff = [["on", "On"], ["off", "Off"]], onOffLabel = v => (v === "off" ? "Off" : "On");
+  const names = (s.categories || []).map(c => c.name);
   const rows = [
     settingRow({
-      id: "palette", label: "Theme",
-      help: "The board's colours. Each theme has a day and a night version, which Mode picks between.",
-      wide: paletteCards(now.palette),
+      id: key("work_view"), label: "Work columns", help: "What the columns of the Work tab stand for.",
+      control: segmented(key("work_view"), now[key("work_view")], Object.entries(WORK_BYS)),
       meta: ["applies now"],
-      reset: resetTo("palette", paletteName),
+      reset: resetTo(key("work_view"), v => WORK_BYS[v]),
     }),
     settingRow({
-      id: "mode", label: "Mode",
-      help: "System follows the machine's appearance. Kept with the board, so the app window keeps it across launches.",
-      control: segmented("mode", now.mode, THEME_MODES.map(m => [m, MODE_LABELS[m]])),
-      meta: ["applies now"],
-      reset: resetTo("mode", v => MODE_LABELS[v]),
+      id: key("categories"), label: "Work categories", help: "Added, renamed and ordered in the Work tab, with its columns on Category.",
+      control: `<span class="t-mut">${esc(names.join(", "))}</span>`,
+      off: names.length ? null : { why: "This repo has no Work categories yet." },
     }),
   ];
-  if (accent.day || accent.night) {
+  if (names.length) {
     rows.push(settingRow({
-      id: "accent", label: "Project colour",
-      help: "Part of the project's identity, so it lives in the repo's file. It replaces the theme's own accent.",
-      control: `<span class="mono t-mut">${esc([accent.day && `${accent.day} day`, accent.night && `${accent.night} night`].filter(Boolean).join(", "))}</span>`,
-      meta: [`${fromConfig("[theme] accent_day, accent_night")}, change it in the repo's file`],
+      id: key("filing"), label: "Claude files new cards",
+      help: "Claude Haiku puts each new card into one of the categories. It never adds a category and never moves a card you placed.",
+      control: segmented(key("filing"), now[key("filing")], onOff),
+      meta: ["applies to the next card"],
+      reset: resetTo(key("filing"), onOffLabel),
     }));
   }
+  const merge = now[key("coordinator_merge")];
+  rows.push(settingRow({
+    id: key("coordinator_merge"), label: "Coordinator merges",
+    help: "On: the coordinator merges the merge queue itself. Off: it leaves merging to you.",
+    control: segmented(key("coordinator_merge"), merge, onOff),
+    meta: ["applies from its next pass", `with nothing set: ${fromConfig("[coordinator] merge")}`],
+    reset: resetTo(key("coordinator_merge"), onOffLabel),
+    off: merge ? null : { why: "This repo has no coordinator.", fix: SETTINGS_FIX.coordinator },
+  }));
   return rows;
+}
+
+const repoSection = name => `repo/${name}`;
+
+/* A repo's own page: what only its board goes by. */
+function repoPage(board, now) {
+  const repo = board.name === HOSTED.name ? null : board.name;
+  const state = repoState(repo);
+  const page = { id: repoSection(board.name), label: repoLabel(board.name), repo: true };
+  if (!state) {
+    const why = board.running ? "This repo's board has not answered yet."
+      : "This repo's board is not running. Open the repo from its tab to start it, and its settings show here.";
+    return { ...page, aside: board.running ? "waiting" : "stopped", blurb: "What applies to this repo alone.",
+      rows: [settingRow({ id: "stopped", label: "Settings", off: { why } })] };
+  }
+  const s = state.settings || {};
+  return { ...page, blurb: "What applies to this repo alone, kept with its board.",
+    rows: [paletteRow(repo, now), ...accentRows(state), promptsRow(repo, s, now), ...workflowRows(repo, s, now)] };
 }
 
 function shortcutsPane() {
@@ -275,13 +383,18 @@ function shortcutsPane() {
     + `<div class="grouph">Fixed</div><table class="keys fixed"><tbody>${fixed}</tbody></table>`;
 }
 
-/* Every section, each with its rows or its whole pane drawn, in the order the list shows them. */
+/* Every section, each with its rows or its whole pane drawn, in the order the list shows them.
+   Under a host a repo's own settings are on its page, and a board alone has them among the rest. */
 function settingsSections() {
   const s = (STATE && STATE.settings) || {};
   const now = settingsNow();
+  const alone = !HOSTED;
+  const keysFrom = movedText("keys", () => "its own");
   return [
-    { id: "agents", label: "Agents", blurb: "What the board's sessions run on, and how much they may do without asking.",
-      rows: agentsRows(s, now) },
+    { id: "agents", label: "Agents",
+      blurb: alone ? "What the board's sessions run on, and how much they may do without asking."
+        : "What sessions run on. How much they may do without asking is on each repo's page.",
+      rows: [modelRow(s, now), ...(alone ? [promptsRow(null, s, now)] : [])] },
     { id: "sessions", label: "Sessions", blurb: "How a session shows, and where a pull request's worktree opens.",
       rows: sessionsRows(s, now) },
     { id: "lanes", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows() },
@@ -291,11 +404,24 @@ function settingsSections() {
       : { id: "accounts", label: "Accounts", blurb: "The accounts sessions can run on.", rows: [settingRow({
         id: "accounts", label: "Agent accounts", help: "Which account sessions run on, and how much of each account's limits is used.",
         off: { why: "Accounts are turned off in this board's config.", fix: SETTINGS_FIX.accounts } })] },
-    { id: "appearance", label: "Appearance", blurb: "How the board looks in this window and every other.",
-      rows: appearanceRows(now) },
+    { id: "appearance", label: "Appearance",
+      blurb: alone ? "How the board looks in this window and every other."
+        : "Day or night in every window. A repo's theme is on its own page.",
+      rows: alone ? [paletteRow(null, now), modeRow(now), ...accentRows(STATE || {})] : [modeRow(now)] },
     { id: "shortcuts", label: "Shortcuts",
-      blurb: "Every key the board answers to. The ones the terminal or the system need are fixed.", pane: shortcutsPane },
+      blurb: "Every key the board answers to. The ones the terminal or the system need are fixed."
+        + (keysFrom ? ` They apply in every repo, ${keysFrom}.` : ""), pane: shortcutsPane },
+    ...(alone ? [] : barOrder().map(board => repoPage(board, now))),
   ];
+}
+
+/* Where the values are kept, under the list of sections. */
+function settingsFoot() {
+  const kept = ((STATE.settings || {}).shared || []).length
+    ? "What applies in every repo is kept once for this machine, and the rest with each board."
+    : "Kept in the board's own settings.";
+  return `<div class="navfoot">${kept} Your <code class="cfg">.pullman.toml</code> is never `
+    + `rewritten: it only gives the values used while nothing is set here.</div>`;
 }
 
 function renderSettings() {
@@ -306,12 +432,12 @@ function renderSettings() {
   const sections = settingsSections();
   const current = sections.find(x => x.id === SETTINGS_SECTION) || sections[0];
   const unset = x => !!x.rows && x.rows.every(r => r.includes('class="srow off"'));
-  const nav = sections.map(x =>
-    `<button data-settings="nav" data-section="${x.id}" aria-selected="${x.id === current.id}"`
+  const entry = x => `<button data-settings="nav" data-section="${x.id}" aria-selected="${x.id === current.id}"`
     + `${unset(x) ? ` class="unset"` : ""}>${esc(x.label)}`
-    + `${unset(x) ? `<span class="aside">not set up</span>` : ""}</button>`).join("")
-    + `<div class="navfoot">Kept in the board's own settings. Your <code class="cfg">.pullman.toml</code> is never `
-    + `rewritten: it only gives the values used while nothing is set here.</div>`;
+    + `${unset(x) ? `<span class="aside">${x.aside || "not set up"}</span>` : ""}</button>`;
+  const entries = list => list.map(entry).join("");
+  const nav = (HOSTED ? `<div class="grouph">This machine</div>${entries(sections.filter(x => !x.repo))}`
+    + `<div class="grouph">Repos</div>${entries(sections.filter(x => x.repo))}` : entries(sections)) + settingsFoot();
   const pane = `<h1>${esc(current.label)}</h1><p class="blurb">${esc(current.blurb)}</p>`
     + (current.rows ? `<div class="rows">${current.rows.join("")}</div>` : current.pane());
   if (nav + pane === SETTINGS_DRAWN) return;
@@ -335,7 +461,9 @@ function openSettings(section) {
     const focused = document.activeElement;
     if (focused && focused !== document.body) focused.blur();
   }
-  if (section && settingsSections().some(x => x.id === section)) SETTINGS_SECTION = section;
+  // A repo's page can be asked for before the host's list names the repo.
+  if (section && (settingsSections().some(x => x.id === section) || (HOSTED && section.startsWith(repoSection("")))))
+    SETTINGS_SECTION = section;
   enterView(`settings=${SETTINGS_SECTION}`);
   el("settings").hidden = false;
   SETTINGS_DRAWN = "";
@@ -362,17 +490,17 @@ function settingsEscape() {
   return true;
 }
 
-/* Turning prompts off asks first, under its row. */
-function askPromptsOff() {
-  openSettings("agents");
-  SETTINGS_FOLD = { kind: "prompts" };
+/* Turning prompts off asks first, under its row. `key` names the repo's setting. */
+function askPromptsOff(key) {
+  openSettings(HOSTED ? repoSection(settingAt(key).repo || HOSTED.name) : "agents");
+  SETTINGS_FOLD = { kind: "prompts", key };
   renderSettings();
 }
 
-function setPrompts(value) {
+function setPrompts(key, value) {
   SETTINGS_FOLD = null;
-  return setBoardSetting("prompts", value, renderSettings,
-    { undo: value === "on" ? askPromptsOff : () => setPrompts("on") });
+  return setBoardSetting(key, value, renderSettings,
+    { undo: value === "on" ? () => askPromptsOff(key) : () => setPrompts(key, "on") });
 }
 
 /* Lowering pool `p`'s count past running builds asks which to stop, under its row. */
@@ -390,9 +518,34 @@ function pickMode(value) {
   return setBoardSetting("mode", value, renderSettings);
 }
 
-function pickPalette(value) {
-  const label = (PALETTES.find(p => p.id === value) || {}).label || value;
-  return setBoardSetting("palette", value, renderSettings, { said: `the board uses the ${label} theme` });
+function pickPalette(key, value) {
+  const { repo } = settingAt(key);
+  return setBoardSetting(key, value, renderSettings,
+    { said: `${repo ? repoLabel(repo) : "the board"} uses the ${paletteName(value)} theme` });
+}
+
+/* Saves what the Work tab's columns stand for, keeping what its cards show. */
+function pickWorkColumns(key, by) {
+  const before = boardSetting(key) || { by: "stage", show: {} };
+  const draw = () => { renderSettings(); if (!settingAt(key).repo) renderWork(); };
+  return setBoardSetting(key, { ...before, by }, draw,
+    { said: `the Work tab's columns are by ${WORK_BYS[by].toLowerCase()}`, undo: () => pickWorkColumns(key, before.by) });
+}
+
+function pickCoordinatorMerge(key, value) {
+  return setBoardSetting(key, value === "on", renderSettings,
+    { undo: () => pickCoordinatorMerge(key, value === "on" ? "off" : "on") });
+}
+
+/* Saves `value` for the setting `key`, asking first where its setting asks. */
+function pickSetting(key, value) {
+  const { name } = settingAt(key);
+  if (name === "prompts") { if (value === "off") askPromptsOff(key); else setPrompts(key, value); }
+  else if (name === "mode") pickMode(value);
+  else if (name === "palette") pickPalette(key, value);
+  else if (name === "work_view") pickWorkColumns(key, value);
+  else if (name === "coordinator_merge") pickCoordinatorMerge(key, value);
+  else setBoardSetting(key, value, renderSettings);
 }
 
 /* Saves the shortcuts with `changes` applied, saying `said` with an Undo. */
@@ -438,12 +591,8 @@ function settingsAction(act) {
   } else if (what === "pick") {
     const key = act.dataset.key, value = act.dataset.value;
     if (value === settingsNow()[key] && key !== "mode") return;
-    if (key === "prompts" && value === "off") { SETTINGS_FOLD = { kind: "prompts" }; renderSettings(); }
-    else if (key === "prompts") setPrompts(value);
-    else if (key === "mode") pickMode(value);
-    else if (key === "palette") pickPalette(value);
-    else if (key === "session_view") setBoardSetting(key, value, renderSettings);
-  } else if (what === "prompts-off") setPrompts("off");
+    pickSetting(key, value);
+  } else if (what === "prompts-off" && SETTINGS_FOLD) setPrompts(SETTINGS_FOLD.key, "off");
   else if (what === "cancel") { SETTINGS_FOLD = null; renderSettings(); }
   else if (what === "step") {
     const p = lanePool(act.dataset.pool);
@@ -458,11 +607,8 @@ function settingsAction(act) {
     if (p) setLanes(p, value, [...picks], true);
   } else if (what === "reset") {
     const key = act.dataset.key, was = SETTINGS_INITIAL[key];
-    if (key === "prompts") { if (was === "off") askPromptsOff(); else setPrompts("on"); }
-    else if (lanePool(key)) setLanes(lanePool(key), was);
-    else if (key === "mode") pickMode(was);
-    else if (key === "palette") pickPalette(was);
-    else setBoardSetting(key, was, renderSettings);
+    if (lanePool(key)) setLanes(lanePool(key), was);
+    else pickSetting(key, was);
   } else if (what === "record") {
     SETTINGS_RECORDING = act.dataset.id;
     SETTINGS_FOLD = null;

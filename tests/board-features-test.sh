@@ -849,6 +849,11 @@ expect "ids True" "the page's keymap and the board's list of shortcuts name the 
 expect "palettes True" "the page's palettes and the stylesheet's blocks, which the board reads, name the same palettes"
 
 if have node "the Settings screen cannot be driven"; then
+	if OUT=$(page_js "$FIXTURES/board-settings-host-harness.js" --search 'b/rocket/?x=1' 2>&1); then
+		pass "under a host, Settings lists the machine's pages, then one per repo ($(printf '%s\n' "$OUT" | grep -c '^ok') checks)"
+	else
+		fail "settings under a host: $(printf '%s\n' "$OUT" | grep -v '^ok' | tr '\n' ' ')"
+	fi
 	if OUT=$(page_js "$FIXTURES/board-settings-harness.js" 2>&1); then
 		pass "the Settings screen, its keymap and the theme work as drawn ($(printf '%s\n' "$OUT" | grep -c '^ok') checks)"
 	else
