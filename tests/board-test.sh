@@ -2472,9 +2472,16 @@ pathlib.Path(os.environ['TITLE_GATE']).touch(); settle(late)
 print('late', card(two)['auto_title'], any(c['id'] == three for c in todos.load()))
 
 failed = [add(p) for p in ('silent', 'chatty', 'broken')]; settle()
-os.environ['PATH'] = '/nonexistent'
+path, os.environ['PATH'] = os.environ['PATH'], '/nonexistent'
 failed.append(add('no claude here')); settle()
 print('failed', [card(i)['auto_title'] for i in failed])
+
+os.environ['PATH'] = path
+calls = lambda: open(os.environ['TITLE_LOG']).read().count('--model haiku')
+before = calls()
+actions.titles.backfill()
+settle([t for t in threading.enumerate() if t.name == actions.titles.BACKFILL_THREAD_NAME])
+print('backfill', [card(i)['auto_title'] for i in failed], calls() - before)
 " 2>&1)
 EXPECTED="titled Title for first / None
 call True True False
@@ -2485,9 +2492,11 @@ cleared None Title for third
 trash Title for third / Title for third
 late Title for quick False
 pullman: a card got no title: CalledProcessError
-failed [None, None, None, None]"
+failed [None, None, None, None]
+pullman: a card got no title: CalledProcessError
+backfill [None, None, None, 'Title for no claude here'] 4"
 [ "$OUT" = "$EXPECTED" ] \
-    && pass "Haiku titles a new or reworded card, a typed name wins, and a late or failed answer is dropped" \
+    && pass "Haiku titles a new or reworded card, a typed name wins, a late or failed answer is dropped, and a start retries every card without a title" \
     || fail "automatic titles: $OUT"
 
 # Claude Haiku files cards into the user's categories. This one answers from each prompt's
