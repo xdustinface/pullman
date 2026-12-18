@@ -357,6 +357,18 @@ impl Accounts {
     }
 }
 
+/// Whether Python would take `value` as true.
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(a) => !a.is_empty(),
+        Value::Object(o) => !o.is_empty(),
+    }
+}
+
 /// Returns `value`, or what the last check `last` read for `key` when `value` is empty.
 fn or_last(value: &str, last: &Value, key: &str) -> Value {
     if value.is_empty() {

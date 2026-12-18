@@ -602,7 +602,7 @@ expect "private 0o600 0o700" "the checks stay readable by their owner only"
 expect "board idle False False" "a board under the host starts no check of its own"
 expect "same panel True" "and draws the same accounts the host serves"
 expect "no identity True" "an account's identity never leaves the host"
-expect "refresh 200 {'message': \"checking every account's limits\", 'ok': True}" "Check now asks the host"
+expect "refresh 200 {'ok': True, 'message': \"checking every account's limits\"}" "Check now asks the host"
 expect "refused 403 415 400" "the host takes only a JSON POST from its own page, and only the actions it does"
 expect "stopped 0" "the host stops cleanly"
 
