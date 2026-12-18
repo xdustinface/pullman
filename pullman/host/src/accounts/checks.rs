@@ -28,11 +28,9 @@ impl Checks {
         files::read_object(&self.root.join(CHECKS_FILE)).unwrap_or_default()
     }
 
-    /// Takes the round's lock unless another board or the host holds it now.
-    pub(super) fn try_lock(&self) -> Option<File> {
-        files::lock(&self.root.join(LOCK_FILE), false)
-            .ok()
-            .flatten()
+    /// Takes the checks' lock. Without `wait`, only unless another board or the host holds it now.
+    pub(super) fn lock(&self, wait: bool) -> Option<File> {
+        files::lock(&self.root.join(LOCK_FILE), wait).ok().flatten()
     }
 
     /// Writes down `reports` over the older checks, for the accounts still `listed`.

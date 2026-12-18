@@ -177,7 +177,7 @@ impl Accounts {
 
     /// Checks what is due and writes it down. Does nothing while a board is at it.
     fn run_round(&self, force: bool) {
-        let Some(_held) = self.checks.try_lock() else {
+        let Some(_held) = self.checks.lock(false) else {
             return;
         };
         let found = if force {
@@ -640,7 +640,7 @@ done
         );
 
         // While a board holds the round's lock, the host leaves the round to it.
-        let held = accounts.checks.try_lock().unwrap();
+        let held = accounts.checks.lock(false).unwrap();
         assert!(accounts.refresh());
         assert!(until(|| !accounts.checking()));
         drop(held);
