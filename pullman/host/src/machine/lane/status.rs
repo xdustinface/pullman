@@ -162,29 +162,6 @@ pub(super) fn reprioritize(args: &[String]) -> i32 {
     let Some(name) = name else {
         return usage("reprioritize needs --pool");
     };
-    let pid = pid.unwrap_or_default();
-    if pid.is_empty() || pid.len() > 7 || !pid.bytes().all(|b| b.is_ascii_digit()) {
-        return usage(&format!("--pid must be a pid (got '{pid}')"));
-    }
-    let arrival = arrival.unwrap_or_default();
-    if arrival.is_empty() || !arrival.bytes().all(|b| b.is_ascii_digit()) {
-        return usage(&format!(
-            "--arrival must be the ticket's arrival epoch (got '{arrival}')"
-        ));
-    }
-    let wanted: u8 = match priority.as_deref() {
-        Some("high") => 1,
-        Some("normal") => 0,
-        Some("trunk-red") => {
-            return usage("trunk-red is set by the waiter itself, never by hand");
-        }
-        other => {
-            return usage(&format!(
-                "--priority must be high or normal (got '{}')",
-                other.unwrap_or("")
-            ));
-        }
-    };
     let pool = match find_pool(&name, None) {
         Ok(pool) => pool,
         Err(why) => {
@@ -192,29 +169,83 @@ pub(super) fn reprioritize(args: &[String]) -> i32 {
             return EXIT_USAGE;
         }
     };
-    let pid: u32 = pid.parse().unwrap_or(0);
-    let _held = match lock::acquire(pool.dir()) {
-        Ok(held) => held,
-        Err(why) => {
-            say(&why);
-            return EXIT_FAILED;
-        }
-    };
-    match rewrite(&pool, pid, &arrival, wanted) {
-        Ok(from) => {
-            let to = ["normal", "high"][usize::from(wanted)];
-            pool.note(&format!(
-                "reprioritize pid={pid} from={from} to={to} by={}",
-                process::id()
-            ));
-            say(&format!("pid {pid} reprioritized from {from} to {to}"));
+    let moved = move_waiter(
+        &pool,
+        &pid.unwrap_or_default(),
+        &arrival.unwrap_or_default(),
+        priority.as_deref().unwrap_or(""),
+    );
+    match moved {
+        Ok(said) => {
+            say(&said);
             0
         }
-        Err(why) => {
+        Err(Refused { code, why }) if code == EXIT_USAGE => usage(&why),
+        Err(Refused { code, why }) => {
             say(&why);
-            1
+            code
         }
     }
+}
+
+/// Why a waiter was not moved, with the exit code `reprioritize` gives for it.
+pub(super) struct Refused {
+    pub(super) code: i32,
+    pub(super) why: String,
+}
+
+impl Refused {
+    fn new(code: i32, why: String) -> Self {
+        Self { code, why }
+    }
+}
+
+/// Moves waiter `pid` of `pool` to `priority`, `high` or `normal`, and returns what it did.
+/// `arrival` must be the ticket's own, so a reused pid is never moved.
+pub(super) fn move_waiter(
+    pool: &Pool,
+    pid: &str,
+    arrival: &str,
+    priority: &str,
+) -> Result<String, Refused> {
+    if pid.is_empty() || pid.len() > 7 || !pid.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Refused::new(
+            EXIT_USAGE,
+            format!("--pid must be a pid (got '{pid}')"),
+        ));
+    }
+    if arrival.is_empty() || !arrival.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Refused::new(
+            EXIT_USAGE,
+            format!("--arrival must be the ticket's arrival epoch (got '{arrival}')"),
+        ));
+    }
+    let wanted: u8 = match priority {
+        "high" => 1,
+        "normal" => 0,
+        "trunk-red" => {
+            return Err(Refused::new(
+                EXIT_USAGE,
+                "trunk-red is set by the waiter itself, never by hand".to_string(),
+            ));
+        }
+        other => {
+            return Err(Refused::new(
+                EXIT_USAGE,
+                format!("--priority must be high or normal (got '{other}')"),
+            ));
+        }
+    };
+    let pid: u32 = pid.parse().unwrap_or(0);
+    let _held =
+        lock::acquire(pool.dir(), lock::WAIT_MAX).map_err(|why| Refused::new(EXIT_FAILED, why))?;
+    let from = rewrite(pool, pid, arrival, wanted).map_err(|why| Refused::new(1, why))?;
+    let to = ["normal", "high"][usize::from(wanted)];
+    pool.note(&format!(
+        "reprioritize pid={pid} from={from} to={to} by={}",
+        process::id()
+    ));
+    Ok(format!("pid {pid} reprioritized from {from} to {to}"))
 }
 
 /// Rewrites `pid`'s ticket to `wanted` under the lock. Returns the priority it had.

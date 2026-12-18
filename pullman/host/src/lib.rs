@@ -18,7 +18,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -37,6 +38,8 @@ use crate::server::Host;
 const DEFAULT_PORT: u16 = 8699;
 /// The host's own directory under the state root. A board's name never starts with a dot.
 pub(crate) const HOST_DIR: &str = ".host";
+const CLAIM_TRIES: usize = 10;
+const CLAIM_RETRY: Duration = Duration::from_millis(20);
 /// What the host reads the machine by, beside every board's personal config file.
 const MACHINE_CONFIG: &str = ".config/pullman/machine.toml";
 
@@ -95,6 +98,7 @@ impl Started {
     /// Starts the boards the bar shows, then answers requests until the future is dropped,
     /// which also lets go of the lock.
     pub async fn serve(self) {
+        self.host.machine.keep_lanes();
         let host = self.host.clone();
         // Off the async workers, since starting a board reads files and spawns a process.
         tokio::task::spawn_blocking(move || server::start_all(&host));
@@ -147,8 +151,13 @@ fn hold(path: &Path) -> Result<Result<File, String>, String> {
         .mode(0o600)
         .open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-        return Ok(Ok(file));
+    // A board checks whether a host runs by taking the lock shared for a moment, so a
+    // refusal is tried again before it counts as another host.
+    for _ in 0..CLAIM_TRIES {
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(Ok(file));
+        }
+        thread::sleep(CLAIM_RETRY);
     }
     let mut raw = String::new();
     file.read_to_string(&mut raw).map_err(|e| e.to_string())?;

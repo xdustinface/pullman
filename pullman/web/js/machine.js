@@ -213,7 +213,7 @@ function waiterControls(w, control, pool) {
   const to = w.priority === "high" ? "normal" : "high";
   const label = w.priority === "high" ? "Lower" : "Bump";
   return `<button class="btn sm" data-prio="${w.pid}" data-arrival="${w.arrival}" data-to="${to}" `
-    + `data-from="${esc(w.priority)}" data-pool="${esc(pool || "")}">${label}</button>`;
+    + `data-from="${esc(w.priority)}" data-pool="${esc(pool || "")}"${control.host ? ` data-host="1"` : ""}>${label}</button>`;
 }
 
 function queueNote(waiters, control) {
@@ -364,11 +364,14 @@ function fmtMb(mb) {
 
 /* A queue's own control capability, since a script may reorder only its default pool, with
    the name this board knows the pool by. Under a host the pool is found by its directory,
-   since the machine's file may name it differently, and only this board's pools have controls. */
+   since the machine's file may name it differently. A pool the host keeps is reordered
+   through the host, from every repo's page, and otherwise only this board's pools have controls. */
 function control(pool) {
   const caps = STATE.capabilities || {};
   const queues = caps.queues || [];
   if (HOST_MACHINE) {
+    const kept = Object.entries(HOST_MACHINE.lanes || {}).find(([, p]) => p.dir === pool.dir);
+    if (kept) return { reprioritize: true, reason: null, pool: kept[0], host: true };
     const found = queues.find(q => q.dir && q.dir === pool.dir);
     return found ? { ...found.control, pool: found.name }
       : { reprioritize: false, reason: "This repo's board does not run this pool." };

@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::auth::{self, Secrets, TOKEN_HEADER, TOKEN_PARAM};
 use crate::boards::{self, Board};
-use crate::machine::Machine;
+use crate::machine::{Machine, Refusal};
 use crate::proxy::{self, Body, Upstream};
 
 /// How long a board the host started may take to claim its lock before it is started again.
@@ -99,6 +99,8 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         (&Method::GET, "/host/api/machine") => machine_route(host).await,
         (&Method::POST, "/host/api/start") => start_route(req, host).await,
         (&Method::POST, "/host/api/hidden") => hidden_route(req, host).await,
+        (&Method::POST, "/host/api/lanes") => lanes_route(req, host).await,
+        (&Method::POST, "/host/api/reprioritize") => reprioritize_route(req, host).await,
         _ => match path.strip_prefix("/b/").map(|rest| rest.split_once('/')) {
             // The page loads its files relative to its own path, so that path ends in a slash.
             Some(None) => redirect(
@@ -253,6 +255,86 @@ async fn hidden_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
             )
         }
         Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+#[derive(Deserialize)]
+struct LanesRequest {
+    pool: String,
+    lanes: i64,
+    #[serde(default)]
+    stop: Vec<i64>,
+}
+
+/// Sets how many lanes of a machine pool builds may use, for every repo at once.
+async fn lanes_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let LanesRequest { pool, lanes, stop } = match json_body(
+        req,
+        "{\"pool\": \"<pool>\", \"lanes\": <count>, \"stop\": [<lane>]}",
+    )
+    .await
+    {
+        Ok(body) => body,
+        Err(res) => return res,
+    };
+    let machine = host.machine.clone();
+    // Stopping a build waits for it to end, which takes seconds.
+    match tokio::task::spawn_blocking(move || machine.set_lanes(&pool, lanes, &stop)).await {
+        Ok(Ok(report)) => json_response(StatusCode::OK, &report),
+        Ok(Err(refusal)) => refused(refusal),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("setting the lanes failed: {e}"),
+        ),
+    }
+}
+
+#[derive(Deserialize)]
+struct ReprioritizeRequest {
+    pool: String,
+    pid: u64,
+    arrival: u64,
+    priority: String,
+}
+
+/// Moves a queued run of a machine pool up or down the queue, from any repo's page.
+async fn reprioritize_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let ReprioritizeRequest {
+        pool,
+        pid,
+        arrival,
+        priority,
+    } = match json_body(
+        req,
+        "{\"pool\": \"<pool>\", \"pid\": <pid>, \"arrival\": <epoch>, \"priority\": \"high\"}",
+    )
+    .await
+    {
+        Ok(body) => body,
+        Err(res) => return res,
+    };
+    let machine = host.machine.clone();
+    let moved = tokio::task::spawn_blocking(move || {
+        machine.reprioritize(&pool, &pid.to_string(), &arrival.to_string(), &priority)
+    })
+    .await;
+    match moved {
+        Ok(Ok(message)) => {
+            json_response(StatusCode::OK, &json!({ "ok": true, "message": message }))
+        }
+        Ok(Err(refusal)) => refused(refusal),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("reprioritizing failed: {e}"),
+        ),
+    }
+}
+
+fn refused(refusal: Refusal) -> Response<Body> {
+    match refusal {
+        Refusal::Unknown(why) => error(StatusCode::NOT_FOUND, &why),
+        Refusal::Invalid(why) => error(StatusCode::BAD_REQUEST, &why),
+        Refusal::Failed(why) => error(StatusCode::CONFLICT, &why),
     }
 }
 

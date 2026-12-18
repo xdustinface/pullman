@@ -42,26 +42,26 @@ function board(lanes = 6) {
 
 check("only the builds above the new agent range are offered", () => {
   STATE = board();
-  eq(lanesInTheWay(3).map(s => s.n).join(","), "2,3", "dropping to 3 leaves agents lane 1");
-  eq(lanesInTheWay(5).map(s => s.n).join(","), "", "dropping to 5 takes only the free lane 4");
-  eq(lanesInTheWay(2).map(s => s.n).join(","), "2,3", "the clamp keeps agents one lane, so lane 1 is never offered");
+  eq(lanesInTheWay(3, lanePool("lanes")).map(s => s.n).join(","), "2,3", "dropping to 3 leaves agents lane 1");
+  eq(lanesInTheWay(5, lanePool("lanes")).map(s => s.n).join(","), "", "dropping to 5 takes only the free lane 4");
+  eq(lanesInTheWay(2, lanePool("lanes")).map(s => s.n).join(","), "2,3", "the clamp keeps agents one lane, so lane 1 is never offered");
 });
 
 check("a lane the board already holds is not a build", () => {
   STATE = board();
   STATE.panels.lanes.data.slots[2].label = "board: lane cap 3";
-  eq(lanesInTheWay(3).map(s => s.n).join(","), "2", "its own hold is not offered for stopping");
+  eq(lanesInTheWay(3, lanePool("lanes")).map(s => s.n).join(","), "2", "its own hold is not offered for stopping");
 });
 
 check("a lane whose holder is gone is not offered either", () => {
   STATE = board();
   STATE.panels.lanes.data.slots[1].alive = false;
-  eq(lanesInTheWay(3).map(s => s.n).join(","), "3", "the pool reclaims that one without a kill");
+  eq(lanesInTheWay(3, lanePool("lanes")).map(s => s.n).join(","), "3", "the pool reclaims that one without a kill");
 });
 
 check("a board with no lanes panel offers nothing rather than throwing", () => {
   STATE = { settings: { lanes: 6, lanes_max: 6, lanes_agents: 4 }, panels: {} };
-  eq(lanesInTheWay(3).length, 0, "nothing known, nothing offered");
+  eq(lanesInTheWay(3, lanePool("lanes")).length, 0, "nothing known, nothing offered");
 });
 
 check("the dialog's own Apply never re-opens the dialog", () => {

@@ -20,8 +20,9 @@ const STEAL: &str = ".lock-steal";
 const STALE_SECONDS: f64 = 120.0;
 // The steal mutex guards a few reads and one removal, so it is never held this long.
 const STEAL_STALE_SECONDS: f64 = 15.0;
-// A live holder keeps the lock for a few file reads, so this only runs out on a wedge.
-const WAIT_MAX: Duration = Duration::from_secs(900);
+/// How long a run waits on a live holder. It keeps the lock for a few file reads, so this
+/// only runs out on a wedge.
+pub(super) const WAIT_MAX: Duration = Duration::from_secs(900);
 const RETRY: Duration = Duration::from_millis(50);
 
 /// The pool's lock while this process holds it. Dropping it gives the lock back.
@@ -39,8 +40,8 @@ impl Drop for Held {
     }
 }
 
-/// Takes the lock of the pool in `pool`, waiting while a live process holds it.
-pub(super) fn acquire(pool: &Path) -> Result<Held, String> {
+/// Takes the lock of the pool in `pool`, waiting up to `wait` while a live process holds it.
+pub(super) fn acquire(pool: &Path, wait: Duration) -> Result<Held, String> {
     let dir = pool.join(LOCK);
     let me = process::id().to_string();
     let started = Instant::now();
@@ -72,11 +73,11 @@ pub(super) fn acquire(pool: &Path) -> Result<Held, String> {
             steal(pool, &seen);
             continue;
         }
-        if started.elapsed() >= WAIT_MAX {
+        if started.elapsed() >= wait {
             return Err(format!(
                 "gave up after {}s waiting for the pool's lock {}, still held by pid {}. \
                  Look at it with `ps -p {}`, and stop it to free the pool",
-                WAIT_MAX.as_secs(),
+                wait.as_secs(),
                 dir.display(),
                 seen.pid,
                 seen.pid,
@@ -195,7 +196,7 @@ mod tests {
     #[test]
     fn the_lock_is_published_and_given_back() {
         let pool = scratch("plain");
-        let held = acquire(&pool).unwrap();
+        let held = acquire(&pool, WAIT_MAX).unwrap();
         assert_eq!(read(&pool.join(".lock/pid")), process::id().to_string());
         assert!(!read(&pool.join(".lock/nonce")).is_empty());
         drop(held);
@@ -207,9 +208,9 @@ mod tests {
     fn a_dead_holders_lock_and_an_old_unpublished_one_are_stolen() {
         let pool = scratch("dead");
         publish(&pool.join(LOCK), &i32::MAX.to_string(), epoch() as i64);
-        drop(acquire(&pool).unwrap());
+        drop(acquire(&pool, WAIT_MAX).unwrap());
         publish(&pool.join(LOCK), "", epoch() as i64 - 1000);
-        drop(acquire(&pool).unwrap());
+        drop(acquire(&pool, WAIT_MAX).unwrap());
         assert!(!pool.join(STEAL).exists());
         fs::remove_dir_all(&pool).unwrap();
     }

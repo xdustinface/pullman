@@ -35,7 +35,7 @@ pub(super) const HOLD_LABEL: &str = "board: lane cap";
 const TYPICAL_MAX_SPREAD: i64 = 4;
 const TYPICAL_MIN_SAMPLES: usize = 2;
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub(super) struct Slot {
     pub(super) n: i64,
     pub(super) occupied: bool,

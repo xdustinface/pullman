@@ -3,6 +3,7 @@
 //! It writes the files a slots pool's lane script writes, by the same rules, so a script
 //! and this runner can share one pool directory, and the host and the boards read both.
 
+pub(super) mod cap;
 mod guard;
 mod lock;
 mod pool;
@@ -17,6 +18,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::machine::Refusal;
 use crate::machine::config::{self, Kind, PoolConfig};
 use crate::{MACHINE_CONFIG, home, state_root};
 
@@ -160,6 +162,27 @@ fn declared_pools() -> Result<Vec<Pool>, String> {
 fn machine_paths() -> Result<(PathBuf, PathBuf), String> {
     let home = home()?;
     Ok((home.join(MACHINE_CONFIG), state_root(&home)))
+}
+
+/// Moves waiter `pid` of the slots pool `cfg` to `priority`, for the host. The error says
+/// whether the request itself was wrong, or the move failed.
+pub(super) fn reprioritize(
+    cfg: PoolConfig,
+    pid: &str,
+    arrival: &str,
+    priority: &str,
+) -> Result<String, Refusal> {
+    let pool = Pool {
+        cfg,
+        source: "from machine.toml",
+    };
+    status::move_waiter(&pool, pid, arrival, priority).map_err(|r| {
+        if r.code == EXIT_USAGE {
+            Refusal::Invalid(r.why)
+        } else {
+            Refusal::Failed(r.why)
+        }
+    })
 }
 
 /// Replaces this process with `command`, returning only when it could not be started.

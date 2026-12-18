@@ -4,6 +4,7 @@
 //! subtree's CPU and memory. Memory double counts shared pages, so it is approximate.
 //! Cost is claimed only from measured CPU, never from which pattern matched.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::Read;
 use std::path::Path;
@@ -319,6 +320,24 @@ pub(super) fn subtree_pids(rows: &[PsRow], root: i64) -> HashSet<i64> {
         }
     }
     out
+}
+
+/// The rows under `root`, inclusive, each child before its parent, so a signal sent in this
+/// order never leaves an orphan that keeps working.
+pub(super) fn deepest_first(rows: &[PsRow], root: i64) -> Vec<&PsRow> {
+    let tree = Tree::new(rows);
+    let mut out: Vec<(usize, &PsRow)> = Vec::new();
+    let mut stack = vec![(root, 0)];
+    let mut seen = HashSet::new();
+    while let Some((pid, depth)) = stack.pop() {
+        if !seen.insert(pid) {
+            continue;
+        }
+        out.extend(tree.by_pid.get(&pid).map(|row| (depth, *row)));
+        stack.extend(tree.children(pid).iter().map(|&child| (child, depth + 1)));
+    }
+    out.sort_by_key(|&(depth, _)| Reverse(depth));
+    out.into_iter().map(|(_, row)| row).collect()
 }
 
 /// Whether any lane is held by a gradle client. Gradle compiles in a detached daemon that no
@@ -920,6 +939,17 @@ mod tests {
   601   600   0.0 2:00:00  0:00.50  1000 sccache rustc -C metadata=unit --out-dir=/t/deps
   junk line
 ";
+
+    #[test]
+    fn a_tree_is_listed_children_before_parents() {
+        let rows = parse_ps(TABLE);
+        let pids: Vec<i64> = deepest_first(&rows, 101).iter().map(|r| r.pid).collect();
+        assert_eq!(pids.last(), Some(&101));
+        let at = |pid| pids.iter().position(|&p| p == pid).unwrap();
+        assert!(at(111) < at(110) && at(201) < at(200) && at(601) < at(600));
+        assert_eq!(pids.len(), 7);
+        assert!(deepest_first(&rows, 999).is_empty());
+    }
 
     #[test]
     fn a_ps_table_parses_with_its_durations() {

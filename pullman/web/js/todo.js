@@ -92,12 +92,13 @@ async function postSetting(change, earlier) {
 /* Saves a board-wide setting, then redraws with `render`. Empty is sent as null,
    the setting's "no preference". `said` replaces the board's message, `undo` replaces
    putting the previous value back, and `extra` is sent along with the setting. `quiet` says
-   nothing when it worked, for a pick that shows on screen at once. */
-async function setBoardSetting(key, value, render, { said, undo, extra, quiet } = {}) {
+   nothing when it worked, for a pick that shows on screen at once. `post` saves it somewhere
+   other than the board, taking and answering what `postSetting` does. */
+async function setBoardSetting(key, value, render, { said, undo, extra, quiet, post = postSetting } = {}) {
   const previous = boardSetting(key) || "";
   const earlier = BOARD_SETTING_HELD.get(key);
   const held = { value: value || null, after: null };
-  held.saved = postSetting({ [key]: held.value, ...extra }, earlier && earlier.saved);
+  held.saved = post({ [key]: held.value, ...extra }, earlier && earlier.saved);
   BOARD_SETTING_HELD.set(key, held);
   render();
   const { ok, message } = await held.saved;
@@ -124,23 +125,62 @@ function boardEditor() {
   return (s.editors || []).find(e => e.id === boardSetting("editor")) || null;
 }
 
-/* How many lanes agents get out of `total`. The reserve comes from the board, so the
-   pool's policy lives in one place. */
-function laneAgents(total) {
+/* The lane pools whose count this page sets: each pool the host keeps for every repo, else
+   the board's own. `key` names a pick while it is saved, `reserve` is the pool's lanes that
+   agents never use, and `kept` marks a board's pool the host keeps while this page is the board's. */
+function lanePools() {
+  const hosted = (HOST_MACHINE && HOST_MACHINE.lanes) || {};
+  if (Object.keys(hosted).length) {
+    return Object.entries(hosted).filter(([, p]) => p.max >= p.min).map(([name, p]) => ({
+      key: `lanes:${name}`, name, host: true, dir: p.dir, max: p.max, min: p.min,
+      saved: p.lanes, reserve: p.lanes - p.agents, others: p.others || [], kept: false }));
+  }
   const s = (STATE && STATE.settings) || {};
-  return Math.max(1, total - ((s.lanes || 0) - (s.lanes_agents || 0)));
+  if (!s.lanes_max) return [];
+  return [{ key: "lanes", name: null, host: false, dir: null, max: s.lanes_max, min: s.lanes_min || 2,
+    saved: s.lanes, reserve: (s.lanes || 0) - (s.lanes_agents || 0), others: [], kept: !!s.lanes_host }];
+}
+
+function lanePool(key) {
+  return lanePools().find(p => p.key === key) || null;
+}
+
+/* The count pool `p` is held to, a pick still being saved first. */
+function laneValue(p) {
+  return Number(boardSetting(p.key) || p.saved);
+}
+
+/* How many lanes agents get out of `total` in pool `p`. The reserve comes from the board or
+   the host, so the pool's policy lives in one place. */
+function laneAgents(total, p) {
+  return Math.max(1, total - p.reserve);
+}
+
+/* The lanes panel's reading of pool `p`: the board's own, or the host's found by directory. */
+function laneData(p) {
+  if (!p.host) return panel("lanes").data || {};
+  const main = machinePanel("lanes");
+  const all = [main.data, ...((machinePanel("lanes_extra").data || []).map(x => x.data))];
+  return all.find(d => d && d.dir === p.dir) || {};
 }
 
 /* The builds standing in the lanes a new count would take, read from the lanes
    panel so the two never disagree. */
-function lanesInTheWay(wanted) {
-  const s = (STATE && STATE.settings) || {};
-  const data = (panel("lanes").data) || {};
-  const agentsNow = s.lanes_agents || 0;
-  const agentsThen = laneAgents(wanted);
-  return (data.slots || []).filter(slot =>
+function lanesInTheWay(wanted, p) {
+  const agentsNow = laneAgents(p.saved, p);
+  const agentsThen = laneAgents(wanted, p);
+  return (laneData(p).slots || []).filter(slot =>
     slot.n > agentsThen && slot.n <= agentsNow && slot.occupied && slot.alive !== false
     && !String(slot.label || "").startsWith("board: lane cap"));
+}
+
+/* A build's worktree, with its repo when it sits under `<repo>/.claude/worktrees/`, since a
+   host's pool holds every repo's builds. */
+function laneOrigin(worktree) {
+  const parts = String(worktree || "").replace(/\/+$/, "").split("/");
+  const tree = parts[parts.length - 1] || "?";
+  const at = parts.indexOf(".claude");
+  return at > 0 ? `${tree} (${parts[at - 1]})` : tree;
 }
 
 /* Whether a lane change still has to be put to the operator. Answered from the
@@ -151,16 +191,44 @@ function laneChangeNeedsAsking(wanted, previous, answered, runningCount) {
   return runningCount > 0;
 }
 
-async function setBoardLanes(value, stop = [], answered = false) {
-  const previous = boardSetting("lanes") || null;
+/* Sets pool `p` to `value` lanes, stopping the builds in lanes `stop`. Lowering it past
+   running builds asks first, unless `answered`. */
+async function setLanes(p, value, stop = [], answered = false) {
+  const previous = laneValue(p);
   const wanted = Number(value);
-  const running = lanesInTheWay(wanted);
-  if (laneChangeNeedsAsking(wanted, Number(previous), answered, running.length)) {
-    askFewerLanes(wanted, running);
+  const running = lanesInTheWay(wanted, p);
+  if (laneChangeNeedsAsking(wanted, previous, answered, running.length)) {
+    askFewerLanes(p, wanted, running);
     return;
   }
-  await setBoardSetting("lanes", wanted, renderSettings,
-    { undo: () => setBoardLanes(previous), extra: { stop } });
+  const post = p.host ? (change, earlier) => postHostLanes(p.name, change[p.key], change.stop, earlier) : postSetting;
+  await setBoardSetting(p.key, wanted, renderSettings, {
+    undo: () => { const now = lanePool(p.key); if (now) setLanes(now, previous); },
+    extra: { stop },
+    post,
+  });
+}
+
+/* Sets a pool the host keeps, for every repo at once. Answers as `postSetting` does. */
+async function postHostLanes(name, lanes, stop, earlier) {
+  await earlier;
+  try {
+    const res = await fetchWithin(`${HOSTED.root}host/api/lanes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pool: name, lanes: Number(lanes), stop: stop || [] }),
+    }, SETTING_TIMEOUT_MS);
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok) {
+      // Drawn at once, since the host's next machine reading can come after the board's poll.
+      const kept = HOST_MACHINE && HOST_MACHINE.lanes && HOST_MACHINE.lanes[name];
+      if (kept) Object.assign(kept, { lanes: body.total, agents: body.agents });
+      return { ok: true, message: body.message || "saved" };
+    }
+    return { ok: false, message: body.error || body.message || `the host refused this (${res.status})` };
+  } catch (err) {
+    return { ok: false, message: `the host could not save that: ${err}` };
+  }
 }
 
 function renderTrash() {

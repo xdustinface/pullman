@@ -395,4 +395,118 @@ done
 expect "read 4 [1, None] ['analyzer', 'build'] True ['terminal'] 0" \
     "with the lanes, the queue, each pool's lane activity, and a person's build in the free reserved lane"
 
+section "the host keeps each machine pool's lane count, for every repo"
+C=$(mktemp -d)
+mkdir -p "$C/cap" "$C/q"
+printf '[[pools]]\nname = "cap"\ndir = "%s"\ntotal = 4\n\n[[pools]]\nname = "q"\ndir = "%s"\ntotal = 1\n' \
+    "$C/cap" "$C/q" >"$MACHINE_TOML"
+# A board's cap already in force, and a run waiting in the one-lane pool.
+sleep 600 &
+BOARD_PID=$!
+sleep 600 &
+WAITER=$!
+printf '%s\n%s\nboard: lane cap 3\n%s\n-\n0\n' "$BOARD_PID" "$(date +%s)" "$C/cap" >"$C/cap/slot-4"
+printf '%s\n1000\nsuite\n0\n/w\nb\n1\nv=2\n1000\n' "$WAITER" >"$C/q/wait-$WAITER"
+out=$(HOST_BIN="$HOST_BIN" C="$C" WAITER="$WAITER" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import json, os, pathlib, subprocess, time, urllib.error, urllib.request
+
+C = pathlib.Path(os.environ["C"])
+lanes_json = pathlib.Path(os.environ["PULLMAN_STATE_ROOT"], ".host", "lanes.json")
+
+
+def start():
+    host = subprocess.Popen([os.environ["HOST_BIN"], "--port", "0", "--no-open"],
+                            stderr=subprocess.PIPE, text=True, env={**os.environ, "PULLMAN_PYTHON": "python3"})
+    base, token = host.stderr.readline().split(" at ", 1)[1].strip().split("/?t=")
+    return host, base, token
+
+
+def call(base, token, path, payload=None, kind="application/json", origin=None):
+    headers = {"X-Board-Token": token}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode()
+        headers["Content-Type"] = kind
+        headers["Origin"] = origin or base
+    req = urllib.request.Request(base + path, data=data, headers=headers, method="POST" if data else "GET")
+    try:
+        with urllib.request.urlopen(req) as res:
+            return res.status, json.loads(res.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read() or b"{}")
+
+
+def holder(n, pool="cap"):
+    try:
+        return (C / pool / f"slot-{n}").read_text().split("\n")[0]
+    except OSError:
+        return None
+
+
+def until(check, what):
+    for _ in range(600):
+        if check():
+            return True
+        time.sleep(0.05)
+    print("timed out:", what)
+    return False
+
+
+host, base, token = start()
+pid = str(host.pid)
+until(lambda: holder(4) == pid, "the host takes over the board's hold")
+cap = call(base, token, "/host/api/machine")[1]["machine"]["lanes"]
+print("adopted", cap["cap"]["lanes"], cap["cap"]["others"], holder(4) == pid, json.loads(lanes_json.read_text()))
+print("listed", sorted(cap), cap["q"]["max"], cap["q"]["min"])
+
+status, answer = call(base, token, "/host/api/lanes", {"pool": "cap", "lanes": 2})
+print("set", status, answer["message"], answer["held"], holder(3) == pid, json.loads(lanes_json.read_text()))
+print("origin", call(base, token, "/host/api/lanes", {"pool": "cap", "lanes": 3}, origin="http://evil.example")[0])
+print("kind", call(base, token, "/host/api/lanes", {"pool": "cap", "lanes": 3}, kind="text/plain")[0])
+print("unknown", call(base, token, "/host/api/lanes", {"pool": "nope", "lanes": 3})[0])
+print("bounds", call(base, token, "/host/api/lanes", {"pool": "cap", "lanes": 9})[0],
+      call(base, token, "/host/api/lanes", {"pool": "q", "lanes": 2})[0])
+print("token", call(base, "wrong", "/host/api/lanes", {"pool": "cap", "lanes": 3})[0])
+
+waiter = os.environ["WAITER"]
+moved = call(base, token, "/host/api/reprioritize", {"pool": "q", "pid": int(waiter), "arrival": 1000, "priority": "high"})
+print("moved", moved[0], moved[1].get("message"), (C / "q" / f"wait-{waiter}").read_text().split("\n")[3])
+stale = call(base, token, "/host/api/reprioritize", {"pool": "q", "pid": int(waiter), "arrival": 999, "priority": "normal"})
+print("cas", stale[0], "not the waiter this call named" in stale[1].get("error", ""))
+
+# As `pm --restart` does: the host is stopped, its holds are left naming a dead pid, and a new one starts.
+host.terminate()
+host.wait(timeout=10)
+print("left", holder(3) == pid, holder(4) == pid)
+host, base, token = start()
+pid = str(host.pid)
+until(lambda: holder(3) == pid and holder(4) == pid, "the next host takes the dead host's holds")
+print("restarted", holder(3) == pid, holder(4) == pid, call(base, token, "/host/api/machine")[1]["machine"]["lanes"]["cap"]["lanes"])
+
+status, answer = call(base, token, "/host/api/lanes", {"pool": "cap", "lanes": 4})
+print("raised", status, holder(3), holder(4), json.loads(lanes_json.read_text()))
+host.terminate()
+host.wait(timeout=10)
+PY
+)
+{ kill "$BOARD_PID" "$WAITER" && wait "$BOARD_PID" "$WAITER"; } 2>/dev/null
+expect "adopted 3 [] True {'pools': {'cap': 3}}" \
+    "a host that starts takes over the cap a board left in force, and stores it as the machine's count"
+expect "listed ['cap', 'q'] 1 2" "every lane pool is listed, a one-lane pool with nothing to hold back"
+expect "set 200 cap: 2 of 4 lanes, 2 for agents [3, 4] True {'pools': {'cap': 2}}" \
+    "setting a count stores it and holds the lanes in the host's name"
+expect "origin 403" "a POST from another origin is refused"
+expect "kind 415" "and one that is not JSON"
+expect "unknown 404" "a pool machine.toml does not declare is not found"
+expect "bounds 400 400" "a count the pool cannot take is refused"
+expect "token 401" "and nothing is set without the host's token"
+expect "moved 200 pid $WAITER reprioritized from normal to high 1" \
+    "a waiter of any machine pool is reordered through the host"
+expect "cas 409 True" "but only the waiter that joined at the time the page showed"
+expect "left True True" "a stopped host leaves its holds behind"
+expect "restarted True True 2" "and the next host takes them back with the stored count, so nothing blocks its start"
+expect "raised 200 None None {'pools': {}}" "raising to the total gives every lane back and stores nothing"
+rm -f "$MACHINE_TOML"
+rm -rf "$C"
+
 finish

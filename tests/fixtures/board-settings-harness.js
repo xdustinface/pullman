@@ -151,8 +151,8 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
 
   openSettings("lanes");
   check("Build lanes shows the count and what agents get",
-    pane().includes("4 of 6 lanes, 3 for agents") && laneAgents(2) === 1, null);
-  askFewerLanes(2, [{ n: 3, occupied: true, label: "cargo-release", worktree: "/w/tenant", since: 1 }]);
+    pane().includes("4 of 6 lanes, 3 for agents") && laneAgents(2, lanePool("lanes")) === 1, null);
+  askFewerLanes(lanePool("lanes"), 2, [{ n: 3, occupied: true, label: "cargo-release", worktree: "/w/tenant", since: 1 }]);
   check("lowering past a running build asks which to stop, under the row",
     pane().includes("Fewer build lanes") && pane().includes("Apply, stopping nothing"), null);
   SETTINGS_FOLD.picks.add(3);

@@ -143,7 +143,7 @@ impl Pool {
 
 /// Whether a lane's holder still runs. A live process that started after the lane was taken
 /// reuses a dead holder's pid, so it is not the holder.
-fn holder_alive(owner: Option<i64>, since: Option<f64>) -> bool {
+pub(super) fn holder_alive(owner: Option<i64>, since: Option<f64>) -> bool {
     if pid_alive(owner) != Some(true) {
         return false;
     }
