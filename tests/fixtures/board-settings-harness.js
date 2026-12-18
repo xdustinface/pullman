@@ -237,7 +237,8 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("the next one shows the board's own value, such as another window's pick", shown() === "day", shown());
 
   await start("day");
-  poll();
+  // Sent past the one-at-a-time guard in `poll`, so two answers can arrive out of order.
+  pollOnce();
   await pick("night");
   await answer(saves[0], saved);
   await answer(polls[1], board("night"));

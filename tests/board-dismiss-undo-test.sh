@@ -155,7 +155,7 @@ fi
 
 grep -qF '&& !REMOVING.has(String(p.number)));' "$HTML" ||
   fail "a removal the board is still carrying out is not hidden from the deck"
-awk '/^async function poll\(\)/,/^\}/' "$HTML" | contains -F 'settleConfirmed(seq)' ||
+awk '/^async function pollOnce\(\)/,/^\}/' "$HTML" | contains -F 'settleConfirmed(seq)' ||
   fail "the poll never hands a confirmed removal back to the board's list, so a card started again stays hidden"
 pass "a removal stays gone while the board ends its sessions"
 

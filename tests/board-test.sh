@@ -4238,6 +4238,37 @@ expect_bar "shown again acme-web cursors" "and comes back with its asks once sho
 expect_bar "went /b/cursors/#pr=88" "opening one shows its repo on that view"
 expect_bar "left cursors true true" "and leaves that repo's last answers for its page"
 
+section "a slow board is asked for its state by one poll at a time"
+POLL_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+const asked = [];
+let answer = null;
+fetchWithin = url => {
+  if (!url.endsWith("api/state")) return Promise.resolve({ ok: false, status: 503 });
+  asked.push(url);
+  return new Promise(r => { answer = r; });
+};
+(async () => {
+  const calls = [poll(), poll(), poll(), poll(), poll()];
+  await settle();
+  console.log("while slow", asked.length);
+  answer({ ok: true, status: 304 });
+  await settle();
+  console.log("queued", asked.length);
+  answer({ ok: true, status: 304 });
+  await Promise.all(calls);
+  console.log("settled", asked.length, POLL_RUNNING, POLL_QUEUED);
+  poll();
+  console.log("again", asked.length);
+})();
+'
+OUT=$(printf '%s' "$POLL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "while slow 1" "five polls while the board is slow send one request"
+expect_bar "queued 2" "and the calls meanwhile share one poll, sent once that request ends"
+expect_bar "settled 2 null null" "every caller is answered, and nothing stays running or queued"
+expect_bar "again 3" "and the next poll asks at once"
+
 section "a repo opened from another repo's page draws what that page had read"
 HANDOFF_JS='
 setInterval = () => 0;
