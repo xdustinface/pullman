@@ -1316,7 +1316,7 @@ const AGENT_WINDOWS = [["5h", "five_hour", "5 hours"], ["wk", "seven_day", "Week
    session's or the account's, counts. Without an account's numbers these are the ones the
    session reported. */
 function agentLimits(v) {
-  const t = now(), data = panel("accounts").data;
+  const t = now(), data = accountsPanel().data;
   const provider = ((data && data.providers) || []).find(p => p.id === v.agent);
   const switched = (provider && provider.switched_at) || 0;
   // A session keeps the account it started on, so one older than the switch is not on `in_use`.
