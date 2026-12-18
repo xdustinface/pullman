@@ -101,11 +101,12 @@ Stop the board with `Ctrl+C`. Your sessions keep running in zmx, and the next bo
 
 ## What you see
 
-With only `[github]` configured, the board has three parts:
+With only `[github]` configured, the board has four parts:
 
 - **The header** names the board, the repo and its trunk, and holds the Settings gear, Ask and New. Settings holds the default model, permission prompts, the editor, build lanes, the theme and the shortcuts.
 - **The merge queue** sorts every open pull request into **Review** (ready for a look) and **In progress** (still moving). A card shows the checks, how far behind trunk the branch is, conflicts and labels. Click a card for the pull request view, with its checks, its commits and the session terminal. The footer of a card is the work session that opened the pull request, and a click there opens that session. **Cards show** picks what the cards and their footers say. With a [coordinator](configuration.md#coordinator), the columns say who has each pull request instead: **Coordinated** or **WIP**. The **Issues** tab beside it lists the repo's issues, with filters and grouping, and opens each one the same way. **Needs you** lists what waits on you, such as a question, an approval or a pull request ready to merge, and a row opens the session that asks. A converge run that stopped on a question opens on its converge session, where you answer it and the run carries on. When that session no longer asks, because it ended or the question was closed, the click has it ask again first.
 - **The Work tab** lists the prompts you saved and the sessions they started, in a column per stage: planning, building, in review, merged, questions and research, and not started. **Columns by** sorts them by when you last opened them instead, or into categories of your own. Add a column, click its name to rename it, describe it or move it, and drag cards between the columns. Claude Haiku files new cards into your categories, never adds one and never moves a card you placed. What it is unsure of stays under **Unsorted**, and **Claude files new cards** turns it off. A card shows what its session asks or said last and every pull request it opened, and **Cards show** picks what else is on it. **What's left?** in a card's ⋯ menu has Claude read the session and list what it left unfinished, each with the words that show it. The box above finds a card by its name, its prompt, the last reply, or the number or title of one of its pull requests.
+- **The status bar** along the bottom of the page has a unit for Claude and one for Codex, each with the account in use and the limit nearest its end. Holding the pointer on a unit shows every limit, and a click opens that provider's accounts to switch between. See [Configuration](configuration.md#accounts). With [`[[pools]]`](configuration.md#pools) or [`[processes]`](configuration.md#processes), the machine shows at its left too: busy lanes, waiting builds and the load, and a click opens the machine drawer.
 
 Which pull requests count as ready depends on the verdict source, `[github] verdict`. By default it is the pull request's GitHub checks on its head commit: all passing is green. See [Configuration](configuration.md#github).
 
@@ -173,7 +174,7 @@ A second board for the same `name` refuses to start, and says which process hold
 
 ## Every repo on one page
 
-This is a preview of one Pullman for every repo on the machine ([#356](https://github.com/xdustinface/pullman/issues/356)). It puts each board under one address, with a bar across the top of the page: the repos at its left, and the Claude account, the machine line and Settings at its right, drawn once for every repo. The button beside the repos opens the one on screen in a window of its own, for another screen. That window keeps the bar. Each repo on the bar shows how many asks wait in it, and Needs you lists every repo's, each row naming its repo. Opening one shows that repo on the pull request or session that asks, and has a converge ask its question again there when it no longer does. A window of one repo lists only its own and counts the others on the bar.
+This is a preview of one Pullman for every repo on the machine ([#356](https://github.com/xdustinface/pullman/issues/356)). It puts each board under one address, with the repos as tabs across the top of the page and Settings at their right. A tab shows its repo's org on the open tab, and on any tab whose repo name another repo shares. ⌘1 to ⌘9 show the repos in the tabs' order in the desktop app, where no browser holds those keys. The button beside the tabs opens the one on screen in a window of its own, for another screen. That window keeps the tabs. Each repo on the bar shows how many asks wait in it, and Needs you lists every repo's, each row naming its repo. Opening one shows that repo on the pull request or session that asks, and has a converge ask its question again there when it no longer does. A window of one repo lists only its own and counts the others on the bar.
 
 ```bash
 pullman host
@@ -185,7 +186,7 @@ The bar shows every repo whose board has run on this machine, found from the `bo
 
 The host is a small Rust program in `pullman/host/`. `pullman host` compiles it the first time, and again after it changes, so it needs Rust and a clone of Pullman. A board started on its own with `pullman` works as before.
 
-The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine line and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
+The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine on the status bar and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).
 
 `pullman lane run` makes a command wait for a free lane of one of the machine's pools, whichever repo it comes from, and runs it there. Pullman's own test suite runs through it once it is built. See [Running a command in a lane](configuration.md#running-a-command-in-a-lane-pullman-lane).
 

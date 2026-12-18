@@ -464,7 +464,8 @@ document.addEventListener("click", ev => {
   }
   const machine = ev.target.closest("[data-machine]");
   if (machine) {
-    showMachine(machine.dataset.machine === "open");
+    // A second press on the bar's unit closes the drawer it opened.
+    showMachine(machine.dataset.machine === "open" && el("panel-machine").hidden);
     return;
   }
   // A Needs you row opens the pull request on the session that asked. One whose session no

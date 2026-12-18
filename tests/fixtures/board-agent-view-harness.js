@@ -5,8 +5,7 @@ const text = html => String(html).replace(/<[^>]+>/g, " ").replace(/&#39;/g, "'"
 const sent = [];
 agentCommand = c => sent.push(c);
 STATE = makeFixture(false);
-// The limits checks below put the accounts back. Elsewhere a session's own reading is what shows.
-const ACCOUNTS = STATE.panels.accounts;
+// The agent view draws no account limits, so these checks leave the accounts out.
 delete STATE.panels.accounts;
 // The same day as the events, so their times carry no date.
 STATE.now = 40000;
@@ -69,8 +68,8 @@ agentEvents([
 ]);
 check("a notice shows in the turn, its text and path link in one wrapper",
   open().includes(pathNotice("warning", "Model set to <code>m2</code> by ", "/a/config.toml", " now.")), open());
-check("Claude's usage is the context of its last request, the cost and its limits, the turn's total left out",
-  text(el("agv-usage").innerHTML) === "Context 25% Weekly 72% Cost $1.50" && /b class="warn"/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
+check("Claude's usage is the context of its last request and the cost, without the turn's total or the plan's limits",
+  text(el("agv-usage").innerHTML) === "Context 25% $1.50", el("agv-usage").innerHTML);
 check("an idle agent says it is ready", text(el("agv-note").innerHTML) === "idle Ready for a message", text(el("agv-note").innerHTML));
 agentEvents([E("notice", { level: "error", text: "lost the connection to /a/agent.sock early", at: 1000 + SEQ + 7200 })]);
 check("a notice between turns shows under the last one, in one wrapper too",
@@ -1421,64 +1420,9 @@ v = mount("codex", [
   E("turn.start", { turn: "w" }), E("message", { turn: "w", item: "uw", role: "user", text: "Test it" }),
   E("usage", { limits: { plan: "pro", five_hour: { used_percentage: 3, resets_at: later + 18000 }, seven_day: { used_percentage: 13, resets_at: later } } }),
   E("turn.end", { turn: "w", status: "completed" })]);
-check("Codex's usage is the context and the plan's limits", text(el("agv-usage").innerHTML) === "Context 10% 5 hours 3% Weekly 13%", el("agv-usage").innerHTML);
+check("Codex's usage is the context alone, since the plan's limits are on the status bar", text(el("agv-usage").innerHTML) === "Context 10%", el("agv-usage").innerHTML);
 check("a Codex turn says how much of the shortest limit it used", agentTurnSpend(v.m.turns[0]) === "5h +4%", agentTurnSpend(v.m.turns[0]));
 check("a turn line counts a window that reset during the turn from the reset", text(open()).includes("5h +3%"), text(open()));
-agentEvents([E("usage", { limits: { five_hour: { used_percentage: 95, resets_at: later }, seven_day: { used_percentage: 100, resets_at: now() - 60 } } })]);
-check("a limit near its end reads as the accounts row reads it, and one past its reset is empty",
-  text(el("agv-usage").innerHTML) === "Context 10% 5 hours 95% Weekly 0%" && /b class="bad"/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
-
-// --- the limits of the account in use --------------------------------------------
-const usageText = () => text(el("agv-usage").innerHTML);
-const limit = (id, label, used_percentage, model = null) => ({ id, label, used_percentage, resets_at: now() + 86400, model });
-const accounts = (agent, limits, updated_at, switched_at = null) => ({ present: true, ok: true, data: { providers: [{ id: agent, label: agent, in_use: "b", switched_at, accounts: [
-  { id: "a", state: "ok", usage: { updated_at, limits: [limit("five_hour", "5 hours", 50)] } },
-  { id: "b", state: "ok", usage: limits && { updated_at, limits } }] }] } });
-SEQ = 0;
-v = mount("claude", [E("usage", { limits: {
-  five_hour: { used_percentage: 30, resets_at: null }, seven_day: { used_percentage: 41, resets_at: null } } })]);
-const weekly = limit("seven_day", "Weekly", 40), fable = limit("seven_day:fable", "Weekly, Fable", 92, "Fable");
-STATE.panels.accounts = accounts("claude", [weekly, fable], 500);
-agentRenderUsage();
-check("an account without a 5 hours limit shows none, and its Fable limit shows beside the session's newer weekly reading",
-  usageText() === "Weekly 41% Fable 92%" && /b class="bad">92%/.test(el("agv-usage").innerHTML), usageText());
-STATE.panels.accounts = accounts("claude", [weekly, fable], 5000);
-agentRenderUsage();
-check("the account's reading counts once it is the newer one", usageText() === "Weekly 40% Fable 92%", usageText());
-check("an account's old numbers are dimmed", /class="bar stale"/.test(el("agv-usage").innerHTML), el("agv-usage").innerHTML);
-STATE.panels.accounts = accounts("claude", [limit("five_hour", "5 hours", 7), weekly], 5000);
-agentRenderUsage();
-check("an account with a 5 hours limit shows it", usageText() === "5 hours 7% Weekly 40%", usageText());
-STATE.panels.accounts = accounts("claude", null, 0);
-agentRenderUsage();
-check("an account not read yet leaves what the session reported", usageText() === "5 hours 30% Weekly 41%", usageText());
-STATE.panels.accounts = accounts("codex", [limit("seven_day", "Weekly", 13)], 5000);
-agentRenderUsage();
-check("a Claude session never shows a Codex account's limits", usageText() === "5 hours 30% Weekly 41%", usageText());
-STATE.panels.accounts = accounts("claude", [limit("five_hour", "5 hours", 80), weekly], 5000);
-const reading = (at, seven_day) => E("usage", { at, limits: {
-  five_hour: { used_percentage: 30, resets_at: null }, seven_day: { used_percentage: seven_day, resets_at: null } } });
-agentEvents([reading(6000, 43)]);
-check("a new weekly reading does not bring back the session's old 5 hours one", usageText() === "5 hours 80% Weekly 43%", usageText());
-agentEvents([E("state", { state: "starting", at: 7000 }), reading(7100, 43)]);
-check("an unchanged reading after a restart is a new one", usageText() === "5 hours 30% Weekly 43%", usageText());
-STATE.panels.accounts = accounts("codex", [limit("seven_day", "Weekly", 13)], 5000);
-mount("codex", []);
-check("a Codex session shows its account's limits before it reports any", usageText() === "Weekly 13%", usageText());
-SEQ = 0;
-STATE.panels.accounts = accounts("claude", [weekly, fable], 500, 2000);
-mount("claude", [E("state", { state: "starting" }), E("usage", { limits: { seven_day: { used_percentage: 95, resets_at: null } } })]);
-check("a session started before the account switch shows only what it reported", usageText() === "Weekly 95%", usageText());
-agentEvents([E("state", { state: "starting", at: 2100 })]);
-check("once started again it shows the new account's limits, not its reading of the old one", usageText() === "Weekly 40% Fable 92%", usageText());
-agentEvents([E("usage", { at: 2200, limits: { seven_day: { used_percentage: 43, resets_at: null } } })]);
-check("and its newer reading of the new account counts", usageText() === "Weekly 43% Fable 92%", usageText());
-SEQ = 0;
-STATE.panels.accounts = accounts("claude", [weekly, fable], 500, 3000);
-mount("claude", [E("state", { state: "starting", at: 1000 }), E("usage", { at: 1100, limits: { seven_day: { used_percentage: 95, resets_at: null } } }),
-  E("state", { state: "starting", at: 2100 })]);
-check("a session left on the previous account does not show its reading from before its last start", usageText() === "", usageText());
-STATE.panels.accounts = ACCOUNTS;
 
 for (const agent of ["claude", "codex"]) {
   openAgentFixture(agent);

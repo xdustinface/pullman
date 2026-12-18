@@ -77,8 +77,8 @@ function startSysbar() {
   if (!HOSTED) return;
   el("deck").classList.add("hosted");
   el("sysbar").hidden = false;
-  // The machine's parts move out of the repo's band, so each is drawn once, above every repo.
-  el("sysmach").append(el("accounts"), el("machinesum"), el("settingsbtn"));
+  // Settings are the machine's, so the gear sits at the end of the repo tabs, above every repo.
+  el("sysbar").append(el("settingsbtn"));
   el("popout").hidden = PINNED;
   if (PINNED) {
     window.name = windowName(HOSTED.name);
@@ -97,6 +97,14 @@ function startSysbar() {
   document.addEventListener("click", ev => { if (!ev.target.closest("#repos-btn, #repo-menu")) closeRepoMenu(); });
   document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeRepoMenu(); });
   el("popout").addEventListener("click", () => popOut(HOSTED.name));
+  // ⌘1 to ⌘9 show the repos in the bar's order, from any view.
+  document.addEventListener("keydown", ev => {
+    const at = REPO_KEYS.findIndex(id => shortcutIs(id, ev));
+    const board = barOrder()[at];
+    if (at < 0 || !board) return;
+    ev.preventDefault();
+    if (board.name !== HOSTED.name) openRepo(board.name);
+  });
   if (shellWindows()) window.addEventListener("focus", () => readShellPopped().then(drawSysbar));
   // Another repo's ask opens that repo, on the view that asks.
   el("b-needs").addEventListener("click", ev => {
@@ -187,7 +195,7 @@ async function readBoards() {
       REPOS_READING = false;
     }
   }
-  REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
+  takeRepoNeeds();
   if (shellWindows()) await readShellPopped();
   drawSysbar();
   if (STATE) renderMergeQueue();
@@ -210,6 +218,13 @@ async function readRepo(name) {
   if (read.state && read.workflow) REPO_READS.set(name, read);
 }
 
+/* Works out each other repo's Needs you from its last answers. It waits for this page's own
+   snapshot, whose clock the ages are drawn by. */
+function takeRepoNeeds() {
+  if (!STATE) return;
+  REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
+}
+
 /* Another repo's Needs you, worked out and drawn by the same code as this repo's, with that
    repo's answers in place of this one's until it returns. Nothing in it waits, so no poll can
    land while they are swapped. */
@@ -217,7 +232,8 @@ function needsOfRepo(name, { state, workflow }) {
   const kept = [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
     WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK];
   try {
-    STATE = state;
+    // The ages keep this page's clock, since the other repo's snapshot can be older or lack one.
+    STATE = { ...state, now: kept[0].now };
     takeWorkflow(workflow);
     // Every card of the repo counts as drawn, since its own page is not here to say which are.
     FOLD_HOSTS = new Set((state.pulls || []).map(p => String(p.number)));
@@ -251,41 +267,70 @@ function knownRepos() {
   return HOST_BOARDS.some(b => b.name === HOSTED.name) ? HOST_BOARDS : [{ name: HOSTED.name, running: true }, ...HOST_BOARDS];
 }
 
-function drawSysbar() {
+/* The repos on the bar, in the order their tabs and their ⌘ digits follow. */
+function barOrder() {
   // The repo on screen stays on its own bar while hidden, since it is the one being shown.
   const boards = knownRepos().filter(b => !b.hidden || b.name === HOSTED.name);
-  const hidden = knownRepos().length - boards.length;
+  // A pinned window leads with its own repo, so the one it shows is always first.
+  return PINNED ? [...boards.filter(b => b.name === HOSTED.name), ...boards.filter(b => b.name !== HOSTED.name)] : boards;
+}
+
+function drawSysbar() {
+  const ordered = barOrder();
+  const hidden = knownRepos().length - ordered.length;
   el("repos-hidden").textContent = hidden ? `+${hidden}` : "";
   el("repos-hidden").hidden = !hidden;
   el("repos-btn").title = `Choose the repos on this bar${hidden ? ` (${hidden} hidden)` : ""}`;
   if (!el("repo-menu").hidden) el("repo-menu").innerHTML = repoMenuHTML();
-  // A pinned window leads with its own repo, so the one it shows is always first.
-  const ordered = PINNED ? [...boards.filter(b => b.name === HOSTED.name), ...boards.filter(b => b.name !== HOSTED.name)] : boards;
   const popped = poppedRepos();
-  const html = ordered.map(b => segment(b, popped)).join("");
+  // A repo name two tabs share gets its org on both, so the two can be told apart.
+  const names = ordered.map(repoText);
+  const clash = new Set(names.filter((n, i) => names.indexOf(n) !== i));
+  const html = ordered.map((b, i) => segment(b, popped, REPO_KEYS[i], clash.has(names[i]))).join("");
   // Drawn on every poll, so a button under the pointer is only replaced when it changed.
   if (html !== SEGS_DRAWN) el("repo-segs").innerHTML = SEGS_DRAWN = html;
 }
 
-function segment(board, popped) {
+/* A repo's `org/repo` on GitHub, as its own board reports it, or "" while that board has not
+   answered, such as when it is stopped. */
+function repoSlug(board) {
+  const state = board.name === HOSTED.name ? STATE : (REPO_READS.get(board.name) || {}).state;
+  const repo = String((state && state.project && state.project.repo) || "");
+  return repo.includes("/") ? repo : "";
+}
+
+/* A repo's name on its tab: the repo half of its `org/repo`, else its board's name. */
+const repoText = board => (repoSlug(board) ? repoSlug(board).split("/")[1] : board.name);
+
+/* One repo's tab: its name, its org under it on the open tab and where `clash` says another tab
+   shares the name, the asks waiting in it and the key that shows it. */
+function segment(board, popped, key, clash) {
   const name = esc(board.name);
+  const slug = repoSlug(board);
+  const org = slug ? esc(slug.split("/")[0]) : "";
+  const here = board.name === HOSTED.name;
   const stopped = board.running ? "" : " stopped";
   const starting = STARTING.has(board.name);
   const { n, stopped: asks } = needCount(board.name);
   const count = n ? `<span class="c${asks ? " warn" : ""}" title="${n} need${n === 1 ? "s" : ""} you">${n}</span>` : "";
-  if (board.name === HOSTED.name) {
-    return PINNED
-      ? `<span class="seg pinned" aria-current="page" title="This window shows only ${name}.">${name}${count}<span class="this">this window</span></span>`
-      : `<span class="seg" aria-current="page">${name}${count}</span>`;
+  const cap = key ? keyLabel(bindingOf(key)) : "";
+  const label = `<span class="tx"><span class="nm">${esc(repoText(board))}</span>`
+    + `${org && (here || clash) ? `<span class="org">${org}</span>` : ""}</span>`;
+  const kbd = cap ? `<span class="kcap" aria-hidden="true">${esc(cap)}</span>` : "";
+  const keyed = tip => (cap ? `${tip} (${cap})` : tip);
+  if (here) {
+    return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" aria-selected="true" aria-current="page"`
+      + ` title="${esc(keyed(PINNED ? `This window shows only ${slug || board.name}` : `${slug || board.name}, on screen`))}">`
+      + `${label}${count}${PINNED ? `<span class="this">this window</span>` : ""}${kbd}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
-  const tip = starting ? `Starting ${name}…`
-    : PINNED ? `Show ${name} in the main window`
-    : away ? `${name} is open in its own window. Click to bring it forward.`
-    : board.running ? `Show ${name}` : `${name} is not running. Opening it starts it.`;
-  return `<button class="seg${PINNED ? " other" : ""}${stopped}" data-repo="${name}" title="${tip}"${starting ? ` aria-busy="true"` : ""}>`
-    + `${name}${count}${starting ? `<span class="note">starting…</span>` : ""}`
-    + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}</button>`;
+  const tip = starting ? `Starting ${slug || board.name}…`
+    : PINNED ? `Show ${slug || board.name} in the main window`
+    : away ? `${slug || board.name} is open in its own window. Click to bring it forward`
+    : board.running ? `Show ${slug || board.name}` : `${slug || board.name} is not running. Opening it starts it`;
+  return `<button class="seg${PINNED ? " other" : ""}${stopped}" role="tab" aria-selected="false" data-repo="${name}" title="${esc(keyed(tip))}"${starting ? ` aria-busy="true"` : ""}>`
+    + `${label}${count}${starting ? `<span class="sw">starting…</span>` : !board.running ? `<span class="sw">stopped</span>` : ""}`
+    + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}</button>`;
 }
 
 function repoMenuHTML() {

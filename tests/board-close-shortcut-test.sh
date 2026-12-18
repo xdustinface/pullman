@@ -38,6 +38,10 @@ shut(); el("palette").hidden = false; el("prview").hidden = false; closeInnermos
 console.log("closed", closed.join(" "));
 shut(); el("panel-machine").hidden = false; el("prview").hidden = false; closed.length = 0; closeInnermostView();
 console.log("drawer", el("panel-machine").hidden, closed.length);
+closeAccounts = () => { closed.push("accounts"); ACCOUNT_OPEN = false; };
+shut(); el("palette").hidden = false; el("settings").hidden = false; ACCOUNT_OPEN = true; closed.length = 0;
+closeInnermostView(true); el("palette").hidden = true; closeInnermostView(true); closeInnermostView(true);
+console.log("accounts", closed.join(" "));
 console.log("ctrl", shortcutIs("close", { key: "w", code: "KeyW", ctrlKey: true }),
   shortcutIs("close", { key: "w", code: "KeyW", metaKey: true }));
 shut(); closed.length = 0; closeInnermostView(); console.log("board", closed.length);
@@ -45,8 +49,10 @@ JS
 )
   printf '%s\n' "$OUT" | contains -xF "closed palette settings runner issueview prview palette" ||
     fail "the close chain does not shut each view, innermost first: $OUT"
-  printf '%s\n' "$OUT" | contains -xF "drawer false 1" ||
-    fail "close shuts the machine drawer under the pull request view rather than the view in front of it: $OUT"
+  printf '%s\n' "$OUT" | contains -xF "drawer true 0" ||
+    fail "close shuts the pull request view under the machine drawer rather than the drawer in front of it: $OUT"
+  printf '%s\n' "$OUT" | contains -xF "accounts palette accounts settings" ||
+    fail "Escape does not close the palette, then the account list, then Settings under them: $OUT"
   printf '%s\n' "$OUT" | contains -xF "ctrl false true" ||
     fail "close answers Ctrl-W, which is delete-word-backwards in the terminal: $OUT"
   printf '%s\n' "$OUT" | contains -xF "board 0" ||

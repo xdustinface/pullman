@@ -366,7 +366,7 @@ services = ["XCBBuildService", "SWBBuildService"]
 
 ## `[accounts]`
 
-The agent accounts on this machine and their limits. Every board shares them, and this is on without the section. The header gets a chip with a line for Claude and one for Codex: the account in use, its fullest limit and when that resets. The chip opens a table of every account to switch between. Settings, Accounts shows each one with its sign-in and every limit its provider reports, such as Claude's weekly Fable limit. Picking an account starts that provider's new sessions on it at once, on every board, and moves running ones over as each comes to rest, in the terminal or the agent view.
+The agent accounts on this machine and their limits. Every board shares them, and this is on without the section. The status bar along the bottom of the page has a box for Claude and one for Codex: the account in use, the limit nearest its end, a model's own limits such as Fable's among them, and a bar segment for every limit. Holding the pointer on a box shows every limit and when it resets, and a click opens a table of that provider's accounts to switch between. Context and the cost of a conversation stay in the agent view. Settings, Accounts shows each one with its sign-in and every limit its provider reports, such as Claude's weekly Fable limit. Picking an account starts that provider's new sessions on it at once, on every board, and moves running ones over as each comes to rest, in the terminal or the agent view.
 
 Accounts are added, signed in again and removed in Settings, Accounts, or with [`pullman accounts`](contract.md#pullman-accounts) in a terminal, not here. The board checks the account in use every 5 minutes and the others every 15.
 
@@ -474,7 +474,7 @@ Every key of the output is optional:
 
 ## The machine's file: `machine.toml`
 
-`pullman host` reads the machine once for every repo, from `~/.config/pullman/machine.toml`. It holds the machine's `[[pools]]` and `[processes]`, with the keys of the board sections above. Under the host, the machine line and the machine drawer show this reading instead of the repo's own board's. Without the file the host reads nothing, and each repo keeps showing its board's reading. `pullman doctor` says whether the host finds the file, which pools it lists and what is wrong with one it cannot read.
+`pullman host` reads the machine once for every repo, from `~/.config/pullman/machine.toml`. It holds the machine's `[[pools]]` and `[processes]`, with the keys of the board sections above. Under the host, the machine on the status bar and the machine drawer show this reading instead of the repo's own board's. Without the file the host reads nothing, and each repo keeps showing its board's reading. `pullman doctor` says whether the host finds the file, which pools it lists and what is wrong with one it cannot read.
 
 ```toml
 [[pools]]

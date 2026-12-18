@@ -2406,7 +2406,7 @@ procs.condition = "calm";
 console.log("calm", line());
 STATE.panels.processes.ts = null;
 console.log("unread", line());
-// The stand-in shows every element, and each of these views sits in front of the drawer.
+// The stand-in shows every element, so every other view is hidden first.
 ["issuedlg", "compose", "catdim", "trashdim", "palette", "settings", "runner", "issueview", "prview"].forEach(id => { el(id).hidden = true; });
 showMachine(true);
 console.log("open", el("panel-machine").hidden, el("machine-scrim").hidden, el("machinesum").getAttribute("aria-expanded"),
@@ -2416,7 +2416,7 @@ console.log("esc", el("panel-machine").hidden, el("machine-scrim").hidden);
 JS
 	}
 	OUT=$(draw_machine)
-	expect "drawn false true" "the machine's summary is drawn in the band"
+	expect "drawn false true" "the machine's summary is drawn in the status bar"
 	if grep -qF 'id="machine-scrim" data-machine="close" hidden' "$PAGE_SRC" &&
 		grep -qF 'id="panel-machine" role="dialog" aria-label="Machine" hidden' "$PAGE_SRC"; then
 		pass "and the panel starts folded"

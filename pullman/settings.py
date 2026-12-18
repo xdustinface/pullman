@@ -299,7 +299,18 @@ def set_palette(value: object) -> str:
 
 # The commands a shortcut can be moved to other keys for. The page's keymap holds
 # their labels and default keys. Only keys moved off their default are stored.
-SHORTCUTS = ("ask", "runpr", "new", "close", "undo", "start", "save", "queue", "settings")
+SHORTCUTS = (
+    "ask",
+    "runpr",
+    "new",
+    "close",
+    "undo",
+    "start",
+    "save",
+    "queue",
+    "settings",
+    *(f"repo{n}" for n in range(1, 10)),
+)
 
 _MODIFIERS = ("mod", "meta", "ctrl", "alt", "shift")
 _KEY = re.compile(

@@ -473,6 +473,8 @@
 
 /* Shared by every palette. */
 :root {
+  /* The status bar's height, which every full-window view stops above. */
+  --sb-h: 36px;
   --r-sm: 6px;
   --r:    10px;
   --r-lg: 14px;
@@ -580,7 +582,7 @@ button { font: inherit; color: inherit; }
   /* One row per in-flow child. The overlays are positioned and take no row. A
      spare `auto` row would drop the columns onto it and scroll the whole page. */
   display: grid; grid-template-rows: auto minmax(0, 1fr);
-  height: 100vh; height: 100dvh; padding: 10px; gap: 10px; overflow: hidden; min-width: 0;
+  height: 100vh; height: 100dvh; padding: 10px 10px calc(var(--sb-h) + 10px); gap: 10px; overflow: hidden; min-width: 0;
   background: radial-gradient(1200px 400px at 50% -12%, var(--accent-wash), transparent 72%), var(--bg);
 }
 
@@ -597,44 +599,43 @@ button { font: inherit; color: inherit; }
 /* Under a host the bar already names the repo on screen. */
 .deck.hosted .ident #proj { display: none; }
 
-/* --- The system bar: one host's repos, then the machine, above every repo's band --- */
+/* --- The system bar: one host's repos as tabs, above every repo's band ---
+   Drawn like the pull request view's tabs: an accent underline on the open one, the asks after the
+   name and the key that shows it at the right. The org is a second line under the name, only on
+   the open tab and where two tabs share a name. Every tab is as tall, so the names line up. */
 .deck.hosted { grid-template-rows: auto auto minmax(0, 1fr); }
 /* Full width at the window's top edge, so it reads as the window's and not the repo's. */
-.sysbar { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 46px;
-  margin: -10px -10px 0; padding: 7px 12px 7px 14px;
+.sysbar { display: flex; align-items: stretch; gap: 4px; min-width: 0;
+  margin: -10px -10px 0; padding: 0 12px 0 14px;
   background: var(--surf2); border-bottom: 1px solid var(--line); }
 .sysbar .sp { flex: 1; min-width: 8px; }
-.segs { display: flex; align-items: stretch; flex: 0 1 auto; min-width: 0; overflow: hidden;
-  border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf2); }
-.seg { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border: 0;
-  border-left: 1px solid var(--line2); background: none; color: var(--ink2);
-  font: inherit; font-size: 12.5px; cursor: pointer; white-space: nowrap; }
-.seg:first-child { border-left: 0; }
-button.seg:hover { background: var(--surf3); }
-.seg[aria-current="page"] { background: var(--accent-wash); color: var(--accent); font-weight: 600; cursor: default; }
-.seg.other { color: var(--mut); padding: 5px 10px; }
-.seg.stopped { color: var(--faint); }
-.seg .away { font-size: 11px; color: var(--faint); }
-.seg .c { font-family: var(--mono); font-size: 11px; line-height: 17px; padding: 0 6px; border-radius: 999px;
-  color: var(--mut); background: var(--surf3); font-weight: 500; }
-.seg .c.warn { color: var(--warn); background: var(--warn-wash); font-weight: 600; }
-.seg.pinned { background: var(--surf); color: var(--ink); }
-.seg.pinned .this, .seg .note { font-size: 11px; font-weight: 400; color: var(--mut); }
-.popbtn { display: inline-grid; place-items: center; padding: 6px 8px; flex: none; }
+.repotabs { display: flex; align-items: stretch; gap: 2px; flex: none; min-width: 0; }
+.seg { box-sizing: border-box; display: inline-flex; align-items: flex-start; height: 46px; padding: 11px 12px 0 14px;
+  margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink2);
+  font: 500 13px var(--ui); white-space: nowrap; cursor: pointer; }
+button.seg:hover { color: var(--ink); border-bottom-color: var(--line2); }
+.seg[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); cursor: default; }
+.seg:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; border-radius: 4px; }
+.seg .tx { display: grid; justify-items: start; text-align: left; line-height: 16px; }
+.seg .org { font-size: 11px; line-height: 14px; font-weight: 400; color: var(--faint); }
+.seg.stopped .nm { color: var(--mut); }
+.seg .c { margin: -1px 0 0 8px; min-width: 20px; padding: 0 7px; text-align: center; border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink2); font: 600 11px/18px var(--ui); }
+.seg .c.warn { background: var(--warn-wash); color: var(--warn); }
+.seg .sw, .seg .this { margin-left: 8px; font-size: 11.5px; line-height: 16px; font-weight: 400; color: var(--faint); }
+.seg .away { margin-left: 6px; font-size: 11px; color: var(--faint); }
+.seg.pinned { color: var(--ink); }
+/* The key that shows the tab, always in sight and quiet, as iTerm2 and Ghostty print it. */
+.seg .kcap { margin: -1px 0 0 12px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px;
+  font: 400 10.5px/16px var(--ui); color: var(--faint); letter-spacing: .02em; }
+.seg[aria-current="page"] .kcap { color: var(--mut); border-color: var(--line2); }
+.popbtn { display: inline-grid; place-items: center; align-self: center; height: 30px; padding: 6px 8px; flex: none; }
 .popbtn svg { width: 15px; height: 15px; display: block; }
-.reposbtn { grid-auto-flow: column; gap: 4px; }
+.reposbtn { grid-auto-flow: column; gap: 4px; margin-left: 6px; }
 .reposbtn .hid { font-family: var(--mono); font-size: 11px; color: var(--faint); }
-.sysmach { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; }
-.sysmach .machinesum { flex: 0 1 auto; min-width: 0; }
-/* One height for everything on the bar, and each account on one line beside the other. */
-.segs, .sysbar .popbtn, .sysmach > * { height: 30px; box-sizing: border-box; }
-/* The repos keep their room. The machine's words give way first. */
-.sysbar .segs, .sysbar .seg { flex: none; }
-.sysmach .acct-chip { height: 100%; padding: 0 10px; }
-.sysmach .acct-chip .lines { display: flex; align-items: center; gap: 14px; }
-.sysmach .acct-chip .ln { display: inline-flex; align-items: center; gap: 6px; }
-.sysmach .acct-chip .ln .bar { width: 34px; }
-.sysmach .acct-chip .ln + .ln { padding-left: 14px; border-left: 1px solid var(--line2); }
+.sysbar #settingsbtn { align-self: center; width: 32px; height: 30px; padding: 0; display: inline-grid; place-items: center;
+  border-color: transparent; background: none; color: var(--mut); }
+.sysbar #settingsbtn:hover { background: var(--surf3); color: var(--ink); }
 
 /* --- The host's own pages: starting a board, a missing link, nothing to show --- */
 .hostpage { max-width: 34rem; margin: 18vh auto 0; padding: 22px 26px; color: var(--ink2); line-height: 1.6;
@@ -656,42 +657,15 @@ button.seg:hover { background: var(--surf3); }
 .acct-offer .plogo.plogo { color: inherit; }
 .plogo.tile { width: 36px; height: 36px; padding: 8px; border-radius: 10px; background: var(--surf3); font-size: 16px; }
 .plogo.tile.claude { background: color-mix(in srgb, var(--claude-mark) 15%, transparent); }
-.acct-chip {
-  display: flex; align-items: center; gap: 12px; padding: 5px 11px;
-  border: 1px solid var(--line2); border-radius: 10px; background: var(--surf2);
-  cursor: pointer; transition: background-color .15s ease, border-color .15s ease;
-}
-.acct-chip:hover { background: var(--surf3); }
-.acct-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-/* A line per provider, whose cells line up with the other's. */
-.acct-chip .lines { display: grid; grid-template-columns: auto auto 34px auto auto; align-items: center; gap: 2px 8px; }
-.acct-chip .ln { display: contents; }
-.acct-chip .ln .plogo { width: 12px; height: 12px; }
-.acct-chip .who { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; text-align: left; font-size: 12px; line-height: 16px;
-  font-weight: 600; color: var(--accent); white-space: nowrap; }
-.acct-chip .ln .pct, .acct-chip .when, .acct-chip .say { font-family: var(--mono); font-size: 11px; color: var(--mut);
-  font-variant-numeric: tabular-nums; white-space: nowrap; }
-.acct-chip .ln .pct { text-align: right; color: var(--ink2); }
-.acct-chip .when, .acct-chip .say { text-align: left; }
-.acct-chip .say { grid-column: span 3; }
-.acct-chip .own { margin-left: 8px; }
-.acct-chip .ln .warn, .acct-chip .ln.stale .pct, .acct-chip .ln.stale .when { color: var(--warn); }
-.acct-chip .ln .bad { color: var(--bad); }
 .accts .soon { font-weight: 600; color: var(--ink); }
 .accts .done { color: var(--ok); }
-.acct-chip .met { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px;
-  color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.acct-chip .met + .met { padding-left: 9px; border-left: 1px solid var(--line2); }
-.acct-chip .caret { font-size: 10px; line-height: 1; color: var(--faint); }
-.acct-chip.open { border-color: color-mix(in srgb, var(--accent) 50%, var(--line2)); background: var(--accent-wash); }
-/* An exhausted active account stalls every session, so it shows on the chip. */
-.acct-chip.out { border-color: color-mix(in srgb, var(--bad) 45%, var(--line2)); background: var(--bad-wash); }
-.acct-chip .ln.out .who { color: var(--bad); }
-.acct-chip .ln.busy .who { color: var(--mut); }
-.acct-chip.failed { border-color: var(--bad); }
-.acct-chip .met.cut { color: var(--bad); }
-.acct-chip .spin { display: inline-grid; place-items: center; color: var(--accent); }
-.acct-chip .spin svg { width: 11px; height: 11px; animation: acct-spin .9s linear infinite; }
+/* Sessions still moving to another account, or cut off by a limit, beside the units. */
+.accts .met { display: flex; align-items: center; padding: 0 12px; border-left: 1px solid var(--line); font-family: var(--mono);
+  font-size: 11px; color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.accts .met.cut { color: var(--bad); }
+.accts .acct-offer { align-self: center; margin: 0 8px; }
+.accts .spin { display: inline-grid; place-items: center; color: var(--accent); }
+.accts .spin svg { width: 11px; height: 11px; animation: acct-spin .9s linear infinite; }
 @keyframes acct-spin { to { transform: rotate(360deg); } }
 
 .acct-pop {
@@ -756,7 +730,7 @@ button.seg:hover { background: var(--surf3); }
 @keyframes acct-landed { 0% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
   100% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 10px transparent; } }
 @media (prefers-reduced-motion: reduce) {
-  .arow.pending::after, .arow.landed, .acct-refresh.spin svg, .acct-chip .spin svg, .acct-spin svg,
+  .arow.pending::after, .arow.landed, .acct-refresh.spin svg, .accts .spin svg, .acct-spin svg,
   .pvterm[data-attaching]::after,
   .agview .cp textarea[data-attaching], .composecard textarea[data-attaching],
   .agopt.own input[data-attaching], .prdesc textarea[data-attaching] { animation: none; }
@@ -930,7 +904,8 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 [hidden] { display: none !important; }
 /* `inset: 0` alone sizes this to the layout viewport, which can be taller than the
    visible one and push the prompt off screen. `100dvh` tracks the visible one. */
-.runner { position: fixed; inset: 0; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+/* Over the page down to the status bar, which stays in sight under every view. */
+.runner { position: fixed; inset: 0 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h)); z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
 .runnerbar { display: flex; align-items: center; gap: 14px; padding: 11px 18px; background: var(--surf); border-bottom: 1px solid var(--line); }
 /* Tabs and buttons never wrap their text. Whole pieces move to a second row instead. */
 #runner > .runnerbar { flex-wrap: wrap; row-gap: 10px; }
@@ -1498,18 +1473,17 @@ div.agworkh:hover { background: none; }
 .agview .cpq { padding: 0 0 8px; display: grid; gap: 3px; }
 .agview #agv-queued { max-height: 30vh; overflow-y: auto; }
 .agview #agv-queued b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.agus { display: inline-flex; align-items: center; gap: 18px; margin-right: 10px; }
-.agus:empty { display: none; }
-.agus .lim { width: 80px; gap: 4px; line-height: 1.2; }
-.agus .lim .t b, .agus .cost > b { font-size: 12px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-.agus .lim .t b.warn { color: var(--warn); } .agus .lim .t b.bad { color: var(--bad); }
-.agus .lim .bar { height: 4px; }
-.agus .lim.cost { width: auto; gap: 0; }
-/* A narrow view keeps the limits and gives up the cost and the key hints. */
+/* Context and the cost, at the right of the session's own line above the message box. */
+.agview .cpstate .agus { display: inline-flex; align-items: center; gap: 14px; flex: none; margin: 0; padding-left: 14px;
+  border-left: 1px solid var(--line); font-size: 11.5px; color: var(--mut); white-space: nowrap; }
+.agview .cpstate .agus:empty { display: none; }
+.agus .ctx { display: inline-flex; align-items: center; gap: 6px; }
+.agus .ctx b, .agus .cost { font-weight: 600; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.agus .ctx b.warn { color: var(--warn); } .agus .ctx b.bad { color: var(--bad); }
+.agus .ctx .bar { position: relative; display: block; width: 40px; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--line2) 70%, transparent); }
+/* A narrow view gives up the key hints. */
 @container (max-width: 1000px) {
-  .agus { gap: 12px; }
-  .agus .lim { width: 72px; }
-  .agus .lim.cost, .agview .cpbar .kbd { display: none; }
+  .agview .cpbar .kbd { display: none; }
 }
 .sk { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 30; padding: 5px; border: 1px solid var(--line2);
   border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); max-height: 50vh; overflow-y: auto; }
@@ -1722,28 +1696,18 @@ div.agworkh:hover { background: none; }
 .main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
   gap: 10px; min-height: 0; min-width: 0; }
 
-/* --- the machine, folded ------------------------------------------------
-   One button in the band: a cell per lane, then the machine's state in words. It opens
-   the full panel as a drawer over the board, so nothing under it moves. */
-/* It takes the band's spare width and cuts its words short, rather than wrapping the band. */
-.machinesum { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: max-content;
-  flex: 1 1 240px; padding: 6px 12px; border: 1px solid var(--line); border-radius: var(--r-sm);
-  background: var(--surf2); color: var(--ink2); font: inherit; font-size: 12.5px; cursor: pointer; }
-.machinesum:hover { border-color: var(--line2); color: var(--ink); }
-.machinesum.bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-wash);
-  color: var(--bad); font-weight: 600; }
-.machinesum .lbl { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
-.machinesum .words { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.machinesum .sep { color: var(--faint); margin: 0 5px; font-weight: 400; }
-.machinesum .more { color: var(--mut); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
-.machinesum .meter { display: inline-flex; gap: 3px; flex: none; }
-.machinesum .meter i { width: 9px; height: 14px; border-radius: 2px; box-sizing: border-box; border: 1.5px solid var(--line2); }
+/* --- the machine drawer ------------------------------------------------
+   The status bar's machine unit opens the full panel as a drawer, so nothing under it moves. */
+.machinesum .meter { display: inline-flex; gap: 2px; flex: none; }
+.machinesum .meter i { width: 6px; height: 12px; border-radius: 1.5px; box-sizing: border-box; border: 1.3px solid var(--line2); }
 .machinesum .meter i.busy, .machinesum .meter i.held { background: var(--accent); border-color: var(--accent); }
 .machinesum .meter i.gone { background: var(--warn); border-color: var(--warn); }
 .machinesum .meter i.wedged { background: var(--bad); border-color: var(--bad); }
 .machinesum .meter i.reserved { border-style: dashed; }
-.mscrim { position: absolute; inset: 0; z-index: 30; background: color-mix(in srgb, var(--ink) 16%, transparent); }
-.mdrawer { position: absolute; z-index: 31; top: 0; bottom: 0; left: 0; width: 400px; max-width: 100%; }
+/* Over every view, up from the bar's machine unit at its left. */
+.mscrim { position: fixed; inset: 0 0 var(--sb-h) 0; z-index: 43; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.mdrawer { position: fixed; z-index: 44; bottom: calc(var(--sb-h) + 6px); left: 8px; width: 460px; max-width: calc(100vw - 16px);
+  height: min(680px, calc(100dvh - 90px)); border-radius: var(--r-lg); box-shadow: var(--shadow-lg); }
 .mdrawer > header .hint { font-size: 11px; color: var(--mut); white-space: nowrap; }
 .panel {
   display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0;
@@ -2288,7 +2252,7 @@ div.agworkh:hover { background: none; }
 
 /* ---- chrome ---- */
 .chrome {
-  position: fixed; right: 12px; bottom: 12px; z-index: 900; display: flex; gap: 5px; padding: 4px;
+  position: fixed; right: 12px; bottom: calc(var(--sb-h) + 12px); z-index: 900; display: flex; gap: 5px; padding: 4px;
   border-radius: 999px; border: 1px solid var(--line);
   background: color-mix(in srgb, var(--surf) 88%, transparent);
   backdrop-filter: blur(8px); box-shadow: var(--shadow); opacity: .48; transition: opacity .16s ease;
@@ -2302,7 +2266,7 @@ div.agworkh:hover { background: none; }
 .chrome button:hover { background: var(--surf3); color: var(--ink); }
 
 .toast {
-  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
+  position: fixed; left: 50%; bottom: calc(var(--sb-h) + 16px); transform: translateX(-50%);
   display: flex; align-items: center; gap: 12px; max-width: 70vw;
   padding: 8px 16px; border-radius: 999px; border: 1px solid var(--line2);
   background: var(--surf); box-shadow: var(--shadow-lg); font-size: 12.5px; z-index: 300;
@@ -3100,3 +3064,95 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .step.t-warn .val, .step.t-run .val { color: var(--warn); } .step.t-idle .val { color: var(--mut); font-weight: 500; }
 .step.t-run .val svg { animation: ckpulse 1.4s ease-in-out infinite; }
 .step.press .val::after { content: "\2192"; margin-left: 1px; font-weight: 500; }
+
+/* --- The status bar: the machine at the left, a unit per AI provider at the right ------------ */
+.statusbar { position: fixed; z-index: 42; left: 0; right: 0; bottom: 0; box-sizing: border-box; height: var(--sb-h); display: flex;
+  align-items: stretch; padding: 0; background: var(--surf2); border-top: 1px solid var(--line); font-size: 12px; color: var(--ink2); }
+.statusbar[hidden] { display: none; }
+.statusbar .sp { flex: 1; min-width: 12px; }
+.sbside { display: flex; align-items: stretch; min-width: 0; }
+.sbmach { flex: 0 1 auto; overflow: hidden; }
+.sbacc { flex: none; }
+
+/* The machine: lanes in numbers, the CPU line, memory only when it is not normal. */
+.machinesum { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; height: 100%; gap: 9px; padding: 0 12px;
+  border: 0; border-right: 1px solid var(--line); background: none; color: var(--ink2); font: inherit; font-size: 12px; cursor: pointer; }
+.machinesum:hover, .machinesum[aria-expanded="true"] { background: var(--surf3); color: var(--ink); }
+.machinesum:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.machinesum > * { flex: none; white-space: nowrap; }
+.machinesum .lanes b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.machinesum .wait { color: var(--mut); }
+.machinesum .wait.none { color: var(--faint); }
+.machinesum .sep { width: 1px; height: 14px; background: var(--line2); }
+.machinesum .cpu { display: inline-flex; align-items: center; gap: 6px; }
+.machinesum .cpu .k { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: var(--faint); }
+.machinesum .cpu b { min-width: 3.4ch; font-weight: 600; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.machinesum .spark { display: block; color: var(--accent); overflow: visible; }
+.machinesum .spark polyline { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+.machinesum .spark .area { fill: currentColor; opacity: .14; }
+.machinesum .cpu.warn .spark, .machinesum .cpu.warn b { color: var(--warn); }
+.machinesum .cpu.bad .spark, .machinesum .cpu.bad b { color: var(--bad); }
+.machinesum .mem { font-weight: 600; }
+.machinesum .mem.warn { color: var(--warn); }
+.machinesum .mem.bad { color: var(--bad); }
+/* Trouble leads, in words, with the unit washed red as the band's machine line was. */
+.machinesum.bad { background: var(--bad-wash); color: var(--ink2); }
+.machinesum.bad:hover { background: color-mix(in srgb, var(--bad) 18%, var(--surf2)); }
+.machinesum .alert { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--bad); font-weight: 600; }
+.machinesum.bad .sep { background: color-mix(in srgb, var(--bad) 35%, var(--line2)); }
+
+/* A provider: one width whatever its numbers, so a new provider only adds a unit. */
+.statusbar .accts { height: 100%; gap: 0; align-items: stretch; }
+.pu { box-sizing: border-box; display: flex; align-items: center; gap: 9px; width: 190px; height: 100%; padding: 0 12px;
+  border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink2); font: inherit; font-size: 12px;
+  text-align: left; cursor: pointer; }
+.pu:hover, .pu.open { background: var(--surf3); }
+.pu:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pu .plogo { width: 14px; height: 14px; }
+/* A provider without a logo: its first letter on a small tile, the size of a logo. */
+.plogo:not(:has(svg)) { width: 16px; height: 16px; border-radius: 4px; background: var(--surf3); color: var(--ink2);
+  font: 700 10px/1 var(--ui); }
+.pu:hover .plogo:not(:has(svg)), .pu.open .plogo:not(:has(svg)) { background: var(--surf); }
+.pu-b { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.pu-t { display: flex; align-items: baseline; gap: 8px; line-height: 14px; }
+.pu .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.pu .lead { flex: none; display: inline-flex; align-items: baseline; gap: 5px; }
+.pu .lead .k { font-size: 11.5px; color: var(--mut); }
+.pu .lead b { font-weight: 650; color: var(--ink); font-variant-numeric: tabular-nums; }
+.pu.warn .lead b { color: var(--warn); }
+.pu.bad .lead b, .pu.bad .lead .k, .pu.bad .say, .pu.out .who { color: var(--bad); }
+.pu.out { background: var(--bad-wash); }
+.pu.busy .who { color: var(--mut); }
+.pu .say { flex: none; color: var(--mut); }
+.pu.stale .pu-s { opacity: .55; }
+.pu-s { display: flex; gap: 3px; height: 4px; }
+.pu-s i { position: relative; flex: 1; overflow: hidden; border-radius: 2px; background: color-mix(in srgb, var(--line2) 75%, transparent); }
+.pu-s.none { display: none; }
+.pu-s i b { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: var(--accent); }
+.pu-s i.warn b { background: var(--warn); }
+.pu-s i.bad b { background: var(--bad); }
+/* Out of width: the account names go, the marks and the numbers stay. */
+.statusbar.tight .pu { width: 124px; }
+.statusbar.tight .pu .who { display: none; }
+.statusbar.tight .machinesum .cpu .k { display: none; }
+/* The account list opens upward from the bar. */
+.statusbar .acct-pop { top: auto; bottom: calc(100% + 6px); max-height: calc(100vh - 90px); }
+
+/* Every limit of one provider, while the pointer rests on its unit. */
+.sbhover { top: auto; width: 310px; max-height: none; padding: 10px 12px 0; z-index: 56; overflow: hidden; pointer-events: none; font-size: 12px; color: var(--ink2); }
+.sbhover .hh { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; }
+.sbhover .hh b { font-size: 12.5px; color: var(--ink); }
+.sbhover .hh .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mut); }
+.sbhover .hh .plan { margin-left: auto; flex: none; padding: 0 7px; border: 1px solid var(--line2); border-radius: 999px;
+  font-size: 11px; line-height: 17px; color: var(--mut); }
+.sbhover .hls { display: grid; grid-template-columns: auto minmax(40px, 1fr) auto auto; gap: 8px 10px; align-items: center; }
+.sbhover .hl { display: contents; }
+.sbhover .hl .k { white-space: nowrap; }
+.sbhover .hl.lead .k { font-weight: 600; color: var(--ink); }
+.sbhover .hl .bar { position: relative; display: block; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--line2) 55%, transparent); }
+.sbhover .hl b { font-weight: 600; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.sbhover .hl b.warn { color: var(--warn); } .sbhover .hl b.bad { color: var(--bad); }
+.sbhover .hl .r { font-size: 11.5px; color: var(--mut); white-space: nowrap; }
+.sbhover .hn { margin: 9px 0 0; font-size: 11.5px; }
+.sbhover .hn.warn { color: var(--warn); } .sbhover .hn.bad { color: var(--bad); }
+.sbhover .hf { margin: 10px -12px 0; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--surf2); font-size: 11px; color: var(--faint); }

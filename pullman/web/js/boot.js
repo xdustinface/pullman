@@ -12,6 +12,7 @@ if (FIXTURE) {
   fixture.src = "js/fixture.js";
   fixture.addEventListener("load", () => {
     FIXTURE_STATE = makeFixture(SCENARIO === "calm");
+    startStatusbar();
     startSysbar();
     // Ages are frozen so two screenshots of the fixture are comparable.
     FETCHED_AT = Date.now() / 1000;
@@ -20,6 +21,7 @@ if (FIXTURE) {
   fixture.addEventListener("error", () => showBootError("the fixture script did not load"));
   document.head.append(fixture);
 } else {
+  startStatusbar();
   startSysbar();
   // A repo opened from another repo's page draws what that page had read, and the poll checks it.
   const handed = takeHandoff();

@@ -105,7 +105,7 @@ function shownSession() {
    requests by id in arrival order, and the latest usage. `sent` is a message the reader
    sent that the agent has not echoed yet, as `{text, at, after}`. */
 function agentFold(events, sent) {
-  const m = { state: "idle", startedAt: 0, turns: [], reqs: {}, order: [], usage: null, limits: null, limitsAt: {}, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [] };
+  const m = { state: "idle", turns: [], reqs: {}, order: [], usage: null, limits: null, cost: null, notes: [], held: [], skills: [], runs: [], tasks: [], queued: [] };
   const tools = {}, msgs = {};
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
@@ -127,7 +127,6 @@ function agentFold(events, sent) {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
       m.state = ev.state;
-      if (ev.state === "starting") m.startedAt = ev.at;
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
@@ -195,13 +194,6 @@ function agentFold(events, sent) {
       const r = m.reqs[ev.request];
       if (r) r.decision = ev.decision;
     } else if (ev.type === "usage") {
-      // A session repeats a window's last reading when only the other one changed, so each has
-      // its own time. The first reading after a start is always a fresh one.
-      for (const [, name] of ev.limits ? AGENT_WINDOWS : []) {
-        const a = m.limits && m.limits[name], b = ev.limits[name];
-        if (b && (!a || m.limitsAt[name] < m.startedAt
-          || a.used_percentage !== b.used_percentage || a.resets_at !== b.resets_at)) m.limitsAt[name] = ev.at;
-      }
       if (ev.limits) m.limits = ev.limits;
       if (ev.limits && t && t.status === "running") t.limits = ev.limits;
       // Only the last request's tokens fill the context. `tokens` counts a whole turn or thread.
@@ -1314,49 +1306,23 @@ function agentAskCard(r) {
 // The limit windows a session reports by their short name and their label, shortest first.
 const AGENT_WINDOWS = [["5h", "five_hour", "5 hours"], ["wk", "seven_day", "Weekly"]];
 
-/* The limits of the account the view's session runs on, a model's own among them, each as
-   `accountView` gives it with `stale`. The account says which limits exist, since a plan can
-   lack one and a session never names a model's own. The newer reading of each limit, the
-   session's or the account's, counts. Without an account's numbers these are the ones the
-   session reported. */
-function agentLimits(v) {
-  const t = now(), data = accountsPanel().data;
-  const provider = ((data && data.providers) || []).find(p => p.id === v.agent);
-  const switched = (provider && provider.switched_at) || 0;
-  // A session keeps the account it started on, so one older than the switch is not on `in_use`.
-  const current = v.m.startedAt >= switched;
-  const account = provider && current && provider.accounts.find(a => a.id === provider.in_use);
-  // After a switch, what it reported before its last start can be an earlier account's.
-  const since = switched ? v.m.startedAt : 0;
-  const live = name => (v.m.limitsAt[name] >= since ? v.m.limits[name] : null);
-  const own = account ? accountView(account, provider.in_use, t) : { limits: [] };
-  if (!own.limits.length) {
-    return AGENT_WINDOWS.filter(([, name]) => live(name))
-      .map(([, name, label]) => ({ key: label, label, ...accountWindow(live(name), t) }));
-  }
-  return own.limits.map(l => live(l.id) && v.m.limitsAt[l.id] > own.updated
-    ? { ...l, ...accountWindow(live(l.id), t) } : { ...l, stale: own.stale });
-}
-
-/* Context used, the plan's limits, then what the conversation cost (Claude). */
+/* How full the context window is, with a short bar, then what the conversation cost (Claude).
+   The account's limits are on the status bar, so the session's line keeps only its own numbers. */
 function agentUsageHTML(v) {
-  const parts = [];
-  const m = v.m, u = m.usage, t = now();
+  const m = v.m, u = m.usage;
+  let html = "";
   if (u && u.window && u.tokens && u.tokens.total != null) {
     const pct = Math.min(100, Math.round(u.tokens.total / u.window * 100));
-    parts.push(limitMeter("Context", pct, "How much of the context window the conversation fills"));
+    const tone = accountTone(pct);
+    const k = n => `${Math.round(n / 1000)}k`;
+    html += `<span class="ctx" title="The conversation fills ${pct}% of the context window: ${k(u.tokens.total)} of ${k(u.window)} tokens">`
+      + `<span class="k">Context</span><b class="${tone}">${pct}%</b><span class="bar"><i class="${tone}" style="width:${pct}%"></i></span></span>`;
   }
-  for (const l of agentLimits(v)) {
-    parts.push(limitMeter(l.key, l.pct, `${l.label} limit${l.at ? `, resets ${resetDay(l.at, t)}` : ""}`, l.stale));
-  }
-  if (m.cost != null) {
-    parts.push(`<div class="lim cost" title="What this conversation has cost"><div class="t"><span>Cost</span></div><b>$${m.cost.toFixed(2)}</b></div>`);
-  }
-  return parts.join("");
+  if (m.cost != null) html += `<span class="cost" title="What this conversation has cost">$${m.cost.toFixed(2)}</span>`;
+  return html;
 }
 
-/* Draws the limits again when the board reads the accounts, since a session at rest has no
-   events to redraw it. */
+/* Draws Context and the cost again on each poll, since a session at rest has no events to redraw it. */
 function agentRenderUsage() {
   if (!AGENT_VIEW || !el("agv-usage")) return;
   const box = el("agv-usage"), html = agentUsageHTML(AGENT_VIEW);
@@ -1407,7 +1373,7 @@ function mountAgentView(host, opts) {
     <div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
     <div class="agdock"><div class="agcol">
       <div class="agtasks" id="agv-tasks" hidden></div>
-      <div class="cpstate"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span></div>
+      <div class="cpstate"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span><span class="agus" id="agv-usage"></span></div>
       <div class="cp" id="agv-cp">
         <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing. It restarts by itself once it is idle and the board runs the current code.
           <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops.">Restart</button></div></div>
@@ -1421,7 +1387,6 @@ function mountAgentView(host, opts) {
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
           <button class="attachbtn" data-agact="attach" title="Attach a file at the cursor" aria-label="Attach a file">${CLIP_SVG}</button>
           <span class="sp"></span>
-          <span class="agus" id="agv-usage"></span>
           <span class="cpacts"><button class="rbtn tiny" id="agv-bg" data-agact="background" hidden>Background ${agentKeycap(keyLabel("ctrl+b"))}</button>
           <button class="rbtn tiny stop" id="agv-stop" data-agact="interrupt">Interrupt ${agentKeycap("esc")}</button>
           <button class="rbtn tiny go" id="agv-send" data-agact="send">Send</button></span>

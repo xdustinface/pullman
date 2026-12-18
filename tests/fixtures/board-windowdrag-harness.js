@@ -2,7 +2,7 @@
 // stand-in elements, so no browser is involved.
 //
 // The board's bars move the native window, but only where nothing else wants
-// the press: a button, a picker or the accounts chip in the band must keep
+// the press: a button or a picker in the band must keep
 // their own clicks, and a press outside the bars is the page's.
 class Element {
   constructor(tag, classes, parent, top) {
@@ -35,8 +35,6 @@ const ident = new Element("div", ["ident"], band);
 const title = new Element("b", [], ident);
 const button = new Element("button", ["runnerbtn"], band);
 const picker = new Element("select", ["rbtn"], band);
-const accts = new Element("div", ["accts"], band);
-const chip = new Element("span", ["acct-chip"], accts);
 const card = new Element("div", ["card"], deck);
 const runner = new Element("div", ["runner"]);
 const runnerbar = new Element("div", ["runnerbar"], runner, 28);
@@ -48,7 +46,6 @@ check("an empty stretch of the band moves the window", startsWindowDrag(press(ba
 check("and so does the board's name in it, as a title would", startsWindowDrag(press(title)), true);
 check("a button in the band keeps its click", startsWindowDrag(press(button)), false);
 check("a picker in the band keeps its click", startsWindowDrag(press(picker)), false);
-check("the accounts chip keeps its click", startsWindowDrag(press(chip)), false);
 check("the top bar of the runner and pull-request views moves the window", startsWindowDrag(press(label)), true);
 check("a tab in that bar keeps its click", startsWindowDrag(press(tab)), false);
 check("a press outside the bars is the page's own", startsWindowDrag(press(card)), false);

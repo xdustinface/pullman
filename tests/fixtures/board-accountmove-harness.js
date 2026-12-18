@@ -1,4 +1,4 @@
-// Drives the page's `accountMoveText()`, `accountWatchText()`, `accountChip()`, `accountPanel()`
+// Drives the page's `accountMoveText()`, `accountWatchText()`, `accountExtras()`, `accountUnit()`, `accountPanel()`
 // and `placeAccounts()`, loaded by load-page.js.
 //
 // A session the move settled as done (it exited, or ran no Claude) never reads
@@ -32,7 +32,7 @@ check("a revived session that did not take the prompt it was sent is named",
   got.line.includes("1 restarted but did not take the prompt it was sent, so it waits for one.")
     && got.tip.includes("rocket-pr-3: restarted, but the prompt it was sent did not land"), got.line + " | " + got.tip);
 
-// What to do about usage limits, in the chip and the panel.
+// What to do about usage limits, on the status bar and in the list.
 const limit = (label, pct, model = null) => ({ id: label, label, used_percentage: pct, resets_at: null, model });
 const view = (id, email, limits, extra = {}) => accountView(
   { id, email, state: "ok", usage: { updated_at: 1000, limits }, ...extra }, "claude", 1000);
@@ -66,14 +66,13 @@ check("the cut-off sessions are counted, with each one's move state",
 ACCOUNT_WATCH = { offers: [offer], cut_off: { "rocket-pr-1": "waiting to move" } };
 const provider = (id, label, vs) => ({ id, label, views: vs.map(v => ({ ...v, provider: id, vendor: label })) });
 const claude = provider("claude", "Claude", views);
-const chip = accountChip([claude], false, 1000);
-check("the chip counts the cut-off sessions and marks itself",
-  chip.includes(`<span class="met cut">1 cut off</span>`) && /class="acct-chip[^"]* out/.test(chip)
-    && chip.includes("rocket-pr-1: waiting to move"), chip);
-check("and shows a model's own limit once it runs low", /40%<.*Fable 93%</.test(chip), chip);
-check("the offer is a button beside the chip", /<button[^>]*acct-offer[^>]*data-to="claude-1".*Switch to two<\/button>/.test(chip), chip);
+const extras = accountExtras([claude]);
+check("the bar counts the cut-off sessions beside the units",
+  extras.html.includes(`<span class="met cut" title="rocket-pr-1: waiting to move">1 cut off</span>`), extras.html);
+check("the offer is a button beside the units", /<button[^>]*acct-offer[^>]*data-to="claude-1".*Switch to two<\/button>/.test(extras.html), extras.html);
+check("and marks the unit of the provider it is about", extras.alert.has("claude") && /class="pu [^"]*out/.test(accountUnit(claude, 1000, true)));
 ACCOUNT_SWITCH = { to: "claude-1", failed: null };
-check("and goes while a switch is under way", !accountChip([claude], false, 1000).includes("acct-offer"));
+check("and goes while a switch is under way", !accountExtras([claude]).html.includes("acct-offer"));
 ACCOUNT_SWITCH = null;
 const panelHTML = accountPanel([claude], 1000);
 check("the list says why, and leads to the accounts in Settings",
@@ -83,33 +82,39 @@ check("and keeps a limit column when no account has a limit, since `repeat(0)` i
   unread.includes('style="--limits:1"'), unread);
 const both = [...views.map(v => ({ ...v, vendor: "Claude" })),
   { ...view("codex", "one@example.com", [limit("Weekly", 95)]), vendor: "Codex" }, { ...view("codex-1", "three@example.com", []), vendor: "Codex" }];
-watch = accountWatchText({ offers: [offer, { provider: "codex", in_use: "codex", why: "it used 95% of its weekly limit", model: null, account: "codex-1" }], cut_off: {} }, both);
+const codexOffer = { provider: "codex", in_use: "codex", why: "it used 95% of its weekly limit", model: null, account: "codex-1" };
+watch = accountWatchText({ offers: [offer, codexOffer], cut_off: {} }, both);
 check("each provider gets its own offer, which says whose account it is about",
   watch.lines[0].startsWith("Claude, one@example.com used ") && watch.lines[1].startsWith("Codex, one@example.com used ")
     && watch.offers.map(o => o.to.id).join() === "claude-1,codex-1", JSON.stringify(watch));
+ACCOUNT_WATCH = { offers: [offer, codexOffer], cut_off: {} };
+const claudeList = accountPanel([claude], 1000);
+check("a provider's list says only what is about its own accounts",
+  claudeList.includes("one@example.com used 93%") && !claudeList.includes("95%") && !claudeList.includes("the account in use"),
+  claudeList);
 
-// The chip has a line per provider, so neither hides the other.
+// A unit per provider, so neither hides the other.
 const codexView = extra => ({ ...view("codex", "three@example.com", [limit("Weekly", 6)], extra), active: true });
-const line = (p, alert = false) => accountLine(p, 1000, alert);
+const unit = (p, alert = false) => accountUnit(p, 1000, alert, false);
+const out = html => /class="pu [^"]*\bout\b/.test(html);
 ACCOUNT_WATCH = null;
 const codex = provider("codex", "Codex", [codexView()]);
-const pair = accountChip([claude, codex], false, 1000);
-check("the chip names the account in use of every provider", (pair.match(/class="ln/g) || []).length === 2
-  && />one<.*>40%<.*>three<.*>6%</.test(pair) && pair.includes("Codex sessions run on three@example.com"), pair);
-check("and is calm while both have room", !/class="acct-chip[^"]* out/.test(pair), pair);
-check("a spent or signed out account marks its own line alone",
-  line(provider("codex", "Codex", [{ ...codexView({ state: "signed_out" }) }])).html.includes("signed out") && line(codex, true).out && !line(claude).out);
-const shut = accountChip([claude, provider("codex", "Codex", [codexView({ state: "signed_out" })])], false, 1000);
-check("and the chip with it", /class="acct-chip[^"]* out/.test(shut) && shut.match(/class="ln out"/g).length === 1, shut);
-check("an account nothing was read for says so", line(provider("codex", "Codex", [codexView({ usage: null })])).html.includes("no numbers yet"));
+check("a unit names the account in use and leads with the limit nearest its end, a model's own among them",
+  />one<.*>Fable<\/span><b>93%<\/b>/.test(unit(claude)), unit(claude));
+check("with a segment per limit", (unit(claude).match(/<i class=/g) || []).length === 2, unit(claude));
+check("and is calm while the account has room", !out(unit(codex)) && />three<.*>Week<\/span><b>6%<\/b>/.test(unit(codex)), unit(codex));
+const shut = unit(provider("codex", "Codex", [codexView({ state: "signed_out" })]));
+check("a spent or signed out account marks its own unit alone", shut.includes("signed out") && out(shut) && !out(unit(claude)), shut);
+check("an account nothing was read for says so", unit(provider("codex", "Codex", [codexView({ usage: null })])).includes("no numbers yet"));
+check("a unit spins while the accounts are read", accountUnit(codex, 1000, false, true).includes('class="spin"'));
 ACCOUNT_SWITCH = { to: "claude-1", failed: null };
-check("a switch shows on its own provider's line",
-  line(claude).html.includes("switching…") && line(claude).html.includes(">two<") && !line(codex).html.includes("switching"));
+check("a switch shows on its own provider's unit",
+  unit(claude).includes("switching…") && unit(claude).includes(">two<") && !unit(codex).includes("switching"));
 ACCOUNT_SWITCH = null;
 
 const pop = { style: {}, getBoundingClientRect: () => ({ width: 554 }) };
 Object.assign(el("accounts"), { querySelector: () => pop, getBoundingClientRect: () => ({ left: 478 }) });
-for (const [name, width, left] of [["the list opens under the chip when it fits", 1440, "0px"],
+for (const [name, width, left] of [["the list opens at the accounts' left edge when it fits", 1440, "0px"],
   ["and moves left in a narrow window, to keep its last column in view", 1000, "-40px"],
   ["but never past the window's left edge", 560, "-470px"]]) {
   innerWidth = width;
