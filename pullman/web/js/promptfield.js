@@ -165,6 +165,9 @@ function textRowTops(field, points) {
     // The character after the caret says its row, since the browser draws a caret where a line
     // wraps on the lower one. The last character says it at the end.
     const from = p < size ? p : Math.max(0, p - 1), range = field.rangeOf(from, from + 1);
+    // Both ends fall after a chip that ends the text, and an empty range has no box.
+    const chip = range.collapsed && range.startContainer.childNodes[range.startOffset - 1];
+    if (chip) range.selectNode(chip);
     const box = range.getBoundingClientRect();
     return Math.floor((box.top + box.bottom) / 2 / line);
   });
