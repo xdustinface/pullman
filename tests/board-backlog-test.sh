@@ -346,9 +346,10 @@ echo
 echo "== a driven session takes its top prompt by itself after a completed turn =="
 out=$(py "
 import time
-import pullman.actions.common
+import types
 import pullman.actions.work as work
-from pullman import backlog
+from pullman import backlog, server
+from pullman.actions.common import ActionResult
 
 class Driver:
     def __init__(self): self.now, self.sent = 'idle', []
@@ -428,6 +429,22 @@ print('send-now', auto.due(s))
 settle()
 print('send-now-alone', drivers.driver.sent[2:])
 
+board = types.SimpleNamespace(snapshot=lambda: {}, github=None, forget_sessions=lambda: None,
+    cfg=types.SimpleNamespace(repo_root=None, actions=None, coordinator=None, github=None))
+handler = types.SimpleNamespace(_pull_worktree=lambda *_: None, _reply=lambda *_: None,
+    server=types.SimpleNamespace(board=board, autosend=auto,
+        drivers=types.SimpleNamespace(describe=lambda name: {'view': 'agent'})))
+waits = []
+def pressed(root, payload, **_):
+    waits.append((payload['action'], auto.due(s) is not None))
+    return ActionResult(True, 0, '', ['rocket-pr-9'])
+server.session_action = pressed
+for action in ('open', 'rebase', 'merge'):
+    auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+    server.BoardHandler._session(handler, {'pr': '9', 'action': action})
+auto.cancel(s)
+print('buttons', waits)
+
 for i in backlog.load(s)['items']:
     backlog.remove(s, i['id'])
 auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
@@ -465,6 +482,8 @@ echo "$out" | contains "^send-now None" \
     && pass "Send now during the wait stops it" || fail "send now: $out"
 [ "$(echo "$out" | sed -n '/^send-now-alone/p')" = "send-now-alone ['second-and-a-half']" ] \
     && pass "so only the prompt sent by hand goes" || fail "send now alone: $out"
+[ "$(echo "$out" | sed -n '/^buttons/p')" = "buttons [('open', True), ('rebase', False), ('merge', False)]" ] \
+    && pass "Rebase and Merge stop the wait before they type, and opening the session keeps it" || fail "buttons: $out"
 echo "$out" | contains "^empty None" \
     && pass "an empty queue has nothing to wait for" || fail "empty: $out"
 

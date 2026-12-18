@@ -692,6 +692,9 @@ class BoardHandler(BaseHTTPRequestHandler):
         if number and board.github is not None and not find_pull(pulls, number):
             board.cache.expire("github")
         drivers = self.server.drivers
+        # These can type into the main session, which starts a turn the wait must not send into.
+        if payload.get("action") in ("rebase", "merge"):
+            self.server.autosend.cancel(f"pr-{number}")
         result = session_action(
             board.cfg.repo_root,
             payload,
