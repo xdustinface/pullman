@@ -4272,6 +4272,41 @@ expect_bar "shown again acme-web cursors" "and comes back with its asks once sho
 expect_bar "went /b/cursors/#pr=88" "opening one shows its repo on that view"
 expect_bar "left cursors true true" "and leaves that repo's last answers for its page"
 
+section "the other repos are read one at a time, never stacked"
+REPOS_JS='
+setInterval = () => 0;
+const settle = () => new Promise(r => setTimeout(r, 0));
+const asked = [];
+const waiting = [];
+fetchWithin = url => {
+  asked.push(url.replace(/^.*\/(b\/[^/]+|host)\/api\//, "$1:"));
+  if (url.endsWith("host/api/boards")) return Promise.resolve({ ok: true, json: async () => ({ boards: [
+    { name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: true }] }) });
+  return new Promise(r => waiting.push(r));
+};
+const answer = async () => {
+  waiting.shift()({ ok: true, status: 200, headers: { get: () => "\"t\"" }, json: async () => ({}) });
+  await settle();
+};
+(async () => {
+  const first = readBoards();
+  await settle();
+  console.log("first", asked.join(" "));
+  asked.length = 0;
+  await readBoards();
+  console.log("over it", asked.join(" "));
+  asked.length = 0;
+  for (let i = 0; i < 4; i++) await answer();
+  await first;
+  console.log("in turn", asked.join(" "), REPOS_READING, waiting.length);
+})();
+'
+OUT=$(printf '%s' "$REPOS_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
+expect_bar "first host:boards b/acme-web:state" "a round reads the host's list, then one repo's state at a time"
+expect_bar "over it host:boards" "a round while one still runs reads only the host's list, so reads never stack"
+expect_bar "in turn b/acme-web:workflow b/sandbox:state b/sandbox:workflow false 0" \
+    "the running round reads each repo in turn, then ends"
+
 section "a slow board is asked for its state by one poll at a time"
 POLL_JS='
 setInterval = () => 0;

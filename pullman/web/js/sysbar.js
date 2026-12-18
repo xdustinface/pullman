@@ -26,6 +26,8 @@ let HOST_BOARDS = [];
 let SEGS_DRAWN = "";
 // Each other running repo's last answers through the host: `{ state, workflow, tags }`.
 const REPO_READS = new Map();
+// Whether a round of reads of the other repos is still running.
+let REPOS_READING = false;
 // Each other repo's Needs you, each item with its row drawn while that repo's answers were in place.
 let REPO_NEEDS = new Map();
 
@@ -150,8 +152,15 @@ async function readBoards() {
     for (const [name, read] of Object.entries((FIXTURE_STATE && FIXTURE_STATE.host_repos) || {})) {
       if (others.includes(name)) REPO_READS.set(name, read);
     }
-  } else {
-    await Promise.all(others.map(readRepo));
+  } else if (!REPOS_READING) {
+    // One repo at a time, and no round over one still running, so a slow board never stacks
+    // reads on the page's own connections. The host's list above stays fresh every round.
+    REPOS_READING = true;
+    try {
+      for (const name of others) await readRepo(name);
+    } finally {
+      REPOS_READING = false;
+    }
   }
   REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
   if (shellWindows()) await readShellPopped();
