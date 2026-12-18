@@ -70,7 +70,7 @@ const CHIP_IMAGE_SVG = chipSvg(`<rect x="2" y="3" width="12" height="10" rx="1.2
 
 // Only what the board stored can be shown. It serves no file from anywhere else.
 const showsImage = path => !FIXTURE && DROP_PATH_RE.test(path) && CHIP_IMAGE_RE.test(path);
-const dropUrl = path => `/api/drop?${new URLSearchParams({ path })}`;
+const dropUrl = path => `${API}drop?${new URLSearchParams({ path })}`;
 const chipIcon = name => (CHIP_IMAGE_RE.test(name) ? CHIP_IMAGE_SVG : CHIP_FILE_SVG);
 
 /* The inside of a chip. A long name is cut in the middle, since its end tells two files apart. */
@@ -579,7 +579,7 @@ const FILE_LOOKS = new Map();
 async function fileLook(path) {
   if (FIXTURE || !DROP_PATH_RE.test(path)) return null;
   if (!FILE_LOOKS.has(path)) {
-    const res = await fetch(`/api/drop/look?${new URLSearchParams({ path })}`).catch(() => null);
+    const res = await fetch(`${API}drop/look?${new URLSearchParams({ path })}`).catch(() => null);
     if (!res) return null;
     FILE_LOOKS.set(path, res.ok ? await res.json() : { gone: true });
   }
