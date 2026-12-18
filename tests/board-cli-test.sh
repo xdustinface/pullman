@@ -989,6 +989,21 @@ out="$(cd "$REPO" && PULLMAN_HOST_BINARY="$T/host-stub" pullman host --port 9001
     [ -x "$(sed -n 2p "$T/host-ran")" ] &&
     pass "pullman host runs the host with its options, and the interpreter boards start on" ||
     fail "pullman host: $out / $(cat "$T/host-ran" 2>/dev/null)"
+out="$(cd "$REPO" && PATH="$NO_CARGO" pullman lane status 2>&1)"
+[ $? = 1 ] && printf '%s' "$out" | contains -F "cannot build the host: Rust is not installed" &&
+    pass "without cargo pullman lane refuses, and says why" || fail "lane without cargo: $out"
+cat >"$T/lane-stub" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" "\$\$" >"$T/lane-ran"
+EOF
+chmod +x "$T/lane-stub"
+(cd "$REPO" && PULLMAN_LANE_BINARY="$T/lane-stub" exec python3 "$BOARD" lane run --pool test -- echo --pool x) &
+lane_caller=$!
+wait "$lane_caller"
+[ "$(sed -n 1p "$T/lane-ran" 2>/dev/null)" = "run --pool test -- echo --pool x" ] &&
+    [ "$(sed -n 2p "$T/lane-ran")" = "$lane_caller" ] &&
+    pass "pullman lane hands every word to pullman-lane, in its own process" ||
+    fail "pullman lane: $(cat "$T/lane-ran" 2>/dev/null)"
 
 export PATH="$APPBIN:$PATH"
 touch "$T/no-tauri"

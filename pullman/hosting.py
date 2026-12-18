@@ -1,7 +1,7 @@
-"""`pullman host`: every repo's board on one page.
+"""`pullman host`, every repo's board on one page, and `pullman lane`, a command run in a lane.
 
-The host is the Rust program in `host/`, compiled with cargo the first time it runs and again
-whenever its code changed. It needs a clone of Pullman and Rust, as the desktop app does.
+Both are Rust programs of the crate in `host/`, compiled with cargo the first time one runs and
+again whenever its code changed. They need a clone of Pullman and Rust, as the desktop app does.
 """
 
 from __future__ import annotations
@@ -15,8 +15,10 @@ from pathlib import Path
 from . import desktop, platforms
 
 MANIFEST = Path(__file__).resolve().parent / "host" / "Cargo.toml"
-# Tests point this at a stub, so no test of the command compiles the host.
-BINARY_ENV = "PULLMAN_HOST_BINARY"
+HOST = "pullman-host"
+LANE = "pullman-lane"
+# Tests point these at a stub, so no test of a command compiles the crate.
+BINARY_ENVS = {HOST: "PULLMAN_HOST_BINARY", LANE: "PULLMAN_LANE_BINARY"}
 
 
 def add_parser(sub: argparse._SubParsersAction) -> None:
@@ -28,7 +30,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    binary = os.environ.get(BINARY_ENV) or _build()
+    binary = _binary(HOST)
     if not binary:
         return 1
     argv = [str(binary)]
@@ -47,6 +49,19 @@ def run(args: argparse.Namespace) -> int:
     return 1
 
 
+def run_lane(argv: list[str]) -> int:
+    """Runs `pullman-lane` with `argv`, the words after `pullman lane`."""
+    binary = _binary(LANE)
+    if not binary:
+        return 1
+    try:
+        # Replaces this process, so the queue ticket and the lane name the runner's own pid.
+        os.execv(binary, [binary, *argv])  # noqa: S606 - the runner this clone builds
+    except OSError as exc:
+        _say(f"cannot run {binary}: {exc}")
+    return 1
+
+
 def problem() -> str | None:
     """Why this machine cannot build the host, or None when it can."""
     if not (platforms.is_darwin() or platforms.is_linux()):
@@ -56,8 +71,12 @@ def problem() -> str | None:
     return desktop.rust_problem()
 
 
-def _build() -> str | None:
-    """Compiles the host if its code changed, and returns the program's path."""
+def _binary(name: str) -> str | None:
+    """Returns the path of the crate's program `name`, compiling the crate if its code changed."""
+    return os.environ.get(BINARY_ENVS[name]) or _build(name)
+
+
+def _build(name: str) -> str | None:
     if why := problem():
         _say(f"cannot build the host: {why}")
         return None
@@ -72,7 +91,7 @@ def _build() -> str | None:
     if proc.returncode != 0:
         _say(f"the host did not compile (exit {proc.returncode})")
         return None
-    return str(MANIFEST.parent / "target" / "release" / "pullman-host")
+    return str(MANIFEST.parent / "target" / "release" / name)
 
 
 def _say(message: str) -> None:

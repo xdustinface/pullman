@@ -3,6 +3,8 @@
 
 use std::collections::HashSet;
 use std::fs;
+#[cfg(target_os = "macos")]
+use std::mem;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 #[cfg(target_os = "macos")]
@@ -106,6 +108,44 @@ pub(super) fn cores() -> i64 {
     (unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) } as i64).max(1)
 }
 
+/// When process `pid` started, in epoch seconds, or None when the system cannot say.
+pub(super) fn process_start(pid: i64) -> Option<f64> {
+    let pid = libc::pid_t::try_from(pid).ok().filter(|&p| p > 0)?;
+    if cfg!(target_os = "linux") {
+        linux_start(pid)
+    } else {
+        darwin_start(pid)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn darwin_start(pid: libc::pid_t) -> Option<f64> {
+    let mut info: libc::proc_bsdinfo = unsafe { mem::zeroed() };
+    let size = libc::c_int::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+    let read =
+        unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    (read == size).then(|| info.pbi_start_tvsec as f64 + info.pbi_start_tvusec as f64 / 1e6)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn darwin_start(_pid: libc::pid_t) -> Option<f64> {
+    None
+}
+
+/// Reads the start from `/proc`: clock ticks after boot, in the field after the command.
+fn linux_start(pid: libc::pid_t) -> Option<f64> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The command is in parentheses and may hold spaces, so fields count from its end.
+    let after = &stat[stat.rfind(')')? + 1..];
+    let ticks: f64 = after.split_whitespace().nth(19)?.parse().ok()?;
+    let boot: f64 = fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())?;
+    let per_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    (per_second > 0).then(|| boot + ticks / per_second as f64)
+}
+
 /// The parent pids a process has once whatever started it has exited.
 ///
 /// On macOS that is launchd. On Linux an orphan goes to the nearest subreaper, which in a
@@ -130,6 +170,9 @@ pub(super) fn orphan_parents(rows: &[PsRow]) -> HashSet<i64> {
 
 #[cfg(test)]
 mod tests {
+    use std::process;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
     use super::*;
 
     #[test]
@@ -153,5 +196,17 @@ mod tests {
         assert!(load().is_some());
         assert!(cores() >= 1);
         assert!(memory_pressure().is_none_or(|p| pressure_rank(Some(p)) > 0));
+    }
+
+    #[test]
+    fn a_process_started_before_now_and_a_missing_one_has_no_start() {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        let mine = process_start(i64::from(process::id())).unwrap();
+        assert!(mine <= now && mine > now - 3600.0, "{mine} vs {now}");
+        assert_eq!(process_start(0), None);
+        assert_eq!(process_start(i64::from(i32::MAX)), None);
     }
 }

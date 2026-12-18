@@ -14,6 +14,10 @@ path = "src/lib.rs"
 name = "pullman-host"
 path = "src/main.rs"
 
+[[bin]]
+name = "pullman-lane"
+path = "src/lane_main.rs"
+
 [dependencies]
 bytes = "1"
 getrandom = "0.3"
