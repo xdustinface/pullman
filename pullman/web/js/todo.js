@@ -538,7 +538,7 @@ const COMPOSE_CMD_ACTS = {
     el("todo-prompt").focus();
   },
   repo(name) {
-    pickComposeRepo(name);
+    if (name !== (COMPOSE_REPO || HOSTED.name)) pickComposeRepo(name);
     el("todo-prompt").focus();
   },
 };

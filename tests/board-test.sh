@@ -4727,6 +4727,9 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   console.log("names", (el("compose-repos").innerHTML.match(/>[^<]+</g) || []).map(t => t.slice(1, -1)).join(" "));
   await todoAction("repo", "acme-web");
   console.log("acme", tabs(), look(), cats(), el("todo-category-chip").hidden);
+  el("todo-model").value = "codex";
+  await todoAction("repo", "acme-web");
+  console.log("pressed", tabs(), el("todo-model").value);
   await todoAction("repo", "cursors");
   console.log("cursors", look(), el("todo-category-chip").hidden);
   el("todo-prompt").value = "decode faster";
@@ -4754,6 +4757,7 @@ OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "tabs [rocket] acme-web cursors rocket-lumen own false /pr" \
     "the New work prompt has a tab per running repo, on this one by default, in its own colours"
 expect_bar "acme rocket [acme-web] cursors rocket-lumen fern false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
+expect_bar "pressed rocket [acme-web] cursors rocket-lumen codex" "and pressing the open tab again keeps the picked model"
 expect_bar "names acme/rocket acme-web cursors lumen-labs/rocket" "each named as on its bar tab, with the org where two share a name"
 expect_bar "cursors nord true /create true" "with its own accent and command"
 expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
