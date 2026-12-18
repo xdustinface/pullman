@@ -313,13 +313,21 @@ def _codex_mode_flags(mode: dict | None) -> list[str]:
     ]
 
 
-def _codex_launch(model: object = None, resume: str | None = None, mode: dict | None = None) -> str:
+def _codex_launch(
+    model: object = None,
+    resume: str | None = None,
+    mode: dict | None = None,
+    brief: Path | None = None,
+    before: str = "",
+) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
     `mode` is the mode the session keeps, or None for the board's prompts setting. Prompts off
     skips Codex's approvals and sandbox, as it skips Claude's permission prompts. Otherwise
     Codex's own config decides. A resumed thread keeps its model. Codex runs inline, as Claude
-    does, because the page shows the saved conversation only above a normal screen.
+    does, because the page shows the saved conversation only above a normal screen. A `brief`
+    becomes the new thread's developer instructions, read from its file to keep the line short.
+    `before` runs first, once `board_env` has exported the board's environment.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home) if home else ["env", *agents.own_codex_env()]
@@ -334,29 +342,38 @@ def _codex_launch(model: object = None, resume: str | None = None, mode: dict | 
     chosen = None if resume else agents.codex_model(_chosen_model(model))
     if chosen:
         words += ["-m", chosen]
+    if brief:
+        words.append(f'-c "developer_instructions=$(cat {_state_word(brief)})"')
     if resume:
         words.append(resume)
-    return f"{board_env()} {' '.join(words)}"
+    return f"{board_env()} {before}{' '.join(words)}"
 
 
 def _claude_launch(
-    kind: str, model: object = None, brief: Path | None = None, mode: dict | None = None
+    kind: str,
+    model: object = None,
+    brief: Path | None = None,
+    mode: dict | None = None,
+    before: str = "",
 ) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
 
-    `mode` is the mode it keeps, or None for the board's prompts setting.
+    `mode` is the mode it keeps, or None for the board's prompts setting. `before` runs
+    first, once `board_env` has exported the board's environment.
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
     could push the typed line past the terminal's 1024-byte limit.
     """
-    extra = shlex.join(_claude_args(kind, brief))
+    extra = shlex.join(_claude_args(kind, None))
+    if brief:
+        extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
     home = _account_home(agents.CLAUDE)
     words = accounts.PROVIDERS[agents.CLAUDE].launch_words(home)
     env += "".join(f" {shlex.quote(word)}" for word in words)
     guard = CLAUDE_ENV_GUARD if home is None else ADDED_ACCOUNT_ENV_GUARD
     return (
-        f"{board_env()} {guard}{env} {claude_cmd(mode)}{_model_flag(model)}"
+        f"{board_env()} {before}{guard}{env} {claude_cmd(mode)}{_model_flag(model)}"
         f"{' ' + extra if extra else ''}"
     )
 
@@ -417,8 +434,24 @@ def _account_home(agent: str) -> Path | None:
 
 
 def board_env() -> str:
-    """Returns the assignments that tell a session which board started it and where its state is."""
-    return " ".join(f"{name}={shlex.quote(value)}" for name, value in board_env_pairs())
+    """Returns the command that exports which board started a session and where its state is.
+
+    It opens every launch line, so later words name state files through `_state_word`.
+    """
+    pairs = " ".join(f"{name}={shlex.quote(value)}" for name, value in board_env_pairs())
+    return f"export {pairs};"
+
+
+def _state_word(path: Path) -> str:
+    """Returns `path` as a shell word, through `$PULLMAN_STATE_DIR` when it is in the state dir.
+
+    Naming the state dir once keeps the launch line under the terminal's 1024-byte limit.
+    """
+    try:
+        rest = path.relative_to(todos.state_dir())
+    except ValueError:
+        return shlex.quote(str(path))
+    return f'"$PULLMAN_STATE_DIR"/{shlex.quote(str(rest))}'
 
 
 def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
@@ -541,6 +574,8 @@ def record_launch(record: Callable[[], None] | None) -> None:
 
 
 LAUNCH_PROMPTS_SUBDIR = "launch-prompts"
+# Short, because a brief's path rides on a launch line beside the prompt's.
+BRIEFS_SUBDIR = "briefs"
 
 
 def _prompt_words(pr: str, kind: str, prompt: str | None) -> str:
@@ -553,35 +588,34 @@ def _prompt_words(pr: str, kind: str, prompt: str | None) -> str:
         return ""
     path = _save_prompt(f"{pr}-{kind}", prompt)
     # `--` keeps a prompt that starts with a dash from being read as a flag.
-    return f' -- "$(cat {shlex.quote(str(path))})"'
+    return f' -- "$(cat {_state_word(path)})"'
 
 
-def _save_prompt(name: str, prompt: str) -> Path:
-    """Writes a first prompt to the launch file `name` and returns its path."""
-    path = todos.state_dir() / LAUNCH_PROMPTS_SUBDIR / f"{name}.txt"
+def _save_prompt(name: str, prompt: str, folder: str = LAUNCH_PROMPTS_SUBDIR) -> Path:
+    """Writes a first prompt or a brief to the file `name` in `folder` and returns its path."""
+    path = todos.state_dir() / folder / f"{name}.txt"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(prompt, "utf-8")
     except OSError as exc:
-        raise ActionError(f"the first prompt could not be saved: {exc}", 409) from exc
+        raise ActionError(f"the session's launch file could not be saved: {exc}", 409) from exc
     return path
 
 
-def _codex_start(pr: str, kind: str, model: object, prompt: str | None) -> str:
+def _codex_start(
+    pr: str, kind: str, model: object, prompt: str | None, brief: Path | None = None
+) -> str:
     """Returns the line that starts a new Codex conversation, on `prompt` when given.
 
     The line stays in the shell's history, and it has no Codex id to resume. So it reads
     the prompt from a file of this launch's own and removes it. A replay after Codex exits
     never sends the first prompt again.
     """
-    line = _codex_launch(model)
     if not prompt:
-        return line
-    path = shlex.quote(str(_save_prompt(f"{pr}-{kind}-{uuid.uuid4().hex[:12]}", prompt)))
-    return (
-        f'if [ -e {path} ]; then set -- -- "$(cat {path})"; rm -f {path}; '
-        f'else set --; fi; {line} "$@"'
-    )
+        return _codex_launch(model, brief=brief)
+    path = _state_word(_save_prompt(f"{pr}-{kind}-{uuid.uuid4().hex[:12]}", prompt))
+    before = f'if [ -e {path} ]; then set -- -- "$(cat {path})"; rm -f {path}; else set --; fi; '
+    return f'{_codex_launch(model, brief=brief, before=before)} "$@"'
 
 
 def _plan_conversation(
@@ -595,7 +629,7 @@ def _plan_conversation(
     brief: Path | None,
     prompt: str | None,
 ) -> Launch:
-    plan = partial(Launch, pr, kind, brief=brief, prompt=prompt)
+    plan = partial(Launch, pr, kind, brief=brief or _brief(kind, pr), prompt=prompt)
     # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
     if cid and cid not in workflow.superseded_ids(pr, kind):
         cid = None
@@ -666,6 +700,9 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
         model = None if launch.conversation else _chosen_model(launch.model)
         home = _account_home(agents.CODEX)
         args: dict = {"env": dict(board_env_pairs(name)), "home": home and str(home)}
+        # A resumed thread already holds its developer instructions.
+        if launch.brief and not launch.conversation:
+            args["instructions"] = _read_brief(launch.brief)
     else:
         model = _claude_model(launch.model)
         args = {"claude": claude_argv(launch.kind, launch.brief, name, launch.mode)}
@@ -703,19 +740,19 @@ def _terminal_line(launch: Launch) -> str:
         if cid:
             line = _codex_launch(resume=agents.codex_id(cid), mode=launch.mode)
             return f"{line}{_prompt_words(pr, kind, prompt)}"
-        return _codex_start(pr, kind, launch.model, prompt)
-    cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
+        return _codex_start(pr, kind, launch.model, prompt, launch.brief)
     if launch.resume:
+        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
         return f"{cmd} --resume {cid}{_prompt_words(pr, kind, prompt)}"
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
     path = shlex.quote(str(_conversation_path(launch.cwd, cid)))
     first = _prompt_words(pr, kind, prompt)
-    return (
-        f"if [ -e {path} ]; then set -- --resume {cid}; "
-        f'else set -- --session-id {cid}{first}; fi; {cmd} "$@"'
+    before = (
+        f"if [ -e {path} ]; then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
     )
+    return f'{_claude_launch(kind, launch.model, launch.brief, launch.mode, before)} "$@"'
 
 
 # Upper bound only: wait_until_ready returns as soon as the prompt appears.
@@ -756,12 +793,28 @@ def brief_file(name: str) -> Path:
 ASK_BRIEF = "ask.md"
 COORD_BRIEF = "coordinator.md"
 TRUNK_RED_BRIEF = "trunk-red-lead.md"
+PR_BRIEF = "pr-session.md"
 
 
-def _brief(kind: str) -> Path | None:
+def _brief(kind: str, pr: str = "") -> Path | None:
     """Returns the system-prompt file a session of this kind launches with, or None.
 
-    A system prompt survives compaction, unlike a first message.
+    A session on a pull request's card gets `PR_BRIEF` with the number filled in, so
+    "this PR" means that pull request. A system prompt survives compaction, unlike a
+    first message.
     """
     name = {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
-    return brief_file(name) if name else None
+    if name:
+        return brief_file(name)
+    if kind in sessions.FIXED or kind == sessions.WORK_KIND or not pr:
+        return None
+    text = _read_brief(brief_file(PR_BRIEF)).replace("{pr}", pr)
+    return _save_prompt(pr, text, BRIEFS_SUBDIR)
+
+
+def _read_brief(path: Path) -> str:
+    """Returns the text of the brief at `path`. An unreadable one raises `ActionError`."""
+    try:
+        return path.read_text("utf-8")
+    except OSError as exc:
+        raise ActionError(f"the session's brief could not be read: {exc}", 409) from exc

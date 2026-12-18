@@ -55,6 +55,10 @@ def rollout(cwd, prompt, started=None, thread=None, more=()):
 
 def live(pr, kind):
     return sessions.Session(sessions.session_name(pr, kind), pr, kind, 0.0)
+
+def briefed(pr):
+    """Returns the words a new Codex thread of pull request `pr` gets its brief as."""
+    return ["-c", "developer_instructions=" + actions.claude._brief("main", pr).read_text().rstrip("\n")]
 '
 
 section "a model names its agent"
@@ -145,11 +149,11 @@ section "launching and resuming Codex"
 probe "a Codex model starts Codex on the prompt once, with its model and the board identity, and records the launch" '
 settings.set_model("codex:gpt-6-luna")
 line, where = actions.claude._claude_command("7", "main", tree, False, prompt="$check 7")
-if where != tree or run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna", "--", "$check 7"]:
+if where != tree or run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna", *briefed("7"), "--", "$check 7"]:
     raise SystemExit("launched " + repr(run(line)))
 if "PULLMAN_BOARD=rocket" not in line or "PULLMAN_STATE_DIR=" not in line:
     raise SystemExit("the board identity is missing: " + line[:100])
-if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna"]:
+if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna", *briefed("7")]:
     raise SystemExit("a replay from the shell history sent the first prompt again")
 launch = workflow.codex_launch("7", "main")
 if not launch or launch["cwd"] != str(tree) or launch["probe"] != "$check 7":
@@ -158,7 +162,7 @@ if actions.claude.session_agent("7", "main") != "codex":
     raise SystemExit("the session is not known to run Codex")
 settings.set_model("codex")
 bare, _ = actions.claude._claude_command("8", "main", tree, False)
-if run(bare) != ["codex", "--no-alt-screen", "--no-daemon"]:
+if run(bare) != ["codex", "--no-alt-screen", "--no-daemon", *briefed("8")]:
     raise SystemExit("the Codex default passed flags: " + repr(run(bare)))
 print("ok")'
 
@@ -166,7 +170,7 @@ probe "prompts off starts Codex without approvals, and the board sessions stay o
 settings.set_model("codex")
 settings.set_prompts("off")
 line, _ = actions.claude._claude_command("7", "main", tree, True)
-if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]:
+if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox", *briefed("7")]:
     raise SystemExit("prompts off: " + repr(run(line)))
 settings.set_model("codex:gpt-6-luna")
 ask, _ = actions.claude._claude_command(sessions.ASK_ID, sessions.ASK_KIND, tree, True)
@@ -246,7 +250,7 @@ at = workflow.codex_launch("9", "main")["at"]
 time.sleep(0.01)
 settings.set_model("codex:gpt-6-luna")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
-if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna"] or workflow.codex_launch("9", "main")["at"] != at:
+if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna", *briefed("9")] or workflow.codex_launch("9", "main")["at"] != at:
     raise SystemExit("relaunched " + repr(run(line)) + " and moved the launch time")
 cid = rollout(tree, "late first message")
 settings.set_model("opus")

@@ -1,0 +1,1 @@
+The board opened this session from the card of pull request #{pr} in this repository. When the operator says "this PR", "the PR" or "this branch" without naming one, they mean #{pr}. Read it with `gh pr view {pr}` (`--comments` adds the discussion, `gh pr diff {pr}` shows the change) before you answer anything about it.

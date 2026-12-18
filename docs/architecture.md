@@ -91,6 +91,7 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `backlog/` | Prompts queued behind a running session |
 | `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each work card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each work card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |
+| `briefs/` | The brief each pull request's session starts with, which names its pull request |
 | `drops/` | Files dropped or pasted into a session's terminal, removed again after a while |
 | `settings.json` | Settings changed on the page, such as permission prompts, the default model, the session view, the editor, the mode, the theme, the shortcuts, what the Work tab shows and its categories |
 | `account-*.json` | Account switches in progress |
