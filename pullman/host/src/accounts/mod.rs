@@ -780,6 +780,24 @@ echo "$@" >> "$HOME/asked"
     }
 
     #[test]
+    fn closing_ends_a_repeated_sign_in_without_checking_its_account() {
+        let scratch = Scratch::new(
+            "closing",
+            "echo https://claude.example/code\nread -r code\n",
+        );
+        // Short, so a check would be written down within the time a close waits.
+        let accounts = scratch.accounts(Duration::from_millis(300));
+        scratch.add(&["claude-a"]);
+        assert!(accounts.act("sign_in", "claude", "claude-a", "").is_ok());
+        assert!(until(
+            || accounts.sign_in_shown()["takes_code"] == json!(true)
+        ));
+        accounts.close();
+        let checks = scratch.dir.join("home").join(ROOT).join("checks.json");
+        assert!(!checks.exists(), "the account was checked");
+    }
+
+    #[test]
     fn an_unreadable_list_fails_the_panel_and_is_never_written_over() {
         let scratch = Scratch::new("broken", SIGNED_IN);
         let root = scratch.dir.join("home").join(ROOT);

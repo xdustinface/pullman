@@ -388,7 +388,10 @@ impl Accounts {
                 sign_in.account.clone()
             }
         };
-        if let Some(account) = touched {
+        // A check starts CLIs of its own, which a closing host would wait for or leave behind.
+        if let Some(account) = touched
+            && !self.sign_ins().closed
+        {
             self.check_one(account);
         }
     }
