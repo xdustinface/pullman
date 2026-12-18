@@ -619,7 +619,7 @@ button.seg:hover { background: var(--surf3); }
   color: var(--mut); background: var(--surf3); font-weight: 500; }
 .seg .c.warn { color: var(--warn); background: var(--warn-wash); font-weight: 600; }
 .seg.pinned { background: var(--surf); color: var(--ink); }
-.seg.pinned .this { font-size: 11px; font-weight: 400; color: var(--mut); }
+.seg.pinned .this, .seg .note { font-size: 11px; font-weight: 400; color: var(--mut); }
 .popbtn { display: inline-grid; place-items: center; padding: 6px 8px; flex: none; }
 .popbtn svg { width: 15px; height: 15px; display: block; }
 .reposbtn { grid-auto-flow: column; gap: 4px; }

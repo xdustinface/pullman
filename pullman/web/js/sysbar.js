@@ -16,6 +16,8 @@ const HOSTED = (() => {
 const PINNED = Boolean(HOSTED) && qs("window") === "pinned";
 const POPPED_KEY = "pullman-popped";
 const HOST_POLL_MS = 10000;
+const START_POLL_MS = 1000;
+const START_WAIT_MS = 90000;
 const MACHINE_POLL_MS = 2000;
 // The boards the host knows, as `/host/api/boards` lists them.
 let HOST_BOARDS = [];
@@ -29,6 +31,9 @@ let REPO_NEEDS = new Map();
 let HOST_MACHINE = null;
 // The last reading drawn, without its times, so an unchanged one only refreshes the ages.
 let MACHINE_DRAWN = "";
+
+// The stopped repos the bar is starting, each opened once the host lists it running.
+const STARTING = new Set();
 
 // The repos the desktop app has windows for, as it last said.
 let SHELL_POPPED = new Set();
@@ -215,6 +220,7 @@ function drawSysbar() {
 function segment(board, popped) {
   const name = esc(board.name);
   const stopped = board.running ? "" : " stopped";
+  const starting = STARTING.has(board.name);
   const { n, stopped: asks } = needCount(board.name);
   const count = n ? `<span class="c${asks ? " warn" : ""}" title="${n} need${n === 1 ? "s" : ""} you">${n}</span>` : "";
   if (board.name === HOSTED.name) {
@@ -223,10 +229,12 @@ function segment(board, popped) {
       : `<span class="seg" aria-current="page">${name}${count}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
-  const tip = PINNED ? `Show ${name} in the main window`
+  const tip = starting ? `Starting ${name}…`
+    : PINNED ? `Show ${name} in the main window`
     : away ? `${name} is open in its own window. Click to bring it forward.`
     : board.running ? `Show ${name}` : `${name} is not running. Opening it starts it.`;
-  return `<button class="seg${PINNED ? " other" : ""}${stopped}" data-repo="${name}" title="${tip}">${name}${count}`
+  return `<button class="seg${PINNED ? " other" : ""}${stopped}" data-repo="${name}" title="${tip}"${starting ? ` aria-busy="true"` : ""}>`
+    + `${name}${count}${starting ? `<span class="note">starting…</span>` : ""}`
     + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}</button>`;
 }
 
@@ -261,8 +269,44 @@ async function showOnBar(name, shown) {
   await readBoards();
 }
 
-/* Shows repo `name`, on the view `hash` names when given. */
+/* Starts stopped repo `name` through the host and calls `then` once the host lists it running.
+   The bar marks it starting meanwhile, and a failure says why in a toast. */
+async function whenRunning(name, then) {
+  if (STARTING.has(name)) return;
+  STARTING.add(name);
+  drawSysbar();
+  const failed = why => { STARTING.delete(name); drawSysbar(); toast(why, null, true); };
+  try {
+    const res = await fetchWithin(`${HOSTED.root}host/api/start`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
+    }, POLL_TIMEOUT_MS);
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      failed(body.error || `${name} could not be started (${res.status})`);
+      return;
+    }
+  } catch (err) {
+    failed(`${name} could not be started: ${err}`);
+    return;
+  }
+  for (const until = Date.now() + START_WAIT_MS; Date.now() < until;) {
+    await readBoards();
+    if (HOST_BOARDS.some(b => b.name === name && b.running)) {
+      STARTING.delete(name);
+      drawSysbar();
+      then();
+      return;
+    }
+    await new Promise(r => setTimeout(r, START_POLL_MS));
+  }
+  failed(`${name} did not start within ${START_WAIT_MS / 1000} seconds. Its output is in .host/${name}.log under the state root.`);
+}
+
+/* Shows repo `name`, on the view `hash` names when given. A stopped one is started first,
+   so the bar stays on screen until its board answers, in every window. */
 function openRepo(name, hash = "") {
+  const board = HOST_BOARDS.find(b => b.name === name);
+  if (!FIXTURE && board && !board.running) return whenRunning(name, () => openRepo(name, hash));
   const url = repoUrl(name, hash && `#${hash}`);
   if (PINNED && shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
   if (PINNED) {
