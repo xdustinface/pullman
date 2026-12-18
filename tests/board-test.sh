@@ -4405,10 +4405,12 @@ NEEDS_JS='
 setInterval = () => 0;
 location = { href: "" };
 FIXTURE_STATE = makeFixture(false);
-const own = { pulls: [], todos: [], project: { trunk: "main" }, features: {} };
-STATE = own;
+const own = { pulls: [], todos: [], project: { trunk: "main" }, features: {}, now: FIXTURE_STATE.now };
 const wflow = WFLOW;
 (async () => {
+  await readBoards();
+  console.log("waits", REPO_NEEDS.size, REPO_READS.size);
+  STATE = own;
   await readBoards();
   const rows = otherRepoNeeds();
   console.log("restored", STATE === own, WFLOW === wflow, FOLD_HOSTS.size);
@@ -4417,6 +4419,7 @@ const wflow = WFLOW;
   console.log("labelled", html.includes("<span class=\"repo\">cursors</span>"), html.includes("<span class=\"repo\">acme-web</span>"));
   console.log("views", [...html.matchAll(/data-other-view="([^"]+)"/g)].map(m => m[1]).sort().join(" "));
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
+  console.log("aged", html.includes(">6m<"), html.includes(">41m<"));
   console.log("count", JSON.stringify(needCount("cursors")), JSON.stringify(needCount("sandbox")));
   console.log("column", needsColumn(rows).includes("data-other-repo=\"cursors\""));
   await showOnBar("cursors", false);
@@ -4436,6 +4439,8 @@ expect_bar "restored true true 0" "and this repo's own answers are back in place
 expect_bar "labelled true true" "each row names its repo"
 expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the work session that asks"
 expect_bar "asked true" "with what it asks"
+expect_bar "aged true true" "and how long it has waited, by this page's clock"
+expect_bar "waits 0 2" "another repo's asks wait for this page's own snapshot, whose clock their ages use"
 expect_bar 'count {"n":1,"stopped":true} {"n":0,"stopped":false}' "the bar counts each repo's asks, and marks one that stopped a session"
 expect_bar "column true" "the Needs you column draws them with this repo's"
 expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"

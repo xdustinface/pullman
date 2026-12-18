@@ -816,6 +816,8 @@ function renderQueueColumns() {
 
   const wscores = todoScores((el("mqq") || {}).value || "");
   const needs = needItems(asking, ((STATE && STATE.todos) || []).filter(t => !wscores || wscores.has(t.id)));
+  // The other repos' asks wait for this page's first snapshot, which the bar may have read before.
+  if (HOSTED && REPO_READS.size && !REPO_NEEDS.size) takeRepoNeeds();
   const asks = needs.concat(otherRepoNeeds());
   let readyHtml = panelNotes(gh);
   // Nothing on the board matched in any column, so GitHub is asked. Checked against

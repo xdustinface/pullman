@@ -187,7 +187,7 @@ async function readBoards() {
       REPOS_READING = false;
     }
   }
-  REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
+  takeRepoNeeds();
   if (shellWindows()) await readShellPopped();
   drawSysbar();
   if (STATE) renderMergeQueue();
@@ -210,6 +210,13 @@ async function readRepo(name) {
   if (read.state && read.workflow) REPO_READS.set(name, read);
 }
 
+/* Works out each other repo's Needs you from its last answers. It waits for this page's own
+   snapshot, whose clock the ages are drawn by. */
+function takeRepoNeeds() {
+  if (!STATE) return;
+  REPO_NEEDS = new Map([...REPO_READS].map(([name, read]) => [name, needsOfRepo(name, read)]));
+}
+
 /* Another repo's Needs you, worked out and drawn by the same code as this repo's, with that
    repo's answers in place of this one's until it returns. Nothing in it waits, so no poll can
    land while they are swapped. */
@@ -217,7 +224,8 @@ function needsOfRepo(name, { state, workflow }) {
   const kept = [STATE, WFLOW, WORK_ATTENTION, WORK_ERRORS, WORK_FOLDED, WORK_WAITS, WORK_CARDS,
     WORK_CHOOSING, WORK_BACKGROUND, WF_BUSY, FOLD_HOSTS, ENDING_WORK];
   try {
-    STATE = state;
+    // The ages keep this page's clock, since the other repo's snapshot can be older or lack one.
+    STATE = { ...state, now: kept[0].now };
     takeWorkflow(workflow);
     // Every card of the repo counts as drawn, since its own page is not here to say which are.
     FOLD_HOSTS = new Set((state.pulls || []).map(p => String(p.number)));
