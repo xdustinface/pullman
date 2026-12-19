@@ -1399,7 +1399,9 @@ async function refreshConversation(number, pr, force = false) {
 /* Reads the open pull request's conversation again once it is due. The view is redrawn only
    when the board's own state changes, and comments arrive without that. */
 function refreshOpenConversation() {
-  if (PRVIEW && !FIXTURE && !document.hidden) refreshConversation(String(PRVIEW), prByNumber(PRVIEW));
+  // A view of a session without a pull request has no conversation.
+  if (!PRVIEW || String(PRVIEW).startsWith("work:") || FIXTURE || document.hidden) return;
+  refreshConversation(String(PRVIEW), prByNumber(PRVIEW));
 }
 
 // How long the pointer rests on a pull request before it is read ahead, so one crossing the
