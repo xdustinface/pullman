@@ -106,21 +106,31 @@ pub(crate) async fn pop_out(app: AppHandle, name: String, hash: String) -> Resul
 }
 
 /// Shows repo `name` in the main window on view `hash`, and brings that window forward. The
-/// repo's page is loaded the first time and kept, hidden while another repo shows.
+/// repo's page is loaded the first time and kept, hidden while another repo shows. Needs you lists
+/// the same repos on it as on the page shown before.
 #[tauri::command]
 pub(crate) async fn show_repo(app: AppHandle, name: String, hash: String) -> Result<(), String> {
-    let url = repo_url(host_url(&app)?, &name, &hash, false)?;
+    let mut url = repo_url(host_url(&app)?, &name, &hash, false)?;
     let window = main_page(&app)?.window();
+    let all = shown_page(&window)
+        .and_then(|page| page.url().ok())
+        .is_some_and(|url| needs_all(&url));
     let pages = window.webviews();
     let kept = pages
         .iter()
         .find(|page| page.url().ok().as_ref().and_then(shown_repo) == Some(name.as_str()));
     let page = match kept {
         Some(page) => {
+            let scope = if all { "all" } else { "this" };
+            page.eval(format!("setNeedsScope('{scope}')"))
+                .map_err(|e| e.to_string())?;
             open_view(page, &hash)?;
             page.clone()
         }
         None => {
+            if all {
+                url.query_pairs_mut().append_pair("needs", "all");
+            }
             let n = app.state::<Pages>().added.fetch_add(1, Ordering::Relaxed);
             add_page(&window, &format!("{WINDOW}-{n}"), url).map_err(|e| e.to_string())?
         }
@@ -252,6 +262,12 @@ fn shown_repo(url: &Url) -> Option<&str> {
         .strip_prefix("/b/")?
         .strip_suffix('/')
         .filter(|name| !name.contains('/'))
+}
+
+/// Whether the page at `url` lists every repo's asks under Needs you, which it notes there.
+fn needs_all(url: &Url) -> bool {
+    url.query_pairs()
+        .any(|(key, value)| key == "needs" && value == "all")
 }
 
 #[cfg(test)]
@@ -421,6 +437,15 @@ read -r code
         assert_eq!(shown("http://127.0.0.1:8699/"), None);
         assert_eq!(shown("http://127.0.0.1:8699/b/rocket/api/state"), None);
         assert_eq!(shown("about:blank"), None);
+    }
+
+    #[test]
+    fn a_page_address_says_whether_needs_you_lists_every_repo() {
+        let all = |u: &str| needs_all(&Url::parse(u).unwrap());
+        assert!(all("http://127.0.0.1:8699/b/rocket/?needs=all#pr=1"));
+        assert!(!all("http://127.0.0.1:8699/b/rocket/?needs=this"));
+        assert!(!all("http://127.0.0.1:8699/b/rocket/#needs=all"));
+        assert!(!all("about:blank"));
     }
 
     #[test]
