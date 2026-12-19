@@ -3011,7 +3011,7 @@ if started() or engine.killed or any(board.get(name) for name in names):
 print("ok")'
 
 probe "open starts a session on a first message, with the model and mode picked for it, and can start a new conversation" "$LAUNCH"'
-launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("skills")["claude"])))
 settings.set_model("haiku")
 settings.set_prompts("off")
 pulls.append({"number": 21, "branch": "feat/z", "base": "dev", "state": "OPEN"})
@@ -3025,7 +3025,19 @@ def refused(status, **picks):
             return str(exc)
         raise SystemExit("refused " + repr(picks) + " with " + str(exc.status) + " " + str(exc))
     raise SystemExit("took " + repr(picks))
-board = Drivers({"claude": {"timeout": 5}})
+turns = []
+class Listening(Drivers):
+    def _heard(self, session, event):
+        if event.get("type") == "turn.end": turns.append(event)
+        super()._heard(session, event)
+def ended(count):
+    """Waits for the driver to hear `count` turns end. The log runs ahead of what it heard."""
+    end = time.time() + 5
+    while len(turns) < count and time.time() < end:
+        time.sleep(0.02)
+    if len(turns) != count or settled(board.running("rocket-pr-21"), "idle") != "idle":
+        raise SystemExit(str(len(turns)) + " of " + str(count) + " turns ended")
+board = Listening({"claude": {"timeout": 5}})
 refused(400, action="rebase", text="hello")
 refused(400, action="reopen-review", new=True)
 refused(400, model="x; rm -rf /")
@@ -3039,11 +3051,11 @@ argv = started()[0]["argv"]
 if (flag(argv, "--model"), flag(argv, "--permission-mode")) != ("opus", "plan") or said(1) != ["/check the diff"]:
     raise SystemExit("started with " + repr(argv) + " and said " + repr(said()))
 first = workflow.claude_id("21", "main")
-settled(board.running("rocket-pr-21"), "idle")
+ended(1)
 start(board, text="and the tests", model="haiku")
 if said(2)[-1] != "and the tests" or len(started()) != 1:
     raise SystemExit("a message to a running session started another: " + repr(said()))
-settled(board.running("rocket-pr-21"), "idle")
+ended(2)
 start(board, text="from scratch", new=True)
 if workflow.claude_id("21", "main") == first or first not in workflow.superseded_ids("21", "main") or said(3)[-1] != "from scratch":
     raise SystemExit("new went on with " + repr(workflow.claude_id("21", "main")))
