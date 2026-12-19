@@ -234,18 +234,20 @@ class Drivers:
         model: str | None = None,
         mode: dict | None = None,
         then=None,
+        prompt: str | None = None,
         **args,
     ) -> Starting:
         """Starts `conversation`, or a new one, for `session` through a new driver of `agent`.
 
         Returns at once, and the session reads `starting` until the agent runs, since an agent can
-        take seconds to start. `then(driver, cid)` runs once it does. A start that fails logs its
-        reason in the session's log. Ends the session's running driver first. `args` go to
-        the driver over the board's own options for that agent.
+        take seconds to start. `then(driver, cid)` runs once it does. `prompt` is what `then` will
+        send, logged as waiting until it can. A start that fails logs its reason in the session's
+        log. Ends the session's running driver first. `args` go to the driver over the board's own
+        options for that agent.
         """
         self.end(session)
         # Logged before the driver opens the log, so its numbering continues after this event.
-        log_starting(session)
+        log_starting(session, prompt)
         self._heard(session, {})
         options = {**self.options.get(agent, {}), **args}
         driver = DRIVERS[agent](

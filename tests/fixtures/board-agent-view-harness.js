@@ -1360,6 +1360,43 @@ agentSubmit("unlisted");
 agentEvents([E("state", { state: "exited" })]);
 check("a session that exits has nothing queued", el("agv-upnext").hidden && !v.queued.length, waiting());
 
+// --- the prompt a new session starts with -------------------------------------------
+SEQ = 0;
+const upNext = () => (el("agv-upnext").hidden ? "" : text(el("agv-upnext").innerHTML));
+const started = words => [E("state", { state: "starting" }), E("queued", { messages: [{ item: null, text: words }] })];
+// How often the page shows `words`, in the history and above the composer.
+const shows = words => (text(all()) + upNext()).split(words).length - 1;
+v = mount("claude", started("/implement Add a --fast flag"));
+check("a new session shows its prompt as waiting before Claude runs, with nothing to remove",
+  upNext() === "Up next 1 Once Claude runs ↳ /implement Add a --fast flag" && !el("agv-upnext").innerHTML.includes("unqueue"), upNext());
+check("a reload while Claude starts shows it again", (v = mount("claude", v.events), shows("--fast")) === 1, upNext());
+agentEvents([E("state", { state: "idle" }), E("skills", { skills: [] })]);
+check("it still waits once Claude is ready", shows("--fast") === 1 && !!upNext(), upNext());
+agentEvents([E("turn.start", { turn: "p1" }), E("state", { state: "working" })]);
+check("its turn shows it until Claude's echo", shows("--fast") === 1 && !upNext() && v.m.turns[0].prompt.text === "/implement Add a --fast flag", text(all()));
+check("a reload before the echo shows it once", (v = mount("claude", v.events), shows("--fast")) === 1 && !upNext(), text(all()));
+agentEvents([E("notice", { level: "warning", text: "Claude is retrying: overloaded" }),
+  E("message", { turn: "p1", item: "up1", role: "user", text: "/implement\nAdd a --fast flag [Image #1]" })]);
+check("the echo takes its place, also with other words", shows("--fast") === 1 && text(all()).includes("[Image #1]")
+  && v.m.turns.length === 1 && v.m.turns[0].prompt.id === "up1" && !v.m.turns[0].items.some(i => i.t === "user"), v.m.turns);
+check("a reload after the echo shows only the echo", (v = mount("claude", v.events), shows("--fast")) === 1 && !upNext(), text(all()));
+v = mount("claude", [...started("Go on"), E("turn.start", { turn: "old", backfill: true }),
+  E("message", { turn: "old", item: "uo", role: "user", text: "Earlier", backfill: true }), E("turn.end", { turn: "old", status: "completed", backfill: true })]);
+check("a turn read back from history leaves it waiting", upNext().endsWith("↳ Go on") && v.m.turns[0].prompt.text === "Earlier", upNext());
+agentEvents([E("turn.start", { turn: "e" }), E("turn.end", { turn: "e", status: "completed" }),
+  E("turn.start", { turn: "p2" }), E("message", { turn: "p2", item: "up2", role: "user", text: "Go on" })]);
+check("an empty turn before its own never shows it twice", shows("Go on") === 1 && v.m.turns.length === 2, v.m.turns);
+v = mount("claude", [...started("Keep me"), E("turn.start", { turn: "f" }), E("turn.end", { turn: "f", status: "failed", error: "Not logged in" })]);
+check("a first turn that fails without the echo keeps it", shows("Keep me") === 1 && text(all()).includes("Not logged in"), text(all()));
+const failed = [...started("Keep me too"), E("notice", { level: "error", text: "the session could not be started: no claude" }), E("state", { state: "exited" })];
+v = mount("claude", failed);
+check("a start that fails shows the reason and keeps the prompt", text(all()).includes("could not be started: no claude")
+  && upNext() === "Up next 1 Never reached Claude ↳ Keep me too", upNext() + text(all()));
+agentEvents(started("Second try"));
+check("the next start drops the one that never went", shows("Keep me too") === 0 && shows("Second try") === 1, upNext());
+v = mount("codex", started("Use 20s"));
+check("a new Codex session shows its prompt the same way", upNext() === "Up next 1 Once Codex runs ↳ Use 20s", upNext());
+
 // --- a turn with nothing in it ------------------------------------------------------
 SEQ = 0;
 // A turn of your own, then what an older log holds of a resume that lost a background agent: no notice names it.

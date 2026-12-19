@@ -483,14 +483,17 @@ def settle_exited(session: str, reason: str | None = None, wait: float = 0.0) ->
             log.append(session, "state", {"state": "exited"})
 
 
-def log_starting(session: str) -> None:
-    """Logs `starting` for a session whose agent is about to start, unless a Claude host owns
-    its log."""
+def log_starting(session: str, prompt: str | None = None) -> None:
+    """Logs `starting` for a session whose agent is about to start, and `prompt` as waiting for
+    it, unless a Claude host owns its log."""
     held = hold_lock(lock_path(session))
     if held is None:
         return
     with held:
-        EventLog(log_path(session)).append(session, "state", {"state": "starting"})
+        log = EventLog(log_path(session))
+        log.append(session, "state", {"state": "starting"})
+        if prompt:
+            log.append(session, "queued", {"messages": [{"item": None, "text": prompt}]})
 
 
 def _wait_for_lock(session: str, wait: float):
