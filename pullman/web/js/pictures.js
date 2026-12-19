@@ -19,7 +19,7 @@ const picButton = (act, label, cls = "") =>
 /* The pictures named near `node`, each once and in reading order. Those of the New work card
    for one written there, else those of the session on screen. */
 function picturesNear(node) {
-  const scope = (node && node.closest(".composecard")) || document.querySelector(".agview");
+  const scope = (node && node.closest(".composecard")) || (AGENT_VIEW && AGENT_VIEW.host);
   const chips = scope ? [...scope.querySelectorAll(".filechip")] : [];
   return [...new Set(chips.map(n => n.dataset.file).filter(showsImage))];
 }

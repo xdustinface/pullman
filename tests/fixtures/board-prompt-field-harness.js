@@ -347,7 +347,9 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   const box = el("picview"), parts = { ".piccap": {}, ".picstage": { querySelector: () => null } };
   Object.assign(box, { open: false, showModal() { box.open = true; }, close() { box.open = false; }, querySelector: sel => parts[sel] });
   const chip = path => ({ dataset: { file: path } });
-  document.querySelector = sel => (sel === ".agview" ? { querySelectorAll: () => [chip(SHOT), chip(LOG), chip(PHOTO), chip(SHOT), chip(undefined)] } : null);
+  // The coordinator's hidden briefing is an `.agview` too, ahead of the session's own.
+  document.querySelector = sel => (sel === ".agview" ? { querySelectorAll: () => [] } : null);
+  AGENT_VIEW = { host: { querySelectorAll: () => [chip(SHOT), chip(LOG), chip(PHOTO), chip(SHOT), chip(undefined)] } };
   const shows = label => parts[".piccap"].innerHTML.includes(`<b>${label}</b>`);
   await openPicture(PHOTO);
   check("the viewer opens on the picture, with each other one of the session beside it",
