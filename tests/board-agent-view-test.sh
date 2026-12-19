@@ -36,6 +36,8 @@ grep -qE '\.agjump:hover \.agjlist, \.agjump:has\(:focus-visible\) \.agjlist \{[
 
 grep -qF '.agmain:has(> .agjump:not([hidden])) > .agscroll:not(.moving, .near) { --thumb: transparent; }' "$PAGE_SRC" ||
   fail "the history's scrollbar does not step back beside the marks, or also hides in a session without them"
+grep -qE '\.agjump\.end \.agjnav \[data-by="1"\] \{[^}]*opacity' "$PAGE_SRC" ||
+  fail "the step down looks the same at the end of the history, where nothing is below"
 
 # A history row is an `.agrow` with short extra classes, so a page-wide rule for one of them restyles the row.
 ROW_CLASSES=$(grep -oE '\.agrow(\.[a-z]+)+' "$PKG/web/board.css" | tr '.' '\n' | grep -vx 'agrow' | sort -u | grep .)
