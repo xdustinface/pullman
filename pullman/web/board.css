@@ -2695,7 +2695,8 @@ div.agworkh:hover { background: none; }
 .wcol > h3 > span:first-child { margin-right: auto; }
 .wcol > h3 .c, .wcol > h3 .o { font: 11px var(--mono); color: var(--faint); }
 .wcol > h3 .o { color: var(--ok); }
-.wcol > .list { display: grid; gap: 7px; align-content: start; padding: 8px 8px 60px; overflow: auto; min-height: 0; }
+/* Rows as tall as their content, or a box that clips shrinks to the column instead of scrolling. */
+.wcol > .list { display: grid; grid-auto-rows: max-content; gap: 7px; align-content: start; padding: 8px 8px 60px; overflow: auto; min-height: 0; }
 .wc { position: relative; display: grid; gap: 7px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line);
   border-radius: var(--r-sm); background: var(--surf); cursor: pointer; transition: border-color .12s, box-shadow .12s, background .12s; }
 .wc:hover { border-color: var(--line2); box-shadow: var(--shadow); background: color-mix(in srgb, var(--ink) 4%, var(--surf)); }
@@ -2744,21 +2745,27 @@ div.agworkh:hover { background: none; }
 .wf .sp { flex: 1; }
 .wf .br { max-width: 100%; font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wc[draggable], .wrow[draggable] { cursor: grab; }
-/* Quiet cards, a row each under one line that folds them. */
-.wquiet { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 6px; padding: 4px 4px 2px; border: 0;
-  background: none; font: 600 10.5px var(--ui); letter-spacing: .06em; text-transform: uppercase; color: var(--faint); cursor: pointer; }
-.wquiet::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.wquiet:hover { color: var(--ink2); }
-.wrows { display: grid; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf); overflow: hidden; }
-.wrow { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px 6px 10px; font-size: 12px; cursor: pointer; }
+/* Quiet cards, a row each under a heading per group that folds them. */
+.wgroup { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 4px 6px; border: 0; border-radius: var(--r-sm);
+  background: none; font: 650 12.5px var(--ui); color: var(--ink2); text-align: left; cursor: pointer; }
+.wgroup:hover:enabled { background: var(--surf3); color: var(--ink); }
+.wgroup:disabled { cursor: default; }
+.wgroup:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wgroup svg { flex: none; width: 12px; height: 12px; color: var(--mut); }
+.wgroup[aria-expanded="true"] svg { transform: rotate(90deg); }
+.wgroup .n { margin-left: auto; font: 12px var(--mono); color: var(--mut); }
+.wrows { display: grid; margin-top: -3px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf); overflow: hidden; }
+.wrow { display: grid; gap: 3px; min-width: 0; padding: 9px 12px; cursor: pointer; transition: background .12s; }
 .wrow + .wrow { border-top: 1px solid var(--line); }
 .wrow:hover { background: var(--surf3); }
-.wrow .wname { font: 500 12px/1.4 var(--ui); color: var(--ink2); display: block; white-space: nowrap; text-overflow: ellipsis; }
-.wrow .wrm { display: inline-flex; align-items: center; gap: 3px; flex: none; font: 10.5px var(--mono); color: var(--merged); }
-.wrow .wrm .ghicon { width: 11px; height: 11px; margin: 0; }
-.wrow .wrs { flex: none; font-size: 11px; color: var(--faint); }
-.wrow .age { flex: none; font: 10.5px var(--mono); color: var(--faint); }
-.wrow .wmore { visibility: hidden; } .wrow:hover .wmore, .wrow .wmore:focus-visible { visibility: visible; }
+.wrow .wt .age { font-size: 11.5px; }
+.wrl { display: flex; align-items: flex-end; gap: 14px; min-width: 0; }
+.wrl .ws { flex: 1; min-width: 0; color: var(--mut); }
+.wrl .ws > b:first-child { margin-right: 4px; color: var(--ink2); }
+.wrl .ws > b.s-merged { color: var(--merged); }
+.wrl .ws .ghicon { width: 12px; height: 12px; margin: 0 4px 0 0; vertical-align: -2px; }
+.wrl .rbtn { flex: none; align-self: flex-end; }
+.wrows.done .ws { -webkit-line-clamp: 1; }
 .cname { margin-right: auto; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .cname:hover { color: var(--accent); }
 .ipop hr { margin: 5px 4px; border: 0; border-top: 1px solid var(--line); }
