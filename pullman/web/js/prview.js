@@ -2098,7 +2098,7 @@ function renderPRView() {
   const item = work && !own && STATE?.todos?.find(t => t.session === work);
   renderRelated(work, item);
   if (work) {
-    el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "chat" : "";
+    el("pv-num").textContent = lead ? `${trunkRedName()} red` : "";
     el("pv-num").classList.remove("ref");
     el("pv-gh").hidden = true;
     el("pv-editor").hidden = true;
@@ -2160,7 +2160,7 @@ function renderPRView() {
       return;
     }
     if (ask) {
-      el("pv-title").textContent = "Ask anything";
+      el("pv-title").textContent = "Chat";
       el("pv-backlog-toggle").hidden = true;
       setPRState("one conversation kept open for questions. It reads, and changes nothing unless you ask it to.");
       return;
