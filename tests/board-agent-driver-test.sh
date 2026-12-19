@@ -2842,10 +2842,18 @@ print("ok")'
 probe "questions start separate conversations, search their replies and delete only their own history" "$LAUNCH"'
 from pullman.actions import questions
 from pullman import server
-launching.adopt(config.ClaudeConfig(command=" ".join(fake("resume")["claude"])))
+# Add a model change after the recorded answer.
+change = (CLAUDE / "interrupt.ndjson").read_text().splitlines(keepends=True)[2:4]
+(home / "chat.ndjson").write_text((CLAUDE / "resume.ndjson").read_text() + "".join(change))
+launching.adopt(config.ClaudeConfig(command=" ".join(fake(str(home / "chat"))["claude"])))
 board = Drivers({"claude": {"timeout": 5}})
+class Context:
+    issues = None
+    def snapshot(self):
+        return {"project":{"name":"rocket","actions":"private"}, "pulls":[{"number":8,"checks":"failed","body":"private"}],
+                "panels":{"lanes":{"data":{"slots":[{"n":1,"occupied":True,"pid":"private"}]}}}}
 def ask(action, **kw):
-    return questions.ask_action(WORK, board, dict(action=action, **kw))
+    return questions.ask_action(WORK, board, dict(action=action, **kw), Context())
 def refused(fn):
     try:
         fn()
@@ -2854,10 +2862,24 @@ def refused(fn):
     raise SystemExit("an invalid operation was accepted")
 
 settings.set_prompts("off")
-first = ask("send", text="Unique first question", model="sonnet")["session"]
+upload = state.store_drop("screen.png", [b"contents"])
+refused(lambda: ask("send", text=str(RECORD), files=[str(RECORD)]))
+refused(lambda: ask("send", text="no files", files=[str(upload)]))
+picker = agent_driver.skills_path("claude")
+picker.write_text("""[{"name":"existing"}]""")
+first = ask("send", text="Unique first question " + str(upload), model="sonnet", files=[str(upload)])["session"]
 args = started()[-1]["argv"]
 if not {"--restricted", "--disable-slash-commands", "--strict-mcp-config", "--tools"} <= set(args):
     raise SystemExit("an unrestricted question " + repr(args))
+if any(flag(args, key) != "Read,Glob,Grep,WebSearch" for key in ("--tools", "--allowedTools")):
+    raise SystemExit("unexpected chat tools")
+directory = pathlib.Path(flag(args, "--add-dir"))
+relative = upload.relative_to(todos.state_dir())
+if directory.name != first or (directory / relative).read_bytes() != b"contents":
+    raise SystemExit("missing scoped attachment")
+context = json.loads((directory / "board.json").read_text())
+if "private" in str(context) or context["pulls"][0]["checks"] != "failed" or not context["lanes"][0]["occupied"]:
+    raise SystemExit("wrong board context")
 if flag(args, "--permission-mode") != "dontAsk" or "--allow-dangerously-skip-permissions" in args:
     raise SystemExit("a question inherited the board permission mode")
 if flag(args, "--append-system-prompt-file") != str(launching.brief_file(launching.ASK_BRIEF)):
@@ -2867,6 +2889,8 @@ one = board.running(first)
 wait_for(one, "the reply", lambda e: e["type"]=="turn.end")
 settled(one, "idle")
 second = ask("send", text="Unique second question", model="opus")["session"]
+if (pathlib.Path(flag(started()[-1]["argv"], "--add-dir")) / relative).exists():
+    raise SystemExit("another chat could see the attachment")
 two = board.running(second)
 wait_for(two, "the reply", lambda e: e["type"]=="turn.end")
 settled(two, "idle")
@@ -2887,12 +2911,19 @@ refused(lambda: pr_sessions.switch_view(WORK, first, "terminal", engine, board, 
 handler = object.__new__(server.BoardHandler)
 for cmd in ("move", "set_mode", "send", "approve", "restart"):
     refused(lambda: handler._agent_command({"session":first,"command":cmd}))
-ask("send", session=first, text="Follow up only here", model="sonnet")
-if board.running(first) is not one or "Follow up only here" not in said(3):
+if "existing" not in picker.read_text():
+    raise SystemExit("Chat replaced the task skill picker")
+ask("send", session=first, text="$example Follow up only here", model="haiku")
+if board.running(first) is not one or "$example Follow up only here" not in said(3) or board.describe(first)["model"] != "haiku":
     raise SystemExit("a follow-up did not keep its session or set the model")
 if board.running(second) is not two or board.describe(second)["model"] != "opus":
     raise SystemExit("a follow-up changed another session")
-board.end(first)
+settled(one, "idle")
+if questions.park_idle_chats(board, time.time()):
+    raise SystemExit("parked an active chat")
+board._last[first] = time.time() - questions.CHAT_IDLE_SECONDS - 1
+if questions.park_idle_chats(board, time.time()) != [first]:
+    raise SystemExit("idle Chat processes should be released")
 saved = launching._conversation_path(WORK, cid)
 saved.parent.mkdir(parents=True, exist_ok=True)
 saved.write_text(json.dumps({"cwd":str(WORK)}) + "\n")
@@ -2901,6 +2932,8 @@ wait_for(board.running(first), "the reopened session", lambda e: e["type"]=="tur
 if flag(started()[-1]["argv"], "--resume") != cid:
     raise SystemExit("reopened a different conversation")
 ask("delete", session=first)
+if directory.exists() or not upload.exists():
+    raise SystemExit("deletion should remove only this chat link")
 if board.running(first) or workflow.claude_id(*k1) or not saved.exists() or agent_driver.log_path(first).exists():
     raise SystemExit("deletion must remove the session and leave the provider transcript")
 if not board.running(second) or not workflow.claude_id(*k2):

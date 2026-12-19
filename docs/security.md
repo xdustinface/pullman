@@ -128,4 +128,12 @@ Saving a task card, or changing its prompt, sends the prompt to Claude Haiku at 
 
 **What's left?** in a task card's menu sends a digest of that card's session to Claude Sonnet, only when pressed, and also when the session ran on Codex. The digest holds your messages, the agent's report at the end of each turn, and the titles and states of the pull requests and issues the session created. Commands, files and their output are never in it, and anything shaped like a known access token is left out. That call keeps no conversation and has no tool.
 
-The chat and coordinator briefs tell those sessions what they may do, such as never changing anything from the chat session. A brief is an instruction to the model, not an enforcement. The permission mode is what Claude enforces.
+The coordinator's brief guides its behavior. Claude enforces its permission mode.
+
+### Chat
+
+Chat runs Claude Code in [restricted mode](https://code.claude.com/docs/en/cli-reference) (2.1.248 or later) with `dontAsk`, even with permission prompts off. Its tools are `Read`, `Glob`, `Grep` and `WebSearch`. The launcher disables slash commands and excludes MCP servers. Chat has no tools to edit files, execute commands, start agents or change GitHub or board state. **Turn into a task** opens a draft for you to review.
+
+Claude can read the main checkout, its own files allowed by restricted mode and an additional directory for this conversation. Keep secrets outside the checkout. On each send Pullman refreshes a summary of the project, pull requests, checks, build lanes and available open issues there. Each attachment gets a hard link there so it remains readable after the original upload expires. Deleting a question removes that directory, its Pullman event log and its resume information. Original uploads follow the usual expiry policy and provider transcripts remain on disk.
+
+Web searches send query text outside the board. The brief tells Claude to use public terms and keep private details out of searches. This instruction cannot guarantee that query text is free of sensitive information.

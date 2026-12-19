@@ -1,20 +1,24 @@
-"""One conversation per Ask question. The driver logs are also the history index."""
+"""One conversation per Chat question. The driver logs are also the history index."""
 
 from __future__ import annotations
 
 import functools
 import secrets
+import shutil
 import threading
 from dataclasses import replace
 from pathlib import Path
 
-from .. import account_moves, agent_driver, agents, sessions, settings, todos, workflow
-from .claude import launch_driver, plan_launch
+from .. import account_moves, agent_driver, agents, sessions, settings, state, todos, workflow
+from ..providers import write_json
+from .claude import chat_directory, launch_driver, plan_launch
 from .common import ActionError
 from .pr_sessions import awaits_rejoin
 
 # A resume and a deletion must not race each other on the same saved conversation.
 _lock = threading.Lock()
+# A chat can always resume from its transcript. Avoid keeping one process per past question.
+CHAT_IDLE_SECONDS = 15 * 60
 
 
 @functools.lru_cache(maxsize=256)
@@ -22,7 +26,7 @@ def _summary(path: Path, _stamp: int, _size: int) -> tuple[str, str, int, float]
     """Search the exchanges, leaving out tool output. A changed log invalidates its entry."""
     title = ""
     words = []
-    replies = 0
+    replies = set()
     at = 0.0
     for event in agent_driver.read_events(path):
         if event.get("type") == "queued" and not title:
@@ -38,9 +42,9 @@ def _summary(path: Path, _stamp: int, _size: int) -> tuple[str, str, int, float]
             title = title or text
             at = event["at"]
         elif event.get("role") == "assistant":
-            replies += 1
+            replies.add(event.get("turn"))
         words.append(text)
-    return title[:240], "\n".join(words).casefold(), replies, at
+    return title[:240], "\n".join(words).casefold(), len(replies), at
 
 
 def questions(drivers, query: str = "") -> list[dict]:
@@ -63,7 +67,7 @@ def questions(drivers, query: str = "") -> list[dict]:
             continue
         driver = drivers.running(name)
         try:
-            meta = agent_driver.load_meta(name)
+            meta = drivers.describe(name) if driver else agent_driver.load_meta(name)
         except agent_driver.AgentError:
             # A broken resume record should not hide this or other conversations.
             meta = {}
@@ -84,10 +88,29 @@ def questions(drivers, query: str = "") -> list[dict]:
 def _existing(name: str) -> tuple[str, str]:
     parsed = sessions.parse_name(name)
     if not parsed or parsed[1] not in (sessions.QUESTION_KIND, sessions.ASK_KIND):
-        raise ActionError("That is not an Ask conversation")
+        raise ActionError("That is not a Chat conversation")
     if not agent_driver.log_path(name).is_file():
         raise ActionError("That question no longer exists", 404)
     return parsed
+
+
+def park_idle_chats(drivers, now: float) -> list[str]:
+    """Free idle chat processes without ending a reply or losing its history."""
+    ended = []
+    with _lock:
+        for session in drivers.live():
+            if session.kind != sessions.QUESTION_KIND or now - session.touched < CHAT_IDLE_SECONDS:
+                continue
+            name = session.name
+            driver = drivers.running(name)
+            if not driver or driver.state() != "idle" or account_moves.is_moving(name):
+                continue
+            try:
+                if drivers.end(name, hand_over=True):
+                    ended.append(name)
+            except agent_driver.AgentError as exc:
+                print(f"board: could not park {name}: {exc}", flush=True)
+    return ended
 
 
 def delete_question(name: str, drivers) -> None:
@@ -98,6 +121,8 @@ def delete_question(name: str, drivers) -> None:
             raise ActionError("The session is restarting. Try again shortly.", 409)
         try:
             drivers.end(name, hand_over=True)
+            if kind == sessions.QUESTION_KIND and chat_directory(name).exists():
+                shutil.rmtree(chat_directory(name))
             agent_driver.meta_path(name).unlink(missing_ok=True)
             workflow.forget_question(key, kind)
             agent_driver.log_path(name).unlink(missing_ok=True)
@@ -106,7 +131,66 @@ def delete_question(name: str, drivers) -> None:
             raise ActionError(f"Could not remove this conversation. {exc}", 409) from exc
 
 
-def send_question(root: Path, drivers, name: str, text: str, model: str) -> str:
+def _board_context(board) -> dict:
+    """Expose just the status fields, never task prompts, build commands or account settings."""
+    snap = board.snapshot()
+    lanes = ((snap.get("panels") or {}).get("lanes") or {}).get("data") or {}
+    issues = board.issues.listing() if board.issues else {}
+
+    def fields(row, *keys):
+        return {key: row[key] for key in keys if key in row}
+
+    return {
+        "at": snap.get("now"),
+        "project": fields(snap.get("project") or {}, "name", "repo", "trunk"),
+        "pulls": [
+            fields(
+                row,
+                "number",
+                "title",
+                "branch",
+                "base",
+                "draft",
+                "checks",
+                "checks_failing",
+                "verdict",
+                "mergeable",
+                "bucket",
+            )
+            for row in snap.get("pulls") or []
+        ],
+        "lanes": [
+            fields(row, "n", "occupied", "branch", "reserved") for row in lanes.get("slots") or []
+        ],
+        "builds_waiting": len(lanes.get("waiters") or []),
+        "issues_complete": issues.get("complete", False),
+        "issues": [fields(row, "number", "title", "state") for row in issues.get("issues") or []],
+    }
+
+
+def _prepare_files(name: str, text: str, files: object, board) -> None:
+    """Link only this message's board uploads into the chat's private working directory."""
+    if not isinstance(files, list):
+        raise ActionError("Expected a list of attachments")
+    attachments = []
+    for path in files:
+        source = state.stored_drop(path) if isinstance(path, str) and path in text else None
+        if not source:
+            raise ActionError("Attach the file again using the paperclip")
+        attachments.append(source)
+    directory = chat_directory(name)
+    directory.mkdir(parents=True, exist_ok=True)
+    for source in attachments:
+        target = directory / "drops" / source.parent.name / source.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.exists():
+            target.hardlink_to(source)
+    write_json(directory / "board.json", _board_context(board), pretty=True)
+
+
+def send_question(
+    root: Path, drivers, name: str, text: str, model: str, files: object, board
+) -> str:
     """Send the initial prompt at launch, or continue only the named conversation."""
     if not text.strip() or len(text) > todos.MAX_PROMPT:
         raise ActionError(f"Enter a question of up to {todos.MAX_PROMPT} characters")
@@ -126,15 +210,9 @@ def send_question(root: Path, drivers, name: str, text: str, model: str) -> str:
             if account_moves.is_moving(name) or awaits_rejoin(name, drivers):
                 raise ActionError("The session is restarting. Try again shortly.", 409)
         driver = drivers.running(name)
-        if driver:
-            if driver.state() in agent_driver.BUSY_STATES:
-                raise ActionError("Wait for the current reply or stop it first", 409)
-            if picked and agents.of_model(picked) != driver.agent:
-                raise ActionError("Start a new question to switch providers")
-            if picked != agent_driver.load_meta(name).get("model"):
-                driver.set_model(picked)
-            driver.send(text)
-        else:
+        if driver and driver.state() in agent_driver.BUSY_STATES:
+            raise ActionError("Wait for the current reply or stop it first", 409)
+        if not driver:
             launch = plan_launch(
                 key, kind, todos.main_checkout(root), fresh, model=picked, prompt=text
             )
@@ -142,18 +220,38 @@ def send_question(root: Path, drivers, name: str, text: str, model: str) -> str:
                 raise ActionError(
                     "The original conversation is unavailable. Start a new question.", 409
                 )
-            launch_driver(drivers, replace(launch, model=picked))
+        try:
+            _prepare_files(name, text, files, board)
+            if driver:
+                drivers.touch(name)
+                if picked != agent_driver.load_meta(name).get("model"):
+                    driver.set_model(picked)
+                driver.send(text)
+            else:
+                launch_driver(drivers, replace(launch, model=picked))
+        except (OSError, ActionError, agent_driver.AgentError) as exc:
+            if fresh:
+                shutil.rmtree(chat_directory(name), ignore_errors=True)
+            if isinstance(exc, OSError):
+                raise ActionError(f"Could not prepare Chat files. {exc}", 409) from exc
+            raise
         return name
 
 
-def ask_action(root: Path, drivers, payload: dict) -> dict:
+def ask_action(root: Path, drivers, payload: dict, board) -> dict:
     """The chat surface accepts no session commands, skills or permission options."""
     action = payload.get("action")
     name = str(payload.get("session") or "")
     try:
         if action == "send":
             name = send_question(
-                root, drivers, name, str(payload.get("text") or ""), str(payload.get("model") or "")
+                root,
+                drivers,
+                name,
+                str(payload.get("text") or ""),
+                str(payload.get("model") or ""),
+                payload.get("files", []),
+                board,
             )
         elif action == "delete":
             delete_question(name, drivers)

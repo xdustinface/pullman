@@ -66,7 +66,7 @@ async function openAsk(fresh, hash = "", requested = "") {
   try {
     const { questions } = await askRequest("list");
     if (!wanted()) return;
-    const session = requested || (!fresh && questions[0]?.session) || askNew();
+    const session = requested || (!fresh && questions.find(q => q.session !== sessionNames().ask)?.session) || askNew();
     openWorkSession(questions.some(q => q.session === session) ? session : askNew(), questions);
   } catch (err) {
     toast(err.message, null, true);
@@ -115,14 +115,14 @@ class AskPane {
         <div class="askhead">
           <button class="btn askrecent" data-ask="recent">Questions</button>
           <h2>${quick ? "Quick chat" : esc(STATE?.project?.name || "Chat")}</h2>
-          <span class="askscope">${SHIELD_SVG} Read only</span>
+          <span class="askscope" title="Chat can read project files, attachments and board status, and search the public web. Changes require a task.">${SHIELD_SVG} Read only</span>
           ${quick ? '<button class="btn" data-ask="expand">Open in Chat ↗</button>' : '<span class="askremove"></span>'}
           <button class="askclose" data-ask="close" aria-label="Close Chat">×</button>
         </div>
         <div class="askhistory" tabindex="0" aria-label="Conversation"></div>
         <div class="asknotice" role="status"></div>
         <div class="askbox">
-          <prompt-field placeholder="Ask a question…"></prompt-field>
+          <prompt-field data-upload-only placeholder="Ask a question…"></prompt-field>
           <div class="askactions">
             <button class="attachbtn" data-ask="attach" title="Attach files" aria-label="Attach files">${CLIP_SVG}</button>
             <label class="composechip"><select aria-label="Model"></select></label>
@@ -195,9 +195,10 @@ class AskPane {
     this.drawList(questions);
     const saved = ASK_DRAFTS.get(key);
     const current = questions.find(q => q.session === key);
-    const original = current?.model || "";
+    const selected = saved?.model ?? current?.model ?? "";
     const choices = boardModels().filter(m => m.agent === "claude");
-    this.select.innerHTML = modelOptions(saved?.model ?? original, "Claude default", choices);
+    if (selected && !choices.some(m => m.id === selected)) choices.push({ id: selected, label: selected, agent: "claude" });
+    this.select.innerHTML = modelOptions(selected, "Claude default", choices);
     this.field.release();
     this.field.value = saved?.text || "";
     this.field.setAttribute("placeholder", this.session ? "Ask a follow-up…" : "Ask a question, paste a log or drop a file…");
@@ -213,8 +214,17 @@ class AskPane {
 
   drawList(items) {
     this.visibleQuestions = items;
+    this.watchReplies();
     this.host.querySelector(".askthreads").innerHTML = askList(items, this.key, this.quick)
       || `<p class="t-mut">${this.search.value ? "No questions match." : "Your questions will appear here."}</p>`;
+  }
+
+  watchReplies() {
+    clearTimeout(this.poll);
+    if (!FIXTURE && !streamsPaused() && this.visibleQuestions.some(q => q.session !== this.session
+        && (q.state === "starting" || AGENT_BUSY.has(q.state)))) {
+      this.poll = setTimeout(() => this.refresh(), 3000);
+    }
   }
 
   async refresh() {
@@ -246,7 +256,7 @@ class AskPane {
       : this.loading ? "Opening question…" : failure?.text || (busy && !this.rows[0]?.status ? "Thinking…" : ""));
     const queued = m.queued.find(q => q.item == null);
     const html = !this.session ? `<div class="askempty"><h2>What’s on your mind?</h2>
-      <p>Start a fresh conversation. You can turn an answer into a task when you’re ready.</p></div>`
+      <p>Ask about your project, attach a file or search the web. Turn an answer into a task when you’re ready.</p></div>`
       : this.rows.slice().reverse().map(askRow).join("")
         + (queued && !this.rows.length ? `<div class="askmine">${esc(queued.text)}</div>` : "");
     if (html !== this.last) {
@@ -318,6 +328,7 @@ class AskPane {
     try {
       const { session, questions } = await askRequest("send", {
         session: this.session, text, model: this.select.value,
+        files: [...this.field.querySelectorAll("[data-file]")].map(n => n.dataset.file).filter(Boolean),
       });
       if (ASK_DRAFTS.get(key)?.text.trim() === text) ASK_DRAFTS.delete(key);
       if (!this.mounted || this.key !== key) return;
@@ -341,6 +352,7 @@ class AskPane {
   }
 
   pause() {
+    clearTimeout(this.poll);
     this.stream?.close();
     this.stream = null;
     clearTimeout(this.batch);
@@ -348,6 +360,7 @@ class AskPane {
   }
 
   resume() {
+    this.watchReplies();
     if (!FIXTURE && this.session && !this.stream && !streamsPaused()) followAsk(this);
   }
 

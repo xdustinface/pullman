@@ -381,6 +381,11 @@ def _claude_launch(
     )
 
 
+def chat_directory(session: str) -> Path:
+    """The extra directory visible to one restricted chat, including on resume."""
+    return todos.state_dir() / "chat-files" / session
+
+
 def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
     """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
@@ -394,6 +399,7 @@ def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
         *account_words(),
         *shlex.split(_CLAUDE.command),
         *_claude_args(kind, brief),
+        *(["--add-dir", str(chat_directory(session))] if kind == sessions.QUESTION_KIND else []),
     ]
 
 
@@ -404,8 +410,9 @@ def _claude_args(kind: str, brief: Path | None) -> list[str]:
     """
     args = ["--append-system-prompt-file", str(brief)] if brief else []
     if kind == sessions.QUESTION_KIND:
-        # Start with no tools. In particular, never inherit the operator's MCP servers,
-        # slash commands, hooks or broad permissions from a Work session.
+        # Offer only these tools and grant them without prompting. Never inherit the
+        # operator's MCP servers, slash commands, hooks or broad task permissions.
+        tools = "Read,Glob,Grep,WebSearch"
         return [
             *args,
             "--restricted",
@@ -414,7 +421,9 @@ def _claude_args(kind: str, brief: Path | None) -> list[str]:
             "--disallowedTools",
             "mcp__*",
             "--tools",
-            "",
+            tools,
+            "--allowedTools",
+            tools,
         ]
     name = _fixed_name(kind)
     return args + ["--name", name] if name else args

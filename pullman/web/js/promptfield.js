@@ -499,8 +499,14 @@ class PromptField extends HTMLElement {
   /* Takes the files of a drop or a paste. Each shows at once, at the caret, and then goes to
      the board. */
   async attach(dt, pasted) {
+    // A restricted chat can only read uploads. A local Finder path grants it no access.
+    const uploads = this.hasAttribute("data-upload-only");
     const named = uriListPaths(dt);
-    if (named.length) {
+    if (uploads && named.length && !dt.files?.length) {
+      toast("Use the paperclip to attach this file to Chat", null, true);
+      return;
+    }
+    if (!uploads && named.length) {
       named.forEach(noteAttached);
       insertAtCaret(this, named.map(shellQuote).join(" ") + " ");
       return;
@@ -516,6 +522,13 @@ class PromptField extends HTMLElement {
     this.insertHTML(apart + ids.map(id => chipHTML("", "", id)).join(" ") + " ");
     // A copied file reaches the page as its icon, so the board is asked what was copied.
     const copied = pasted ? await clipboardPaths() : [];
+    if (uploads && copied.length) {
+      // Finder sometimes sends just the icon. Never pass the icon off as the file.
+      this.release();
+      this.landCopied(ids, []);
+      toast("Drop the file or use the paperclip to attach it to Chat", null, true);
+      return;
+    }
     if (copied.length) { this.landCopied(ids, copied); return; }
     for (const id of ids) if (CHIPS.get(id).state === "sending") await sendChip(id);
   }

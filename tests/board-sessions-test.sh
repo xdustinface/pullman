@@ -86,12 +86,12 @@ for bad in ['not-a-number', '', '349; rm -rf /']:
 
 
 out=$(py "
-for name in ['rocket-pr-1-question', 'rocket-ask-xyz', 'rocket-ask-0123456789ab-extra',
+for name in ['rocket-pr-1-chat-question', 'rocket-ask-xyz', 'rocket-ask-0123456789ab-extra',
              'other-ask-0123456789ab', 'rocket-ask-../work']:
     assert sessions.parse_name(name) is None, name
 print(sessions.parse_name('rocket-ask-0123456789ab'))
 ")
-[ "$out" = "('ask-0123456789ab', 'question')" ] &&
+[ "$out" = "('ask-0123456789ab', 'chat-question')" ] &&
     pass "a question belongs to exactly one board and cannot name a PR" || fail "question name: $out"
 
 echo "== the board's name =="

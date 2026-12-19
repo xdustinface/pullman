@@ -18,7 +18,7 @@ WORK_ID_RE = re.compile(r"[a-z0-9]{4,32}")
 # Work and questions have their own prefixes. A question id includes ask- so its
 # workflow record can never collide with a PR number or a work card id.
 WORK_KIND = "work"
-QUESTION_KIND = "question"
+QUESTION_KIND = "chat-question"
 QUESTION_ID_RE = re.compile(r"ask-[0-9a-f]{12}")
 # Sessions that belong to no card, each with one fixed name `<board>-<id>` outside both
 # namespaces, so no PR teardown or card reap can match it. Changing the trunk-red kind or id
@@ -138,7 +138,7 @@ def session_name(pr: str | int, kind: str = "main") -> str:
         return fixed_name(kind)
     if kind == QUESTION_KIND:
         if not QUESTION_ID_RE.fullmatch(pr):
-            raise SessionError("a question needs an Ask id")
+            raise SessionError("a question needs a Chat id")
         return f"{board()}-{pr}"
     if kind == WORK_KIND:
         if not _work_id(pr):
@@ -166,7 +166,7 @@ def _work_id(wid: str) -> bool:
 
 def is_pr_kind(kind: str) -> bool:
     """A suffixed kind. `main` is spelled without one, so `-main` is not ours."""
-    reserved = {"main", WORK_KIND, QUESTION_KIND, *FIXED, *FIXED.values()}
+    reserved = {"main", WORK_KIND, *FIXED, *FIXED.values()}
     return bool(KIND_RE.fullmatch(kind)) and kind not in reserved
 
 

@@ -887,7 +887,7 @@ in <code>{path}</code>.</p></main>
 
     def _ask(self, payload: dict) -> None:
         board = self.server.board
-        result = ask_action(board.cfg.repo_root, self.server.drivers, payload)
+        result = ask_action(board.cfg.repo_root, self.server.drivers, payload, board)
         if payload.get("action") != "list":
             board.forget_sessions()
         self._json(HTTPStatus.OK, result)
@@ -1982,7 +1982,7 @@ in <code>{path}</code>.</p></main>
         """
         name = self._wanted_session(payload.get("session", ""))
         if sessions.parse_name(name)[1] == sessions.QUESTION_KIND:
-            raise ActionError("Use Ask to message this conversation", 409)
+            raise ActionError("Use Chat to message this conversation", 409)
         drivers, engine, board = self.server.drivers, backends.current(), self.server.board
         command = payload.get("command")
         if command in ("move", "restart"):

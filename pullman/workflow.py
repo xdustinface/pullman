@@ -266,6 +266,8 @@ def clear_review(pr: str) -> None:
 def forget_question(key: str, kind: str) -> None:
     """Forget the provider id of a deleted question. Other records can share the old Ask key."""
     record = _load(key)
+    for cid in (record.get("superseded") or {}).get(kind) or []:
+        (record.get("superseded_at") or {}).pop(cid, None)
     for field in ("claude", "superseded", "codex_launch"):
         if field in record:
             record[field].pop(kind, None)

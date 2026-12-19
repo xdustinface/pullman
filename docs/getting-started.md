@@ -126,17 +126,19 @@ Which pull requests count as ready depends on the verdict source, `[github] verd
 
 ## Sessions
 
-A session is a conversation with a coding agent. The board can display it in a terminal or in Agent view. Every pull request gets one long-lived session, named `<name>-pr-<number>`, that you open from its card. A task you start from a prompt gets a session of its own, `<name>-work-<id>`, in the main checkout. Chat is a single standing session, `<name>-ask`, for quick questions.
+A session is a conversation with a coding agent. The board can display it in a terminal or in Agent view. Every pull request gets one long-lived session, named `<name>-pr-<number>`, that you open from its card. A task you start from a prompt gets a session of its own, `<name>-work-<id>`, in the main checkout. In **Chat**, each **New question** starts a separate conversation when you send the first message.
 
-Open **Chat** to browse recent questions, or press **⌘K** (Ctrl+K on other platforms) to ask over the current screen. App runner keeps that shortcut for Run a PR. Press Enter to send or Shift+Enter for a new line. Escape closes Quick chat and leaves the conversation running. **Open in Chat** carries the draft into the tab. All questions in this repo share one conversation.
+Open **Chat** to browse recent questions, or press **⌘K** (Ctrl+K on other platforms) to ask over the current screen. App runner keeps that shortcut for Run a PR. Press Enter to send or Shift+Enter for a new line. Escape closes Quick chat and leaves the conversation running. **Open in Chat** carries the draft into the tab. Paste text or a screenshot, drop a file or use the paperclip. Choose a Claude model in the composer. Replies continue the selected conversation, even if you change models.
 
-Use **Follow up** to refer back to an earlier question. **Turn into a task** copies just that question and answer into an editable New task dialog. Save it for later or start a separate session. **Full session** shows the agent controls and Fresh chat. An existing terminal session stays in its terminal until you choose **Agent** in the top bar or start a Fresh chat.
+Search questions and answers in the sidebar. Select a conversation to continue it or use the trash button to delete it. Deleting stops a running reply and removes the conversation from Pullman. Claude keeps its own transcript. Earlier shared history opens read only.
+
+Chat can read project files, inspect attached files and board status, and search the public web. See [Chat permissions](security.md#chat) before sharing sensitive material. **Turn into a task** copies just the selected question and answer into an editable New task dialog. Review it before saving or starting a separate task.
 
 In Terminal view, zmx keeps the session alive when you close the board. The terminal opens inside the page. On macOS the board can also open it in an iTerm window. On Linux, name your terminal emulator in `[sessions] terminal` to get the same.
 
 By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
 
-**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Terminal** or **Agent** in the view's top bar moves it to the other one on the same conversation. New Chat conversations use Agent view so the board can show questions and answers together. The coordinator and the trunk-red lead always run in a terminal.
+**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Terminal** or **Agent** in the view's top bar moves it to the other one on the same conversation. Chat always uses its own restricted view. The coordinator and the trunk-red lead always run in a terminal.
 
 ### Related work and artifacts
 

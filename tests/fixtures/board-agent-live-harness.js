@@ -339,7 +339,7 @@ agentEvents = list => { draws++; drawEvents(list); };
   const listed = { ok: true, questions: [question] };
   answer = { ok: true, status: 200, body: listed };
   await openAsk(false);
-  check("Ask opens its newest question from history", posts.at(-1)[1].action === "list"
+  check("Chat opens its newest question from history", posts.at(-1)[1].action === "list"
     && JSON.stringify(opened) === JSON.stringify([ask]), opened);
   openWorkSession = openReal;
 
