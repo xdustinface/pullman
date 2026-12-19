@@ -13,6 +13,9 @@ let PRVIEW_BUILT = null;
 let PRVIEW_REVIVED = null;
 // The kinds of session this pull request has live, so the view can say so.
 let PRVIEW_LIVE = [];
+// When `PRVIEW_LIVE` was last read or a launch from this page ended. A workflow answer asked
+// for earlier is out of date. Infinity while the view still reads its sessions.
+let PRVIEW_LIVE_AT = 0;
 /* Per pull request: running reviews, verdicts and gate runs. Refreshed on its own,
    since a verdict can land while the rest of the state answers 304. */
 let WFLOW = {};
@@ -281,6 +284,7 @@ async function refreshWorkflow(force) {
 /* Takes a `/api/workflow` answer asked for at `askedAt` and draws what it changed. */
 function applyWorkflow(body, askedAt) {
   setAgentSessions(body.agent_sessions, askedAt);
+  takePRSessions(body.pr_sessions, askedAt);
   // The whole answer, not just the workflow: which pull requests are busy changes
   // on its own.
   const fresh = JSON.stringify([body.workflow || {}, body.busy || [],
@@ -300,6 +304,26 @@ function applyWorkflow(body, askedAt) {
   renderMergeQueue();
   renderPRView();
   if (STATE) { renderAccounts(); renderSettings(); }
+}
+
+/* Takes the live session kinds by pull request from an answer asked for at `askedAt`, so the
+   open view shows a session something else started. The new session is attached only when the
+   one on screen is no longer live. */
+function takePRSessions(found, askedAt) {
+  if (!found || !PRVIEW || PRVIEW.startsWith("work:") || askedAt < PRVIEW_LIVE_AT) return;
+  if (prActionRunning(PRVIEW)) return;
+  const live = found[PRVIEW] || [];
+  const started = live.filter(k => !PRVIEW_LIVE.includes(k));
+  if (!started.length && live.length === PRVIEW_LIVE.length) return;
+  PRVIEW_LIVE = PRVIEW_LIVE.filter(k => live.includes(k)).concat(started);
+  const name = started.length && prSessionName(PRVIEW, started.includes("converge") ? "converge" : started[0]);
+  if (name && !live.includes(openSessionKind(PRVIEW)) && !sessionBoxInUse()) mountTerminal(name, true);
+  renderPRView();
+}
+
+/* Whether the reader has an unsent draft or a selection in the session box. */
+function sessionBoxInUse() {
+  return selectionLive("#pv-term") || !!(AGENT_VIEW && agentDrafts()[AGENT_VIEW.session]);
 }
 
 /* Sets what each pull request and work card waits on from a `/api/workflow` answer. */
@@ -808,6 +832,8 @@ async function openPRView(number, kind = "") {
   if (PRVIEW !== String(number) && shownSession()) closeTerminal();
   PRVIEW = String(number);
   el("prview").classList.remove("boardtool");
+  PRVIEW_LIVE = [];
+  PRVIEW_LIVE_AT = Infinity;
   el("prview").hidden = false;
   renderPRView();
   // `?agent=claude` or `?agent=codex` opens the fixture's agent view, for screenshots.
@@ -824,10 +850,14 @@ async function openPRView(number, kind = "") {
     const live = (body.sessions || []).slice()
       .sort((a, b) => rank(b) - rank(a) || b.touched - a.touched);
     PRVIEW_LIVE = live.map(s => s.kind);
+    PRVIEW_LIVE_AT = performance.now();
     if (live.length) mountTerminal(live[0].name, true);
     else showNoSession();
     renderPRView();
-  } catch (err) { /* the buttons still work */ }
+  } catch (err) {
+    // The buttons still work, and the next workflow answer brings the sessions.
+    if (PRVIEW === String(number)) PRVIEW_LIVE_AT = 0;
+  }
 }
 
 /* A chart of the app's `vitals cpu=… mem=…` log lines, drawn under the run
@@ -2373,6 +2403,7 @@ function renderPRView() {
 // One session action at a time per pull request: a second press mid-launch would
 // replace the session and its conversation. Guarded here to cover every route.
 const PR_ACTION_BUSY = new Set();
+const prActionRunning = pr => [...PR_ACTION_BUSY].some(k => k.startsWith(`${pr}:`));
 
 /* Actions a refusal offered to let through, keyed "<pr>:<action>". The next
    press carries `force`, anything else clears it. */
@@ -2381,7 +2412,7 @@ const PR_ACTION_ARMED = new Set();
 // Derived from the set on every render, since the view rebuilds its buttons
 // while an action is in flight.
 function applyPrActionBusy() {
-  const busy = [...PR_ACTION_BUSY].some(k => k.startsWith(`${PRVIEW}:`));
+  const busy = prActionRunning(PRVIEW);
   document.querySelectorAll("[data-pv-act]").forEach(b => {
     b.disabled = busy;
     const armed = PR_ACTION_ARMED.has(`${PRVIEW}:${b.dataset.pvAct}`);
@@ -2413,7 +2444,7 @@ async function prAction(action, cid, front = true) {
   const key = `${pr}:${action}`;
   // Keyed by pull request, not globally: two views are never open at once, but
   // an in-flight action must not block a different pull request's.
-  if ([...PR_ACTION_BUSY].some(k => k.startsWith(`${pr}:`))) {
+  if (prActionRunning(pr)) {
     toast("that pull request is already starting something — give it a moment", null, true);
     return;
   }
@@ -2446,6 +2477,7 @@ async function prAction(action, cid, front = true) {
     // Launching takes seconds and the reader may have opened another pull request,
     // so never mount this session under it.
     if (PRVIEW !== pr) return;
+    if (ok) PRVIEW_LIVE_AT = performance.now();
     // Review replaces its session, so the terminal has to follow it to the new
     // one rather than stay pointed at a session that no longer exists.
     // The reader may have changed tabs while it launched, so bring the session's tab

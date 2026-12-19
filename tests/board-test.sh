@@ -3625,6 +3625,59 @@ const check = (name, got, want) => {
               { name: "rocket-pr-7", kind: "main", touched: 2 }];
   await openPRView(7);
   check("and a review just started still lands first", mounted, "rocket-pr-7-review");
+
+  // Sessions something else starts or ends while the view is open.
+  STATE = { project: { sessions: { pr_prefix: "rocket-pr-" } } };
+  const mountPlain = mountTerminal;
+  mountTerminal = name => { mounted = TERM_SESSION = name; };
+  sessions = [];
+  const early = performance.now() - 1;
+  await openPRView(7);
+  const answer = (shown, pr_sessions, at = performance.now() + 1) => {
+    TERM_SESSION = shown;
+    mounted = null;
+    applyWorkflow({ pr_sessions }, at);
+    return `${mounted} ${PRVIEW_LIVE.join("+")}`;
+  };
+  const main = "rocket-pr-7", converge = "rocket-pr-7-converge";
+  check("an answer asked before the view opened is ignored", answer(null, { 7: ["converge"] }, early), "null ");
+  check("another pull request's session is not shown", answer(null, { 8: ["main"] }), "null ");
+  check("a converge started elsewhere opens in an empty view", answer(null, { 7: ["main", "converge"] }), `${converge} main+converge`);
+  check("an ended session leaves the list", answer(main, { 7: ["main"] }), "null main");
+  check("a converge beside a live session is only listed", answer(main, { 7: ["converge", "main"] }), "null main+converge");
+  check("a board that sends no sessions changes nothing", answer(main, undefined), "null main+converge");
+  answer(main, { 7: ["main"] });
+  check("a converge that ended the session on screen takes its place", answer(main, { 7: ["converge"] }), `${converge} converge`);
+  answer(main, {});
+  const selection = selectionLive;
+  selectionLive = within => within === "#pv-term";
+  check("but not while the reader selects text there", answer(main, { 7: ["converge"] }), "null converge");
+  selectionLive = selection;
+  answer(main, {});
+  AGENT_VIEW = { session: main };
+  agentRenderHost = () => {};
+  agentDrafts = () => ({ [main]: "half a message" });
+  check("nor over an unsent draft", answer(null, { 7: ["converge"] }), "null converge");
+  AGENT_VIEW = null;
+  answer(main, {});
+  const sessionsFetch = fetch;
+  let launched;
+  fetch = async (url, init) => (init ? new Promise(done => { launched = done; }) : sessionsFetch(url));
+  sessions = [{ name: converge, kind: "converge", touched: 1 }];
+  const launch = prAction("converge");
+  const during = performance.now();
+  check("the page's own launch is left to finish", answer(null, { 7: ["main"] }), "null ");
+  launched({ ok: true, json: async () => ({ ok: true, session: converge }) });
+  await launch;
+  await new Promise(r => setTimeout(r, 0));
+  check("and an answer asked during it does not undo it", answer(converge, { 7: ["main"] }, during), "null converge");
+  fetch = sessionsFetch;
+  PRVIEW = "work:rocket-work-a";
+  check("a work session's view takes no pull request's sessions", answer(null, { 7: ["main"] }), "null converge");
+  PRVIEW = "7";
+  mountTerminal = mountPlain;
+  TERM_SESSION = null;
+
   const tabs = [];
   showPRTab = tab => tabs.push(tab);
   fetch = async url => ({ ok: true, json: async () => (url.startsWith("/api/review") ? { resumable: { review: 60 } }
