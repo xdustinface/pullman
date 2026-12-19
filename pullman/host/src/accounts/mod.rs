@@ -596,7 +596,7 @@ done
 case "$*" in
 "login --status") [ -f "$HOME/exit" ] && exit "$(cat "$HOME/exit")"
   echo "Signed in as $(cat "$HOME/email") (Google OAuth)." ;;
-"usage --json") echo '{"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.7,"reset_time":"2026-12-20T00:00:00Z"},{"id":"3p-5h","remaining_fraction":0}]}]}}}' ;;
+"usage --json") echo notice >&2; echo '{"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.7,"reset_time":"2026-12-20T00:00:00Z"},{"id":"3p-5h","remaining_fraction":0}]}]}}}' ;;
 *) touch "$HOME/unexpected"; exit 1 ;;
 esac
 "#).unwrap();

@@ -1,4 +1,5 @@
 //! The single subscription login shared by Google's local apps. Only agy owns the login.
+use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::process::ExitStatus;
 use std::time::Instant;
@@ -10,16 +11,17 @@ use super::cli::{Call, Running};
 use super::provider::{Limit, Login, Usage};
 use super::sign_ins::{Browser, open_page};
 
-fn query(call: &Call, args: &[&str], deadline: Instant) -> Result<(String, ExitStatus), String> {
+fn read(started: io::Result<Running>, deadline: Instant) -> Result<(String, ExitStatus), String> {
     let error = "Could not check Google Antigravity. Check your agy installation.";
-    let mut proc = Running::start_merged(call, args, deadline).map_err(|_| error)?;
+    let mut proc = started.map_err(|_| error)?;
     let out = proc.output().map_err(|_| error)?;
     let status = proc.status(deadline).map_err(|_| error)?.ok_or(error)?;
     Ok((out, status))
 }
 
 pub(super) fn login(call: &Call, deadline: Instant) -> Result<Login, String> {
-    let (out, status) = query(call, &["login", "--status"], deadline)?;
+    let started = Running::start_merged(call, &["login", "--status"], deadline);
+    let (out, status) = read(started, deadline)?;
     // A signal counts as a negative code, as in Python.
     let code = status
         .code()
@@ -83,7 +85,9 @@ pub(super) fn sign_in(call: &Call, browser: &Browser, deadline: Instant) -> Resu
 }
 
 pub(super) fn usage(call: &Call, deadline: Instant, now: f64) -> Result<Usage, String> {
-    let (out, status) = query(call, &["usage", "--json"], deadline)?;
+    // Not merged, since a notice on stderr would break the JSON.
+    let started = Running::start(call, &["usage", "--json"], false, deadline);
+    let (out, status) = read(started, deadline)?;
     let data: Value = serde_json::from_str(&out).unwrap_or_default();
     if !status.success() || data["status"] != "SUCCESS" {
         return Err("Could not read agy usage --json".to_string());
