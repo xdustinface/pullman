@@ -601,7 +601,7 @@ function foldedModel(t) {
     name: queueShows("model") && name ? `<span class="fwmodel">${esc(name)}</span>` : "" };
 }
 
-/* The work sessions that opened this pull request, as its card's footer. A row opens its session. */
+/* The work sessions that opened this pull request or work on it, as its card's footer. A row opens its session. */
 function foldedRows(number) {
   const rows = foldedTodos(number).map(t => {
     const st = foldedState(t), model = foldedModel(t), open = `data-todo="opensession" data-id="${esc(t.id)}"`;

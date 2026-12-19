@@ -1891,8 +1891,9 @@ div.agworkh:hover { background: none; }
 .sk .skh { padding: 3px 8px 5px; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
 .pvagent { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--faint); }
 .wfstrip { font-size: 11.5px; font-weight: 600; margin: 3px 0 1px; }
-/* A card's footer: the work sessions that opened its pull request, edge to edge on their own
-   surface, so the card reads as two parts. `--cx` and `--cb` are the card's side and bottom padding. */
+/* A card's footer: the work sessions that opened its pull request or work on it, edge to edge on
+   their own surface, so the card reads as two parts. `--cx` and `--cb` are the card's side and
+   bottom padding. */
 .foldwork { margin: 10px calc(-1 * var(--cx)) calc(-1 * var(--cb)); border-top: 1px solid var(--line2);
   border-radius: 0 0 calc(var(--r) - 1px) calc(var(--r) - 1px); overflow: hidden; background: var(--surf); font-size: 12px; }
 .fwrow { display: flex; align-items: center; padding-right: 8px; }
