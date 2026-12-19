@@ -1331,8 +1331,11 @@ gate = RECORD.parent / "claude-may-start"
 gate.unlink(missing_ok=True)
 board = Drivers({"claude": fake("turn", "--hold", str(gate))})
 order = []
-pending = board.launch("rocket-pr-31", "claude", WORK, then=lambda driver, cid: order.append("then"))
-logged = agent_driver.last_state(agent_driver.read_events(agent_driver.log_path("rocket-pr-31")))
+pending = board.launch("rocket-pr-31", "claude", WORK, then=lambda driver, cid: order.append("then"), prompt="first words")
+events = agent_driver.read_events(agent_driver.log_path("rocket-pr-31"))
+logged = agent_driver.last_state(events)
+if [e.get("messages") for e in events] != [None, [{"item": None, "text": "first words"}]]:
+    raise SystemExit("the prompt of a held start was logged as " + repr(events))
 if pending.state() != "starting" or board.running("rocket-pr-31") is not pending or logged != "starting":
     raise SystemExit("a held start read " + pending.state() + " and logged " + repr(logged))
 if board.describe("rocket-pr-31") != {"view": "agent", "agent": "claude", "model": None, "mode": {}}:
@@ -1357,7 +1360,7 @@ if [m["message"]["content"] for m in sent() if m.get("type") == "user"] != ["hel
 board.end("rocket-pr-31")
 
 board = Drivers({"claude": fake("turn", "--refuse", "the MCP config is broken")})
-pending = board.launch("rocket-pr-32", "claude", WORK)
+pending = board.launch("rocket-pr-32", "claude", WORK, prompt="first words")
 try:
     pending.started()
     raise SystemExit("a refused start reads as started")
@@ -1367,6 +1370,8 @@ except AgentError as exc:
 tail = [(e["type"], e.get("state") or e.get("text")) for e in agent_driver.read_events(agent_driver.log_path("rocket-pr-32"))]
 if tail[0] != ("state", "starting") or tail[-1] != ("state", "exited") or "the MCP config is broken" not in tail[-2][1]:
     raise SystemExit("a refused start logged " + repr(tail))
+if [kind for kind, _ in tail].count("queued") != 1:
+    raise SystemExit("a refused start lost its prompt: " + repr(tail))
 if board.running("rocket-pr-32") is not None or board.describe("rocket-pr-32") != {"view": "terminal"}:
     raise SystemExit("a refused start is still held")
 
@@ -2364,6 +2369,10 @@ board = Drivers({"codex": argvs("turn")})
 item = todos.add("Rename the flag to --fast.")
 res, name = working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
 driver = board.running(name)
+def prompts():
+    return [e["messages"] for e in agent_driver.read_events(agent_driver.log_path(name)) if e["type"] == "queued"]
+if prompts() != [[{"item": None, "text": "Rename the flag to --fast."}]]:
+    raise SystemExit("the page reads the waiting prompt as " + repr(prompts()))
 cid = workflow.claude_id(item["id"], "work")
 params = request("thread/start")["params"]
 env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
@@ -2761,6 +2770,8 @@ ran = workflow.claude_id(card["id"], "work")
 launching._conversation_path(WORK, ran).write_text(json.dumps({"cwd": str(WORK)}) + "\n")
 agent_driver.save_meta(work, {**agent_driver.load_meta(work), "mode": {"permission_mode": "plan"}})
 working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
+if [e["type"] for e in agent_driver.read_events(agent_driver.log_path(work))].count("queued") != 1:
+    raise SystemExit("a resumed work card shows its first prompt as waiting again")
 args = started()[-1]["argv"]
 if flag(args, "--resume") != ran or flag(args, "--permission-mode") != "plan":
     raise SystemExit("the parked work card reopened with " + repr(args))

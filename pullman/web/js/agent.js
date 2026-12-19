@@ -116,6 +116,10 @@ function agentFold(events, sent) {
   // The next live turn takes the notices logged while the process was down or starting. A turn
   // read back from history never does, since nobody started it from here.
   const claim = t => { t.notes.push(...m.held); m.held = []; };
+  // A message without an `item` is the prompt a start waits to send. Its turn shows it until the
+  // agent's echo takes its place, whatever the agent made of the words.
+  const launching = q => q.item == null;
+  const standsIn = t => !!t.prompt && t.prompt.id === "launch";
   const turnOf = (id, at) => {
     let t = m.turns.find(x => x.id === id);
     if (!t) {
@@ -133,22 +137,27 @@ function agentFold(events, sent) {
       // Notices still held when another start begins came from a start that served no turn.
       if (ev.state === "starting" && m.held.length) { (t ? t.items : m.notes).push(...m.held); m.held = []; }
       m.state = ev.state;
+      if (ev.state === "starting") m.queued = [];
       if (ev.state === "exited") {
         // A crashed process logs no resolution, and the process that resumes it never asked.
         for (const id of m.order) if (m.reqs[id].decision === undefined) m.reqs[id].decision = null;
         // A process that is gone logs no end for the calls it was on. `lost` marks those.
         for (const tl of Object.values(tools)) if (tl.status === "running") Object.assign(tl, { status: "failed", end: ev.at, lost: true });
         flowsLost(m, ev.at);
-        // Claude's background tasks and the messages it queued end with its process.
+        // Claude's background tasks and the messages it queued end with its process. A prompt
+        // the start never sent stays, so its words are not lost.
         m.tasks = [];
-        m.queued = [];
+        m.queued = m.queued.filter(launching);
       }
+    } else if (ev.type === "turn.start" && !ev.backfill && m.queued.some(launching)) {
+      t.prompt = { t: "user", id: "launch", at: ev.at, text: m.queued.find(launching).text };
+      m.queued = m.queued.filter(q => !launching(q));
     } else if (ev.type === "turn.end" && t) {
       Object.assign(t, { status: ev.status, end: ev.at, error: ev.error || null, limits: m.limits });
       // A Claude resumed after losing a background agent opens and ends a turn without doing anything.
       // Older logs lack the notice that names the agent, so the turn has no prompt either. The
       // notices it claimed go back to `held` for the next live turn.
-      if (t.status === "completed" && !t.prompt && !t.items.length) {
+      if (t.status === "completed" && (!t.prompt || standsIn(t)) && !t.items.length) {
         m.turns.splice(m.turns.indexOf(t), 1);
         m.held.unshift(...t.notes);
       }
@@ -161,7 +170,7 @@ function agentFold(events, sent) {
       const it = Object.assign({ t: "user", id: ev.item, at: ev.at }, agentSentBy(ev));
       // The first words of a turn are its prompt. Any later ones steered it. A notice can come
       // before the prompt, since Claude retries a failing request before it echoes the words.
-      if (!t.prompt && t.items.every(i => i.t === "note")) t.prompt = it;
+      if (standsIn(t) || !t.prompt && t.items.every(i => i.t === "note")) t.prompt = it;
       else t.items.push(Object.assign(it, { steer: true }));
     } else if (ev.type === "message" && t) {
       let it = msgs[ev.item];

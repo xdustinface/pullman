@@ -179,7 +179,10 @@ function upnextDraw(v) {
       title="${data.held ? "Let the top prompt go by itself when a turn ends" : "Stop prompts from going by themselves"}">Hold</button>` : "")
     + `</div><div class="upns">`;
   if (steer.length) {
-    html += `<div class="upcap" title="${esc(v.spec.name)} reads these between two of its steps, inside the running turn">At ${esc(v.spec.name)}'s next step</div>`
+    const name = esc(v.spec.name);
+    html += (v.m.state === "starting" ? `<div class="upcap" title="Sent as soon as ${name} is ready">Once ${name} runs</div>`
+      : v.m.state === "exited" ? `<div class="upcap" title="${name} stopped before this was sent">Never reached ${name}</div>`
+      : `<div class="upcap" title="${name} reads these between two of its steps, inside the running turn">At ${name}'s next step</div>`)
       + steer.map(([text, item]) => upnextSteerRow(text, item, v)).join("");
   }
   if (items.length) {

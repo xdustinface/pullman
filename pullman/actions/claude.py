@@ -722,6 +722,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
             model,
             driver_mode(launch.agent) if launch.mode is None else launch.mode,
             then=started,
+            prompt=launch.prompt,
             **args,
         )
     except AgentError as exc:
