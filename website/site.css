@@ -370,8 +370,8 @@ footer a:hover { color: #92efbd; }
   .section-head { display: block; margin-bottom: 28px; }
   .section-head p { max-width: 100%; margin-top: 16px; }
   .player { border-radius: 12px; }
-  .chapters { margin-top: 18px; gap: 7px; }
-  .chapters button { font-size: 12px; padding: 9px 0; }
+  .chapters { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 18px; gap: 7px; }
+  .chapters button { font-size: 14px; padding: 9px 0; }
   .chapters span { font-size: 10px; }
   .walk { display: block; margin-top: 32px; }
   .walk details { width: 100%; scroll-margin-top: 76px; }
@@ -398,7 +398,6 @@ footer a:hover { color: #92efbd; }
   .outline span { display: none; }
   .ticket { width: 92%; }
   .chapters { gap: 5px; }
-  .chapters button { font-size: 11px; }
   dd svg { width: 12px; }
   .switch button { font-size: 12px; }
   footer nav { font-size: 12px; }

@@ -1,0 +1,1 @@
+- 2026-12-20, `design-variations/website-night/`, website demo. The owner found the first video boring and the zooms arbitrary. They asked for the Pullman night theme, merge queue, PRs, agent view, repo switching and GitHub features. Kept the entire board in view and followed two reviews with a highlighted cursor, on-screen prompts and six chapters. No new selection this round.
