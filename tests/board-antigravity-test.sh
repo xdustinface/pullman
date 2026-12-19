@@ -30,7 +30,13 @@ def wait(driver, expected):
         time.sleep(.01)
     assert driver.state() == expected, driver.history()
 
-for case, reason in [("missing", "Neon"), ("refused", "Neon"), ("auth", "sign in")]:
+for case, reason in [
+    ("missing", "Neon"),
+    ("refused", "Neon"),
+    ("auth", "sign in"),
+    ("crash", "agy needs an update"),
+    ("late", "Antigravity disconnected"),
+]:
     d = make(case)
     try:
         d.open(home)

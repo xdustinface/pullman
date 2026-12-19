@@ -52,12 +52,16 @@ for line in sys.stdin:
     params = msg.get("params", {})
     if method == "initialize":
         assert params["protocolVersion"] == 1
+        if case == "crash":
+            sys.exit("agy needs an update")
         reply(protocolVersion=1, agentCapabilities={"sessionCapabilities": {"resume": {}}})
     elif method in ("session/new", "session/resume"):
         assert params["cwd"] == os.getcwd() and params["mcpServers"] == []
         assert (method == "session/resume") == (case == "resume")
         if case == "resume":
             assert params["sessionId"] == sid
+        if case == "late":
+            sys.exit("private detail")
         if case == "auth":
             send(id=msg["id"], error={"code": -32000, "message": "private detail"})
             continue

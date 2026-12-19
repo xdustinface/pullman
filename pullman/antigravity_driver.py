@@ -28,6 +28,7 @@ from .agent_driver import (
     checked_session,
     drain,
     end_child,
+    last_words,
     load_meta,
     log_path,
     log_starting,
@@ -48,6 +49,10 @@ STOPPED = {
     "max_tokens": "Antigravity reached its token limit.",
     "max_turn_requests": "Antigravity reached its limit of model requests in one turn.",
 }
+
+
+class Disconnected(AgentError):
+    """`agy` closed its side of the pipe."""
 
 
 def prompt_outcome(reply: dict) -> tuple[str, str | None]:
@@ -100,6 +105,7 @@ class AntigravityDriver(Emitter):
         self._ids = itertools.count(1)
         self._proc = None
         self._lines = None
+        self._stderr = deque(maxlen=20)
         self._reader = None
         self._cwd = ""
         self._sid = ""
@@ -128,12 +134,12 @@ class AntigravityDriver(Emitter):
         try:
             self._lines.send(json.dumps({"jsonrpc": "2.0", **fields}))
         except (OSError, ValueError) as exc:
-            raise AgentError(DISCONNECTED) from exc
+            raise Disconnected(DISCONNECTED) from exc
 
     def _read(self, deadline=None) -> dict:
         line = self._lines.recv(deadline)
         if line is None:
-            raise AgentError(DISCONNECTED)
+            raise Disconnected(DISCONNECTED)
         msg = json.loads(line)
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             raise AgentError("Invalid Antigravity reply")
@@ -157,12 +163,16 @@ class AntigravityDriver(Emitter):
             return msg["result"]
 
     def _start(self, cwd: Path, conversation: str | None) -> str:
-        info = self._setup(
-            "initialize",
-            protocolVersion=1,
-            clientCapabilities={},
-            clientInfo={"name": "pullman", "version": "1"},
-        )
+        try:
+            info = self._setup(
+                "initialize",
+                protocolVersion=1,
+                clientCapabilities={},
+                clientInfo={"name": "pullman", "version": "1"},
+            )
+        except Disconnected as exc:
+            # Later exits stay generic, because stderr can then hold account or prompt details.
+            raise AgentError(last_words(self._proc, self._stderr, DISCONNECTED)) from exc
         if info.get("protocolVersion") != 1:
             raise AgentError("Antigravity requires a different ACP version")
         args = {"cwd": str(cwd), "mcpServers": []}
@@ -214,7 +224,7 @@ class AntigravityDriver(Emitter):
             raise AgentError("Antigravity needs a new driver and an existing checkout")
         self._cwd = str(cwd.resolve())
         self._proc = start_child(self.argv, cwd, self.env)
-        threading.Thread(target=drain, args=(self._proc, deque(maxlen=0)), daemon=True).start()
+        threading.Thread(target=drain, args=(self._proc, self._stderr), daemon=True).start()
         self._lines = JsonLines(Pipe(self._proc))
         try:
             cid = self._start(cwd.resolve(), conversation)
