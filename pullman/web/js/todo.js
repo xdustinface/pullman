@@ -319,6 +319,9 @@ function renderTrash() {
   }).join("");
 }
 
+// An answer for a tool the reader has since left must not take the board back.
+let BOARD_OPEN = 0;
+
 // Always opened through the server, which brings the session back when it is not running.
 function openAsk(fresh, hash = "") { return openBoardSession(`${API}ask`, "ask session", fresh, hash); }
 function openCoordinator(fresh, hash = "") {
@@ -330,6 +333,7 @@ function openCoordinator(fresh, hash = "") {
 /* `hash` is the view-hash a reload or a closed view is going back to. The answer then counts
    only while the page still waits on that hash, and a failure goes on to the view under it. */
 async function openBoardSession(route, what, fresh, hash = "") {
+  const opening = ++BOARD_OPEN;
   const waiting = () => location.hash === `#${hash}` && !shownHash();
   const failed = text => {
     toast(text, null, true);
@@ -348,7 +352,7 @@ async function openBoardSession(route, what, fresh, hash = "") {
     }
     if (fresh) toast(body.message);
     noteSessionView(body.session, body);
-    if (hash && !waiting()) return;
+    if (opening !== BOARD_OPEN || (hash && !waiting())) return;
     openWorkSession(body.session);
   } catch (err) {
     failed(`the ${what} could not be opened: ${err.message || err}`);
@@ -361,6 +365,7 @@ function openWorkSession(session) {
   enterView(`work=${session}`);
   PRVIEW = "work:" + session;
   // Opening it can start it, which records a pass the briefing has not read yet.
+  el("prview").classList.toggle("boardtool", !!boardTool(`work=${session}`));
   if (isCoordSession(session)) COORD_LOG_KEY = null;
   el("prview").hidden = false;
   renderPRView();
@@ -656,7 +661,7 @@ async function todoAction(kind, id, confirmed = null) {
     // over it or a reload restoring the view.
     composeReset();
     el("compose").hidden = false;
-    setViewHash("todo");
+    navigate("todo");
     // The command is per prompt, so it goes back to the work prefix on every open.
     TODO_CMD = STATE ? workPrefixCommand() : null;
     // Rebuilt here too, for a dialog opened before the first snapshot.
@@ -683,7 +688,7 @@ async function todoAction(kind, id, confirmed = null) {
         + "Editing changes what a later start would send, not the conversation running now.";
     }
     el("compose").hidden = false;
-    setViewHash("todo");
+    navigate("todo");
     renderCompose();
     const box = el("todo-prompt");
     box.focus();

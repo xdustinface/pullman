@@ -429,6 +429,7 @@ function layoutDeck() {
   el("panel-pulls").hidden = !queue || !PULLS_ON;
   el("panel-issues").hidden = !queue || !ISSUES_ON;
   el("panel-work").hidden = !workShown();
+  selectBoardTab(shownHash());
   document.querySelectorAll('[data-deck="queue"], [data-deck="pulls"], [data-deck="issues"]').forEach(b => { b.hidden = !queue; });
   document.querySelectorAll('[data-deck="review"]').forEach(b => { b.hidden = !queue || !feature("to_review"); });
 }

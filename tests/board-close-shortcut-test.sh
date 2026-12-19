@@ -69,6 +69,14 @@ JS
     console.log(`FAIL ${name}: got ${got}, want ${want}`);
   };
   FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
+  const tabs = ["work", "queue", "ask", "runner", "coord"].map(name => {
+    const b = el("tab-" + name);
+    b.dataset.boardTab = name;
+    return b;
+  });
+  const query = document.querySelectorAll;
+  document.querySelectorAll = s => s === "[data-board-tab]" ? tabs : query(s);
+  const selected = () => tabs.filter(b => b.getAttribute("aria-selected") === "true").map(b => b.dataset.boardTab).join();
   const mounted = [], posted = [];
   let asking = null, refused = false;
   STATE = { project: { repo: "acme/rocket", sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } },
@@ -100,6 +108,15 @@ JS
   };
 
   showDeck("work");
+  check("board selection follows Work", selected(), "work");
+  openRunner();
+  check("the runner replaces Work on the shared row", selected(), "runner");
+  todoAction("open");
+  check("the prompt sheet keeps the tab of the view under it", selected(), "runner");
+  todoAction("close");
+  check("and so does closing the sheet", selected(), "runner");
+  closeRunner();
+  check("closing returns to Work", selected(), "work");
   openPRView(1); showPRTab("files"); mention(2); openWorkSession("rocket-work-w"); mention(3);
   check("a pull request closes to the session that mentioned it", close(), at("work=rocket-work-w"));
   check("then to the pull request before", close(), at("pr=2"));
@@ -178,6 +195,41 @@ JS
   refused = true; close(); await settle();
   check("or to the main panel when there is none", now(), " #worktab");
   refused = false;
+  asking = new Promise(r => { answer = r; });
+  const late = openAsk(false);
+  showDeck("work");
+  answer(); await late;
+  check("returning to Work while Ask starts keeps Work in front", now(), " #worktab");
+  const boardLink = () => openBoardLink(`http://127.0.0.1:${location.port}/`);
+  for (const [how, leave] of [["closing the open view", closeRunner], ["the open repo tab", showBoard], ["a link to the board", boardLink]]) {
+    asking = new Promise(r => { answer = r; });
+    openRunner();
+    const pending = openAsk(false);
+    leave();
+    answer(); await pending;
+    check(`so does ${how}`, now(), " #worktab");
+  }
+  STATE.todos = [{ id: "e", prompt: "fix the door" }];
+  for (const [kind, id] of [["open"], ["edit", "e"]]) {
+    asking = new Promise(r => { answer = r; });
+    const pending = openAsk(false);
+    todoAction(kind, id);
+    answer(); await pending;
+    check(`the ${kind} prompt sheet stays up too`, `${el("compose").hidden} ${TODO_EDITING} ${now()}`, `false ${id || null}  #todo`);
+    todoAction("close");
+  }
+  STATE.todos = [];
+  const tool = () => el("prview").classList.contains("boardtool"), under = [];
+  await openAsk(false); under.push(tool());
+  openPRView(1); under.push(tool());
+  openWorkSession("rocket-coordinator"); under.push(tool());
+  openWorkSession("rocket-work-w"); under.push(tool());
+  check("only Ask and the coordinator open under the tab row", under.join(), "true,false,true,false");
+  showBoard();
+  openRunner(); await openAsk(false); openWorkSession("rocket-coordinator");
+  check("a board tool opened from another one takes its place", close(), " #worktab");
+  openPRView(1); openRunner(); await openAsk(false);
+  check("and closes to the view under the first one", [close(), close()].join(), [at("pr=1"), " #worktab"].join());
   await settle(); mounted.length = 0;
   openPRView(2); openPRView(3); await settle();
   check("a late answer for a view already left does nothing", mounted.join(), "none for 3");

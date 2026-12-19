@@ -643,9 +643,18 @@ function prByNumber(number) {
 /* The open view lives in the URL hash so a refresh returns to it. `replaceState`
    keeps it out of the back button's history. `under` goes into the page's state. */
 function setViewHash(hash, under = viewsUnder()) {
+  // The prompt sheet lies over a view, whose tab stays selected.
+  selectBoardTab(hash === "todo" ? shownHash() : hash);
   const url = new URL(location.href);
   url.hash = hash || (REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
   history.replaceState({ under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
+}
+
+/* Sets the view-hash for a move the reader made, which drops an Ask or Coordinator answer
+   still on its way. `setViewHash` alone keeps that answer wanted. */
+function navigate(hash, under) {
+  BOARD_OPEN++;
+  setViewHash(hash, under);
 }
 
 /* The view-hashes closing the open view goes back through, the last one first. Each view
@@ -660,6 +669,13 @@ function viewId(hash) {
   return hash.replace(/^(runner|settings)=.*/, "$1").replace(/\/.*/, "");
 }
 
+/* The tab of the board tool a view-hash names: "runner", "ask" or "coord". "" for any other view. */
+function boardTool(hash) {
+  const { ask, coordinator } = sessionNames();
+  return RUNNER_HASH.test(hash) ? "runner" : hash === `work=${coordinator}` ? "coord"
+    : hash === `work=${ask}` ? "ask" : "";
+}
+
 /* The view-hash of the view in front, or "" when only the main panel shows. A sheet over
    a view does not count. */
 function shownHash() {
@@ -671,12 +687,14 @@ function shownHash() {
 }
 
 /* Called before a view opens, while the one it opens from still shows. Closing the new view
-   returns to that one. Settings opens over any view and an issue over a pull request. Any
-   other view is hidden. */
+   returns to that one, but a board tool takes the place of another one. Settings opens over
+   any view and an issue over a pull request. Any other view is hidden. */
 function enterView(hash) {
   const from = shownHash(), id = viewId(hash);
+  const replaces = boardTool(from) && boardTool(hash);
   // A reload opens the view its hash already names, with nothing shown yet.
-  setViewHash(hash, from ? [...viewsUnder(), from] : viewId(location.hash.slice(1)) === id ? viewsUnder() : []);
+  const reloads = !from && viewId(location.hash.slice(1)) === id;
+  navigate(hash, replaces || reloads ? viewsUnder() : from ? [...viewsUnder(), from] : []);
   if (id === "settings") return;
   hideSettings();
   if (id === "runner") hidePRView();
@@ -690,6 +708,8 @@ function leaveView(hash) {
   const at = location.hash.slice(1);
   const under = viewsUnder().filter(h => viewId(h) !== viewId(hash));
   if (viewId(at) !== viewId(hash)) { setViewHash(at, under); return; }
+  // Before the view under it opens, which can wait on an answer of its own.
+  BOARD_OPEN++;
   const shown = h => viewId(h) === viewId(shownHash());
   let back = under.pop();
   while (back && !shown(back) && sessionEnded(back)) back = under.pop();
@@ -706,7 +726,7 @@ function showBoard() {
   el("runner").hidden = true;
   hideIssue();
   hidePRView();
-  setViewHash("", []);
+  navigate("", []);
 }
 
 /* Whether a view-hash names a session the board does not know to be running. Attaching to
@@ -787,6 +807,7 @@ async function openPRView(number, kind = "") {
   // so the view switch cannot act on the conversation we just left.
   if (PRVIEW !== String(number) && shownSession()) closeTerminal();
   PRVIEW = String(number);
+  el("prview").classList.remove("boardtool");
   el("prview").hidden = false;
   renderPRView();
   // `?agent=claude` or `?agent=codex` opens the fixture's agent view, for screenshots.
@@ -1075,13 +1096,7 @@ function openBoardLink(href) {
   if (pr && PRVIEW === pr) { closeIssue(); showPRTab(tab || "session"); return true; }
   if (pr && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
   // A tab of the main panel lies under every view, so they all close and leave no way back.
-  if (DECK_HASHES.includes(hash)) {
-    hideIssue();
-    hidePRView();
-    hideSettings();
-    el("runner").hidden = true;
-    setViewHash("", []);
-  }
+  if (DECK_HASHES.includes(hash)) showBoard();
   openViewForHash(hash, false);
   return true;
 }
