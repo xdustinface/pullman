@@ -310,13 +310,14 @@ class AntigravityDriver(Emitter):
 
     def _ask(self, key: int | str, params: dict) -> None:
         tool = params.get("toolCall") or {}
+        item = tool.get("toolCallId")
         options = {
             ONCE[o["kind"]]: o["optionId"]
-            for o in params["options"]
+            for o in params.get("options") or []
             if o.get("kind") in ONCE and isinstance(o.get("optionId"), str)
         }
-        title = tool.get("title") or self._tools.get(tool.get("toolCallId"), {}).get("title")
-        if not options or not title:
+        title = tool.get("title") or self._tools.get(item, {}).get("title")
+        if not options or not title or not item:
             self._answer(key, None)
             return
         request = uuid.uuid4().hex
@@ -325,7 +326,7 @@ class AntigravityDriver(Emitter):
             "approval.request",
             request=request,
             turn=self._turn,
-            item=tool["toolCallId"],
+            item=item,
             kind="permissions",
             title=title,
             choices=[*options, "cancel"],

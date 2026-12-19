@@ -92,15 +92,18 @@ for line in sys.stdin:
         tool = {"toolCallId": "a", "kind": "execute", "title": "ls"}
         update("tool_call", **tool, status="pending")
         if case == "unknown":
-            send(
-                id=7,
-                method="session/request_permission",
-                params={
-                    "sessionId": sid,
-                    "toolCall": tool,
-                    "options": [{"kind": "allow_always", "optionId": "permanent"}],
-                },
-            )
+            once = [{"kind": "allow_once", "optionId": "yes"}]
+            refused = [
+                {"toolCall": tool, "options": [{"kind": "allow_always", "optionId": "permanent"}]},
+                {"toolCall": tool},
+                {"toolCall": {"title": "ls"}, "options": once},
+            ]
+            for key, request in enumerate(refused, 7):
+                send(
+                    id=key,
+                    method="session/request_permission",
+                    params={"sessionId": sid, **request},
+                )
             continue
         send(
             id=7,
@@ -119,12 +122,13 @@ for line in sys.stdin:
         assert params["sessionId"] == sid
         send(id=turn, result={"stopReason": "cancelled"})
     else:
-        assert msg["id"] == 7
         outcome = msg["result"]["outcome"]
         if case == "unknown":
             assert outcome == {"outcome": "cancelled"}
-            send(id=turn, result={"stopReason": "end_turn"})
+            if msg["id"] == 9:
+                send(id=turn, result={"stopReason": "end_turn"})
             continue
+        assert msg["id"] == 7
         if case == "cancel":
             assert outcome == {"outcome": "cancelled"}
             continue

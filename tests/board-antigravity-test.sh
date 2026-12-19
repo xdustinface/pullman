@@ -98,6 +98,11 @@ for case in ("change", "unknown"):
         board.command(case, {"command":"send", "text":"test"})
         wait(d, "idle")
         assert not any(e["type"] == "approval.request" for e in d.history())
+        if case == "unknown":
+            board.command(case, {"command":"send", "text":"again"})
+            wait(d, "idle")
+            ends = [e["status"] for e in d.history() if e["type"] == "turn.end"]
+            assert ends == ["completed", "completed"], ends
         if case == "change":
             assert not d.models()
             try:
