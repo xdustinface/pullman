@@ -1,61 +1,33 @@
 * { box-sizing: border-box; }
 :root {
-  color-scheme: light;
-  --paper: #fbfdfa;
-  --ink: #0e2b23;
-  --muted: #465e56;
-  --soft: #eff5f0;
-  --panel: #fff;
-  --line: #d9e3db;
-  --green: #087951;
-  --button: #0b694b;
-  --on-button: white;
-  --halo: #d6f5e5;
-  --blue: #2155a9;
-  --amber: #906016;
-  --red: #b43d25;
+  /* Follows the system theme until site.js sets `data-theme`, or when scripts are off. */
+  color-scheme: light dark;
+  --paper: light-dark(#fbfdfa, #0b1613);
+  --ink: light-dark(#0e2b23, #e9f8ef);
+  --muted: light-dark(#465e56, #b3c8bd);
+  --soft: light-dark(#eff5f0, #14271f);
+  --panel: light-dark(#fff, #192e27);
+  --line: light-dark(#d9e3db, #31483f);
+  --green: light-dark(#087951, #73e5b1);
+  --button: light-dark(#0b694b, #8ceabb);
+  --on-button: light-dark(white, #0b3125);
+  --halo: light-dark(#d6f5e5, #113c2d);
+  --blue: light-dark(#2155a9, #9fbcff);
+  --amber: light-dark(#906016, #f7c878);
+  --red: light-dark(#b43d25, #ffa694);
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --shadow: 0 32px 68px -32px #064f3945, 0 3px 8px #003a2410;
+  --shadow:
+    0 32px 68px -32px light-dark(#064f3945, transparent),
+    0 3px 8px light-dark(#003a2410, transparent),
+    0 24px 65px -20px light-dark(transparent, #0007);
   scroll-padding-top: 96px;
   scroll-behavior: smooth;
 }
-:root[data-theme=night] {
-  color-scheme: dark;
-  --paper: #0b1613;
-  --ink: #e9f8ef;
-  --muted: #b3c8bd;
-  --soft: #14271f;
-  --panel: #192e27;
-  --line: #31483f;
-  --green: #73e5b1;
-  --button: #8ceabb;
-  --on-button: #0b3125;
-  --halo: #113c2d;
-  --blue: #9fbcff;
-  --amber: #f7c878;
-  --red: #ffa694;
-  --shadow: 0 24px 65px -20px #0007;
-}
+:root[data-theme=day] { color-scheme: light; }
+:root[data-theme=night] { color-scheme: dark; }
+/* `light-dark()` takes only colours, so the filter needs a rule per case. */
 [data-theme=night] .invert { filter: invert(1); }
-/* Follows the system theme until site.js sets `data-theme`, or when scripts are off. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    color-scheme: dark;
-    --paper: #0b1613;
-    --ink: #e9f8ef;
-    --muted: #b3c8bd;
-    --soft: #14271f;
-    --panel: #192e27;
-    --line: #31483f;
-    --green: #73e5b1;
-    --button: #8ceabb;
-    --on-button: #0b3125;
-    --halo: #113c2d;
-    --blue: #9fbcff;
-    --amber: #f7c878;
-    --red: #ffa694;
-    --shadow: 0 24px 65px -20px #0007;
-  }
   :root:not([data-theme]) .invert { filter: invert(1); }
 }
 body {
