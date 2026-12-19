@@ -95,6 +95,12 @@ let writes = 0;
   console.log("no match", text(el("cm-rows").innerHTML), JSON.stringify(el("cm-card").innerHTML + diffs()), el("cm-count").textContent);
   type("");
   console.log("cleared", rows().length, picked(), writes);
+  // Every author's name holds an "e", so this filter hides no commit.
+  click({ cm: "pick", sha: sha(6) });
+  type("e");
+  const filtered = text(diffs()).endsWith("The oldest commit the filter shows.");
+  type("");
+  console.log("filter keeps all", filtered, text(diffs()).endsWith("The first commit of this branch."));
 
   const key = (k, over = {}) => commitsKey({ key: k, target: null, ...over });
   let focused = 0, blurred = 0;
@@ -153,6 +159,7 @@ expect "filter 5a2c8e4 1 of 7 5a2c8e4 | 7b3d9f1 1 of 7 7b3d9f1 | 3f7b1d9 1 of 7 
 expect "filter steps 5a2c8e4 true true" "stepping stays within the matches"
 expect 'no match No commit matches. "" 0 of 7' "a filter without a match says so and shows no commit"
 expect "cleared 7 5a2c8e4 0" "clearing it brings the list back, and the filter box was never rebuilt"
+expect "filter keeps all true true" "a filter that matches every commit still changes the line that ends the list"
 expect "keys true true true true true 9e1c5a7 7b3d9f1" "the arrows and j and k step through the list"
 expect "slash true 1" "a slash goes to the filter"
 expect "in filter false false true 1d4f6a8 true true 1 7" "in the filter a letter is typed, the arrows still step and Escape clears it"
