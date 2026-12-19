@@ -250,7 +250,11 @@ function commitDiffs(c, next, facts) {
   if (c.merge) body = "";
   else if (!entry || entry.loading) body = waitBlock("Reading the commit's files");
   else if (entry.error) body = `<div class="empty">${esc(entry.error)} <button class="rbtn tiny" data-cm="retry">Try again</button></div>`;
-  else body = entry.files.map((f, i) => commitFile(c, f, i)).join("") || `<div class="empty">This commit changes no files.</div>`;
+  else if (!entry.files.length) body = `<div class="empty">This commit changes no files.</div>`;
+  else {
+    body = entry.files.map((f, i) => commitFile(c, f, i)).join("")
+      + (c.files > entry.files.length ? `<div class="cmend">The first ${entry.files.length} of ${c.files} files are listed.</div>` : "");
+  }
   if (!next) {
     const last = COMMITS_UI.q.trim() ? "The oldest commit the filter shows."
       : PR_COMMITS.commits.length >= PR_COMMITS.limit ? `The oldest of the newest ${PR_COMMITS.limit} commits.` : "The first commit of this branch.";

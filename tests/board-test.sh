@@ -7027,6 +7027,20 @@ cut = [(f["path"], f["additions"], f["deletions"], f["patch"] is not None) for f
 commits.COMMIT_MAX_CHARS = total
 if cut != [("README.md", 1, 0, True), ("crates/rocket-api/src/lib.rs", 2, 1, False), ("docs/guide/start.md", 1, 0, False)]:
     bad.append(f"a commit past the total read {cut}")
+# Past the limit on files or on changed lines a commit lists its first files without patches.
+counts = [("README.md", 1, 0), ("crates/rocket-api/src/lib.rs", 2, 1), ("docs/guide/start.md", 1, 0)]
+for name, most, listed, patched in (
+    ("COMMIT_FILES_MAX", 3, 3, True),
+    ("COMMIT_FILES_MAX", 2, 2, False),
+    ("COMMIT_LINES_MAX", 5, 3, True),
+    ("COMMIT_LINES_MAX", 4, 3, False),
+):
+    limit = getattr(commits, name)
+    setattr(commits, name, most)
+    cut = [(f["path"], f["additions"], f["deletions"], f["patch"] is not None) for f in commit_files(repo, pull, first["sha"]) or []]
+    setattr(commits, name, limit)
+    if cut != [(*count, patched) for count in counts[:listed]]:
+        bad.append(f"a commit of 3 files and 5 changed lines with {name} at {most} read {cut}")
 # The user's git config changes neither the diffs nor the order of the files.
 plain = commit_files(repo, pull, first["sha"]), branch_history(repo, pull, project="rocket")
 order = Path(repo, ".git", "order")

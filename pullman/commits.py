@@ -15,6 +15,10 @@ HISTORY_LIMIT = 100
 PATHS_MAX = 200
 # The patches sent with one commit, so a vendored dependency tree cannot stall the page.
 COMMIT_MAX_CHARS = 5 * PATCH_MAX_CHARS
+# The files listed with one commit, as many as GitHub lists for a pull request.
+COMMIT_FILES_MAX = 3000
+# The changed lines up to which a commit's patches are read at all.
+COMMIT_LINES_MAX = 100_000
 SHA = re.compile(r"[0-9a-f]{40}")
 
 # A commit message can hold any byte except NUL, so the separators cannot be guessable.
@@ -260,7 +264,8 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
 
     Only a commit `branch_history` lists for `pull` is read, so no other object in the
     repository can be asked for. A merge has no files of its own. A file without a patch is
-    binary, only renamed, too large, or past `COMMIT_MAX_CHARS` for the whole commit.
+    binary, only renamed, too large, or past `COMMIT_MAX_CHARS` for the whole commit. A commit
+    past `COMMIT_FILES_MAX` or `COMMIT_LINES_MAX` lists its first files, all without patches.
     """
     tip, base = _ends(pull, remote)
     if not tip or not SHA.fullmatch(sha):
@@ -268,6 +273,35 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
     own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, base))
     if own is None or sha not in own.split():
         return None
+    counts = _git(
+        root,
+        "show",
+        "--format=",
+        "-z",
+        "--numstat",
+        "--diff-merges=off",
+        *_PLAIN,
+        "--end-of-options",
+        sha,
+        "--",
+        timeout=30,
+    )
+    if counts is None:
+        return None
+    changes = _changes(counts)
+    changed_lines = sum(added + removed for _, added, removed in changes)
+    if len(changes) > COMMIT_FILES_MAX or changed_lines > COMMIT_LINES_MAX:
+        return [
+            {
+                "path": path,
+                "previous": None,
+                "status": "modified",
+                "additions": added,
+                "deletions": removed,
+                "patch": None,
+            }
+            for path, added, removed in changes[:COMMIT_FILES_MAX]
+        ]
     diff = _git(
         root,
         "-c",

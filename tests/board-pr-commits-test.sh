@@ -358,6 +358,7 @@ const diffs = () => el("cm-diffs").innerHTML;
 console.log("large", /A large diff of 402 lines/.test(diffs()), (diffs().match(/class="pvdiff /g) || []).length, /class="chip bad">deleted/.test(diffs()));
 commitAct({ cm: "show", path: "src/f2.rs" });
 console.log("shown", (diffs().match(/class="pvdiff /g) || []).length);
+console.log("cut list", [12, 40].map(n => commitDiffs({ ...c, files: n }, null, new Map()).match(/class="cmend">([^<]*)/)[1]).join(" | "));
 // A redraw that changes nothing leaves the diffs as they are, so a selection in them survives.
 let wrote = 0;
 Object.defineProperty(el("cm-diffs"), "innerHTML", { configurable: true, get: () => "", set: () => { wrote++; } });
@@ -387,6 +388,7 @@ expect "day true true" "a commit of the day before reads Yesterday"
 expect "index 8 4 more files | 12 Show fewer" "a long index lists eight files and offers the rest"
 expect "large true 11 true" "a large diff waits to be asked for, and a deleted file says so"
 expect "shown 12" "and shows when asked"
+expect "cut list The first commit of this branch. | The first 12 of 40 files are listed." "a commit with more files than are listed says so after them"
 expect "quiet 0 true" "a redraw leaves unchanged diffs alone, while the list takes on new checks"
 expect "merges 1 true true true false" "a merge from another branch says how many commits it merged in, and one that settled nothing lists no files"
 expect "copied aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa as aaaaaaa 51" "the hash button copies the whole hash"
