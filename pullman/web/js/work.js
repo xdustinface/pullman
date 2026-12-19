@@ -344,7 +344,7 @@ function workEmpty(all) {
        <br>If saved prompts and sessions were expected here, this board is pointed
        <br>somewhere else — set <span class="mono">[state] dir</span> in
        <span class="mono">.pullman.toml</span>, or pass <span class="mono">--state-dir</span>.</div>`
-    : `<div class="empty">No work in flight.<br>Press <b>New…</b> to write a prompt${
+    : `<div class="empty">No work in flight.<br>Press <b>New work</b> to write a prompt${
       lead ? `<br>and start it as a <span class="mono">${lead}</span>` : ""}.</div>`;
 }
 
