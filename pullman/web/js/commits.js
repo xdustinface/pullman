@@ -51,9 +51,9 @@ async function refreshCommits(pr) {
   try {
     if (FIXTURE) body = { commits: ((FIXTURE_STATE && FIXTURE_STATE.pr_commits) || {})[number] || null, limit: 100 };
     else {
-      const res = await fetch(`${API}pr-commits?number=${encodeURIComponent(number)}`);
-      if (!res.ok) throw new Error(`the commits could not be read (${res.status})`);
-      body = await res.json();
+      const res = await fetchWithin(`${API}pr-commits?number=${encodeURIComponent(number)}`, { cache: "no-store" }, PR_FILES_TIMEOUT_MS);
+      body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || `the commits could not be read (${res.status})`);
     }
   } catch (err) {
     // A null key makes the next poll ask again.

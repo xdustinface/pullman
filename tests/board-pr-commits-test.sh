@@ -169,11 +169,11 @@ const commit = (sha, over = {}) => ({ sha, subject: `fix: ${sha[0]}`, body: "", 
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
 const urls = [];
 let commits = [commit(A), commit(B), commit(C)];
-let listDown = false, filesDown = false, held = null, timeline = [{ kind: "commit", sha: A, subject: "", author: "octo", checks: "failed", at: 1 }];
+let listDown = false, listError = "", filesDown = false, held = null, timeline = [{ kind: "commit", sha: A, subject: "", author: "octo", checks: "failed", at: 1 }];
 fetch = async url => {
   urls.push(url);
   const json = body => ({ ok: true, status: 200, json: async () => body });
-  if (url.startsWith("/api/pr-commits?")) return listDown ? { ok: false, status: 502, json: async () => ({}) } : json({ commits, limit: 100 });
+  if (url.startsWith("/api/pr-commits?")) return listDown ? { ok: false, status: 502, json: async () => (listError ? { error: listError } : {}) } : json({ commits, limit: 100 });
   if (url.startsWith("/api/pr-commit?")) {
     if (held) await held;
     return filesDown ? { ok: false, status: 404, json: async () => ({ error: "that commit is not one of this pull request's" }) }
@@ -260,6 +260,11 @@ const pane = () => text(el("pv-commits").innerHTML);
   renderPRView();
   await settle();
   console.log("unread", pane());
+  listError = "git did not answer";
+  resetCommits();
+  renderPRView();
+  await settle();
+  console.log("board's reason", pane());
   // A poll that changes nothing writes nothing, not even the wait block again.
   let written = 0;
   const real = Object.getOwnPropertyDescriptor(el("pv-commits"), "innerHTML");
@@ -306,6 +311,7 @@ expect "files failed that commit is not one of this pull request&#39;s Try again
 expect "tried again true false" "which reads them"
 expect "list failed true 2" "a failed read of the list keeps the list and is tried again on the next poll"
 expect "unread the commits could not be read (502)" "with no list to keep, the failure is said"
+expect "board's reason git did not answer" "in the board's own words when it gave any"
 expect "waits 1" "a redraw while the commits are still being read leaves the wait block alone"
 expect 'none This branch'"'"'s commits are not in this repository yet. ""' "a head this repository lacks is said, and not counted"
 expect 'none No commits on this branch beyond release. "0"' "a branch without commits of its own says so"
