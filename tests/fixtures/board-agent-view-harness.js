@@ -745,6 +745,11 @@ v = mount("claude", [...asked("f1", 81000, `${SHOT}\nlook at this`), ...asked("f
     listed[1].startsWith('<span class="skill">/check</span> the log in run.log ') && listed[1].includes(chip), listed);
 }
 
+SEQ = 0;
+v = mount("claude", [...asked("f3", 81200, "see #431 and [docs](https://example.com/a)"), ...asked("f4", 81300, "thanks")]);
+check("a mention and a link are plain words in the list, since its row is a button",
+  jump().includes('<span class="tx">see #431 and docs</span>') && !jump().includes("<a"), jump());
+
 // A running turn nobody sent, with a message of yours in it, keeps its work in sight.
 SEQ = 0;
 v = mount("claude", [

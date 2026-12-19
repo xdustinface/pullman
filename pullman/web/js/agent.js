@@ -818,7 +818,7 @@ const agentErrors = turns => turns.flatMap(t => t.notes.concat(t.items))
 /* A message's words for a line, with its skill as a token and its files as chips. Any other path
    is cut to its file name, which is what tells one message from another. With `open` it is linked
    whole, as the rail does. */
-function agentWords(said, spec, open) {
+function agentWords(said, spec, open = false) {
   const [skill, rest] = agentSkill(said, spec);
   let at = 0, text = "";
   const attached = open ? [] : attachedIn(rest);
