@@ -180,6 +180,7 @@ from pathlib import Path
 from unittest.mock import patch
 from pullman import accounts, agents, sessions, settings, state, todos, workflow, work_facts
 from pullman.accounts import sign_ins
+from pullman.accounts.antigravity import usage_of
 from pullman.actions import whats_left, work
 from pullman.actions.common import ActionError
 from pullman.agent_driver import AgentError
@@ -210,6 +211,11 @@ assert account.email == "demo@example.com"
 usage = accounts.check(account).usage
 assert len(usage.limits) == 1 and usage.limits[0].used_percentage == 25
 assert usage.limits[0].resets_at > 0
+valid = {"id": "gemini-weekly", "remaining_fraction": 0.5}
+mixed = [None, "x", {}, {"buckets": {}}, {"buckets": [None, "x", {}, {"id": []}, {"id": {}}, valid]}]
+read = usage_of({"status": "SUCCESS", "command": {"data": {"groups": mixed}}}, 7)
+assert [(x.id, x.used_percentage) for x in read.limits] == [("seven_day", 50)], read
+assert read.updated_at == 7
 for code, expected, error in [
     ("1", accounts.SIGNED_OUT, "Link your Google account again in Settings."),
     ("3", accounts.UNKNOWN, "agy login --status failed with exit status 3. "

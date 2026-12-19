@@ -120,8 +120,11 @@ def usage_of(data: dict, now: float) -> Usage:
         if data["status"] != "SUCCESS":
             raise ValueError
         for group in data["command"]["data"]["groups"]:
-            for bucket in group.get("buckets", []):
-                window = WINDOWS.get(bucket.get("id"))
+            buckets = group.get("buckets") if isinstance(group, dict) else None
+            for bucket in buckets if isinstance(buckets, list) else ():
+                if not isinstance(bucket, dict) or not isinstance(bucket.get("id"), str):
+                    continue
+                window = WINDOWS.get(bucket["id"])
                 left = bucket.get("remaining_fraction")
                 if not window or not is_number(left) or not 0 <= left <= 1:
                     continue
@@ -130,7 +133,7 @@ def usage_of(data: dict, now: float) -> Usage:
                 except (TypeError, ValueError, OSError, OverflowError):
                     reset = 0
                 limits.append(Limit(*window, 100 * (1 - left), reset if reset > 0 else None))
-    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+    except (ValueError, TypeError, KeyError) as exc:
         raise ProviderError("Could not read agy usage --json") from exc
     if not limits:
         raise ProviderError("Antigravity did not report Gemini limits")
