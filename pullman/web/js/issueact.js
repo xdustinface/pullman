@@ -147,7 +147,7 @@ function askWorkIssues(numbers, start) {
   // Issues from different areas rarely belong in one pull request.
   const each = !tooMany && new Set(free.map(n => issueByNumber(n).areas[0] || "")).size > 1;
   const titles = new Map(free.map(n => [n, issueFullTitle(n)]));
-  openIssueAsk({ kind: "work", numbers: free, start, titles }, `<div class="composehead">${start ? "Start work on" : "Add to Tasks:"} ${manyIssues(free.length)}</div>
+  openIssueAsk({ kind: "work", numbers: free, start, titles }, `<div class="composehead">${start ? "Start now:" : "Add to Tasks:"} ${manyIssues(free.length)}</div>
     ${out ? `<div class="composenote">${out} of the ${numbers.length} selected already ${out === 1 ? "has" : "have"} a task or a pull request and ${out === 1 ? "is" : "are"} left out.</div>` : ""}
     ${issueNames(free)}
     <div class="ireason">${issueChoice("cards", "one", "One card for all of them", "One session, one pull request. Good for a batch of follow-ups.", { on: !each })}
