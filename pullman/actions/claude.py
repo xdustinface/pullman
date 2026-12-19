@@ -694,6 +694,11 @@ def driver_mode(agent: str) -> dict:
     return {"permission_mode": mode} if mode else {}
 
 
+def opening_mode(launch: Launch) -> dict:
+    """Returns the mode a driver opens `launch` in: its own, or else the prompts setting's."""
+    return driver_mode(launch.agent) if launch.mode is None else launch.mode
+
+
 def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     """Starts `launch` through a driver of the board's `drivers`, and returns while it starts.
 
@@ -732,7 +737,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
             launch.cwd,
             launch.conversation,
             model,
-            driver_mode(launch.agent) if launch.mode is None else launch.mode,
+            opening_mode(launch),
             then=started,
             prompt=launch.prompt,
             **args,

@@ -67,7 +67,13 @@ from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
 from .actions.claude import consume_fresh as actions_consume_fresh
-from .actions.claude import conversation_age, conversation_cwd, driver_mode, saved_conversation
+from .actions.claude import (
+    conversation_age,
+    conversation_cwd,
+    driver_mode,
+    opening_mode,
+    saved_conversation,
+)
 from .actions.common import ActionError, ActionResult, pr_number
 from .actions.desktop import (
     attach_terminal,
@@ -81,6 +87,7 @@ from .actions.pr_sessions import (
     RESUMABLE_KINDS,
     ask_converge_again,
     dismiss_sessions,
+    keep_settings,
     live_sessions,
     park_sessions,
     session_action,
@@ -1408,7 +1415,9 @@ in <code>{path}</code>.</p></main>
             name = sessions.session_name(pr, kind)
             events = saved_events(name, launch.conversation, launch.cwd)
             found |= {"session": name, "events": events}
-            found |= {"model": launch.model, "mode": driver_mode(launch.agent)}
+            # What a message without a pick brings it back on.
+            kept = keep_settings(launch, self.server.drivers)
+            found |= {"model": kept.model, "mode": opening_mode(kept)}
         self._json(HTTPStatus.OK, found)
 
     def _gate(self, payload: dict) -> None:

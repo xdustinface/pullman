@@ -3074,6 +3074,16 @@ start(board, text="faster", model="haiku")
 if flag(started()[-1]["argv"], "--model") != "haiku":
     raise SystemExit("a picked model did not win over the one it ran on: " + repr(started()[-1]["argv"]))
 board.end("rocket-pr-21")
+def shown():
+    saved = launching.saved_conversation("21", "main", WORK)
+    return launching.opening_mode(pr_sessions.keep_settings(saved, board))["permission_mode"]
+for picks, want in (({"mode": {"permission_mode": "plan"}}, "plan"), ({}, "plan"), ({"mode": {"permission_mode": "acceptEdits"}}, "acceptEdits"), ({}, "acceptEdits")):
+    before = shown()
+    start(board, text="again", **picks)
+    ran = flag(started()[-1]["argv"], "--permission-mode")
+    if ran != want or not picks and before != want:
+        raise SystemExit("it showed " + before + " and came back in " + str(ran) + " on " + repr(picks))
+    board.end("rocket-pr-21")
 print("ok")'
 
 probe "a terminal session starts on a first message too, which a running one gets typed" "$LAUNCH"'

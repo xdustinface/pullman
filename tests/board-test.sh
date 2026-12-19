@@ -2031,12 +2031,18 @@ PY
 from pullman import state, workflow
 state.adopt(Path('$SERVE_STATE'))
 workflow.set_claude_id('999998', 'main', '$SAVED_CID')"
+    SAVED_NAME=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main" \
+        | python3 -c 'import json, sys; print(json.load(sys.stdin)["session"])')
+    PYTHONPATH="$BOARD" python3 -c "from pathlib import Path
+from pullman import agent_driver, state
+state.adopt(Path('$SERVE_STATE'))
+agent_driver.save_meta('$SAVED_NAME', {'conversation': '$SAVED_CID', 'mode': {'permission_mode': 'plan'}, 'model': 'opus', 'model_picked': True})"
     BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main")
     TERMINAL=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main&cols=80")
     NONE=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=review")
     case "$BODY|$TERMINAL|$NONE" in
-        *'"events":['*'Why does it stall?'*'"state":"exited"'*'|{"agent":"claude","text":'*'Why does it stall?'*'|{"error":"there is no saved conversation"}')
-            pass "a saved conversation is served as events or as terminal text, and one that is not there is refused" ;;
+        *'"events":['*'Why does it stall?'*'"state":"exited"'*'"model":"opus","mode":{"permission_mode":"plan"}'*'|{"agent":"claude","text":'*'Why does it stall?'*'|{"error":"there is no saved conversation"}')
+            pass "a saved conversation is served as events, with the model and mode it comes back on, or as terminal text, and one that is not there is refused" ;;
         *) fail "the saved conversation came back wrong (got: $BODY | $TERMINAL | $NONE)" ;;
     esac
 
