@@ -928,12 +928,12 @@ class GitHubPRProvider:
         # A failed probe keeps the old ETags, so the next probe sees the same change again.
         before = dict(self._etags)
         try:
-            changed, rows = self._conditional(open_path)
+            changed, rows = conditional(self._etags, open_path)
             mismatched = set()
             if isinstance(rows, list) and self._lists_differ(rows, pulls):
                 mismatched.add("open")
             for sha, rollup in watched.items():
-                moved, payload = self._conditional(self._checks_path(sha))
+                moved, payload = conditional(self._etags, self._checks_path(sha))
                 changed = changed or moved
                 runs = payload.get("check_runs") if isinstance(payload, dict) else None
                 if isinstance(runs, list) and checks_differ(runs, rollup):
@@ -964,36 +964,6 @@ class GitHubPRProvider:
 
     def _checks_path(self, sha: str) -> str:
         return f"repos/{self.cfg.repo}/commits/{sha}/check-runs?per_page={PROBE_PAGE}"
-
-    def _conditional(self, path: str) -> tuple[bool, object]:
-        """Returns whether `path` changed since it was last read, and its body.
-
-        The first read of a path is not a change, since there is nothing to compare.
-        """
-        held = self._etags.get(path)
-        header = ["-H", f"If-None-Match: {held[0]}"] if held else []
-        # `gh` exits 1 on a 304, so the answer is read from its status line.
-        raw = run(["gh", "api", "-i", *header, path], timeout=30, check=False)
-        parts = HEADER_END.split(raw, maxsplit=1)
-        lines = parts[0].splitlines()
-        status = lines[0].split()[1] if lines and len(lines[0].split()) > 1 else ""
-        if held and status == "304":
-            return False, held[1]
-        if status != "200":
-            raise RuntimeError(f"GitHub answered {path} with {status or 'nothing'}")
-        try:
-            body = json.loads(parts[1]) if len(parts) > 1 else None
-        except ValueError as exc:
-            raise RuntimeError(f"GitHub answered {path} with something not JSON") from exc
-        etag = next(
-            (line.split(":", 1)[1].strip() for line in lines if line.lower().startswith("etag:")),
-            "",
-        )
-        if etag:
-            self._etags[path] = (etag, body)
-        else:
-            self._etags.pop(path, None)
-        return held is not None and held[1] != body, body
 
     def _lists_differ(self, rows: list, pulls: list[dict]) -> bool:
         """Whether the REST open list holds other pull requests than `pulls`.
@@ -1538,6 +1508,38 @@ def reactions(node: dict) -> list[dict]:
             mine = bool(group.get("viewerHasReacted"))
             out.append({"content": group["content"], "count": count, "mine": mine})
     return out
+
+
+def conditional(etags: dict[str, tuple[str, object]], path: str) -> tuple[bool, object]:
+    """Returns whether REST `path` changed since it was last read, and its body.
+
+    `etags` holds each path's last ETag and body. GitHub's "not modified" answer is free. The
+    first read of a path is not a change, since there is nothing to compare.
+    """
+    held = etags.get(path)
+    header = ["-H", f"If-None-Match: {held[0]}"] if held else []
+    # `gh` exits 1 on a 304, so the answer is read from its status line.
+    raw = run(["gh", "api", "-i", *header, path], timeout=30, check=False)
+    parts = HEADER_END.split(raw, maxsplit=1)
+    lines = parts[0].splitlines()
+    status = lines[0].split()[1] if lines and len(lines[0].split()) > 1 else ""
+    if held and status == "304":
+        return False, held[1]
+    if status != "200":
+        raise RuntimeError(f"GitHub answered {path} with {status or 'nothing'}")
+    try:
+        body = json.loads(parts[1]) if len(parts) > 1 else None
+    except ValueError as exc:
+        raise RuntimeError(f"GitHub answered {path} with something not JSON") from exc
+    etag = next(
+        (line.split(":", 1)[1].strip() for line in lines if line.lower().startswith("etag:")),
+        "",
+    )
+    if etag:
+        etags[path] = (etag, body)
+    else:
+        etags.pop(path, None)
+    return held is not None and held[1] != body, body
 
 
 def written(node: dict, page: str) -> dict:
