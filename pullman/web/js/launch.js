@@ -38,7 +38,7 @@ async function fetchWithin(url, init, ms) {
 }
 
 /* A stopped board cannot serve its page yet. Keep this document until it can,
-   then reload the original address once, including a pinned window or view. */
+   then reload the same address once, which keeps the view its hash names. */
 const START_WAIT_MS = 90000;
 const startTimedOut = name => `${name} did not start within ${START_WAIT_MS / 1000} seconds. Its output is in .host/${name}.log under the state root.`;
 async function waitForBoard(box, name) {
