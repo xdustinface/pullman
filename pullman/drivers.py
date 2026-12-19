@@ -42,12 +42,12 @@ from .providers import UnreadableState, read_state, write_json
 REJOIN = {
     agents.CLAUDE: ClaudeDriver.rejoin,
     agents.CODEX: CodexDriver.reattach,
-    AntigravityDriver.agent: AntigravityDriver.reattach,
+    agents.ANTIGRAVITY: AntigravityDriver.reattach,
 }
 DRIVERS = {
     agents.CLAUDE: ClaudeDriver,
     agents.CODEX: CodexDriver,
-    AntigravityDriver.agent: AntigravityDriver,
+    agents.ANTIGRAVITY: AntigravityDriver,
 }
 CHECK_MODES = {agents.CLAUDE: check_claude_mode, agents.CODEX: check_codex_mode}
 # The most characters a card is sent of a request's words, since a command can be a whole script.

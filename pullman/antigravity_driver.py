@@ -17,6 +17,7 @@ import uuid
 from collections import deque
 from pathlib import Path
 
+from . import agents
 from .agent_driver import (
     AgentError,
     Emitter,
@@ -35,8 +36,7 @@ from .agent_driver import (
     start_child,
 )
 
-MODEL = "antigravity:neon"
-PREFIX = "antigravity:"
+MODEL = agents.ANTIGRAVITY_PREFIX + "neon"
 NEON = re.compile(r"gemini[ -](?:4[ -])?neon", re.IGNORECASE)
 ONCE = {"allow_once": "accept", "reject_once": "decline"}
 SIGN_IN = "Please sign in to Antigravity and try again."
@@ -77,7 +77,7 @@ def neon_option(result: dict) -> tuple[dict, str]:
 
 
 class AntigravityDriver(Emitter):
-    agent = "antigravity"
+    agent = agents.ANTIGRAVITY
 
     def __init__(
         self,
@@ -162,9 +162,9 @@ class AntigravityDriver(Emitter):
         args = {"cwd": str(cwd), "mcpServers": []}
         if conversation:
             caps = info.get("agentCapabilities", {}).get("sessionCapabilities", {})
-            if "resume" not in caps or not conversation.startswith(PREFIX):
+            if "resume" not in caps or not conversation.startswith(agents.ANTIGRAVITY_PREFIX):
                 raise AgentError("Antigravity cannot resume this conversation")
-            sid = conversation[len(PREFIX) :]
+            sid = conversation[len(agents.ANTIGRAVITY_PREFIX) :]
             result = self._setup("session/resume", sessionId=sid, **args)
             if result.get("sessionId", sid) != sid:
                 raise AgentError("Antigravity resumed a different conversation")
@@ -183,7 +183,7 @@ class AntigravityDriver(Emitter):
             if field.get("currentValue") != value:
                 raise AgentError("Antigravity did not confirm Gemini Neon")
         self._confirmed = True
-        return PREFIX + sid
+        return agents.ANTIGRAVITY_PREFIX + sid
 
     def open(self, cwd: Path, conversation=None, model=None, mode=None) -> str:
         if model not in (None, MODEL) or mode:

@@ -21,6 +21,8 @@ from pathlib import Path
 CLAUDE = "claude"
 CODEX = "codex"
 CODEX_PREFIX = "codex:"
+ANTIGRAVITY = "antigravity"
+ANTIGRAVITY_PREFIX = "antigravity:"
 
 # A Codex model as its catalog names it. Matched in full because it reaches `bash -lc`.
 CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
