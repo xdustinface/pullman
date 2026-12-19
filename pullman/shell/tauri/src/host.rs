@@ -9,6 +9,8 @@ use pullman_host::{APP_PARAM, Claim, Closer, TOKEN_PARAM, claim};
 use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, Url, Webview, Window};
 
+#[cfg(target_os = "macos")]
+use crate::macos;
 use crate::{WINDOW, add_page, build_window, fatal, with_app_key};
 
 /// The label of a repo's own window is this followed by the repo's name.
@@ -123,6 +125,8 @@ pub(crate) async fn show_repo(app: AppHandle, name: String, hash: String) -> Res
             add_page(&window, &format!("{WINDOW}-{n}"), url).map_err(|e| e.to_string())?
         }
     };
+    #[cfg(target_os = "macos")]
+    macos::raise(&page).map_err(|e| e.to_string())?;
     // Shown before the others hide, so the window never shows an empty frame.
     page.show().map_err(|e| e.to_string())?;
     for other in pages.iter().filter(|other| other.label() != page.label()) {
