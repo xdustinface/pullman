@@ -47,6 +47,10 @@ DEFAULT_DAEMON_PATTERNS = (
 FONT_TOKENS = {"font_ui": "ui", "font_mono": "mono", "font_display": "disp"}
 # A `[theme.day]` or `[theme.night]` key: a stylesheet custom property without its `--`.
 THEME_TOKEN_RE = re.compile(r"[a-z][a-z0-9-]*")
+# The status colours whose wash, the tint behind them, each palette fixes on its own.
+WASHED_TONES = ("ok", "warn", "bad", "merged")
+# How much of a project's own status colour its wash takes, in percent.
+WASH_SHARES = {"day": 13, "night": 16}
 # The board writes `[theme]` values into a stylesheet, where these would end a declaration or rule.
 CSS_VALUE_BREAKS = frozenset(";{}")
 
@@ -951,7 +955,13 @@ def _theme(table: dict, source: Path | None) -> ThemeConfig:
                 )
             if not _css_value(value):
                 raise ConfigError(f"{where}.{which}: {name} must be a CSS value")
-        tokens[which] = tuple(fonts) + tuple(entries.items())
+        # Without this, a project's own status colour would sit on the palette's tint.
+        washes = {
+            f"{tone}-wash": f"color-mix(in srgb, var(--{tone}) {WASH_SHARES[which]}%, transparent)"
+            for tone in WASHED_TONES
+            if tone in entries
+        }
+        tokens[which] = tuple(fonts) + tuple({**washes, **entries}.items())
     return ThemeConfig(day=tokens["day"], night=tokens["night"])
 
 

@@ -339,6 +339,12 @@ ok = dict(got.day) == {"ui": "Inter, sans-serif", "disp": "Inter Display", "bg":
 print(("ok   " if ok else "FAIL ") + f"day carries the fonts and its own tokens: {dict(got.day)}")
 ok = dict(got.night) == {"ui": "Inter, sans-serif", "disp": "Inter Display", "ink": "#eeeeee"}
 print(("ok   " if ok else "FAIL ") + f"night carries the same fonts and its own tokens: {dict(got.night)}")
+got = theme('[theme.day]\nok = "#0000ff"\nbad = "#990000"\nbad-wash = "#ffeeee"\n[theme.night]\nok = "#8888ff"\n')
+day, night = dict(got.day), dict(got.night)
+ok = all("var(--ok)" in side.get("ok-wash", "") for side in (day, night))
+print(("ok   " if ok else "FAIL ") + f"a status colour the project sets tints its own wash: {day} {night}")
+ok = day["bad-wash"] == "#ffeeee" and "warn-wash" not in day and "bad-wash" not in night
+print(("ok   " if ok else "FAIL ") + "a wash the project sets is kept, and a status it leaves alone keeps the palette's")
 for body, why in (
     ('[theme.day]\naccent = "#000000"', "the accent, which accent_day sets"),
     ('[theme.day]\n"--bg" = "#000000"', "a name written with its dashes"),
