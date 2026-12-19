@@ -2,55 +2,280 @@
 
 from __future__ import annotations
 
-import subprocess
+import collections
+import re
+from pathlib import Path
 
-HISTORY_LIMIT = 30
+from .providers import run
+from .providers.github import PATCH_MAX_CHARS, diff_path
+
+HISTORY_LIMIT = 100
+# The changed paths listed with one commit, for the page's filter.
+PATHS_MAX = 200
+SHA = re.compile(r"[0-9a-f]{40}")
+
+_RECORD, _FIELD = "\x1e", "\x1f"
+# The author's name only, never an email address.
+_LOG_FORMAT = f"--format={_RECORD}%H{_FIELD}%P{_FIELD}%ct{_FIELD}%aN{_FIELD}%s{_FIELD}%b{_FIELD}"
+# The user's git config must not change what a diff looks like.
+_PLAIN = ["--no-show-signature", "--no-ext-diff", "--no-textconv", "-M"]
+_ADDRESS = re.compile(r" ?<[^<>\s]+@[^<>\s]+>")
 
 
-def branch_history(root, pull: dict, remote: str = "origin") -> list[dict] | None:
+def _git(root, *args: str, timeout: float = 15.0) -> str | None:
+    """Returns what `git` printed in `root`, or None when it failed."""
+    try:
+        return run(["git", "-C", str(root), *args], timeout=timeout, exact=True)
+    except (RuntimeError, OSError):
+        return None
+
+
+def _ends(pull: dict, remote: str) -> tuple[str | None, str | None]:
+    """Returns the head a pull request's commits are walked from and the base ref they stop at."""
+    tip = (pull.get("local_head") or {}).get("sha") or (pull.get("remote_head") or {}).get("sha")
+    return tip, f"refs/remotes/{remote}/{pull['base']}" if pull.get("base") else None
+
+
+def _own(tip: str, base: str | None) -> list[str]:
+    """Returns the arguments naming the commits from `tip` that are not on `base`."""
+    return ["--end-of-options", tip, *([f"^{base}"] if base else []), "--"]
+
+
+def _log(root, revisions: list[str]) -> str | None:
+    """Returns the log of `revisions` with each commit's changed files, or None when unreadable.
+
+    A merge lists the files settled by hand in it. Git before 2.36 cannot work those out, so
+    there a merge lists none.
+    """
+    for merges in ("remerge", "off"):
+        out = _git(
+            root,
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "-z",
+            f"-n{HISTORY_LIMIT}",
+            "--first-parent",
+            f"--diff-merges={merges}",
+            "--numstat",
+            "--no-notes",
+            "--encoding=UTF-8",
+            *_PLAIN,
+            _LOG_FORMAT,
+            *revisions,
+            timeout=30,
+        )
+        if out is not None:
+            return out
+    return None
+
+
+def _changes(block: str) -> list[tuple[str, int, int]]:
+    """Returns `(path, added, removed)` for each entry of a `--numstat -z` block."""
+    tokens = block.lstrip("\x00\n").split("\x00")
+    changes = []
+    at = 0
+    while at < len(tokens):
+        added, _, rest = tokens[at].partition("\t")
+        removed, tab, path = rest.partition("\t")
+        at += 1
+        if not tab:
+            continue
+        if not path:
+            # A rename names its old and its new path in the two entries after it.
+            path = tokens[at + 1] if at + 1 < len(tokens) else ""
+            at += 2
+        # A binary file counts no lines.
+        changes.append(
+            (path, int(added) if added.isdigit() else 0, int(removed) if removed.isdigit() else 0)
+        )
+    return changes
+
+
+def _folders_only(root, tip: str, tops: set[str]) -> set[str]:
+    """Returns the top-level folders in `tops` that hold nothing but folders at `tip`."""
+    if not tops:
+        return set()
+    listed = _git(
+        root, "ls-tree", "-z", "--end-of-options", tip, "--", *sorted(f"{top}/" for top in tops)
+    )
+    kinds: dict[str, set[str]] = collections.defaultdict(set)
+    for entry in (listed or "").split("\x00"):
+        meta, tab, path = entry.partition("\t")
+        if tab and "/" in path:
+            kinds[path.split("/", 1)[0]].add(meta.split(" ")[1])
+    return {top for top, found in kinds.items() if found == {"tree"}}
+
+
+def area_of(path: str, folders_only: set[str], project: str) -> str:
+    """Returns the part of the code `path` belongs to, or "" for a file at the top level.
+
+    That is the top-level folder, or the folder below it when the top-level one holds only
+    folders. A leading project name is dropped, so `crates/rocket-api` reads `api`.
+    """
+    parts = path.split("/")
+    if len(parts) < 2:
+        return ""
+    name = parts[1] if parts[0] in folders_only and len(parts) > 2 else parts[0]
+    for prefix in (f"{project}-", f"{project}_"):
+        if project and name.startswith(prefix) and len(name) > len(prefix):
+            return name[len(prefix) :]
+    return name
+
+
+def _merged_in(root, parents: list[str], base: str | None) -> tuple[int, bool]:
+    """Returns how many commits a merge brought in, and whether all of them are on `base`."""
+    others = parents[1:]
+    count = _git(root, "rev-list", "--count", "--end-of-options", *others, f"^{parents[0]}", "--")
+    brought = int(count) if count and count.strip().isdigit() else 0
+    if not base or not brought:
+        return brought, False
+    off = _git(
+        root, "rev-list", "--count", "--end-of-options", *others, f"^{parents[0]}", f"^{base}", "--"
+    )
+    return brought, bool(off) and off.strip() == "0"
+
+
+def branch_history(
+    root, pull: dict, remote: str = "origin", project: str = ""
+) -> list[dict] | None:
     """Returns a pull request's own commits, newest first, or None when the head is unknown.
 
-    Walks from the local head when there is one, so unpushed commits are listed and
-    flagged, and stops at the base branch's remote ref.
+    Walks the first parents from the local head when there is one, so unpushed commits are
+    listed and flagged, and stops at the base branch's remote ref. A commit merged in from
+    another branch is counted on its merge, not listed. `project` is the repo's name, which
+    `area_of` drops from the parts of the code.
     """
+    tip, base = _ends(pull, remote)
+    log = _log(root, _own(tip, base)) if tip else None
+    if log is None:
+        return None
     local = (pull.get("local_head") or {}).get("sha")
     pushed = (pull.get("remote_head") or {}).get("sha")
-    tip = local or pushed
-    if not tip:
-        return None
-    stop = [f"^{remote}/{pull['base']}"] if pull.get("base") else []
-
-    def git(*args: str) -> list[str] | None:
-        try:
-            proc = subprocess.run(  # noqa: S603 - fixed argv, shas come from the snapshot
-                ["git", "-C", str(root), *args],
-                capture_output=True,
-                text=True,
-                timeout=15,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        return proc.stdout.splitlines() if proc.returncode == 0 else None
-
-    lines = git("log", f"-n{HISTORY_LIMIT}", "--format=%H%x09%ct%x09%s", tip, *stop, "--")
-    if lines is None:
-        return None
     unpushed: set[str] = set()
     if local and pushed and local != pushed:
         # An unfetched remote head yields nothing here rather than flagging every
         # commit as unpushed.
-        unpushed = set(git("rev-list", local, f"^{pushed}", *stop, "--") or [])
+        ahead = _git(root, "rev-list", f"^{pushed}", *_own(local, base))
+        unpushed = set((ahead or "").split())
+    read = []
+    for record in log.split(_RECORD)[1:]:
+        fields = record.split(_FIELD)
+        if len(fields) < 7:
+            continue
+        sha, parents, stamp, author, subject = fields[:5]
+        read.append(
+            (
+                sha,
+                parents.split(),
+                stamp,
+                author,
+                subject,
+                _FIELD.join(fields[5:-1]),
+                _changes(fields[-1]),
+            )
+        )
+    tops = {path.split("/", 1)[0] for entry in read for path, _, _ in entry[6] if "/" in path}
+    folders_only = _folders_only(root, tip, tops)
     commits = []
-    for line in lines:
-        sha, _, rest = line.partition("\t")
-        stamp, _, subject = rest.partition("\t")
+    for sha, parents, stamp, author, subject, body, changes in read:
+        merge = len(parents) > 1
+        brought, from_base = _merged_in(root, parents, base) if merge else (0, False)
+        size: collections.Counter[str] = collections.Counter()
+        for path, added, removed in changes:
+            size[area_of(path, folders_only, project)] += added + removed + 1
         commits.append(
             {
                 "sha": sha,
                 "subject": subject,
+                "body": _ADDRESS.sub("", body).strip(),
+                "author": author,
                 "ts": float(stamp) if stamp.isdigit() else None,
                 "unpushed": sha in unpushed,
+                "merge": merge,
+                "brought": brought,
+                "from_base": from_base,
+                "files": len(changes),
+                "additions": sum(added for _, added, _ in changes),
+                "deletions": sum(removed for _, _, removed in changes),
+                # The part with the most changed lines first.
+                "areas": [name for name, _ in sorted(size.items(), key=lambda kv: (-kv[1], kv[0]))],
+                "paths": [path for path, _, _ in changes[:PATHS_MAX]],
             }
         )
     return commits
+
+
+def _after(lines: list[str], mark: str) -> str | None:
+    """Returns what follows `mark` on the first line that starts with it."""
+    return next((line[len(mark) :] for line in lines if line.startswith(mark)), None)
+
+
+def _file(section: str) -> dict:
+    """Returns one file of a commit from its section of a raw git diff."""
+    header, found, hunks = section.partition("\n@@ ")
+    lines = header.split("\n")
+    old, new = _after(lines, "--- "), _after(lines, "+++ ")
+    previous, moved = _after(lines, "rename from "), _after(lines, "rename to ")
+    if new is not None:
+        path = diff_path(old if new == "/dev/null" and old else new)
+    else:
+        # Without hunks only the first line names the file, as `a/<path> b/<path>`.
+        path = moved or lines[0][2 : 2 + (len(lines[0]) - 5) // 2]
+    if _after(lines, "new file mode") is not None:
+        status = "added"
+    elif _after(lines, "deleted file mode") is not None:
+        status = "removed"
+    else:
+        status = "renamed" if previous else "modified"
+    patch = "@@ " + hunks.removesuffix("\n") if found else None
+    marks = collections.Counter(line[:1] for line in (patch or "").split("\n"))
+    return {
+        "path": path,
+        "previous": previous,
+        "status": status,
+        "additions": marks["+"],
+        "deletions": marks["-"],
+        "patch": patch if patch is None or len(patch) <= PATCH_MAX_CHARS else None,
+    }
+
+
+def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dict] | None:
+    """Returns the files commit `sha` changed with their patches, or None when it cannot be read.
+
+    Only a commit `branch_history` lists for `pull` is read, so no other object in the
+    repository can be asked for. A merge has no files of its own. A file without a patch is
+    binary, only renamed, or too large.
+    """
+    tip, base = _ends(pull, remote)
+    if not tip or not SHA.fullmatch(sha):
+        return None
+    own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, base))
+    if own is None or sha not in own.split():
+        return None
+    diff = _git(
+        root,
+        "-c",
+        "core.quotePath=false",
+        "show",
+        "--format=",
+        "--patch",
+        "--diff-merges=off",
+        "--no-color",
+        "--submodule=short",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        *_PLAIN,
+        "--end-of-options",
+        sha,
+        "--",
+        timeout=30,
+    )
+    if diff is None:
+        return None
+    return [_file(section) for section in ("\n" + diff).split("\ndiff --git ")[1:]]
+
+
+def project_name(repo: str | None, root) -> str:
+    """Returns the repo's own name, from `owner/name` or else from its folder."""
+    return (repo or "").rpartition("/")[2] or Path(root).name

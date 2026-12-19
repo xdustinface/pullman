@@ -1473,11 +1473,11 @@ def split_diff(diff: str) -> dict[str, str]:
         name = names.get("+++ ", "")
         if name == "/dev/null":
             name = names.get("--- ", "")
-        patches[_diff_path(name)] = "@@ " + hunks.removesuffix("\n")
+        patches[diff_path(name)] = "@@ " + hunks.removesuffix("\n")
     return patches
 
 
-def _diff_path(name: str) -> str:
+def diff_path(name: str) -> str:
     """Returns the path in a `---` or `+++` line, without its `a/` or `b/`."""
     # Git ends a path that holds a space with a tab.
     name = name.removesuffix("\t")

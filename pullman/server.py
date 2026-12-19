@@ -93,7 +93,7 @@ from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import BacklogAutosend, backlog_action, backlog_subject, start_ask, todo_action
 from .agent_driver import AgentError, LogTail, log_path
-from .commits import HISTORY_LIMIT, branch_history
+from .commits import HISTORY_LIMIT, SHA, branch_history, commit_files, project_name
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
@@ -1499,8 +1499,24 @@ in <code>{path}</code>.</p></main>
                 HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
             )
             return
-        commits = branch_history(board.cfg.repo_root, pull)
+        project = project_name(board.cfg.repo, board.cfg.repo_root)
+        commits = branch_history(board.cfg.repo_root, pull, project=project)
         self._json(HTTPStatus.OK, {"commits": commits, "limit": HISTORY_LIMIT})
+
+    def _pr_commit(self, query: dict) -> None:
+        """Returns the files one of a pull request's commits changed, from local git, uncached."""
+        number = (query.get("number") or [""])[0].strip()
+        sha = (query.get("sha") or [""])[0]
+        if not SHA.fullmatch(sha):
+            self._error(HTTPStatus.BAD_REQUEST, "sha must be a commit's full hash")
+            return
+        board = self.server.board
+        pull = board.pull(number)
+        files = commit_files(board.cfg.repo_root, pull, sha) if pull is not None else None
+        if files is None:
+            self._error(HTTPStatus.NOT_FOUND, "that commit is not one of this pull request's")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, "sha": sha, "files": files})
 
     def _refs(self, query: dict) -> None:
         """Returns the status of each `owner/repo#123` asked for, null for one GitHub hides."""
@@ -2228,6 +2244,7 @@ in <code>{path}</code>.</p></main>
         "/api/artifacts": _artifacts,
         "/api/backlog": _backlog,
         "/api/pr-commits": _pr_commits,
+        "/api/pr-commit": _pr_commit,
         "/api/pr-opening": _pr_opening,
         "/api/pr-conversation": _pr_conversation,
         "/api/pr-files": _pr_files,
