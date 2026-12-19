@@ -2029,6 +2029,8 @@ for (const query of ["slow queries", "changelog into the docs"]) {
 }
 el("mqq").value = ""; renderMergeQueue();
 WORK_CARDS = api.work_cards;
+// Old enough to have a column to itself in every timezone, since Finished starts folded beside other cards.
+STATE.todos.find(t => t.id === "6f708192a3b4").started_at = now() - 10 * 86400;
 keepWorkView({ by: "time" });
 const row = id => el("work").innerHTML.split(/<div class="(?:wc |wrow")/).find(r => r.includes(`data-id="${id}"`)) || "";
 const prs = id => [...row(id).matchAll(/class="wpr2?"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",") || "none";
