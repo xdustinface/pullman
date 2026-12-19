@@ -225,8 +225,11 @@ query($owner: String!, $name: String!, $states: [PullRequestState!]) {{
   }}
 }}
 """
+# Who reacted is left out. Naming them for every comment raises a query's rate limit cost from
+# 1 to about 100.
+_REACTIONS = "reactionGroups { content viewerHasReacted reactors { totalCount } }"
 # What `written` reads of a description, comment or review.
-_WRITTEN = "id url body bodyHTML viewerCanUpdate"
+_WRITTEN = f"id url body bodyHTML viewerCanUpdate viewerCanReact {_REACTIONS}"
 # The kinds of text that can be hidden, and what `written` reads of them.
 COMMENT_KINDS = ("IssueComment", "PullRequestReview", "PullRequestReviewComment")
 _COMMENT = (
@@ -362,6 +365,16 @@ mutation($id: ID!, $reason: ReportedContentClassifiers!) {
 UNHIDE_MUTATION = """
 mutation($id: ID!) { unminimizeComment(input: {subjectId: $id}) { clientMutationId } }
 """
+# Each reaction, as GitHub's `ReactionContent` names it.
+REACTIONS = ("THUMBS_UP", "THUMBS_DOWN", "LAUGH", "HOORAY", "CONFUSED", "HEART", "ROCKET", "EYES")
+REACT_MUTATIONS = {
+    act: f"""
+mutation($id: ID!, $content: ReactionContent!) {{
+  done: {name}(input: {{subjectId: $id, content: $content}}) {{ {_REACTIONS} }}
+}}
+"""
+    for act, name in (("react", "addReaction"), ("unreact", "removeReaction"))
+}
 # The timeline kind of each event that carries only who and when.
 PLAIN_EVENTS = {
     "ClosedEvent": "closed",
@@ -1147,7 +1160,7 @@ class GitHubPRProvider:
     def set_text(
         self, number: str, node_id: str, act: str, digest: str, body: str, reason: str
     ) -> dict | None:
-        """Edits, deletes, hides or unhides a description, comment or review, as `change_text`."""
+        """Changes a description, comment or review, as `change_text`."""
         return self._text_write(
             number,
             lambda page: change_text(
@@ -1516,11 +1529,22 @@ def _graphql(query: str, **variables: object) -> dict:
     ]
 
 
+def reactions(node: dict) -> list[dict]:
+    """Returns each reaction a text has, with its count and whether the viewer is in it."""
+    out = []
+    for group in node.get("reactionGroups") or []:
+        count = (group.get("reactors") or {}).get("totalCount") or 0
+        if count:
+            mine = bool(group.get("viewerHasReacted"))
+            out.append({"content": group["content"], "count": count, "mine": mine})
+    return out
+
+
 def written(node: dict, page: str) -> dict:
     """Returns what someone wrote on the issue or pull request at `page`, as the page draws it.
 
-    That is its id, link, HTML and digest, what the viewer `can` do to it, and why it is
-    `hidden`, or None. The digest names the markdown the HTML came from, which the writes
+    That is its id, link, HTML, digest and reactions, what the viewer `can` do to it, and why it
+    is `hidden`, or None. The digest names the markdown the HTML came from, which the writes
     compare before they change it. The markdown itself comes along only when the viewer may
     edit it.
     """
@@ -1530,6 +1554,7 @@ def written(node: dict, page: str) -> dict:
         ("edit", node.get("viewerCanUpdate")),
         ("delete", node.get("viewerCanDelete")),
         ("hide", node.get("viewerCanMinimize") or node.get("viewerCanUnminimize")),
+        ("react", node.get("viewerCanReact")),
     )
     reason = str(node.get("minimizedReason") or "hidden").lower().replace("_", "-")
     out = {
@@ -1539,6 +1564,7 @@ def written(node: dict, page: str) -> dict:
         "digest": hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()[:16],
         "can": [act for act, allowed in rights if allowed],
         "hidden": reason if node.get("isMinimized") else None,
+        "reactions": reactions(node),
     }
     if editable is not None:
         out["body"] = editable
@@ -1605,16 +1631,23 @@ def rewrite_task(
 def change_text(
     repo: str, number: str, page: str, node_id: str, act: str, digest: str, body: str, reason: str
 ) -> dict | None:
-    """Edits, deletes, hides or unhides a text of issue or pull request `number`, as `act` says.
+    """Changes a text of issue or pull request `number` as `act`, one of the server's TEXT_ACTS.
 
     An edit replaces the markdown with `body`, and answers as `rewrite_text`. A hide gives
-    `reason`, one of HIDE_REASONS. The others answer with an empty dict. Raises RuntimeError
+    `reason`, one of HIDE_REASONS. A react or unreact gives one of REACTIONS there, and answers
+    with the text's `reactions`. The others answer with an empty dict. Raises RuntimeError
     when GitHub refuses, or when the text is not part of `number` or cannot be changed so.
     """
     if act == "edit":
         return rewrite_text(repo, number, page, node_id, digest, lambda _: body, "text")
     try:
-        kind = own_text(repo, number, node_id)["__typename"]
+        node = own_text(repo, number, node_id)
+        kind = node["__typename"]
+        if act in REACT_MUTATIONS:
+            if not node["viewerCanReact"]:
+                raise RuntimeError("you may not react to it")
+            done = _graphql(REACT_MUTATIONS[act], id=node_id, content=reason)
+            return {"reactions": reactions(done["done"])}
     except (ValueError, KeyError, TypeError) as exc:
         raise RuntimeError("GitHub's answer holds no such text") from exc
     if act == "delete":

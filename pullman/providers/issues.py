@@ -582,7 +582,7 @@ class IssueProvider:
     def set_text(
         self, number: str, node_id: str, act: str, digest: str, body: str, reason: str
     ) -> dict | None:
-        """Edits, deletes, hides or unhides issue `number`'s text or a comment, as `change_text`."""
+        """Changes issue `number`'s text or one of its comments, as `change_text`."""
         return self._text_write(
             number,
             lambda page: change_text(self.repo, number, page, node_id, act, digest, body, reason),
