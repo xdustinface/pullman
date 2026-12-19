@@ -96,6 +96,7 @@ const AGENT_STATE_TONE = { starting: "accent", working: "accent", waiting_approv
 // The mounted view, or null. One at a time, in the PR view's session box.
 let AGENT_VIEW = null;
 const CLIP_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.6 7.4l-4.9 4.9a2.9 2.9 0 0 1-4.1-4.1l5.3-5.3a1.9 1.9 0 0 1 2.7 2.7l-5.2 5.2a.9.9 0 0 1-1.3-1.3l4.6-4.5"/></svg>`;
+const GAUGE_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 12a6.2 6.2 0 1 1 10.8 0M8 9.4l2.8-3.2"/></svg>`;
 const SHIELD_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 3 3.7v4c0 3 2.1 5.3 5 6.5 2.9-1.2 5-3.5 5-6.5v-4z"/></svg>`;
 // The board's driver sessions by name, each `{agent, model, mode}`, as the board last
 // reported them.
@@ -1536,20 +1537,20 @@ function agentKeepDraft() {
 }
 
 /* Mounts the view in `host` for one session. `opts` carries `session`, `agent`
-   (`claude` or `codex`), `model`, `mode`, the `models` it offers, and the `events`
+   (`claude` or `codex`), `model`, `effort`, `mode`, the `models` it offers, and the `events`
    logged so far. `rest` is set while no agent runs the session, see `notrunning.js`. */
 function mountAgentView(host, opts) {
   closeTerminal();
   const spec = AGENT_SPECS[opts.agent] || AGENT_SPECS.claude;
   AGENT_VIEW = {
     pr: PRVIEW, session: opts.session, agent: opts.agent, spec, host,
-    model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
+    model: opts.model, effort: opts.effort || "", mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
     rest: opts.rest || null,
   };
-  AGENT_VIEW.inForce = { model: AGENT_VIEW.model, mode: AGENT_VIEW.mode };
+  AGENT_VIEW.inForce = { model: AGENT_VIEW.model, effort: AGENT_VIEW.effort, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
     <div class="agmain"><div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
@@ -1566,6 +1567,7 @@ function mountAgentView(host, opts) {
         <div class="cpbar" id="agv-cpbar">
           <label class="composechip" title="${opts.agent === "antigravity" ? "Gemini 4 Neon" : "Model, from the next turn"}">${providerLogo(opts.agent, spec.name)}<select id="agv-model"${opts.agent === "antigravity" ? " disabled" : ""} aria-label="Model">${AGENT_VIEW.models.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
+          <label class="composechip" id="agv-effort-chip" title="Effort, from the next turn: how long the model thinks before it answers" hidden>${GAUGE_SVG}<select id="agv-effort" aria-label="Effort"></select></label>
           <label class="composechip"${spec.modes.length ? "" : " hidden"} title="${esc(spec.modeTitle)}">${SHIELD_SVG}<select id="agv-mode" aria-label="Permissions">${spec.modes.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
           <button class="attachbtn" data-agact="attach" title="Attach a file at the cursor" aria-label="Attach a file">${CLIP_SVG}</button>
@@ -1607,6 +1609,7 @@ function mountAgentView(host, opts) {
     if (now) insertAtCaret(now, text);
   }, "[data-agown]");
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
+  el("agv-effort").addEventListener("change", ev => agentAct("effort", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
   const tx = el("agv-tx");
   tx.addEventListener("scroll", agentScrolled);
@@ -1673,6 +1676,17 @@ const agentOutdated = v => !!(AGENT_SESSIONS[v.session] || {}).outdated;
 function agentHostTakes(v, command) {
   const commands = (AGENT_SESSIONS[v.session] || {}).commands;
   return !Array.isArray(commands) || commands.includes(command);
+}
+
+/* The effort levels the session's model takes, or none when its host cannot switch them. */
+function agentEfforts(v) {
+  return agentHostTakes(v, "set_effort") ? modelEfforts(v.model || (v.agent === "claude" ? "" : v.agent)) : [];
+}
+
+/* Offers the levels of the session's model, or those a session not started yet could start at. */
+function agentRenderEffort(v) {
+  if (v.rest && v.rest.age == null) restEffort("agv-effort", v.rest);
+  else drawEffort("agv-effort", agentEfforts(v), v.effort);
 }
 
 /* Whether the open turn runs a command or subagent the agent can move to the background. */
@@ -2003,6 +2017,7 @@ function agentDrawTasks(v) {
 function agentRenderHost(v) {
   el("agv-old").hidden = !agentOutdated(v);
   el("agv-bg").hidden = !agentCanBackground(v);
+  agentRenderEffort(v);
 }
 
 // ---------------------------------------------------------------------------
@@ -2046,7 +2061,7 @@ function mountAgentSession(session) {
   if (!host || (AGENT_VIEW && AGENT_VIEW.session === session && AGENT_STREAM)) return;
   const info = AGENT_SESSIONS[session] || {};
   const model = info.model === info.agent ? "" : info.model || "";
-  mountAgentView(host, { session, agent: info.agent, model, mode: info.mode,
+  mountAgentView(host, { session, agent: info.agent, model, effort: info.effort, mode: info.mode,
     models: agentModels(info.agent, info.model) });
   coverMove(session);
   labelViewSwitch();
@@ -2255,7 +2270,7 @@ async function switchView(session, view, restart = false) {
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
-/* Sends a picked `model` or `mode`. Shows the one in force again when the session refuses it. */
+/* Sends a picked `model`, `effort` or `mode`. Shows the one in force again when the session refuses it. */
 async function agentSwitch(key, value, command) {
   const v = AGENT_VIEW;
   v[key] = value;
@@ -2264,6 +2279,18 @@ async function agentSwitch(key, value, command) {
   if (v[key] !== value) return;
   v[key] = v.inForce[key];
   if (AGENT_VIEW === v) el(`agv-${key}`).value = v[key] || "";
+}
+
+/* Switches the model, and puts an effort level the new one does not take back to the default. */
+async function agentSwitchModel(model) {
+  const v = AGENT_VIEW;
+  await agentSwitch("model", model, { command: "set_model", model });
+  if (AGENT_VIEW !== v) return;
+  const level = v.effort, levels = agentEfforts(v);
+  agentRenderEffort(v);
+  if (!level || levels.includes(level) || !agentHostTakes(v, "set_effort")) return;
+  toast(noEffortText((v.models.find(([id]) => id === (v.model || "")) || [])[1], level));
+  await agentSwitch("effort", "", { command: "set_effort", effort: null });
 }
 
 async function postAgentCommand(session, command) {
@@ -2456,7 +2483,9 @@ function agentAct(act, data = {}) {
     agentFitComposer();
     el("agv-in").focus();
   } else if (act === "model") {
-    agentSwitch("model", data.value, { command: "set_model", model: data.value });
+    agentSwitchModel(data.value);
+  } else if (act === "effort") {
+    agentSwitch("effort", data.value, { command: "set_effort", effort: data.value || null });
   } else if (act === "mode") {
     agentSwitch("mode", data.value, { command: "set_mode", mode: v.spec.modeOf(data.value) });
   }

@@ -1609,6 +1609,19 @@ check("a steered message shows in the turn, marked", /class="um steer"/.test(ope
 // --- the composer's pickers and skills -------------------------------------------
 agentAct("model", { value: "m2" });
 check("the model picker sends set_model", JSON.stringify(sent.pop()) === '{"command":"set_model","model":"m2"}');
+check("a model with no known levels shows no effort", el("agv-effort-chip").hidden === true);
+const withoutLevels = STATE.settings;
+STATE.settings = { ...withoutLevels, efforts: { m1: ["low", "ultra"], m2: ["low", "high"], codex: ["low"] } };
+agentRender();
+check("the effort list holds the levels of the session's model", !el("agv-effort-chip").hidden
+  && text(el("agv-effort").innerHTML) === "Default effort Low High", el("agv-effort").innerHTML);
+agentAct("effort", { value: "high" });
+check("the effort picker sends set_effort", JSON.stringify(sent.pop()) === '{"command":"set_effort","effort":"high"}');
+AGENT_SESSIONS = { [v.session]: { commands: ["set_model"] } };
+agentRender();
+check("a host that cannot switch effort shows none", el("agv-effort-chip").hidden === true);
+AGENT_SESSIONS = {};
+STATE.settings = withoutLevels;
 agentAct("mode", { value: "never|read-only" });
 check("Codex's mode is an approval policy and a sandbox",
   JSON.stringify(sent.pop()) === '{"command":"set_mode","mode":{"approval_policy":"never","sandbox":"read-only"}}');
@@ -2014,6 +2027,22 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
 
 // --- Up next: the backlog in the agent view ---------------------------------------
 (async () => {
+  const settings = STATE.settings, said = [], realToast = toast;
+  toast = message => said.push(message);
+  STATE.settings = { ...settings, efforts: { m1: ["low", "ultra"], m2: ["low", "high"] } };
+  mount("codex", [E("state", { state: "idle" })], { model: "m2", effort: "high" });
+  check("a session opens on its own effort", el("agv-effort").value === "high", el("agv-effort").innerHTML);
+  await agentSwitchModel("m1");
+  check("a model without the level puts it back to the default and says so",
+    JSON.stringify(sent.splice(0)) === '[{"command":"set_model","model":"m1"},{"command":"set_effort","effort":null}]'
+      && el("agv-effort").value === "" && said.join() === "One has no High effort, so the level is back on the default", [sent, said]);
+  agentAct("effort", { value: "low" });
+  sent.length = 0;
+  await agentSwitchModel("m2");
+  check("a model that takes the level keeps it", JSON.stringify(sent.splice(0)) === '[{"command":"set_model","model":"m2"}]'
+    && el("agv-effort").value === "low", [sent, el("agv-effort").value]);
+  toast = realToast;
+  STATE.settings = settings;
   const box = el("agv-in");
   const settled = () => new Promise(done => setTimeout(done, 5));
   // An earlier view's backlog read may still run, and a second one waits for it.
@@ -2271,7 +2300,10 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     ["message", { turn: "t1", item: "m1", role: "assistant", text: "The timer starts too late." }],
     ["turn.end", { turn: "t1", status: "completed" }], ["state", { state: "exited" }]];
   SEQ = 0;
-  saved = { agent: "claude", session: "rocket-pr-431", model: "claude-opus-5-5", mode: {}, events: told.map(([type, f]) => E(type, f)) };
+  STATE.settings.efforts = { opus: ["low", "high"], "claude-opus-5-5": ["low", "high"], haiku: ["low"], codex: ["low", "ultra"] };
+  Object.assign(STATE.settings, { model: "opus", effort: "high" });
+  const levels = id => (el(`${id}-chip`).hidden ? "hidden" : `${text(el(id).innerHTML)} = ${el(id).value || "none"}`);
+  saved = { agent: "claude", session: "rocket-pr-431", model: "claude-opus-5-5", effort: "high", mode: {}, events: told.map(([type, f]) => E(type, f)) };
   const showLatest = agentShowLatest;
   let opened = null;
   agentShowLatest = () => { opened = text(open()); showLatest(); };
@@ -2283,6 +2315,8 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("an old conversation shows in full, marked as not running",
     text(open()).includes("The timer starts too late.") && note().startsWith("not running Last written 1d") && note().includes("New conversation"), [note(), text(open())]);
   check("its composer says sending brings the agent back", box.placeholder === "Continue the conversation. Sending brings Claude back.", box.placeholder);
+  check("it shows the effort it ran at", levels("agv-effort") === "Default effort Low High = high", levels("agv-effort"));
+  agentAct("effort", { value: "low" });
   agentAct("mode", { value: "acceptEdits" });
   box.value = "go on";
   agentAct("send");
@@ -2291,8 +2325,8 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentAct("send");
   check("a second message waits in the composer until then", box.value === "and more", box.value);
   await settled();
-  check("the message continues that conversation in the mode picked",
-    started.action === "open" && started.text === "go on" && started.mode.permission_mode === "acceptEdits" && !started.model && !started.new, started);
+  check("the message continues that conversation in the mode and effort picked",
+    started.action === "open" && started.text === "go on" && started.effort === "low" && started.mode.permission_mode === "acceptEdits" && !started.model && !started.new, started);
   agentEvents([...saved.events, E("state", { state: "starting" }), E("queued", { messages: [{ item: null, text: "go on" }] })]);
   const times = () => (text(open()) + text(stack())).split("go on").length - 1;
   check("the session's own view takes over and shows the message once", !AGENT_VIEW.rest && text(stack()).includes("Once Claude runs ↳ go on") && times() === 1, [text(open()), text(stack())]);
@@ -2305,7 +2339,13 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   box.value = "go on";
   agentAct("send");
   await settled();
-  check("the newest kind is the one brought back", started.action === "reopen-converge", started);
+  check("the newest kind is the one brought back, with no effort nobody picked", started.action === "reopen-converge" && !("effort" in started), started);
+  agentAct("model", { value: "haiku" });
+  box.value = "go on";
+  agentAct("send");
+  await settled();
+  check("a model without the effort it ran at asks for the default one", started.model === "haiku" && started.effort === ""
+    && levels("agv-effort") === "Default effort Low = none", [started, levels("agv-effort")]);
   check("a refused start gives the message back", box.value === "go on" && note().startsWith("not running") && !text(open()).includes("go on"), [box.value, note()]);
 
   agentAct("rest-new");
@@ -2328,12 +2368,16 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a session that never ran says where its first message starts it",
     note() === "not started Sending starts Claude in fix/header-retry 's worktree." && !started, note());
   check("it opens on the permission mode the board starts sessions in", el("agv-mode").value === "plan", el("agv-mode").value);
+  check("a new session offers the default model's levels and names the board's default", levels("agv-effort") === "Default · High Low High = none", levels("agv-effort"));
+  agentAct("effort", { value: "high" });
   agentAct("model", { value: "codex" });
   check("picking a Codex model makes it Codex's view", AGENT_VIEW.agent === "codex" && note().includes("Sending starts Codex"), note());
+  check("and drops the level Codex lacks", levels("agv-effort") === "Default effort Low Ultra = none", levels("agv-effort"));
+  agentAct("effort", { value: "ultra" });
   box.value = "have a look";
   agentAct("send");
   await settled();
-  check("the pick goes along with the first message", started.model === "codex" && started.text === "have a look" && !started.mode && !("new" in started), started);
+  check("the pick goes along with the first message", started.model === "codex" && started.effort === "ultra" && started.text === "have a look" && !started.mode && !("new" in started), started);
 
   review = { modes, resumable: { main: 600 } };
   reply = { ok: true, session: "rocket-pr-431", view: "agent", agent: "claude", mode: {} };
@@ -2372,7 +2416,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("which says so and offers to try again", cardRetries(), card());
 
   // Each card leaves its listeners on the stand-in's elements, where the next one's would join them.
-  const dropCard = () => { for (const id of ["start-text", "start-go", "start-cmd-x", "start-model"]) el(id).listeners = {}; };
+  const dropCard = () => { for (const id of ["start-text", "start-go", "start-cmd-x", "start-model", "start-effort"]) el(id).listeners = {}; };
   el("start-go").click();
   await settled();
   check("that card starts a new conversation, not the unread one", started.action === "open" && started.new === true, started);
@@ -2399,13 +2443,15 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a command typed out becomes the tag", first.value === "the diff" && el("start-cmd-name").textContent === "/check" && !el("start-cmd").hidden, first.value);
   el("start-go").click();
   await settled();
-  check("the card sends the command, the message and nothing unpicked", started.text === "/check the diff" && !started.model && !started.mode, started);
+  check("the card sends the command, the message and nothing unpicked", started.text === "/check the diff" && !started.model && !started.mode && !("effort" in started), started);
   check("a refused start leaves the card as it was", first.value === "the diff" && !el("start-go").disabled, first.value);
   el("start-model").dispatchEvent({ type: "change", target: { value: "codex" } });
   check("a Codex model renames the card's button", el("start-word").textContent === "Start Codex" && el("start-cmd-name").textContent === "$check", el("start-word").textContent);
+  check("the card offers that model's levels", levels("start-effort") === "Default effort Low Ultra = none", levels("start-effort"));
+  el("start-effort").dispatchEvent({ type: "change", target: { value: "ultra" } });
   first.value = "";
   el("start-cmd-x").click();
   el("start-go").click();
   await settled();
-  check("an empty start types nothing", !("text" in started) && started.model === "codex", started);
+  check("an empty start types nothing", !("text" in started) && started.model === "codex" && started.effort === "ultra", started);
 })();

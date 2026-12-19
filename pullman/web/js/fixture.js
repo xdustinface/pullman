@@ -152,12 +152,16 @@ function makeFixture(calm) {
       model: "opus", default_model_label: "Claude default", config_model: "sonnet",
       models: ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"].map(label =>
         ({ id: label.split(" ")[0].toLowerCase(), label, agent: "claude" })),
+      effort: "high", efforts: {
+        ...Object.fromEntries(["", "fable", "opus", "sonnet", "haiku"].map(id => [id, ["low", "medium", "high", "xhigh", "max"]])),
+        "codex:gpt-5.5-codex": ["low", "medium", "high", "ultra"], "codex:gpt-5.5": ["low", "medium", "high"], "codex:gpt-5.5-mini": ["low", "medium"],
+      },
       prompts: "off", permission_mode: "bypassPermissions", config_permission_mode: null,
       editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
       ...(features.lanes ? { lanes: 4, lanes_max: 6, lanes_min: 2, lanes_agents: 3 } : {}),
       mode: "system", palette: "pullman", keys: {}, session_view: "agent", filing: "on", coordinator_merge: true,
       // Only a host makes the settings shared, and says where each came from.
-      ...(HOSTED ? { shared: ["mode", "keys", "editor", "model", "session_view"], moved: {
+      ...(HOSTED ? { shared: ["mode", "keys", "editor", "model", "effort", "session_view"], moved: {
         model: { from: "rocket", others: { "acme-web": "haiku" } },
         mode: { from: null, others: { cursors: "night" } } } } : {}),
       categories: [{ id: "a1b2c3", name: "Billing", note: "Invoices and payments" }, { id: "b2c3d4", name: "Public API", note: "" },
@@ -708,7 +712,7 @@ function makeFixture(calm) {
       work("4d5e6f708192", null, { started_at: ago(h(26)), auto_title: "Find the slow queries behind the search page",
         prompt: "/srv/state/rocket/drops/1-a/pasted.png why is this page so slow??" }),
       work("6f708192a3b4", "Move the changelog into the docs site", { started_at: ago(d(4)), category: "c3d4e5" }),
-      work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus", issues: [386] }),
+      work("5e6f708192a3", "Let the invoice PDF follow dark mode", { model: "opus", effort: "max", issues: [386] }),
     ],
     // What a host's `/host/api/boards` would answer, with `?hosted=1`.
     host_boards: [
@@ -949,15 +953,15 @@ function makeFixture(calm) {
       },
       work_cards: {
         "1a2b3c4d5e6f": { stage: "plan", branch: "", prs: [],
-          facts: { said: "The plan has **two steps**: a counter per key in Redis, then the three headers.", at: ago(m(4)), agent: "claude", model: "claude-opus-5-5", context: 48000, subagents: 3, turns: 2, files: 0 } },
+          facts: { said: "The plan has **two steps**: a counter per key in Redis, then the three headers.", at: ago(m(4)), agent: "claude", model: "claude-opus-5-5", effort: "high", context: 48000, subagents: 3, turns: 2, files: 0 } },
         "2b3c4d5e6f70": { stage: "build", branch: "feat/health-check", prs: [],
-          facts: { said: "The endpoint answers. Writing the test for a database that is down.", at: ago(m(1)), agent: "codex", model: "gpt-6-luna", context: 96000, subagents: 0, turns: 1, files: 4 } },
+          facts: { said: "The endpoint answers. Writing the test for a database that is down.", at: ago(m(1)), agent: "codex", model: "gpt-6-luna", effort: "ultra", context: 96000, subagents: 0, turns: 1, files: 4 } },
         "3c4d5e6f7081": { stage: "review", branch: "feat/web-invoice-export", prs: [
           { number: 415, title: "feat(web): invoice export — part 2, CSV rows", state: "open" },
           { number: 371, title: "refactor(billing): split the invoice query", state: "merged" },
-        ], facts: { said: "Columns are in. `npm test` passes.", at: ago(m(9)), agent: "claude", model: "claude-sonnet-5-5", context: 152000, subagents: 5, turns: 6, files: 11 } },
+        ], facts: { said: "Columns are in. `npm test` passes.", at: ago(m(9)), agent: "claude", model: "claude-sonnet-5-5", effort: "medium", context: 152000, subagents: 5, turns: 6, files: 11 } },
         "4d5e6f708192": { stage: "build", branch: "fix/slow-search", prs: [],
-          facts: { said: "Two queries have no index. I added both and the page loads in 80 ms.", at: ago(h(25)), agent: "claude", model: "claude-opus-5-5", context: 61000, subagents: 1, turns: 4, files: 2 } },
+          facts: { said: "Two queries have no index. I added both and the page loads in 80 ms.", at: ago(h(25)), agent: "claude", model: "claude-opus-5-5", effort: "xhigh", context: 61000, subagents: 1, turns: 4, files: 2 } },
         "6f708192a3b4": { stage: "merged", branch: "docs/changelog-page", prs: [
           { number: 366, title: "docs: publish the changelog as a page", state: "merged" },
           { number: 362, title: "docs: one changelog entry per line", state: "merged" },
@@ -1244,10 +1248,10 @@ function makeAgentFixture(agent) {
   ev("state", { state: "waiting_approval" });
 
   return codex
-    ? { session, agent, events, model: "codex:gpt-5.5-codex",
+    ? { session, agent, events, model: "codex:gpt-5.5-codex", effort: "ultra",
       models: [["codex:gpt-5.5-codex", "GPT-5.5 Codex"], ["codex:gpt-5.5", "GPT-5.5"], ["codex:gpt-5.5-mini", "GPT-5.5 mini"]],
       mode: { approval_policy: "on-request", sandbox: "workspace-write" } }
-    : { session, agent, events, model: "opus",
+    : { session, agent, events, model: "opus", effort: "high",
       models: [["opus", "Opus 5.5"], ["sonnet", "Sonnet 5.5"], ["haiku", "Haiku 5.5"]],
       mode: { permission_mode: "acceptEdits" } };
 }

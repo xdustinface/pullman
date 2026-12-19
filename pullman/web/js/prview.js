@@ -607,12 +607,12 @@ function foldedLines(t) {
   ].filter(Boolean).join("");
 }
 
-/* The provider's mark and the model of a footer row. A session that has not answered yet has only
-   the model its card asks for, and a plain mark when it asks for none. */
+/* The provider's mark, model and effort of a footer row. A session that has not answered yet has
+   only what its card asks for, and a plain mark when it asks for none. */
 function foldedModel(t) {
   const facts = workFacts(t), asked = boardModels().find(m => m.id === t.model);
   const agent = facts.agent || (asked && asked.agent);
-  const name = facts.model ? sessionModelName(facts.agent, facts.model) : modelName(t.model);
+  const name = facts.model ? withEffort(sessionModelName(facts.agent, facts.model), facts.effort) : cardPick(t);
   return { mark: agent ? providerLogo(agent, agent) : SESSION_ICON,
     name: queueShows("model") && name ? `<span class="fwmodel">${esc(name)}</span>` : "" };
 }

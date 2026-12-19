@@ -110,7 +110,10 @@ for line, want in ((claude("opus", "max"), "--model opus --effort max"), (claude
 for line in (claude("haiku", "high"), codex("codex:gpt-6-luna", None), codex("codex:gpt-6-plain", "high")):
     if "--effort" in line or "reasoning_effort" in line:
         raise SystemExit("a model was started at a level it does not take: " + line)
-same("reasoning_effort" in launching._codex_launch(resume="x", effort="high"), False, "a resumed thread keeps its own")
+same("reasoning_effort" in launching._codex_launch(resume="x"), False, "a resumed thread keeps its own")
+picks = lambda *args: launching._codex_picks(*args, True)
+same([picks("codex:gpt-6-luna", level) for level in (None, "low", "high", "")], [("codex:gpt-6-luna", level) for level in (None, "low", "", "")],
+    "a resumed thread takes a level its model has, and goes back to the default for another")
 print("ok")'
 
 section "the board default"

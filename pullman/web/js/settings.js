@@ -47,6 +47,7 @@ function repoSettingsNow(repo) {
 function settingsNow() {
   return {
     model: boardSetting("model") || "",
+    effort: boardSetting("effort") || "",
     session_view: boardSetting("session_view") === "agent" ? "agent" : "terminal",
     editor: boardSetting("editor") || "",
     lanes: boardSetting("lanes") || null,
@@ -162,6 +163,19 @@ function modelRow(s, now) {
       + `${modelOptions(now.model, s.default_model_label || "Claude default", models)}</select>`,
     meta: [...sharedMeta("model", "next session", modelName), unset],
     reset: resetTo("model", v => (v ? modelName(v) : s.default_model_label || "Claude default")),
+  });
+}
+
+function effortRow(s, now) {
+  const levels = modelEfforts(defaultModel({ ...s, model: now.model }));
+  const label = v => (v ? effortLabel(v) : "Default");
+  return settingRow({
+    id: "effort", label: "Default effort",
+    help: "How long the model thinks before it answers. Used when a task names no level.",
+    control: `<select class="rbtn tiny" data-setting="effort">${effortOptions(levels, now.effort, "Default")}</select>`,
+    meta: [...sharedMeta("effort", "next session", label), "with nothing set: the agent's own default"],
+    reset: resetTo("effort", label),
+    off: levels.length ? null : { why: "The default model lists no effort levels." },
   });
 }
 
@@ -401,7 +415,7 @@ function settingsSections() {
     { id: "agents", label: "Agents",
       blurb: alone ? "What the board's sessions run on, and how much they may do without asking."
         : "What sessions run on. How much they may do without asking is on each repo's page.",
-      rows: [modelRow(s, now), ...(alone ? [promptsRow(null, s, now)] : [])] },
+      rows: [modelRow(s, now), effortRow(s, now), ...(alone ? [promptsRow(null, s, now)] : [])] },
     { id: "sessions", label: "Sessions", blurb: "How a session shows, and where a pull request's worktree opens.",
       rows: sessionsRows(s, now) },
     { id: "lanes", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows() },

@@ -201,6 +201,16 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     pane().includes('data-setting="model"') && pane().includes("Sonnet 5.5, from <code class=\"cfg\">[claude] model</code>"), null);
   check("an exact saved model stays selected with its own version",
     modelRow(STATE.settings, { model: "claude-opus-4-8" }).includes('value="claude-opus-4-8" selected>Opus 4.8</option>'), null);
+  const efforts = () => (/data-setting="effort">(.*?)<\/select>/.exec(pane()) || ["", ""])[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const levels = STATE.settings.efforts;
+  STATE.settings.efforts = { opus: ["low", "xhigh"] };
+  renderSettings();
+  check("the default effort offers the levels of the default model", efforts() === "Default Low Extra high", efforts());
+  STATE.settings.efforts = {};
+  renderSettings();
+  check("and says why when that model lists none", !efforts() && pane().includes("The default model lists no effort levels."), efforts());
+  STATE.settings.efforts = levels;
+  renderSettings();
   act("pick", { key: "prompts", value: "off" });
   check("turning prompts off asks first, under its row, and saves nothing yet",
     SETTINGS_FOLD.kind === "prompts" && pane().includes("Turn prompts off?") && posted.length === 0, posted);

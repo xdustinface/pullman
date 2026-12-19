@@ -3202,7 +3202,7 @@ if started() or engine.killed or any(board.get(name) for name in names):
     raise SystemExit("a refused button started or ended something: " + repr((started(), engine.killed)))
 print("ok")'
 
-probe "open starts a session on a first message, with the model and mode picked for it, and can start a new conversation" "$LAUNCH"'
+probe "open starts a session on a first message, with the model, effort and mode picked for it, and can start a new conversation" "$LAUNCH"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("skills")["claude"])))
 settings.set_model("haiku")
 settings.set_prompts("off")
@@ -3236,11 +3236,14 @@ refused(400, model="x; rm -rf /")
 refused(400, mode={"permission_mode": "yolo"})
 refused(400, mode={"sandbox": "read-only"})
 refused(400, mode="plan")
+efforts.remember_claude([], {name: ["low", "high"] for name in ("opus", "claude-sonnet-5-5")})
+refused(400, effort="higher")
+refused(400, action="rebase", effort="")
 if started() or workflow.claude_id("21", "main"):
     raise SystemExit("a refused start left something behind")
-res = start(board, text="$check the diff ", model="opus", mode={"permission_mode": "plan"})
+res = start(board, text="$check the diff ", model="opus", effort="high", mode={"permission_mode": "plan"})
 argv = started()[0]["argv"]
-if (flag(argv, "--model"), flag(argv, "--permission-mode")) != ("opus", "plan") or said(1) != ["/check the diff"]:
+if (flag(argv, "--model"), flag(argv, "--effort"), flag(argv, "--permission-mode")) != ("opus", "high", "plan") or said(1) != ["/check the diff"]:
     raise SystemExit("started with " + repr(argv) + " and said " + repr(said()))
 first = workflow.claude_id("21", "main")
 ended(1)
@@ -3255,16 +3258,20 @@ board.end("rocket-pr-21")
 cid = workflow.claude_id("21", "main")
 saved = launching._conversation_path(WORK, cid)
 saved.parent.mkdir(parents=True, exist_ok=True)
-saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n" + json.dumps({"type": "assistant", "message": {"id": "m", "model": "claude-sonnet-5-5", "content": []}}) + "\n")
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n" + json.dumps({"type": "assistant", "effort": "low", "message": {"id": "m", "model": "claude-sonnet-5-5", "content": []}}) + "\n")
 refused(409, model="codex:gpt-6-luna")
 start(board, text="go on")
 argv = started()[-1]["argv"]
-if flag(argv, "--resume") != cid or flag(argv, "--model") != "claude-sonnet-5-5" or said(4)[-1] != "go on":
+if flag(argv, "--resume") != cid or flag(argv, "--model") != "claude-sonnet-5-5" or flag(argv, "--effort") != "low" or said(4)[-1] != "go on":
     raise SystemExit("carried on with " + repr(argv) + " and said " + repr(said()))
 board.end("rocket-pr-21")
 start(board, text="faster", model="haiku")
-if flag(started()[-1]["argv"], "--model") != "haiku":
-    raise SystemExit("a picked model did not win over the one it ran on: " + repr(started()[-1]["argv"]))
+if flag(started()[-1]["argv"], "--model") != "haiku" or "--effort" in started()[-1]["argv"]:
+    raise SystemExit("a picked model did not win over the one it ran on, or kept a level it lacks: " + repr(started()[-1]["argv"]))
+board.end("rocket-pr-21")
+start(board, text="think less", effort="")
+if "--effort" in started()[-1]["argv"]:
+    raise SystemExit("a level put back to the default was kept: " + repr(started()[-1]["argv"]))
 board.end("rocket-pr-21")
 def shown():
     saved = launching.saved_conversation("21", "main", WORK)

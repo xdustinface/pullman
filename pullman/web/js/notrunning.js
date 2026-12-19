@@ -103,7 +103,7 @@ async function showSaved(host, rest, kind) {
     restBar(host, rest);
     return true;
   }
-  mountAgentView(host, { session: found.session, agent: found.agent, model: found.model || "", mode: found.mode,
+  mountAgentView(host, { session: found.session, agent: found.agent, model: found.model || "", effort: found.effort, mode: found.mode,
     models: agentModels(found.agent, found.model), events: found.events, rest });
   agentShowLatest();
   return true;
@@ -148,11 +148,24 @@ function restWhere(rest) {
 
 const restModels = rest => modelOptions(rest.picks.model, boardDefaultLabel(boardSetting("model")));
 
-/* Takes a picked model. Returns whether another agent runs it, whose modes differ. */
+/* The model a new session would start on, or "" for Claude's own default. */
+const restModel = rest => rest.picks.model
+  || defaultModel({ model: boardSetting("model"), config_model: boardSetting("config_model") });
+
+/* Fills the effort list `id` for a new session. */
+const restEffort = (id, rest) => drawEffort(id, modelEfforts(restModel(rest)), rest.picks.effort, boardSetting("effort"));
+
+/* Takes a picked model, and drops a picked effort level it lacks. Returns whether another agent
+   runs it, whose modes differ. */
 function restPickModel(rest, id) {
   const before = modelAgent(rest.picks.model);
   if (id) rest.picks.model = id; else delete rest.picks.model;
   rest.agent = modelAgent(id);
+  const level = rest.picks.effort;
+  if (level && !modelEfforts(restModel(rest)).includes(level)) {
+    delete rest.picks.effort;
+    toast(noEffortText(modelName(restModel(rest)), level));
+  }
   if (rest.agent === before) return false;
   delete rest.picks.mode;
   return true;
@@ -191,7 +204,7 @@ function restDraw(v) {
   el("agv-col").innerHTML = rest.review
     ? `<div class="savednote">The finished review's output, kept after its session ended. Your first message starts a new session.</div>${savedReview(rest.review)}`
     : `<div class="restempty"><div>${providerLogo(rest.agent, v.spec.name)}<h3>Nothing is running on #${esc(rest.pr)}</h3>
-      <p>Your first message starts ${name} ${restWhere(rest)}. Pick its model below first if you like.</p></div></div>`;
+      <p>Your first message starts ${name} ${restWhere(rest)}. Pick its model and effort below first if you like.</p></div></div>`;
 }
 
 /* The agent view's controls that act differently while nothing runs. Returns whether `act`
@@ -205,8 +218,15 @@ function restAct(act, data, v) {
   else if (act === "model" && rest.age != null) {
     v.model = data.value;
     if (data.value) rest.picks.model = data.value; else delete rest.picks.model;
+    if (v.effort && !agentEfforts(v).includes(v.effort)) {
+      toast(noEffortText(modelName(data.value), v.effort));
+      v.effort = rest.picks.effort = "";
+    }
+    agentRenderEffort(v);
   } else if (act === "model") {
-    if (restPickModel(rest, data.value)) showStart(v.host, rest);
+    if (restPickModel(rest, data.value)) showStart(v.host, rest); else agentRenderEffort(v);
+  } else if (act === "effort") {
+    v.effort = rest.picks.effort = data.value;
   } else if (act === "mode") {
     v.mode = data.value;
     rest.picks.mode = v.spec.modeOf(data.value);
@@ -256,6 +276,7 @@ function startCard(host, rest) {
       <textarea id="start-text" rows="3"></textarea><div class="sk" id="start-skills" hidden></div></div>
     <div class="composeprops">
       <label class="composechip" title="Which model the session runs on"><span id="start-logo"></span><select id="start-model" aria-label="Model">${restModels(rest)}</select></label>
+      <label class="composechip" id="start-effort-chip" title="Effort: how long the model thinks before it answers" hidden>${GAUGE_SVG}<select id="start-effort" aria-label="Effort"></select></label>
       <label class="composechip" title="What the session may do without asking">${SHIELD_SVG}<select id="start-mode" aria-label="Permissions"></select></label>
     </div>
     <div class="composeacts composefoot"><span class="composehint">${rest.unread ? SAVED_UNREAD : "Empty starts it with nothing typed"}</span><span class="sp"></span>
@@ -275,6 +296,7 @@ function startCard(host, rest) {
     el("start-logo").innerHTML = providerLogo(rest.agent, spec().name);
     el("start-word").textContent = `${rest.starting ? "Starting" : "Start"} ${spec().name}`;
     go.disabled = rest.starting;
+    restEffort("start-effort", rest);
     box.placeholder = `First message for ${spec().name} (optional). ${spec().sigil} for a command.`;
     el("start-cmd").hidden = !cmd;
     el("start-cmd-name").textContent = spec().sigil + cmd;
@@ -320,6 +342,7 @@ function startCard(host, rest) {
   });
   el("start-cmd-x").addEventListener("click", () => setCmd("", box.value));
   el("start-model").addEventListener("change", ev => { if (restPickModel(rest, ev.target.value)) drawModes(); draw(); });
+  el("start-effort").addEventListener("change", ev => { rest.picks.effort = ev.target.value; });
   el("start-mode").addEventListener("change", ev => { rest.picks.mode = spec().modeOf(ev.target.value); });
   if (rest.anew) el("start-back").addEventListener("click", showNoSession);
   go.addEventListener("click", start);

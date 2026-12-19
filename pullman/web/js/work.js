@@ -179,16 +179,16 @@ function workSays(t) {
   return said && (working || workShows("said")) ? mdInline(said) : "";
 }
 
-/* The model the card's conversation last answered with, after its provider's mark. Before the
-   first reply, only a card that overrides the board's model names one. */
+/* The model and effort the card's conversation last answered with, after its provider's mark.
+   Before the first reply, only a card that overrides the board's picks names them. */
 function workModel(t) {
-  const { agent, model } = workFacts(t);
+  const { agent, model, effort } = workFacts(t), asked = cardPick(t);
   if (model) {
-    return `<span class="wm" title="${esc(`It last answered with ${model}.`)}">`
-      + `${providerLogo(agent || "claude", agent)}<span class="mn">${esc(sessionModelName(agent, model))}</span></span>`;
+    return `<span class="wm" title="${esc(`It last answered with ${model}${effort ? ` at ${effortLabel(effort)} effort` : ""}.`)}">`
+      + `${providerLogo(agent || "claude", agent)}<span class="mn">${esc(withEffort(sessionModelName(agent, model), effort))}</span></span>`;
   }
-  return t.model ? `<span class="wm" title="This card was written for ${esc(modelName(t.model))}, overriding the board's default.">`
-    + `<span class="mn">${esc(modelName(t.model))}</span></span>` : "";
+  return asked ? `<span class="wm" title="This card was written for ${esc(asked)}, overriding the board's default.">`
+    + `<span class="mn">${esc(asked)}</span></span>` : "";
 }
 
 /* The card's prompt, or "" when the card has no title or the prompt only repeats it. A leading
