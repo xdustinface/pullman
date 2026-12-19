@@ -93,6 +93,7 @@ from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import BacklogAutosend, backlog_action, backlog_subject, start_ask, todo_action
 from .agent_driver import AgentError, LogTail, log_path
+from .commits import HISTORY_LIMIT, branch_history
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
@@ -107,7 +108,7 @@ from .providers.github import (
     SEARCH_CAP,
 )
 from .providers.issues import CLOSE_REASONS
-from .snapshot import HISTORY_LIMIT, Board, branch_history
+from .snapshot import Board
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
 TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret

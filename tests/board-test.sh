@@ -6925,7 +6925,7 @@ git -C "$HREPO" commit -q --allow-empty -m "third, not pushed"
 H_LOCAL=$(git -C "$HREPO" rev-parse HEAD)
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" <<'PY' 2>&1
 import sys
-from pullman.snapshot import branch_history
+from pullman.commits import branch_history
 
 repo, local, pushed = sys.argv[1:4]
 bad = []
