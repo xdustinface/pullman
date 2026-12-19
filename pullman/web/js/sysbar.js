@@ -545,7 +545,7 @@ function tabCardHTML(board) {
   const line = words => `${head}<p>${words}</p>`;
   if (STARTING.has(board.name)) return line("Starting its board…");
   if (!board.running) return line("Not running. Opening it starts its board.");
-  if (!REPO_READS.has(board.name)) return line("Its board has not answered yet.");
+  if (!REPO_NEEDS.has(board.name)) return line("Its board has not answered yet.");
   const { items, working } = repoGoingOn(board.name);
   if (!items.length && !working.length) return line("Nothing is going on. No session works and nothing waits for you.");
   return head + (items.length ? needsColumn(items) : "")

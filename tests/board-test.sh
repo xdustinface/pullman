@@ -4691,7 +4691,9 @@ const own = { pulls: [], todos: [], project: { trunk: "main" }, features: {}, no
 const wflow = WFLOW;
 (async () => {
   await readBoards();
-  console.log("waits", REPO_NEEDS.size, REPO_READS.size);
+  const card = name => tabCardHTML(barOrder().find(b => b.name === name));
+  console.log("waits", REPO_NEEDS.size, REPO_READS.size, card("acme-web").includes("<p>Its board has not answered yet.</p>"),
+    card("acme-web").includes("Nothing is going on."));
   STATE = own;
   await readBoards();
   const rows = otherRepoNeeds();
@@ -4703,7 +4705,6 @@ const wflow = WFLOW;
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
   console.log("aged", html.includes(">6m<"), html.includes(">41m<"));
   console.log("count", JSON.stringify(needCount("cursors")), JSON.stringify(needCount("sandbox")));
-  const card = name => tabCardHTML(barOrder().find(b => b.name === name));
   const busy = card("acme-web");
   console.log("card", busy.includes("<b><span class=\"org\">acme/</span><span class=\"nm\">acme-web</span></b>"),
     busy.indexOf("Questions to answer") > 0 && busy.indexOf("Questions to answer") < busy.indexOf("Working<span class=\"c\">1</span>"));
@@ -4736,7 +4737,7 @@ expect_bar "labelled false" "a row carries no repo tag, since its repo's section
 expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the work session that asks"
 expect_bar "asked true" "with what it asks"
 expect_bar "aged true true" "and how long it has waited, by this page's clock"
-expect_bar "waits 0 3" "another repo's asks wait for this page's own snapshot, whose clock their ages use"
+expect_bar "waits 0 3 true false" "another repo's asks wait for this page's own snapshot, whose clock their ages use, and its card never calls it quiet before"
 expect_bar 'count {"n":1,"stopped":true,"working":0} {"n":0,"stopped":false,"working":0}' "the bar counts each repo's asks, and marks one that stopped a session"
 expect_bar "card true true" "a tab's card names the repo, then lists its asks as Needs you does, then its sessions at work"
 expect_bar "working true true true false" "a working session's row shows what it last said and opens its repo on that session, and one that asks is not listed as working"
