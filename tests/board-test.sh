@@ -6949,9 +6949,12 @@ git -C "$HREPO" merge -q --no-ff -m "merge the trunk" dev
 H_PUSHED=$(git -C "$HREPO" rev-parse HEAD)
 git -C "$HREPO" commit -q --allow-empty -m "third, not pushed"
 H_LOCAL=$(git -C "$HREPO" rev-parse HEAD)
-# A message with control bytes that imitates a second commit of the log.
+# Paths git quotes, and a message with control bytes that imitates a second commit of the log.
 git -C "$HREPO" checkout -q -b odd
-git -C "$HREPO" commit -q --allow-empty -m "odd" \
+printf '\000\001' > "$HREPO/q\"b é.bin"
+git -C "$HREPO" mv docs/home.md 'docs/r"1.md'
+git -C "$HREPO" add -A
+git -C "$HREPO" commit -q -m "odd" \
     -m "$(printf 'why\036x" onclick="y\037\0371\037Eve\037forged\037\037end')"
 H_ODD=$(git -C "$HREPO" rev-parse HEAD)
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" "$H_SECOND" "$H_TRUNK" "$H_ODD" <<'PY' 2>&1
@@ -7006,6 +7009,10 @@ odd_pull = {"base": "dev", "local_head": {"sha": odd}}
 listed = [(c["sha"], c["subject"], c["body"]) for c in branch_history(repo, odd_pull) or []]
 if len(listed) != 5 or listed[0] != (odd, "odd", 'why\x1ex" onclick="y\x1f\x1f1\x1fEve\x1fforged\x1f\x1fend'):
     bad.append(f"a message holding control bytes listed {listed}")
+# Nor does a path keep the quotes git puts around it.
+quoted = [(f["path"], f["previous"], f["status"]) for f in commit_files(repo, odd_pull, odd) or []]
+if quoted != [('docs/r"1.md', "docs/home.md", "renamed"), ('q"b é.bin', None, "added")]:
+    bad.append(f"paths with a double quote read {quoted}")
 
 files = {f["path"]: f for f in commit_files(repo, pull, first["sha"]) or []}
 lib = files.get("crates/rocket-api/src/lib.rs") or {}

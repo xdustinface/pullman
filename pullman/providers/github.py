@@ -1478,14 +1478,18 @@ def split_diff(diff: str) -> dict[str, str]:
 
 
 def diff_path(name: str) -> str:
-    """Returns the path in a `---` or `+++` line, without its `a/` or `b/`."""
+    """Returns the path a git diff's header names, without its `a/` or `b/`."""
     # Git ends a path that holds a space with a tab.
-    name = name.removesuffix("\t")
-    if name.startswith('"'):
-        # Git writes unusual characters as C escapes, and non-ASCII ones byte by byte in octal.
-        raw = name[1:-1].encode().decode("unicode_escape")
-        name = raw.encode("latin-1").decode("utf-8", "replace")
-    return name[2:]
+    return unquote_path(name.removesuffix("\t"))[2:]
+
+
+def unquote_path(name: str) -> str:
+    """Returns a path as it is on disk, from a git diff's header that may quote it."""
+    if not name.startswith('"'):
+        return name
+    # Git writes unusual characters as C escapes, and non-ASCII ones byte by byte in octal.
+    raw = name[1:-1].encode().decode("unicode_escape")
+    return raw.encode("latin-1").decode("utf-8", "replace")
 
 
 def ref_state(node: dict) -> str:

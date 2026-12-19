@@ -8,7 +8,7 @@ import secrets
 from pathlib import Path
 
 from .providers import run
-from .providers.github import PATCH_MAX_CHARS, diff_path
+from .providers.github import PATCH_MAX_CHARS, diff_path, unquote_path
 
 HISTORY_LIMIT = 100
 # The changed paths listed with one commit, for the page's filter.
@@ -232,9 +232,11 @@ def _file(section: str) -> dict:
     previous, moved = _after(lines, "rename from "), _after(lines, "rename to ")
     if new is not None:
         path = diff_path(old if new == "/dev/null" and old else new)
+    elif moved is not None:
+        path = unquote_path(moved)
     else:
         # Without hunks only the first line names the file, as `a/<path> b/<path>`.
-        path = moved or lines[0][2 : 2 + (len(lines[0]) - 5) // 2]
+        path = diff_path(lines[0][: (len(lines[0]) - 1) // 2])
     if _after(lines, "new file mode") is not None:
         status = "added"
     elif _after(lines, "deleted file mode") is not None:
@@ -245,7 +247,7 @@ def _file(section: str) -> dict:
     marks = collections.Counter(line[:1] for line in (patch or "").split("\n"))
     return {
         "path": path,
-        "previous": previous,
+        "previous": unquote_path(previous) if previous is not None else None,
         "status": status,
         "additions": marks["+"],
         "deletions": marks["-"],
