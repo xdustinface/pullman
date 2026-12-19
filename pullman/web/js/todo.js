@@ -91,9 +91,10 @@ function renderModels(editModel = null) {
     const board = composeSetting("model"), models = boardModels(composeState());
     const selected = editModel ?? cardSel.value;
     let wanted = modelOptions(selected, board ? `Board default · ${modelName(board, models)}` : "Board default", models);
-    // Unlinking Google must never turn an existing Neon prompt into a board-default prompt.
-    if (selected === "antigravity:neon" && !models.some(m => m.id === selected)) {
-      wanted += '<option value="antigravity:neon" selected disabled>Gemini 4 Neon · check Google in Accounts</option>';
+    // A model the board no longer lists must never turn a saved prompt into a board-default prompt.
+    if (selected && !models.some(m => m.id === selected)) {
+      const label = selected === "antigravity:neon" ? "Gemini 4 Neon · check Google in Accounts" : `${esc(selected)} · not available`;
+      wanted += `<option value="${esc(selected)}" selected disabled>${label}</option>`;
     }
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
     if (TODO_CMD === null && STATE) { TODO_CMD = workPrefixCommand(); renderCompose(); } else renderComposeModel();
@@ -433,7 +434,8 @@ function workPrefixCommand() {
    as on the board. `models` and `standard` are another repo's list and default. */
 function modelAgent(id, models = boardModels(), standard = boardSetting("model")) {
   const found = models.find(m => m.id === (id || standard || ""));
-  return found ? found.agent : id === "antigravity:neon" ? "antigravity" : "claude";
+  if (found) return found.agent;
+  return id === "antigravity:neon" ? "antigravity" : /^codex(:|$)/.test(id || "") ? "codex" : "claude";
 }
 
 /* The agent the sheet's model runs on. */

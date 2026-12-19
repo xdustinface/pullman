@@ -344,6 +344,11 @@ checkGoogle(el("todo-model").innerHTML.includes('value="antigravity:neon" select
 el("todo-model").value = neon.id;
 renderModels();
 checkGoogle(composeAgent() === google.id && el("todo-model").innerHTML.includes("Neon"), "poll lost model");
+renderModels("codex:gpt-x");
+checkGoogle(el("todo-model").innerHTML.includes('value="codex:gpt-x" selected disabled'), "lost unlisted Codex model");
+el("todo-model").value = "codex:gpt-x";
+checkGoogle(composeAgent() === "codex", "wrong agent for an unlisted Codex model");
+el("todo-model").value = neon.id;
 TODO_CMD = "/pr";
 checkGoogle(composePrompt("Hello").prompt === "Hello", "extra prefix");
 const idle = {id:"1", session:"work-1"};
