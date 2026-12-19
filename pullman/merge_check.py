@@ -3,48 +3,19 @@
 from __future__ import annotations
 
 import json
-import os
 import re
-import subprocess
 
 from .config import GitHubConfig
-from .providers.github import check_name, latest_checks
+from .providers import run
+from .providers.github import approvals, check_name, latest_checks, missing_approvers
 
 FIELDS = (
     "number,state,isDraft,headRefOid,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup"
 )
 
 
-def _read(*args: str) -> object:
-    # Always name the configured repo. A session may have another project in GH_REPO.
-    env = {k: v for k, v in os.environ.items() if k != "GH_REPO"}
-    result = subprocess.run(  # noqa: S603 - fixed gh subcommands, no shell
-        ["gh", *args], env=env, capture_output=True, text=True, timeout=30, check=True
-    )
-    return json.loads(result.stdout)
-
-
-def _approvals(cfg: GitHubConfig, number: str, head: str) -> list[str]:
-    if not cfg.required_approvers:
-        return []
-    pages = _read(
-        "api", "--paginate", "--slurp", f"repos/{cfg.repo}/pulls/{number}/reviews?per_page=100"
-    )
-    if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
-        raise ValueError("invalid reviews")
-    # GitHub returns reviews in submission order. Never revive a dismissed approval.
-    latest = {}
-    for page in pages:
-        for review in page:
-            login = (review.get("user") or {}).get("login")
-            if login and review.get("state") != "PENDING":
-                latest[login.lower()] = review
-    reasons = []
-    for name in cfg.required_approvers:
-        review = latest.get(name.lower(), {})
-        if review.get("state") != "APPROVED" or review.get("commit_id") != head:
-            reasons.append(f"waiting for {name} to approve {head[:9]}")
-    return reasons
+def valid_target(number: str, head: str) -> bool:
+    return bool(re.fullmatch(r"[1-9][0-9]*", number) and re.fullmatch(r"[0-9a-f]{40}", head))
 
 
 def _checks(rollup: object, required: tuple[str, ...]) -> list[str]:
@@ -66,12 +37,21 @@ def _checks(rollup: object, required: tuple[str, ...]) -> list[str]:
 
 
 def blockers(cfg: GitHubConfig, number: str, head: str) -> list[str]:
-    """A clean diff is insufficient. Require GitHub to report the PR itself as CLEAN too."""
-    if not re.fullmatch(r"[1-9][0-9]*", number) or not re.fullmatch(r"[0-9a-f]{40}", head):
+    """Check approvals first and re-read the live head and GitHub policy last."""
+    if not valid_target(number, head):
         return ["need a pull request number and its full head SHA"]
     try:
-        reasons = _approvals(cfg, number, head)
-        pr = _read("pr", "view", number, "--repo", cfg.repo, "--json", FIELDS)
+        approved = approvals(cfg.repo, [int(number)])[int(number)] if cfg.required_approvers else {}
+        reasons = [
+            f"waiting for {name} to approve {head[:9]}"
+            for name in missing_approvers(cfg, approved, head)
+        ]
+        pr = json.loads(
+            run(
+                ["gh", "pr", "view", number, "--repo", cfg.repo, "--json", FIELDS],
+                env={"GH_REPO": ""},
+            )
+        )
         if (
             not isinstance(pr, dict)
             or pr.get("number") != int(number)
@@ -80,10 +60,15 @@ def blockers(cfg: GitHubConfig, number: str, head: str) -> list[str]:
             return ["pull request or head changed, refresh and check again"]
         if pr.get("state") != "OPEN" or pr.get("isDraft") is not False:
             reasons.append("pull request must be open and ready for review")
-        if pr.get("mergeable") != "MERGEABLE" or pr.get("mergeStateStatus") != "CLEAN":
+        # Optional jobs can leave the aggregate unstable. GitHub still enforces
+        # its own required checks via BLOCKED, even with a shorter local list.
+        allowed = ("CLEAN", "UNSTABLE", "HAS_HOOKS") if cfg.required_checks else ("CLEAN",)
+        if pr.get("mergeable") != "MERGEABLE" or pr.get("mergeStateStatus") not in allowed:
             reasons.append(f"GitHub merge status: {pr.get('mergeStateStatus') or 'unknown'}")
         if pr["reviewDecision"] not in (None, "", "APPROVED"):
             reasons.append(f"review: {pr['reviewDecision']}")
         return reasons + _checks(pr["statusCheckRollup"], cfg.required_checks)
-    except (AttributeError, KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
-        return ["could not verify the pull request on GitHub"]
+    except (RuntimeError, OSError) as exc:
+        return [f"could not verify the pull request on GitHub: {str(exc)[:240]}"]
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return ["could not verify the pull request: invalid GitHub response"]

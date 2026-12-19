@@ -200,6 +200,7 @@ class PullRequest:
     step_checks: dict[str, str] | None = None
     # APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or None when no review is required.
     review: str | None = None
+    missing_approvers: tuple[str, ...] = ()
     # A fork's head branch is not the local branch of the same name.
     fork: bool = False
     # MERGED or CLOSED keeps a pull with live board sessions on the board until

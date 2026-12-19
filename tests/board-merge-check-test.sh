@@ -9,10 +9,19 @@ mkdir -p "$CASES/bin"
 export PATH="$CASES/bin:$PATH"
 cat > "$CASES/bin/gh" <<'GH'
 #!/bin/sh
-[ -z "${GH_REPO:-}" ] || exit 1
 case "$*" in
-  "pr view 42 --repo acme/rocket --json "*) cat "$CASES/pr" ;;
-  "api --paginate --slurp repos/acme/rocket/pulls/42/reviews?per_page=100") cat "$CASES/reviews" ;;
+  "pr view 42 --repo acme/rocket --json "*) [ -z "${GH_REPO:-}" ] && cat "$CASES/pr" ;;
+  "pr list --repo acme/rocket "*) printf '[%s]' "$(cat "$CASES/pr")" ;;
+  "api graphql --input -")
+    read -r request || :
+    case "$request" in
+      *acme*rocket*) ;;
+      *) exit 1 ;;
+    esac
+    case "$request" in
+      *next*) cat "$CASES/next" ;;
+      *) cat "$CASES/reviews" ;;
+    esac ;;
   *) exit 1 ;;
 esac
 GH
@@ -20,8 +29,10 @@ chmod +x "$CASES/bin/gh"
 PYTHONPATH="$BOARD" python3 - <<'PY'
 import json, os, subprocess, sys
 from pathlib import Path
+from dataclasses import replace
 from types import SimpleNamespace
-from pullman import config, merge_check, server
+from pullman import config, merge_check, server, snapshot
+from pullman.providers import github
 
 root = Path(os.environ["CASES"])
 repo = "acme/rocket"
@@ -29,7 +40,7 @@ sha = "a" * 40
 cfg = root / "board.toml"
 cfg.write_text('name = "demo"\n[github]\nrepo = "acme/rocket"\nrequired_checks = ["build", "tests"]\nrequired_approvers = ["reviewer[bot]"]\n')
 settings = config.load(str(cfg))
-bot = {"user": {"login": "reviewer[bot]"}, "state": "APPROVED", "commit_id": sha}
+bot = {"author": {"login": "reviewer", "__typename": "Bot"}, "state": "APPROVED", "commit": {"oid": sha}}
 ok = {"name": "build", "status": "COMPLETED", "conclusion": "SUCCESS"}
 tests = {"context": "tests", "state": "SUCCESS"}
 pr = dict(number=42, state="OPEN", isDraft=False, headRefOid=sha, mergeable="MERGEABLE",
@@ -37,22 +48,42 @@ pr = dict(number=42, state="OPEN", isDraft=False, headRefOid=sha, mergeable="MER
 
 def write(data, reviews):
     (root/"pr").write_text(json.dumps(data))
-    (root/"reviews").write_text(json.dumps(reviews))
+    for i, nodes in enumerate(reviews):
+        info = dict(hasNextPage=i+1 < len(reviews), endCursor="next")
+        page = dict(nodes=nodes, pageInfo=info)
+        (root/("next" if i else "reviews")).write_text(json.dumps(dict(data=dict(repository=dict(p42=dict(reviews=page))))))
 
-def cli(target=repo):
+def cli(target=repo, number="42", head=sha):
     return subprocess.run([sys.executable, os.environ["BOARD"], "merge-check", "--config", str(cfg),
-        "--pr", "42", "--repo", target, "--head", sha, "--json"], capture_output=True, text=True,
+        "--pr", number, "--repo", target, "--head", head, "--json"], capture_output=True, text=True,
         env={**os.environ, "GH_REPO": "wrong/project"})
 
 write(pr, [[], [bot]])
 result = cli()
 assert result.returncode == 0 and json.loads(result.stdout)["ready"], result
 assert cli("wrong/project").returncode == 2
+assert cli(number="#42").returncode == cli(head="abc").returncode == 2
+
+provider = github.GitHubPRProvider(settings.github)
+provider.viewer = "owner"
+provider.can_write = True
+def hold():
+    card = github.to_pull_request(provider.read()["pulls"][0], settings.github)
+    return snapshot.ready_hold(replace(card, bucket="green"), settings)
+
+assert hold() is None
 def blocked():
     return merge_check.blockers(settings.github, "42", sha)
 
+for status in ["UNSTABLE", "HAS_HOOKS"]:
+    optional = dict(ok, name="optional", conclusion="FAILURE")
+    write(dict(pr, mergeStateStatus=status, statusCheckRollup=[ok, tests, optional]), [[bot]])
+    assert not blocked()
+    assert merge_check.blockers(replace(settings.github, required_checks=()), "42", sha)
+    write(dict(pr, mergeStateStatus=status, statusCheckRollup=[ok]), [[bot]])
+    assert blocked()
 for changed in [dict(headRefOid="b"*40), dict(state="CLOSED"), dict(isDraft=True),
-                dict(mergeable="UNKNOWN"), dict(mergeStateStatus="BLOCKED"),
+                dict(mergeable="UNKNOWN"), dict(mergeStateStatus="BLOCKED"), dict(mergeStateStatus="BEHIND"),
                 dict(reviewDecision="CHANGES_REQUESTED"), dict(statusCheckRollup=[]),
                 dict(statusCheckRollup=[ok]), dict(statusCheckRollup=None)]:
     write({**pr, **changed}, [[bot]])
@@ -63,12 +94,17 @@ for state in ["FAILURE", "SKIPPED", "NEUTRAL", "CANCELLED", "PENDING", None]:
 for last in ["DISMISSED", "COMMENTED", "CHANGES_REQUESTED"]:
     write(pr, [[bot], [dict(bot, state=last)]])
     assert blocked(), last
-for other in [dict(bot, commit_id="b"*40), dict(bot, user={"login": "reviewer"})]:
+    assert "reviewer[bot]" in hold()
+for other in [dict(bot, commit={"oid": "b"*40}), dict(bot, author={"login": "reviewer", "__typename":"User"})]:
     write(pr, [[other]])
     assert blocked(), other
+    assert "reviewer[bot]" in hold()
 assert cli().returncode == 1
 (root/"reviews").write_text("bad json")
-assert blocked()
+assert "invalid GitHub response" in blocked()[0]
+assert "reviewer[bot]" in hold()
+(root/"reviews").unlink()
+assert "gh api graphql" in blocked()[0]
 write(pr, [[]])
 # The board must stop before starting a session or cancelling a pending message.
 board = SimpleNamespace(cfg=settings, github=True, snapshot=lambda: {"pulls": [{"number":42, "head_sha":sha}]})

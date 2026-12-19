@@ -834,7 +834,16 @@ class GitHubPRProvider:
             self.viewer = self._read_viewer()
         if not self.can_write:
             self.can_write = self._read_can_write()
-        return {"repo": self.cfg.repo, "pulls": self._list("open", FIELDS)}
+        pulls = self._list("open", FIELDS)
+        if pulls and self.cfg.required_approvers:
+            try:
+                approved = approvals(self.cfg.repo, [p["number"] for p in pulls])
+            except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
+                # Keep the queue visible, but never infer approval from reviewDecision.
+                approved = {}
+            for pull in pulls:
+                pull["approvedHeads"] = approved.get(pull["number"], {})
+        return {"repo": self.cfg.repo, "pulls": pulls}
 
     def merged(self, since: float) -> list[dict]:
         """Returns the pull requests merged at or after `since`, or raises RuntimeError."""
@@ -1516,6 +1525,59 @@ def _graphql(query: str, **variables: object) -> dict:
     ]
 
 
+def approvals(repo: str, numbers: list[int]) -> dict[int, dict[str, str]]:
+    """Latest submitted approval per login and PR, keyed to the commit reviewed.
+
+    Batch the board's requests. Unlike gh pr list --json reviews, GraphQL tells
+    a bot apart from a user with the same login. Read every page in order.
+    """
+    owner, name = repo.split("/")
+    approved: dict[int, dict[str, str]] = {n: {} for n in numbers}
+    for offset in range(0, len(numbers), 25):
+        cursors = dict.fromkeys(numbers[offset : offset + 25], None)
+        while cursors:
+            parts = [
+                f"p{n}: pullRequest(number: {n:d}) {{"
+                f"reviews(first: 100, after: {json.dumps(cursor)}) {{"
+                "pageInfo { hasNextPage endCursor } "
+                "nodes { author { __typename login } state commit { oid } } } }"
+                for n, cursor in cursors.items()
+            ]
+            data = _graphql(
+                "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { "
+                + " ".join(parts)
+                + " } }",
+                owner=owner,
+                name=name,
+            )["repository"]
+            for n, cursor in list(cursors.items()):
+                page = data[f"p{n}"]["reviews"]
+                for review in page["nodes"]:
+                    author = review["author"]
+                    if not author or review["state"] == "PENDING":
+                        continue
+                    login = author["login"].lower()
+                    if author["__typename"] == "Bot":
+                        login += "[bot]"
+                    approved[n].pop(login, None)
+                    if review["state"] == "APPROVED" and review["commit"]:
+                        approved[n][login] = review["commit"]["oid"]
+                info = page["pageInfo"]
+                if info["hasNextPage"] is False:
+                    del cursors[n]
+                elif info["endCursor"] and info["endCursor"] != cursor:
+                    cursors[n] = info["endCursor"]
+                else:
+                    raise ValueError("missing review cursor")
+    return approved
+
+
+def missing_approvers(cfg: GitHubConfig, approved: dict, head: str) -> tuple[str, ...]:
+    return tuple(
+        name for name in cfg.required_approvers if not head or approved.get(name.lower()) != head
+    )
+
+
 def written(node: dict, page: str) -> dict:
     """Returns what someone wrote on the issue or pull request at `page`, as the page draws it.
 
@@ -2187,5 +2249,8 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         check_list=list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks),
         step_checks=step_checks(latest, cfg.steps),
         review=review,
+        missing_approvers=missing_approvers(
+            cfg, raw.get("approvedHeads", {}), raw.get("headRefOid") or ""
+        ),
         fork=bool(raw.get("isCrossRepository")),
     )

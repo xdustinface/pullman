@@ -581,6 +581,9 @@ def check_merge(args: argparse.Namespace) -> int:
     if not cfg.github or cfg.github.repo.lower() != args.repo.lower():
         _say("the configured GitHub repository does not match --repo")
         return 2
+    if not merge_check.valid_target(args.pr, args.head):
+        _say("need a pull request number and its full head SHA")
+        return 2
     reasons = merge_check.blockers(cfg.github, args.pr, args.head)
     if args.json:
         print(
@@ -591,7 +594,8 @@ def check_merge(args: argparse.Namespace) -> int:
                     "head": args.head,
                     "ready": not reasons,
                     "blockers": reasons,
-                }
+                },
+                indent=2,
             )
         )
     elif reasons:

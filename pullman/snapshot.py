@@ -921,6 +921,7 @@ class Board:
                 "trunk_patterns": list(cfg.trunk_patterns),
                 "verdict": cfg.verdict,
                 "required_checks": list(cfg.required_checks),
+                "required_approvers": list(cfg.required_approvers),
                 "count": len(pulls),
                 "loading": entry.loading and entry.value is None,
                 "stale_days": cfg.stale_days,
@@ -1516,6 +1517,8 @@ def ready_hold(pull: PullRequest, cfg: BoardConfig) -> str | None:
         return "it waits on its author's self-review"
     if pull.bucket != "green":
         return "changes were requested" if on_author(pull, cfg) else pull.verdict_detail
+    if pull.missing_approvers:
+        return "waiting for approval on this commit from " + ", ".join(pull.missing_approvers)
     if pull.mergeable != "MERGEABLE":
         if pull.mergeable == "CONFLICTING":
             return "it conflicts with the trunk"

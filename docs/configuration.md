@@ -120,15 +120,15 @@ required_checks = ["lint", "test"]
 required_approvers = ["review-helper[bot]"]
 ```
 
-The board checks these lists when you press **Merge**. The merge skill runs the same check again immediately before merging. To see what is missing, run this from the main checkout with the full head SHA.
+The queue shows which reviewers still need to approve the current commit. The board checks both lists live when you press **Merge**. The merge skill runs the same check again immediately before merging. To see what is missing, run this from the main checkout with the full head SHA.
 
 ```bash
 pullman merge-check --repo acme/rocket --pr 42 --head "$sha" --json
 ```
 
-Exit 0 means GitHub reports a clean, open, non-draft PR, the head still matches and all requirements passed. Exit 1 means blocked or unreadable. Exit 2 means a configuration or usage error. The command never merges. A caller must still pin the checked SHA with `gh pr merge --match-head-commit`.
+Exit 0 means GitHub reports an open, mergeable, non-draft PR, the head still matches and all requirements passed. Exit 1 means blocked or unreadable. Exit 2 means a configuration or usage error. The command never merges. A caller must still pin the checked SHA with `gh pr merge --match-head-commit`.
 
-Each named check needs a successful result. Skipped, neutral, missing or pending results do not qualify. Without a list the command checks all reported jobs, allowing skipped jobs. Use exact GitHub logins, including `[bot]` for apps. Each listed reviewer's latest submitted review must approve that commit. A later comment, dismissal or request for changes holds the merge.
+Each named check needs a successful result. With an explicit list, optional jobs can be pending or failing if GitHub still allows the merge. Skipped, neutral, missing or pending results do not qualify. Without a list the command checks all reported jobs, allowing skipped jobs. Use exact GitHub logins, including `[bot]` for apps. Each listed reviewer's latest submitted review must approve that commit. A later comment, dismissal or request for changes holds the merge.
 
 Keep branch protections on GitHub too. They apply to everyone, including people using a different client. Pullman's lists can add requirements but cannot override a GitHub block. Configure a bot under `[github.review_bot]` separately if you also want Converge to ask it for reviews.
 

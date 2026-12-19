@@ -166,6 +166,8 @@ ok(html.includes(">fmt<") && !html.includes("passed or skipped"), "with nothing 
 ok(checksStep(green).word === "2/2" && checksStep(green).tone === "ok", "and the step counts them finished");
 ok(checksStep({ number: 12, check_list: [c("unit", "running")] }).tone === "run", "a check still going keeps the step running");
 ok(checksStep({ number: 13 }).word === "none" && !stepsRow({ number: 13 }).includes(`data-checks="13"`), "with no checks the step is no toggle");
+const held = reviewStep({ number: 16, review: "APPROVED", missing_approvers: ["reviewer[bot]"] });
+ok(held.tone === "warn" && held.detail.includes("reviewer[bot]"), "name the missing approver despite another approval");
 const waiting = { number: 14, verdict: "checks_self_review", verdict_detail: "PR Hygiene waits on the author's self-review",
   check_list: [c("unit", "passed")] };
 ok(checksStep(waiting).word === "self-review" && checksStep(waiting).tone === "warn"
