@@ -104,6 +104,18 @@ const prompt = askWorkPrompt(rows[2]);
 if (!prompt.includes("First idea") || !prompt.includes("Useful answer") || /Second|Other|preliminary/.test(prompt)) throw Error(prompt);
 if (askRow(rows[0], true).includes("<untrusted>")) throw Error("unsafe question");
 if (askRow(rows[0], true).includes("Turn into work")) throw Error("offered to send an incomplete answer");
+const [failed, cut, done] = askExchanges(agentFold([
+  msg("4", "4a", "user", "Answered idea"),
+  msg("4", "4b", "assistant", "Full answer", "final_answer"),
+  msg("4", "4c", "user", "Cut off idea"),
+  { type: "turn.end", turn: "4", status: "interrupted" },
+  msg("5", "5a", "user", "Doomed idea"),
+  msg("5", "5b", "assistant", "usage limit reached"),
+  { type: "turn.end", turn: "5", status: "failed", error: "usage limit reached" },
+]));
+if (done.status || !askRow(done, true).includes("Turn into work")) throw Error("an answered question took the turn's status");
+if (cut.answer || cut.status !== "Interrupted.") throw Error("an interrupted question lost its status");
+if (failed.answer || askRow(failed, true).split("usage limit reached").length !== 2) throw Error("an error shows twice");
 console.log("ok");
 JS
 )

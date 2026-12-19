@@ -10,10 +10,13 @@ function askExchanges(m) {
     const items = agentTurnItems(t, m);
     mine.forEach((msg, i) => {
       const end = mine[i + 1] ? items.indexOf(mine[i + 1]) : items.length;
-      const answer = agentAnswer(items, items.indexOf(msg) + 1, end);
-      const status = agentStoppedShort(t) || (t.status === "running" ? "Thinking…" : "");
-      rows.push({ id: JSON.stringify([t.id, i]), question: msg.text, at: msg.at,
-        answer: answer?.text || "", status });
+      const said = agentAnswer(items, items.indexOf(msg) + 1, end)?.text || "";
+      // A failed turn's last words can be its error, which the status already says.
+      const answer = t.error && said.trim() === t.error ? "" : said;
+      const stopped = agentStoppedShort(t) || (t.status === "running" ? "Thinking…" : "");
+      // The turn's status belongs to its last question and to any question left unanswered.
+      const status = i === mine.length - 1 || !answer ? stopped : "";
+      rows.push({ id: JSON.stringify([t.id, i]), question: msg.text, at: msg.at, answer, status });
     });
   }
   return rows.reverse();
