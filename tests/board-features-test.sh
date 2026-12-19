@@ -2223,6 +2223,13 @@ for (const query of ["415", "#371", "CSV rows", "database that is down", "invoic
 console.log("clear", press("clear"), el("wq").value === "", cols().split("|").length);
 press("open"); console.log("open", cols());
 press("open"); console.log("all", cols().split("|").length);
+const todo = c => STATE.todos.find(t => t.id[0] === c);
+// Local midnight, so the columns are the same in every timezone.
+const yesterday = new Date(now() * 1000);
+yesterday.setHours(0, 0, 0, 0);
+yesterday.setDate(yesterday.getDate() - 1);
+todo("4").started_at = WORK_CARDS[todo("4").id].facts.at = yesterday / 1000;
+todo("5").created_at = yesterday / 1000 - 1;
 press("by", { workBy: "time" });
 console.log("time", cols());
 WORK_CARDS[STATE.todos[3].id].facts.at = now() - 40 * 86400;
@@ -2244,8 +2251,9 @@ console.log("queue on", labels());
 closeWorkMenu();
 const kept = workView();
 console.log("kept", kept.by, kept.show.prs, kept.show.context);
-const todo = c => STATE.todos.find(t => t.id[0] === c);
-[["1", 5], ["2", 3], ["3", 40], ["4", 2], ["5", 0], ["6", 10]].forEach(([c, days]) => { todo(c).created_at = now() - days * 86400; });
+[["1", 5], ["3", 40], ["5", 0], ["6", 10]].forEach(([c, days]) => { todo(c).created_at = now() - days * 86400; });
+todo("4").created_at = yesterday / 1000;
+todo("2").created_at = yesterday / 1000 - 1;
 press("by", { workBy: "created" });
 console.log("created", cols(), el("work-by").innerHTML.includes('data-work-by="created" aria-pressed="true">Created<'),
   card("3").includes(`data-since="${todo("3").created_at}"`), workView().by);
@@ -2339,7 +2347,7 @@ JS
 	expect "clear true true 5" "can be cleared"
 	expect "open In review:3" "the cards with an open pull request can be shown alone"
 	expect "all 5" "and all of them again"
-	expect "time Now:123|This week:456" "by when they were last opened, running ones under Now"
+	expect "time Now:123|Yesterday:4|This week:56" "by when they were last opened, running ones under Now, and yesterday from its midnight"
 	expect "reopened Now:123|Today:4|This week:56" "a parked card opened today is in Today, however old its last message"
 	expect "menu false 6" "a menu lists what cards show"
 	expect "parts true false false false false false" "and each part can be turned on and off"
@@ -2347,9 +2355,9 @@ JS
 	expect "queue off false true false" "a click on one turns only that part off, and its row says so"
 	expect "queue on true true true" "and a second click turns it back on"
 	expect "kept time false true" "which the board remembers"
-	expect "created Today:5|This week:421|This month:6|Older:3 true true created" \
+	expect "created Today:5|Yesterday:4|This week:21|This month:6|Older:3 true true created" \
 		"by when they were made, newest first even before a running or asking card, each aged from its making"
-	expect "created pinned Today:5|This week:142|This month:6|Older:3" "though a pinned card still leads its column"
+	expect "created pinned Today:5|Yesterday:4|This week:12|This month:6|Older:3" "though a pinned card still leads its column"
 	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
 	expect "park menu park pin rename edit whatsleft remove" "and a running card's menu leads with Park"
 	expect "left offered true true" "What's left? is offered for a session with a conversation, not for a card never started or a lost one"

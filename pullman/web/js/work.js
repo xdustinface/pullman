@@ -286,13 +286,17 @@ function workColumnList(name, cards) {
 
 /* --- the columns --------------------------------------------------------- */
 
-const WORK_DAYS = ["Today", "This week", "This month", "Older"];
+const WORK_DAYS = ["Today", "Yesterday", "This week", "This month", "Older"];
 
 /* The column for a card's time. Under Last opened a running session is in use, so it is Now. */
 function workWhen(t) {
   if (t.running && workBy() === "time") return "Now";
-  const at = workAt(t), today = new Date(now() * 1000).setHours(0, 0, 0, 0) / 1000;
-  if (at >= today) return "Today";
+  const at = workAt(t), midnight = new Date(now() * 1000);
+  midnight.setHours(0, 0, 0, 0);
+  if (at >= midnight / 1000) return "Today";
+  // Set by date, since a day is not 24 hours when the clocks change.
+  midnight.setDate(midnight.getDate() - 1);
+  if (at >= midnight / 1000) return "Yesterday";
   const days = (now() - at) / 86400;
   return days < 7 ? "This week" : days < 30 ? "This month" : "Older";
 }
