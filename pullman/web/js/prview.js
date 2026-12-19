@@ -308,7 +308,7 @@ function applyWorkflow(body, askedAt) {
 
 /* Takes the live session kinds by pull request from an answer asked for at `askedAt`, so the
    open view shows a session something else started. The new session is attached only when the
-   one on screen is no longer live. */
+   one on screen is no longer live, or ended and started again under the same name. */
 function takePRSessions(found, askedAt) {
   if (!found || !PRVIEW || PRVIEW.startsWith("work:") || askedAt < PRVIEW_LIVE_AT) return;
   if (prActionRunning(PRVIEW)) return;
@@ -316,8 +316,11 @@ function takePRSessions(found, askedAt) {
   const started = live.filter(k => !PRVIEW_LIVE.includes(k));
   if (!started.length && live.length === PRVIEW_LIVE.length) return;
   PRVIEW_LIVE = PRVIEW_LIVE.filter(k => live.includes(k)).concat(started);
-  const name = started.length && prSessionName(PRVIEW, started.includes("converge") ? "converge" : started[0]);
-  if (name && !live.includes(openSessionKind(PRVIEW)) && !sessionBoxInUse()) mountTerminal(name, true);
+  const shown = openSessionKind(PRVIEW);
+  const kind = ["converge", shown].find(k => started.includes(k)) || started[0];
+  if (kind && (!live.includes(shown) || started.includes(shown)) && !sessionBoxInUse()) {
+    mountTerminal(prSessionName(PRVIEW, kind), true);
+  }
   renderPRView();
 }
 

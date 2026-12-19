@@ -3648,6 +3648,10 @@ const check = (name, got, want) => {
   check("a board that sends no sessions changes nothing", answer(main, undefined), "null main+converge");
   answer(main, { 7: ["main"] });
   check("a converge that ended the session on screen takes its place", answer(main, { 7: ["converge"] }), `${converge} converge`);
+  for (const [kind, name] of [["converge", converge], ["main", main]]) {
+    answer(name, {});
+    check(`a ${kind} session that ended and started again is attached again`, answer(name, { 7: [kind] }), `${name} ${kind}`);
+  }
   answer(main, {});
   const selection = selectionLive;
   selectionLive = within => within === "#pv-term";
