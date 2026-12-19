@@ -1523,13 +1523,16 @@ function taskChange(ev, home) {
   if (box) setTask(box, home);
 }
 
-function pvCard(e, head) {
-  return `<div class="pvit">${pvAvatar(e.author, e.bot)}<div class="pvcard">
+function pvCard(e, head, avatar = pvAvatar(e.author, e.bot)) {
+  return `<div class="pvit">${avatar}<div class="pvcard">
     <div class="pvcard-h">${head}${pvMore(e)}</div><div class="pvcard-b">${pvText(e)}</div></div></div>`;
 }
 
-const pvEvent = (glyph, html, tone = "") =>
-  `<div class="pvev"><span class="pvbadge${tone ? " " + tone : ""}">${pvIcon(PV_GLYPH[glyph])}</span><div class="pvev-t">${html}</div></div>`;
+/* One line of the timeline: what `e.author` did and when. Their avatar stands before the name,
+   or with `gutter` beside the line, where a card has its own. */
+const pvEvent = (glyph, e, html, { tone = "", gutter = false } = {}) =>
+  `<div class="pvev">${gutter ? pvAvatar(e.author, e.bot) : ""}<span class="pvbadge${tone ? " " + tone : ""}">${pvIcon(PV_GLYPH[glyph])}</span>`
+  + `<div class="pvev-t">${gutter ? "" : pvAvatar(e.author, e.bot, "xs")}${pvWho(e)} ${html} ${pvAgo(e.at)}</div></div>`;
 
 /* The diff lines a thread sits on, its own line last, as GitHub shows them above the comments.
    `anchor` marks that last line, and `numbers` shows the line numbers. */
@@ -1576,21 +1579,21 @@ function pvTimelineItem(e, pr) {
   }
   if (e.kind === "review") {
     const r = PV_REVIEW[e.state] || PV_REVIEW.COMMENTED;
-    const line = pvEvent(r.badge[1], `${pvWho(e)} ${r.word} ${pvAgo(e.at)}`, r.badge[0]);
+    const line = pvEvent(r.badge[1], e, r.word, { tone: r.badge[0], gutter: true });
     return pvSaid(e) ? line + pvCard(e, `${pvWho(e)} left a review ${pvAgo(e.at)}<span class="sp"></span>`
-      + `<span class="chip${r.chip[0] ? " " + r.chip[0] : ""}">${r.chip[1]}</span>`) : line;
+      + `<span class="chip${r.chip[0] ? " " + r.chip[0] : ""}">${r.chip[1]}</span>`, "") : line;
   }
   if (e.kind === "thread") return e.comments && e.comments.length ? pvThread(e) : "";
   if (e.kind === "comment") return pvCard(e, `${pvWho(e)} commented ${pvAgo(e.at)}`);
-  if (e.kind === "review_requested") return pvEvent("eye", `${pvWho(e)} requested a review from <b>${esc(e.who)}</b> ${pvAgo(e.at)}`);
+  if (e.kind === "review_requested") return pvEvent("eye", e, `requested a review from <b>${esc(e.who)}</b>`);
   if (e.kind === "force_pushed") {
-    return pvEvent("push", `${pvWho(e)} force-pushed the branch from ${pvSha(e.before, pr)} to ${pvSha(e.after, pr)} ${pvAgo(e.at)}`);
+    return pvEvent("push", e, `force-pushed the branch from ${pvSha(e.before, pr)} to ${pvSha(e.after, pr)}`);
   }
-  if (e.kind === "merged") return pvEvent("merged", `${pvWho(e)} merged commit ${pvSha(e.commit, pr)} ${pvAgo(e.at)}`, "merged");
-  if (e.kind === "closed") return pvEvent("closed", `${pvWho(e)} closed this ${pvAgo(e.at)}`, "bad");
-  if (e.kind === "reopened") return pvEvent("issue", `${pvWho(e)} reopened this ${pvAgo(e.at)}`, "ok");
-  if (e.kind === "ready") return pvEvent("eye", `${pvWho(e)} marked this pull request as ready for review ${pvAgo(e.at)}`);
-  if (e.kind === "draft") return pvEvent("draft", `${pvWho(e)} marked this pull request as draft ${pvAgo(e.at)}`);
+  if (e.kind === "merged") return pvEvent("merged", e, `merged commit ${pvSha(e.commit, pr)}`, { tone: "merged" });
+  if (e.kind === "closed") return pvEvent("closed", e, "closed this", { tone: "bad" });
+  if (e.kind === "reopened") return pvEvent("issue", e, "reopened this", { tone: "ok" });
+  if (e.kind === "ready") return pvEvent("eye", e, "marked this pull request as ready for review");
+  if (e.kind === "draft") return pvEvent("draft", e, "marked this pull request as draft");
   return "";
 }
 

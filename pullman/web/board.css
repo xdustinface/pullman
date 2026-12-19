@@ -3084,6 +3084,7 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvtl::before { content: ""; position: absolute; top: 8px; bottom: 24px; left: 73px; width: 2px; background: var(--line); }
 .pvit { position: relative; display: flex; margin: 0 0 18px; }
 .pvit > .pvav { position: absolute; left: -56px; top: 0; }
+.pvev > .pvav:not(.xs) { position: absolute; left: -56px; top: -2px; }
 .pvit > .pvthread { flex: 1; min-width: 0; }
 .pvav { width: 36px; height: 36px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
   background: var(--surf3); color: var(--ink2); border: 1px solid var(--line); font: 600 14px var(--ui); }

@@ -572,7 +572,7 @@ function issuesWritten(numbers) {
 const issueLink = ref => markRefs(extLink(ref.url, `class="pvlink"`, `<span class="mono">#${esc(ref.number)}</span> ${esc(ref.title)}`));
 
 function issueTimelineItem(e) {
-  const line = (glyph, html, tone) => pvEvent(glyph, `${pvWho(e)} ${html} ${pvAgo(e.at)}`, tone);
+  const line = (glyph, html, tone) => pvEvent(glyph, e, html, { tone });
   if (e.kind === "labels") {
     const words = [["added", e.added], ["removed", e.removed]].filter(([, l]) => l.length)
       .map(([word, l]) => `${word} ${l.map(issueLabel).join(" ")}`).join(" and ");
