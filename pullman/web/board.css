@@ -1272,6 +1272,10 @@ prompt-field [data-caret="before"]::after { left: -3px; }
    fit addon still measures a real size rather than settling on 80x24. */
 .pvterm.loading .xterm { visibility: hidden; }
 .pvterm.loading .agscroll, .pvterm.loading .agflow, .pvterm.loading .agjump { visibility: hidden; }
+/* The loader of a session that moves to the other view, or whose agent starts. Until the board
+   answers a move, `moving` also hides the old view, so nothing in it takes the caret. */
+.pvmove { position: absolute; inset: 0; z-index: 40; display: grid; place-content: center; background: var(--term-bg); }
+.pvterm.moving > :not(.pvmove) { visibility: hidden; }
 /* xterm paints its viewport black under the padding, so the box's own background shows instead. */
 .pvterm .xterm-viewport { background-color: transparent !important; }
 /* A thin rounded thumb that stays in sight while there is scrollback, where xterm's own

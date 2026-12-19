@@ -789,6 +789,11 @@ def mark_fresh(name: str) -> None:
     FRESH_REPLAY[name] = time.time()
 
 
+def is_fresh(name: str) -> bool:
+    """Whether this session's pane was just launched and `consume_fresh` has not reported it."""
+    return time.time() - FRESH_REPLAY.get(name, 0.0) <= FRESH_REPLAY_TTL
+
+
 def consume_fresh(name: str) -> bool:
     """Whether this session's pane was just launched. True once per launch."""
     now = time.time()

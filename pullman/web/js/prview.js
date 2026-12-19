@@ -311,7 +311,7 @@ function applyWorkflow(body, askedAt) {
    one on screen is no longer live, or ended and started again under the same name. */
 function takePRSessions(found, askedAt) {
   if (!found || !PRVIEW || PRVIEW.startsWith("work:") || askedAt < PRVIEW_LIVE_AT) return;
-  if (prActionRunning(PRVIEW)) return;
+  if (prActionRunning(PRVIEW) || VIEW_MOVES.has(shownSession())) return;
   const live = found[PRVIEW] || [];
   const started = live.filter(k => !PRVIEW_LIVE.includes(k));
   if (!started.length && live.length === PRVIEW_LIVE.length) return;

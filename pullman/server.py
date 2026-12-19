@@ -66,11 +66,12 @@ from .actions import titles, whats_left
 from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
-from .actions.claude import consume_fresh as actions_consume_fresh
 from .actions.claude import (
+    consume_fresh,
     conversation_age,
     conversation_cwd,
     driver_mode,
+    is_fresh,
     opening_mode,
     saved_conversation,
 )
@@ -1881,8 +1882,11 @@ in <code>{path}</code>.</p></main>
 
         # The epoch tells a page that kept its terminal whether this is still the same
         # pty. `mouse` says the program wants mouse events, so the page sends the wheel
-        # as the wheel rather than as page keys.
-        hello = json.dumps({"epoch": term.epoch, "mouse": term.wants_mouse})
+        # as the wheel rather than as page keys. `launched` says the agent was started just
+        # now, so the page keeps the terminal hidden until the agent has drawn.
+        hello = json.dumps(
+            {"epoch": term.epoch, "mouse": term.wants_mouse, "launched": consume_fresh(name)}
+        )
         self.wfile.write(f"event: backend\ndata: {hello}\n\n".encode())
         self.wfile.flush()
 
@@ -2031,9 +2035,8 @@ in <code>{path}</code>.</p></main>
         # in place.
         parsed = sessions.parse_name(name)
         # A session the board just relaunched with a resume reprints everything
-        # itself, so it gets an empty record.
-        fresh = actions_consume_fresh(name)
-        if fresh:
+        # itself, so it gets an empty record. The stream that follows reports the launch.
+        if is_fresh(name):
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", "0")
