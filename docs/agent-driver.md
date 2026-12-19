@@ -1,5 +1,7 @@
 # The agent driver
 
+See the [coding agent roadmap](agent-roadmap.md) for proposed integrations and their acceptance tests.
+
 A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers both agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
 
 The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver), `pullman/workflow_run.py` (what a background workflow came to), `pullman/agenthost.py` (the host process a Claude conversation runs in) and `pullman/drivers.py` (the board's driver sessions). The page's view of a session is `pullman/web/js/agent.js`, and `pullman/web/js/agentflow.js` draws the card of a background workflow. **Session view** in Settings chooses it for the sessions the board starts next (see [On the board](#on-the-board)). The page's fixture opens it too, with `?fixture=1&agent=claude#pr=431`, or `agent=codex`. `&flow=1` and `&flow=done` add a converge run to the Claude one, `&flow=again` adds two, and `&tasks=1` two agents and a command running in the background, and `&watch=1` a release Claude is left to watch, with the turns it starts itself.
