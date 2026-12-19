@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
 from ..agent_driver import AgentDriver, AgentError
+from ..antigravity_driver import conversation_missing
 from ..claude_driver import ALLOW_NEVER_ASKING
 from ..config import PROMPTS_OFF_MODE, ClaudeConfig, CodexConfig
 from ..drivers import Starting
@@ -204,7 +205,7 @@ def _launched_conversation(pr: str, kind: str, launch: dict) -> str | None:
 def resumable_conversation(
     pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
 ) -> bool:
-    """Whether a launch of this kind resumes a conversation its agent still has on disk.
+    """Whether a launch of this kind resumes a conversation its agent still has.
 
     A Codex launch still waiting for its id decides first, as `_record_conversation` does.
     """
@@ -214,10 +215,11 @@ def resumable_conversation(
         raise ActionError(str(exc), 409) from exc
     if launch is not None:
         return _launched_conversation(pr, kind, launch) is not None
-    # Only the ACP server can tell whether a conversation still exists. Always try
-    # to resume a recorded session. Never replay a work prompt on a failed resume.
-    if agents.of_conversation(cid or workflow.claude_id(pr, kind)) == agents.ANTIGRAVITY:
-        return True
+    # Only the ACP server can tell whether a conversation still exists. Any other failed resume
+    # may be temporary, so it never counts as missing.
+    held = cid or workflow.claude_id(pr, kind)
+    if agents.of_conversation(held) == agents.ANTIGRAVITY:
+        return not conversation_missing(sessions.session_name(pr, kind), held)
     return conversation_age(pr, kind, cwd, home, cid) is not None
 
 

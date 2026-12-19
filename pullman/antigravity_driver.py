@@ -55,6 +55,17 @@ class Disconnected(AgentError):
     """`agy` closed its side of the pipe."""
 
 
+class ConversationMissing(AgentError):
+    """Antigravity answered that it no longer has the conversation to resume."""
+
+
+def conversation_missing(session: str, conversation: str) -> bool:
+    """Whether Antigravity no longer had `conversation` when `session` last tried to resume it."""
+    with contextlib.suppress(AgentError):
+        return load_meta(session).get("missing") == conversation
+    return False
+
+
 def prompt_outcome(reply: dict) -> tuple[str, str | None]:
     """Returns the status and error for `turn.end`. Google's own error text stays out of it."""
     error = reply.get("error")
@@ -156,8 +167,11 @@ class AntigravityDriver(Emitter):
                 continue
             if msg.get("id") != key:
                 raise AgentError("Unexpected Antigravity reply")
-            if (msg.get("error") or {}).get("code") == -32000:
+            code = (msg.get("error") or {}).get("code")
+            if code == -32000:
                 raise AgentError(SIGN_IN)
+            if code == -32002 and method == "session/resume":
+                raise ConversationMissing("Antigravity no longer has this conversation")
             if not isinstance(msg.get("result"), dict):
                 raise AgentError(f"Antigravity refused {method}. Check your CLI and account.")
             return msg["result"]
@@ -242,6 +256,9 @@ class AntigravityDriver(Emitter):
             self._reader = threading.Thread(target=self._follow, daemon=True)
             self._reader.start()
             return cid
+        except ConversationMissing:
+            save_meta(self.session, {**load_meta(self.session), "missing": conversation})
+            raise
         except (ValueError, TypeError, AttributeError, OSError) as exc:
             raise AgentError("Antigravity did not finish session setup") from exc
         finally:

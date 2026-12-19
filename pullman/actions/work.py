@@ -238,6 +238,9 @@ def _todo_start(
     google = (session_agent(item["id"], "work") if resuming else agent) == agents.ANTIGRAVITY
     lead = "" if google or item.get("plain") or not prefix else agents.skill_call(prefix, agent)
     prompt = lead + item["prompt"] if first_time or not resuming else None
+    # Without `fresh`, a launch always resumes a recorded Antigravity conversation.
+    held = workflow.claude_id(item["id"], "work")
+    fresh = not resuming and agents.of_conversation(held) == agents.ANTIGRAVITY
     try:
         if google and drivers is None:
             raise ActionError("Google Antigravity requires Agent view", 409)
@@ -245,12 +248,12 @@ def _todo_start(
             started = drivers.running(name) is None
             if started:
                 model = item.get("model")
-                launch = plan_launch(item["id"], "work", home, False, model=model, prompt=prompt)
+                launch = plan_launch(item["id"], "work", home, fresh, model=model, prompt=prompt)
                 launch_driver(drivers, keep_settings(launch, drivers) if resuming else launch)
         else:
             refuse_without_terminals(engine)
             work_command, work_home, record = _launch_command(
-                item["id"], "work", home, fresh=False, model=item.get("model"), prompt=prompt
+                item["id"], "work", home, fresh=fresh, model=item.get("model"), prompt=prompt
             )
             name, started = engine.ensure(item["id"], work_home, work_command, "work")
             if started:

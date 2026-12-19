@@ -44,7 +44,7 @@ def config(selected):
     ]
 
 
-sid = "conv-17"
+sid = os.environ.get("AGY_SID", "conv-17")
 case = sys.argv[1]
 for line in sys.stdin:
     msg = json.loads(line)
@@ -57,13 +57,17 @@ for line in sys.stdin:
         reply(protocolVersion=1, agentCapabilities={"sessionCapabilities": {"resume": {}}})
     elif method in ("session/new", "session/resume"):
         assert params["cwd"] == os.getcwd() and params["mcpServers"] == []
-        assert (method == "session/resume") == (case == "resume")
-        if case == "resume":
+        resumes = method == "session/resume"
+        assert case == "auth" or resumes == (case in ("resume", "gone"))
+        if resumes:
             assert params["sessionId"] == sid
         if case == "late":
             sys.exit("private detail")
         if case == "auth":
             send(id=msg["id"], error={"code": -32000, "message": "private detail"})
+            continue
+        if case == "gone":
+            send(id=msg["id"], error={"code": -32002, "message": "private detail"})
             continue
         reply(sessionId=sid, configOptions=config("hydrogen"))
     elif method == "session/set_config_option":

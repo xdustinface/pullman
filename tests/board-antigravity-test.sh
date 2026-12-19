@@ -255,6 +255,29 @@ with patch.object(todos, "main_checkout", return_value=home):
     until(lambda: board.get(name).state() == "idle")
     assert len([e for e in board.get(name).history() if e.get("role")=="user"]) == 1
     board.end(name)
+    def start(case, **extra):
+        os.environ["AGY_CASE"] = case
+        wanted = {"action":"start","id":item["id"],**extra}
+        return work.todo_action(home, wanted, drivers=board)[0].message
+    # Only a conversation Google says is missing can start over, and only once that is confirmed.
+    for case, gone in [("auth", False), ("gone", True)]:
+        assert start(case).startswith("brought back")
+        until(lambda: board.running(name) is None)
+        assert work_facts.read([item])[item["id"]]["gone"] == gone, case
+    try:
+        start("allow")
+        raise AssertionError("started over unasked")
+    except ActionError as exc:
+        assert exc.status == 409 and exc.retry, exc
+    assert board.running(name) is None
+    os.environ["AGY_SID"] = "conv-18"
+    assert "started again from the prompt" in start("allow", again=True)
+    until(lambda: board.get(name).state() == "waiting_approval")
+    sent = [e["text"] for e in board.get(name).history() if e.get("role")=="user"]
+    assert sent == ["test", "test"], sent
+    assert workflow.claude_id(item["id"], "work") == "antigravity:conv-18"
+    assert not work_facts.read([item])[item["id"]]["gone"]
+    board.end(name)
 (home/"agy-login").write_text("other@example.com")
 assert accounts.check(account).state == accounts.SIGNED_OUT
 try:

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import agents, conversations, opened_prs, sessions, workflow
 from .agent_driver import log_path, said_last_turn
+from .antigravity_driver import conversation_missing
 from .providers import UnreadableState
 
 # A card shows two lines of the reply.
@@ -23,7 +24,8 @@ def read(cards: list[dict]) -> dict[str, dict]:
     to the minute, and `context` the tokens its conversation holds. `model` is the model that
     last answered, or None before the first reply, and `agent` the agent it runs on.
     `subagents`, `turns` and `files` are counts, and `answered_at` is when the person last
-    answered it. A conversation with no transcript on this machine is only `gone`.
+    answered it. A conversation with no transcript on this machine is only `gone`. One that
+    Antigravity no longer has is `gone` beside its other facts.
     """
     try:
         counts = opened_prs.counts()
@@ -40,7 +42,8 @@ def read(cards: list[dict]) -> dict[str, dict]:
             continue
         if agents.of_conversation(cid) == agents.ANTIGRAVITY:
             # ACP keeps its own history. Pullman has the messages in the session log.
-            path = log_path(sessions.session_name(card_id, sessions.WORK_KIND))
+            name = sessions.session_name(card_id, sessions.WORK_KIND)
+            path = log_path(name)
             try:
                 at = path.stat().st_mtime
             except OSError:
@@ -50,6 +53,7 @@ def read(cards: list[dict]) -> dict[str, dict]:
                 "model": agents.NEON,
                 "at": at // 60 * 60,
                 "said": headline(said_last_turn(path)),
+                "gone": conversation_missing(name, cid),
                 **counts.get(card_id, {}),
             }
             continue
