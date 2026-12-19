@@ -4142,6 +4142,15 @@ location = { href: "" };
   finish({ ok: true });
   await Promise.all([tab, pop]);
   console.log("popped", location.href, win.location.href);
+  HOST_BOARDS[1].running = false;
+  win.location.href = "about:blank";
+  const popFirst = popOut("slow", "pr=1");
+  const tabAfter = openRepo("slow", "pr=2");
+  console.log("tab after", el("switching").hidden);
+  HOST_BOARDS[1].running = true;
+  finish({ ok: true });
+  await Promise.all([popFirst, tabAfter]);
+  console.log("popped", location.href, win.location.href);
   STATE = makeFixture(false);
   render();
   console.log("drawn", el("boot").hidden, el("deck").classList.contains("starting"));
@@ -4154,6 +4163,8 @@ end /b/fast/ true
 again /b/slow/#pr=2 true
 popping true
 popped kept /b/slow/?window=pinned
+tab after true
+popped kept /b/slow/?window=pinned#pr=2
 drawn true false" ]; then
     pass "tabs stay available, neither a slower repo nor one popped out takes the switch and the first render clears the splash"
 else
@@ -4629,6 +4640,15 @@ const settle = () => new Promise(r => setTimeout(r, 0));
   }
   await settle();
   console.log("calls", calls.join(" | "));
+  if (!PINNED) {
+    calls.length = 0;
+    listed[2].running = false;
+    await readBoards();
+    const pop = popOut("sandbox");
+    await Promise.all([pop, openRepo("sandbox", "pr=5")]);
+    await settle();
+    console.log("popping", calls.filter(c => c !== "popped_repos").join(" | "));
+  }
   console.log("opened", opened.length, JSON.stringify(location.href));
 })();
 '
@@ -4640,6 +4660,8 @@ expect_bar 'started popped_repos | show_repo {"name":"sandbox","hash":""}' \
     "it asks the app to show that repo's page, once a stopped one runs"
 expect_bar 'calls pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
+expect_bar 'popping pop_out {"name":"sandbox","hash":"pr=5"}' \
+    "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"
 expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar 'calls popped_repos | show_repo {"name":"sandbox","hash":"pr=3"}' \

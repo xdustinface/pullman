@@ -53,8 +53,8 @@ let SIGN_IN_TIMER = null;
 
 // The stopped repos the bar is starting, each opened once the host lists it running.
 const STARTING = new Map();
-// The stopped repos whose own window is open and waits for their board to run.
-const POPPING = new Set();
+// The stopped repos being popped out, each with the view its window opens on once the board runs.
+const POPPING = new Map();
 
 // Which repos Needs you lists, `this` or `all`. The pick lives in the page's address, so it lasts
 // until the window closes. The desktop app reads it there when it shows another repo.
@@ -720,6 +720,7 @@ function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
   if (OPENING_REPO && OPENING_REPO.name === name) return;
   cancelRepoSwitch();
+  if (!PINNED && POPPING.has(name)) { popOut(name, hash); return; }
   if (!FIXTURE && board && !board.running) {
     const choice = { name };
     OPENING_REPO = choice;
@@ -822,19 +823,23 @@ function takeHandoff() {
 // A stopped one is started first, since the host starts a board only for its plain page.
 function popOut(name, hash = "") {
   if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch();
+  // The window on its way takes the last view asked for.
+  if (POPPING.has(name)) { if (hash) POPPING.set(name, hash); return; }
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!FIXTURE && board && !board.running) {
     // A browser opens a window only during the click, so it opens now and loads the board once it runs.
     const win = shellWindows() ? null : window.open("", windowName(name), "popup");
-    if (!win) return whenRunning(name, () => popOut(name, hash));
-    // A second click gets the same window back, which the first one loads.
-    if (POPPING.has(name)) return;
-    POPPING.add(name);
-    const load = () => { win.location.href = repoUrl(name, `?window=pinned${hash && `#${hash}`}`); win.focus(); };
-    // A window left blank because the board never ran is closed again.
-    return whenRunning(name, load).then(ran => {
+    POPPING.set(name, hash);
+    return whenRunning(name, () => {
+      const view = POPPING.get(name);
       POPPING.delete(name);
-      if (!ran && !win.closed) win.close();
+      if (!win) { popOut(name, view); return; }
+      win.location.href = repoUrl(name, `?window=pinned${view && `#${view}`}`);
+      win.focus();
+    }).then(ran => {
+      POPPING.delete(name);
+      // A window left blank because the board never ran is closed again.
+      if (!ran && win && !win.closed) win.close();
     });
   }
   const shell = shellWindows();
