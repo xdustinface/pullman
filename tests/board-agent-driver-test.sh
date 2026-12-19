@@ -374,11 +374,26 @@ if agent_driver.offered_skills() != {"codex": second}:
 driver.stop()
 print("ok")'
 
-probe "a restarted board reattaches, logs what it missed once, and answers every kind of request" '
+probe "a restarted board reattaches with its picks, logs what it missed once, and answers every kind of request" '
+from pullman import sessions
+from pullman.actions import claude as launching, pr_sessions
+sessions.adopt("rocket")
+picked = lambda: [agent_driver.load_meta("rocket-pr-7").get(key) for key in ("model_picked", "effort_picked")]
+def relaunched():
+    """Returns the model and effort a relaunch takes for a conversation whose last turn ran on others."""
+    last = launching.Launch("7", "main", "codex", WORK, "codex:" + TH, True, "codex:gpt-6-terra", "low")
+    launch = pr_sessions.keep_settings(last, None)
+    return launch.model, launch.effort
+if picked() != [None, None] or relaunched() != ("codex:gpt-6-terra", "low"):
+    raise SystemExit("a model and effort nobody switched to count as picked")
+# This is what picking both on the page leaves.
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "model_picked": True, "effort_picked": True})
 seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-7")).seq
 driver = CodexDriver.reattach("rocket-pr-7", **argvs("resume"))
 if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
     raise SystemExit("resumed with " + repr(request("thread/resume")))
+if picked() != [True, True] or relaunched() != ("codex:gpt-6-luna", "high"):
+    raise SystemExit("a reattach forgot the picks: " + repr((picked(), relaunched())))
 if [m["method"] for m in sent() if m.get("method") == "thread/turns/list"] != ["thread/turns/list"]:
     raise SystemExit("read the history past the last turn the log saw end")
 fresh = driver.history(after=seen)
@@ -396,6 +411,8 @@ if ends != [("0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42", "completed", False)]:
     raise SystemExit("logged the missed turn ends as " + repr(ends))
 live_ends = lambda: [e for e in of(driver, "turn.end", seen) if not e.get("backfill")]
 driver.send("Rename the flag to --fast.")
+if picked() != [None, None]:
+    raise SystemExit("a model and effort a turn started with still read as only picked")
 asks = lambda: of(driver, "approval.request", seen)
 wait_for(driver, "the file approval", lambda e: e["type"] == "approval.request" and e["seq"] > seen)
 change = asks()[0]
@@ -458,7 +475,12 @@ except AgentError:
 else:
     raise SystemExit("steered a turn that had ended")
 driver.set_model("codex")
+if picked() != [True, None]:
+    raise SystemExit("a picked model was saved as " + repr(picked()))
+driver.set_effort("max")
 driver.set_mode({"sandbox": "read-only"})
+if picked() != [True, True] or relaunched() != ("codex", "max"):
+    raise SystemExit("a relaunch before the next turn takes " + repr(relaunched()))
 meta = agent_driver.load_meta("rocket-pr-7")
 if (meta["model"], meta["mode"], meta["conversation"]) != ("codex", {"sandbox": "read-only"}, "codex:" + TH):
     raise SystemExit("a setting change was not saved: " + repr(meta))

@@ -504,6 +504,9 @@ class CodexDriver(Emitter):
         self.cwd: Path | None = None
         self.model: str | None = None
         self.effort: str | None = None
+        # Whether the model and the effort are picks no turn has started with yet.
+        self._picked = False
+        self._effort_picked = False
         self.mode: dict = {}
         self._state = "exited"
         self._proc: subprocess.Popen | None = None
@@ -565,6 +568,11 @@ class CodexDriver(Emitter):
         mode: dict | None = None,
         effort: str | None = None,
     ) -> str:
+        thread_id = (conversation or "").removeprefix(agents.CODEX_PREFIX)
+        if conversation and not agents.CODEX_ID_RE.fullmatch(thread_id):
+            raise AgentError(f"not a Codex conversation id: {conversation!r}")
+        # Read before anything here writes the meta again.
+        held = self._held(agents.CODEX_PREFIX + thread_id) if conversation else {}
         if model is not None:
             self.set_model(model)
         if effort:
@@ -573,16 +581,15 @@ class CodexDriver(Emitter):
             self.effort = effort
         if mode is not None:
             self.set_mode(mode)
-        thread_id = (conversation or "").removeprefix(agents.CODEX_PREFIX)
-        if conversation and not agents.CODEX_ID_RE.fullmatch(thread_id):
-            raise AgentError(f"not a Codex conversation id: {conversation!r}")
         self._connect(Path(cwd))
         if effort == "":
             self.effort = self._own_effort(cwd)
+        # Set before the thread opens, since a subagent it reports live saves the meta.
+        self._picked = bool(held.get("model_picked")) and held.get("model") == self.model
+        self._effort_picked = bool(held.get("effort_picked")) and held.get("effort") == self.effort
         # A running turn is adopted again from the thread, by `_backfill` or by `turn/started`.
         self.turn = None
-        # Read before the thread opens, since a subagent it reports live is recorded at once.
-        self._running = self._recorded(agents.CODEX_PREFIX + thread_id) if conversation else {}
+        self._running = self._recorded(held)
         self._left_open = self._open_steps() if conversation else {}
         if conversation:
             self._end_left_requests()
@@ -621,6 +628,7 @@ class CodexDriver(Emitter):
     def send(self, text: str, skill: str | None = None) -> None:
         if skill:
             text = f"/{skill} {text}".rstrip()
+        model, effort = self.model, self.effort
         params = {
             "threadId": self._thread(),
             "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
@@ -629,6 +637,12 @@ class CodexDriver(Emitter):
         turn = (self._request("turn/start", params).get("turn") or {}).get("id")
         if turn:
             self.turn = turn
+        with self._meta_lock:
+            if self._picked or self._effort_picked:
+                # One picked while the turn started still waits for the next turn.
+                self._picked = self._picked and self.model != model
+                self._effort_picked = self._effort_picked and self.effort != effort
+                self._save()
 
     def steer(self, text: str) -> None:
         if not self.turn:
@@ -679,6 +693,7 @@ class CodexDriver(Emitter):
             raise AgentError(f"{model!r} is not a Codex model")
         self.model = model or None
         with self._meta_lock:
+            self._picked = True
             self._save()
 
     def set_effort(self, effort: str | None) -> None:
@@ -696,6 +711,7 @@ class CodexDriver(Emitter):
                 raise AgentError(f"Codex has no effort level {effort!r}")
         self.effort = effort or self._own_effort(self.cwd)
         with self._meta_lock:
+            self._effort_picked = True
             self._save()
 
     def _own_effort(self, cwd: Path | None) -> str | None:
@@ -848,13 +864,17 @@ class CodexDriver(Emitter):
         self._request("initialize", {"clientInfo": client_info(), "capabilities": capabilities})
         self._send({"method": "initialized"})
 
-    def _recorded(self, conversation: str) -> dict[str, dict]:
-        """Returns the running subagents the meta records for `conversation`."""
+    def _held(self, conversation: str) -> dict:
+        """Returns the session's meta, or an empty dict when it is not about `conversation`."""
         try:
             meta = load_meta(self.session)
         except AgentError:
             return {}
-        found = meta.get("subagents") if meta.get("conversation") == conversation else None
+        return meta if meta.get("conversation") == conversation else {}
+
+    def _recorded(self, meta: dict) -> dict[str, dict]:
+        """Returns the running subagents `meta` records."""
+        found = meta.get("subagents")
         return {
             child: held
             for child, held in (found if isinstance(found, dict) else {}).items()
@@ -878,6 +898,8 @@ class CodexDriver(Emitter):
                 "home": self.home,
                 "opened_at": self.opened_at,
                 "subagents": dict(self._running),
+                **({"model_picked": True} if self._picked else {}),
+                **({"effort_picked": True} if self._effort_picked else {}),
             },
         )
 
