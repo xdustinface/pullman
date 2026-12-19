@@ -17,8 +17,8 @@ done
 grep -qF '{ id: "close", label: "Close the open view", where: "Anywhere", keys: "meta+w",' "$PKG/web/js/keys.js" ||
   fail "close is not ⌘W alone by default in the keymap, so Ctrl-W, delete-word in the terminal, could close a view"
 
-grep -A2 'id="pv-runner"' "$HTML" | contains 'class="rbtn pvclose" data-pv="close" aria-label="Close" data-keytitle="close Close"' &&
-  grep -A3 'id="pv-runner"' "$HTML" | contains -F '</div>' ||
+grep -A1 'id="pv-remove"' "$HTML" | contains 'class="rbtn pvclose" data-pv="close" aria-label="Close" data-keytitle="close Close"' &&
+  grep -A2 'id="pv-remove"' "$HTML" | contains -F '</div>' ||
   fail "the pull request view's top bar does not end with its × close button"
 grep -qF 'pvback' "$HTML" "$PKG/web/board.css" &&
   fail "the pull request view still has a Board button at its left"

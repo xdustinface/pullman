@@ -39,6 +39,7 @@ from . import (
     account_watch,
     adbpair,
     agents,
+    artifacts,
     attention,
     backends,
     backlog,
@@ -1327,6 +1328,28 @@ in <code>{path}</code>.</p></main>
     def _workflow(self, _query: dict) -> None:
         self._json(HTTPStatus.OK, workflow_poll.poll(self.server))
 
+    def _artifacts(self, query: dict) -> None:
+        """Read shared file names for the visible PRs and work cards, never arbitrary paths."""
+        prs = dict.fromkeys(pr_number(n) for n in query.get("pr", []))
+        work = set(query.get("work", []))
+        sources = [("pr", number, RESUMABLE_KINDS) for number in prs]
+        if work:
+            sources.extend(
+                ("work", card["id"], (sessions.WORK_KIND,))
+                for card in todos.load()
+                if card["id"] in work and card.get("session")
+            )
+        files = []
+        for source, key, kinds in sources:
+            for kind in kinds:
+                cid = workflow.claude_id(key, kind)
+                if cid:
+                    files.extend(
+                        {source: key, "path": path, "role": role}
+                        for path, role in artifacts.read(cid)
+                    )
+        self._json(HTTPStatus.OK, {"files": files})
+
     def _review(self, query: dict) -> None:
         """Returns a pull request's saved review, which outlives its session."""
         pr = pr_number((query.get("pr") or [""])[0])
@@ -2198,6 +2221,7 @@ in <code>{path}</code>.</p></main>
         "/api/coordinator/log": _coordinator_log,
         "/api/workflow": _workflow,
         "/api/review": _review,
+        "/api/artifacts": _artifacts,
         "/api/backlog": _backlog,
         "/api/pr-commits": _pr_commits,
         "/api/pr-opening": _pr_opening,

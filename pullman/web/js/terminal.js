@@ -200,6 +200,7 @@ function mountTerminal(session, force) {
   if (TERM_SESSION === session && TERM) { attachTermStream(session, host); fitTerminal(); return; }
   closeTerminal();
   TERM_SESSION = session;
+  labelViewSwitch();
   host.innerHTML = "";
 
   TERM = new Terminal({
@@ -393,7 +394,6 @@ async function fillTermHistory(session) {
       // The page asked before it knew the session runs in the agent view.
       noteSessionView(session, info);
       mountAgentSession(session);
-      labelViewSwitch(false);
       return;
     }
     const bytes = new Uint8Array(await res.arrayBuffer());
@@ -1014,6 +1014,7 @@ function closeTerminal() {
   if (TERM) { TERM.dispose(); TERM = null; }
   TERM_FIT = null;
   TERM_SESSION = null;
+  labelViewSwitch();
   // Queued input has nowhere to go now, so it is reported. A reconnect to the
   // same session never calls this.
   dropTermQueue("its terminal closed first");

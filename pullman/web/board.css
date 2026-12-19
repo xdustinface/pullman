@@ -3417,6 +3417,73 @@ a.pvsha:hover { color: var(--accent); }
 .hl-str, .hl-num { color: var(--accent); }
 .hl-com { color: var(--faint); font-style: italic; }
 .hl-ty { color: var(--warn); }
+/* Work sessions and pull requests share the same view switch and related panel. */
+#prview > .pvbar { column-gap: 9px; }
+#prview .pvttl h3 { white-space: normal; overflow-wrap: anywhere; display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; letter-spacing: -.015em; }
+.pvviews { display: inline-flex; background: var(--surf3); border-radius: 9px; padding: 3px; }
+.pvviews:has([hidden]), .pvextra:not(:has(> :not([hidden], .inagent, :empty))) { display: none; }
+.pvviews > * { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border: 0;
+  background: transparent; border-radius: var(--r-sm); color: var(--mut); font: 500 12.5px var(--ui); }
+#pv-switch { cursor: pointer; }
+#pv-switch:hover { color: var(--accent); }
+#pv-switch[data-view="agent"] { order: -1; }
+#pv-current { color: var(--ink); background: var(--surf); box-shadow: 0 0 0 1px var(--line2); font-weight: 600; }
+#pv-fold, .pvtrash { display: inline-flex; gap: 6px; align-items: center; justify-content: center; min-height: 32px; }
+#pv-fold svg { color: inherit; }
+.pvtrash { width: 33px; padding: 0; color: var(--mut); }
+.pvtrash svg { width: 17px; height: 17px; }
+.pvtrash:hover, .pvtrash:focus-visible { background: var(--bad-wash); color: var(--bad); border-color: var(--bad); }
+
+.pvworkspace { position: relative; flex: 1; min-height: 0; display: flex; }
+#prviewbody { min-width: 0; }
+#pv-related { flex: 0 0 clamp(310px, 26vw, 420px); overflow: auto; overscroll-behavior: contain;
+  padding: 14px; border-left: 1px solid var(--line2); background: var(--surf); }
+#pv-related section + section { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 14px; }
+.relrow, .relhead { display: flex; align-items: center; width: 100%; gap: 10px; padding: 10px 9px; text-align: left;
+  color: var(--ink); background: none; font: 550 13.5px/1.4 var(--ui); text-decoration: none; border: 0; border-radius: 8px; cursor: pointer; }
+.relhead { font-weight: 650; font-size: 14px; gap: 7px; padding: 8px; }
+.relrow:hover, .relhead:hover { background: var(--surf3); }
+.relrow:focus-visible, .relhead:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.relrow > svg, .relhead > svg { flex: none; width: 15px; height: 15px; color: var(--mut); margin: 0; }
+.relhead[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.relrow > svg:first-child { align-self: flex-start; margin: 2px 2px 0; color: var(--accent); }
+.relrow > svg.ghicon { color: var(--ok); }
+.relrow > svg.t-merged { color: var(--merged); }
+.relrow > svg.t-bad { color: var(--bad); }
+.relrow > svg.t-mut { color: var(--mut); }
+.relrow > span { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+.relrow small { display: block; margin-top: 3px; color: var(--tone, var(--mut)); font: 500 12px/1.4 var(--ui); }
+.relrow.relfile > svg:first-child { align-self: center; margin: 0; padding: 7px; width: 30px; height: 30px;
+  border-radius: 8px; background: var(--surf3); color: var(--mut); }
+.rel-ok { --tone: var(--ok); --wash: var(--ok-wash); }
+.rel-bad { --tone: var(--bad); --wash: var(--bad-wash); }
+.rel-warn { --tone: var(--warn); --wash: var(--warn-wash); }
+.rel-run { --tone: var(--run); --wash: var(--run-wash); }
+.rel-merged { --tone: var(--merged); --wash: var(--merged-wash); }
+#pv-related.folded { flex-basis: 96px; padding: 12px 8px; }
+.folded > .relrow { flex-direction: column; gap: 4px; font-size: 12.5px; text-align: center; font-weight: 600; padding: 8px 4px;
+  margin-bottom: 8px; color: var(--tone, var(--mut)); background: var(--wash, var(--surf3)); }
+.folded > .relrow:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.folded > .relrow svg:first-child { align-self: center; color: inherit; margin: 0; }
+.folded > .relrow span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.folded .relhead { background: var(--surf3); justify-content: center; }
+.folded .relhead:hover { color: var(--accent); }
+.folded .relhead[aria-expanded="true"] svg { transform: none; }
+.folded .rellist { position: absolute; right: 98px; top: 10px; z-index: 5; width: min(350px, calc(100vw - 112px));
+  max-height: calc(100% - 20px); overflow: auto; padding: 8px; background: var(--surf); border: 1px solid var(--line2);
+  border-radius: var(--r); box-shadow: var(--shadow-lg); }
+#pv-preview { width: min(640px, 92vw); border: 1px solid var(--line2); border-radius: var(--r); padding: 6px;
+  box-shadow: var(--shadow-lg); background: var(--surf); color: var(--ink); overflow-wrap: anywhere; }
+#pv-preview::backdrop { background: var(--scrim); }
+#pv-preview form { padding: 10px; text-align: right; }
+#pv-preview pre { overflow: auto; }
+#pv-preview img { max-height: 65vh; }
+@media (max-width: 900px) {
+  #pv-related:not(.folded) { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(350px, 90vw); box-shadow: var(--shadow-lg); }
+  #prview .pvtabs { overflow-x: auto; }
+}
+
 #prviewbody { padding: 16px 18px 18px; gap: 10px; }
 #prviewbody .rmain { gap: 0; }
 #prviewbody .rlogwrap > .pvterm:first-child { margin-top: 12px; }

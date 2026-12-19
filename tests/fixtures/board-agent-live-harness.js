@@ -198,10 +198,10 @@ agentEvents = list => { draws++; drawEvents(list); };
 
   // --- the top bar moves the shown session to the other view --------------------------------
   // The button sits in the PR view's top bar and is labelled on every render.
-  labelViewSwitch(false);
+  labelViewSwitch();
   const button = el("pv-switch");
   check("the header offers the terminal for a session in the agent view", !button.hidden
-    && button.textContent === "Open in terminal" && button.dataset.view === "terminal", [button.hidden, button.textContent]);
+    && button.textContent === "Terminal" && el("pv-current").textContent === "Agent" && button.dataset.view === "terminal", [button.hidden, button.textContent]);
   const mounted = [];
   const mountReal = mountTerminal;
   mountTerminal = (name, force) => mounted.push([name, force]);
@@ -218,14 +218,20 @@ agentEvents = list => { draws++; drawEvents(list); };
     === '[["move","terminal",false],["move","terminal",true]]', posts);
   check("the moved session is shown in the terminal, and the header offers the agent view back",
     JSON.stringify(mounted) === '[["rocket-pr-7",true]]' && !AGENT_SESSIONS["rocket-pr-7"]
-    && button.textContent === "Open in agent view" && button.dataset.view === "agent", [mounted, button.textContent]);
+    && button.textContent === "Agent" && el("pv-current").textContent === "Terminal" && button.dataset.view === "agent", [mounted, button.textContent]);
   check("only the move that went through refreshes the session lists at once",
     JSON.stringify(refreshed) === '["state","workflow"]', refreshed);
   mountTerminal = mountReal;
   poll = pollReal;
   refreshWorkflow = workflowReal;
-  labelViewSwitch(true);
-  check("the board's own sessions offer no other view", button.hidden, button.hidden);
+  panel("trunk_red").data.lead_session = "rocket-trunk-red";
+  for (const name of [sessionNames().coordinator, "rocket-trunk-red"]) {
+    button.hidden = false;
+    TERM_SESSION = name;
+    labelViewSwitch();
+    check(`the board's own ${name} offers no other view`, button.hidden, button.hidden);
+  }
+  TERM_SESSION = null;
   AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "codex" };
 
   // --- the session's view follows the board's answers ----------------------------------
@@ -420,4 +426,21 @@ agentEvents = list => { draws++; drawEvents(list); };
   document.activeElement = null;
   delete box.focus;
   delete box.blur;
+
+  // --- the top bar's button follows the shown session ------------------------------------
+  Terminal = class {
+    constructor() { this.options = {}; this.parser = { registerOscHandler() {} }; this.buffer = { active: { baseY: 0 } }; }
+    loadAddon() {} registerLinkProvider() {} open() {} onData() {} dispose() {}
+    attachCustomKeyEventHandler() {} onScroll() {} onWriteParsed() {} onResize() {}
+  };
+  requestAnimationFrame = () => {};
+  fillTermHistory = () => new Promise(() => {});
+  AGENT_SESSIONS = { "rocket-pr-8": { view: "agent", agent: "claude" } };
+  for (const [name, view] of [["rocket-pr-8", "terminal"], ["rocket-pr-9", "agent"]]) {
+    mountTerminal(name);
+    check(`opening ${name} points the top bar's button at it`, !button.hidden && button.dataset.session === name
+      && button.dataset.view === view, [button.hidden, button.dataset]);
+  }
+  closeTerminal();
+  check("closing the session takes the button away", button.hidden, button.hidden);
 })();

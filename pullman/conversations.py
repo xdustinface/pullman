@@ -124,7 +124,8 @@ def default_cleanup_days() -> int | None:
 _TRANSCRIPTS: dict[str, Path] = {}
 
 
-def _transcript(cid: str | None) -> Path | None:
+def transcript(cid: str | None) -> Path | None:
+    """Returns the path of this conversation's main transcript, or None when there is none."""
     if not cid:
         return None
     path = _TRANSCRIPTS.get(cid)
@@ -145,7 +146,7 @@ CONTEXT_TAIL_BYTES = 4 * 1024 * 1024
 
 def _tail(cid: str | None) -> str:
     """Returns the end of this conversation's transcript, or "" when it cannot be read."""
-    path = _transcript(cid)
+    path = transcript(cid)
     if path is None:
         return ""
     try:
@@ -269,7 +270,7 @@ def _codex_context(tail: str) -> int | None:
 
 def transcript_files(cid: str | None) -> list[Path]:
     """Returns this conversation's transcript and those of the Claude subagents it started."""
-    path = _transcript(cid)
+    path = transcript(cid)
     if path is None:
         return []
     if agents.of_conversation(cid) == agents.CODEX:
@@ -662,7 +663,7 @@ def records(cid: str):
 
     Raises OSError when there is no transcript or it cannot be read.
     """
-    path = _transcript(cid)
+    path = transcript(cid)
     if path is None:
         raise FileNotFoundError(f"no transcript of {cid}")
     for obj in _records(path):

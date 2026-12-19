@@ -290,7 +290,7 @@ function applyWorkflow(body, askedAt) {
                                 body.work_background || [], body.work_cards || {},
                                 body.account_move || null,
                                 body.account_watch || null]);
-  if (fresh === WFLOW_SIG) return;
+  if (fresh === WFLOW_SIG) { refreshArtifacts(); return; }
   WFLOW_SIG = fresh;
   takeWorkflow(body);
   PINS = withPending(PIN_PENDING, (body.pins || []).map(String));
@@ -533,7 +533,7 @@ function wfStrip(number) {
 }
 
 /* What a folded work card's session is doing, in one state: the tone of its dot, its words as
-   HTML and the tooltip that explains them. */
+   HTML and the tooltip that explains them. Words with markup also come as plain text in `label`. */
 function foldedState(t) {
   const idle = WORK_ATTENTION[t.id], err = WORK_ERRORS[t.id];
   if (workAsk(t)) return { tone: "warn", word: "Waits for you", why: workAsk(t).ask };
@@ -541,7 +541,8 @@ function foldedState(t) {
   if (!t.running && WORK_LOST[t.id]) return { tone: "warn", word: "Disconnected", why: WORK_LOST[t.id] };
   if (!t.running) return { tone: "ended", word: "Ended", why: "Opening it resumes the conversation." };
   if (err) return { tone: "warn", word: "Retrying", why: `Stopped on an API error, ${apiRetryWhen(err)}.` };
-  if (idle) return { tone: "idle", word: `Idle ${ageSpan(idle, "", true)}`, why: `It has sat at its prompt this long. ${IDLE_NOTE}` };
+  if (idle) return { tone: "idle", word: `Idle ${ageSpan(idle, "", true)}`, label: `Idle ${fmtShort(now() - idle)}`,
+    why: `It has sat at its prompt this long. ${IDLE_NOTE}` };
   return { tone: "run", word: "Working", why: "" };
 }
 
@@ -782,6 +783,9 @@ async function openPRView(number, kind = "") {
   const pull = !kind && prByNumber(number);
   kind = kind || (pull && (prNeed(pull) || {}).session) || "";
   enterView(`pr=${number}`);
+  // A linked PR replaces the session host. Detach before waiting for its session list,
+  // so the view switch cannot act on the conversation we just left.
+  if (PRVIEW !== String(number) && shownSession()) closeTerminal();
   PRVIEW = String(number);
   el("prview").hidden = false;
   renderPRView();
@@ -799,9 +803,9 @@ async function openPRView(number, kind = "") {
     const live = (body.sessions || []).slice()
       .sort((a, b) => rank(b) - rank(a) || b.touched - a.touched);
     PRVIEW_LIVE = live.map(s => s.kind);
-    renderPRView();
     if (live.length) mountTerminal(live[0].name, true);
     else showNoSession();
+    renderPRView();
   } catch (err) { /* the buttons still work */ }
 }
 
@@ -988,6 +992,8 @@ function closeView(hash) {
 function hidePRView() {
   if (!PRVIEW) return;
   el("prview").hidden = true;
+  RELATED = null;
+  if (el("pv-preview").open) el("pv-preview").close();
   // An armed override stays with its view, so it never fires on a pull request
   // nobody is looking at.
   [...PR_ACTION_ARMED].filter(k => k.startsWith(`${PRVIEW}:`))
@@ -2037,34 +2043,36 @@ function renderPRView() {
   const ask = !!work && work === sessionNames().ask;
   const coord = !!work && work === sessionNames().coordinator;
   const own = lead || ask || coord;
+  const item = work && !own && STATE?.todos?.find(t => t.session === work);
+  renderRelated(work, item);
   if (work) {
-    el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : coord ? "" : "new work";
+    el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : "";
     el("pv-num").classList.remove("ref");
     el("pv-gh").hidden = true;
     el("pv-editor").hidden = true;
     // Removing reuses the list row's handler, so the prompt is named and undo is
     // offered. That handler takes the saved prompt's id, not the session name, so the
-    // card is resolved here. The view closes first.
+    // card is resolved here. The view closes on confirmation.
     const rm = el("pv-remove");
     if (rm) {
-      const card = ((STATE && STATE.todos) || []).find(t => t.session === work);
       // The trunk-red lead, the ask session and the coordinator have no card to remove.
-      rm.hidden = own;
+      rm.hidden = !item;
+      if (!rm.firstChild) rm.innerHTML = BIN_GLYPH;
       rm.onclick = () => {
-        if (!card) { toast("this session has no saved prompt to remove", null, true); return; }
+        if (!item) { toast("this session has no saved prompt to remove", null, true); return; }
         // Left only once the removal is confirmed: a cancel keeps the reader
         // in the card they were looking at.
-        todoAction("remove", card.id, closePRView);
+        todoAction("remove", item.id, closePRView);
       };
     }
     if (PRVIEW_BUILT !== PRVIEW) {
-      // A work session has no pull request to read, so it has no tabs.
+      // Linked pull requests open their own tabs, leaving this conversation intact.
       PR_TAB = "session";
       el("pv-tabs").hidden = true;
       el("pv-tabs").innerHTML = "";
       el("pv-acts").innerHTML = "";
-      el("pv-meta").innerHTML = coord ? `<span class="pvplain" id="pv-state"></span>` : `
-        <span>${own ? "the board's own session, no pull request" : "work session, no pull request yet"}</span>
+      el("pv-meta").innerHTML = coord || !own ? `<span class="pvplain" id="pv-state"></span>` : `
+        <span>the board's own session, no pull request</span>
         <span id="pv-state"></span>`;
       el("pv-extra").innerHTML = `
         <button class="rbtn tiny" id="pv-backlog-toggle"></button>
@@ -2084,8 +2092,7 @@ function renderPRView() {
       PRVIEW_BUILT = PRVIEW;
       wireBacklog();
     }
-    labelViewSwitch(own && !ask);
-    const item = ((STATE && STATE.todos) || []).find(t => t.session === work);
+    labelViewSwitch();
     el("pv-fresh").hidden = !ask && !coord;
     // /resume is the terminal's own command, so the agent view never offers it.
     el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
@@ -2114,9 +2121,9 @@ function renderPRView() {
     }
     el("pv-title").textContent = item ? cardName(item) : work;
     labelBacklogToggle();
-    setPRState(item && item.session && item.running === false
-      ? "its session has ended — what it printed is still above"
-      : "interactive — approve the plan and answer its questions here");
+    const status = item ? workState(item) : { tone: "idle", word: "Checking…" };
+    el("pv-state").innerHTML = `<span class="sdot ${status.tone}"><i></i>${status.word}</span>`;
+    el("pv-state").title = status.why || "";
     return;
   }
   const pr = prByNumber(PRVIEW);
@@ -2155,8 +2162,8 @@ function renderPRView() {
     el("pv-acts").innerHTML = `
       <button class="rbtn" id="pv-hand" data-pr-hand="${PRVIEW}" hidden></button>
       <span id="pv-stage" hidden></span>
-      <button class="rbtn" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
-        title="Remove this pull request from the board and end its sessions">Remove</button>
+      <button class="rbtn pvtrash" aria-label="Remove pull request from board" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
+        title="Remove this pull request from the board and end its sessions">${BIN_GLYPH}</button>
       <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
         title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>`;
     PR_TAB = "session";
@@ -2260,7 +2267,7 @@ function renderPRView() {
         || (gone && ["fix", "rebase"].includes(a.id));
   }
   if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
-  labelViewSwitch(false);
+  labelViewSwitch();
   if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
   if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
   if (el("pv-gate")) {

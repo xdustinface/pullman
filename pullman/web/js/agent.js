@@ -1916,7 +1916,6 @@ function setAgentSessions(found, askedAt) {
   if (AGENT_VIEW && el("agv-old")) agentRenderHost(AGENT_VIEW);
   if (!TERM_SESSION || !AGENT_SESSIONS[TERM_SESSION]) return;
   mountAgentSession(TERM_SESSION);
-  labelViewSwitch(false);
 }
 
 /* Records which view the board shows session `name` in, from `info.view`. An answer that
@@ -1936,6 +1935,7 @@ function mountAgentSession(session) {
   const model = info.model === info.agent ? "" : info.model || "";
   mountAgentView(host, { session, agent: info.agent, model, mode: info.mode,
     models: agentModels(info.agent, info.model) });
+  labelViewSwitch();
   agentFollow(AGENT_VIEW);
 }
 
@@ -2007,17 +2007,19 @@ function agentUnfollow() {
 }
 
 /* Labels the pull request view's top bar button that moves the shown session to the other view. The
-   coordinator and the trunk-red lead, `fixed`, run only in a terminal. */
-function labelViewSwitch(fixed) {
+   coordinator and the trunk-red lead run only in a terminal, so they get no button. */
+function labelViewSwitch() {
   const b = el("pv-switch");
   if (!b) return;
   const session = shownSession();
+  const fixed = isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session;
   b.hidden = FIXTURE || fixed || !session;
   if (b.hidden) return;
   const view = AGENT_SESSIONS[session] ? "terminal" : "agent";
   b.dataset.session = session;
   b.dataset.view = view;
-  b.textContent = view === "agent" ? "Open in agent view" : "Open in terminal";
+  el("pv-current").textContent = view === "agent" ? "Terminal" : "Agent";
+  b.textContent = view === "agent" ? "Agent" : "Terminal";
   b.title = "Ends this view's process and resumes the same conversation in the other view";
 }
 
@@ -2047,7 +2049,7 @@ async function switchView(session, view, restart = false) {
   if (!ok) return;
   noteSessionView(session, body);
   if (shownSession() === session) mountTerminal(session, true);
-  labelViewSwitch(false);
+  labelViewSwitch();
   // The session lists show the move at once rather than at the next interval.
   ETAG = null;
   poll();
