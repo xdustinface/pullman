@@ -2917,13 +2917,39 @@ if pr_sessions.opens_in_driver("rocket-pr-7", False, Engine(), None):
     raise SystemExit("a board without drivers chose one")
 print("ok")'
 
-probe "a button starts nothing for a session the board has yet to rejoin, in either view" "$LAUNCH"'
+probe "a button starts nothing for a session the board has yet to rejoin, or beside one, in either view" "$LAUNCH"'
+import types
+# A state directory of its own, since the other probes leave sessions of #7 behind.
+state.adopt(home / "rejoining")
+def refused(label, pressed):
+    try:
+        pressed()
+    except ActionError as exc:
+        if exc.status != 409 or exc.retry or "restarting" not in str(exc):
+            raise SystemExit(f"{label} was refused as " + repr((exc.status, exc.retry, str(exc))))
+        return
+    raise SystemExit(f"{label} went ahead")
+
+options = {"claude": fake("turn")}
+agent_driver.save_meta("rocket-pr-7", {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
+board = Drivers(options)
+board.expect_saved()
+for action in ("converge", "review", "merge"):
+    refused(f"{action} beside a session yet to be rejoined", lambda: press(action, board=board))
+reviewed = "5e55a0d1-0002-4abc-8def-000000000002"
+workflow.set_claude_id("7", "review", reviewed)
+saved = launching._conversation_path(WORK, reviewed)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+board.add("rocket-pr-7-review", types.SimpleNamespace(state=lambda: "idle", agent="claude"))
+refused("moving a joined session", lambda: pr_sessions.switch_view(WORK, "rocket-pr-7-review", "terminal", engine, board))
+
 card = todos.add("Rename the flag to --fast.")
 work = sessions.session_name(card["id"], "work")
 names = ("rocket-pr-7", "rocket-pr-7-review", work, "rocket-ask")
 for name in names:
     agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
-board = Drivers({"claude": fake("turn")})
+board = Drivers(options)
 board.expect_saved()
 buttons = {
     "open": lambda: press("open", board=board),
@@ -2935,12 +2961,7 @@ buttons = {
 for view in settings.SESSION_VIEWS:
     settings.set_session_view(view)
     for label, pressed in buttons.items():
-        try:
-            pressed()
-            raise SystemExit(f"{label} went ahead in the {view} view")
-        except ActionError as exc:
-            if exc.status != 409 or "restarting" not in str(exc):
-                raise SystemExit(f"{label} was refused in the {view} view as " + repr((exc.status, str(exc))))
+        refused(f"{label} in the {view} view", pressed)
 if started() or engine.killed or any(board.get(name) for name in names):
     raise SystemExit("a refused button started or ended something: " + repr((started(), engine.killed)))
 print("ok")'

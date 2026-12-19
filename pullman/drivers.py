@@ -157,6 +157,17 @@ class Drivers:
         with self._changed:
             return session in self._rejoining
 
+    def unjoined(self) -> list[sessions.Session]:
+        """Returns the board's `rejoining` sessions that no driver runs yet."""
+        with self._changed:
+            names = sorted(self._rejoining)
+        found = []
+        for name in names:
+            parsed = sessions.parse_name(name)
+            if parsed and self.running(name) is None:
+                found.append(sessions.Session(name=name, pr=parsed[0], kind=parsed[1], touched=0.0))
+        return found
+
     def reattach_all(self) -> None:
         """Joins every session the state directory holds that did not end."""
         for session in self.expect_saved():

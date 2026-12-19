@@ -91,7 +91,12 @@ def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
 
 
 def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
-    """Returns the session kinds live for this pull request, work sessions excluded."""
+    """Returns the session kinds live for this pull request, work sessions excluded.
+
+    Refuses while the board has yet to rejoin a built-in session of the pull request.
+    """
+    # Checked first, so a session rejoined between the two reads counts as live.
+    refuse_rejoining(lambda s: s.pr == pr and s.kind in BUILTIN_KINDS, drivers)
     return {
         s.kind
         for s in live_sessions(engine, drivers)
@@ -107,6 +112,7 @@ def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=No
     worktree nor is refused by one, because it opens in the main checkout, which
     every pull request's button sessions share anyway. A session whose directory
     cannot be read counts as in `where`, since a second writer is the worse mistake.
+    Refuses while the board has yet to rejoin a built-in session of the pull request.
     """
     if kind not in BUILTIN_KINDS:
         return []
@@ -454,6 +460,12 @@ def awaits_rejoin(name: str, drivers) -> bool:
     `reattach_all` would join the conversation beside a process started now.
     """
     return drivers.rejoining(name) and drivers.running(name) is None
+
+
+def refuse_rejoining(match, drivers) -> None:
+    """Refuses while the board has yet to rejoin a session `match` selects."""
+    if drivers is not None and any(match(s) for s in drivers.unjoined()):
+        raise ActionError("the session is restarting, try again shortly", 409)
 
 
 def opens_in_driver(name: str, replacing: bool, engine: object, drivers) -> bool:
