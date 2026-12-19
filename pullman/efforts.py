@@ -1,8 +1,9 @@
 """The effort levels each model takes, as its agent lists them.
 
-Neither agent refuses a level it does not know: Claude ignores it and Codex passes it on. So a
-pick is checked here before it reaches one. Codex lists its levels in its catalog on disk. Claude
-only tells them when asked, so `actions/claude_levels.py` asks it and its answer is kept here.
+Neither Claude nor Codex refuses a level it does not know: Claude ignores it and Codex passes it
+on. So a pick is checked here before it reaches one. Codex lists its levels in its catalog on disk.
+Claude only tells them when asked, so `actions/claude_levels.py` asks it and its answer is kept
+here. Antigravity has no levels to pick.
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ def remember_claude(source: list, efforts: dict[str, list[str]]) -> None:
 
 
 def _answers() -> dict[str, object]:
-    """Returns what both agents listed, by the board's name for the model."""
+    """Returns what Claude and Codex listed, by the board's name for the model."""
     found = dict(_claude().get("efforts", {}))
     if agents.CODEX in agents.installed():
         found |= agents.codex_efforts()

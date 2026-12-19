@@ -282,8 +282,9 @@ def _chosen_effort(effort: object, model: str | None) -> str | None:
     """Returns the level a session on `model` runs at, or None for the agent's own.
 
     The card wins, then the board default. Only a level the model takes is used, since the value
-    reaches a shell and neither agent refuses another one. A model its agent does not list keeps
-    the level given, such as the one a resumed conversation ran at, and never takes the default.
+    reaches a shell and neither Claude nor Codex refuses another one. A model its agent does not
+    list keeps the level given, such as the one a resumed conversation ran at, and never takes the
+    default.
     """
     if efforts.listed(model) is None:
         valid = isinstance(effort, str) and efforts.LEVEL_RE.fullmatch(effort)
