@@ -661,6 +661,13 @@ function setViewHash(hash, under = viewsUnder()) {
   history.replaceState({ under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
 }
 
+/* Sets the view-hash for a move the reader made, which drops an Ask or Coordinator answer
+   still on its way. `setViewHash` alone keeps that answer wanted. */
+function navigate(hash, under) {
+  BOARD_OPEN++;
+  setViewHash(hash, under);
+}
+
 /* The view-hashes closing the open view goes back through, the last one first. Each view
    is listed once. The page's state holds them, so they survive a reload. */
 function viewsUnder() {
@@ -694,12 +701,11 @@ function shownHash() {
    returns to that one, but a board tool takes the place of another one. Settings opens over
    any view and an issue over a pull request. Any other view is hidden. */
 function enterView(hash) {
-  BOARD_OPEN++;
   const from = shownHash(), id = viewId(hash);
   const replaces = boardTool(from) && boardTool(hash);
   // A reload opens the view its hash already names, with nothing shown yet.
   const reloads = !from && viewId(location.hash.slice(1)) === id;
-  setViewHash(hash, replaces || reloads ? viewsUnder() : from ? [...viewsUnder(), from] : []);
+  navigate(hash, replaces || reloads ? viewsUnder() : from ? [...viewsUnder(), from] : []);
   if (id === "settings") return;
   hideSettings();
   if (id === "runner") hidePRView();
@@ -727,12 +733,11 @@ function leaveView(hash) {
 function showBoard() {
   showMachine(false);
   if (!shownHash()) return;
-  BOARD_OPEN++;
   hideSettings();
   el("runner").hidden = true;
   hideIssue();
   hidePRView();
-  setViewHash("", []);
+  navigate("", []);
 }
 
 /* Whether a view-hash names a session the board does not know to be running. Attaching to

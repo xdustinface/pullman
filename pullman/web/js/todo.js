@@ -661,8 +661,7 @@ async function todoAction(kind, id, confirmed = null) {
     // over it or a reload restoring the view.
     composeReset();
     el("compose").hidden = false;
-    BOARD_OPEN++;
-    setViewHash("todo");
+    navigate("todo");
     // The command is per prompt, so it goes back to the work prefix on every open.
     TODO_CMD = STATE ? workPrefixCommand() : null;
     // Rebuilt here too, for a dialog opened before the first snapshot.
@@ -689,8 +688,7 @@ async function todoAction(kind, id, confirmed = null) {
         + "Editing changes what a later start would send, not the conversation running now.";
     }
     el("compose").hidden = false;
-    BOARD_OPEN++;
-    setViewHash("todo");
+    navigate("todo");
     renderCompose();
     const box = el("todo-prompt");
     box.focus();

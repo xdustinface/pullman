@@ -387,7 +387,6 @@ function selectBoardTab(hash = "") {
 
 /* Shows one of the main panel's tabs: "queue", "review", "pulls", "issues" or "work". */
 function showDeck(tab) {
-  BOARD_OPEN++;
   REVIEW_ON = tab === "review" && feature("to_review");
   PULLS_ON = tab === "pulls" && feature("github");
   ISSUES_ON = tab === "issues";
@@ -396,7 +395,7 @@ function showDeck(tab) {
   closeIssueMenu();
   closePullMenu();
   closeWorkMenu();
-  setViewHash("");
+  navigate("");
   layoutDeck();
   renderIssues();
   renderReviewTab();
