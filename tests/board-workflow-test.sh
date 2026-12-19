@@ -2608,6 +2608,34 @@ print('approved', poll()['waiting']['rocket-pr-3'], len(reopened) - before)
 stubs['rocket-pr-3'].now = 'idle'
 poll()
 print('answered', [r[0] for r in reopened[before:]], stubs['rocket-pr-3'].sent)
+# The board restarts and has yet to rejoin 7, whose name a leftover shell may hold too.
+seven = 'rocket-pr-7'
+names.append(seven)
+pid[seven], waiting[seven] = 700, 1.0
+(d / (seven + '.jsonl')).write_text(line(end))
+rows.append({'pid': 700, 'ppid': 1, 'command': 'zsh', 'started': 4000.0})
+saved = agent_driver.agents_dir() / (seven + '.json')
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text('{}')
+board.expect_saved()
+m.owe_restart([seven], login_at=7000.0)
+def kept():
+    return poll()['waiting'].get(seven), seven in m.pending()['sessions']
+entry = sessions.Session(name=seven, pr='7', kind='main', touched=0.0)
+unseen = kept()
+live.append(entry); facts[seven] = (False, 0.0, '% ')
+print('rejoining', unseen, kept())
+# Rejoined after the poll read its sessions.
+board.add(seven, Stub(seven))
+shown = kept()
+live.remove(entry); del facts[seven]
+print('late', shown, kept(), seven in [r[0] for r in reopened])
+saved.unlink()
+board.expect_saved()
+live.append(entry)
+rows.append({'pid': 701, 'ppid': 700, 'command': 'claude -p --resume x', 'started': 4000.0})
+poll()
+print('rejoined', reopened[-1][0], seven in m.pending()['moved'])
 ")
 expect "both work and codex-own 6" "a Codex switch joins a Claude one still under way"
 expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'previous')]" \
@@ -2627,6 +2655,11 @@ expect "stuck ['rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] it waits for an app
 expect "raced 1 []" "nor is it restarted when the approval came up just before the restart"
 expect "approved it is working 1" "a command approved after a long wait is not cut off as stuck"
 expect "answered ['rocket-pr-6', 'rocket-pr-3'] []" "and the session restarts once it is at rest"
+expect "rejoining ('restarting now', True) ('restarting now', True)" \
+	"a session the board has yet to rejoin stays owed its move, also when a leftover shell holds its name"
+expect "late ('restarting now', True) ('restarting now', True) False" \
+	"and so does one rejoined after the poll read its sessions"
+expect "rejoined rocket-pr-7 True" "it moves on the next poll that sees its driver"
 
 echo "== another account is offered, never switched to =="
 out=$(py "

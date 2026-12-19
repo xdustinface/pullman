@@ -27,7 +27,7 @@ from .actions.accounts import (
 )
 from .actions.claude import CLAUDE_BOOT_TIMEOUT, session_agent
 from .actions.common import ActionError
-from .actions.pr_sessions import reopen, resume_launch, send_to_driver
+from .actions.pr_sessions import awaits_rejoin, reopen, resume_launch, send_to_driver
 from .agent_driver import BUSY_STATES, AgentError, log_path
 from .providers import UnreadableState
 
@@ -94,6 +94,12 @@ def advance_account_move(
                 held[name] = "restarting now"
                 continue
             sess = by_name.get(name)
+            # Also holds one rejoined after this poll read its sessions. The next poll sees it.
+            if awaits_rejoin(name, server.drivers) or (
+                (sess is None or name in facts) and server.drivers.running(name) is not None
+            ):
+                held[name] = "restarting now"
+                continue
             driver = driver_of(server, name, facts)
             if sess is None or (driver is None and name not in facts):
                 # Whatever reopens it starts a new agent, which reads the new login.
