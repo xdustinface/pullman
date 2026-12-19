@@ -315,10 +315,15 @@ function fileTalk(f, cls = "") {
 }
 const fileMatches = f => !FILES_UI.filter.trim() || f.path.toLowerCase().includes(FILES_UI.filter.trim().toLowerCase());
 
+/* A file's path with its folders dimmed, and the path it was renamed from. */
+function filePath(f) {
+  const dir = f.path.slice(0, f.path.lastIndexOf("/") + 1);
+  return `<span class="pvfpath" title="${esc(f.path)}"><span>${esc(dir)}</span>${esc(f.path.slice(dir.length))}</span>`
+    + (f.previous ? `<span class="t-faint" title="Renamed from ${esc(f.previous)}">← ${esc(f.previous)}</span>` : "");
+}
+
 function fileCard(f) {
   const folded = FILES_UI.fold.has(f.path);
-  const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : "";
-  const moved = f.previous ? `<span class="t-faint" title="Renamed from ${esc(f.previous)}">← ${esc(f.previous)}</span>` : "";
   const pr = prByNumber(PRVIEW);
   const page = pr && safeHref(pr.url) ? `${pr.url}/files` : "";
   let body = "";
@@ -333,7 +338,7 @@ function fileCard(f) {
   }
   return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
     <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
-      <span class="pvfpath" title="${esc(f.path)}"><span>${esc(dir)}</span>${esc(f.path.slice(dir.length))}</span>${moved}
+      ${filePath(f)}
       ${diffStat(f)}${diffBlocks(f)}<span class="sp"></span>${fileTalk(f, "big")}
       <label class="pvviewed"><input type="checkbox" data-pvf="viewed" data-path="${esc(f.path)}"${f.viewed ? " checked" : ""}>Viewed</label></header>
     ${body}</section>`;
