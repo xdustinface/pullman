@@ -789,12 +789,16 @@ def mark_fresh(name: str) -> None:
     FRESH_REPLAY[name] = time.time()
 
 
+def is_fresh(name: str) -> bool:
+    """Whether this session's pane was just launched and `consume_fresh` has not reported it."""
+    return time.time() - FRESH_REPLAY.get(name, 0.0) <= FRESH_REPLAY_TTL
+
+
 def consume_fresh(name: str) -> bool:
     """Whether this session's pane was just launched. True once per launch."""
-    now = time.time()
-    for stale in [n for n, at in FRESH_REPLAY.items() if now - at > FRESH_REPLAY_TTL]:
-        del FRESH_REPLAY[stale]
-    return FRESH_REPLAY.pop(name, None) is not None
+    fresh = is_fresh(name)
+    FRESH_REPLAY.pop(name, None)
+    return fresh
 
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"

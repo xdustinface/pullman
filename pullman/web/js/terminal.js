@@ -46,6 +46,8 @@ const TERM_OPEN_CAP_MS = 1500;
 /* Whether the terminal waits for an agent that was just launched in it. Its output is
    written to the hidden terminal as it arrives, and shown once the agent drew its screen. */
 let TERM_STARTING = false;
+// Whether the agent the terminal waits for has taken the terminal over.
+let TERM_AGENT_SEEN = false;
 // Longer than an agent pauses between taking the terminal and drawing in it.
 const TERM_START_QUIET_MS = 400;
 // The ceiling, so a launch that failed shows what the shell said.
@@ -111,13 +113,37 @@ function termOpenArm(host) {
   clearTimeout(TERM_OPEN_CAP);
   TERM_OPEN_QUIET = null;
   if (host) host.classList.add("loading");
-  TERM_OPEN_CAP = setTimeout(termOpenFlush, TERM_STARTING ? TERM_START_CAP_MS : TERM_OPEN_CAP_MS);
+  TERM_OPEN_CAP = setTimeout(termOpenFlush, TERM_OPEN_CAP_MS);
+}
+
+/* Keeps an opening terminal hidden under the loader until the agent that was just launched in
+   it has drawn. */
+function termAwaitAgent() {
+  TERM_STARTING = true;
+  TERM_AGENT_SEEN = false;
+  // Output is no longer collected from here on, so what was collected goes first.
+  for (const chunk of TERM_OPEN_CHUNKS.splice(0)) TERM.write(chunk);
+  clearTimeout(TERM_OPEN_QUIET);
+  clearTimeout(TERM_OPEN_CAP);
+  // An agent that is up already may print nothing more.
+  TERM_OPEN_QUIET = setTimeout(termOpenSettled, TERM_START_QUIET_MS);
+  TERM_OPEN_CAP = setTimeout(termOpenFlush, TERM_START_CAP_MS);
+  if (!MOVE_WAIT) drawMoveWait("terminal");
 }
 
 /* Whether an agent has taken the terminal over from the shell that launched it. Claude and
    Codex both ask for focus reports and the alternate screen, and a shell asks for neither. */
 function termAgentUp() {
   return !!TERM && (TERM.modes.sendFocusMode || TERM.buffer.active.type === "alternate");
+}
+
+/* Shortens the wait once the agent is up, since an agent launched on a prompt works at once
+   and may not go quiet. */
+function termAgentSeen() {
+  if (!TERM_STARTING || TERM_AGENT_SEEN || !termAgentUp()) return;
+  TERM_AGENT_SEEN = true;
+  clearTimeout(TERM_OPEN_CAP);
+  TERM_OPEN_CAP = setTimeout(termOpenFlush, TERM_OPEN_CAP_MS);
 }
 
 /* Ends the opening burst once the output went quiet, unless the agent is still starting. */
@@ -182,7 +208,7 @@ function termReceive(bytes) {
     return;
   }
   if (!TERM_OPENING) { TERM.write(bytes); return; }
-  if (TERM_STARTING) TERM.write(bytes);
+  if (TERM_STARTING) TERM.write(bytes, termAgentSeen);
   else TERM_OPEN_CHUNKS.push(bytes);
   clearTimeout(TERM_OPEN_QUIET);
   TERM_OPEN_QUIET = setTimeout(termOpenSettled, TERM_STARTING ? TERM_START_QUIET_MS : TERM_OPEN_QUIET_MS);
@@ -249,9 +275,8 @@ function openTerm(host, readOnly = false) {
   TERM.open(host);
 }
 
-/* Shows `session` in the session box, in the view the board runs it in. `starting` says its
-   agent was launched just now, so the terminal stays hidden until the agent has drawn. */
-function mountTerminal(session, force, starting = false) {
+/* Shows `session` in the session box, in the view the board runs it in. */
+function mountTerminal(session, force) {
   // A session the board drives through its agent's events has no terminal to show.
   if (AGENT_SESSIONS[session]) { mountAgentSession(session); return; }
   const host = el("pv-term");
@@ -408,7 +433,6 @@ function mountTerminal(session, force, starting = false) {
   // since a fresh pty replays only what the session still holds. Awaited before
   // attaching, so live bytes land after the history.
   termOpenHold(host);
-  TERM_STARTING = starting;
   fillTermHistory(session).then(() => {
     if (TERM_SESSION === session && TERM) attachTermStream(session, host);
   });
@@ -433,11 +457,7 @@ async function fillTermHistory(session) {
     // Where the stream starts so it does not repaint this history. The backlog before
     // it is raw screen paints, so it is skipped even when the history is empty.
     const cursor = res.headers.get("X-Board-Cursor");
-    if (cursor) {
-      TERM_CURSOR = cursor;
-      // The stream then starts past the modes that tell the agent is up.
-      TERM_STARTING = false;
-    }
+    if (cursor) TERM_CURSOR = cursor;
     if (!bytes.length) return;
     TERM_OPEN_CHUNKS.push(bytes);
   } catch (err) {
@@ -468,6 +488,7 @@ function attachTermStream(session, host) {
       TERM_CURSOR = null;
       if (TERM) TERM.reset();
     }
+    if (info.launched && TERM) termAwaitAgent();
   });
   // Re-announce the size on every connect: a reconnect is a fresh pty at 80x24, and
   // nothing else would send the size again.

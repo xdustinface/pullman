@@ -176,11 +176,37 @@ hist = inspect.getsource(server.BoardHandler._term_history)
 if "resume_work" in hist or ".kill(" in hist:
     raise SystemExit("the history endpoint can still relaunch a session")
 
+# The history of a launched session is empty, and its first stream reports the launch once.
+import io, json, types
+def serve(handler):
+    me = types.SimpleNamespace(
+        headers={}, wfile=io.BytesIO(), sent={}, send_response=lambda status: None, end_headers=lambda: None,
+        _wanted_session=lambda name: name, _attached_terminal=lambda name, engine: term,
+    )
+    me.send_header = me.sent.__setitem__
+    handler(me, {"session": ["rocket-pr-7"]})
+    return me
+term = types.SimpleNamespace(
+    epoch="e", wants_mouse=False, alive=False, resume_cursor=lambda at: None,
+    register_reader=lambda at: 1, drop_reader=lambda rid: None,
+)
+server.backends.current = lambda: types.SimpleNamespace(available=lambda: True)
+def launched():
+    said = serve(server.BoardHandler._term_stream).wfile.getvalue().decode()
+    return json.loads(said.split("data: ")[1])["launched"]
+if launched():
+    raise SystemExit("a session nobody launched was reported as launched")
 actions.claude.mark_fresh("rocket-pr-7")
-if not actions.claude.consume_fresh("rocket-pr-7"):
+if serve(server.BoardHandler._term_history).sent.get("Content-Length") != "0":
+    raise SystemExit("a launched session was served a history beside its own reprint")
+if not launched():
     raise SystemExit("a fresh launch was not reported")
-if actions.claude.consume_fresh("rocket-pr-7"):
+if launched():
     raise SystemExit("fresh was reported twice for one launch")
+actions.claude.mark_fresh("rocket-pr-7")
+actions.claude.FRESH_REPLAY["rocket-pr-7"] -= actions.claude.FRESH_REPLAY_TTL + 1
+if launched():
+    raise SystemExit("a launch from long ago was still reported")
 
 # A zmx daemon started from an agent shell passes CLAUDE_CODE_CHILD_SESSION on,
 # under which Claude stops saving transcripts, so every launch scrubs it.

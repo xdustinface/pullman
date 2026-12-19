@@ -205,7 +205,7 @@ agentEvents = list => { draws++; drawEvents(list); };
     && button.textContent === "Terminal" && el("pv-current").textContent === "Agent" && button.dataset.view === "terminal", [button.hidden, button.textContent]);
   const mounted = [];
   const mountReal = mountTerminal;
-  mountTerminal = (...args) => mounted.push(args);
+  mountTerminal = (name, force) => mounted.push([name, force]);
   const refreshed = [];
   const [pollReal, workflowReal] = [poll, refreshWorkflow];
   poll = () => refreshed.push("state");
@@ -233,7 +233,7 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("a busy session moves on the second press, which forces it", JSON.stringify(posts.map(([, b]) => [b.command, b.view, b.force]))
     === '[["move","terminal",false],["move","terminal",true]]', posts);
   check("the moved session is shown in the terminal, and the header offers the agent view back",
-    JSON.stringify(mounted) === '[["rocket-pr-7",true,true]]' && !waits().length && !AGENT_SESSIONS["rocket-pr-7"]
+    JSON.stringify(mounted) === '[["rocket-pr-7",true]]' && !waits().length && !AGENT_SESSIONS["rocket-pr-7"]
     && button.textContent === "Agent" && el("pv-current").textContent === "Terminal" && button.dataset.view === "agent", [mounted, button.textContent]);
   check("only the move that went through refreshes the session lists at once",
     JSON.stringify(refreshed) === '["state","workflow"]', refreshed);

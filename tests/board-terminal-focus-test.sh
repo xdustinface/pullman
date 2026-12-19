@@ -71,7 +71,7 @@ Terminal = class {
 };
 requestAnimationFrame = () => {};
 const streams = [];
-EventSource = class { constructor(url) { this.url = url; this.readyState = 0; streams.push(this); } addEventListener() {} close() { this.readyState = 2; } };
+EventSource = class { constructor(url) { this.url = url; this.readyState = 0; streams.push(this); } addEventListener(type, fn) { this[type] = fn; } close() { this.readyState = 2; } };
 EventSource.CLOSED = 2;
 let history = null;
 fetch = url => url.includes("term/history")
@@ -112,18 +112,21 @@ const send = (stream, text) => stream.onmessage({ data: btoa(text), lastEventId:
   }
   // An agent just launched in the terminal: the shell speaks first, and the agent much later.
   fetch = async () => ({ ok: true, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) });
+  const hello = (stream, epoch) => stream.backend({ data: JSON.stringify({ epoch, launched: true }) });
+  const loaders = () => host.children.filter(c => c.className === "pvmove").length;
   const starting = async () => {
     writes.length = 0;
-    mountTerminal("s4", true, true);
+    mountTerminal("s4", true);
     await later(5);
     const launched = streams[streams.length - 1];
     launched.onopen();
+    hello(launched, "a");
     send(launched, "$ claude");
     return launched;
   };
   const launched = await starting();
   await later(TERM_START_QUIET_MS + 50);
-  console.log("shell", hidden());
+  console.log("shell", hidden(), loaders());
   launched.onopen();
   await later(5);
   console.log("reconnected", hidden());
@@ -132,7 +135,23 @@ const send = (stream, text) => stream.onmessage({ data: btoa(text), lastEventId:
   await later(TERM_OPEN_QUIET_MS + 50);
   console.log("agent up", hidden());
   await later(TERM_START_QUIET_MS);
-  console.log("agent drawn", hidden(), JSON.stringify(writes));
+  console.log("agent drawn", hidden(), loaders(), JSON.stringify(writes));
+  // A launch under the same name, such as a new review, reuses the open terminal.
+  TERM_CURSOR = "a:9";
+  TERM.reset = () => { TERM.modes = {}; };
+  mountTerminal("s4", true);
+  const again = streams[streams.length - 1];
+  again.onopen();
+  hello(again, "b");
+  send(again, "$ claude");
+  await later(TERM_START_QUIET_MS + 50);
+  console.log("launched again", again !== launched, hidden());
+  // An agent that works on its prompt at once keeps printing.
+  TERM.modes.sendFocusMode = true;
+  const working = setInterval(() => send(again, "."), 50);
+  await later(TERM_OPEN_CAP_MS + 200);
+  clearInterval(working);
+  console.log("working agent", hidden(), loaders());
   closeTerminal();
   const timeout = setTimeout, caps = [];
   setTimeout = (fn, ms) => ms === TERM_START_CAP_MS ? caps.push(fn) : timeout(fn, ms);
@@ -152,7 +171,8 @@ const send = (stream, text) => stream.onmessage({ data: btoa(text), lastEventId:
 })();
 JS
   )
-  for want in "shell true" "reconnected true" "agent up true" 'agent drawn false ["$ claude","agent"]' \
+  for want in "shell true 1" "reconnected true" "agent up true" 'agent drawn false 0 ["$ claude","agent"]' \
+    "launched again true true" "working agent false 0" \
     "failed launch true 1" 'gave up false ["$ claude"]'; do
     printf '%s\n' "$OUT" | contains -xF "$want" ||
       fail "a terminal does not stay hidden until the agent launched in it has drawn (wanted '$want'): $OUT"

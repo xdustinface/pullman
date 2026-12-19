@@ -101,7 +101,7 @@ const AGENT_RETRY_MS = 2000;
 const VIEW_SWITCH_ARMED = new Set();
 // The sessions the board is moving to the other view, each with the view it moves to.
 const VIEW_MOVES = new Map();
-// The loader over the session box while a session moves.
+// The loader over the session box while a session moves or its agent starts.
 let MOVE_WAIT = null;
 
 /* Whether new sessions start in the agent view, as Settings chose. */
@@ -2075,7 +2075,7 @@ function labelViewSwitch() {
   b.title = "Ends this view's process and resumes the same conversation in the other view";
 }
 
-/* Covers the session box with the loader of a move to `view`. */
+/* Covers the session box with a loader that says `view` is opening. */
 function drawMoveWait(view) {
   clearMoveWait();
   MOVE_WAIT = document.createElement("div");
@@ -2150,7 +2150,7 @@ async function switchView(session, view, restart = false) {
   if (shown) {
     // A workflow answer asked for mid-move could find the session gone or new.
     PRVIEW_LIVE_AT = performance.now();
-    mountTerminal(session, true, !restart);
+    mountTerminal(session, true);
     if (!restart && el("pv-term").classList.contains("loading")) drawMoveWait(view);
   }
   labelViewSwitch();
