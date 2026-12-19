@@ -66,7 +66,7 @@ async function showNoSession() {
   // A conversation may exist that could not be read. The start then says `new`, so the board
   // does not resume it unseen.
   if (PRVIEW === pr && !shownSession() && host.isConnected) {
-    showStart(host, last || unread ? Object.assign(restAnew(rest), { review }) : rest);
+    showStart(host, last || unread ? Object.assign(restAnew(rest), { review, unread: true }) : rest);
   }
 }
 
@@ -133,6 +133,9 @@ function restBar(host, rest) {
 /* `rest` for a new conversation beside the one it shows. */
 const restAnew = rest => Object.assign({}, rest, { action: "open", age: null, picks: {}, review: "", anew: true });
 
+/* Why the start of an `unread` rest offers to try again. */
+const SAVED_UNREAD = "Saved conversations could not be read";
+
 /* What a start sends along: the first message and what the reader picked. */
 const restPicks = (rest, text) => Object.assign({}, rest.picks, text ? { text } : {}, rest.anew ? { new: true } : {});
 
@@ -174,7 +177,8 @@ function showStart(host, rest) {
 /* Draws over the agent view what a session that is not running changes in it. */
 function restDraw(v) {
   const { rest } = v, name = esc(v.spec.name), old = rest.age != null;
-  const back = rest.anew ? `<button class="linkbtn" data-agact="rest-back">Back to the last conversation</button>` : "";
+  const back = rest.anew ? `${rest.unread ? `<span>${SAVED_UNREAD}.</span>` : ""}
+      <button class="linkbtn" data-agact="rest-back">${rest.unread ? "Try again" : "Back to the last conversation"}</button>` : "";
   el("agv-note").innerHTML = rest.starting
     ? `<span class="chip accent">starting</span><span>${old ? `Bringing ${name} back` : `Starting ${name}`}…</span>`
     : old
@@ -254,8 +258,8 @@ function startCard(host, rest) {
       <label class="composechip" title="Which model the session runs on"><span id="start-logo"></span><select id="start-model" aria-label="Model">${restModels(rest)}</select></label>
       <label class="composechip" title="What the session may do without asking">${SHIELD_SVG}<select id="start-mode" aria-label="Permissions"></select></label>
     </div>
-    <div class="composeacts composefoot"><span class="composehint">Empty starts it with nothing typed</span><span class="sp"></span>
-      ${rest.anew ? `<button class="rbtn" id="start-back">Back</button>` : ""}
+    <div class="composeacts composefoot"><span class="composehint">${rest.unread ? SAVED_UNREAD : "Empty starts it with nothing typed"}</span><span class="sp"></span>
+      ${rest.anew ? `<button class="rbtn" id="start-back">${rest.unread ? "Try again" : "Back"}</button>` : ""}
       <button class="rbtn go" id="start-go"><span id="start-word"></span> <span class="mono" data-keycap="start">${esc(shortcutLabel("start"))}</span></button></div>
   </div></div>`;
   const box = el("start-text"), list = el("start-skills"), go = el("start-go");

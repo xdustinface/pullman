@@ -2254,6 +2254,14 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await settled();
   check("and replaces the old one", started.action === "open" && started.new === true && started.text === "from scratch", started);
 
+  const retries = () => note().includes("Saved conversations could not be read. Try again") && !note().includes("Back to the last conversation");
+  saved = null;
+  await shut();
+  check("a conversation that cannot be read offers to try again, not to go back", retries(), note());
+  review = null;
+  await shut();
+  check("so does a failed read of what is saved", retries(), note());
+
   review = { modes };
   await shut();
   check("a session that never ran says where its first message starts it",
@@ -2296,8 +2304,11 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("Enter carries it on", started.action === "reopen-review" && !("text" in started), started);
   check("a refusal leaves it to be pressed again", !el("rest-go").disabled);
   saved = null;
+  const card = () => el("pv-term").innerHTML;
   await shut();
-  check("a conversation that cannot be read leaves the start card", disposed >= 2 && !TERM && el("pv-term").innerHTML.includes("Start a session on #431"), disposed);
+  check("a conversation that cannot be read leaves the start card", disposed >= 2 && !TERM && card().includes("Start a session on #431"), disposed);
+  const cardRetries = () => card().includes("Saved conversations could not be read") && card().includes(">Try again</button>") && !card().includes(">Back</button>");
+  check("which says so and offers to try again", cardRetries(), card());
 
   // Each card leaves its listeners on the stand-in's elements, where the next one's would join them.
   const dropCard = () => { for (const id of ["start-text", "start-go", "start-cmd-x", "start-model"]) el(id).listeners = {}; };
@@ -2307,6 +2318,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   dropCard();
   review = null;
   await shut();
+  check("a failed read of what is saved offers to try again too", cardRetries(), card());
   el("start-go").click();
   await settled();
   check("so does the card after a failed read of what is saved", started.action === "open" && started.new === true, started);
@@ -2315,7 +2327,6 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   review = { modes };
   reply = { error: "no" };
   await shut();
-  const card = () => el("pv-term").innerHTML;
   check("an empty card gives way to a session started elsewhere", !sessionBoxInUse());
   check("a terminal session starts from a card", card().includes("Start a session on #431") && el("start-word").textContent === "Start Claude" && el("start-mode").value === "plan", el("start-word").textContent);
   STATE.skills = { claude: [{ name: "check", kind: "skill" }] };
