@@ -209,6 +209,8 @@ class AntigravityDriver(Emitter):
             and SESSION_ID.fullmatch(conversation[len(agents.ANTIGRAVITY_PREFIX) :])
         ):
             raise AgentError("Invalid Antigravity conversation id")
+        if self._proc or not cwd.is_dir():
+            raise AgentError("Antigravity needs a new driver and an existing checkout")
         if self.env is None:
             try:
                 account = accounts.current(self.agent)
@@ -220,8 +222,6 @@ class AntigravityDriver(Emitter):
                 PULLMAN_STATE_DIR=str(todos.state_dir().resolve()),
                 PULLMAN_SESSION=self.session,
             )
-        if self._proc or not cwd.is_dir():
-            raise AgentError("Antigravity needs a new driver and an existing checkout")
         self._cwd = str(cwd.resolve())
         self._proc = start_child(self.argv, cwd, self.env)
         threading.Thread(target=drain, args=(self._proc, self._stderr), daemon=True).start()
