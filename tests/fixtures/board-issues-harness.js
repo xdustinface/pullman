@@ -337,6 +337,13 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   const reads = asked.length;
   readIssue("12");
   check("an issue just read is not read again", asked.length === reads);
+  const failed = ISSUE_READS.get("12");
+  Object.assign(failed, { at: Date.now() - PR_CONV_EVERY_MS, error: "no" });
+  readIssue("12");
+  check("one that could not be read waits longer", asked.length === reads, asked.slice(reads).join());
+  failed.at = Date.now() - PR_CONV_RETRY_MS;
+  readIssue("12"); await drain();
+  check("and is then read again", asked.slice(reads).join() === "/api/issue?number=12" && !ISSUE_READS.get("12").error, asked.slice(reads).join());
   reply = () => ({ error: "GitHub did not return issue #13" });
   press("j"); await settle();
   check("j steps to the next issue", ISSUE_OPEN === "13", ISSUE_OPEN);

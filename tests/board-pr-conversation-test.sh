@@ -1319,6 +1319,19 @@ const open = () => {
   await answer("conversation", whole);
   console.log("reopened then", drawn(), "|", waits());
 
+  // The timer's own read of the open pull request.
+  const tick = ({ view = "412", age = PR_CONV_EVERY_MS, hidden = false } = {}) => {
+    PR_CONV.clear();
+    PR_CONV.set("412", { head: "", at: Date.now() - age, busy: false, data: whole, error: null });
+    asked = [];
+    PRVIEW = view;
+    document.hidden = hidden;
+    refreshOpenConversation();
+    document.hidden = false;
+    return asked.map(a => a.kind).join(" ") || "nothing";
+  };
+  console.log("timer", [tick(), tick({ hidden: true }), tick({ age: 0 }), tick({ view: "work:x" })].join(", "), PR_CONV.has("work:x"));
+
   // Read ahead while the pointer rests on a card or row.
   const timers = new Map();
   const real = { setTimeout, clearTimeout };
@@ -1386,6 +1399,7 @@ JS
     expect "held failed held true settled" "one that fails says so over what was held"
     expect "reopened conversation held | ann | timeline | Reading what is new" "a page that read it long ago draws that at once, and says so too"
     expect "reopened then whole | ann | timeline | settled" "until the new read lands"
+    expect "timer conversation, nothing, nothing, nothing false" "the timer reads the open pull request once it is due, but not in a hidden window, just after a read or for a work session"
     expect "crossed 1 0 nothing" "a pointer that only crosses a card reads nothing"
     expect "moved inside 1" "moving inside it does not start the wait again"
     expect "rested opening conversation" "one that rests on it reads the conversation before the click"
