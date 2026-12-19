@@ -703,6 +703,27 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
   const seen = y => { scrolled = y; tx.listeners.scroll.forEach(fn => fn()); return v.here; };
   check("the message the history is at is the one you jumped to or scrolled past, the first above it and the last at the end",
     [0, 400 - AGENT_JUMP_TOP, 650, 5000].map(seen).join() === "uy1,um,um,uy3", v.here);
+  const bar = () => ["moving", "near"].filter(c => tx.classList.contains(c)).join();
+  const ended = () => el("agv-jump").classList.contains("end");
+  check("the step down is dimmed at the end, where nothing is below", ended() && (seen(650), !ended()), ended());
+  tx.classList.remove("moving");
+  seen(5000);
+  check("following new text to the end leaves the scrollbar hidden", bar() === "", bar());
+  let hide = () => {};
+  const realSetTimeout = setTimeout;
+  setTimeout = (fn, ms) => { if (ms === AGENT_BAR_MS) hide = fn; return 0; };
+  seen(650);
+  setTimeout = realSetTimeout;
+  check("scrolling the history shows its scrollbar", bar() === "moving", bar());
+  hide();
+  check("the scrollbar hides again a moment after scrolling", bar() === "", bar());
+  tx.getBoundingClientRect = () => ({ top: 0, right: 800 });
+  const point = x => { tx.listeners.pointermove.forEach(fn => fn({ clientX: x })); return bar(); };
+  check("pointing near the scrollbar shows it, and pointing at the text does not", [400, 795, 400].map(point).join("|") === "|near|", bar());
+  point(795);
+  tx.listeners.pointerleave.forEach(fn => fn());
+  check("leaving the history hides the scrollbar again", bar() === "", bar());
+  seen(5000);
   agentRender();
   check("a redraw keeps it lit, on its mark and in the list",
     count(jump(), 'class="here" data-agact="jump" data-msg="uy3"') === 1 && count(jump(), 'class="it here" data-agact="jump" data-msg="uy3"') === 1, jump());

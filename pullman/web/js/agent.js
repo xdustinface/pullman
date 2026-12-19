@@ -49,6 +49,10 @@ const AGENT_WORK_EDGE = 2;
 const AGENT_ANSWER_CUT = 1200;
 // How far under the history's top edge a jump puts the reader's message, in pixels.
 const AGENT_JUMP_TOP = 14;
+// How long the history's scrollbar stays in sight after scrolling, in milliseconds, and how near
+// its edge the pointer brings it back, in pixels.
+const AGENT_BAR_MS = 1000;
+const AGENT_BAR_NEAR = 24;
 // How much of a message the list of the reader's messages holds, well past the lines it shows.
 const AGENT_LISTED_MAX = 2000;
 // What started a turn nobody sent: its word on the turn's line, then how a run counts it.
@@ -1464,7 +1468,7 @@ function mountAgentView(host, opts) {
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
-    statusWatch: null, statusChip: null, here: null, over: null,
+    statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
   };
   AGENT_VIEW.inForce = { model: AGENT_VIEW.model, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
@@ -1525,7 +1529,10 @@ function mountAgentView(host, opts) {
   }, "[data-agown]");
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
-  el("agv-tx").addEventListener("scroll", agentLightHere);
+  const tx = el("agv-tx");
+  tx.addEventListener("scroll", agentScrolled);
+  tx.addEventListener("pointermove", ev => tx.classList.toggle("near", ev.clientX > tx.getBoundingClientRect().right - AGENT_BAR_NEAR));
+  tx.addEventListener("pointerleave", () => tx.classList.remove("near"));
   const rail = el("agv-jump"), leave = () => { if (AGENT_VIEW) agentLight(AGENT_VIEW, "over", null); };
   rail.addEventListener("mouseover", agentJumpOver);
   rail.addEventListener("focusin", agentJumpOver);
@@ -1779,12 +1786,28 @@ function agentLight(v, as, id) {
   for (const b of el("agv-jump").querySelectorAll("[data-msg]")) b.classList.toggle(as, b.dataset.msg === id);
 }
 
-/* Lights the message whose exchange is at the top of what is in sight, or the last one at the end. */
+const agentAtEnd = tx => tx.scrollHeight - tx.scrollTop - tx.clientHeight < 2;
+
+/* Shows the history's scrollbar for a moment. Following new text also scrolls, but always to the
+   end, so a scroll that lands there does not bring the scrollbar up. */
+function agentScrolled() {
+  const v = AGENT_VIEW, tx = el("agv-tx");
+  if (!v || !tx) return;
+  agentLightHere();
+  if (agentAtEnd(tx)) return;
+  tx.classList.add("moving");
+  clearTimeout(v.barTimer);
+  v.barTimer = setTimeout(() => tx.classList.remove("moving"), AGENT_BAR_MS);
+}
+
+/* Lights the message whose exchange is at the top of what is in sight, or the last one at the end,
+   where the step down is dimmed. */
 function agentLightHere() {
   const v = AGENT_VIEW, tx = el("agv-tx");
   if (!v || !tx || el("agv-jump").hidden) return;
   const rows = agentMineRows(), off = agentJumpOff();
-  const atEnd = tx.scrollHeight - tx.scrollTop - tx.clientHeight < 2;
+  const atEnd = agentAtEnd(tx);
+  el("agv-jump").classList.toggle("end", atEnd);
   const row = atEnd ? rows.at(-1) : rows.findLast(r => off(r) <= 2) || rows[0];
   agentLight(v, "here", row ? row.dataset.msg : null);
 }
