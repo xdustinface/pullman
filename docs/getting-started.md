@@ -129,7 +129,7 @@ A session is a conversation with a coding agent. The board can display it in a t
 
 Open **Ask** to browse recent questions, or press **⌘K** (Ctrl+K on other platforms) to ask over the current screen. App runner keeps that shortcut for Run a PR. Press Enter to send or Shift+Enter for a new line. Escape closes Quick Ask and leaves the conversation running. **Open in Ask** carries the draft into the tab. All questions in this repo share one conversation.
 
-Use **Follow up** to refer back to an earlier question. **Turn into work** copies just that question and answer into an editable New work prompt. Save it for later or start a separate session. **Full session** shows the agent controls and Fresh chat. An existing terminal session stays in its terminal until you choose **Open in agent view**.
+Use **Follow up** to refer back to an earlier question. **Turn into work** copies just that question and answer into an editable New work prompt. Save it for later or start a separate session. **Full session** shows the agent controls and Fresh chat. An existing terminal session stays in its terminal until you choose **Agent** in the top bar or start a Fresh chat.
 
 In Terminal view, zmx keeps the session alive when you close the board. The terminal opens inside the page. On macOS the board can also open it in an iTerm window. On Linux, name your terminal emulator in `[sessions] terminal` to get the same.
 

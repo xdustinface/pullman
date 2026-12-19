@@ -273,7 +273,7 @@ async function openQuickAsk() {
     if (QUICK_ASK !== pane) return;
     noteSessionView(info.session, info);
     if (info.view !== "agent") {
-      pane.unavailable = "Ask is running in a terminal. Open in Ask and choose Open in agent view for quick questions.";
+      pane.unavailable = "Ask is running in a terminal. Open in Ask and choose Agent in the top bar for quick questions.";
       pane.update(pane.model);
       return;
     }
