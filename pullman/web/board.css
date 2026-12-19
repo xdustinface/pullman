@@ -1055,7 +1055,13 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .filechip .fcicon { flex: none; width: 13px; height: 13px; color: var(--accent); }
 .filechip img { flex: none; width: 24px; height: 16px; border-radius: 3px; object-fit: cover; }
 .fcname { display: inline-flex; align-self: baseline; min-width: 0; white-space: pre; }
-.fcname > :first-child { overflow: hidden; text-overflow: ellipsis; }
+/* Each half is a one-line clamp of its own. WebKit would otherwise count it as a line of the
+   clamped message around the chip, and cut that message too early. */
+.fcname > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+/* Wraps at any character, so the clamp cuts a long name with an ellipsis. */
+.fcname > :first-child { overflow: hidden; white-space: pre-wrap; word-break: break-all; }
+/* A short name has no first half. An empty one would set the baseline and lift the chip. */
+.fcname > :empty { display: none; }
 .fcnote { flex: none; font-size: 11.5px; font-weight: 400; color: var(--mut); font-variant-numeric: tabular-nums; }
 .filechip[data-state="failed"] .fcnote { color: var(--bad); }
 .fcretry { flex: none; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; font-weight: 600; color: var(--accent); cursor: pointer; }
