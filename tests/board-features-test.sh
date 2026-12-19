@@ -2163,9 +2163,9 @@ const rows = () => [...html().matchAll(/class="wrow"[^>]*data-id=.(\w)/g)].map(m
 const groups = () => [...html().matchAll(/data-work-group=.([^>]*?). data-open=.(\w+)[^>]*>[^]*?class=.n.>(\d+)</g)].map(m => m.slice(1).join(":")).join("|") || "none";
 console.log("quiet", rows(), groups(), !/class=.wc [^>]*data-id=.6/.test(html()),
   /class="wrow"[^>]*data-todo="opensession" data-id="6f708192a3b4"/.test(html()));
-press("group", { workGroup: "Merged/done", open: "true" });
+press("group", { workGroup: "stage/Merged/done", open: "true" });
 console.log("quiet folded", rows(), groups());
-press("group", { workGroup: "Merged/done", open: "false" });
+press("group", { workGroup: "stage/Merged/done", open: "false" });
 console.log("quiet shown", rows());
 // Each kind of quiet card in one column, beside the cards that need something.
 const four = STATE.todos.find(t => t.id[0] === "4"), gate = WORK_WAITS[four.id], keptCategories = STATE.todos.map(t => t.category);
@@ -2283,6 +2283,11 @@ console.log("created", cols(), el("work-by").innerHTML.includes('data-work-by="c
 todo("1").pinned = true; renderWork();
 console.log("created pinned", cols());
 todo("1").pinned = false; keepWorkView({ by: "time" });
+press("group", { workGroup: "time/Today/saved", open: "true" });
+console.log("folded opened", groups());
+keepWorkView({ by: "created" });
+console.log("folded created", groups());
+keepWorkView({ by: "time" });
 press("menu", { workMenu: "card", id: "5e6f708192a3" });
 console.log("card menu", [...el("work-menu").innerHTML.matchAll(/data-todo="(\w+)" data-id="5e6f708192a3"/g)].map(m => m[1]).join(" "));
 press("menu", { workMenu: "card", id: "1a2b3c4d5e6f" });
@@ -2346,8 +2351,8 @@ JS
 	expect "stage Planning:1|Building:24|In review:3|Merged:6|Not started:5" "a column per stage, without the empty ones"
 	expect "bar false" "where no card repeats its stage"
 	expect "lost 5 true true" "a card whose session the board could not reconnect to shows in full and says why"
-	expect "quiet 65 Merged/done:true:1|Not started/saved:true:1 true true" "a card with nothing running, asked or open is a row in a group for what is left to do, which opens its session"
-	expect "quiet folded 5 Merged/done:false:1|Not started/saved:true:1" "the heading folds that group's rows away"
+	expect "quiet 65 stage/Merged/done:true:1|stage/Not started/saved:true:1 true true" "a card with nothing running, asked or open is a row in a group for what is left to do, which opens its session"
+	expect "quiet folded 5 stage/Merged/done:false:1|stage/Not started/saved:true:1" "the heading folds that group's rows away"
 	expect "quiet shown 65" "and shows them again"
 	expect "groups part:true:1|saved:true:1|done:false:1 45" "what is unfinished comes first, and Finished starts folded beside other cards"
 	expect "partway true true true true" "a row says where it stopped and what its session said last, with the button that goes on"
@@ -2386,6 +2391,8 @@ JS
 	expect "created Today:5|Yesterday:4|This week:21|This month:6|Older:3 true true created" \
 		"by when they were made, newest first even before a running or asking card, each aged from its making"
 	expect "created pinned Today:5|Yesterday:4|This week:12|This month:6|Older:3" "though a pinned card still leads its column"
+	expect "folded opened time/Today/saved:false:1|time/This week/done:true:1" "a group folds in one view"
+	expect "folded created created/Today/saved:true:1|created/This month/done:true:1" "and stays open in another view's column of the same name"
 	expect "card menu pin rename edit remove" "a card's own menu has the rest of its actions"
 	expect "park menu park pin rename edit whatsleft remove" "and a running card's menu leads with Park"
 	expect "left offered true true" "What's left? is offered for a session with a conversation, not for a card never started or a lost one"

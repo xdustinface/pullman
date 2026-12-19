@@ -268,7 +268,7 @@ const workQuiet = t => !t.pinned && !t.running && !t.session_unknown && !workAsk
 const WORK_GROUPS = { part: "Stopped partway", saved: "Not started", done: "Finished" };
 // The stages whose quiet cards are Stopped partway, and what their rows say.
 const WORK_HALTED = { plan: "At planning", build: "While building" };
-// Whether the reader opened or folded a group, by `column/group`.
+// Whether the reader opened or folded a group, by `view/column/group`.
 const WORK_GROUPS_OPEN = new Map();
 
 const workGroup = t => (WORK_HALTED[workStage(t)] ? "part" : t.session ? "done" : "saved");
@@ -299,10 +299,10 @@ function workRow(t) {
 /* A column's cards: the ones that need something in full, then the quiet ones as rows in a group
    each for what is left to do. Finished starts folded, unless the column holds nothing else. A
    search opens every group, so no match is hidden. */
-function workColumnList(name, cards) {
+function workColumnList(name, cards, category) {
   const full = cards.filter(t => !workQuiet(t)), quiet = cards.filter(workQuiet), searching = !!(el("wq").value || "").trim();
   return full.map(workCard).join("") + Object.entries(WORK_GROUPS).map(([group, title]) => {
-    const rows = quiet.filter(t => workGroup(t) === group), key = `${name}/${group}`;
+    const rows = quiet.filter(t => workGroup(t) === group), key = `${workBy()}/${category || name}/${group}`;
     if (!rows.length) return "";
     const open = searching || (WORK_GROUPS_OPEN.get(key) ?? (group !== "done" || rows.length === cards.length));
     return `<button class="wgroup" data-work-group="${esc(key)}" data-open="${open}" aria-expanded="${open}"${searching ? " disabled" : ""}>`
@@ -407,7 +407,7 @@ function renderWork() {
       : `<span>${esc(name)}</span>`;
     return `<section class="wcol" data-col="${esc(name)}"${category === null ? "" : ` data-drop="${esc(category)}"`}><h3>${head}${
       open ? `<span class="o" title="${open} open pull request${open === 1 ? "" : "s"}">${refIcon("open")}${open}</span>` : ""
-    }<span class="c">${cards.length}</span></h3><div class="list">${workColumnList(name, cards)}</div></section>`;
+    }<span class="c">${cards.length}</span></h3><div class="list">${workColumnList(name, cards, category)}</div></section>`;
   }).join("") || workEmpty(all));
   markLongPrompts(host);
   host.scrollLeft = at;
