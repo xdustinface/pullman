@@ -1577,6 +1577,8 @@ div.agworkh:hover { background: none; }
 .agview .cpstate .hint { flex: none; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .agview .cpnote { flex: 1; min-width: 0; font-size: 11.5px; color: var(--mut); display: flex; gap: 8px; align-items: center; }
 .agview .cpnote > span:not(.chip) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Keeps its space, so the transcript never shifts as the line comes and goes. */
+.agview .cpnote.told > span { visibility: hidden; }
 /* What runs in the background: a count on the status line that opens their list above it. */
 .agview .agtaskpill { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; cursor: pointer;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line2)); border-radius: 999px; background: var(--surf); font: 12px/18px var(--ui); color: var(--ink2); white-space: nowrap; }

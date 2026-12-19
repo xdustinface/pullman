@@ -1448,6 +1448,7 @@ function mountAgentView(host, opts) {
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
+    statusWatch: null, statusChip: null,
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
@@ -1509,6 +1510,7 @@ function mountAgentView(host, opts) {
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
   mountUpnext(AGENT_VIEW);
+  agentWatchStatus(AGENT_VIEW);
   agentEvents(opts.events || []);
   agentFitComposer();
   const box = el("agv-in");
@@ -1547,6 +1549,7 @@ function focusComposer() {
 function closeAgentView() {
   agentUnfollow();
   if (!AGENT_VIEW) return;
+  if (AGENT_VIEW.statusWatch) AGENT_VIEW.statusWatch.disconnect();
   AGENT_VIEW.host.removeEventListener("click", agentClick);
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
   AGENT_VIEW.host.removeEventListener("input", agentOwnInput);
@@ -1702,12 +1705,14 @@ function agentDraw(v) {
   const shown = cp.hidden && !asking;
   cp.hidden = asking;
   if (shown) agentFitComposer();
+  const flow = flowNote(m, spec);
   el("agv-note").innerHTML = asking
     ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
     : reqs.length
     ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
-    : flowNote(m, spec) || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
+    : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
   el("agv-note").innerHTML += agentTasksPill(v);
+  agentFollowStatus(v, !reqs.length && !flow);
   agentDrawTasks(v);
   el("agv-stop").hidden = !busy;
   agentRenderHost(v);
@@ -1751,6 +1756,27 @@ function agentJump(id, by) {
   row.classList.remove("landed");
   void row.offsetWidth;
   row.classList.add("landed");
+}
+
+/* Hides the status line's chip and words while the running turn's line, which says the same, is in view. */
+function agentWatchStatus(v) {
+  if (!window.IntersectionObserver) return;
+  const note = el("agv-note");
+  v.statusWatch = new IntersectionObserver(seen => {
+    const last = seen.filter(x => x.target === v.statusChip).at(-1);
+    if (last) note.classList.toggle("told", last.intersectionRatio >= .5);
+  }, { root: el("agv-tx"), threshold: .5 });
+}
+
+/* Watches the chip on the running turn's line as drawn now. Without one, or unless the status
+   line `repeats` it, the status line shows. */
+function agentFollowStatus(v, repeats) {
+  const chip = repeats ? el("agv-col").querySelector(".agturn.cur > .trow .got > .chip") : null;
+  if (!v.statusWatch || chip === v.statusChip) return;
+  v.statusWatch.disconnect();
+  v.statusChip = chip;
+  if (chip) v.statusWatch.observe(chip);
+  else el("agv-note").classList.remove("told");
 }
 
 /* The status line's count of what runs in the background, which opens their list. */
