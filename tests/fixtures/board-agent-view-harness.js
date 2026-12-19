@@ -789,6 +789,17 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
     opens(3000, "idle") === 3000 - lead && opens(3000, "idle", fake("inner", 4990)) === 3000 - lead, scrolled);
   check("it opens at its end when the report fits, or while a turn runs", opens(4600, "idle") === 4400 && opens(3000, "working") === 4400, scrolled);
   check("it opens at its end when your last message came after the report", opens(3000, "idle", fake("uy3", 3500)) === 4400, scrolled);
+  for (const [what, top, ...events] of [
+    ["at its end when a newer turn failed", 4400, ...woke("e2", 80900, "API down", { status: "failed", error: "API down" })],
+    ["at its end when a newer turn was interrupted", 4400, ...woke("e4", 81100, "Checking.", { status: "interrupted" })],
+    ["at its end when an error came after the report", 4400, E("notice", { level: "error", text: "lost the connection" })],
+    ["at the report when only quiet checks follow", 3000 - lead, ...woke("e7", 81400, "No change.")],
+    ["at its end when starting the agent again failed", 4400, E("state", { state: "exited" }), E("notice", { level: "error", text: "could not start" })]]) {
+    // Each case starts with a new report, so what went wrong in the one before is older than it.
+    const turn = `rep${SEQ}`;
+    agentEvents([...woke(turn, 80800, big), ...events].map(ev => Object.assign(ev, { seq: ++SEQ })));
+    check(`it opens ${what}`, opens(3000, "idle") === top, scrolled);
+  }
   AGENT_VIEW.m.state = stood;
   tx.querySelectorAll = find;
   tx.getBoundingClientRect = rect;

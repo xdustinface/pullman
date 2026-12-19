@@ -2113,13 +2113,16 @@ function agentRelease() {
 }
 
 /* Scrolls to the history's end, or to the first line of its last report when that is too long to
-   show whole and follows the reader's last message. While a turn runs or waits on the reader, the
-   end is what counts. */
+   show whole and follows the reader's last message. The end is what counts while a turn runs or
+   waits on the reader, and when a turn stopped short or logged an error since the last news. */
 function agentShowLatest() {
   const tx = el("agv-tx");
   if (!tx) return;
   tx.scrollTop = tx.scrollHeight;
-  if (AGENT_BUSY.has(AGENT_VIEW.m.state)) return;
+  const { m } = AGENT_VIEW;
+  if (AGENT_BUSY.has(m.state)) return;
+  const since = m.turns.slice(Math.max(0, m.turns.findLastIndex(t => agentNews(t, m))));
+  if (since.some(agentStoppedShort) || agentErrors(since).length || m.held.some(n => n.level === "error")) return;
   const last = [...tx.querySelectorAll(".agrow.rep, .um[data-msg]")].findLast(r => !r.closest(".agturn"));
   if (!last || !last.matches(".agrow.rep")) return;
   const above = agentJumpOff()(last) - AGENT_REPORT_LEAD;
