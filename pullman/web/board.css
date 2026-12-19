@@ -1969,7 +1969,7 @@ div.agworkh:hover { background: none; }
 }
 /* Narrower still, the status line gets a row of its own above the buttons. The count of what
    runs in the background needs that row sooner. */
-@container (max-width: 1250px) {
+@container (max-width: 1350px) {
   .agview .cpbar > .cpstate:has(.agtaskpill) { order: -1; flex-basis: 100%; margin: 0; }
 }
 @container (max-width: 900px) {
