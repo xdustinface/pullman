@@ -1577,10 +1577,11 @@ button.cvpass:hover { background: var(--surf2); }
 .agline.same.open .chev { transform: rotate(90deg); }
 .aglines.in { margin: 0 0 4px 21px; border-left: 1px solid var(--line2); }
 .aglines > .agturn { margin: 4px 0; }
-/* The turns the reader had no part in, between two they wrote in: one dashed line beside the
-   rail, so their own messages and the answers stay the only entries on it. */
+/* Turns the reader had no part in, folded: one dashed line beside the rail for those with a report,
+   a faint one for those without news. */
 .agbtwh { display: flex; align-items: baseline; gap: 9px; width: 100%; padding: 5px 10px; border: 1px dashed var(--line2); border-radius: var(--r-sm); background: none;
   font: inherit; font-size: 12px; line-height: 18px; color: var(--mut); text-align: left; cursor: pointer; }
+.agbtwh.quiet { padding-top: 2px; padding-bottom: 2px; border-color: transparent; }
 .agbtwh:hover { background: var(--surf2); color: var(--ink2); }
 .agbtw.open > .agbtwh .chev { transform: rotate(90deg); }
 .agbtwh .s { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
