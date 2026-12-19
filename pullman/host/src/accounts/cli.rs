@@ -49,10 +49,15 @@ impl Running {
         Self::spawn(call, extra, talk, false, deadline)
     }
 
-    /// Starts `call` as `start` does with `talk`, reading what it writes to stderr as lines of
-    /// its output too, as Python's `stderr=STDOUT`.
-    pub(super) fn start_merged(call: &Call, extra: &[&str], deadline: Instant) -> io::Result<Self> {
-        Self::spawn(call, extra, true, true, deadline)
+    /// Starts `call` as `start` does, reading what it writes to stderr as lines of its output
+    /// too, as Python's `stderr=STDOUT`.
+    pub(super) fn start_merged(
+        call: &Call,
+        extra: &[&str],
+        talk: bool,
+        deadline: Instant,
+    ) -> io::Result<Self> {
+        Self::spawn(call, extra, talk, true, deadline)
     }
 
     fn spawn(
@@ -309,7 +314,7 @@ pub(super) mod tests {
                 cwd: dir.clone(),
             };
             let deadline = Instant::now() + Duration::from_secs(60);
-            let mut running = Running::start_merged(&call, &[], deadline).unwrap();
+            let mut running = Running::start_merged(&call, &[], false, deadline).unwrap();
             assert_eq!(running.output(), Ok("out\nerr".to_string()));
             for _ in 0..2 {
                 assert_eq!(running.succeeded(deadline), Ok(ok));
@@ -335,7 +340,7 @@ pub(super) mod tests {
         let deadline = Instant::now() + Duration::from_secs(60);
         for running in [
             Running::start(&call, &[], false, deadline),
-            Running::start_merged(&call, &[], deadline),
+            Running::start_merged(&call, &[], false, deadline),
         ] {
             assert_eq!(running.unwrap().output(), Ok("out".to_string()));
         }

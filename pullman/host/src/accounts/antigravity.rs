@@ -20,7 +20,7 @@ fn read(started: io::Result<Running>, deadline: Instant) -> Result<(String, Exit
 }
 
 pub(super) fn login(call: &Call, deadline: Instant) -> Result<Login, String> {
-    let started = Running::start_merged(call, &["login", "--status"], deadline);
+    let started = Running::start_merged(call, &["login", "--status"], false, deadline);
     let (out, status) = read(started, deadline)?;
     // A signal counts as a negative code, as in Python.
     let code = status
@@ -67,8 +67,9 @@ pub(super) fn sign_in(call: &Call, browser: &Browser, deadline: Instant) -> Resu
         return Ok(());
     }
     let error = "Google sign-in did not finish";
-    let mut proc = Running::start_merged(call, &["login", "--no-browser"], browser.deadline())
-        .map_err(|_| error)?;
+    let mut proc =
+        Running::start_merged(call, &["login", "--no-browser"], true, browser.deadline())
+            .map_err(|_| error)?;
     let mut shown = false;
     while let Some(line) = browser.next_line(&mut proc)? {
         let url = line.trim();
