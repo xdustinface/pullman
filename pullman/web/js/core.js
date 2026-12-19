@@ -356,14 +356,6 @@ function panelChip(p) {
   return `<span class="chip ${stale ? "warn" : ""} mono"${key}>as of ${ageSpan(p.ts, "", true)} ago</span>`;
 }
 
-/* The app icon's fan of pull request cards, its front card moving to the back over and over.
-   `--at` starts it where the clock says, so a redraw does not jump back to the first card. */
-const FAN_MS = 3000;
-function fan() {
-  const card = `<i><svg viewBox="0 0 16 16"><path d="${REF_STATES.open[2]}"/></svg></i>`;
-  return `<span class="fan" style="--at:-${Date.now() % FAN_MS}ms" aria-hidden="true">${card.repeat(3)}</span>`;
-}
-
 /* What an empty place shows while its data is read. `what` says what is read: `waitBlock`
    for a whole panel, with `more` under it, and `waitLine` within a line of text. */
 const waitBlock = (what, more = "") =>

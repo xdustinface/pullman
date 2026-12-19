@@ -676,6 +676,14 @@
 :root {
   /* The status bar's height, which every full-window view stops above. */
   --sb-h: 36px;
+  --repo-bar-h: 42px;
+
+  /* The app icon keeps its green cards across palettes. */
+  --logo-front: #fafffc;
+  --logo-mid: #84e7ae;
+  --logo-back: #128455;
+  --logo-glyph: #123d2d;
+  --logo-shadow: 0 .06em .12em -.04em #03271f42, inset 0 0 0 1px #10352221;
   --r-sm: 6px;
   --r:    10px;
   --r-lg: 14px;
@@ -820,7 +828,7 @@ button { font: inherit; color: inherit; }
    A tab is one line: the repo as `org/repo` with the org quiet, how much waits for you in it and
    the key that shows it. The open tab is a raised pill, which also holds the button for a window
    of its own. */
-.deck.hosted { --tabs-h: 42px; grid-template-rows: auto auto minmax(0, 1fr); }
+.deck.hosted { --tabs-h: var(--repo-bar-h); grid-template-rows: auto auto minmax(0, 1fr); }
 /* Full width at the window's top edge, so it reads as the window's and not the repo's. */
 .sysbar { display: flex; align-items: center; gap: 2px; min-width: 0; height: var(--tabs-h);
   margin: -10px -10px 0; padding: 0 12px 0 14px;
@@ -2797,7 +2805,20 @@ div.agworkh:hover { background: none; }
 /* Too small to read there. */
 .ghwait.line .fan svg { display: none; }
 .empty { padding: 16px 8px; text-align: center; color: var(--faint); font-size: 11.5px; line-height: 1.5; }
-.boot { display: grid; place-items: center; height: 100vh; color: var(--mut); font-size: 13px; text-align: center; }
+/* The same surface on the host and the first board. Keep it above the status bar
+   until the first snapshot, with room for the repo tabs only on a board switch. */
+.boot { position: fixed; inset: 0; z-index: 49; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; padding: 20px 16px 5vh; text-align: center; color: var(--mut);
+  background: radial-gradient(ellipse 55% 70% at 50% 40%, var(--surf2), transparent), var(--bg); }
+.boot .fan { font-size: 145px; --front: var(--logo-front); --mid: var(--logo-mid);
+  --back: var(--logo-back); --glyph: var(--logo-glyph); }
+.boot .fan i { box-shadow: var(--logo-shadow); }
+.boot strong { margin-top: 6px; color: var(--ink); font: 680 clamp(42px, 6vw, 60px)/1.1 var(--disp); letter-spacing: -.055em; }
+.boot.opening { background: var(--bg); }
+.boot.opening .fan { font-size: 83px; }
+.boot.opening p { margin: 10px 0 0; font-size: 15px; color: var(--ink2); overflow-wrap: anywhere; }
+.deck.hosted > .boot, body:has(.deck.hosted:not([hidden])) > .boot.opening { top: var(--repo-bar-h); }
+.deck.starting > :not(.sysbar, .boot, #repo-menu), .deck.starting #settingsbtn { display: none; }
 
 /* Anchored to the visual viewport, because a magnified view scrolls the band, and
    every other warning with it, off the top. */

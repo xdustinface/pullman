@@ -4078,6 +4078,101 @@ fi
     && pass "and no script names a route from the root" \
     || fail "a script names a route from the root: $(grep -nE "[\"'\`]/api/" "$PKG"/web/js/*.js | grep -vE ':[0-9]+:\s*(//|/\*|\*)' | head -1)"
 
+section "one launch splash through to the first board, then a smaller one on a tab"
+OUT=$(page_js - --search 'b/rocket/?launch=1&pin=night#pr=42' 2>&1 <<'JS'
+const box = el("boot");
+console.log("home", box.children[0].textContent, box.classList.contains("opening"), box.innerHTML.includes('class="fan"'),
+  location.search, location.hash);
+let reads = 0;
+fetchWithin = async () => ({ ok: true, json: async () => ({ boards: [
+  { name: "other", running: true }, { name: "rocket", running: ++reads === 2 },
+] }) });
+setTimeout = fn => fn();
+location = { reload() { console.log("ready", reads); } };
+(async () => {
+  await waitForBoard(box, "rocket");
+  const now = Date.now();
+  Date.now = () => now + reads++ * 91000;
+  await waitForBoard(box, "rocket");
+  console.log("timeout", box.textContent.includes("Reload"), box.textContent.includes(".host/rocket.log"));
+})();
+JS
+)
+if [ "$OUT" = "home Pullman false true ?pin=night #pr=42
+ready 2
+timeout true true" ]; then
+    pass "launch names only Pullman, keeps the view, waits for the chosen repo and explains a timeout"
+else
+    fail "launch splash: $OUT"
+fi
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+setInterval = () => 0;
+readBoards = readAccounts = readMachine = () => {};
+el("deck").hidden = true;
+startSysbar();
+console.log("tab", el("boot").children[0].textContent, el("deck").hidden, el("sysbar").hidden);
+HOST_BOARDS = [{name: "rocket", running: true}, {name: "slow", repo: "acme/slow", running: false}, {name: "fast", running: true}];
+let finish;
+fetchWithin = () => new Promise(resolve => { finish = resolve; });
+location = { href: "" };
+(async () => {
+  const wait = openRepo("slow");
+  console.log("start", el("switching").hidden, el("switching").children[0].textContent);
+  openRepo("fast");
+  HOST_BOARDS[1].running = true;
+  finish({ ok: true });
+  await wait;
+  console.log("end", location.href, el("switching").hidden);
+  HOST_BOARDS[1].running = false;
+  const first = openRepo("slow", "pr=1");
+  returnToBoard();
+  const again = openRepo("slow", "pr=2");
+  openRepo("slow", "pr=3");
+  openRepo("slow");
+  HOST_BOARDS[1].running = true;
+  finish({ ok: true });
+  await Promise.all([first, again]);
+  console.log("again", location.href, el("switching").hidden);
+  HOST_BOARDS[1].running = false;
+  location.href = "kept";
+  const win = { location: { href: "about:blank" }, focus() {} };
+  open = () => win;
+  const tab = openRepo("slow");
+  const pop = popOut("slow");
+  console.log("popping", el("switching").hidden);
+  HOST_BOARDS[1].running = true;
+  finish({ ok: true });
+  await Promise.all([tab, pop]);
+  console.log("popped", location.href, win.location.href);
+  HOST_BOARDS[1].running = false;
+  win.location.href = "about:blank";
+  const popFirst = popOut("slow", "pr=1");
+  const tabAfter = openRepo("slow", "pr=2");
+  console.log("tab after", el("switching").hidden);
+  HOST_BOARDS[1].running = true;
+  finish({ ok: true });
+  await Promise.all([popFirst, tabAfter]);
+  console.log("popped", location.href, win.location.href);
+  STATE = makeFixture(false);
+  render();
+  console.log("drawn", el("boot").hidden, el("deck").classList.contains("starting"));
+})();
+JS
+)
+if [ "$OUT" = "tab Opening rocket false false
+start false Opening acme/slow
+end /b/fast/ true
+again /b/slow/#pr=3 true
+popping true
+popped kept /b/slow/?window=pinned
+tab after true
+popped kept /b/slow/?window=pinned#pr=2
+drawn true false" ]; then
+    pass "tabs stay available, neither a slower repo nor one popped out takes the switch, a repeat click's view wins and the first render clears the splash"
+else
+    fail "first board visit: $OUT"
+fi
+
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
@@ -4547,6 +4642,15 @@ const settle = () => new Promise(r => setTimeout(r, 0));
   }
   await settle();
   console.log("calls", calls.join(" | "));
+  if (!PINNED) {
+    calls.length = 0;
+    listed[2].running = false;
+    await readBoards();
+    const pop = popOut("sandbox");
+    await Promise.all([pop, openRepo("sandbox", "pr=5")]);
+    await settle();
+    console.log("popping", calls.filter(c => c !== "popped_repos").join(" | "));
+  }
   console.log("opened", opened.length, JSON.stringify(location.href));
 })();
 '
@@ -4558,6 +4662,8 @@ expect_bar 'started popped_repos | show_repo {"name":"sandbox","hash":""}' \
     "it asks the app to show that repo's page, once a stopped one runs"
 expect_bar 'calls pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
+expect_bar 'popping pop_out {"name":"sandbox","hash":"pr=5"}' \
+    "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"
 expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar 'calls popped_repos | show_repo {"name":"sandbox","hash":"pr=3"}' \
@@ -4585,7 +4691,9 @@ const own = { pulls: [], todos: [], project: { trunk: "main" }, features: {}, no
 const wflow = WFLOW;
 (async () => {
   await readBoards();
-  console.log("waits", REPO_NEEDS.size, REPO_READS.size);
+  const card = name => tabCardHTML(barOrder().find(b => b.name === name));
+  console.log("waits", REPO_NEEDS.size, REPO_READS.size, card("acme-web").includes("<p>Its board has not answered yet.</p>"),
+    card("acme-web").includes("Nothing is going on."));
   STATE = own;
   await readBoards();
   const rows = otherRepoNeeds();
@@ -4597,7 +4705,6 @@ const wflow = WFLOW;
   console.log("asked", html.includes("Is an empty cursor the first page, or an error?"));
   console.log("aged", html.includes(">6m<"), html.includes(">41m<"));
   console.log("count", JSON.stringify(needCount("cursors")), JSON.stringify(needCount("sandbox")));
-  const card = name => tabCardHTML(barOrder().find(b => b.name === name));
   const busy = card("acme-web");
   console.log("card", busy.includes("<b><span class=\"org\">acme/</span><span class=\"nm\">acme-web</span></b>"),
     busy.indexOf("Questions to answer") > 0 && busy.indexOf("Questions to answer") < busy.indexOf("Working<span class=\"c\">1</span>"));
@@ -4630,7 +4737,7 @@ expect_bar "labelled false" "a row carries no repo tag, since its repo's section
 expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the work session that asks"
 expect_bar "asked true" "with what it asks"
 expect_bar "aged true true" "and how long it has waited, by this page's clock"
-expect_bar "waits 0 3" "another repo's asks wait for this page's own snapshot, whose clock their ages use"
+expect_bar "waits 0 3 true false" "another repo's asks wait for this page's own snapshot, whose clock their ages use, and its card never calls it quiet before"
 expect_bar 'count {"n":1,"stopped":true,"working":0} {"n":0,"stopped":false,"working":0}' "the bar counts each repo's asks, and marks one that stopped a session"
 expect_bar "card true true" "a tab's card names the repo, then lists its asks as Needs you does, then its sessions at work"
 expect_bar "working true true true false" "a working session's row shows what it last said and opens its repo on that session, and one that asks is not listed as working"
@@ -5024,7 +5131,8 @@ expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
 grep -qF '.runner { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h) - var(--tabs-h));' "$PKG/web/board.css" &&
-    grep -qF '.deck.hosted { --tabs-h: 42px;' "$PKG/web/board.css" &&
+    grep -qF -- '--repo-bar-h: 42px;' "$PKG/web/board.css" &&
+    grep -qF '.deck.hosted { --tabs-h: var(--repo-bar-h);' "$PKG/web/board.css" &&
     grep -qF 'height: var(--tabs-h);' "$PKG/web/board.css" &&
     pass "a view opens under the tabs, which keep their place" ||
     fail "a view covers the repo tabs"

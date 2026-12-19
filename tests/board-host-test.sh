@@ -173,7 +173,12 @@ print("unknown", call("GET", "/b/nope/api/state")[0], call("GET", "/nope")[0])
 print("stopped api", call("GET", "/b/stopped/api/state")[0])
 print("start form", call("POST", "/host/api/start", b"name=stopped", {"Content-Type": "application/x-www-form-urlencoded"})[0])
 status, headers, raw = call("GET", "/b/stopped/", headers={"Accept": "text/html"})
-print("starting", status, headers.get("Refresh"), b"Starting the stopped board" in raw, b"class=hostpage" in raw)
+print("starting", status, headers.get("Refresh"), b"id=boot" in raw, b"src=/host/launch.js" in raw,
+      "connect-src 'self'" in headers.get("Content-Security-Policy", ""), call("GET", "/host/launch.js")[0])
+html = {"Accept": "text/html"}
+views = [call("GET", f"/b/stopped/?{query}", headers=html) for query in ("needs=all", "window=pinned")]
+print("starting views", [(status, b"data-starting" in raw) for status, _, raw in views],
+      call("GET", "/b/stopped/api/state?x=1", headers=html)[0])
 print("again", *body("/host/api/start", body=b'{"name": "stopped"}'), pathlib.Path(os.environ["T"], "started").exists())
 print("running start", *body("/host/api/start", body=b'{"name": "rocket"}'))
 
@@ -186,6 +191,8 @@ print("hidden list", [(b["name"], b["hidden"]) for b in body("/host/api/boards")
 print("hidden file", json.loads((state.state_root() / ".host" / "hidden.json").read_text()))
 status, headers, raw = call("GET", "/", headers={"Accept": "text/html"})
 print("hidden home", status, headers.get("Location"))
+status, _, raw = call("GET", headers["Location"], headers={"Accept": "text/html"})
+print("cold home", status, b"data-starting" in raw)
 for name in ("older", "stopped"):
     hide(name, True, headers={"Origin": base})
 status, headers, raw = call("GET", "/", headers={"Accept": "text/html"})
@@ -206,7 +213,6 @@ print("order file", json.loads((state.state_root() / ".host" / "order.json").rea
 machine = pathlib.Path(os.environ["HOME"], ".config", "pullman", "machine.toml")
 machine.parent.mkdir(parents=True, exist_ok=True)
 machine.write_text("[desktop]\nonly = true\n")
-html = {"Accept": "text/html"}
 status, headers, raw = call("GET", "/b/rocket/", headers=html)
 print("desktop only", status, b"set to open only in the desktop app" in raw, b"class=hostpage" in raw,
       b"~/.config/pullman/machine.toml" in raw)
@@ -262,21 +268,23 @@ expect "cookie 200" "and the cookie lets the browser in from then on"
 expect "wrong query token 200 None" "a wrong token in the address is never swapped for the cookie"
 expect "bad host 403" "a request naming another host is refused"
 expect "bad origin 403" "a POST from another site's page is refused"
-expect "home 302 /b/rocket/" "the host opens on the first running board"
+expect "home 302 /b/rocket/?launch=1" "the host opens on the first running board"
 expect "unknown 404 404" "a board or route it does not know is a 404"
 expect "stopped api 503" "a stopped board's routes say it is not running"
 expect "start form 415" "a board can only be started by a JSON POST, which a page elsewhere cannot send"
-expect "starting 202 2 True True" "opening a stopped board's page starts it, and the page reloads until it answers"
+expect "starting 202 None True True True 200" "a stopped board uses the launch script to wait without a timed page refresh"
+expect "starting views [(202, True), (202, True)] 503" "its page starts it whatever view the address names, and its routes never do"
 expect "again 202 {'ok': True, 'running': False} False" "a board still coming up is not started twice"
 expect "running start 200 {'ok': True, 'running': True}" "starting a running board does nothing"
 expect "hide refused 403 415 404" "a repo is hidden only by a JSON POST from the host's page, and only one that ran here"
 expect "hide 200" "the page can hide a repo from the bar"
 expect "hidden list [('asleep', True), ('older', False), ('rocket', True), ('stopped', False)]" "the host's list still names it, marked hidden"
 expect "hidden file {'hidden': ['asleep', 'rocket']}" "the hidden names are kept in a file of the host's own"
-expect "hidden home 302 /b/stopped/" "with no running repo on the bar, the host opens on the one that started last"
+expect "hidden home 302 /b/stopped/?launch=1" "with no running repo on the bar, the host opens on the one that started last"
+expect "cold home 202 True" "following the home redirect reaches the splash when no board runs"
 expect "all hidden 200 True True True" "with every repo hidden it links them all"
 expect "hidden page 200" "a hidden repo still answers at its own address"
-expect "show 200 /b/rocket/" "showing it again puts it back"
+expect "show 200 /b/rocket/?launch=1" "showing it again puts it back"
 expect "order refused 403 415" "the bar's order is set only by a JSON POST from the host's page"
 expect "order 200 ['stopped', 'rocket', 'asleep', 'older']" "the repos come in the order kept for the bar, any other after them by name"
 expect "order file {'order': ['stopped', 'rocket']}" "which the host keeps in a file of its own"
