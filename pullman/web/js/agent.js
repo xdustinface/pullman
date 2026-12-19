@@ -1983,6 +1983,7 @@ function mountAgentSession(session) {
   mountAgentView(host, { session, agent: info.agent, model, mode: info.mode,
     events: FIXTURE && session === sessionNames().ask ? ASK_FIXTURE : [],
     models: agentModels(info.agent, info.model) });
+  coverMove(session);
   labelViewSwitch();
   agentFollow(AGENT_VIEW);
 }
@@ -2093,16 +2094,22 @@ function clearMoveWait() {
   el("pv-term").classList.remove("moving");
 }
 
+/* Covers the old view of `session` with a loader while the board moves the session. */
+function coverMove(session) {
+  if (!VIEW_MOVES.has(session)) return;
+  // Keys typed now must not reach the process that is ending.
+  if (document.activeElement) document.activeElement.blur();
+  drawMoveWait(VIEW_MOVES.get(session));
+  el("pv-term").classList.add("moving");
+}
+
 /* Shows the move of the shown `session` to `view` before the board has answered it. The old
    view stays mounted under the loader, for a move the board refuses. */
 function showMove(session, view) {
   VIEW_MOVES.set(session, view);
   if (shownSession() !== session) return;
   if (PR_TAB !== "session") showPRTab("session");
-  // Keys typed now must not reach the process that is ending.
-  if (document.activeElement) document.activeElement.blur();
-  drawMoveWait(view);
-  el("pv-term").classList.add("moving");
+  coverMove(session);
   labelViewSwitch();
 }
 

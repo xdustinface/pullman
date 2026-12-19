@@ -270,6 +270,17 @@ agentEvents = list => { draws++; drawEvents(list); };
   TERM_SESSION = "rocket-pr-8";
   labelViewSwitch();
   check("a session opened mid-move has no loader of the other's", !waits().length && !button.disabled, [waits(), button.disabled]);
+  mountTerminal("rocket-pr-7", true);
+  check("going back mid-move covers the old view again", AGENT_VIEW.session === "rocket-pr-7"
+    && JSON.stringify(waits()) === '["Opening the terminal"]' && pane.classList.contains("moving") && button.disabled, [waits(), pane.className, button.disabled]);
+  tellBoard({ ok: false, status: 409, body: { error: "the session is busy" } });
+  await move;
+  check("a move refused after going back uncovers the old view", AGENT_VIEW.session === "rocket-pr-7"
+    && !waits().length && !pane.classList.contains("moving") && !button.disabled, [waits(), pane.className, button.disabled]);
+  tellBoard = holdAnswer();
+  move = switchView("rocket-pr-7", "terminal");
+  closeTerminal();
+  TERM_SESSION = "rocket-pr-8";
   tellBoard({ ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "terminal" } });
   await move;
   check("the move that ends then leaves the open session alone", TERM_SESSION === "rocket-pr-8" && !waits().length && !VIEW_MOVES.size, [TERM_SESSION, waits()]);

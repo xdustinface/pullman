@@ -433,6 +433,7 @@ function mountTerminal(session, force) {
   // since a fresh pty replays only what the session still holds. Awaited before
   // attaching, so live bytes land after the history.
   termOpenHold(host);
+  coverMove(session);
   fillTermHistory(session).then(() => {
     if (TERM_SESSION === session && TERM) attachTermStream(session, host);
   });
