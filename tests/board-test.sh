@@ -5597,6 +5597,8 @@ taken = {**many, "8": {**many["8"], "branch": "fix/a-thing"}}
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=fix/a-thing\ntopic=t\n")
 if links(work.pr, taken, spans) != ["8", "10", "9", "7"]:
     raise SystemExit(f"a pull request another session opened must be linked by its branch: {links(work.pr, taken, spans)}")
+if links(work.pr, {"8": {**taken["8"], "fork": True}}, {}):
+    raise SystemExit("a fork's pull request must not be linked by a branch name it shares")
 (labels.LABELS_DIR / "conv-work").unlink()
 if links(work.pr, many, {"9": [[100.0, 105.0]], "42": [[1.0, 2.0]]}):
     raise SystemExit("a pull request created at another time, or not on the board, must not be linked")
