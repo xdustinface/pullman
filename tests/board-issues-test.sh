@@ -458,7 +458,7 @@ echo "$out" | contains -xF "comment (200, [('comment', '5', 'hi')]) (400, [])" &
     pass "a comment is posted, an empty one refused" || fail "comment: $out"
 
 echo
-echo "== the work card =="
+echo "== the task card =="
 
 out=$(PYTHONPATH="$BOARD" PULLMAN_T="$(mktemp -d)" python3 - <<'PYSRC'
 import os

@@ -243,7 +243,7 @@ document.addEventListener("click", ev => {
   const deck = ev.target.closest("[data-deck]");
   if (deck) { showBoard(); showDeck(deck.dataset.deck); return; }
   if (filterClick(ev) || workClick(ev) || issueClick(ev) || pullsClick(ev)) return;
-  // A link in a work card's ask opens that link, not the session.
+  // A link in a task card's ask opens that link, not the session.
   const td = ev.target.closest("[data-todo]");
   if (td && !ev.target.closest("a[href]")) {
     todoAction(td.dataset.todo, td.dataset.id);

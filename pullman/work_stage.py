@@ -1,4 +1,4 @@
-"""How far a work card is: planning, building, in review or merged.
+"""How far a task card is: planning, building, in review or merged.
 
 A pull request is a fact and wins. What the session stamped with `pullman stamp` fills in
 what nothing else shows, mostly the planning before a branch exists.
@@ -12,7 +12,7 @@ from pathlib import Path
 from . import workflow
 from .providers import UnreadableState, pid_alive, read_state
 
-# In the workflow directory, one file per work card, since the sessions write them themselves.
+# In the workflow directory, one file per task card, since the sessions write them themselves.
 STAMPS = "stamps"
 PLAN_PHASES = ("planning", "awaiting-approval")
 BUILD_PHASES = ("implementing", "pushing")
@@ -31,7 +31,7 @@ def stamped(card_id: str) -> dict:
 
 
 def prune(reachable_cards: set[str]) -> None:
-    """Deletes the stamps of work cards not in `reachable_cards` (`todos.remembered_ids`)."""
+    """Deletes the stamps of task cards not in `reachable_cards` (`todos.remembered_ids`)."""
     for path in (workflow.directory() / STAMPS).glob("*.json"):
         if path.stem not in reachable_cards:
             with contextlib.suppress(OSError):

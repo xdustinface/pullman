@@ -334,7 +334,7 @@ expect "unknown 400 True" "and the refusal lists the configured buttons with the
 expect "unset 404 None" "an action with no command is refused before anything is typed"
 expect "unknown base 409 None" "a template naming a branch the board has not read is refused rather than typed half-filled"
 expect "open None" "the plain Claude button needs no command"
-expect "work '/pr ' /pr ship the search page | True None | started — /pr is planning" "new work launches Claude on the configured prefix and the prompt, typing nothing"
+expect "work '/pr ' /pr ship the search page | True None | started — /pr is planning" "a new task launches Claude on the configured prefix and the prompt, typing nothing"
 expect "work None ship the search page | True None | started — Claude has the prompt" "and with no prefix the prompt goes in verbatim"
 expect "codex review \$check 7 restarted" "with a Codex model, Review calls the same skill the way Codex does"
 expect "codex fix \$fix True" "Fix goes into the Codex session the review started"
@@ -741,8 +741,8 @@ expect "night the board stays night night" "a mode is stored with the board"
 expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
 expect "palette theme saved False" "and so is the default palette"
 expect "retired pullman" "a stored palette the board no longer has shows the default"
-expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Work tab shows is stored, its stages by default"
-expect "page parts True" "the board accepts every card part the Work tab offers"
+expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Tasks tab shows is stored, its stages by default"
+expect "page parts True" "the board accepts every card part the Tasks tab offers"
 expect "retired {'by': 'time', 'show': {'said': False}} saved {'by': 'time', 'show': {}}" \
 	"a view naming a part the card no longer has keeps its other parts, stored or sent"
 expect "queue view {'show': {}} {'show': {'said': True}}" "what the merge queue's cards show is stored"
@@ -750,7 +750,7 @@ expect "queue parts True" "the board accepts every card part the merge queue off
 expect "keys ['mod+shift+enter', 'meta+w', 'f5', 'alt+,']" "a shortcut is stored in one spelling, its modifiers in order"
 expect "bad keys [None, None, None, None, None, None, None]" "a bare key, a Ctrl letter the terminal needs and a malformed key are refused"
 expect "stored {'ask': 'meta+j'}" "a moved shortcut is stored"
-[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 11 ] && pass "an unknown mode, palette, command, key, Work column or card part is refused" || fail "setting refusals: $OUT"
+[ "$(printf '%s\n' "$OUT" | grep -c '^refused setting$')" = 11 ] && pass "an unknown mode, palette, command, key, Task column or card part is refused" || fail "setting refusals: $OUT"
 expect "kept {'ask': 'meta+j'}" "and a refusal leaves what was stored"
 expect "cleared ['model']" "every setter writes through one store, so clearing the shortcuts keeps the model"
 expect "snapshot day pullman {} sonnet acceptEdits" "the snapshot carries the mode, the palette, the shortcuts and the config's fallbacks"
@@ -964,7 +964,7 @@ JS
 		"the PR view's bar marks the pull request open, draft, merged or closed in GitHub's colours"
 	expect "checks tab checks true true" "the Checks tab lists the checks under a summary, grouped by workflow"
 	expect "number #412 true" "a pull request's number is drawn as a reference, after its title"
-	expect "work tabs true session true false" "a work session has no tabs and no pull request actions in its bar, and its label stays a label"
+	expect "work tabs true session true false" "a task session has no tabs and no pull request actions in its bar, and its label stays a label"
 	expect 'past Hide earlier (1) data-past="review"' "and its replaced conversations get no Bring back, which no action could serve"
 	expect "typed true true Types /merge 412 | Runs make gate in the branch's worktree" "and each one says the command it types or runs"
 	expect "deck false false true false /pr false" "the machine panel, merge queue, work prefix command and demo switch are all drawn"
@@ -977,7 +977,7 @@ JS
 	expect "states stage park | dismiss park | dismiss park | park | stage park" "and a finished pull request there still has Remove"
 	expect "deck true false true true none false" "the machine summary and work prefix command are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
-	expect "deck false true false true none false" "a board with no merge queue shows Work in its place"
+	expect "deck false true false true none false" "a board with no merge queue shows Tasks in its place"
 
 	OUT=$(page_js - --search '?fixture=1&verdict=checks' 2>&1 <<'JS'
 STATE = makeFixture(false);
@@ -1241,7 +1241,7 @@ expect "fix /fix" "Fix types /fix"
 expect "rebase /rebase dev" "Rebase types /rebase onto the PR's base, dev"
 expect "merge /merge 7" "Merge types /merge with the PR number"
 expect "converge /converge" "Converge types /converge"
-expect "work '/pr ' gate just gate" "new work runs through /pr and Run gate runs just gate"
+expect "work '/pr ' gate just gate" "a new task runs through /pr and Run gate runs just gate"
 expect "hooks ('verified', None)" "a hooks artifact from the gate verifies"
 expect "hooks pushed ('unverified', None)" "one recorded by a push does not"
 expect "ios fast ('verified', 'fast')" "a fast ios pass on a tree that needs no more verifies, as a fast tier"
@@ -1879,7 +1879,7 @@ JS
 	expect 'asking true false ""' "before the first answer the tab shows it is asking, not that nothing waits"
 	expect "review failed false false true" "a first answer that failed shows its error, without the wait or a claim"
 	expect 'queue asking true true true ""' "so does the merge queue, with no column called empty and no count"
-	expect "known true" "while a work card that needs you still shows"
+	expect "known true" "while a task card that needs you still shows"
 	expect "other repos true" "and so do the asks of the other repos on its host"
 	expect 'no claim ""' "and without one, Needs you does not say nothing needs you"
 	expect "queue failed false true true" "a failed first read ends the wait, shows its error and still calls no column empty"
@@ -2025,7 +2025,7 @@ showDeck("work");
 console.log("work", (el("work").innerHTML.match(/class="wc ask"/g) || []).length, el("panel-mq").hidden, el("panel-work").hidden);
 for (const query of ["slow queries", "changelog into the docs"]) {
   el("mqq").value = query; renderMergeQueue();
-  console.log("search", query, /work card under Needs you/.test(el("b-ready").innerHTML), /asking GitHub/.test(el("b-ready").innerHTML));
+  console.log("search", query, /task under Needs you/.test(el("b-ready").innerHTML), /asking GitHub/.test(el("b-ready").innerHTML));
 }
 el("mqq").value = ""; renderMergeQueue();
 WORK_CARDS = api.work_cards;
@@ -2112,15 +2112,15 @@ JS
 	expect "words Grant permissions · needs &lt;net&gt;" "a grant says why it is asked"
 	expect "words Rebase <strong>first</strong>?+2 more" "a question is its asking sentence, with the others counted"
 	expect "words Its session stopped on a menu, an approval or a question." "a terminal's menu keeps the general words"
-	expect 'line <b class="t-warn">Approve a command:</b> Run it' "a work card in Work says it too, in place of what the session said last"
+	expect 'line <b class="t-warn">Approve a command:</b> Run it' "a task card in Tasks says it too, in place of what the session said last"
 	expect "left false" "a pull request in Needs you is not drawn in its own column too"
 	expect "idle true false" "a session at rest with nothing asked keeps its column with a quiet idle chip, not the waiting tint"
 	expect "choose true true false 3" \
-		"a menu in a work session folded into the card opens that work session, which the pull request's own sessions leave out"
-	expect "work 2 true false" "a work card waiting on the reader is marked in Work too, which shows in the merge queue's place"
-	expect "search slow queries true false" "a search that finds only a work card waiting on the reader points at Needs you"
-	expect "search changelog into the docs false true" "and one that finds a card only the Work tab draws asks GitHub"
-	expect "stages none|none|At rest|Not started" "a work card draws no stage, and a quiet one's row says its state, since its merged count says Merged"
+		"a menu in a task session folded into the card opens that task session, which the pull request's own sessions leave out"
+	expect "work 2 true false" "a task card waiting on the reader is marked in Tasks too, which shows in the merge queue's place"
+	expect "search slow queries true false" "a search that finds only a task card waiting on the reader points at Needs you"
+	expect "search changelog into the docs false true" "and one that finds a card only the Tasks tab draws asks GitHub"
+	expect "stages none|none|At rest|Not started" "a task card draws no stage, and a quiet one's row says its state, since its merged count says Merged"
 	expect "state warn:Plan waits for you|idle:Idle" "and its state line says what its session is doing before the stage"
 	expect "folded none true" "its finished pull requests are one line of counts"
 	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"
@@ -2136,9 +2136,9 @@ JS
 	expect "empty true 0" "with nothing waiting the column says so"
 fi
 
-section "the Work tab puts every work card in a column"
+section "the Tasks tab puts every task card in a column"
 
-if have node "the Work tab cannot be drawn"; then
+if have node "the Tasks tab cannot be drawn"; then
 	OUT=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
 STATE = makeFixture(false);
 poll = async () => {};
@@ -2309,7 +2309,7 @@ console.log("sheet", el("todo-category-chip").hidden);
 setBoardSetting("categories", [{ id: "a1b2c3", name: "Billing", note: "" }], renderWork); renderTodoCategory();
 console.log("sheet", el("todo-category-chip").hidden, el("todo-category").innerHTML.replace(/<[^>]*>/g, "|"));
 STATE.todos = []; renderWork();
-console.log("none", html().includes("No work in flight"));
+console.log("none", html().includes("No tasks yet"));
 askCategories = async action => {
   if (action !== "suggest") return null;
   setBoardSetting("categories", [...workCategories(), { id: "b2c3d4", name: "Mine", note: "" }], renderWork);

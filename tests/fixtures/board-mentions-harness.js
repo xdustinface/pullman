@@ -160,7 +160,7 @@ fetchWithin = async url => {
 
   asked = [];
   const rowHover = pr => workPRRow(pr).match(/ (?:data-ref|title)="[^"]*"/g);
-  check("a work card's pull request line opens the popup, so it holds no tooltip",
+  check("a task card's pull request line opens the popup, so it holds no tooltip",
     rowHover({ number: 96, title: "t", state: "merged" }), [' data-ref="acme/rocket#96"']);
   workPRRow({ number: 95, title: "t", state: "closed" });
   draw("acme/rocket#96", "acme/rocket#95");
@@ -182,7 +182,7 @@ fetchWithin = async url => {
   STATE.features.github = false;
   await paintRefs();
   check("a hidden page or a board without GitHub asks nothing", asked, []);
-  check("and a work card's line keeps its plain tooltip there",
+  check("and a task card's line keeps its plain tooltip there",
     rowHover({ number: 94, title: "fix: <b>", state: "open" }), [' title="#94 fix: &lt;b&gt;"']);
 
   // -- the popup --------------------------------------------------------------------------

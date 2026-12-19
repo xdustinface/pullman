@@ -1,4 +1,4 @@
-"""Reads what each work card's sessions did from their transcripts: the pull requests they
+"""Reads what each task card's sessions did from their transcripts: the pull requests they
 opened, the messages the person sent them and the files they edited.
 
 A command counts when it runs `gh pr create` and its output names a pull request. `created`
@@ -47,7 +47,7 @@ def opened_by(card: dict, by_pr: dict[str, dict]) -> list[str]:
 
 
 def scan(repo: str | None) -> dict[str, dict[str, list]]:
-    """Returns, per work card id, each number its commands named and when those commands ran.
+    """Returns, per task card id, each number its commands named and when those commands ran.
 
     Only what the transcripts gained since the last scan is read. Without a `repo` no pull
     request is looked for, and the messages and files are still counted. Raises
@@ -92,7 +92,7 @@ def created(cids: list[str], repo: str) -> dict[str, list]:
     """Returns each number these conversations' commands created in `repo`, as `scan` does.
 
     Issues count too. The transcripts are read whole and nothing is stored, so it also answers
-    for a conversation no work card holds.
+    for a conversation no task card holds.
     """
     card = {"prs": {}, "threads": [], "read": {}, "calls": {}}
     card |= {"turns": 0, "files": [], "answered_at": 0}
@@ -102,7 +102,7 @@ def created(cids: list[str], repo: str) -> dict[str, list]:
 
 
 def counts() -> dict[str, dict[str, float]]:
-    """Returns the `turns`, `files` and `answered_at` of the last scan, per work card id.
+    """Returns the `turns`, `files` and `answered_at` of the last scan, per task card id.
 
     Those are the messages the person sent the card's sessions, the files they edited without
     their subagents, and when the person last answered them, 0 for never. Raises

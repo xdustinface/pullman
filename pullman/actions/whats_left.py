@@ -48,7 +48,7 @@ _HELD: dict[str, list[dict]] = {}
 
 
 def check_card(card_id: object, github=None) -> dict:
-    """Returns `check` of the conversations a work card's session had, replaced ones included."""
+    """Returns `check` of the conversations a task card's session had, replaced ones included."""
     if not any(card["id"] == card_id for card in todos.load()):
         raise ActionError("that card is not on the board any more", 404)
     cid = workflow.claude_id(card_id, sessions.WORK_KIND)

@@ -8,14 +8,14 @@
 // The board stores only the bindings moved off these defaults, and `settings.SHORTCUTS`
 // lists the same ids. A `field` command answers only inside its own text box.
 const KEYMAP = [
-  { id: "ask", label: "Ask a question", where: "Anywhere", keys: "mod+k" },
+  { id: "ask", label: "Quick chat", where: "Anywhere", keys: "mod+k" },
   { id: "runpr", label: "Run a PR", where: "App runner", keys: "mod+k", shares: "ask" },
-  { id: "new", label: "New work prompt", where: "Anywhere", keys: "mod+n" },
+  { id: "new", label: "New task", where: "Anywhere", keys: "mod+n" },
   { id: "close", label: "Close the open view", where: "Anywhere", keys: "meta+w",
     note: "Ctrl-W stays with the terminal, where it deletes a word." },
   { id: "undo", label: "Put back the last removed card", where: "Board", keys: "meta+z" },
-  { id: "start", label: "Save and start", where: "New work prompt", keys: "mod+enter", field: true },
-  { id: "save", label: "Save without starting", where: "New work prompt", keys: "mod+shift+enter", field: true },
+  { id: "start", label: "Save and start", where: "New task", keys: "mod+enter", field: true },
+  { id: "save", label: "Save without starting", where: "New task", keys: "mod+shift+enter", field: true },
   { id: "queue", label: "Add to the session's queue", where: "PR view", keys: "mod+enter", field: true },
   { id: "settings", label: "Open settings", where: "Anywhere", keys: "mod+," },
   // The repo tabs, in their order. A browser keeps these keys for its own tabs, the desktop app does not.
@@ -42,7 +42,7 @@ const FIXED_KEYS = [
   { keys: "x", label: "Select for the actions above the list", where: "Issues" },
   { keys: "/", label: "Search the issues", where: "Issues" },
   { keys: "/", label: "Search the pull requests", where: "Pull requests" },
-  { keys: "/", label: "Find a work card", where: "Work" },
+  { keys: "/", label: "Find a task", where: "Tasks" },
   { keys: "n  p", label: "Next and previous open thread", where: "Conversation tab" },
   { keys: "↑ ↓  j  k", label: "Step through the commits", where: "Commits tab" },
   { keys: "/", label: "Filter the commits", where: "Commits tab" },

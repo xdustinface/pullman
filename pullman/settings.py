@@ -1,5 +1,5 @@
 """Preferences set on the page: session model, permission prompts, session view, lane count,
-editor, mode, palette, shortcuts, what the Work tab shows and its categories.
+editor, mode, palette, shortcuts, what the Tasks tab shows and its categories.
 
 Those in `SHARED` belong to the person or the machine. Once a host has run on the machine they
 sit in one file that every board reads and writes, whether or not a host runs. The rest belong
@@ -430,9 +430,9 @@ def set_keys(value: object) -> dict[str, str]:
     return chosen
 
 
-# What the Work tab's columns can stand for, the default first.
+# What the Tasks tab's columns can stand for, the default first.
 WORK_COLUMNS = ("stage", "category", "time", "created")
-# The parts of a work card that can be turned on and off.
+# The parts of a task card that can be turned on and off.
 WORK_PARTS = frozenset(
     (
         "prompt",
@@ -447,11 +447,11 @@ WORK_PARTS = frozenset(
         "files",
     )
 )
-# Parts a work card no longer has. A view that still names one keeps its other parts.
+# Parts a task card no longer has. A view that still names one keeps its other parts.
 RETIRED_WORK_PARTS = frozenset(("stage",))
 
 
-# The parts of a pull request's card that can be turned on and off, its work session's included.
+# The parts of a pull request's card that can be turned on and off, its task session's included.
 QUEUE_PARTS = frozenset(
     (
         "branch",
@@ -477,7 +477,7 @@ def _clean_show(value: dict, parts: frozenset[str]) -> dict[str, bool] | None:
 
 
 def clean_work_view(value: object) -> dict | None:
-    """Returns `{by, show}` as the Work tab sends it, or `None` when it is not one."""
+    """Returns `{by, show}` as the Tasks tab sends it, or `None` when it is not one."""
     if not isinstance(value, dict) or value.get("by") not in WORK_COLUMNS:
         return None
     show = value.get("show")
@@ -488,14 +488,14 @@ def clean_work_view(value: object) -> dict | None:
 
 
 def work_view() -> dict:
-    """Returns the Work tab's columns and the card parts moved off their default."""
+    """Returns the Tasks tab's columns and the card parts moved off their default."""
     return clean_work_view(load().get("work_view")) or {"by": WORK_COLUMNS[0], "show": {}}
 
 
 def set_work_view(value: object) -> dict:
     chosen = clean_work_view(value)
     if chosen is None:
-        raise ValueError("the Work tab has no such column or card part")
+        raise ValueError("the Tasks tab has no such column or card part")
     store("work_view", chosen)
     return chosen
 
@@ -526,7 +526,7 @@ _CATEGORY_ID = re.compile(r"[a-z0-9]{4,32}")
 
 
 def clean_categories(value: object) -> list[dict] | None:
-    """Returns the work categories as `{id, name, note}` in their order, or `None` if malformed.
+    """Returns the task categories as `{id, name, note}` in their order, or `None` if malformed.
 
     One without an id gets a new one. Two of the same name are refused, since Claude files a
     card by name.
@@ -554,7 +554,7 @@ def categories() -> list[dict]:
 
 
 def set_categories(value: object) -> list[dict]:
-    """Replaces the work categories, which adds, renames, reorders and removes them."""
+    """Replaces the task categories, which adds, renames, reorders and removes them."""
     chosen = clean_categories(value)
     if chosen is None:
         raise ValueError(
@@ -566,7 +566,7 @@ def set_categories(value: object) -> list[dict]:
 
 
 def filing() -> bool:
-    """Whether Claude files new work cards into the categories."""
+    """Whether Claude files new task cards into the categories."""
     return load().get("filing") != "off"
 
 

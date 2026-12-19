@@ -81,31 +81,31 @@ run("a pull request with nothing recorded raises nothing",
 
 // --- the card versus the session it is describing --------------------------
 
-run("a live work session reaches the card that its run opened",
+run("a live task session reaches the card that its run opened",
   { work_session: "running" },
-  "a work session is working on this…");
+  "a task is working on this…");
 
 run("and it names the stage the artifact is in",
   { work_session: "running", converge: { running: true, phase: "implementing" } },
-  "work session — implementing…");
+  "task — implementing…");
 
 // The record is stamped only at phase boundaries, so the label shows its age.
 run("a stage the run stamped a while ago says how long ago",
   { work_session: "running",
     converge: { running: true, phase: "implementing", at: NOW - 2400 } },
-  "work session — implementing… · 40m ago");
+  "task — implementing… · 40m ago");
 
 run("and a stamp from a moment ago adds nothing",
   { work_session: "running",
     converge: { running: true, phase: "implementing", at: NOW - 5 } },
-  "work session — implementing…");
+  "task — implementing…");
 
 run("converge reports its own age the same way",
   { converge_session: "running",
     converge: { running: true, cycle: 2, budget: 5, phase: "reviewing", at: NOW - 600 } },
   "converge — cycle 2/5 · reviewing… · 10m ago");
 
-run("a converge session outranks the work session that started it",
+run("a converge session outranks the task session that started it",
   { work_session: "running", converge_session: "running",
     converge: { running: true, phase: "reviewing" } },
   "converge — reviewing…");
@@ -115,29 +115,29 @@ run("a converge hosted in the pull request's main session still shows",
   { converge: { stage: "converge", running: true, cycle: 2, budget: 5, phase: "review" } },
   "converge — cycle 2/5 · review…");
 
-run("and it outranks the work session hosting it",
+run("and it outranks the task session hosting it",
   { work_session: "running",
     converge: { stage: "converge", running: true, cycle: 2, budget: 5, phase: "review" } },
   "converge — cycle 2/5 · review…");
 
 run("a live artifact from a stage other than converge is not called converge",
   { work_session: "running", converge: { stage: "implement", running: true, phase: "implementing" } },
-  "work session — implementing…");
+  "task — implementing…");
 
 // "Died" is inferred from a dead owner pid, and a live session overrules it.
-run("a live work session contradicts an artifact claiming the run died",
+run("a live task session contradicts an artifact claiming the run died",
   { work_session: "running", converge: { stage: "implement", dead: true } },
-  "a work session is working on this…");
+  "a task is working on this…");
 
 run("and so does one merely parked at its prompt",
   { work_session: "idle", converge: { stage: "implement", dead: true } },
-  "work session open, not running");
+  "task open, not running");
 
 run("an ended session leaves the died warning standing",
   { work_session: "ended", converge: { stage: "implement", dead: true } },
   "implement died mid-run — worktree state unknown");
 
-run("a parked work session never hides a settled review",
+run("a parked task session never hides a settled review",
   { work_session: "idle", review: "ready" },
   "review ✓ — run the gate?");
 STATE.features.gate = false;
@@ -200,9 +200,9 @@ run("a converge gating on CI says CI",
     converge: { running: true, cycle: 2, budget: 5, phase: "gate", gate_kind: "ci" } },
   "converge — cycle 2/5 · CI…");
 
-run("and so does a work session's label",
+run("and so does a task session's label",
   { work_session: "running", converge: { running: true, phase: "gate", gate_kind: "ci" } },
-  "work session — CI…");
+  "task — CI…");
 
 run("and a CI-gated run in another phase names that phase",
   { converge_session: "running",
@@ -280,7 +280,7 @@ run("a stalled run says it stopped moving, and where",
   check("a run gone quiet with no error reads stalled, not needs you", step.word === "stalled", step);
   WORK_ERRORS = { t1: { text: "Not logged in", at: NOW - 120, needs_you: true } };
   const work = workAsk({ id: "t1" });
-  check("a work card's session stopped on such an error asks too",
+  check("a task card's session stopped on such an error asks too",
     work && work.kind === "error" && work.ask === "Not logged in" && work.since === NOW - 120, work);
   WORK_ERRORS = { t1: { text: offline, at: NOW - 120, needs_you: false } };
   check("but not while the board still retries it", workAsk({ id: "t1" }) === null, workAsk({ id: "t1" }));

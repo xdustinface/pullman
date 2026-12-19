@@ -240,7 +240,7 @@ out=$(pullman stamp --root "$T/plain" --phase review 2>&1)
     pass "a directory outside any repo is warned about, never stamped, and not an error" ||
     fail "plain directory: $out"
 
-section "a work session's card hears of it too"
+section "a task session's card hears of it too"
 
 STATE="$T/state"
 CARD="$STATE/workflow/stamps/a1b2c3d4e5f6.json"
@@ -251,7 +251,7 @@ out=$(env -u PULLMAN_BOARD -u PULLMAN_STATE_DIR python3 "$BOARD" stamp --phase p
 [ $? = 0 ] && printf '%s' "$out" | contains "nothing was recorded" &&
     pass "without --root, a run outside a board is told nothing was recorded, and goes on" || fail "no board: $out"
 in_session rocket-pr-7-converge --phase planning 2>/dev/null
-[ ! -e "$STATE" ] && pass "a pull request's session has no work card to tell" || fail "wrote $(ls -R "$STATE")"
+[ ! -e "$STATE" ] && pass "a pull request's session has no task card to tell" || fail "wrote $(ls -R "$STATE")"
 in_session rocket-work-a1b2c3d4e5f6 --phase planning --pid $$
 [ "$(field "$CARD" phase)" = "'planning'" ] && [ "$(field "$CARD" branch)" = None ] &&
     [ "$(field "$CARD" owner_pid)" = $$ ] && pass "a plan reaches the card before there is a worktree" ||

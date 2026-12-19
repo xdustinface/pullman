@@ -523,7 +523,7 @@ class ActionsConfig:
 
 @dataclass(frozen=True)
 class WorkConfig:
-    """New work. `prefix` goes before a prompt typed into a new work session.
+    """New tasks. `prefix` goes before a prompt typed into a new task session.
 
     Unset, every prompt is typed verbatim and the page offers no prefix switch.
     """
@@ -567,7 +567,7 @@ class ClaudeConfig:
     `permission_mode` unset passes no flag, so Claude prompts as it normally
     does. The board's own settings can switch prompts off or on over it.
     `model` is the default when neither a card nor the board's dropdown picks
-    one. `brief_dir` is where the ask, coordinator and trunk-red lead briefs are
+    one. `brief_dir` is where the chat, coordinator and trunk-red lead briefs are
     looked for first, before the board's own `prompts/`.
     """
 

@@ -137,7 +137,7 @@ def _queue_view_action(payload: dict) -> ActionResult:
 
 
 def _categories_action(payload: dict) -> ActionResult:
-    """Replaces the work categories. The page says what changed in its own toast."""
+    """Replaces the task categories. The page says what changed in its own toast."""
     try:
         settings.set_categories(payload.get("categories") or [])
     except ValueError as exc:

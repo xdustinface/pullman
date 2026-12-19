@@ -1,9 +1,9 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// The Work tab: every work prompt in columns, with what its session has done
+// The Tasks tab: every task prompt in columns, with what its session has done
 // ---------------------------------------------------------------------------
-// Whether the Work tab shows in the merge queue's place.
+// Whether the Tasks tab shows in the merge queue's place.
 let WORK_ON = false;
 /* Per started card: its stage, its branch, every pull request its sessions opened and the
    facts of its conversation, from `${API}workflow`. */
@@ -331,12 +331,12 @@ function workFinder(query) {
   };
 }
 
-// Whether Work is on the page: its tab is picked, or there is no merge queue to show instead.
+// Whether Tasks is on the page: its tab is picked, or there is no merge queue to show instead.
 const workShown = () => WORK_ON || !feature("github");
 
 function workEmpty(all) {
   if (all.length) {
-    return `<div class="empty">No work card matches that.
+    return `<div class="empty">No task matches that.
       <br><button class="pvlink" data-work-clear>Show ${all.length === 1 ? "the one card" : `all ${all.length} cards`}</button></div>`;
   }
   // An empty state directory is named, since a board pointed at the wrong one looks just like this.
@@ -348,7 +348,7 @@ function workEmpty(all) {
        <br>If saved prompts and sessions were expected here, this board is pointed
        <br>somewhere else — set <span class="mono">[state] dir</span> in
        <span class="mono">.pullman.toml</span>, or pass <span class="mono">--state-dir</span>.</div>`
-    : `<div class="empty">No work in flight.<br>Press <b>New work</b> to write a prompt${
+    : `<div class="empty">No tasks yet.<br>Press <b>New task</b> to write a prompt${
       lead ? `<br>and start it as a <span class="mono">${lead}</span>` : ""}.</div>`;
 }
 
@@ -613,7 +613,7 @@ document.addEventListener("pointerdown", endWorkDrag);
 
 /* --- menus, clicks and keys ---------------------------------------------- */
 
-// The open menu: "show" or "queue" for what the Work tab's or the merge queue's cards show, or
+// The open menu: "show" or "queue" for what the Tasks tab's or the merge queue's cards show, or
 // the id of the card whose actions it lists.
 let WORK_MENU = null;
 
@@ -659,7 +659,7 @@ function openWorkMenu(button) {
   placeMenu(pop, button);
 }
 
-/* Handles a click on the Work tab's bar, or on its or the merge queue's menus. Whether it was one.
+/* Handles a click on the Tasks tab's bar, or on its or the merge queue's menus. Whether it was one.
    A card's own actions are `todoAction`'s. */
 function workClick(ev) {
   const hit = name => ev.target.closest(`[data-work-${name}]`);
@@ -687,7 +687,7 @@ function workClick(ev) {
   return true;
 }
 
-/* Handles a key pressed on the Work tab. Whether it was one. */
+/* Handles a key pressed on the Tasks tab. Whether it was one. */
 function workKey(ev) {
   if (ev.key === "Escape" && closeWorkMenu()) return true;
   // Enter that ends an IME composition only accepts its text. Safari marks it by the key code alone.

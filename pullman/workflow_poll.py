@@ -82,7 +82,7 @@ def maintain(server) -> None:
         work_stage.prune(reachable)
     except UnreadableState as exc:
         dropped = []
-        print(f"board: ended no work session and pruned no backlog: {exc}", flush=True)
+        print(f"board: ended no task session and pruned no backlog: {exc}", flush=True)
     if killed or gone or exited or dropped:
         ended = killed + gone + [f"pid {pid}" for pid in exited] + dropped
         print(f"board: reaped {', '.join(ended)}", flush=True)
@@ -289,8 +289,8 @@ def poll(server) -> dict:
         for s in live_sessions
         if s.kind == sessions.WORK_KIND and s.name in choosing
     }
-    # Todo id to the pull requests its sessions opened or work on, so the page can fold the work
-    # card into them. An absent id means "keep the work card where it is". A card whose session is
+    # Todo id to the pull requests its sessions opened or work on, so the page can fold the task
+    # card into them. An absent id means "keep the task card where it is". A card whose session is
     # parked keeps its links, and so does a live session whose card was just removed.
     opened = server.board.opened_prs()
     started = [str(t["id"]) for t in snap.get("todos") or [] if t.get("session")]
@@ -303,7 +303,7 @@ def poll(server) -> dict:
     linked = {n for c in started for n in (*labelled_prs(c), *(opened.get(c) or {}))}
     finished = server.board.finished_prs(linked, set(by_pr))
     pr_waiting: dict[str, list[float | None]] = {}
-    # The API error each pull request's or work card's session stopped on, by number or todo id.
+    # The API error each pull request's or task card's session stopped on, by number or todo id.
     errors: dict[str, dict] = {}
     work_errors: dict[str, dict] = {}
     # A pull request with any session at a menu, which waits on the reader however busy the rest,
@@ -362,7 +362,7 @@ def poll(server) -> dict:
     reask_lost_questions(
         server, engine, live_sessions, facts, by_pr, ended, waiting, choosing, driven
     )
-    # Only a merged or closed card ends its work session, so no other session is checked.
+    # Only a merged or closed card ends its task session, so no other session is checked.
     resting = [
         s
         for s in live_sessions
@@ -394,16 +394,16 @@ def poll(server) -> dict:
         "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
         "busy": sorted(busy),
         "work_attention": work_attention,
-        # Todo id to what its work session asks, for one at a menu, an approval or a question.
+        # Todo id to what its task session asks, for one at a menu, an approval or a question.
         "work_choosing": work_choosing,
         "work_errors": work_errors,
-        # Todo id to why the board could not reconnect to its work session after a restart.
+        # Todo id to why the board could not reconnect to its task session after a restart.
         "work_lost": {
             parsed[0]: reason
             for name, reason in lost.items()
             if (parsed := sessions.parse_name(name)) and parsed[1] == sessions.WORK_KIND
         },
-        # Todo ids on a merged or closed card whose work session rests at its prompt but may
+        # Todo ids on a merged or closed card whose task session rests at its prompt but may
         # still run something.
         "work_background": background_work(server, engine, resting, driver_facts, now),
         "work_folded": folded,
@@ -429,7 +429,7 @@ def pr_sessions(live_sessions: list[sessions.Session]) -> dict[str, list[str]]:
 
 
 def background_work(server, engine, resting: list, driver_facts: dict, now: float) -> list[str]:
-    """Returns the todo ids of the `resting` work sessions that may run something in the background.
+    """Returns the todo ids of the `resting` task sessions that may run something in the background.
 
     The answer is kept for `BACKGROUND_CHECK_SECONDS`, unless it leaves out one of `resting`.
     """
@@ -485,7 +485,7 @@ def work_waits(
     facts: dict[str, dict],
     working: set[str],
 ) -> dict:
-    """Returns what each work card's worktree waits on, by todo id.
+    """Returns what each task card's worktree waits on, by todo id.
 
     The worktree is the one of the branch the card's session works on, and only one with no
     open pull request counts, since that pull request's card shows it. A fork's pull request
@@ -539,7 +539,7 @@ def work_cards(
     opened: dict[str, dict],
     facts: dict[str, dict],
 ) -> dict[str, dict]:
-    """Returns each started work card's `stage`, `branch`, `prs` and `facts`, by todo id.
+    """Returns each started task card's `stage`, `branch`, `prs` and `facts`, by todo id.
 
     `prs` holds every pull request its sessions opened or work on, open ones first, each with
     its `number`, `title` and `state` (a key of the page's `REF_STATES`). `by_pr` holds the pull
@@ -579,7 +579,7 @@ def pr_state(pull: dict) -> str:
 
 
 def labelled_prs(card_id: str) -> list[str]:
-    """Returns the pull requests the work card's session labelled."""
+    """Returns the pull requests the task card's session labelled."""
     try:
         return labels.pull_requests(workflow.claude_id(card_id, sessions.WORK_KIND) or "")
     except UnreadableState:
@@ -587,7 +587,7 @@ def labelled_prs(card_id: str) -> list[str]:
 
 
 def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) -> list[str]:
-    """Returns the pull requests on the board that a work card's sessions opened or work on.
+    """Returns the pull requests on the board that a task card's sessions opened or work on.
 
     Open ones come first, and the first is the one the card's session is shown working on.
     `opened` is the card's entry from `Board.opened_prs`. The pull requests the session

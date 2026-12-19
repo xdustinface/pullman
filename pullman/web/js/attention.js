@@ -59,7 +59,7 @@ function askedOnPR(id) {
   return !!pr && (prNeed(pr) || {}).todo === id;
 }
 
-/* The state line for a work card whose worktree's gate failed, or "". A plan waiting for
+/* The state line for a task card whose worktree's gate failed, or "". A plan waiting for
    approval is the card's ask, from `workNeed`, instead. */
 function workWaitNote(wait) {
   if (!wait || !wait.verdict) return "";
@@ -81,7 +81,7 @@ const NEED_GROUPS = {
   error: ["Errors to fix", "alert", "bad"],
 };
 
-/* Each kind of ask: its group, the words a work card in the Work tab leads with, and those of
+/* Each kind of ask: its group, the words a task card in the Tasks tab leads with, and those of
    `prStanding` where they differ. */
 const NEED_KINDS = {
   question: { group: "question", lead: "Asked you:", word: "Waits for your answer" },
@@ -131,8 +131,8 @@ function prNeed(pr) {
     return { kind: "approval", since, session: "converge", ask: "Approve more cycles, or take the branch over." };
   if (cv.stop === "not-converging")
     return { kind: "contested", since, session: "converge", ask: "Its fixes keep being undone. Decide it yourself rather than re-run it." };
-  // A work session folded into this card is not one of the pull request's own sessions, so
-  // its card is what opens it. The server files a work session under its first pull request only.
+  // A task session folded into this card is not one of the pull request's own sessions, so
+  // its card is what opens it. The server files a task session under its first pull request only.
   const workAsking = (session, asks) => session === "work"
     && foldedTodos(pr.number).find(t => asks(t) && workPRs(t.id)[0] === String(pr.number));
   const err = wf.api_error;
@@ -151,7 +151,7 @@ function prNeed(pr) {
   return null;
 }
 
-/* What a work card's session waits on the reader for, or null. */
+/* What a task card's session waits on the reader for, or null. */
 function workAsk(t) {
   if (ENDING_WORK.has(t.id)) return null;
   if (WORK_CHOOSING[t.id]) return choiceNeed(WORK_CHOOSING[t.id]);
@@ -261,7 +261,7 @@ function prStanding(pr) {
 
 /* The line under a row's title: what it asks, its links as plain words since the row is a button.
    A plan or a terminal's menu always asks the same, so its line is what the session said last,
-   unless that is only a plan's `Branch:` header. `work` is the work card whose session asks. */
+   unless that is only a plan's `Branch:` header. `work` is the task card whose session asks. */
 function needLine(need, work, pr) {
   const { kind, since, more } = need;
   const said = since && (kind === "plan" || kind === "menu") && workFacts({ id: work }).said;
@@ -273,7 +273,7 @@ function needLine(need, work, pr) {
     more ? `<span class="more">+${more} more</span>` : ""}</span>`;
 }
 
-/* The view another repo's page opens on for a row of its Needs you: the work card's session, or
+/* The view another repo's page opens on for a row of its Needs you: the task card's session, or
    the pull request. */
 function otherView(pr, work) {
   const card = work && ((STATE && STATE.todos) || []).find(t => t.id === work);
@@ -316,7 +316,7 @@ async function askAgain(api, pr) {
   }
 }
 
-/* What of `pulls` and the work cards `todos` waits on the reader: `{ pr }` or `{ todo }`, each
+/* What of `pulls` and the task cards `todos` waits on the reader: `{ pr }` or `{ todo }`, each
    with its `need`. */
 function needItems(pulls, todos) {
   return [
@@ -325,7 +325,7 @@ function needItems(pulls, todos) {
   ];
 }
 
-/* The Needs you column: every open pull request and work card waiting on the reader, in a group
+/* The Needs you column: every open pull request and task card waiting on the reader, in a group
    per kind of ask with the longest waiting first. An ask with no clock goes last. `items` are
    `{ pr }` or `{ todo }`, each with its `need`. */
 function needsColumn(items) {

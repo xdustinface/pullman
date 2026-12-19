@@ -154,8 +154,8 @@ class PoolPolicy:
         """Returns the sessions of `found` nobody can still want. There is no count bound.
 
         `open_prs` of None means the read failed, so the closed-PR rule is skipped. An
-        unreadable card file or trash likewise spares every work session, and so does a
-        missing card file: a work session starts only from a saved card, so one beside no
+        unreadable card file or trash likewise spares every task session, and so does a
+        missing card file: a task session starts only from a saved card, so one beside no
         card file means the board is reading the wrong state directory.
         """
         now = now if now is not None else time.time()
@@ -172,7 +172,7 @@ class PoolPolicy:
                 continue
             if self.protected(session, pinned):
                 continue
-            # A work session's id is a todo id, never a PR number, so this rule
+            # A task session's id is a todo id, never a PR number, so this rule
             # would read every one as closed.
             closed = not work and open_prs is not None and session.pr not in open_prs
             abandoned = ttl is not None and session.touched and (now - session.touched) > ttl

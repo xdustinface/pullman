@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # A state file that exists but cannot be read is unknown, never empty.
 #
-# The card file and the trash decide which work sessions the board may end and
+# The card file and the trash decide which task sessions the board may end and
 # which backlogs it may delete. Read as empty, one bad byte in either ended every
-# work session and deleted every card's queued prompts on the next maintenance
+# task session and deleted every card's queued prompts on the next maintenance
 # pass, and the next save wrote an empty list over the cards themselves. A file
 # that is simply missing still means "nothing saved yet", except that no card
-# file at all spares every work session.
+# file at all spares every task session.
 #
 # Run standalone:
 #
@@ -73,7 +73,7 @@ $1" 2>&1)
     done <<<"$out"
 }
 
-section "an unreadable card file or trash ends no work session and prunes no backlog"
+section "an unreadable card file or trash ends no task session and prunes no backlog"
 
 probe '
 class Recorder(backends.PoolPolicy):
@@ -152,7 +152,7 @@ for target in ("todos.json", "todos-removed.json"):
               f"{target} as {how}: only the pull request sessions end", killed)
         check(kept == ["work-aaa1", "work-bbb2", "work-ccc3"],
               f"{target} as {how}: every backlog survives", kept)
-        check(log.count("ended no work session") == 1 and str(path) in log,
+        check(log.count("ended no task session") == 1 and str(path) in log,
               f"{target} as {how}: the log says why once, naming the file", log)
         check(contents(path) == before, f"{target} as {how}: the file is left as it was")
 
@@ -160,10 +160,10 @@ root = board("missing-trash")
 (root / "todos-removed.json").unlink()
 killed, kept, log = maintain()
 check(killed == sorted([name("aaa1"), name("bbb2"), name("ccc3"), name("ddd4"), *PRS])
-      and kept == ["work-aaa1"] and "ended no work session" not in log,
+      and kept == ["work-aaa1"] and "ended no task session" not in log,
       "a missing trash reads as empty, so every card-less session and backlog goes")
 
-# A work session starts only from a saved card, so live ones beside no card file
+# A task session starts only from a saved card, so live ones beside no card file
 # mean the board is reading the wrong state directory, as after a bad migration.
 for trash in (True, False):
     root = board(f"missing-cards-{trash}")
@@ -172,8 +172,8 @@ for trash in (True, False):
         (root / "todos-removed.json").unlink()
     killed, kept, log = maintain()
     beside = "beside a trash" if trash else "and no trash"
-    check(killed == PRS and "ended no work session" not in log,
-          f"no card file {beside}: every work session is spared", killed)
+    check(killed == PRS and "ended no task session" not in log,
+          f"no card file {beside}: every task session is spared", killed)
 '
 
 section "a change to an unreadable card file or trash is refused, and the file kept"
@@ -408,7 +408,7 @@ live = [sessions.Session(name="rocket-pr-7", pr="7", kind="main", touched=1.0)]
 check(conversations.follow(live) == {}, "following conversations skips the unreadable record")
 work = sessions.Session(name="rocket-work-aaa1", pr="7", kind="work", touched=1.0)
 check(workflow_poll.linked_prs(work.pr, {"7": {}}, {}) == [],
-      "a work session with an unreadable record is attributed to nothing")
+      "a task session with an unreadable record is attributed to nothing")
 cfg = types.SimpleNamespace(fresh_above_tokens=1)
 check(coordinator.context_full(cfg, 0.0, {}) is False, "an unreadable coordinator record is not full")
 

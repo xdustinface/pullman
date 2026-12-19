@@ -31,7 +31,7 @@ for name in ('pr-4789', 'work-a1b2c3d4', '../../etc/passwd', 'pr-', 'work-', '',
 [ "$(echo "$out" | sed -n 1p)" = "took pr-4789" ] \
     && pass "a pull request number is a subject" || fail "pr: $out"
 [ "$(echo "$out" | sed -n 2p)" = "took work-a1b2c3d4" ] \
-    && pass "and so is a work card's id" || fail "work: $out"
+    && pass "and so is a task card's id" || fail "work: $out"
 [ "$(echo "$out" | grep -c '^refused')" = "8" ] \
     && pass "every other shape is refused, traversal and near-misses alike" || fail "refuse: $out"
 
@@ -339,7 +339,7 @@ echo "$out" | contains "^closed refused:that session is not open" \
 echo "$out" | contains "sent ok:sent to the session:rocket-work-abc123.*'second'" \
     && pass "a ready session is sent the prompt it was holding" || fail "sent: $out"
 echo "$out" | contains "^names rocket-work-abc123 rocket-pr-77" \
-    && pass "a work card fires into its own session and a pull into its main one" \
+    && pass "a task card fires into its own session and a pull into its main one" \
     || fail "names: $out"
 
 echo
@@ -456,7 +456,7 @@ print('empty', auto.due(s))
 [ "$(echo "$out" | sed -n '/^undone/p')" = "undone ['first', 'second-and-a-half', 'second']" ] \
     && pass "so a removal is undone back where it was" || fail "undone: $out"
 [ "$(echo "$out" | sed -n '/^subjects/p')" = "subjects pr-9 work-abc123 None None" ] \
-    && pass "only a pull request's main session and a work session send a backlog" || fail "subjects: $out"
+    && pass "only a pull request's main session and a task session send a backlog" || fail "subjects: $out"
 echo "$out" | contains "^interrupted None" && echo "$out" | contains "^failed None" \
     && pass "an interrupted or failed turn leaves the queue alone" || fail "stopped: $out"
 echo "$out" | contains "^backfill None" && echo "$out" | contains "^other-kind None" \

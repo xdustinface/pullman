@@ -26,7 +26,7 @@ def live(): return ' '.join(sorted(s.name for s in engine.live()))
 $2" 2>&1
 }
 
-# Each board's own sessions: one for pull request 7, its converge, a work card
+# Each board's own sessions: one for pull request 7, its converge, a task card
 # it holds, and its coordinator.
 START='
 item = todos.add("ship it")

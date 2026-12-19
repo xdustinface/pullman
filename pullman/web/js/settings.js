@@ -152,7 +152,7 @@ function modelRow(s, now) {
     : "with nothing set: the agent's own default";
   return settingRow({
     id: "model", label: "Default model",
-    help: "Used when a work prompt or a PR button names no model.",
+    help: "Used when a task prompt or a PR button names no model.",
     control: `<select class="rbtn tiny" data-setting="model">`
       + `${modelOptions(now.model, s.default_model_label || "Claude default")}</select>`,
     meta: [...sharedMeta("model", "next session", modelName), unset],
@@ -288,22 +288,22 @@ function accentRows(state) {
   })];
 }
 
-/* What Work shows and what the coordinator may do, in `repo` or on this page's own board. */
+/* What Tasks shows and what the coordinator may do, in `repo` or on this page's own board. */
 function workflowRows(repo, s, now) {
   const key = name => repoKeyOf(repo, name);
   const onOff = [["on", "On"], ["off", "Off"]], onOffLabel = v => (v === "off" ? "Off" : "On");
   const names = (s.categories || []).map(c => c.name);
   const rows = [
     settingRow({
-      id: key("work_view"), label: "Work columns", help: "What the columns of the Work tab stand for.",
+      id: key("work_view"), label: "Task columns", help: "What the columns of the Tasks tab stand for.",
       control: segmented(key("work_view"), now[key("work_view")], Object.entries(WORK_BYS)),
       meta: ["applies now"],
       reset: resetTo(key("work_view"), v => WORK_BYS[v]),
     }),
     settingRow({
-      id: key("categories"), label: "Work categories", help: "Added, renamed and ordered in the Work tab, with its columns on Category.",
+      id: key("categories"), label: "Task categories", help: "Added, renamed and ordered in the Tasks tab, with its columns on Category.",
       control: `<span class="t-mut">${esc(names.join(", "))}</span>`,
-      off: names.length ? null : { why: "This repo has no Work categories yet." },
+      off: names.length ? null : { why: "This repo has no task categories yet." },
     }),
   ];
   if (names.length) {
@@ -524,12 +524,12 @@ function pickPalette(key, value) {
     { said: `${repo ? repoLabel(repo) : "the board"} uses the ${paletteName(value)} theme` });
 }
 
-/* Saves what the Work tab's columns stand for, keeping what its cards show. */
+/* Saves what the Tasks tab's columns stand for, keeping what its cards show. */
 function pickWorkColumns(key, by) {
   const before = boardSetting(key) || { by: "stage", show: {} };
   const draw = () => { renderSettings(); if (!settingAt(key).repo) renderWork(); };
   return setBoardSetting(key, { ...before, by }, draw,
-    { said: `the Work tab's columns are by ${WORK_BYS[by].toLowerCase()}`, undo: () => pickWorkColumns(key, before.by) });
+    { said: `the Tasks tab's columns are by ${WORK_BYS[by].toLowerCase()}`, undo: () => pickWorkColumns(key, before.by) });
 }
 
 function pickCoordinatorMerge(key, value) {

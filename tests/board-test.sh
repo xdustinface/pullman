@@ -3358,8 +3358,8 @@ grep '^\.fcname > span {' "$PKG/web/board.css" | contains -F -e '-webkit-line-cl
     && pass "a chip's name is no line of a message cut to a few, and a short name stays level" \
     || fail "Safari counts a chip's name as a line of the message around it, or a short name lifts its chip"
 grep -q '<prompt-field id="todo-prompt"' "$PKG/web/index.html" && grep -q '<prompt-field id="agv-in"' "$PKG/web/js/agent.js" \
-    && pass "the new work prompt and the message box show a file as a chip" \
-    || fail "the new work prompt or the message box is not a prompt field"
+    && pass "the new task prompt and the message box show a file as a chip" \
+    || fail "the new task prompt or the message box is not a prompt field"
 grep -A 5 -F 'mountPathTarget(el("agv-tx")' "$PKG/web/js/agent.js" | contains -F '}, "[data-agown]");' \
     && pass "a question's own answer takes pasted and dropped files" \
     || fail "a question's own answer no longer takes pasted files"
@@ -3734,13 +3734,13 @@ check("a bare runner hash keeps the lane it has", opened.pop(), "runner ios-devi
 openViewForHash("pr=6812");
 check("a pull request hash still opens that pull request", opened.pop(), "pr 6812");
 openViewForHash("work=rocket-ask");
-check("a reload on the ask session asks the board for it, which brings it back if it is gone", opened.pop(), "ask false");
+check("a reload on the chat session asks the board for it, which brings it back if it is gone", opened.pop(), "ask false");
 openViewForHash("work=rocket-coordinator");
 check("and so does a reload on the coordinator", opened.pop(), "coordinator false");
 openViewForHash("work=rocket-work-a26aeb60a56e");
-check("a work session's hash still opens that session", opened.pop(), "work rocket-work-a26aeb60a56e");
+check("a task session's hash still opens that session", opened.pop(), "work rocket-work-a26aeb60a56e");
 openViewForHash("work=comet-ask");
-check("another board's ask session is not this board's", opened.pop(), "work comet-ask");
+check("another board's chat session is not this board's", opened.pop(), "work comet-ask");
 openViewForHash("runner=mac; alert(1)");
 check("a hash that is not a lane name opens nothing", opened.length + "/" + hash, "0/");
 process.exit(fails ? 1 : 0);
@@ -3797,7 +3797,7 @@ check("a plain pull request hash still opens on Session", opened.pop() + " " + P
 openViewForHash("pr=6812/nope");
 check("a tab the view does not have leaves it on Session", opened.pop() + " " + PR_TAB, "pr 6812 session");
 PRVIEW = "work:rocket-work-a26aeb60a56e";
-check("a work session in the same view keeps its own hash", prViewHash(), "work=rocket-work-a26aeb60a56e");
+check("a task session in the same view keeps its own hash", prViewHash(), "work=rocket-work-a26aeb60a56e");
 
 showDeck("work");
 check("the panel tab is kept for a reload", sessionStorage.getItem(DECK_KEY), "work");
@@ -4792,7 +4792,7 @@ OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1&needs=al
 expect_bar "rows acme-web:question cursors:question" "another repo's asks are worked out by the same code as this repo's"
 expect_bar "restored true true 0" "and this repo's own answers are back in place afterwards"
 expect_bar "labelled false" "a row carries no repo tag, since its repo's section names it"
-expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the work session that asks"
+expect_bar "views pr=88 work=acme-web-work-aw1" "and opens that repo on the pull request or the task session that asks"
 expect_bar "asked true" "with what it asks"
 expect_bar "aged true true" "and how long it has waited, by this page's clock"
 expect_bar "waits 0 3 true false" "another repo's asks wait for this page's own snapshot, whose clock their ages use, and its card never calls it quiet before"
@@ -5080,7 +5080,7 @@ expect_bar "all picked /b/cursors/#pr=88" "and never takes its own"
 OUT=$(printf '%s' "${SCOPE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "switch false " "a board on its own has no switch"
 
-section "the New work prompt writes to any running repo, in that repo's colours"
+section "the New task dialog writes to any running repo, in that repo's colours"
 COMPOSE_JS='
 setInterval = () => 0;
 FIXTURE_STATE = makeFixture(false);
@@ -5162,7 +5162,7 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
 '
 OUT=$(printf '%s' "$COMPOSE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "tabs acme-web cursors [rocket] rocket-lumen own false /pr" \
-    "the New work prompt has a tab per running repo, on this one by default, in its own colours"
+    "the New task dialog has a tab per running repo, on this one by default, in its own colours"
 expect_bar "acme [acme-web] cursors rocket rocket-lumen umber false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
 expect_bar "pressed [acme-web] cursors rocket rocket-lumen codex" "and pressing the open tab again keeps the picked model"
 expect_bar "names acme/acme-web⌘1 upstream/cursors⌘2 acme/rocket⌘3 lumen-labs/rocket⌘5" "each named as on the bar, in its order and with its key there, so a stopped repo's key is skipped"
@@ -5659,9 +5659,9 @@ else
     fi
 fi
 
-section "a work session reaches the card of the pull request it opened"
+section "a task session reaches the card of the pull request it opened"
 
-# A work card whose run opened a pull request is attributed to it through the run's
+# A task card whose run opened a pull request is attributed to it through the run's
 # labels. stderr is folded in, since the probe reports a failure by raising.
 OUT=$(PYTHONPATH="$BOARD" python3 - "$BOARD" 2>&1 <<'PROBE'
 import pathlib, sys, tempfile
@@ -5673,7 +5673,7 @@ labels.LABELS_DIR = pathlib.Path(tempfile.mkdtemp())
     "activity=pr\npr=#379\ntopic=board card status\nbranch=fix/board-card-status\n"
 )
 if labels.pull_requests("conv-1") != ["379"]:
-    raise SystemExit("the pr field a work session writes must be readable back")
+    raise SystemExit("the pr field a task session writes must be readable back")
 
 # The field is empty for most of a run, which is not a pull request to guess at.
 (labels.LABELS_DIR / "conv-2").write_text("activity=pr\npr=\ntopic=x\nbranch=y\n")
@@ -5694,13 +5694,13 @@ workflow.WORKFLOW_DIR = pathlib.Path(tempfile.mkdtemp())
 pulls = [{"number": 7, "head_sha": "abc", "pr_run": {"phase": "implementing", "at": 1234.5, "gate_kind": "ci"}}]
 snap = workflow.snapshot(pulls, {}, {}, set(), {"7": "running"})
 if snap["7"].get("work_session") != "running":
-    raise SystemExit("a work session resolved to a pull request must reach that card")
+    raise SystemExit("a task session resolved to a pull request must reach that card")
 if snap["7"]["converge"].get("at") != 1234.5:
     raise SystemExit("the run's stamp time must survive into the page's payload")
 if snap["7"]["converge"].get("gate_kind") != "ci":
     raise SystemExit("the run's gate kind must reach the page, which names a CI gate CI")
 
-# Only a positive attribution is published, so every failure leaves the work card standing.
+# Only a positive attribution is published, so every failure leaves the task card standing.
 from pullman import sessions, workflow_poll
 
 by_pr = {"7": {"number": 7}}
@@ -5779,7 +5779,7 @@ if links(work.pr, many, {"9": [[100.0, 105.0]], "42": [[1.0, 2.0]]}):
 if attribute(work, branchy) is not None:
     raise SystemExit("a topic that happens to read like a branch must fold nothing")
 
-# A work card with no pull request shows what its own worktree waits on: the branch its
+# A task card with no pull request shows what its own worktree waits on: the branch its
 # session labelled, read like a pull request's run.
 import json, os
 tree = pathlib.Path(tempfile.mkdtemp())
@@ -5797,7 +5797,7 @@ def waits(cards, worktrees, by_pr, answered_at=0, working=()):
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/plan\ntopic=t\n")
 stamp("awaiting-approval")
 if waits(cards, worktree("verified"), {}) != {work.pr: {"plan": True}}:
-    raise SystemExit("a /pr plan waiting for approval must reach its work card")
+    raise SystemExit("a /pr plan waiting for approval must reach its task card")
 if waits(cards, worktree("verified"), {}, working=[work.pr]):
     raise SystemExit("a worktree's plan waits only once its session stops")
 stamp("awaiting-approval", updated_at="1970-01-01T00:08:20Z")
@@ -5925,12 +5925,12 @@ print("ok")
 PROBE
 )
 if [ "$OUT" = "ok" ]; then
-    pass "a labelled work session is attributed to its pull request, stamp time and all, and an unattributed card hears what its worktree waits on and shows its stage"
+    pass "a labelled task session is attributed to its pull request, stamp time and all, and an unattributed card hears what its worktree waits on and shows its stage"
 else
-    fail "work-session attribution: $OUT"
+    fail "task-session attribution: $OUT"
 fi
 
-section "the board finds the pull requests a work card's sessions opened"
+section "the board finds the pull requests a task card's sessions opened"
 
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
 import json, pathlib, tempfile, types
@@ -6197,7 +6197,7 @@ expect(answered(picking), BASE + 151, "a declined Codex question or a command's 
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
-    pass "a work card keeps every pull request its sessions and their subagents opened, from Claude and Codex, and none they only named, and says what its session did"
+    pass "a task card keeps every pull request its sessions and their subagents opened, from Claude and Codex, and none they only named, and says what its session did"
 else
     fail "opened pull requests: $(echo "$OUT" | tail -3 | tr '\n' ' ')"
 fi
@@ -6619,7 +6619,7 @@ else
     fail "worktree panel: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
 
-# A work card's worktree has no pull request and no lane, yet its gate verdict reaches the card,
+# A task card's worktree has no pull request and no lane, yet its gate verdict reaches the card,
 # so the cleanliness scan must cover the branch the card's session labelled.
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$WORK/repo.toml" <<'PY' 2>&1
 import pathlib, sys, tempfile, time
@@ -6652,10 +6652,10 @@ snap = board.snapshot(blocking=True)
 board.close()
 bad = []
 if sorted(asked) != ["/w/plan", "/w/pr"]:
-    bad.append(f"the scan asked for {sorted(asked)}, not the pull request's and the work card's trees")
+    bad.append(f"the scan asked for {sorted(asked)}, not the pull request's and the task card's trees")
 judged = {w["branch"]: w for w in snap["worktrees"]}
 if "not been read" in judged["feat/plan"]["verdict_detail"]:
-    bad.append("the work card's worktree was judged without its cleanliness")
+    bad.append("the task card's worktree was judged without its cleanliness")
 if labels.work_branch(idle) or labels.work_branch({"id": card["id"]}):
     bad.append("a card with no session must name no branch")
 if workflow_poll.work_waits(snap["todos"], snap["worktrees"], {}, {}, set()):
@@ -6665,9 +6665,9 @@ if bad:
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
-    pass "a work card's labelled worktree is scanned, so its gate verdict can reach the card"
+    pass "a task card's labelled worktree is scanned, so its gate verdict can reach the card"
 else
-    fail "work card scan: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
+    fail "task card scan: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
 
 # A restart finds every merged pull request's sessions at once, one GitHub read each.
@@ -6750,7 +6750,7 @@ board._sessions_live = lambda: [sessions.Session(name="s10", pr="10", kind="revi
 if [p.number for p in board._session_held_pulls([], blocking=True)] != [10]:
     bad.append("a blocking snapshot left out a merged pull it had not read yet")
 
-# A work card's finished pulls: a merged one is asked about once, a hidden one until it answers.
+# A task card's finished pulls: a merged one is asked about once, a hidden one until it answers.
 answers = {"20": {}, "21": {"number": 21, "state": "MERGED"}}
 asked = []
 board.github.pulls = lambda numbers: asked.append(numbers) or {n: answers[n] for n in numbers}
@@ -6881,7 +6881,7 @@ else
     fi
 fi
 
-echo "== work cards answer the same search the columns do =="
+echo "== task cards answer the same search the columns do =="
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
@@ -6889,7 +6889,7 @@ else
         echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
         pass "a query narrows the work panel, ranked, and never by card id"
     else
-        fail "work-card search: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fail "task-card search: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
     fi
 fi
 
@@ -7125,18 +7125,18 @@ else
     fail "branch history: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi
 
-section "a work card folds into the pull request it opened, and comes back"
+section "a task card folds into the pull request it opened, and comes back"
 
-# A work card folds away only on a positive attribution and a card drawn where it
+# A task card folds away only on a positive attribution and a card drawn where it
 # can be seen. Driven through the page's own functions.
 if ! command -v node >/dev/null 2>&1; then
     skip "node is not installed, so the page's JS cannot be driven"
 else
     if OUT=$(page_js "$FIXTURES/board-fold-harness.js" 2>&1); then
         echo "$OUT" | grep '^  ok' | sed 's/^  ok/  ok /'
-        pass "a work card folds only into a card that is really there, and returns otherwise"
+        pass "a task card folds only into a card that is really there, and returns otherwise"
     else
-        fail "work-card fold: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
+        fail "task-card fold: $(echo "$OUT" | grep -A2 FAIL | head -6 | tr '\n' ' ')"
     fi
 fi
 
@@ -7227,7 +7227,7 @@ else
 fi
 
 echo
-echo "== the ask session is one conversation, kept, briefed and never reaped =="
+echo "== the chat session is one conversation, kept, briefed and never reaped =="
 
 # A stand-in engine: what matters is the directory, the command, and resume or replace.
 add_test_account "$STATE_HOME/ask-user"
@@ -7313,22 +7313,22 @@ try:
 except actions.common.ActionError as exc:
     print('no zmx', exc)
 " 2>&1)
-[ "$(echo "$OUT" | sed -n 1p)" = "first rocket-ask ask session started True" ] \
-    && pass "Ask starts its session in the main checkout" || fail "ask start: $OUT"
+[ "$(echo "$OUT" | sed -n 1p)" = "first rocket-ask chat session started True" ] \
+    && pass "Chat starts its session in the main checkout" || fail "ask start: $OUT"
 echo "$OUT" | contains -x "named True True True" \
-    && pass "Ask starts and moves under the name its replies are addressed to, a pull request's session under none" \
+    && pass "Chat starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
 echo "$OUT" | contains -x "pr brief True True True True True" \
-    && pass "a pull request's session, Claude or Codex, is briefed with its number on start and on an account move, a work card's is not" \
+    && pass "a pull request's session, Claude or Codex, is briefed with its number on start and on an account move, a task card's is not" \
     || fail "pr brief: $OUT"
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
     || fail "trunk-red relaunch: $OUT"
 [ "$(echo "$OUT" | sed -n 2p)" = "briefed True True" ] \
     && pass "briefed from its file, on a conversation id the board remembers" || fail "ask brief: $OUT"
-[ "$(echo "$OUT" | sed -n 3p)" = "again ask session started True True True" ] \
+[ "$(echo "$OUT" | sed -n 3p)" = "again chat session started True True True" ] \
     && pass "brought back after it stopped, it resumes the same conversation, still briefed" || fail "ask again: $OUT"
-[ "$(echo "$OUT" | sed -n 4p)" = "open ask session open" ] \
+[ "$(echo "$OUT" | sed -n 4p)" = "open chat session open" ] \
     && pass "and pressing it while it runs only opens it" || fail "ask open: $OUT"
 [ "$(echo "$OUT" | sed -n 5p)" = "fresh restart True True" ] \
     && pass "a fresh chat replaces it, and the old conversation stays recorded" || fail "ask fresh: $OUT"
@@ -7337,7 +7337,7 @@ echo "$OUT" | contains -x "trunkred True True True" \
 [ "$(echo "$OUT" | sed -n 7p)" = "reaped ['rocket-pr-7']" ] \
     && pass "and no closed-PR or idle reap ever takes it" || fail "ask reap: $OUT"
 echo "$OUT" | contains -x "no zmx zmx is not installed, so the board cannot hold sessions" \
-    && pass "without zmx, Ask in the terminal view says zmx is not installed" \
+    && pass "without zmx, Chat in the terminal view says zmx is not installed" \
     || fail "ask without zmx: $OUT"
 
 # A terminal cuts a typed line past 1024 bytes, so the brief rides as a file.

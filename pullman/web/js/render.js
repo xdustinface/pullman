@@ -21,7 +21,7 @@ function render(force) {
   if (!force && selectionLive()) return false;
   renderBand();
   renderMachine();
-  // Also draws the Work tab.
+  // Also draws the Tasks tab.
   renderMergeQueue();
   const noRuns = appRuns().length === 0;
   el("runnerbtn").hidden = noRuns;

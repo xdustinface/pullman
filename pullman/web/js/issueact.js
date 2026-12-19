@@ -1,7 +1,7 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// Acting on issues: ticking them, putting them in Work, closing and reopening
+// Acting on issues: ticking them, putting them in Tasks, closing and reopening
 // ---------------------------------------------------------------------------
 // The ticked issues, by number, and the box ticked last, where a Shift-click starts from.
 const ISSUE_PICKED = new Set();
@@ -12,7 +12,7 @@ let ISSUE_ASK = null;
 // The issues with a change on its way, by number. A second press would send it twice.
 const ISSUE_BUSY = new Set();
 const ISSUE_BUSY_TEXT = "Still sending the last change…";
-// More cards at once would bury the Work column, and starting them this machine.
+// More cards at once would bury the Not started column, and starting them this machine.
 const ISSUE_CARDS_MAX = 20;
 // A close with a comment is two lookups and two writes, each with the server's 30 seconds.
 const ISSUE_WRITE_TIMEOUT_MS = 130000;
@@ -27,7 +27,7 @@ const ISSUE_SAYING = new Set();
 
 const manyIssues = n => `${n} issue${n === 1 ? "" : "s"}`;
 
-/* The work card made from issue `number`, or null. */
+/* The task card made from issue `number`, or null. */
 function issueWork(number) {
   return ((STATE && STATE.todos) || []).find(t => (t.issues || []).includes(Number(number))) || null;
 }
@@ -62,7 +62,7 @@ function issueBulkHTML() {
   return issueBox(`data-issue-boxes=""`, allPicked(issuesShown()), "Select every issue shown")
     + `<b>${ISSUE_PICKED.size} selected</b>`
     + (ISSUE_SHOW.state === "closed" ? act("reopen", "Reopen")
-      : act("work", "Add to Work", " go") + act("start", "Start now") + act("check", "Check with Claude") + act("close", "Close…", " stop"))
+      : act("work", "Add to Tasks", " go") + act("start", "Start now") + act("check", "Check with Claude") + act("close", "Close…", " stop"))
     + `<span class="ibtns">${issueMenuButton("setlabel", "Label")}${issueMenuButton("setmilestone", "Milestone")}</span>`
     + `<span class="sp"></span><button class="pvlink" data-issue-act="copy">Copy as a list</button>`
     + `<button class="pvlink" data-issue-act="none">Clear selection <span class="mono">esc</span></button>`;
@@ -75,7 +75,7 @@ function issueActsHTML(i) {
   const card = issueWork(i.number);
   const lead = i.pull ? issuePull(i.pull, "rbtn go", `Open #${esc(i.pull.number)}`)
     : card && card.session ? `<button class="rbtn go" data-issue-session="${esc(card.id)}">Open its session</button>`
-    : act("start", "Start work", " go") + (card ? "" : act("work", "Add to Work") + act("check", "Check with Claude"));
+    : act("start", "Start task", " go") + (card ? "" : act("work", "Add to Tasks") + act("check", "Check with Claude"));
   return lead + act("close", "Close…", " stop");
 }
 
@@ -109,7 +109,7 @@ function askCloseIssues(numbers, comment = "") {
   const one = numbers.length === 1;
   const busy = numbers.filter(n => issueStand(issueByNumber(n) || issueData()) !== "free");
   openIssueAsk({ kind: "close", numbers }, `<div class="composehead">Close ${manyIssues(numbers.length)}?</div>${issueNames(numbers)}
-    ${busy.length ? `<div class="composenote t-warn">${busy.length === 1 ? `#${busy[0]} already has` : `${busy.length} of these already have`} a work card or a pull request. Closing the issue leaves that as it is.</div>` : ""}
+    ${busy.length ? `<div class="composenote t-warn">${busy.length === 1 ? `#${busy[0]} already has` : `${busy.length} of these already have`} a task or a pull request. Closing the issue leaves that as it is.</div>` : ""}
     <div class="ireason">${issueChoice("reason", "completed", "Completed", "The work is done.", { on: true })}
       ${issueChoice("reason", "not_planned", "Not planned", "It will not be done, or no longer applies.")}</div>
     <textarea name="comment" placeholder="Add a comment to ${one ? "it" : "each"} (optional)">${esc(comment)}</textarea>
@@ -130,13 +130,13 @@ function issuePrompt(numbers, titleOf = issueFullTitle) {
     + "The pull request says `Closes #<number>` for each one it resolves.";
 }
 
-/* Puts issues in Work, at once for a single one, else after asking for one card or one each.
+/* Puts issues in Tasks, at once for a single one, else after asking for one card or one each.
    With `start`, issues whose card has no session yet get that card started. */
 function askWorkIssues(numbers, start) {
   const standing = stand => numbers.filter(n => issueStand(issueByNumber(n) || issueData()) === stand);
   const free = standing("free");
   const saved = start ? [...new Set(standing("work").map(issueWork))].filter(card => !card.session) : [];
-  if (!free.length && !saved.length) { toast("Every selected issue already has a work card or a pull request", null, true); return; }
+  if (!free.length && !saved.length) { toast("Every selected issue already has a task or a pull request", null, true); return; }
   if (free.length <= 1) {
     const groups = [...free.map(n => [n]), ...saved.map(card => card.issues)];
     if (groups.length > ISSUE_CARDS_MAX) toast(`At most ${ISSUE_CARDS_MAX} sessions start at a time`, null, true);
@@ -147,8 +147,8 @@ function askWorkIssues(numbers, start) {
   // Issues from different areas rarely belong in one pull request.
   const each = !tooMany && new Set(free.map(n => issueByNumber(n).areas[0] || "")).size > 1;
   const titles = new Map(free.map(n => [n, issueFullTitle(n)]));
-  openIssueAsk({ kind: "work", numbers: free, start, titles }, `<div class="composehead">${start ? "Start work on" : "Add to Work:"} ${manyIssues(free.length)}</div>
-    ${out ? `<div class="composenote">${out} of the ${numbers.length} selected already ${out === 1 ? "has" : "have"} a work card or a pull request and ${out === 1 ? "is" : "are"} left out.</div>` : ""}
+  openIssueAsk({ kind: "work", numbers: free, start, titles }, `<div class="composehead">${start ? "Start work on" : "Add to Tasks:"} ${manyIssues(free.length)}</div>
+    ${out ? `<div class="composenote">${out} of the ${numbers.length} selected already ${out === 1 ? "has" : "have"} a task or a pull request and ${out === 1 ? "is" : "are"} left out.</div>` : ""}
     ${issueNames(free)}
     <div class="ireason">${issueChoice("cards", "one", "One card for all of them", "One session, one pull request. Good for a batch of follow-ups.", { on: !each })}
       ${issueChoice("cards", "each", "One card each", tooMany ? `At most ${ISSUE_CARDS_MAX} at a time.` : `${free.length} sessions, ${free.length} pull requests.`, { on: each, off: tooMany })}</div>
@@ -237,7 +237,7 @@ async function setIssuesState(numbers, state, reason, comment) {
     closing && changed.length ? () => setIssuesState(changed, "open") : null, trouble.length > 0);
 }
 
-/* Saves a work card for each group of issues, and starts it with `start`. A group that has
+/* Saves a task card for each group of issues, and starts it with `start`. A group that has
    a card already only gets it started. `prompt` is the text to use for a single card. */
 async function makeIssueCards(groups, start, prompt, titleOf = issueFullTitle) {
   // Built before the first is sent, since an issue can leave the list during a long run.
@@ -260,10 +260,10 @@ async function makeIssueCards(groups, start, prompt, titleOf = issueFullTitle) {
   issueWorkChanged();
   const bodies = done.map(([, body]) => body), n = bodies.length;
   for (const body of bodies) if (body.session) noteSessionView(body.session, body);
-  const said = n ? (start ? `Started ${n === 1 ? "one session" : `${n} sessions`}` : `Added ${n === 1 ? "one card" : `${n} cards`} to Work`) : "";
+  const said = n ? (start ? `Started ${n === 1 ? "one session" : `${n} sessions`}` : `Added ${n === 1 ? "one card" : `${n} cards`} to Tasks`) : "";
   // The board saves a card before it starts it, so a failed start can leave one behind.
   const left = start && failed.length ? groups.map(([number]) => issueWork(number)).filter(card => card && !card.session).length : 0;
-  const text = [said, failed[0], left && `${left === 1 ? "Its card is" : `${left} cards are`} saved in Work`].filter(Boolean).join(". ");
+  const text = [said, failed[0], left && `${left === 1 ? "Its card is" : `${left} cards are`} saved in Tasks`].filter(Boolean).join(". ");
   if (start) toast(text, n === 1 ? () => openWorkSession(bodies[0].session) : null, failed.length > 0, "Open it");
   else toast(text, n ? () => removeIssueCards(bodies.map(b => b.added)) : null, failed.length > 0);
 }
@@ -274,7 +274,7 @@ async function removeIssueCards(ids) {
   await poll();
   render(true);
   issueWorkChanged();
-  toast(failed[0] || "Taken out of Work", null, failed.length > 0);
+  toast(failed[0] || "Taken out of Tasks", null, failed.length > 0);
 }
 
 /* What the board would answer, on the fixture's own data. */
@@ -483,7 +483,7 @@ function copyIssues(numbers) {
   copySelection(list.map(i => `- [#${i.number} ${i.title.replace(/([[\]\\])/g, "\\$1")}](${i.url})`).join("\n"), `${manyIssues(list.length)} as a list`);
 }
 
-// Which issues are in Work as last drawn, so a change there redraws the list.
+// Which issues are in Tasks as last drawn, so a change there redraws the list.
 let ISSUE_WORK_DRAWN = "";
 function issueWorkChanged() {
   const at = JSON.stringify(((STATE && STATE.todos) || []).filter(t => (t.issues || []).length).map(t => [t.id, t.issues, t.session, t.running]));

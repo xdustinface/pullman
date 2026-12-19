@@ -191,7 +191,7 @@ case "$out" in
     *) fail "the stranger's conversation is not adopted: $out" ;;
 esac
 
-echo "== an id quoted in a work prompt does not move that conversation =="
+echo "== an id quoted in a task prompt does not move that conversation =="
 # A launch prompt reaches Claude's arguments after ` -- `, so `ps` shows its text.
 out=$(py "
 import subprocess, types

@@ -1,4 +1,4 @@
-"""Has Claude Haiku file work cards into the user's own categories, and suggest a first set."""
+"""Has Claude Haiku file task cards into the user's own categories, and suggest a first set."""
 
 from __future__ import annotations
 

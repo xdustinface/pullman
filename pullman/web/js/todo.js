@@ -1,7 +1,7 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// Todo: saved work prompts, each startable as a work session
+// Todo: saved task prompts, each startable as a task session
 
 /* The card the compose sheet is editing, or null for a new one. Cleared on every
    path that closes the sheet, or the next New would overwrite the last card edited. */
@@ -323,14 +323,14 @@ function renderTrash() {
 let BOARD_OPEN = 0;
 
 // Always opened through the server, which brings the session back when it is not running.
-function openAsk(fresh, hash = "") { return openBoardSession(`${API}ask`, "ask session", fresh, hash); }
+function openAsk(fresh, hash = "") { return openBoardSession(`${API}ask`, "chat session", fresh, hash); }
 function openCoordinator(fresh, hash = "") {
   // The fixture has no server to start it, and its briefing needs none.
   if (FIXTURE) return openWorkSession(sessionNames().coordinator);
   return openBoardSession(`${API}coordinator`, "coordinator", fresh, hash);
 }
 
-// Quick Ask needs the same session without navigating away from the current view.
+// Quick chat needs the same session without navigating away from the current view.
 async function requestBoardSession(route, fresh) {
   if (FIXTURE && route === `${API}ask`) return askFixtureInfo(fresh);
   const res = await fetch(route, {
@@ -389,7 +389,7 @@ function composeReset() {
   TODO_EDITING = null;
   COMPOSE_REPO = null;
   const head = el("compose-head");
-  if (head) head.innerHTML = `New work prompt<span class="mono" data-keycap="new">${esc(shortcutLabel("new"))}</span>`;
+  if (head) head.innerHTML = `New task<span class="mono" data-keycap="new">${esc(shortcutLabel("new"))}</span>`;
   const note = el("compose-note");
   if (note) note.hidden = true;
   const save = el("todo-save");
@@ -684,7 +684,7 @@ async function todoAction(kind, id, confirmed = null) {
     const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
     if (!item) { toast("that card is not on the board any more", null, true); return; }
     TODO_EDITING = id;
-    el("compose-head").textContent = "Edit work prompt";
+    el("compose-head").textContent = "Edit task";
     el("todo-save").textContent = "Save";
     renderModels();
     if (el("todo-model")) el("todo-model").value = item.model || "";
@@ -942,7 +942,7 @@ let PENDING_DISMISS = new Map();
 /* Removals sent to the board, mapped to the last poll issued before it confirmed
    them, or null while it ends the sessions. Polls in that window still carry the card. */
 let REMOVING = new Map();
-/* Work cards whose session is being deleted, alone or with a removed pull request card, mapped like
+/* Task cards whose session is being deleted, alone or with a removed pull request card, mapped like
    `REMOVING`. They stay off the board from the choice on, so one does not show again
    while the board ends it, and leave the map once a poll no longer carries them. */
 let ENDING_WORK = new Map();
@@ -969,7 +969,7 @@ function isTyping(target) {
   return tag === "input" || tag === "textarea" || target.isContentEditable === true;
 }
 
-/* Whether a work card's session may be in the middle of something. The board counts one as at
+/* Whether a task card's session may be in the middle of something. The board counts one as at
    rest only after a minute at its prompt, so a session that just finished still says yes. So
    does one stopped on a menu, an approval or a question, because its turn is still open, one
    whose plan waits for approval, and one with a workflow or a build in the background. */
@@ -979,25 +979,25 @@ function mayBeWorking(t) {
       || !!(WORK_WAITS[t.id] || {}).plan);
 }
 
-/* The other pull requests on the board that still hold this work card. */
+/* The other pull requests on the board that still hold this task card. */
 function otherPRs(t, number) {
   const key = String(number);
   return workPRs(t.id).filter(n => n !== key && !PENDING_DISMISS.has(n) && !REMOVING.has(n));
 }
 
-/* The work cards that go with this merged or closed card. One that is pinned, or has another pull
+/* The task cards that go with this merged or closed card. One that is pinned, or has another pull
    request on the board, stays, even while a filter or a hidden column leaves that one undrawn. */
 function leavingTodos(number) {
   return foldedTodos(number).filter(t => !t.pinned && !otherPRs(t, number).length);
 }
 
 /* Whether a merged or closed card holds back its exit, because a session still prints. One
-   whose leaving work session may be working offers the exit, since that asks first. */
+   whose leaving task session may be working offers the exit, since that asks first. */
 function exitWithheld(number) {
   return WF_BUSY.has(String(number)) && !leavingTodos(number).some(mayBeWorking);
 }
 
-/* Remove a merged or closed card. With work sessions that go with it, it first asks whether they
+/* Remove a merged or closed card. With task sessions that go with it, it first asks whether they
    go too. A session that stays is never offered for removal, only named with the reason. */
 async function confirmDismissPR(number) {
   const key = String(number);
@@ -1009,7 +1009,7 @@ async function confirmDismissPR(number) {
   const live = leaving.some(mayBeWorking);
   const why = t => t.pinned ? "it is pinned" : `it is also on ${otherPRs(t, key).map(n => `#${n}`).join(", ")}`;
   const pick = await askChoice(
-    `Remove #${key} and its work session${one ? "" : "s"}?`
+    `Remove #${key} and its task${one ? "" : "s"}?`
     + (live ? ` ${one ? "It" : "One"} may still be working, and removing it stops what it is doing.` : "")
     + (WF_BUSY.has(key) ? " The card's own sessions are still printing, and removing the card stops them." : "")
     + "\n\n" + leaving.map(t => `“${cardName(t)}”`).join("\n")
@@ -1019,7 +1019,7 @@ async function confirmDismissPR(number) {
   if (pick) dismissPR(key, pick === "both" ? leaving.map(t => t.id) : []);
 }
 
-/* `work` holds the ids of work cards whose sessions end with this one. */
+/* `work` holds the ids of task cards whose sessions end with this one. */
 function dismissPR(number, work = []) {
   const key = String(number);
   if (PENDING_DISMISS.has(key)) return;
@@ -1089,20 +1089,20 @@ function flushPendingDismissals() {
 // `pagehide`, not `beforeunload`: WebKit fires it reliably on a reload.
 addEventListener("pagehide", flushPendingDismissals);
 
-/* Delete one work session from the pull request card it is drawn on, after asking. */
+/* Delete one task session from the pull request card it is drawn on, after asking. */
 async function confirmDeleteWork(id) {
   const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
   if (!item) { toast("that session is not on the board any more", null, true); return; }
   const stops = item.running ? "It is still running, and anything it is doing stops. " : "";
-  if (!await askConfirm(`Delete this work session?\n\n“${cardName(item)}”\n\n${stops}`
+  if (!await askConfirm(`Delete this task?\n\n“${cardName(item)}”\n\n${stops}`
     + "You can put it back from Recently deleted, and opening it then resumes the conversation.",
   { ok: "Delete", danger: true })) return;
   ENDING_WORK.set(id, null);
   render(true);
-  if (await endWorkSession(id)) toast("session deleted", () => todoAction("restore", id));
+  if (await endWorkSession(id)) toast("task deleted", () => todoAction("restore", id));
 }
 
-/* Remove a work card and end its session, the way Park ends it, so a restore from
+/* Remove a task card and end its session, the way Park ends it, so a restore from
    the trash resumes the conversation. Returns whether the board did it. */
 async function endWorkSession(id, keepalive = false) {
   try {
@@ -1119,9 +1119,9 @@ async function endWorkSession(id, keepalive = false) {
       poll();
       return true;
     }
-    toast(body.error || `could not delete its work session (${res.status})`, null, true);
+    toast(body.error || `could not delete its task (${res.status})`, null, true);
   } catch {
-    toast("the board did not answer, so the work session may not be deleted", null, true);
+    toast("the board did not answer, so the task may not be deleted", null, true);
   }
   ENDING_WORK.delete(id);
   render(true);

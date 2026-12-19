@@ -74,7 +74,7 @@ from .providers.worktrees import WorktreeProvider
 MAX_CLEAN_CHECKS = 80
 
 
-# How often the transcripts of the work cards are searched for pull requests they opened.
+# How often the transcripts of the task cards are searched for pull requests they opened.
 OPENED_PRS_TTL = 15.0
 WORK_FACTS_TTL = 5.0
 # How often GitHub is asked about those that left the board. A finished one is asked once.
@@ -830,7 +830,7 @@ class Board:
     def _interesting(self, trees: list[dict]) -> list[str]:
         """Returns the worktrees worth a status call.
 
-        Those are the ones with a PR, a lane record or a work card's labelled branch.
+        Those are the ones with a PR, a lane record or a task card's labelled branch.
         """
         by_branch = {t.get("branch"): t["path"] for t in trees if t.get("branch")}
         wanted: list[str] = []
@@ -1018,7 +1018,7 @@ class Board:
         seen: set[str] = set()
         for sess in self._sessions_live():
             number = sess.pr
-            # Work sessions are keyed by a todo id, which can be all digits, so
+            # Task sessions are keyed by a todo id, which can be all digits, so
             # they are excluded by kind rather than by the shape of the id.
             if sess.kind == sessions.WORK_KIND:
                 continue
@@ -1170,7 +1170,7 @@ class Board:
             return {}
 
     def _trash_view(self) -> list[dict]:
-        """Returns removed work cards and dismissed pull requests, newest first."""
+        """Returns removed task cards and dismissed pull requests, newest first."""
         try:
             items = todos.recently_removed()
         except UnreadableState:

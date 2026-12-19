@@ -1988,7 +1988,7 @@ def asks():
 def wait_on(key, **fields):
     log.append(WORKER, "approval.request", {"request": key, **fields})
 if list(workflow_poll.poll(httpd)["work_choosing"]) != ["1a2b3c4d5e6f"] or asks():
-    raise SystemExit("a work session at an approval its log does not hold is named " + repr(asks()))
+    raise SystemExit("a task session at an approval its log does not hold is named " + repr(asks()))
 wait_on("a", kind="command", title="rm -f x\n" + "y" * 900, description="Clear  the\nshots", reason="It deletes")
 wait_on("b", kind="question", title="Order", questions=[{"question": "Rebase first?"}, {"question": "Then?"}])
 if asks() != {"kind": "command", "text": "Clear the shots", "titled": False, "reason": "It deletes"}:
@@ -2011,7 +2011,7 @@ if len(asks()["text"]) != 200 or not asks()["text"].startswith("rm -f x yy") or 
     raise SystemExit("a request left open by an ended process, or a script in full: " + repr(asks()))
 work.now = "working"
 if workflow_poll.poll(httpd)["work_choosing"]:
-    raise SystemExit("a working work session still reads as waiting on a choice")
+    raise SystemExit("a working task session still reads as waiting on a choice")
 # A parked card has no session to ask, and keeps its links. A live one shows on the first only.
 pulls.append({"number": 4, "head_sha": "abc", "branch": "b4", "state": "OPEN", "created_ts": 50.0})
 pulls.append({"number": 5, "head_sha": "abc", "branch": "b5", "state": "OPEN", "created_ts": 60.0})
@@ -2069,7 +2069,7 @@ for body, want in (({"session": "rocket-pr-3", "command": "open", "cwd": "/"}, 4
     status, answer = post(body)
     if status != want or "error" not in answer:
         raise SystemExit(repr(body) + " answered " + repr((status, answer)))
-# A restart goes the way of a move, which the ask session refuses, never to the driver.
+# A restart goes the way of a move, which the chat session refuses, never to the driver.
 status, answer = post({"session": "rocket-ask", "command": "restart"})
 if status != 409 or answer.get("error") != post({"session": "rocket-ask", "command": "move", "view": "agent"})[1].get("error"):
     raise SystemExit("a restart answered " + repr((status, answer)))
@@ -2131,7 +2131,7 @@ if [(s["name"], s["kind"], s["view"], s["agent"]) for s in listed] != [(name, "r
 httpd.shutdown()
 print("ok")'
 
-probe "the page learns which resting work session on a merged card still runs something in the background" '
+probe "the page learns which resting task session on a merged card still runs something in the background" '
 import types
 from pullman import account_mover, account_moves, attention, conversations, labels, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
@@ -2406,7 +2406,7 @@ back.stop()
 board.end("rocket-pr-7-review")
 print("ok")'
 
-probe "a work card and a review on Codex start through the shared daemon, with the prompt, model, mode and the board environment, and the review with its pull request as instructions" "$LAUNCH"'
+probe "a task card and a review on Codex start through the shared daemon, with the prompt, model, mode and the board environment, and the review with its pull request as instructions" "$LAUNCH"'
 settings.set_model("codex:gpt-6-luna")
 settings.set_prompts("off")
 board = Drivers({"codex": argvs("turn")})
@@ -2421,7 +2421,7 @@ cid = workflow.claude_id(item["id"], "work")
 params = request("thread/start")["params"]
 env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
 if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna" or "developerInstructions" in params:
-    raise SystemExit("the work card opened " + repr(cid) + " with " + repr(params))
+    raise SystemExit("the task card opened " + repr(cid) + " with " + repr(params))
 if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-access") or params["cwd"] != str(WORK):
     raise SystemExit("Codex asks " + repr(params))
 if request("turn/start")["params"]["input"][0]["text"] != "Rename the flag to --fast." or workflow.codex_launch(item["id"], "work"):
@@ -2811,7 +2811,7 @@ for reopened in (lambda: pr_sessions.switch_view(WORK, name, "agent", engine, bo
     args = started()[-1]["argv"]
     if board.running(name) is None or flag(args, "--resume") != cid or flag(args, "--permission-mode") != "plan":
         raise SystemExit("after the failed start the session reopened with " + repr(args))
-# So does the start of a parked work card.
+# So does the start of a parked task card.
 card = todos.add("Rename the flag to --fast.")
 _, work = working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
 working.todo_action(WORK, {"action": "park", "id": card["id"]}, drivers=board)
@@ -2820,10 +2820,10 @@ launching._conversation_path(WORK, ran).write_text(json.dumps({"cwd": str(WORK)}
 agent_driver.save_meta(work, {**agent_driver.load_meta(work), "mode": {"permission_mode": "plan"}})
 working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board)
 if [e["type"] for e in agent_driver.read_events(agent_driver.log_path(work))].count("queued") != 1:
-    raise SystemExit("a resumed work card shows its first prompt as waiting again")
+    raise SystemExit("a resumed task card shows its first prompt as waiting again")
 args = started()[-1]["argv"]
 if flag(args, "--resume") != ran or flag(args, "--permission-mode") != "plan":
-    raise SystemExit("the parked work card reopened with " + repr(args))
+    raise SystemExit("the parked task card reopened with " + repr(args))
 board.end(work)
 # Prompts turned on leave a running session in its mode, and hold for one that ended.
 never = {"permission_mode": "bypassPermissions"}
@@ -2839,7 +2839,7 @@ for ended, want in ((False, "bypassPermissions"), (True, None)):
 board.end(name)
 print("ok")'
 
-probe "the question log starts Ask in a driver even with Terminal chosen, keeps its brief, and respects a move to a terminal" "$LAUNCH$TERMINALS"'
+probe "the question log starts Chat in a driver even with Terminal chosen, keeps its brief, and respects a move to a terminal" "$LAUNCH$TERMINALS"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
 board = Drivers({"claude": {"timeout": 5}})
 term = Term()
@@ -2850,12 +2850,12 @@ ask = board.running("rocket-ask")
 cid = workflow.claude_id("ask", "ask")
 args = started()[-1]["argv"]
 brief = str(launching.brief_file(launching.ASK_BRIEF))
-if first.message != "ask session started" or ask is None or term.lines or flag(args, "--session-id") != cid:
+if first.message != "chat session started" or ask is None or term.lines or flag(args, "--session-id") != cid:
     raise SystemExit("the ask started as " + first.message + " with " + repr(args))
 if flag(args, "--append-system-prompt-file") != brief or flag(args, "--name") != "rocket-ask" or board.describe("rocket-ask")["view"] != "agent":
     raise SystemExit("the ask lost its brief or name: " + repr(args))
 before = len(started())
-if working.start_ask(WORK, engine=term, drivers=board).message != "ask session open" or board.running("rocket-ask") is not ask or len(started()) != before:
+if working.start_ask(WORK, engine=term, drivers=board).message != "chat session open" or board.running("rocket-ask") is not ask or len(started()) != before:
     raise SystemExit("a second open started another ask")
 fresh = working.start_ask(WORK, fresh=True, engine=term, drivers=board)
 now = workflow.claude_id("ask", "ask")
@@ -2877,7 +2877,7 @@ try:
     pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board)
     raise SystemExit("a busy ask was moved without a second press")
 except ActionError as exc:
-    if not exc.retry or not str(exc).startswith("the ask session is busy: "):
+    if not exc.retry or not str(exc).startswith("the chat session is busy: "):
         raise SystemExit("the busy ask was refused as " + str(exc))
 pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board, force=True)
 back = board.running("rocket-ask")
@@ -3045,10 +3045,10 @@ settings.set_model("codex:gpt-6-luna")
 item = todos.add("Rename the flag to --fast.")
 _, name = working.todo_action(WORK, {"action": "start", "id": item["id"]}, drivers=board)
 if board.running(name) is None:
-    raise SystemExit("the work card did not start")
+    raise SystemExit("the task card did not start")
 working.todo_action(WORK, {"action": "park", "id": item["id"]}, drivers=board)
 if board.running(name) is not None:
-    raise SystemExit("park left the work session running")
+    raise SystemExit("park left the task session running")
 settled(main, "idle")
 try:
     pr_sessions.switch_view(WORK, "rocket-pr-12", "terminal", engine, board)

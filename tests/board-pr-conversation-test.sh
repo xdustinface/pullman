@@ -1405,7 +1405,7 @@ JS
     expect "held failed held true settled" "one that fails says so over what was held"
     expect "reopened conversation held | ann | timeline | Reading what is new" "a page that read it long ago draws that at once, and says so too"
     expect "reopened then whole | ann | timeline | settled" "until the new read lands"
-    expect "timer conversation, nothing, nothing, nothing false" "the timer reads the open pull request once it is due, but not in a hidden window, just after a read or for a work session"
+    expect "timer conversation, nothing, nothing, nothing false" "the timer reads the open pull request once it is due, but not in a hidden window, just after a read or for a task session"
     expect "crossed 1 0 nothing" "a pointer that only crosses a card reads nothing"
     expect "moved inside 1" "moving inside it does not start the wait again"
     expect "rested opening conversation" "one that rests on it reads the conversation before the click"

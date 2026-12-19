@@ -610,11 +610,11 @@ if killed != want:
 if not todos.was_removed("stale1"):
     raise SystemExit("releasing the session also dropped the card the operator can restore")
 
-# A work session is keyed by a todo id, never a pull request number, so the
+# A task session is keyed by a todo id, never a pull request number, so the
 # closed-PR rule must not apply to it.
 pool = Recorder([work("live1"), work("trashed1")])
 if pool.reap(open_prs={"3316"}) != []:
-    raise SystemExit("work sessions were read as closed pull requests: " + repr(pool.killed))
+    raise SystemExit("task sessions were read as closed pull requests: " + repr(pool.killed))
 
 closed = sessions.Session(name=sessions.session_name("999", "main"), pr="999",
                           kind="main", touched=time.time())

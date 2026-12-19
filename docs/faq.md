@@ -6,7 +6,7 @@ No. Pullman talks to GitHub only through your own `gh`, and to nothing else. It 
 
 ## Do I need Claude Code to use it?
 
-No. Without zmx and Claude Code, the board still shows the merge queue, worktrees, build lanes and every other panel you configure. Only the session buttons refuse. zmx alone is needed only for the terminal view: the agent view runs sessions without it. Codex works as a session agent too, once it is installed, though Ask, the coordinator and the trunk lead always run Claude.
+No. Without zmx and Claude Code, the board still shows the merge queue, worktrees, build lanes and every other panel you configure. Only the session buttons refuse. zmx alone is needed only for the terminal view: the agent view runs sessions without it. Codex works as a session agent too, once it is installed, though Chat, the coordinator and the trunk lead always run Claude.
 
 ## Does it work without GitHub?
 

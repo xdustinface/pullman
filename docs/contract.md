@@ -72,7 +72,7 @@ The phases `pullman stamp` knows, with the stage each belongs to:
 | `review`, `fix`, `gate`, `verdict` | `converge` |
 | `pushing`, `done` | `publish` |
 
-A run may use another phase name. The board shows it as written. From a run record it reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval. On a work card the plan is listed once the card's session has stopped for a minute, so a session that stamps the phase and works on is not shown as waiting. It ends once the user answers in the card's session, so a session that still waits after an answer stamps `awaiting-approval` again. A work card's stage also reads `planning`, `awaiting-approval`, `implementing` and `pushing` by name, from what `pullman stamp` told the card.
+A run may use another phase name. The board shows it as written. From a run record it reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval. On a task card the plan is listed once the card's session has stopped for a minute, so a session that stamps the phase and works on is not shown as waiting. It ends once the user answers in the card's session, so a session that still waits after an answer stamps `awaiting-approval` again. A task card's stage also reads `planning`, `awaiting-approval`, `implementing` and `pushing` by name, from what `pullman stamp` told the card.
 
 ### Running, finished or dead
 
@@ -244,8 +244,8 @@ zmx lists every board's sessions, so each name starts with the board's name:
 |---------|------|
 | A pull request's main session | `<name>-pr-<n>` |
 | Another session of a pull request | `<name>-pr-<n>-<kind>` |
-| Work started from a prompt | `<name>-work-<id>` |
-| Ask | `<name>-ask` |
+| A task started from a prompt | `<name>-work-<id>` |
+| Chat | `<name>-ask` |
 | The coordinator | `<name>-coordinator` |
 | The trunk lead | `<name>-trunk-red-lead` |
 
@@ -400,7 +400,7 @@ pullman lane reprioritize --pool <name> --pid <pid> --arrival <epoch> --priority
 
 ### `pullman stamp`
 
-Writes the branch's [run record](#run-records) in a worktree. In a work session of a board it also tells the session's work card the phase and the branch, which is where the card's stage comes from before a pull request exists. Without `--root` it tells only the card, so a run can say it is planning before it has a worktree.
+Writes the branch's [run record](#run-records) in a worktree. In a task session of a board it also tells the session's task card the phase and the branch, which is where the card's stage comes from before a pull request exists. Without `--root` it tells only the card, so a run can say it is planning before it has a worktree.
 
 ```
 pullman stamp --root <worktree> --phase <phase> [options]
@@ -422,7 +422,7 @@ pullman stamp --clear
 | `--areas` | The areas it reviews, comma-separated |
 | `--stop` | Why the run stopped. A stop marks the run finished |
 | `--result` | A JSON file holding the converge workflow's result, merged into the record |
-| `--clear` | Remove the branch's record and what the work card was told instead. Without `--root`, only the latter |
+| `--clear` | Remove the branch's record and what the task card was told instead. Without `--root`, only the latter |
 
 Each stamp writes a whole new record. It always keeps `started_at`, `budget` and `gate_kind` from the previous one. While the run goes on (the previous record has no `stop` and the same `owner_pid`), it also keeps `cycle`, `review_scope`, `areas_reviewed`, `result_error` and every field a `--result` sets, unless this stamp sets them again. A `--result` replaces all the result fields at once.
 
@@ -442,7 +442,7 @@ The `--result` file is the workflow's result object. Every field is optional:
 
 | Exit | Meaning |
 |------|---------|
-| `0` | Written or removed. Also `0`, with a warning, when there is no `--root` and no work session to tell, the tree could not be hashed, or the stamp is from before a converge that already filled the record. Bookkeeping never fails a run |
+| `0` | Written or removed. Also `0`, with a warning, when there is no `--root` and no task session to tell, the tree could not be hashed, or the stamp is from before a converge that already filled the record. Bookkeeping never fails a run |
 | `1` | The record could not be written or removed |
 | `2` | `--root` is not a directory, or `--phase` is missing |
 

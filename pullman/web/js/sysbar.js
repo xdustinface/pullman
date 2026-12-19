@@ -137,7 +137,7 @@ function startSysbar() {
     const board = barOrder()[at];
     if (at < 0 || !board) return;
     ev.preventDefault();
-    // Over the New work card they pick its tabs, which carry the same keys.
+    // Over the New task dialog they pick its tabs, which carry the same keys.
     if (!el("compose").hidden) { if (composeTabs().some(t => t.board === board)) todoAction("repo", board.name); return; }
     if (board.name === HOSTED.name) returnToBoard(); else openRepo(board.name);
   });
@@ -289,7 +289,7 @@ function takeRepoNeeds() {
 }
 
 /* What goes on in the repo whose answers are in place: its Needs you items, and a row for each
-   work session and each pull request's review at work. `repo` names another repo, whose rows
+   task session and each pull request's review at work. `repo` names another repo, whose rows
    open it there. */
 function goingOn(repo) {
   const open = (STATE.pulls || []).filter(p => !p.state || p.state === "OPEN");

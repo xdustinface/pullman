@@ -1,4 +1,4 @@
-"""Saved work prompts, the board's todo list, kept in the board's state directory.
+"""Saved task prompts, the board's todo list, kept in the board's state directory.
 
 Kept out of any cache the OS may clear, because these are the user's own words.
 Writes are atomic, so a crash mid-save leaves the previous list.
@@ -176,7 +176,7 @@ def add(
         "created_at": time.time(),
         "started_at": None,
         "session": None,
-        # The issues the card was made from, which the Issues tab shows as in Work.
+        # The issues the card was made from, which the Issues tab shows as having a task.
         "issues": _clean_issues(issues),
     }
     items.insert(0, item)
@@ -284,7 +284,7 @@ def recently_removed() -> list[dict]:
 def remembered_ids() -> set[str]:
     """Returns the ids of live cards and of cards trashed within `TRASH_UNDO_SECONDS`.
 
-    A work session whose card is outside this set may be reclaimed. The bound is by
+    A task session whose card is outside this set may be reclaimed. The bound is by
     time because the trash's count bound alone can keep an abandoned session alive
     for days. A trash entry without a `removed_at` stamp counts as restorable. Raises
     `UnreadableState` when either file cannot be read, since no session can be judged then.

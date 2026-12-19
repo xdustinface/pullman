@@ -369,7 +369,7 @@ print('screen-wins', merge(t, in_kind='main').command[0])
 t = FakeEngine(kinds=['converge'])
 print('stale-hint', merge(t, in_kind='review').command[0])
 
-# A work session belongs to a todo id, not to this pull request.
+# A task session belongs to a todo id, not to this pull request.
 t = FakeEngine(other=[Sess('abc123def456', 'work')])
 print('work-ignored', merge(t).command[0])
 ")
@@ -392,7 +392,7 @@ print('work-ignored', merge(t).command[0])
 	&& pass "a stale idea of what is open falls back rather than typing into nothing" \
 	|| fail "stale: $out"
 [ "$(echo "$out" | sed -n 8p)" = "work-ignored rocket-pr-9-merge" ] \
-	&& pass "a work session belongs to a todo, so it never hosts a merge" || fail "work: $out"
+	&& pass "a task session belongs to a todo, so it never hosts a merge" || fail "work: $out"
 
 echo "== a run's device is validated before anything runs =="
 out=$(py "
@@ -614,7 +614,7 @@ for payload in ({'action': 'park'}, {'action': 'remove', 'end': True}):
 print(json.dumps({'refused': refused, 'killed': eng3.killed, 'kept': any(i['id'] == item['id'] for i in todos.load())}))
 ")
 [ "$(echo "$out" | sed -n 1p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["message"]=="parked" and d["killed"]==["rocket-work-abc123def456"] and d["kept"] and d["started_at"] and d["session"] and d["prompt"])')" = "True" ] \
-	&& pass "parking a work card ends its session and keeps everything that resumes it" \
+	&& pass "parking a task card ends its session and keeps everything that resumes it" \
 	|| fail "park: $out"
 [ "$(echo "$out" | sed -n 2p | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["idle"]=="nothing to park" and d["killed"]==[])')" = "True" ] \
 	&& pass "and a card with nothing running is told so rather than acted on" || fail "park idle: $out"
@@ -788,7 +788,7 @@ print('review-on-main', act(Fake(kinds=['main']), 'review'))
 print('open-on-converge', act(Fake(kinds=['converge']), 'open'))
 # The same kind is the session itself, not a collision: opening it attaches.
 print('same-kind', act(Fake(kinds=['converge']), 'converge'))
-# A work session is keyed by a todo id and never by a pull request number.
+# A task session is keyed by a todo id and never by a pull request number.
 print('work-ignored', act(Fake(other=[Sess('abc123def456', 'work')]), 'converge'))
 print('nothing-live', act(Fake(), 'converge'))
 # A main session elsewhere holds nothing in this tree, but an unreadable directory counts.
@@ -842,7 +842,7 @@ echo "$out" | contains "^open-on-converge refused:" \
 echo "$out" | contains "^same-kind ok:rocket-pr-9-converge" \
 	&& pass "a live session of the same kind is not a collision" || fail "same: $out"
 echo "$out" | contains "^work-ignored ok:" \
-	&& pass "a work session never holds a pull request's worktree" || fail "work: $out"
+	&& pass "a task session never holds a pull request's worktree" || fail "work: $out"
 echo "$out" | contains "^nothing-live ok:" \
 	&& pass "and an empty tree opens as it always did" || fail "empty: $out"
 echo "$out" | contains -x "main-elsewhere ok:rocket-pr-9-converge:killed=:restarted=converge" \

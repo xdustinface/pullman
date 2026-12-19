@@ -68,7 +68,7 @@ MERGE_HOSTS = ("converge", "review", "main")
 
 # The board's own sessions that never leave a terminal. The coordinator and the trunk-red lead
 # run unattended, and the board briefs them and watches them through their terminal. They stay
-# there until the agent view has carried real work for a while. The ask session is a plain
+# there until the agent view has carried real work for a while. The chat session is a plain
 # conversation, so it follows Settings like any other.
 TERMINAL_ONLY = frozenset(sessions.FIXED) - {sessions.ASK_KIND}
 
@@ -91,7 +91,7 @@ def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
 
 
 def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
-    """Returns the session kinds live for this pull request, work sessions excluded.
+    """Returns the session kinds live for this pull request, task sessions excluded.
 
     Refuses while the board has yet to rejoin a built-in session of the pull request.
     """
@@ -160,7 +160,8 @@ def refuse_busy_replace(
         ok = True
     if ok:
         return
-    who = f"the {kind} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"
+    called = "chat" if kind == sessions.ASK_KIND else kind
+    who = f"the {called} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"
     raise ActionError(
         f"{who} is busy: {why}. Press again to {ending}, or open it to see what it is doing.",
         409,
@@ -474,7 +475,7 @@ def opens_in_driver(
     """Whether a session action on `name` goes to a driver rather than a terminal.
 
     A running session stays in the view it runs in, and a new one starts in the view
-    Settings chose unless Ask needs a driver for the question log. Refuses a session the
+    Settings chose unless Chat needs a driver for the question log. Refuses a session the
     board has yet to rejoin.
     """
     if drivers is None:
