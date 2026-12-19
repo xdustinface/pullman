@@ -989,40 +989,44 @@ function agentAnswer(items, from, to) {
   return said.findLast(it => it.phase === "final_answer") || said.at(-1) || null;
 }
 
-/* A turn the reader wrote in: each of their messages on the rail, then the answer to it. The
-   turn's work sits behind a link under its last answer, which opens the turn's card. A turn that
-   runs or waits on the reader starts with its card open in place of that answer, so its work is
-   in sight. What must not hide behind the link follows: why the turn stopped short, an error it
-   logged, and a workflow's card. `full` shows a long answer whole. */
-function agentExchangeHTML(t, v, full) {
+/* What turn `t` came to: what the agent `said` on the rail, or null for no words. The turn's work
+   sits behind a link under it, which opens the turn's card. A turn that runs or waits on the
+   reader starts with its card open in place of those words, so its work is in sight. What must not
+   hide behind the link follows: why the turn stopped short, an error it logged, and a workflow's
+   card. `full` shows long words whole. */
+function agentOutcomeHTML(t, said, v, full) {
   const { m, spec } = v;
-  const items = agentTurnItems(t, m), mine = agentMine(t);
-  const more = items.length > 0 || t.notes.length > 0;
+  const more = agentTurnItems(t, m).length > 0 || t.notes.length > 0;
   const active = agentActive(t, m);
   const open = more && agentOpen(t.id, active, t.items);
-  let html = "";
-  mine.forEach((msg, n) => {
-    const next = mine[n + 1];
-    let said = agentAnswer(items, items.indexOf(msg) + 1, next ? items.indexOf(next) : items.length);
-    html += agentUserRow(msg, t, spec);
-    // What the agent said just before the reader wrote again is rarely an answer, so only a report shows there.
-    if (next) { html += said ? agentAnswerRow(said, spec, full) : ""; return; }
-    const short = agentStoppedShort(t);
-    // A failed turn's last words are its error, which the line under them already says.
-    if (said && t.error && said.text.trim() === t.error) said = null;
-    const behind = t.status === "running" ? [] : agentTurnTasks(t, m);
-    const link = !more || (active && open) ? ""
-      : `<button class="agwhole${open ? " open" : ""}" data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
-        + `${open ? "Hide the turn" : `The whole turn · ${esc(agentTurnFacts(t))}`}</button>`;
-    const meta = link + (short ? `<span class="bad">${esc(short)}</span>` : "")
-      + (behind.length ? `<span class="agbehind">${checkGlyph("running")}${esc(agentTaskWords(behind))} still working</span>` : "");
-    const card = open ? agentTurnHTML(t, m, spec, t === agentCurrent(m), true) : "";
-    if (said && !(active && open)) html += agentAnswerRow(said, spec, full, meta, card);
-    else if (meta || card) html += agentAside("", (meta ? `<div class="agmeta">${meta}</div>` : "") + card);
-  });
+  const short = agentStoppedShort(t);
+  // A failed turn's last words are its error, which the line under them already says.
+  if (said && t.error && said.text.trim() === t.error) said = null;
+  const behind = t.status === "running" ? [] : agentTurnTasks(t, m);
+  const link = !more || (active && open) ? ""
+    : `<button class="agwhole${open ? " open" : ""}" data-agact="fold" data-key="${esc(t.id)}" data-open="${open ? 1 : 0}"><span class="chev">›</span>`
+      + `${open ? "Hide the turn" : `The whole turn · ${esc(agentTurnFacts(t))}`}</button>`;
+  const meta = link + (short ? `<span class="bad">${esc(short)}</span>` : "")
+    + (behind.length ? `<span class="agbehind">${checkGlyph("running")}${esc(agentTaskWords(behind))} still working</span>` : "");
+  const card = open ? agentTurnHTML(t, m, spec, t === agentCurrent(m), true) : "";
+  const html = said && !(active && open) ? agentAnswerRow(said, spec, full, meta, card)
+    : meta || card ? agentAside("", (meta ? `<div class="agmeta">${meta}</div>` : "") + card) : "";
   const errors = open ? [] : agentErrors([t]);
   const flows = flowsAfter(t, v);
   return html + errors.map(note => agentAside("", note)).join("") + (flows ? agentAside("", flows) : "");
+}
+
+/* A turn the reader wrote in: each of their messages on the rail, then the answer to it, the last
+   one with what the turn came to. `full` shows a long answer whole. */
+function agentExchangeHTML(t, v, full) {
+  const { m, spec } = v;
+  const items = agentTurnItems(t, m), mine = agentMine(t);
+  return mine.map((msg, n) => {
+    const next = mine[n + 1];
+    const said = agentAnswer(items, items.indexOf(msg) + 1, next ? items.indexOf(next) : items.length);
+    // What the agent said just before the reader wrote again is rarely an answer, so only a report shows there.
+    return agentUserRow(msg, t, spec) + (!next ? agentOutcomeHTML(t, said, v, full) : said ? agentAnswerRow(said, spec, full) : "");
+  }).join("");
 }
 
 /* The words a decision button carries. A session-wide yes names what it covers. */
