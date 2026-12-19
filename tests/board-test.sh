@@ -5599,6 +5599,11 @@ if links(work.pr, taken, spans) != ["8", "10", "9", "7"]:
     raise SystemExit(f"a pull request another session opened must be linked by its branch: {links(work.pr, taken, spans)}")
 if links(work.pr, {"8": {**taken["8"], "fork": True}}, {}):
     raise SystemExit("a fork's pull request must not be linked by a branch name it shares")
+merged = {"7": {**many["7"], "branch": "fix/a-thing"}}
+if links(work.pr, {**merged, "8": taken["8"]}, {}) != ["8"]:
+    raise SystemExit("the open pull request on a reused branch must be linked, not the merged one")
+if links(work.pr, merged, {}) != ["7"]:
+    raise SystemExit("a lone merged pull request on the branch must stay linked")
 (labels.LABELS_DIR / "conv-work").unlink()
 if links(work.pr, many, {"9": [[100.0, 105.0]], "42": [[1.0, 2.0]]}):
     raise SystemExit("a pull request created at another time, or not on the board, must not be linked")

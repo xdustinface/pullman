@@ -579,7 +579,8 @@ def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) ->
     `opened` is the card's entry from `Board.opened_prs`. The pull requests the session
     labelled count too, and so does the one on the branch it works on, which another session
     may have opened. A fork's branch does not count, since its name says nothing about a local
-    branch. A branch that several pull requests share links none of them.
+    branch. An open pull request on the branch wins over finished ones, and several open
+    ones link none.
     """
     try:
         cid = workflow.claude_id(card_id, sessions.WORK_KIND)
@@ -594,6 +595,7 @@ def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) ->
         for pr, pull in by_pr.items()
         if branch and not pull.get("fork") and pull.get("branch") == branch
     ]
+    on_branch = [pr for pr in on_branch if by_pr[pr].get("state", "OPEN") == "OPEN"] or on_branch
     if len(on_branch) > 1:
         on_branch = []
     found = dict.fromkeys(named + on_branch + opened_prs.opened_by(opened, by_pr))
