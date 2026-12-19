@@ -378,6 +378,9 @@ def _codex_launch(
     words += _codex_mode_flags(mode)
     model, level = _codex_picks(model, effort, bool(resume))
     chosen = agents.codex_model(model)
+    if resume and level == "" and chosen is None:
+        # Codex restores a thread's saved model and level together unless the line names a model.
+        chosen = agents.codex_default_model()
     if chosen:
         words += ["-m", chosen]
     if level:

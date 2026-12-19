@@ -158,6 +158,17 @@ def codex_models() -> list[tuple[str, str]]:
     ]
 
 
+def codex_default_model() -> str | None:
+    """Returns the name of the model Codex starts a thread on by itself, or None when unknown.
+
+    The user's own pick in Codex's config, else the model its catalog puts first.
+    """
+    own = _codex_config().get("model")
+    if own:
+        return own if isinstance(own, str) and CODEX_MODEL_RE.fullmatch(own) else None
+    return next((model["slug"] for model in _catalog()), None)
+
+
 def codex_efforts() -> dict[str, list]:
     """Returns the effort levels the catalog lists, by model value, with Codex's default model's
     under `codex`. Empty when the catalog names no model."""
@@ -174,8 +185,7 @@ def _read_codex_efforts() -> dict[str, list]:
         ]
     if not found:
         return {}
-    # The user's own pick in Codex, else the model Codex puts first.
-    own = CODEX_PREFIX + str(_codex_config().get("model") or "")
+    own = f"{CODEX_PREFIX}{codex_default_model()}"
     return {CODEX: found.get(own, next(iter(found.values()))), **found}
 
 

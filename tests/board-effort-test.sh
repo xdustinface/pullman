@@ -120,6 +120,13 @@ line = launching._codex_launch("codex:gpt-6-sol", resume="x", effort="max")
 if "-m gpt-6-sol -c model_reasoning_effort=max" not in line:
     raise SystemExit("a resumed thread lost its level: " + line)
 same([claude("claude-opus-4-8", level).partition("--effort ")[2] for level in ("max", None, "x; rm")], ["max", "", ""], "a Claude model that is not listed")
+settings.set_effort(None)
+for config, want in (("", "-m gpt-6-luna"), ("model = \"gpt-6-terra\"\n", "-m gpt-6-terra")):
+    (agents.CODEX_HOME / "config.toml").write_text(config)
+    line = launching._codex_launch("codex", resume="x", effort="")
+    if want not in line or "reasoning_effort" in line:
+        raise SystemExit("the default level of the default model is not asked for: " + line)
+same(" -m " in launching._codex_launch(resume="x"), False, "a resumed thread keeps its own model")
 (agents.CODEX_HOME / "models_cache.json").write_text("not json")
 agents.forget()
 same([efforts.listed("codex"), picks("codex:gpt-6-luna", "max")[1]], [None, "max"], "an unreadable catalog")
