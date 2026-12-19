@@ -39,6 +39,28 @@ MODEL = "antigravity:neon"
 PREFIX = "antigravity:"
 NEON = re.compile(r"gemini[ -](?:4[ -])?neon", re.IGNORECASE)
 ONCE = {"allow_once": "accept", "reject_once": "decline"}
+SIGN_IN = "Please sign in to Antigravity and try again."
+DISCONNECTED = "Antigravity disconnected"
+STOPPED = {
+    "refusal": "Antigravity declined to answer this prompt.",
+    "max_tokens": "Antigravity reached its token limit.",
+    "max_turn_requests": "Antigravity reached its limit of model requests in one turn.",
+}
+
+
+def prompt_outcome(reply: dict) -> tuple[str, str | None]:
+    """Returns the status and error for `turn.end`. Google's own error text stays out of it."""
+    error = reply.get("error")
+    if error:
+        if error.get("code") == -32000:
+            return "failed", SIGN_IN
+        return "failed", "Antigravity refused the prompt. Check your CLI and account."
+    reason = (reply.get("result") or {}).get("stopReason")
+    if reason == "end_turn":
+        return "completed", None
+    if reason == "cancelled":
+        return "interrupted", None
+    return "failed", STOPPED.get(reason, "Antigravity stopped for an unknown reason.")
 
 
 def neon_option(result: dict) -> tuple[dict, str]:
@@ -100,12 +122,12 @@ class AntigravityDriver(Emitter):
         try:
             self._lines.send(json.dumps({"jsonrpc": "2.0", **fields}))
         except (OSError, ValueError) as exc:
-            raise AgentError("Antigravity disconnected") from exc
+            raise AgentError(DISCONNECTED) from exc
 
     def _read(self, deadline=None) -> dict:
         line = self._lines.recv(deadline)
         if line is None:
-            raise AgentError("Antigravity disconnected")
+            raise AgentError(DISCONNECTED)
         msg = json.loads(line)
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             raise AgentError("Invalid Antigravity reply")
@@ -123,7 +145,7 @@ class AntigravityDriver(Emitter):
             if msg.get("id") != key:
                 raise AgentError("Unexpected Antigravity reply")
             if (msg.get("error") or {}).get("code") == -32000:
-                raise AgentError("Please sign in to Antigravity and try again.")
+                raise AgentError(SIGN_IN)
             if not isinstance(msg.get("result"), dict):
                 raise AgentError(f"Antigravity refused {method}. Check your CLI and account.")
             return msg["result"]
@@ -206,13 +228,11 @@ class AntigravityDriver(Emitter):
                     if "method" in msg:
                         self._incoming(msg)
                     elif self._turn and msg.get("id") == self._prompt:
-                        reason = (msg.get("result") or {}).get("stopReason")
-                        status = {"end_turn": "completed", "cancelled": "interrupted"}
-                        self._finish(status.get(reason, "failed"))
+                        self._finish(*prompt_outcome(msg))
         except (AgentError, OSError, ValueError, KeyError, TypeError, AttributeError):
             with self._lock:
                 if self._turn:
-                    self._finish("failed", exited=True)
+                    self._finish("failed", DISCONNECTED, exited=True)
                 else:
                     self._set_state("exited")
         finally:
@@ -351,7 +371,7 @@ class AntigravityDriver(Emitter):
                     params={"sessionId": self._sid, "prompt": [{"type": "text", "text": text}]},
                 )
             except AgentError:
-                self._finish("failed", exited=True)
+                self._finish("failed", DISCONNECTED, exited=True)
                 raise
 
     def interrupt(self) -> None:
@@ -362,7 +382,7 @@ class AntigravityDriver(Emitter):
                     self.approve(request, "cancel")
                 self._write(method="session/cancel", params={"sessionId": self._sid})
 
-    def _finish(self, status: str, exited: bool = False) -> None:
+    def _finish(self, status: str, error: str | None = None, exited: bool = False) -> None:
         self._flush()
         for request in self._pending:
             self._emit("approval.resolved", request=request, decision=None)
@@ -370,7 +390,8 @@ class AntigravityDriver(Emitter):
         for tool in self._tools.values():
             self._emit("tool.end", **tool, status="failed")
         self._tools.clear()
-        self._emit("turn.end", turn=self._turn, status=status)
+        fields = {"error": error} if error else {}
+        self._emit("turn.end", turn=self._turn, status=status, **fields)
         self._turn = ""
         self._set_state("exited" if exited else "idle")
 

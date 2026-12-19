@@ -80,6 +80,13 @@ for line in sys.stdin:
         if case == "resume":
             reply(stopReason="end_turn")
             continue
+        if case in ("expired", "broken"):
+            code = -32000 if case == "expired" else -32603
+            send(id=turn, error={"code": code, "message": "private detail"})
+            continue
+        if case == "refusal":
+            reply(stopReason="refusal")
+            continue
         update("agent_message_chunk", content={"type": "text", "text": "Hello "})
         update("agent_message_chunk", content={"type": "text", "text": "there"})
         tool = {"toolCallId": "a", "kind": "execute", "title": "ls"}

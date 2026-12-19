@@ -48,7 +48,8 @@ for case in ("allow", "deny", "cancel", "exit", "invalid"):
         d.send("test")
         if case in ("exit", "invalid"):
             wait(d, "exited")
-            assert any(e.get("status") == "failed" for e in d.history())
+            end = next(e for e in d.history() if e["type"] == "turn.end")
+            assert end["status"] == "failed" and end["error"] == "Antigravity disconnected", end
             continue
         wait(d, "waiting_approval")
         ask = next(e for e in d.history() if e["type"] == "approval.request")
@@ -68,10 +69,28 @@ for case in ("allow", "deny", "cancel", "exit", "invalid"):
         assert sum(e["type"] == "approval.resolved" for e in events) == 1
         status = next(e["status"] for e in events if e["type"] == "turn.end")
         assert status == ("interrupted" if case == "cancel" else "completed")
+        assert not any("error" in e for e in events)
         if case != "cancel":
             assert any(e["type"] == "tool.end" and e["title"] == "ls" for e in events)
     finally:
         d.stop()
+
+for case, reason in [
+    ("expired", "Please sign in to Antigravity and try again."),
+    ("broken", "Antigravity refused the prompt. Check your CLI and account."),
+    ("refusal", "Antigravity declined to answer this prompt."),
+]:
+    d = make(case)
+    try:
+        d.open(home)
+        d.send("test")
+        wait(d, "idle")
+        end = next(e for e in d.history() if e["type"] == "turn.end")
+        assert end["status"] == "failed" and end["error"] == reason, end
+        assert "private detail" not in str(d.history())
+    finally:
+        d.stop()
+
 for case in ("change", "unknown"):
     board = Drivers({"antigravity": options(case)})
     d = board.launch(case, "antigravity", home, model="antigravity:neon").started()
