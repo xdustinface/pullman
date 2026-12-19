@@ -2940,6 +2940,26 @@ if not board.running(second) or not workflow.claude_id(*k2):
     raise SystemExit("deleted a different question")
 refused(lambda: ask("send", session=first, text="gone"))
 ask("delete", session=second)
+if questions._summaries:
+    raise SystemExit("a deleted question left its summary behind")
+# Listing again reads only the logs that changed, however many questions there are.
+logs = [agent_driver.log_path(f"rocket-ask-{n:012x}") for n in range(300)]
+def write(log, seq, text):
+    with log.open("a") as out:
+        out.write(json.dumps({"seq": seq, "at": seq, "session": log.stem, "type": "message", "role": "user", "text": text}) + "\n")
+for log in logs:
+    write(log, 1, "Question " + log.stem)
+read, read_events = [], agent_driver.read_events
+agent_driver.read_events = lambda path, *args: read.append(path) or read_events(path, *args)
+if len(ask("list")["questions"]) != len(logs) or len(read) != len(logs):
+    raise SystemExit("the first list read " + str(len(read)) + " logs")
+read.clear()
+ask("list")
+if read:
+    raise SystemExit("an unchanged list read " + str(len(read)) + " logs again")
+write(logs[0], 2, "Later words")
+if [row["session"] for row in ask("list", query="later words")["questions"]] != [logs[0].stem] or read != [logs[0]]:
+    raise SystemExit("a changed log was not read again on its own")
 print("ok")'
 
 probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'

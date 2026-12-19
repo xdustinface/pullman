@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import secrets
 import shutil
 import threading
@@ -21,9 +20,12 @@ _lock = threading.Lock()
 CHAT_IDLE_SECONDS = 15 * 60
 
 
-@functools.lru_cache(maxsize=256)
-def _summary(path: Path, _stamp: int, _size: int) -> tuple[str, str, int, float]:
-    """Search the exchanges, leaving out tool output. A changed log invalidates its entry."""
+# Each log's summary with the modification time and size it was read at.
+_summaries: dict[Path, tuple[tuple[int, int], tuple[str, str, int, float]]] = {}
+
+
+def _summary(path: Path) -> tuple[str, str, int, float]:
+    """Returns a log's title, searchable words, reply count and time, leaving out tool output."""
     title = ""
     words = []
     replies = set()
@@ -58,9 +60,13 @@ def questions(drivers, query: str = "") -> list[dict]:
             continue
         try:
             stat = path.stat()
-            title, words, replies, at = _summary(path, stat.st_mtime_ns, stat.st_size)
+            stamp = (stat.st_mtime_ns, stat.st_size)
+            held = _summaries.get(path)
+            if held is None or held[0] != stamp:
+                held = _summaries[path] = (stamp, _summary(path))
         except FileNotFoundError:
             continue
+        title, words, replies, at = held[1]
         if parsed[1] == sessions.ASK_KIND:
             title = "Earlier shared conversation"
         if term and term not in title.casefold() and term not in words:
@@ -126,7 +132,7 @@ def delete_question(name: str, drivers) -> None:
             agent_driver.meta_path(name).unlink(missing_ok=True)
             workflow.forget_question(key, kind)
             agent_driver.log_path(name).unlink(missing_ok=True)
-            _summary.cache_clear()
+            _summaries.pop(agent_driver.log_path(name), None)
         except (agent_driver.AgentError, OSError) as exc:
             raise ActionError(f"Could not remove this conversation. {exc}", 409) from exc
 
