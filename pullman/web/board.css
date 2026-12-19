@@ -349,7 +349,7 @@
   --idle:        #ababab;
   --term-bg:     #000000;
   --term-fg:     #e1e1e1;
-  --term-sel:    #0e0b00;
+  --term-sel:    #3a3a3a;
   --ok-wash:     color-mix(in srgb, #14351c 85%, transparent);
   --warn-wash:   color-mix(in srgb, #432408 85%, transparent);
   --bad-wash:    color-mix(in srgb, #501621 85%, transparent);

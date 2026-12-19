@@ -155,6 +155,8 @@ CARDS = 2.5
 THEMES = 10.0
 # The least ink may differ from mut, so a title still leads the text around it.
 STEP = 1.6
+# The least a terminal selection may differ from the terminal behind it.
+SELECTION = 1.2
 GROUNDS = ("bg", "canvas", "surf", "surf2", "surf3")
 TEXT = ("ink", "ink2", "mut", "faint", "accent", "run", "ok", "warn", "bad", "merged", "idle")
 STATUSES = ("ok", "warn", "bad", "merged")
@@ -266,6 +268,8 @@ for name in PALETTES:
         print(("ok   " if ok else "FAIL ") + f"{name} {theme}: every text colour holds {AA}:1, the lowest {what} at {low:.2f}")
         step = ratio(c["ink"], c["mut"])
         print(("ok   " if step >= STEP else "FAIL ") + f"{name} {theme}: ink stands out from mut, {step:.2f}:1")
+        shown = ratio(c["term-sel"], c["term-bg"])
+        print(("ok   " if shown >= SELECTION else "FAIL ") + f"{name} {theme}: a terminal selection shows, {shown:.2f}:1")
         gap = apart(c["run"], c["ok"])
         print(("ok   " if gap >= RUN else "FAIL ") + f"{name} {theme}: an agent at work does not look ready, {gap:.1f} apart")
         near, pair = closest({tone: c[tone] for tone in STATUSES})
