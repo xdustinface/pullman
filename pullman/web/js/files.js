@@ -17,6 +17,9 @@ const tickKey = (number, path) => `${number} ${path}`;
 const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), closed: new Set(), active: null };
 // A file with more diff lines than this opens folded, so a big pull request stays quick.
 const FILES_BIG = 400;
+// So does one with more text than this, such as a minified file's few very long lines.
+const FILES_BIG_CHARS = 100000;
+const bigDiff = f => !!f.rows && (f.rows.length > FILES_BIG || f.patch.length > FILES_BIG_CHARS);
 // Longer than the server gives `gh` for one page of Viewed states and the patches, or for a tick.
 const PR_FILES_TIMEOUT_MS = 120000;
 
@@ -87,7 +90,7 @@ async function refreshPRFiles(pr, fresh = false) {
   // reader folded or unfolded by hand stays as it is.
   for (const f of files) {
     const was = prev.get(f.path);
-    if ((f.viewed && !(was && was.viewed)) || (!was && f.rows && f.rows.length > FILES_BIG)) FILES_UI.fold.add(f.path);
+    if ((f.viewed && !(was && was.viewed)) || (!was && bigDiff(f))) FILES_UI.fold.add(f.path);
     else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
   }
   PR_FILES = { number, head: body.head || asked, asked, at: now(), files };
@@ -318,8 +321,8 @@ function fileCard(f) {
     body = !f.rows
       ? `<div class="pvfnote">${f.status === "renamed" && !f.additions && !f.deletions ? "Renamed without changes."
         : `GitHub shows no diff for this file. It is binary or too large.`} ${extLink(page, "", "Open it on GitHub ↗")}</div>${loneComments(PR_FILES.number, f.path)}`
-      : f.rows.length > FILES_BIG && !FILES_UI.shown.has(f.path)
-        ? `<div class="pvfnote">A large diff of ${f.rows.length} lines. <button class="rbtn tiny" data-pvf="show" data-path="${esc(f.path)}">Show it</button></div>`
+      : bigDiff(f) && !FILES_UI.shown.has(f.path)
+        ? `<div class="pvfnote">A large diff${f.rows.length > FILES_BIG ? ` of ${f.rows.length} lines` : ""}. <button class="rbtn tiny" data-pvf="show" data-path="${esc(f.path)}">Show it</button></div>`
         : diffTable(f);
   }
   return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
