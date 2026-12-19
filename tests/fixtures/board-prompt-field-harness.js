@@ -236,12 +236,25 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   f.dispatchEvent({ type: "beforeinput", inputType: "deleteContentBackward", preventDefault() {} });
   check("Backspace after a chip takes the whole file", f.value === "see " && !f.chips().length, f.value);
 
-  f.value = "fix it";
-  f.setSelectionRange(3, 3);
-  f.dispatchEvent({ type: "beforeinput", inputType: "insertText", preventDefault() {} });
-  f.insert("x");
-  f.step(true);
-  check("undo puts the caret back where the edit was", f.value === "fix it" && f.selectionStart === 3, [f.value, f.selectionStart]);
+  const before = inputType => f.dispatchEvent({ type: "beforeinput", inputType, preventDefault() {} });
+  const typed = (text, at) => { f.childNodes[0].data = text; f.setSelectionRange(at, at); };
+  const clip = type => f.dispatchEvent({ type, preventDefault() {}, clipboardData: { getData: () => "X", setData() {} } });
+  // The caret after an undo of `edit`, made with `start` to `end` selected.
+  const undone = (value, start, end, edit) => {
+    f.value = value;
+    f.setSelectionRange(start, end);
+    edit();
+    const edited = f.value !== value;
+    f.step(true);
+    return edited && f.value === value ? f.selectionStart : f.value;
+  };
+  const carets = [
+    undone("fix it", 3, 3, () => { before("insertText"); typed("fixx it", 4); f.dispatchEvent({ type: "input", inputType: "insertText" }); }),
+    undone("fix it", 0, 0, () => clip("paste")),
+    undone("fix it now", 4, 6, () => clip("cut")),
+    undone(spaced, spaced.length, spaced.length, () => before("deleteContentBackward")),
+  ];
+  check("undo puts the caret back where the edit was", carets.join() === [3, 0, 4, spaced.length].join(), carets);
 
   // --- the caret beside a file ---
   const caretAt = (node, at) => {

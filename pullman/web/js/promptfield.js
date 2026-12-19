@@ -388,7 +388,9 @@ class PromptField extends HTMLElement {
   /* Types `text` over the selection, with the files it names as chips. */
   insert(text) { this.insertHTML(promptHTML(text)); }
 
-  insertHTML(html) {
+  /* Puts `html` in place of the selection. An undo puts the caret back at `caret`. */
+  insertHTML(html, caret = this.selectionStart) {
+    this.keepCaret(caret);
     if (document.activeElement !== this) this.focus();
     const size = this.value.length, range = this.range() || this.rangeOf(size, size);
     range.deleteContents();
@@ -404,10 +406,12 @@ class PromptField extends HTMLElement {
     this.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
+  /* Notes where an undo of the edit about to happen puts the caret back. */
+  keepCaret(caret = this.selectionStart) { if (this.now) this.now.caret = caret; }
+
   /* Keeps the field to plain text and chips. */
   beforeInput(ev) {
-    // Where an undo of this edit puts the caret back.
-    if (this.now) this.now.caret = this.selectionStart;
+    this.keepCaret();
     if (/^(?:format|history|insertFromDrop$|insertParagraph$|insertLineBreak$)/.test(ev.inputType)) ev.preventDefault();
     // WebKit asks once for each of its own steps, and all of them are one press here.
     if (/^history/.test(ev.inputType) && !this.stepped) {
@@ -550,11 +554,11 @@ class PromptField extends HTMLElement {
   }
 
   removeChip(node) {
-    const range = document.createRange();
+    const range = document.createRange(), caret = this.selectionStart;
     range.selectNode(node);
     this.focus();
     this.select(range);
-    this.insertHTML("");
+    this.insertHTML("", caret);
   }
 
   /* Stops bringing the files `gone` picks by id, and says whether there were any. */
