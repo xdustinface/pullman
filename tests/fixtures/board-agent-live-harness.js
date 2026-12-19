@@ -214,6 +214,8 @@ agentEvents = list => { draws++; drawEvents(list); };
   const waits = () => pane.children.filter(c => c.className === "pvmove").map(c => /<b>(.*?)<\/b>/.exec(c.innerHTML)[1]);
   const holdAnswer = () => { let settle; answer = new Promise(done => { settle = done; }); return settle; };
   const old = AGENT_VIEW;
+  // A loader that is up before the move, such as a launch's, is replaced and leaves with it.
+  drawMoveWait("terminal");
   let tellBoard = holdAnswer();
   let move = switchView("rocket-pr-7", "terminal");
   check("a press shows the terminal's loader over the old view before the board answers",

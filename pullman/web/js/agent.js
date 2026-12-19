@@ -2077,7 +2077,7 @@ function labelViewSwitch() {
 
 /* Covers the session box with a loader that says `view` is opening. */
 function drawMoveWait(view) {
-  clearMoveWait();
+  if (MOVE_WAIT) MOVE_WAIT.remove();
   MOVE_WAIT = document.createElement("div");
   MOVE_WAIT.className = "pvmove";
   MOVE_WAIT.innerHTML = waitBlock(view === "agent" ? "Opening the agent view" : "Opening the terminal");
