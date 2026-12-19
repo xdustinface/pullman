@@ -235,7 +235,8 @@ async function readBoards() {
     drawSysbar();
     const here = HOST_BOARDS.find(b => b.name === HOSTED.name);
     const label = el("boot").querySelector("p");
-    if (here && here.repo && label) label.textContent = `Opening ${here.repo}`;
+    const slug = here && repoSlug(here);
+    if (slug && label) label.textContent = `Opening ${slug}`;
   }
   // A hidden repo is not read at all, so its asks leave Needs you and the counts with it.
   const others = HOST_BOARDS.filter(b => b.running && !b.hidden && b.name !== HOSTED.name).map(b => b.name);
