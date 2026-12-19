@@ -552,7 +552,8 @@ def switch_view(
     already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)
     if already and not restart:
         return
-    if account_moves.is_moving(name):
+    # `reattach_all` would join the conversation beside the process started here.
+    if account_moves.is_moving(name) or (driver is None and drivers.rejoining(name)):
         raise ActionError("the session is restarting, try again shortly", 409)
     if view == "terminal":
         refuse_without_terminals(engine)

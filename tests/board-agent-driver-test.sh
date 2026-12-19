@@ -2061,6 +2061,13 @@ status, answer = post({"session": "rocket-pr-3", "command": "move", "view": "age
 if (status, answer.get("view")) != (200, "agent") or len(stub.calls) != len(commands):
     raise SystemExit("a session already in the agent view moved: " + repr((status, answer)))
 post({"session": "rocket-pr-2", "command": "stop"})
+# A board still joining its saved sessions starts no second agent for one it has not tried.
+server.MOVE_ATTACH_WAIT = 0.2
+httpd.drivers.expect_saved()
+for body in ({"command": "send", "text": "go"}, {"command": "move", "view": "agent"}):
+    status, answer = post({"session": "rocket-pr-2", **body})
+    if status != 409 or "restarting" not in answer.get("error", "") or httpd.drivers.running("rocket-pr-2"):
+        raise SystemExit("a session not joined yet answered " + repr(body) + " with " + repr((status, answer)))
 httpd.shutdown()
 print("ok")'
 
