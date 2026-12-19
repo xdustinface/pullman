@@ -57,16 +57,10 @@ const STARTING = new Set();
 // The stopped repos whose own window is open and waits for their board to run.
 const POPPING = new Set();
 
-// Which repos Needs you lists, `this` or `all`. A window of one repo starts on its own, and each
-// kind of window keeps its own choice, since a browser's windows share their storage.
-const NEEDS_SCOPE_KEY = PINNED ? "pullman-needs-scope-pinned" : "pullman-needs-scope";
-let NEEDS_SCOPE = (() => {
-  try {
-    const kept = localStorage.getItem(NEEDS_SCOPE_KEY);
-    if (kept === "this" || kept === "all") return kept;
-  } catch { /* the default */ }
-  return PINNED ? "this" : "all";
-})();
+// Which repos Needs you lists, `this` or `all`. The pick lives in the page's address, so it lasts
+// until the window closes. The desktop app reads it there when it shows another repo.
+const addressNeedsScope = search => (new URLSearchParams(search).get("needs") === "all" ? "all" : "this");
+let NEEDS_SCOPE = addressNeedsScope(location.search);
 
 // The repos the desktop app has windows for, as it last said.
 let SHELL_POPPED = new Set();
@@ -326,7 +320,9 @@ function otherRepoNeeds() {
 function setNeedsScope(scope) {
   if (scope === NEEDS_SCOPE) return;
   NEEDS_SCOPE = scope;
-  try { localStorage.setItem(NEEDS_SCOPE_KEY, scope); } catch { /* kept for this page only */ }
+  const url = new URL(location.href);
+  if (scope === "all") url.searchParams.set("needs", scope); else url.searchParams.delete("needs");
+  history.replaceState(history.state, "", url);
   drawNeedsScope();
   renderMergeQueue();
 }
@@ -700,19 +696,24 @@ async function whenRunning(name, then) {
 function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!FIXTURE && board && !board.running) return whenRunning(name, () => openRepo(name, hash));
-  const url = repoUrl(name, hash && `#${hash}`);
+  const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${hash && `#${hash}`}`);
   if (!PINNED && poppedRepos().has(name)) { popOut(name, hash); return; }
   // The app keeps each repo's page loaded in the main window, and shows the one asked for.
   if (shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
   if (PINNED) {
     // The main window shows it, so this one keeps its own repo.
     const main = window.opener && !window.opener.closed ? window.opener : null;
-    if (main) { main.location.href = url; main.focus(); } else window.open(url, "_blank");
+    if (main) { main.location.href = url(windowNeedsScope(main)); main.focus(); } else window.open(url("this"), "_blank");
     return;
   }
   handOff(name);
   keepView();
-  location.href = url;
+  location.href = url(NEEDS_SCOPE);
+}
+
+/* What Needs you lists in window `win`, or `this` when it left the host and cannot be read. */
+function windowNeedsScope(win) {
+  try { return addressNeedsScope(win.location.search); } catch { return "this"; }
 }
 
 function keptViews() {

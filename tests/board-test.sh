@@ -4623,7 +4623,7 @@ const wflow = WFLOW;
   console.log("script", !/ on[a-z]+=/.test(busy + card("cursors")));
 })();
 '
-OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+OUT=$(printf '%s' "$NEEDS_JS" | page_js - --search '?fixture=1&hosted=1&needs=all' 2>&1)
 expect_bar "rows acme-web:question cursors:question" "another repo's asks are worked out by the same code as this repo's"
 expect_bar "restored true true 0" "and this repo's own answers are back in place afterwards"
 expect_bar "labelled false" "a row carries no repo tag, since its repo's section names it"
@@ -4641,7 +4641,7 @@ expect_bar "script true" "and the card carries no inline handler"
 expect_bar "column true" "the Needs you column draws them with this repo's"
 expect_bar "hidden acme-web false" "a repo hidden from the bar leaves Needs you and the bar"
 expect_bar "shown again acme-web cursors" "and comes back with its asks once shown again"
-expect_bar "went /b/cursors/#pr=88" "opening one shows its repo on that view"
+expect_bar "went /b/cursors/?needs=all#pr=88" "opening one shows its repo on that view"
 expect_bar "left cursors true true" "and leaves that repo's last answers for its page"
 
 section "the other repos are read one at a time, never stacked"
@@ -4823,7 +4823,7 @@ const click = async html => { (document.listeners.click || []).forEach(fn => fn(
   console.log("elsewhere", asked.join());
 })();
 '
-OUT=$(printf '%s' "$REASK_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+OUT=$(printf '%s' "$REASK_JS" | page_js - --search '?fixture=1&hosted=1&needs=all' 2>&1)
 expect_bar "attached rocket-pr-405-converge rocket-pr-405" "a pull request opened with no session named attaches the one its Needs you row asks from, and a named one wins"
 expect_bar "resting true true" "a converge question whose session is not asking marks its row to be asked again"
 expect_bar "clicked /api/ 405 | view 405 converge" "its click has the session asked again, then opens the pull request on it"
@@ -4869,6 +4869,9 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   if (HOSTED) await readBoards();
   renderMergeQueue();
   console.log("switch", !el("needs-scope").hidden, scope());
+  if (!HOSTED) return;
+  setNeedsScope("all");
+  console.log("noted", location.search);
   console.log("sections", sections());
   drawQueueWait("", otherRepoNeeds());
   console.log("waiting", sections());
@@ -4877,26 +4880,38 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   console.log("accent", /<span class="dot" data-palette="nord" style="--accent: #(b99af0|7a4cc2)">/.test(el("b-needs").innerHTML));
   console.log("opens", el("b-needs").innerHTML.includes("data-other-repo=\"cursors\" data-other-view=\"pr=88\""));
   setNeedsScope("this");
-  console.log("this", scope(), sections() || "-", el("b-needs").innerHTML.includes("data-other-repo"), localStorage.getItem(NEEDS_SCOPE_KEY));
+  console.log("this", scope(), sections() || "-", el("b-needs").innerHTML.includes("data-other-repo"), location.search);
   console.log("bar", /data-repo="cursors"[^>]*>(?:(?!<\/button>).)*<span class="c warn">1</.test(el("repo-segs").innerHTML));
-  setNeedsScope("all");
-  console.log("kept", localStorage.getItem("pullman-needs-scope"), localStorage.getItem("pullman-needs-scope-pinned"));
+  const main = { location: { search: "?needs=all" }, focus() {} };
+  window.opener = main;
+  location = { href: "" };
+  openRepo("cursors", "pr=88");
+  console.log("own pick", location.href || main.location.href);
+  NEEDS_SCOPE = "all";
+  main.location = { search: "" };
+  openRepo("cursors", "pr=88");
+  console.log("all picked", location.href || main.location.href);
 })();
 '
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
-expect_bar "switch true this=false all=true" "under a host Needs you has a switch, on every repo by default"
+expect_bar "switch true this=true all=false" "under a host Needs you has a switch, on this repo by default"
+expect_bar "noted ?fixture=1&hosted=1&needs=all" "every repo, once picked, is noted in the page's address, which a reload keeps"
 expect_bar "sections acme/rocket:3 cursors:1:nord acme-web:1:umber" \
     "every repo's asks sit in a section per repo, this one first, then the longest waiting, each dot in its repo's palette"
 expect_bar "waiting cursors:1:nord acme-web:1:umber" "and so they do while GitHub has not answered yet"
 expect_bar "own 1" "and this repo's section says so"
 expect_bar "accent true" "a repo's own accent paints its dot"
 expect_bar "opens true" "a row still opens its repo on the view that asks"
-expect_bar "this this=true all=false - false this" "only this repo lists its own asks without sections, and the pick is kept"
+expect_bar "this this=true all=false - false ?fixture=1&hosted=1" "only this repo lists its own asks without sections, and leaves the address"
 expect_bar "bar true" "while the bar still counts the other repos"
-expect_bar "kept all null" "the main window keeps its pick for itself"
+expect_bar "own pick /b/cursors/#pr=88" "another repo opens on its own asks"
+expect_bar "all picked /b/cursors/?needs=all#pr=88" "or on every repo's, once that is picked"
+OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1&needs=all' 2>&1)
+expect_bar "switch true this=false all=true" "and its page starts on the pick its address carries"
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1&window=pinned' 2>&1)
 expect_bar "switch true this=true all=false" "a window of one repo starts on its own"
-expect_bar "kept null all" "and keeps its own pick apart from the main window's"
+expect_bar "own pick /b/cursors/?needs=all#pr=88" "a repo it shows in the main window keeps that window's pick"
+expect_bar "all picked /b/cursors/#pr=88" "and never takes its own"
 OUT=$(printf '%s' "${SCOPE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "switch false " "a board on its own has no switch"
 
