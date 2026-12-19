@@ -145,11 +145,12 @@ const assert = require("node:assert/strict");
 (async () => {
   let finishFetch;
   fetchWithin = () => new Promise(resolve => { finishFetch = resolve; });
-  RELATED = { query: "pr=412", next: 0, files: [] };
+  const left = RELATED = { query: "pr=412", next: 0, files: [] };
   const pending = refreshArtifacts();
   RELATED = { query: "pr=415", next: 0, files: [] };
   finishFetch({ ok: true, json: async () => ({ files: [{ pr: "412", path: "/tmp/other.md" }] }) });
   await pending;
+  assert.equal(left.files.length, 0);
   assert.equal(RELATED.files.length, 0);
 })();
 JS
