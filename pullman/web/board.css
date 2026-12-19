@@ -1845,7 +1845,7 @@ div.agworkh:hover { background: none; }
 .agview .cpstate { display: flex; align-items: center; gap: 12px; margin: 0 0 6px; }
 .agview .cpstate .hint { flex: none; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .agview .cpnote { flex: 1; min-width: 0; font-size: 11.5px; color: var(--mut); display: flex; gap: 8px; align-items: center; }
-.agview .cpnote > span:not(.chip) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agview .cpnote > span:not(.chip) { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Keeps its height but not its width, which the key hint can use. */
 .agview .cpnote.told > span { visibility: hidden; width: 0; padding-inline: 0; }
 /* In the message box the status line takes the room the buttons leave, and the key hint gives way first. */
@@ -1853,8 +1853,9 @@ div.agworkh:hover { background: none; }
 .agview .cpbar > .cpstate .cpnote { flex: 1 1 auto; }
 .agview .cpbar > .cpstate .hint { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* What runs in the background: a count on the status line that opens their list above it. */
-.agview .agtaskpill { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; cursor: pointer;
+.agview .agtaskpill { flex: 0 1 auto; min-width: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; cursor: pointer;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line2)); border-radius: 999px; background: var(--surf); font: 12px/18px var(--ui); color: var(--ink2); white-space: nowrap; }
+.agview .agtaskpill > span:not(.chev) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .agview .agtaskpill:hover { background: var(--surf2); }
 .agview .agtaskpill .chev { color: var(--faint); transform: rotate(-90deg); transition: transform .15s; }
 .agview .agtaskpill.open .chev { transform: rotate(90deg); }
@@ -1966,7 +1967,11 @@ div.agworkh:hover { background: none; }
 @container (max-width: 1000px) {
   .agview .cpbar .kbd { display: none; }
 }
-/* Narrower still, the status line gets a row of its own above the buttons. */
+/* Narrower still, the status line gets a row of its own above the buttons. The count of what
+   runs in the background needs that row sooner. */
+@container (max-width: 1250px) {
+  .agview .cpbar > .cpstate:has(.agtaskpill) { order: -1; flex-basis: 100%; margin: 0; }
+}
 @container (max-width: 900px) {
   .agview .cpbar > .cpstate { order: -1; flex-basis: 100%; margin: 0; }
 }
