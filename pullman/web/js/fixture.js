@@ -913,14 +913,9 @@ function makeFixture(calm) {
         { path: "assets/search-empty.png", status: "added", additions: 0, deletions: 0, viewed: false, patch: null },
       ] },
     },
-    // What `/api/pr-commits` would answer.
-    pr_commits: {
-      412: [
-        { sha: "9e1c5a7f0b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f", subject: "docs(api): describe the cursor", ts: ago(m(25)), unpushed: true },
-        { sha: "7b3d9f1e5a2c4b6d8e0f1a2b3c4d5e6f7a8b9c0d", subject: "test(api): page through a large result", ts: ago(h(3)), unpushed: false },
-        { sha: "5a2c8e4b6d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c", subject: "feat(api): paginate the search endpoint", ts: ago(h(5)), unpushed: false },
-      ],
-    },
+    // What `/api/pr-commits` would answer, and `/api/pr-commit` for each of its commits.
+    pr_commits: { 412: fixtureCommits(ago).commits },
+    pr_commit: fixtureCommits(ago).files,
     // What `/api/workflow` would answer. The invoice card opened #415, so it is drawn on that card.
     workflow_api: {
       workflow: {
@@ -1297,6 +1292,52 @@ function makeFlowFixture(turn, item, started, at, done, run = "wf_431") {
         "The fixed clock is behind `#[cfg(test)]`. Release builds use `Instant::now`."),
     ],
   };
+}
+
+// The commits of #412 as `/api/pr-commits` lists them, and each one's files by hash, as
+// `/api/pr-commit` answers.
+function fixtureCommits(ago) {
+  const H = 3600, M = 60, D = 86400;
+  const file = (path, status, patch, previous = null) => {
+    const lines = (patch || "").split("\n");
+    return { path, previous, status, patch, additions: lines.filter(l => l[0] === "+").length, deletions: lines.filter(l => l[0] === "-").length };
+  };
+  const made = [
+    ["9e1c5a7f0b2d4c6e8a0b1c2d3e4f5a6b7c8d9e0f", "docs(api): describe the cursor", "dev", M * 25, ["docs"],
+      "A client had no way to learn that a cursor is opaque, and two of them built their own from an offset.\n\nThe page now says what `next_cursor` is for and that the last page has none.",
+      [file("docs/api.md", "modified", "@@ -40,7 +40,12 @@ Searches the index.\n ## GET /search\n \n-Returns every match for `q`.\n+Returns up to `limit` matches for `q`, 50 by default and 200 at most.\n+\n+Pass the `next_cursor` of one page as `cursor` to read the next. The last page\n+has no `next_cursor`.\n+\n+A cursor is opaque. Do not build one yourself.\n \n ## GET /health\n ")]],
+    ["1d4f6a8c0e2b4d6f8a1c3e5b7d9f0a2c4e6b8d0f", "fix(api): reject a cursor from another query", "alice", H, ["api"],
+      "A cursor only says how far the last page got, so one taken from a search for `boots` paged through\nthe results for `hats` without complaint.\n\n- The cursor now carries a hash of its query.\n- A cursor whose hash does not match is answered with 400.\n\nCo-authored-by: dev",
+      [file("src/api/cursor.rs", "modified", "@@ -3,8 +3,15 @@ use base64::Engine;\n /// An opaque cursor, so clients cannot rely on it being an offset.\n-pub fn encode_cursor(offset: usize) -> String {\n-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(offset.to_string())\n+pub fn encode_cursor(query: &str, offset: usize) -> String {\n+    let raw = format!(\"{:x}:{offset}\", query_hash(query));\n+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(raw)\n }\n+\n+/// Ties a cursor to the query it was made for.\n+fn query_hash(query: &str) -> u64 {\n+    let mut hasher = DefaultHasher::new();\n+    query.hash(&mut hasher);\n+    hasher.finish()\n+}\n"),
+        file("src/api/search.rs", "modified", "@@ -31,5 +31,8 @@ pub fn search(index: &Index, query: &SearchQuery) -> Page {\n     let limit = query.limit.unwrap_or(50).min(200) as usize;\n-    let start = query.cursor.as_deref().map(decode_cursor).unwrap_or(0);\n+    let start = match query.cursor.as_deref() {\n+        Some(raw) => decode_cursor(&query.q, raw)?,\n+        None => 0,\n+    };\n     let hits: Vec<Hit> = index.find(&query.q).skip(start).take(limit + 1).collect();\n")]],
+    ["7b3d9f1e5a2c4b6d8e0f1a2b3c4d5e6f7a8b9c0d", "test(api): page through a large result", "dev", H * 3, ["api"],
+      "Walks 430 hits in pages of 50 and checks that no hit is skipped or repeated.",
+      [file("tests/api/search_pages.rs", "added", "@@ -0,0 +1,14 @@\n+use rocket_api::{search, Index, SearchQuery};\n+\n+#[test]\n+fn pages_cover_every_hit_once() {\n+    let index = Index::with_hits(430);\n+    let mut seen = Vec::new();\n+    let mut cursor = None;\n+    loop {\n+        let page = search(&index, &SearchQuery { q: \"a\".into(), cursor, limit: None });\n+        seen.extend(page.hits);\n+        cursor = match page.next_cursor { Some(c) => Some(c), None => break };\n+    }\n+    assert_eq!(seen.len(), 430);\n+}\n")]],
+    ["c4a8e2f60b1d3c5e7a9f0b2d4c6e8a1f3b5d7c9e", "Merge branch 'main' into feat/api-search-pagination", "dev", H * 4, [], "", null],
+    ["5a2c8e4b6d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c", "feat(api): paginate the search endpoint", "dev", H * 5 + M * 40, ["api", "android", "assets"],
+      "The search answered with every match at once, which took seconds for a common word and filled the phone's memory.\n\nIt now returns one page and a cursor for the next. The Android client reads the pages as the list is scrolled.",
+      [file("src/api/search.rs", "modified", "@@ -18,12 +18,22 @@ use crate::index::Index;\n pub struct SearchQuery {\n     pub q: String,\n+    /// Where the last page ended, as `next_cursor` gave it.\n+    pub cursor: Option<String>,\n+    /// How many results to return, 50 by default and 200 at most.\n+    pub limit: Option<u32>,\n }\n \n-pub fn search(index: &Index, query: &SearchQuery) -> Vec<Hit> {\n-    index.find(&query.q).collect()\n+pub fn search(index: &Index, query: &SearchQuery) -> Page {\n+    let limit = query.limit.unwrap_or(50).min(200) as usize;\n+    let start = query.cursor.as_deref().map(decode_cursor).unwrap_or(0);\n+    let hits: Vec<Hit> = index.find(&query.q).skip(start).take(limit + 1).collect();\n+    let more = hits.len() > limit;\n+    Page { hits: hits.into_iter().take(limit).collect(), next_cursor: more.then(|| encode_cursor(start + limit)) }\n }\n"),
+        file("src/api/cursor.rs", "added", "@@ -0,0 +1,9 @@\n+use base64::Engine;\n+\n+/// An opaque cursor, so clients cannot rely on it being an offset.\n+pub fn encode_cursor(offset: usize) -> String {\n+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(offset.to_string())\n+}\n+\n+pub fn decode_cursor(raw: &str) -> usize {\n+    raw.parse().unwrap_or(0)\n+}\n"),
+        file("clients/android/app/src/main/kotlin/com/example/shop/search/SearchResultsViewModel.kt", "modified", "@@ -21,5 +21,6 @@ class SearchResultsViewModel(private val api: SearchApi) {\n     fun load(query: String) {\n         scope.launch {\n-            hits.value = api.search(query)\n+            val page = api.search(query, cursor = next)\n+            hits.value += page.hits\n         }\n     }\n"),
+        file("clients/android/app/src/main/kotlin/com/example/shop/settings/PageSize.kt", "added", "@@ -0,0 +1,2 @@\n+/** How many results one page holds. */\n+const val PAGE_SIZE = 50\n"),
+        file("assets/search-empty.png", "added", null)]],
+    ["3f7b1d9e5c0a2e4f6b8d0c1e3a5f7b9d1c3e5a7f", "refactor(index): return hits as an iterator", "alice", D + H * 2, ["index"],
+      "A page takes the first few hits, so collecting all of them first was wasted work.",
+      [file("src/index/mod.rs", "modified", "@@ -44,7 +44,6 @@ impl Index {\n-    pub fn find(&self, q: &str) -> Vec<Hit> {\n-        self.entries.iter().filter(|e| e.matches(q)).map(Hit::from).collect()\n+    pub fn find<'a>(&'a self, q: &'a str) -> impl Iterator<Item = Hit> + 'a {\n+        self.entries.iter().filter(move |e| e.matches(q)).map(Hit::from)\n     }\n"),
+        file("src/index/hits.rs", "renamed", null, "src/index/hit.rs")]],
+    ["8c2e6a0f4b9d1e3c5a7f9b0d2e4c6a8f1b3d5e7c", "chore: bump base64 to 0.22", "dev", D + H * 4, [""], "",
+      [file("Cargo.toml", "modified", "@@ -12,3 +12,3 @@ serde = \"1\"\n-base64 = \"0.21\"\n+base64 = \"0.22\"\n tokio = { version = \"1\", features = [\"rt\"] }\n")]],
+  ];
+  const files = {};
+  const commits = made.map(([sha, subject, author, age, areas, body, changed], i) => {
+    const merge = !changed;
+    if (!merge) files[sha] = changed;
+    const own = changed || [];
+    return { sha, subject, body, author, ts: ago(age), unpushed: i === 0, merge, brought: merge ? 6 : 0, from_base: merge, areas,
+      files: merge ? 1 : own.length, additions: own.reduce((n, f) => n + f.additions, 0), deletions: own.reduce((n, f) => n + f.deletions, 0),
+      paths: merge ? ["src/api/search.rs"] : own.map(f => f.path) };
+  });
+  return { commits, files };
 }
 
 const FIXTURE_LABELS = { bug: "d73a4a", enhancement: "4fb3bf", epic: "8b63d9", docs: "3b82d0", "priority: high": "e0792a", "priority: low": "8a94a6" };

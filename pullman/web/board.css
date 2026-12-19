@@ -3294,12 +3294,103 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvsr .pvlink { min-width: 0; }
 .pvside .stacktree { max-height: none; }
 .pvchips { display: flex; flex-wrap: wrap; gap: 6px; }
-.pvdayh { margin: 0 0 10px; color: var(--mut); font-size: 13.5px; }
-.pvcommit { display: flex; align-items: center; gap: 16px; padding: 12px 16px; }
-.pvcommit + .pvcommit { border-top: 1px solid var(--line); }
-.pvcommit.ahead { box-shadow: inset 3px 0 var(--warn); background: color-mix(in srgb, var(--warn) 5%, transparent); }
-.pvcommit-m { flex: 1; min-width: 0; display: grid; gap: 4px; font-size: 12.5px; }
-.pvcommit-s { font-weight: 600; font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The Commits tab: the list on the left, the picked commit on the right. */
+.pvpane.pvcommitspane { overflow: hidden; }
+.pvcommits { display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: clamp(350px, 28%, 460px) minmax(0, 1fr); gap: 16px; height: 100%; font-size: 13px; }
+.pvcommits .sp { flex: 1; }
+.pvcommits code { font: .92em var(--mono); }
+.pvcommits .diffstat { font-size: 11.5px; }
+.cmlist { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surf); overflow: hidden; }
+.cmhead { display: flex; align-items: center; gap: 10px; padding: 10px 12px 8px; }
+.cmhead .fsearch { flex: 1; }
+.cmhead .fsearch input { border-radius: 8px; background: var(--surf2); }
+.cmcount { min-width: 22px; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink2);
+  font: 600 11.5px/20px var(--ui); text-align: center; white-space: nowrap; }
+.cmrows { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 10px; }
+.cmrows > .empty { padding: 28px 0; }
+.cmday { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 8px 8px 6px; background: var(--surf);
+  font: 400 12px var(--ui); color: var(--faint); }
+.cmday b { font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+.cmit { display: grid; gap: 6px; width: 100%; margin-bottom: 2px; padding: 10px 12px; border: 1px solid transparent; border-radius: var(--r);
+  background: none; text-align: left; font: 12.5px/1.4 var(--ui); color: var(--mut); cursor: pointer; }
+.cmit:hover { background: var(--surf2); }
+.cmit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cmit.on { background: var(--accent-wash); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.cmit > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13.5px; line-height: 19px;
+  font-weight: 600; color: var(--ink); }
+.cmit.seen:not(.on) > b { font-weight: 450; color: var(--ink2); }
+.cmby, .cmft { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.cmby i { color: var(--faint); font-style: normal; }
+.cmby .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); font-weight: 500; }
+.cmby .pvav.xs { width: 18px; height: 18px; font-size: 9px; }
+.cmhash { font-size: 11.5px; color: var(--faint); }
+.cmit.on .cmhash { color: var(--ink2); }
+.cmck { display: inline-flex; }
+.cmck .ckglyph, .cmbyl .ckglyph { display: block; width: 13px; height: 13px; }
+.cmft { min-height: 19px; font-size: 12px; }
+.cmarea { padding: 0 7px; border-radius: 999px; background: var(--surf3); color: var(--ink2); font: 500 11.5px/19px var(--ui); white-space: nowrap; }
+.cmmerge { display: inline-flex; align-items: center; gap: 5px; }
+.cmmerge .pvicon { width: 13px; height: 13px; }
+.cmkeys { flex: none; padding: 7px 14px 8px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--faint); }
+.cmkeys kbd { display: inline-block; min-width: 9px; margin: 0 2px 0 8px; padding: 0 5px; border: 1px solid var(--line2); border-radius: 5px;
+  font: 11px/16px var(--ui); color: var(--mut); text-align: center; }
+.cmkeys kbd:first-child { margin-left: 0; }
+/* Positioned, so a file's `offsetTop` is its place in this scroller. */
+.cmread { position: relative; min-width: 0; overflow: auto; padding: 0 4px 60px 0; }
+.cmread > .empty { padding-top: 16vh; }
+.cmcard { margin-bottom: 16px; padding: 14px 20px 16px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surf); }
+.cmbar { display: flex; align-items: center; gap: 8px; }
+.cmbar a { text-decoration: none; }
+.cmbar .pvicon { display: block; width: 13px; height: 13px; }
+.cmbar button:disabled { opacity: .4; cursor: default; }
+.cmpos { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.cmkind { display: inline-flex; gap: 6px; padding: 1px 9px; border-radius: 999px; background: var(--surf3); color: var(--ink2); font: 600 11.5px/20px var(--ui); }
+.cmkind i { font-style: normal; color: var(--faint); }
+.cmcard h2 { margin: 12px 0 10px; font: 650 21px/1.3 var(--disp); color: var(--ink); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.cmbyl { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--mut); }
+.cmbyl b { color: var(--ink); font-weight: 600; }
+.cmbyl .pvsha { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; background: none; color: var(--mut); cursor: pointer; }
+.cmbyl .pvsha:hover { color: var(--accent); }
+.cmbyl .pvsha .pvicon { width: 12px; height: 12px; color: inherit; }
+.cmbyl .chip { display: inline-flex; align-items: center; gap: 5px; }
+.cmprose { margin-top: 14px; max-width: 92ch; font-size: 14.5px; line-height: 1.6; color: var(--ink2); overflow-wrap: anywhere; }
+.cmprose p, .cmprose ul, .cmprose pre { margin: 0 0 9px; }
+.cmprose ul { padding-left: 20px; }
+.cmprose pre { overflow: auto; font: 12.5px/1.5 var(--mono); }
+.cmprose > :last-child { margin-bottom: 0; }
+.cmprose .none { color: var(--faint); }
+.cmidx { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cmsum { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--mut); }
+.cmsum b { color: var(--ink); font-weight: 600; }
+.cmareas { display: inline-flex; flex-wrap: wrap; gap: 5px; margin-left: 6px; }
+.cmsum .pvseg .rbtn[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent); }
+.cmfs { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 1px 24px; margin: 10px -8px 0; }
+.cmfile { display: flex; align-items: center; gap: 9px; min-width: 0; height: 27px; padding: 0 8px; border: 0; border-radius: var(--r-sm); background: none;
+  color: var(--mut); text-align: left; }
+button.cmfile { cursor: pointer; }
+button.cmfile:hover { background: var(--surf3); }
+.cmfile > .pvicon { flex: none; width: 13px; height: 13px; }
+.cmfile .pvfpath { display: flex; flex: 1; font-size: 12px; font-weight: 500; }
+.cmfile .pvfpath > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cmsize { flex: none; display: inline-flex; gap: 1px; width: 48px; }
+.cmsize i { display: block; height: 6px; border-radius: 2px; }
+.cmsize .a { background: var(--ok); }
+.cmsize .d { background: var(--bad); }
+.cmmore { margin-top: 6px; font-size: 12.5px; }
+.cmread .pvfile { border-color: var(--line); border-radius: var(--r); }
+.cmread .pvfh .chip { font-size: 11px; }
+.cmnext { display: grid; gap: 4px; width: 100%; padding: 14px 20px; border: 1px dashed var(--line2); border-radius: var(--r-lg); background: none;
+  text-align: left; font: 12.5px var(--ui); color: var(--mut); cursor: pointer; }
+.cmnext:hover { border-style: solid; border-color: var(--accent); background: var(--surf); }
+.cmnext > span:first-child { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--faint); }
+.cmnext .pvicon { width: 12px; height: 12px; }
+.cmnext b { font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.cmend { padding: 14px; text-align: center; color: var(--faint); font-size: 12.5px; }
+@media (max-width: 900px) {
+  .pvcommits { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(120px, 34%) minmax(0, 1fr); }
+  .cmfs { grid-template-columns: minmax(0, 1fr); }
+  .cmkeys { display: none; }
+}
 .pvsha { font-size: 11.5px; padding: 2px 7px; border: 1px solid var(--line2); border-radius: var(--r-sm);
   background: var(--surf2); color: var(--ink2); white-space: nowrap; text-decoration: none; }
 a.pvsha:hover { color: var(--accent); }
