@@ -666,6 +666,8 @@ def switch_view(
     if parsed is None or parsed[1] in TERMINAL_ONLY:
         raise ActionError(f"{name} runs only in a terminal", 409)
     pr, kind = parsed
+    if kind == sessions.QUESTION_KIND:
+        raise ActionError("Questions stay in Ask", 409)
     driver = drivers.running(name)
     in_terminal = driver is None and engine.exists(name)
     already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)

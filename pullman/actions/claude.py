@@ -254,7 +254,7 @@ def _chosen_model(model: object) -> str | None:
 
 def _agent_for(kind: str, model: object) -> str:
     """Returns the agent a new conversation of this kind starts in."""
-    if kind in sessions.FIXED:
+    if kind in sessions.FIXED or kind == sessions.QUESTION_KIND:
         return agents.CLAUDE
     if kind == sessions.WORK_KIND and model == agents.NEON:
         return agents.ANTIGRAVITY
@@ -403,6 +403,19 @@ def _claude_args(kind: str, brief: Path | None) -> list[str]:
     A fixed `--name` lets other sessions message this one by the name its brief gives.
     """
     args = ["--append-system-prompt-file", str(brief)] if brief else []
+    if kind == sessions.QUESTION_KIND:
+        # Start with no tools. In particular, never inherit the operator's MCP servers,
+        # slash commands, hooks or broad permissions from a Work session.
+        return [
+            *args,
+            "--restricted",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--disallowedTools",
+            "mcp__*",
+            "--tools",
+            "",
+        ]
     name = _fixed_name(kind)
     return args + ["--name", name] if name else args
 
@@ -701,6 +714,8 @@ def driver_mode(agent: str) -> dict:
 
 def opening_mode(launch: Launch) -> dict:
     """Returns the mode a driver opens `launch` in: its own, or else the prompts setting's."""
+    if launch.kind == sessions.QUESTION_KIND:
+        return {"permission_mode": "dontAsk"}
     return driver_mode(launch.agent) if launch.mode is None else launch.mode
 
 
@@ -713,6 +728,8 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     fails later is logged in the session's events.
     """
     name = sessions.session_name(launch.pr, launch.kind)
+    if launch.kind == sessions.QUESTION_KIND and launch.agent != agents.CLAUDE:
+        raise ActionError("That provider does not support restricted questions", 409)
     args: dict
     if launch.agent == agents.ANTIGRAVITY:
         model, args = agents.NEON, {}
@@ -833,6 +850,8 @@ def _brief(kind: str, pr: str = "") -> Path | None:
     "this PR" means that pull request. A system prompt survives compaction, unlike a
     first message.
     """
+    if kind == sessions.QUESTION_KIND:
+        return brief_file(ASK_BRIEF)
     name = {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
     if name:
         return brief_file(name)

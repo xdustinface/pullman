@@ -89,12 +89,13 @@ JS
   drawIssue = () => {}; readIssue = () => {}; loadIssues = () => {}; fetchDevices = () => {}; render = () => {}; renderCompose = () => {};
   renderModels = () => {}; isIssue = () => true; appRuns = () => [{ platform: "mac" }, { platform: "ios" }]; poll = async () => {};
   mountTerminal = name => mounted.push(name);
+  mountAskTab = name => mounted.push(name);
   showNoSession = () => mounted.push(`none for ${PRVIEW}`);
   fetch = async url => {
     posted.push(url);
     if (url === "/api/ask" && asking) await asking;
     if (url === "/api/ask" && refused) return { ok: false, status: 409, json: async () => ({ error: "refused" }) };
-    return { ok: true, status: 200, json: async () => (url === "/api/ask" ? { session: "rocket-ask" } : { ok: true, sessions: [] }) };
+    return { ok: true, status: 200, json: async () => (url === "/api/ask" ? { ok: true, questions: [{session:"rocket-ask"}] } : { ok: true, sessions: [] }) };
   };
   const settle = () => new Promise(r => setTimeout(r, 0));
   const now = () => `${shownHash()} ${location.hash}`;

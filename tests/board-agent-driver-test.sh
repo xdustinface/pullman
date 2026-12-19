@@ -2839,6 +2839,76 @@ for ended, want in ((False, "bypassPermissions"), (True, None)):
 board.end(name)
 print("ok")'
 
+probe "questions start separate conversations, search their replies and delete only their own history" "$LAUNCH"'
+from pullman.actions import questions
+from pullman import server
+launching.adopt(config.ClaudeConfig(command=" ".join(fake("resume")["claude"])))
+board = Drivers({"claude": {"timeout": 5}})
+def ask(action, **kw):
+    return questions.ask_action(WORK, board, dict(action=action, **kw))
+def refused(fn):
+    try:
+        fn()
+    except ActionError:
+        return
+    raise SystemExit("an invalid operation was accepted")
+
+settings.set_prompts("off")
+first = ask("send", text="Unique first question", model="sonnet")["session"]
+args = started()[-1]["argv"]
+if not {"--restricted", "--disable-slash-commands", "--strict-mcp-config", "--tools"} <= set(args):
+    raise SystemExit("an unrestricted question " + repr(args))
+if flag(args, "--permission-mode") != "dontAsk" or "--allow-dangerously-skip-permissions" in args:
+    raise SystemExit("a question inherited the board permission mode")
+if flag(args, "--append-system-prompt-file") != str(launching.brief_file(launching.ASK_BRIEF)):
+    raise SystemExit("a question started without its brief")
+settings.set_prompts("on")
+one = board.running(first)
+wait_for(one, "the reply", lambda e: e["type"]=="turn.end")
+settled(one, "idle")
+second = ask("send", text="Unique second question", model="opus")["session"]
+two = board.running(second)
+wait_for(two, "the reply", lambda e: e["type"]=="turn.end")
+settled(two, "idle")
+k1, k2 = sessions.parse_name(first), sessions.parse_name(second)
+cid = workflow.claude_id(*k1)
+if first == second or not cid or cid == workflow.claude_id(*k2):
+    raise SystemExit("two questions shared a session or conversation")
+if {row["session"] for row in ask("list", query="unique FIRST")["questions"]} != {first}:
+    raise SystemExit("search included another session")
+if board.describe(first)["model"] != "sonnet" or board.describe(second)["model"] != "opus":
+    raise SystemExit("wrong model")
+for name in ("rocket-pr-7", "other-ask-abcdef012345", "rocket-work-abcd", "../rocket-ask"):
+    refused(lambda: ask("delete", session=name))
+    refused(lambda: ask("send", session=name, text="follow up"))
+refused(lambda: ask("send", session="rocket-ask", text="follow up"))
+refused(lambda: ask("send", text="wrong model", model="invalid;"))
+refused(lambda: pr_sessions.switch_view(WORK, first, "terminal", engine, board, force=True))
+handler = object.__new__(server.BoardHandler)
+for cmd in ("move", "set_mode", "send", "approve", "restart"):
+    refused(lambda: handler._agent_command({"session":first,"command":cmd}))
+ask("send", session=first, text="Follow up only here", model="sonnet")
+if board.running(first) is not one or "Follow up only here" not in said(3):
+    raise SystemExit("a follow-up did not keep its session or set the model")
+if board.running(second) is not two or board.describe(second)["model"] != "opus":
+    raise SystemExit("a follow-up changed another session")
+board.end(first)
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd":str(WORK)}) + "\n")
+ask("send", session=first, text="After closing", model="sonnet")
+wait_for(board.running(first), "the reopened session", lambda e: e["type"]=="turn.end")
+if flag(started()[-1]["argv"], "--resume") != cid:
+    raise SystemExit("reopened a different conversation")
+ask("delete", session=first)
+if board.running(first) or workflow.claude_id(*k1) or not saved.exists() or agent_driver.log_path(first).exists():
+    raise SystemExit("deletion must remove the session and leave the provider transcript")
+if not board.running(second) or not workflow.claude_id(*k2):
+    raise SystemExit("deleted a different question")
+refused(lambda: ask("send", session=first, text="gone"))
+ask("delete", session=second)
+print("ok")'
+
 probe "the question log starts Chat in a driver even with Terminal chosen, keeps its brief, and respects a move to a terminal" "$LAUNCH$TERMINALS"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
 board = Drivers({"claude": {"timeout": 5}})

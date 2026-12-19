@@ -330,27 +330,18 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("a poll asked after them is taken as it is",
     !AGENT_SESSIONS["rocket-pr-9"] && (AGENT_SESSIONS["rocket-pr-10"] || {}).agent === "codex", AGENT_SESSIONS);
   AGENT_SESSIONS = { "rocket-pr-8": { view: "agent", agent: "claude" } };
-  // --- the chat session follows the board's view, the coordinator stays in a terminal ---------
+  // --- opening history never launches an agent ------------------------------------
   const opened = [];
   const openReal = openWorkSession;
   openWorkSession = name => opened.push(name);
-  const ask = sessionNames().ask;
-  answer = { ok: true, status: 200, body: { ok: true, session: ask, view: "agent", agent: "claude", mode: {} } };
+  const ask = sessionNames().ask + "-abababababab";
+  const question = { session: ask, title: "My question", replies: 1, at: 1000, agent: "claude", model: "sonnet" };
+  const listed = { ok: true, questions: [question] };
+  answer = { ok: true, status: 200, body: listed };
   await openAsk(false);
-  check("the chat session opens in the agent view when the board runs it there",
-    (AGENT_SESSIONS[ask] || {}).agent === "claude" && JSON.stringify(opened) === JSON.stringify([ask]), [AGENT_SESSIONS, opened]);
+  check("Ask opens its newest question from history", posts.at(-1)[1].action === "list"
+    && JSON.stringify(opened) === JSON.stringify([ask]), opened);
   openWorkSession = openReal;
-  const shown = TERM_SESSION;
-  for (const [kind, offered] of [["ask", true], ["coordinator", false]]) {
-    TERM_SESSION = sessionNames()[kind];
-    PRVIEW = "work:" + TERM_SESSION;
-    renderPRView();
-    check(`the ${kind} session ${offered ? "offers" : "never offers"} the other view`, el("pv-switch").hidden === !offered, el("pv-switch").hidden);
-    // The ask runs in the agent view here, where /resume does nothing.
-    check(`the ${kind} session's Fresh chat ${offered ? "never promises" : "promises"} /resume`,
-      el("pv-fresh").title.includes("/resume") === !offered, el("pv-fresh").title);
-  }
-  TERM_SESSION = shown;
 
   // --- what the composer holds unsent outlives the view ---------------------------
   const box = el("agv-in");
@@ -540,12 +531,27 @@ agentEvents = list => { draws++; drawEvents(list); };
   el("askdim").hidden = el("compose").hidden = true;
   AUTO_READY = true;
   const under = PRVIEW;
-  answer = { ok: true, status: 200, body: { ok: true, view: "agent", session: ask, agent: "claude" } };
   await openQuickAsk();
   const quick = QUICK_ASK;
+  check("Quick Ask opens fresh over the same PR", dialog.open && PRVIEW === under && !quick.session, PRVIEW);
+  check("Quick Ask uses the paste-aware prompt field", dialog.innerHTML.includes("<prompt-field") && quick.field === dialog.querySelector("prompt-field"));
+  const beforeUpload = posts.length;
+  let landed;
+  quick.field.holdFor = (button, go) => { landed = go; return true; };
+  quick.field.value = "My question";
+  quick.select.value = "sonnet";
+  quick.field.oninput();
+  answer = { ok: true, status: 200, body: { ...listed, session: ask } };
+  await quick.send();
+  check("a pending attachment holds the send", !!landed && posts.length === beforeUpload);
+  delete quick.field.holdFor;
+  quick.field.value += "\n/drops/1234-abcdabcd/screenshot.png";
+  quick.field.oninput();
+  await landed();
+  await later(5);
   let stream = streams.at(-1);
-  check("the popup opens the question log without navigating", dialog.open && PRVIEW === under
-    && posts.at(-1)[1].question_log && stream.url.includes("session=" + ask), posts.at(-1));
+  check("a new question sends its model without a session", posts.at(-1)[1].model === "sonnet"
+    && !posts.at(-1)[1].session && posts.at(-1)[1].text.endsWith("screenshot.png") && stream.url.includes("session=" + ask), posts.at(-1));
   const q = E("message", { role: "user", item: "question", turn: "turn", text: "My question" });
   deliver(stream, q, q, E("message", { role: "assistant", item: "reply", turn: "turn", text: "My answer" }),
     E("turn.end", { turn: "turn", status: "completed" }));
@@ -579,15 +585,15 @@ agentEvents = list => { draws++; drawEvents(list); };
   await quick.send();
   check("a send that never arrives says the session could not be reached", quick.field.value === "One more"
     && quick.notice.textContent === "the board could not reach the session: TypeError: Failed to fetch", quick.notice.textContent);
-  answer = { ok: true, status: 200, body: { ok: true } };
+  answer = { ok: true, status: 200, body: { ...listed, session: ask } };
   await quick.send();
   check("the retry sends only to Chat", posts.at(-1)[1].session === ask && posts.at(-1)[1].text === "One more"
     && quick.field.value === "", posts.at(-1));
   closeInnermostView(true);
   check("closing the popup releases only its stream", !dialog.open && !QUICK_ASK && stream.readyState === 2
     && PRVIEW === under, PRVIEW);
-  answer = { ok: true, status: 200, body: { ok: true, view: "agent", session: ask, agent: "claude" } };
   await openQuickAsk();
+  QUICK_ASK.show(ask, [question]);
   stream = streams.at(-1);
   stream.readyState = 2;
   stream.onerror();
@@ -599,17 +605,19 @@ agentEvents = list => { draws++; drawEvents(list); };
   const log = el("ask-log");
   log.querySelector = sel => el("log-" + sel);
   PRVIEW = "work:" + ask;
-  mountAgentSession(ask);
-  const active = streams.at(-1);
-  deliver(active, E("approval.request", { request: "allow", kind: "command", turn: "t42",
-    item: "cmd", title: "Build", choices: ["accept", "decline"] }));
-  await later(10);
-  check("a pending request shows the full session", log.hidden && agentViewLive(), log.hidden);
-  deliver(active, E("approval.resolved", { request: "allow", decision: "decline" }));
-  await later(10);
-  check("the log returns after the answer", !log.hidden && !agentViewLive(), log.hidden);
+  mountAskTab(ask, [question]);
+  check("the tab uses the same prompt field", ASK_TAB.field === log.querySelector("prompt-field"));
+  ASK_TAB.field.value = "Draft reply";
+  ASK_TAB.field.oninput();
+  ASK_TAB.show(askNew(), [question]);
+  check("a fresh question has a separate draft", !ASK_TAB.field.value, ASK_TAB.field.value);
+  ASK_TAB.show(ask, [question]);
+  check("switching back restores the reply", ASK_TAB.field.value === "Draft reply", ASK_TAB.field.value);
+  ASK_TAB.show(sessionNames().ask, []);
+  check("the old shared conversation opens read only", ASK_TAB.archive && log.querySelector(".askbox").hidden);
+  ASK_TAB.show(ask, [question]);
   const before = posts.length;
-  await AGENT_VIEW.askPane.act("work", { question: "My question", answer: "My answer" });
+  await ASK_TAB.act("work", { question: "My question", answer: "My answer" });
   check("the handoff only opens an editable new task prompt", !el("compose").hidden
     && el("todo-prompt").value.includes("My answer") && posts.length === before, el("todo-prompt").value);
   await todoAction("close");

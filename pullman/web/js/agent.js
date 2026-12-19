@@ -1619,15 +1619,10 @@ function mountAgentView(host, opts) {
   rail.addEventListener("focusout", leave);
   mountUpnext(AGENT_VIEW);
   agentWatchStatus(AGENT_VIEW);
-  if (opts.session && opts.session === sessionNames().ask) {
-    AGENT_VIEW.askPane = new AskPane(el("ask-log"), false);
-    ASK_FOCUS = null;
-  }
   agentEvents(opts.events || []);
   agentFitComposer();
   const box = el("agv-in");
-  if (AGENT_VIEW.askPane && !AGENT_VIEW.askPane.host.hidden) AGENT_VIEW.askPane.field.focus();
-  else if (caretFreeFor(host) && focusComposer()) box.setSelectionRange(box.value.length, box.value.length);
+  if (caretFreeFor(host) && focusComposer()) box.setSelectionRange(box.value.length, box.value.length);
 }
 
 /* Sizes a text box to its text, up to `limit` pixels. Past that it scrolls. */
@@ -1662,11 +1657,6 @@ function focusComposer() {
 function closeAgentView() {
   agentUnfollow();
   if (!AGENT_VIEW) return;
-  if (AGENT_VIEW.askPane) {
-    el("ask-log").hidden = el("ask-return").hidden = true;
-    el("ask-log").onclick = el("ask-log").onkeydown = null;
-    el("ask-log").innerHTML = "";
-  }
   if (AGENT_VIEW.statusWatch) AGENT_VIEW.statusWatch.disconnect();
   AGENT_VIEW.host.removeEventListener("click", agentClick);
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
@@ -1695,7 +1685,7 @@ function agentCanBackground(v) {
 /* Whether the view is mounted and in front, so its keys may answer. */
 function agentViewLive() {
   // On another tab the view is out of sight, so its keys must not answer or interrupt.
-  return !!AGENT_VIEW && !VIEW_MOVES.has(AGENT_VIEW.session) && (!AGENT_VIEW.askPane || AGENT_VIEW.askPane.host.hidden)
+  return !!AGENT_VIEW && !VIEW_MOVES.has(AGENT_VIEW.session)
     && AGENT_VIEW.pr === PRVIEW && frontView() === "prview" && PR_TAB === "session";
 }
 
@@ -1764,7 +1754,6 @@ function agentPinned(box, draw, hold, still) {
 function agentRender(hold) {
   const v = AGENT_VIEW;
   if (!v) return;
-  renderAskLog(v);
   // A question's own answer keeps its focus and caret across a redraw.
   const active = document.activeElement;
   const own = active && active.dataset && active.dataset.agown != null ? active : null;
@@ -2058,7 +2047,6 @@ function mountAgentSession(session) {
   const info = AGENT_SESSIONS[session] || {};
   const model = info.model === info.agent ? "" : info.model || "";
   mountAgentView(host, { session, agent: info.agent, model, mode: info.mode,
-    events: FIXTURE && session === sessionNames().ask ? ASK_FIXTURE : [],
     models: agentModels(info.agent, info.model) });
   coverMove(session);
   labelViewSwitch();

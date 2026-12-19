@@ -322,11 +322,10 @@ document.addEventListener("click", ev => {
     el("mq-why").setAttribute("aria-expanded", String(open));
     return;
   }
-  if (ev.target.closest("[data-ask-log]")) { showAskSession(false); return; }
   if (ev.target.closest("#askbtn")) { openAsk(false); return; }
   if (ev.target.closest("#coordbtn")) { openCoordinator(false); return; }
   if (ev.target.closest("#pv-fresh")) {
-    if (PRVIEW === `work:${sessionNames().coordinator}`) openCoordinator(true); else openAsk(true);
+    openCoordinator(true);
     return;
   }
   if (ev.target.closest("#cleanupbtn")) { explainCleanup(); return; }

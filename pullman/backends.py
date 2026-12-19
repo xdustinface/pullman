@@ -174,7 +174,12 @@ class PoolPolicy:
                 continue
             # A task session's id is a todo id, never a PR number, so this rule
             # would read every one as closed.
-            closed = not work and open_prs is not None and session.pr not in open_prs
+            closed = (
+                not work
+                and session.kind != sessions.QUESTION_KIND
+                and open_prs is not None
+                and session.pr not in open_prs
+            )
             abandoned = ttl is not None and session.touched and (now - session.touched) > ttl
             # A removed card's session survives for an undo, until the card falls
             # out of the bounded trash and nobody can ask for it again.

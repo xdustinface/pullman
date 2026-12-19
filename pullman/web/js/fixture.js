@@ -1541,30 +1541,40 @@ function agentFixtureReply(view, cmd) {
   return out;
 }
 
-// The Chat tab and popup see the same sample conversation, even after closing either.
-const ASK_FIXTURE = [];
-let ASK_FIXTURE_STARTED = false;
-function askFixtureInfo(fresh = false) {
-  if (fresh) ASK_FIXTURE.length = 0;
-  if (!ASK_FIXTURE_STARTED && !fresh) {
-    askFixtureSend("Could we group retries by cause?", "Group by the first failing check. Keep the newest run open and fold earlier attempts underneath.");
-    askFixtureSend("What’s waiting on #412?", "Check the browser run in App runner before retrying it.");
-    askFixtureSend("Could the queue stop jumping while I’m reading it?",
-      "Remember the first visible pull request and its distance from the top. After a refresh, put that card back at the same offset.\n\nChecks and reviews can still update immediately. If the card disappears, use the next visible one.");
+// The tab and popup read the same questions. Each one owns its event sequence.
+const ASK_FIXTURE = new Map();
+let ASK_SEQUENCE = 0;
+function askFixtureEvents(session) { return ASK_FIXTURE.get(session)?.events || []; }
+
+function askFixture(action, { session, text, model, query = "" }) {
+  if (!ASK_SEQUENCE) {
+    for (const [question, answer] of [
+      ["Could we group retries by cause?", "Group by the first failing check. Keep the newest run open and fold earlier attempts underneath."],
+      ["What’s waiting on #412?", "Check the browser run in App runner before retrying it."],
+      ["Could the queue stop jumping while I’m reading it?",
+        "Remember the first visible pull request and its distance from the top. After a refresh, put that card back at the same offset.\n\nChecks and reviews can still update immediately. If the card disappears, use the next visible one."],
+    ]) askFixtureSend("", question, "sonnet", answer);
   }
-  ASK_FIXTURE_STARTED = true;
-  return { session: sessionNames().ask, view: "agent", agent: "claude", message: "Fresh chat started" };
+  if (action === "delete") ASK_FIXTURE.delete(session);
+  if (action === "send") session = askFixtureSend(session, text, model);
+  const questions = [...ASK_FIXTURE.values()].filter(q => q.events.some(ev =>
+    ev.text?.toLowerCase().includes(query.toLowerCase()))).map(({ events, ...q }) => q).reverse();
+  return { questions, session };
 }
 
-function askFixtureSend(text, answer = "This is a sample answer. Try turning it into an editable task prompt.") {
-  const turn = String(ASK_FIXTURE.length + 1);
-  const batch = [
+function askFixtureSend(session, text, model, answer = "This is a sample answer. Try turning it into an editable task prompt.") {
+  const name = session || sessionNames().ask + "-" + String(++ASK_SEQUENCE).padStart(12, "0");
+  const q = ASK_FIXTURE.get(name) || { session: name, title: text, agent: "claude", events: [], replies: 0 };
+  const turn = String(++q.replies);
+  q.at = now();
+  q.model = model;
+  q.events.push(...[
     { type: "turn.start" },
     { type: "message", role: "user", item: turn + "-q", text },
     { type: "message", role: "assistant", item: turn + "-a", text: answer },
     { type: "turn.end", status: "completed" },
-  ].map((ev, i) => ({ ...ev, turn, seq: ASK_FIXTURE.length + i + 1, at: now() }));
-  ASK_FIXTURE.push(...batch);
-  if (AGENT_VIEW?.askPane) agentEvents(batch);
-  if (QUICK_ASK) QUICK_ASK.update(agentFold(ASK_FIXTURE));
+  ].map((ev, i) => ({ ...ev, turn, seq: q.events.length + i + 1, at: q.at })));
+  ASK_FIXTURE.delete(name);
+  ASK_FIXTURE.set(name, q);
+  return name;
 }

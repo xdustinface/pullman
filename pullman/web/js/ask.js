@@ -1,7 +1,6 @@
 "use strict";
 
-// The log is a reading of the board's existing Chat conversation. Use the same
-// message boundaries as the agent view, including a question sent mid-turn.
+// Keep the agent view’s message boundaries, including questions sent mid-turn.
 function askExchanges(m) {
   const rows = [];
   for (const t of m.turns) {
@@ -26,70 +25,139 @@ function askWorkPrompt(row) {
   return `Turn this idea into a change.\n\nQuestion\n${row.question}\n\nAnswer from Chat\n${row.answer}`;
 }
 
-function askRow(row, open) {
-  const key = esc(row.id);
-  return `<article class="askentry" data-exchange="${key}">
-    <button class="askquestion" data-ask="toggle" aria-expanded="${open}">
-      <span class="askchev" aria-hidden="true">›</span><span>${esc(row.question)}</span>
-      <span class="asktime">${row.at ? agentStamp(row.at) : ""}</span>
-    </button>${open ? `<div class="askreply">
+function askRow(row) {
+  return `<article class="askentry" data-exchange="${esc(row.id)}">
+    <div class="askmine">${chipPaths(esc(row.question), true)}</div>
+    <div class="askreply">
+      <div class="askwho">Chat ${row.at ? `<span>${agentStamp(row.at)}</span>` : ""}</div>
       ${row.answer ? prMarkdown(row.answer) : ""}
       ${row.status || !row.answer ? `<p class="t-mut">${esc(row.status || "No reply recorded.")}</p>` : ""}
-      <div class="askactions"><button class="btn" data-ask="follow">Follow up →</button>
-        ${row.answer && !row.status ? '<button class="btn primary" data-ask="work">Turn into a task →</button>' : ""}</div>
-    </div>` : ""}</article>`;
+      ${row.answer && !row.status ? `<div class="askactions"><button class="btn" data-ask="copy">Copy</button>
+        <button class="btn" data-ask="work">Turn into a task →</button></div>` : ""}
+    </div></article>`;
 }
 
-// Drafts remain on this page. Esc, opening the full log and switching tabs all
-// leave the same question available. A fresh chat discards its reply target.
-let ASK_DRAFT = "";
-let ASK_REPLY = null;
-let ASK_FOCUS = null;
+let ASK_TAB = null;
 let QUICK_ASK = null;
+const ASK_DRAFTS = new Map();
+const askNew = () => `${sessionNames().ask}-new`;
+
+function isAskSession(name) {
+  const base = sessionNames().ask;
+  return !!base && !!name && (name === base || name === askNew()
+    || (name.startsWith(`${base}-`) && /^[0-9a-f]{12}$/.test(name.slice(base.length + 1))));
+}
+
+async function askRequest(action, data = {}) {
+  if (FIXTURE) return askFixture(action, data);
+  const res = await fetch(`${API}ask`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action, ...data }),
+  }).catch(err => { throw new Error(`the board could not reach the session: ${err}`); });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.ok) throw new Error(body.error || `Cannot ${action} questions (${res.status})`);
+  return body;
+}
+
+// Reading history never launches a driver. Only a sent message needs one.
+async function openAsk(fresh, hash = "", requested = "") {
+  const opening = ++BOARD_OPEN;
+  const wanted = () => opening === BOARD_OPEN && (!hash || (location.hash === `#${hash}` && !shownHash()));
+  try {
+    const { questions } = await askRequest("list");
+    if (!wanted()) return;
+    const session = requested || (!fresh && questions[0]?.session) || askNew();
+    openWorkSession(questions.some(q => q.session === session) ? session : askNew(), questions);
+  } catch (err) {
+    toast(err.message, null, true);
+    if (hash && wanted()) leaveView(hash);
+  }
+}
+
+function askDelete(session) {
+  return `<button class="askdelete" data-ask="delete" data-session="${esc(session)}"
+    aria-label="Delete question" title="Delete question">${BIN_GLYPH}</button>`;
+}
+
+function askList(questions, session, quick) {
+  let group = "";
+  return questions.map(q => {
+    const day = sameDay(q.at, now()) ? "Today" : sameDay(q.at, now() - 86400) ? "Yesterday" : "Earlier";
+    const heading = group === day ? "" : `<h3>${day}</h3>`;
+    group = day;
+    const active = q.session === session;
+    const state = AGENT_BUSY.has(q.state) || q.state === "starting" ? '<b class="askrunning">Thinking…</b>'
+      : q.replies ? agentCount(q.replies, "1 reply", "# replies") : "No reply";
+    const label = modelName(q.model) || AGENT_SPECS[q.agent]?.name || "";
+    return `${heading}<div class="askitem${active ? " selected" : ""}">
+      <button data-ask="select" data-session="${esc(q.session)}" aria-current="${active}">
+        <strong>${esc(promptWords(q.title))}</strong>
+        <span>${label ? `${esc(label)} · ` : ""}${state} · ${fmtShort(now() - q.at)}</span>
+      </button>${quick ? "" : askDelete(q.session)}</div>`;
+  }).join("");
+}
 
 class AskPane {
   constructor(host, quick) {
     this.host = host;
     this.quick = quick;
+    this.questions = [];
     this.rows = [];
-    this.selected = quick ? null : ASK_FOCUS;
-    this.recent = false;
-    this.loading = quick;
-    host.scrollTop = 0;
+    this.searchId = 0;
     host.innerHTML = `<div class="askinner">
-      <div class="askhead"><h2>${quick ? "Quick chat" : "What’s on your mind?"}</h2>
-        ${quick ? `<button class="btn" data-ask="recent">Recent</button>
-          <button class="btn" data-ask="expand">Open in Chat</button>` :
-          `<button class="btn" data-ask="session">Full session</button>`}
-        <button class="askclose" data-ask="close" aria-label="Close Chat">×</button>
-      </div>
-      ${quick ? "" : '<p class="askhint">Explore an idea here. Nothing goes to Tasks until you send it there.</p>'}
-      <div class="askbox">
-        <button class="asktarget" data-ask="clear" hidden></button>
-        <textarea rows="${quick ? 1 : 2}" aria-label="Question" placeholder="Ask a quick question…"></textarea>
-        <div class="askactions"><span class="askrepo">${esc(STATE?.project?.name || "")}</span>
-          <span class="askhint">Enter to send</span>
-          <button class="btn primary" data-ask="send" aria-label="Send question"><svg viewBox="0 0 20 20"
-            aria-hidden="true"><path d="M10 17V3M4 9l6-6 6 6"/></svg></button>
+      <aside class="askside">
+        <div class="askhead"><h2>Questions</h2><button class="btn primary" data-ask="new">＋ New question</button></div>
+        <button class="btn askback" data-ask="recent">‹ Back to conversation</button>
+        <input type="search" class="logfilter" aria-label="Search questions and answers" placeholder="Search questions and answers">
+        <div class="askthreads"></div>
+      </aside>
+      <div class="askmain">
+        <div class="askhead">
+          <button class="btn askrecent" data-ask="recent">Questions</button>
+          <h2>${quick ? "Quick chat" : esc(STATE?.project?.name || "Chat")}</h2>
+          <span class="askscope">${SHIELD_SVG} Read only</span>
+          ${quick ? '<button class="btn" data-ask="expand">Open in Chat ↗</button>' : '<span class="askremove"></span>'}
+          <button class="askclose" data-ask="close" aria-label="Close Chat">×</button>
+        </div>
+        <div class="askhistory" tabindex="0" aria-label="Conversation"></div>
+        <div class="asknotice" role="status"></div>
+        <div class="askbox">
+          <prompt-field placeholder="Ask a question…"></prompt-field>
+          <div class="askactions">
+            <button class="attachbtn" data-ask="attach" title="Attach files" aria-label="Attach files">${CLIP_SVG}</button>
+            <label class="composechip"><select aria-label="Model"></select></label>
+            <span class="askhint">Shift + Enter for a new line</span>
+            <button class="btn" data-ask="stop" hidden>Stop</button>
+            <button class="btn primary" data-ask="send">Ask ↑</button>
+          </div>
         </div>
       </div>
-      <div class="asknotice" role="status"></div>
-      <div class="askhistory"></div>
     </div>`;
-    this.field = host.querySelector("textarea");
-    this.history = host.querySelector(".askhistory");
-    this.notice = host.querySelector(".asknotice");
-    this.sendButton = host.querySelector('[data-ask="send"]');
-    this.restoreDraft();
-    this.field.oninput = () => { ASK_DRAFT = this.field.value; };
+    const find = s => host.querySelector(s);
+    this.field = find("prompt-field");
+    this.history = find(".askhistory");
+    this.notice = find(".asknotice");
+    this.select = find("select");
+    this.search = find("input");
+    this.sendButton = find('[data-ask="send"]');
+    this.stopButton = find('[data-ask="stop"]');
+    this.field.oninput = this.select.onchange = () => {
+      ASK_DRAFTS.set(this.key, { text: this.field.value, model: this.select.value });
+    };
+    this.search.oninput = () => {
+      clearTimeout(this.debounce);
+      this.searchId++;
+      this.debounce = setTimeout(() => this.refresh(), 160);
+    };
     host.onclick = ev => {
-      const action = ev.target.closest("[data-ask]")?.dataset.ask;
-      if (!action) {
+      const b = ev.target.closest("[data-ask]");
+      if (!b) {
         if (quick && ev.target.closest("a")) closeQuickAsk();
         return;
       }
-      const id = ev.target.closest("[data-exchange]")?.dataset.exchange;
-      this.act(action, this.rows.find(r => r.id === id));
+      const id = b.closest("[data-exchange]")?.dataset.exchange;
+      this.act(b.dataset.ask, this.rows.find(r => r.id === id), b.dataset.session)
+        .catch(err => toast(err.message, null, true));
     };
     host.onkeydown = ev => {
       if (ev.isComposing || ev.keyCode === 229) return;
@@ -103,78 +171,129 @@ class AskPane {
       }
       if (ev.target === this.field && ev.key === "Enter" && !ev.shiftKey) {
         ev.preventDefault();
-        this.send();
+        if (!this.field.held) this.send();
       }
     };
   }
 
-  get mounted() {
-    return this.quick ? QUICK_ASK === this : AGENT_VIEW?.askPane === this;
+  get mounted() { return (this.quick ? QUICK_ASK : ASK_TAB) === this; }
+
+  show(key, questions) {
+    this.pause();
+    this.key = key;
+    this.session = key === askNew() ? "" : key;
+    this.archive = key === sessionNames().ask;
+    this.error = "";
+    this.events = [];
+    this.model = null;
+    this.last = null;
+    this.search.value = "";
+    this.searchId++;
+    this.host.classList.remove("recent");
+    this.host.querySelector(".askrecent").setAttribute("aria-expanded", "false");
+    this.questions = questions;
+    this.drawList(questions);
+    const saved = ASK_DRAFTS.get(key);
+    const current = questions.find(q => q.session === key);
+    const original = current?.model || "";
+    const choices = boardModels().filter(m => m.agent === "claude");
+    this.select.innerHTML = modelOptions(saved?.model ?? original, "Claude default", choices);
+    this.field.release();
+    this.field.value = saved?.text || "";
+    this.field.setAttribute("placeholder", this.session ? "Ask a follow-up…" : "Ask a question, paste a log or drop a file…");
+    this.sendButton.textContent = this.session ? "Reply ↑" : "Ask ↑";
+    this.field.setAttribute("aria-label", this.session ? "Follow up in this conversation" : "New question");
+    if (!this.quick) this.host.querySelector(".askremove").innerHTML = this.session ? askDelete(key) : "";
+    this.loading = !!this.session && !FIXTURE;
+    this.update(agentFold(FIXTURE ? askFixtureEvents(key) : []));
+    this.resume();
+    if (!this.archive) this.field.focus();
+    else this.history.focus();
   }
 
-  restoreDraft() {
-    this.field.value = ASK_DRAFT;
-    const tag = this.host.querySelector(".asktarget");
-    tag.hidden = !ASK_REPLY;
-    tag.textContent = ASK_REPLY ? `Following up on “${ASK_REPLY}”  ×` : "";
-    this.field.placeholder = ASK_REPLY ? "Ask a follow-up…" : "Ask a quick question…";
+  drawList(items) {
+    this.visibleQuestions = items;
+    this.host.querySelector(".askthreads").innerHTML = askList(items, this.key, this.quick)
+      || `<p class="t-mut">${this.search.value ? "No questions match." : "Your questions will appear here."}</p>`;
+  }
+
+  async refresh() {
+    const id = ++this.searchId;
+    const query = this.search.value;
+    try {
+      const { questions } = await askRequest("list", { query });
+      if (!this.mounted || id !== this.searchId) return;
+      if (!query) this.questions = questions;
+      this.drawList(questions);
+    } catch (err) {
+      if (this.mounted && id === this.searchId) this.notice.textContent = err.message;
+    }
   }
 
   update(m) {
+    const wasBusy = this.model && (AGENT_BUSY.has(this.model.state) || this.model.state === "starting");
     this.model = m;
     this.rows = askExchanges(m);
-    const pending = agentPending(m).length;
-    const busy = AGENT_BUSY.has(m.state) || this.sending;
-    this.sendButton.disabled = !!(this.loading || pending || busy || this.unavailable);
-    this.notice.textContent = this.unavailable || this.error || (this.loading ? "Opening Chat…"
-      : pending ? "Open in Chat to answer the pending request."
-      : busy ? "Thinking…" : "");
-    this.host.querySelector(".askbox").hidden = !!(pending || this.unavailable);
-    this.drawHistory();
-  }
-
-  drawHistory() {
-    const rows = this.rows;
-    const selected = this.selected === null ? rows[0]?.id : this.selected;
-    const visible = this.quick && !this.recent ? rows.filter(r => r.id === selected) : rows;
-    const label = visible.length && (!this.quick || this.recent) ? '<h3>Recent questions</h3>' : "";
-    const html = label + visible.map(row => askRow(row, row.id === selected)).join("");
+    const busy = AGENT_BUSY.has(m.state) || m.state === "starting";
+    if (wasBusy && !busy && !this.loading) this.refresh();
+    this.sendButton.disabled = !!(this.loading || busy || this.sending);
+    this.sendButton.hidden = busy;
+    this.stopButton.hidden = !busy;
+    this.select.disabled = !!(this.loading || this.sending || busy);
+    this.host.querySelector(".askbox").hidden = this.archive;
+    const failure = m.state === "exited" && [...m.notes, ...m.held].reverse().find(n => n.level === "error");
+    this.notice.textContent = this.error || (this.archive ? "Earlier shared conversation · Read only"
+      : this.loading ? "Opening question…" : failure?.text || (busy && !this.rows[0]?.status ? "Thinking…" : ""));
+    const queued = m.queued.find(q => q.item == null);
+    const html = !this.session ? `<div class="askempty"><h2>What’s on your mind?</h2>
+      <p>Start a fresh conversation. You can turn an answer into a task when you’re ready.</p></div>`
+      : this.rows.slice().reverse().map(askRow).join("")
+        + (queued && !this.rows.length ? `<div class="askmine">${esc(queued.text)}</div>` : "");
     if (html !== this.last) {
-      this.history.innerHTML = html;
-      this.last = html;
+      const h = this.history, end = this.last == null || h.scrollHeight - h.clientHeight - h.scrollTop < 60;
+      h.innerHTML = this.last = html;
+      if (end) h.scrollTop = h.scrollHeight;
     }
   }
 
-  async act(action, row) {
+  async act(action, row, session) {
     if (action === "send") return this.send();
+    if (action === "attach") return pickFiles(this.field);
+    if (action === "stop") return askRequest("stop", { session: this.session });
+    if (action === "copy") return copySelection(row.answer, "answer");
     if (action === "close") return this.quick ? closeQuickAsk() : closePRView();
-    if (action === "session") return showAskSession(true);
-    if (action === "expand") {
-      ASK_FOCUS = this.selected;
-      closeQuickAsk();
-      if (AGENT_VIEW?.askPane && frontView() === "prview") {
-        AGENT_VIEW.askPane.selected = ASK_FOCUS;
-        showAskSession(false);
-      } else openAsk(false);
+    if (action === "recent") {
+      const open = this.host.classList.toggle("recent");
+      this.host.querySelector(".askrecent").setAttribute("aria-expanded", String(open));
+      if (open) {
+        this.search.focus();
+        await this.refresh();
+      }
       return;
     }
-    if (action === "recent") {
-      this.recent = !this.recent;
-      this.host.querySelector('[data-ask="recent"]').textContent = this.recent ? "Back" : "Recent";
-      this.drawHistory();
+    if (action === "new" || action === "select") {
+      const key = session || askNew();
+      if (!this.quick) return openAsk(!session, "", key);
+      return this.show(key, this.visibleQuestions);
     }
-    if (action === "toggle" && row) {
-      const open = this.selected === null ? this.rows[0]?.id : this.selected;
-      this.selected = open === row.id ? "" : row.id;
-      this.drawHistory();
-      this.history.querySelector('[aria-expanded="true"]')?.scrollIntoView({ block: "nearest" });
+    if (action === "expand") {
+      const key = this.key;
+      closeQuickAsk();
+      return openAsk(false, "", key);
     }
-    if (action === "clear" || (action === "follow" && row)) {
-      ASK_REPLY = row ? row.question.slice(0, 180) : null;
-      this.restoreDraft();
-      this.field.focus();
+    if (action === "delete") {
+      const q = this.questions.find(x => x.session === session) || this.visibleQuestions.find(x => x.session === session);
+      if (!q) return;
+      const label = promptWords(q.title).slice(0, 96);
+      if (!await askConfirm(`Delete “${label}” and all its replies from Pullman? This stops any running answer. Provider history stays intact.`,
+        { ok: "Delete question", danger: true })) return;
+      await askRequest("delete", { session });
+      ASK_DRAFTS.delete(session);
+      if (!this.mounted) return;
+      if (this.key === session) return openAsk(false);
+      return this.refresh();
     }
-    if (action === "work" && row && row.answer && !row.status) {
+    if (action === "work" && row?.answer && !row.status) {
       if (this.quick) closeQuickAsk();
       const box = el("todo-prompt");
       const prompt = askWorkPrompt(row);
@@ -189,23 +308,28 @@ class AskPane {
   }
 
   async send() {
-    const draft = this.field.value.trim();
-    if (!draft || this.sendButton.disabled) return;
-    const text = ASK_REPLY ? `Following up on “${ASK_REPLY}”\n\n${draft}` : draft;
-    const session = sessionNames().ask;
+    if (this.archive || this.sendButton.disabled || this.field.holdFor(this.sendButton, () => this.send())) return;
+    const text = this.field.value.trim();
+    if (!text) return;
+    const key = this.key;
     this.sending = true;
-    this.host.scrollTop = this.history.scrollTop = 0;
     this.error = "";
-    this.selected = null;
     this.update(this.model);
     try {
-      if (FIXTURE) askFixtureSend(text);
-      else await postAgentCommand(session, { command: "send", text });
-      if (ASK_DRAFT.trim() === draft) {
-        ASK_DRAFT = "";
-        ASK_REPLY = null;
-        QUICK_ASK?.restoreDraft();
-        AGENT_VIEW?.askPane?.restoreDraft();
+      const { session, questions } = await askRequest("send", {
+        session: this.session, text, model: this.select.value,
+      });
+      if (ASK_DRAFTS.get(key)?.text.trim() === text) ASK_DRAFTS.delete(key);
+      if (!this.mounted || this.key !== key) return;
+      if (this.quick && !this.session) this.show(session, questions);
+      else if (!this.session) openWorkSession(session, questions);
+      else {
+        if (this.field.value.trim() === text) this.field.value = "";
+        this.questions = questions;
+        if (this.search.value) this.refresh();
+        else this.drawList(questions);
+        this.history.scrollTop = this.history.scrollHeight;
+        if (FIXTURE) this.update(agentFold(askFixtureEvents(key)));
       }
     } catch (err) {
       this.error = err.message;
@@ -215,93 +339,74 @@ class AskPane {
       if (this.mounted) this.update(this.model);
     }
   }
-}
 
-// The agent view still owns the live session, including approvals and all
-// session controls. A pending request must never be hidden by the reading view.
-function showAskSession(full) {
-  const pane = AGENT_VIEW?.askPane;
-  if (!pane) return;
-  pane.full = full;
-  renderAskLog(AGENT_VIEW);
-  if (!pane.host.hidden) {
-    pane.restoreDraft();
-    pane.field.focus();
+  pause() {
+    this.stream?.close();
+    this.stream = null;
+    clearTimeout(this.batch);
+    this.batch = null;
+  }
+
+  resume() {
+    if (!FIXTURE && this.session && !this.stream && !streamsPaused()) followAsk(this);
+  }
+
+  dispose() {
+    this.pause();
+    clearTimeout(this.debounce);
+    this.host.onclick = this.host.onkeydown = null;
+    this.host.innerHTML = "";
   }
 }
 
-function renderAskLog(v) {
-  const pane = v.askPane;
-  if (!pane) return;
-  const pending = agentPending(v.m).length > 0;
-  pane.host.hidden = !!pane.full || pending;
-  el("ask-return").hidden = !pane.full || pending;
-  if (!pane.host.hidden) pane.update(v.m);
-  if (QUICK_ASK?.shared === v) QUICK_ASK.update(v.m);
+function mountAskTab(session, questions) {
+  const host = el("ask-log");
+  host.hidden = false;
+  ASK_TAB = new AskPane(host, false);
+  ASK_TAB.show(session, questions);
+}
+
+function closeAskTab() {
+  if (!ASK_TAB) return;
+  ASK_TAB.dispose();
+  ASK_TAB.host.hidden = true;
+  ASK_TAB = null;
 }
 
 function closeQuickAsk() {
-  const pane = QUICK_ASK;
-  if (!pane) return;
+  if (!QUICK_ASK) return;
+  QUICK_ASK.host.close();
+  QUICK_ASK.dispose();
   QUICK_ASK = null;
-  pane.stream?.close();
-  clearTimeout(pane.batch);
-  pane.host.close();
-  pane.host.onclick = pane.host.onkeydown = pane.host.oncancel = null;
-  pane.host.innerHTML = "";
-  if (AGENT_VIEW?.askPane) AGENT_VIEW.askPane.restoreDraft();
+  if (ASK_TAB) {
+    const draft = ASK_DRAFTS.get(ASK_TAB.key);
+    if (!ASK_TAB.field.files?.("sending").length && ASK_TAB.field.value !== (draft?.text || "")) {
+      ASK_TAB.field.value = draft?.text || "";
+    }
+    if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
+    ASK_TAB.refresh();
+  }
 }
 
-// Opening a popup must not replace the PR's terminal, driver or view history.
-// When Chat itself is mounted it can supply the events without another stream.
-async function openQuickAsk() {
+function openQuickAsk() {
   if (QUICK_ASK || !STATE || !el("askdim").hidden || !el("compose").hidden) return;
   const host = el("ask-popup");
-  const pane = QUICK_ASK = new AskPane(host, true);
+  QUICK_ASK = new AskPane(host, true);
   host.oncancel = ev => { ev.preventDefault(); closeQuickAsk(); };
   host.showModal();
-  pane.field.focus();
-  pane.update(agentFold([]));
-  if (AGENT_VIEW?.askPane) {
-    pane.shared = AGENT_VIEW;
-    pane.loading = false;
-    pane.update(AGENT_VIEW.m);
-    return;
-  }
-  try {
-    const info = await requestBoardSession(`${API}ask`, false);
-    if (QUICK_ASK !== pane) return;
-    noteSessionView(info.session, info);
-    if (info.view !== "agent") {
-      pane.unavailable = "Chat is running in a terminal. Open in Chat and choose Agent in the top bar for quick questions.";
-      pane.update(pane.model);
-      return;
-    }
-    if (FIXTURE) {
-      pane.loading = false;
-      pane.update(agentFold(ASK_FIXTURE));
-      return;
-    }
-    pane.session = info.session;
-    pane.events = [];
-    followQuickAsk(pane);
-  } catch (err) {
-    if (QUICK_ASK !== pane) return;
-    pane.unavailable = err.message;
-    pane.update(pane.model);
-  }
+  QUICK_ASK.show(askNew(), ASK_TAB?.questions || []);
 }
 
-/* Follows Ask for the popup from the last event it holds, so a paused stream resumes where it stopped. */
-function followQuickAsk(pane) {
+/* Follows Ask from the last event it holds, so a paused stream resumes where it stopped. */
+function followAsk(pane) {
   if (streamsPaused()) return;
   const { events } = pane;
   const stream = pane.stream = new EventSource(
     `${API}agent?session=${encodeURIComponent(pane.session)}&after=${events.at(-1)?.seq || 0}`);
-  const current = () => QUICK_ASK === pane && pane.stream === stream;
+  const current = () => pane.mounted && pane.stream === stream;
   const draw = () => {
     pane.batch = null;
-    if (QUICK_ASK === pane) pane.update(agentFold(events));
+    if (current()) pane.update(agentFold(events));
   };
   stream.onmessage = ev => {
     if (!current()) return;
@@ -323,7 +428,7 @@ function followQuickAsk(pane) {
     pane.update(pane.model);
     // The browser reconnects by itself unless it closed the stream.
     if (stream.readyState === EventSource.CLOSED) {
-      setTimeout(() => { if (current()) followQuickAsk(pane); }, AGENT_RETRY_MS);
+      setTimeout(() => { if (current()) followAsk(pane); }, AGENT_RETRY_MS);
     }
   };
 }
