@@ -99,6 +99,10 @@ let AGENT_HOLD = null;
 const AGENT_RETRY_MS = 2000;
 // The view switches a busy session refused, each `<session>:<view>`, which a second press forces.
 const VIEW_SWITCH_ARMED = new Set();
+// The sessions the board is moving to the other view, each with the view it moves to.
+const VIEW_MOVES = new Map();
+// The loader over the session box while a session moves.
+let MOVE_WAIT = null;
 
 /* Whether new sessions start in the agent view, as Settings chose. */
 function agentViewOn() {
@@ -1617,7 +1621,7 @@ function agentCanBackground(v) {
 /* Whether the view is mounted and in front, so its keys may answer. */
 function agentViewLive() {
   // On another tab the view is out of sight, so its keys must not answer or interrupt.
-  return !!AGENT_VIEW && (!AGENT_VIEW.askPane || AGENT_VIEW.askPane.host.hidden)
+  return !!AGENT_VIEW && !VIEW_MOVES.has(AGENT_VIEW.session) && (!AGENT_VIEW.askPane || AGENT_VIEW.askPane.host.hidden)
     && AGENT_VIEW.pr === PRVIEW && frontView() === "prview" && PR_TAB === "session";
 }
 
@@ -1940,11 +1944,14 @@ function agentRenderHost(v) {
 // ---------------------------------------------------------------------------
 /* Takes the board's driver sessions from a poll asked at `askedAt`. A session the terminal
    shows moves to the agent view once the board reports it driven. A view named after the
-   poll was asked stays, or a launch would open a terminal only to swap it out. */
+   poll was asked stays, or a launch would open a terminal only to swap it out. So does the
+   view of a session that is moving, until the board answers the move. */
 function setAgentSessions(found, askedAt) {
   const next = Object.assign({}, found);
   for (const [name, at] of SESSION_VIEW_NOTED) {
-    if (askedAt == null || at < askedAt) { SESSION_VIEW_NOTED.delete(name); continue; }
+    if (askedAt == null || at < askedAt) SESSION_VIEW_NOTED.delete(name);
+  }
+  for (const name of [...SESSION_VIEW_NOTED.keys(), ...VIEW_MOVES.keys()]) {
     if (AGENT_SESSIONS[name]) next[name] = AGENT_SESSIONS[name];
     else delete next[name];
   }
@@ -2029,6 +2036,7 @@ function agentRelease() {
   agentDrain();
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.classList.remove("loading");
+  clearMoveWait();
   const tx = el("agv-tx");
   if (tx) tx.scrollTop = tx.scrollHeight;
 }
@@ -2048,7 +2056,8 @@ function agentUnfollow() {
 }
 
 /* Labels the pull request view's top bar button that moves the shown session to the other view. The
-   coordinator and the trunk-red lead run only in a terminal, so they get no button. */
+   coordinator and the trunk-red lead run only in a terminal, so they get no button. A session
+   that is moving already shows as in the view it moves to. */
 function labelViewSwitch() {
   const b = el("pv-switch");
   if (!b) return;
@@ -2056,7 +2065,9 @@ function labelViewSwitch() {
   const fixed = isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session;
   b.hidden = FIXTURE || fixed || !session || !!(AGENT_VIEW && AGENT_VIEW.rest);
   if (b.hidden) return;
-  const view = AGENT_SESSIONS[session] ? "terminal" : "agent";
+  const shows = VIEW_MOVES.get(session) || (AGENT_SESSIONS[session] ? "agent" : "terminal");
+  const view = shows === "agent" ? "terminal" : "agent";
+  b.disabled = VIEW_MOVES.has(session);
   b.dataset.session = session;
   b.dataset.view = view;
   el("pv-current").textContent = view === "agent" ? "Terminal" : "Agent";
@@ -2064,11 +2075,52 @@ function labelViewSwitch() {
   b.title = "Ends this view's process and resumes the same conversation in the other view";
 }
 
+/* Covers the session box with the loader of a move to `view`. */
+function drawMoveWait(view) {
+  clearMoveWait();
+  MOVE_WAIT = document.createElement("div");
+  MOVE_WAIT.className = "pvmove";
+  MOVE_WAIT.innerHTML = waitBlock(view === "agent" ? "Opening the agent view" : "Opening the terminal");
+  el("pv-term").appendChild(MOVE_WAIT);
+}
+
+/* Takes the loader off the session box. It stays while the board still moves the shown
+   session, whose old view may only now finish loading under it. */
+function clearMoveWait() {
+  if (!MOVE_WAIT || VIEW_MOVES.has(shownSession())) return;
+  MOVE_WAIT.remove();
+  MOVE_WAIT = null;
+  el("pv-term").classList.remove("moving");
+}
+
+/* Shows the move of the shown `session` to `view` before the board has answered it. The old
+   view stays mounted under the loader, for a move the board refuses. */
+function showMove(session, view) {
+  VIEW_MOVES.set(session, view);
+  if (shownSession() !== session) return;
+  if (PR_TAB !== "session") showPRTab("session");
+  // Keys typed now must not reach the process that is ending.
+  if (document.activeElement) document.activeElement.blur();
+  drawMoveWait(view);
+  el("pv-term").classList.add("moving");
+  labelViewSwitch();
+}
+
+/* Ends what `showMove` shows, once the board has answered. */
+function endMove(session) {
+  VIEW_MOVES.delete(session);
+  if (shownSession() !== session) return;
+  clearMoveWait();
+  labelViewSwitch();
+}
+
 /* Moves `session` to `view` on the same conversation, and shows it there. `restart` runs
    it in a new process even when it already shows in `view`. A busy session is refused
    until a second press. */
 async function switchView(session, view, restart = false) {
+  if (VIEW_MOVES.has(session)) return;
   const key = `${session}:${restart ? "restart" : view}`;
+  if (!restart) showMove(session, view);
   let body = {};
   let ok = false;
   try {
@@ -2082,14 +2134,24 @@ async function switchView(session, view, restart = false) {
   } catch (err) {
     body = { error: `the board could not reach the session: ${err}` };
   }
+  endMove(session);
   VIEW_SWITCH_ARMED.delete(key);
   if (!ok && body.retry) VIEW_SWITCH_ARMED.add(key);
   const done = restart ? "the session restarted on the board's current code"
     : `the session moved to the ${view === "agent" ? "agent view" : "terminal"}`;
   toast(ok ? done : body.error || `the session could not be ${restart ? "restarted" : "moved"}`, null, !ok);
-  if (!ok) return;
+  const shown = shownSession() === session;
+  if (!ok) {
+    if (shown) focusSession();
+    return;
+  }
   noteSessionView(session, body);
-  if (shownSession() === session) mountTerminal(session, true);
+  if (shown) {
+    // A workflow answer asked for mid-move could find the session gone or new.
+    PRVIEW_LIVE_AT = performance.now();
+    mountTerminal(session, true, !restart);
+    if (!restart && el("pv-term").classList.contains("loading")) drawMoveWait(view);
+  }
   labelViewSwitch();
   // The session lists show the move at once rather than at the next interval.
   ETAG = null;

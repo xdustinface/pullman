@@ -3707,6 +3707,11 @@ const check = (name, got, want) => {
   await new Promise(r => setTimeout(r, 0));
   check("and an answer asked during it does not undo it", answer(converge, { 7: ["main"] }, during), "null converge");
   fetch = sessionsFetch;
+  answer(converge, { 7: ["main"] });
+  VIEW_MOVES.set(main, "terminal");
+  check("a session moving to the other view is left to finish", answer(main, {}), "null main");
+  VIEW_MOVES.clear();
+  answer(null, { 7: ["converge"] });
   PRVIEW = "work:rocket-work-a";
   check("a work session's view takes no pull request's sessions", answer(null, { 7: ["main"] }), "null converge");
   PRVIEW = "7";

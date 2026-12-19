@@ -19,7 +19,7 @@ const posts = [];
 let answer = { ok: true, status: 200, body: { ok: true, result: null } };
 fetch = async (url, opts) => {
   posts.push([url, JSON.parse(opts.body)]);
-  const given = answer;
+  const given = await answer;
   if (given instanceof Error) throw given;
   return { ok: given.ok, status: given.status, json: async () => given.body };
 };
@@ -205,24 +205,72 @@ agentEvents = list => { draws++; drawEvents(list); };
     && button.textContent === "Terminal" && el("pv-current").textContent === "Agent" && button.dataset.view === "terminal", [button.hidden, button.textContent]);
   const mounted = [];
   const mountReal = mountTerminal;
-  mountTerminal = (name, force) => mounted.push([name, force]);
+  mountTerminal = (...args) => mounted.push(args);
   const refreshed = [];
   const [pollReal, workflowReal] = [poll, refreshWorkflow];
   poll = () => refreshed.push("state");
   refreshWorkflow = force => refreshed.push(force ? "workflow" : "workflow, throttled");
   posts.length = 0;
-  answer = { ok: false, status: 409, body: { error: "the session is busy: it is working. Press again to move it", retry: true } };
-  await switchView("rocket-pr-7", "terminal");
+  const waits = () => pane.children.filter(c => c.className === "pvmove").map(c => /<b>(.*?)<\/b>/.exec(c.innerHTML)[1]);
+  const holdAnswer = () => { let settle; answer = new Promise(done => { settle = done; }); return settle; };
+  const old = AGENT_VIEW;
+  let tellBoard = holdAnswer();
+  let move = switchView("rocket-pr-7", "terminal");
+  check("a press shows the terminal's loader over the old view before the board answers",
+    JSON.stringify(waits()) === '["Opening the terminal"]' && pane.classList.contains("moving") && AGENT_VIEW === old
+    && el("pv-current").textContent === "Terminal" && button.disabled && !mounted.length, [waits(), pane.className, mounted]);
+  check("no key answers for a session that is moving", !agentViewLive(), agentViewLive());
+  await switchView("rocket-pr-7", "agent");
+  check("a second press during the move is ignored", posts.length === 1, posts);
+  setAgentSessions({}, performance.now() + 1);
+  check("a poll that finds the session gone mid-move leaves the old view's entry", !!AGENT_SESSIONS["rocket-pr-7"], AGENT_SESSIONS);
+  tellBoard({ ok: false, status: 409, body: { error: "the session is busy: it is working. Press again to move it", retry: true } });
+  await move;
+  check("a refused move gives the old view back", !waits().length && !pane.classList.contains("moving") && AGENT_VIEW === old
+    && el("pv-current").textContent === "Agent" && !button.disabled && !mounted.length, [waits(), pane.className, mounted]);
   answer = { ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "terminal" } };
   await switchView("rocket-pr-7", "terminal");
   check("a busy session moves on the second press, which forces it", JSON.stringify(posts.map(([, b]) => [b.command, b.view, b.force]))
     === '[["move","terminal",false],["move","terminal",true]]', posts);
   check("the moved session is shown in the terminal, and the header offers the agent view back",
-    JSON.stringify(mounted) === '[["rocket-pr-7",true]]' && !AGENT_SESSIONS["rocket-pr-7"]
+    JSON.stringify(mounted) === '[["rocket-pr-7",true,true]]' && !waits().length && !AGENT_SESSIONS["rocket-pr-7"]
     && button.textContent === "Agent" && el("pv-current").textContent === "Terminal" && button.dataset.view === "agent", [mounted, button.textContent]);
   check("only the move that went through refreshes the session lists at once",
     JSON.stringify(refreshed) === '["state","workflow"]', refreshed);
   mountTerminal = mountReal;
+  // The other way, with a poll that finds the session in the agent view before the board answers.
+  closeTerminal();
+  TERM_SESSION = "rocket-pr-7";
+  tellBoard = holdAnswer();
+  move = switchView("rocket-pr-7", "agent");
+  setAgentSessions({ "rocket-pr-7": { view: "agent", agent: "codex" } }, performance.now() + 1);
+  check("a poll mid-move does not open the agent view early",
+    JSON.stringify(waits()) === '["Opening the agent view"]' && !AGENT_VIEW, [waits(), AGENT_VIEW && AGENT_VIEW.session]);
+  AUTO_READY = false;
+  tellBoard({ ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "agent", agent: "codex" } });
+  await move;
+  check("the loader stays over the new view while its history loads",
+    AGENT_VIEW.session === "rocket-pr-7" && JSON.stringify(waits()) === '["Opening the agent view"]' && !pane.classList.contains("moving"), [waits(), pane.className]);
+  streams[streams.length - 1].listeners.ready();
+  check("the loader leaves once the history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
+  // The reader opens another session before the board answers.
+  tellBoard = holdAnswer();
+  move = switchView("rocket-pr-7", "terminal");
+  closeTerminal();
+  TERM_SESSION = "rocket-pr-8";
+  labelViewSwitch();
+  check("a session opened mid-move has no loader of the other's", !waits().length && !button.disabled, [waits(), button.disabled]);
+  tellBoard({ ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "terminal" } });
+  await move;
+  check("the move that ends then leaves the open session alone", TERM_SESSION === "rocket-pr-8" && !waits().length && !VIEW_MOVES.size, [TERM_SESSION, waits()]);
+  TERM_SESSION = null;
+  AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "codex" };
+  mountAgentSession("rocket-pr-7");
+  pauseSessionStream();
+  check("a page hidden while a history loads does not keep the view covered", !pane.classList.contains("loading") && !AGENT_HOLD, pane.className);
+  resumeSessionStream();
+  streams[streams.length - 1].listeners.ready();
+  AUTO_READY = true;
   poll = pollReal;
   refreshWorkflow = workflowReal;
   panel("trunk_red").data.lead_session = "rocket-trunk-red";

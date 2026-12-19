@@ -64,7 +64,7 @@ if have node "the opening of a terminal cannot be driven"; then
   OUT=$(page_js - 2>&1 <<'JS'
 const writes = [];
 Terminal = class {
-  constructor() { this.options = {}; this.parser = { registerOscHandler() {} }; this.buffer = { active: { baseY: 0 } }; }
+  constructor() { this.options = {}; this.modes = {}; this.parser = { registerOscHandler() {} }; this.buffer = { active: { baseY: 0 } }; }
   loadAddon() {} registerLinkProvider() {} open() {} onData() {} dispose() {} focus() {}
   attachCustomKeyEventHandler() {} onScroll() {} onWriteParsed() {} onResize() {} reset() {} scrollToBottom() {}
   write(data, done) { writes.push(typeof data === "string" ? data : new TextDecoder().decode(data)); if (done) done(); }
@@ -110,6 +110,38 @@ const send = (stream, text) => stream.onmessage({ data: btoa(text), lastEventId:
     console.log("failed", state, hidden(), JSON.stringify(writes));
     closeTerminal();
   }
+  // An agent just launched in the terminal: the shell speaks first, and the agent much later.
+  fetch = async () => ({ ok: true, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) });
+  const starting = async () => {
+    writes.length = 0;
+    mountTerminal("s4", true, true);
+    await later(5);
+    const launched = streams[streams.length - 1];
+    launched.onopen();
+    send(launched, "$ claude");
+    return launched;
+  };
+  const launched = await starting();
+  await later(TERM_START_QUIET_MS + 50);
+  console.log("shell", hidden());
+  launched.onopen();
+  await later(5);
+  console.log("reconnected", hidden());
+  TERM.modes.sendFocusMode = true;
+  send(launched, "agent");
+  await later(TERM_OPEN_QUIET_MS + 50);
+  console.log("agent up", hidden());
+  await later(TERM_START_QUIET_MS);
+  console.log("agent drawn", hidden(), JSON.stringify(writes));
+  closeTerminal();
+  const timeout = setTimeout, caps = [];
+  setTimeout = (fn, ms) => ms === TERM_START_CAP_MS ? caps.push(fn) : timeout(fn, ms);
+  await starting();
+  setTimeout = timeout;
+  console.log("failed launch", hidden(), caps.length);
+  caps[0]();
+  console.log("gave up", hidden(), JSON.stringify(writes));
+  closeTerminal();
   const opened = streams.length;
   fetch = async () => ({ ok: false, json: async () => ({ error: "that session runs in the agent view", view: "agent", agent: "codex" }) });
   mountAgentSession = session => { closeTerminal(); console.log("moved", session, AGENT_SESSIONS[session].agent); };
@@ -120,6 +152,11 @@ const send = (stream, text) => stream.onmessage({ data: btoa(text), lastEventId:
 })();
 JS
   )
+  for want in "shell true" "reconnected true" "agent up true" 'agent drawn false ["$ claude","agent"]' \
+    "failed launch true 1" 'gave up false ["$ claude"]'; do
+    printf '%s\n' "$OUT" | contains -xF "$want" ||
+      fail "a terminal does not stay hidden until the agent launched in it has drawn (wanted '$want'): $OUT"
+  done
   for want in "moved s3 codex" "refused 0 []"; do
     printf '%s\n' "$OUT" | contains -xF "$want" ||
       fail "a terminal refused for an agent session does not move to the agent view (wanted '$want'): $OUT"
@@ -142,6 +179,9 @@ grep -qF 'getComputedStyle(screen).visibility === "hidden"' "$HTML" ||
 
 grep -qF 'focused = focusTerminal()' "$HTML" ||
   fail "the mount latches focus on the attempt rather than on it having worked, so a refused first frame is never retried"
+
+awk '/const reveal = \(\) => \{/,/focusTerminal\(\);/' "$HTML" | contains -F 'clearMoveWait();' ||
+  fail "revealing the terminal does not take a move's loader off before placing the caret"
 
 awk '/const reveal = \(\) => \{/,/\};/' "$HTML" | contains -F 'focusTerminal();' ||
   fail "revealing the terminal does not focus it, so a session whose burst outlives the first frame opens with the caret nowhere"

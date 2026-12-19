@@ -43,6 +43,13 @@ let TERM_CURSOR = null;
 const TERM_OPEN_QUIET_MS = 160;
 // The ceiling, for a session that is talking when opened and never goes quiet.
 const TERM_OPEN_CAP_MS = 1500;
+/* Whether the terminal waits for an agent that was just launched in it. Its output is
+   written to the hidden terminal as it arrives, and shown once the agent drew its screen. */
+let TERM_STARTING = false;
+// Longer than an agent pauses between taking the terminal and drawing in it.
+const TERM_START_QUIET_MS = 400;
+// The ceiling, so a launch that failed shows what the shell said.
+const TERM_START_CAP_MS = 8000;
 
 // Whether the monospace webfont has loaded, so measuring it can be trusted.
 // Without the Font Loading API it counts as ready, rather than waiting forever.
@@ -93,6 +100,8 @@ function termOpenHold(host) {
 /* Start collecting an opening burst. Armed per stream connect, since a reconnect
    is a fresh pty that replays everything again. */
 function termOpenArm(host) {
+  // Nothing is collected while an agent starts, so a reconnect leaves the wait as it is.
+  if (TERM_STARTING && TERM_OPEN_CAP) return;
   // A cap is set only while a stream's burst collects. What that burst holds belongs
   // to the stream that just ended and is written out, not dropped. Without a cap,
   // the collected bytes are the history `termOpenHold` waited for, and stay.
@@ -102,7 +111,18 @@ function termOpenArm(host) {
   clearTimeout(TERM_OPEN_CAP);
   TERM_OPEN_QUIET = null;
   if (host) host.classList.add("loading");
-  TERM_OPEN_CAP = setTimeout(termOpenFlush, TERM_OPEN_CAP_MS);
+  TERM_OPEN_CAP = setTimeout(termOpenFlush, TERM_STARTING ? TERM_START_CAP_MS : TERM_OPEN_CAP_MS);
+}
+
+/* Whether an agent has taken the terminal over from the shell that launched it. Claude and
+   Codex both ask for focus reports and the alternate screen, and a shell asks for neither. */
+function termAgentUp() {
+  return !!TERM && (TERM.modes.sendFocusMode || TERM.buffer.active.type === "alternate");
+}
+
+/* Ends the opening burst once the output went quiet, unless the agent is still starting. */
+function termOpenSettled() {
+  if (!TERM_STARTING || termAgentUp()) termOpenFlush();
 }
 
 /* Write the collected burst as one, then show the terminal at the bottom.
@@ -113,12 +133,13 @@ function termOpenFlush() {
   clearTimeout(TERM_OPEN_CAP);
   TERM_OPEN_QUIET = TERM_OPEN_CAP = null;
   if (!TERM_OPENING) return;
-  TERM_OPENING = false;
+  TERM_OPENING = TERM_STARTING = false;
   const chunks = TERM_OPEN_CHUNKS;
   TERM_OPEN_CHUNKS = [];
   const reveal = () => {
     const host = el("pv-term");
     if (host) host.classList.remove("loading");
+    clearMoveWait();
     if (TERM) TERM.scrollToBottom();
     // The first moment the terminal can take the caret: while hidden it is refused.
     focusTerminal();
@@ -161,9 +182,10 @@ function termReceive(bytes) {
     return;
   }
   if (!TERM_OPENING) { TERM.write(bytes); return; }
-  TERM_OPEN_CHUNKS.push(bytes);
+  if (TERM_STARTING) TERM.write(bytes);
+  else TERM_OPEN_CHUNKS.push(bytes);
   clearTimeout(TERM_OPEN_QUIET);
-  TERM_OPEN_QUIET = setTimeout(termOpenFlush, TERM_OPEN_QUIET_MS);
+  TERM_OPEN_QUIET = setTimeout(termOpenSettled, TERM_STARTING ? TERM_START_QUIET_MS : TERM_OPEN_QUIET_MS);
 }
 
 /* Opens a transcript link, for both bare URLs and OSC 8 hyperlinks: in this board when it
@@ -227,7 +249,9 @@ function openTerm(host, readOnly = false) {
   TERM.open(host);
 }
 
-function mountTerminal(session, force) {
+/* Shows `session` in the session box, in the view the board runs it in. `starting` says its
+   agent was launched just now, so the terminal stays hidden until the agent has drawn. */
+function mountTerminal(session, force, starting = false) {
   // A session the board drives through its agent's events has no terminal to show.
   if (AGENT_SESSIONS[session]) { mountAgentSession(session); return; }
   const host = el("pv-term");
@@ -384,6 +408,7 @@ function mountTerminal(session, force) {
   // since a fresh pty replays only what the session still holds. Awaited before
   // attaching, so live bytes land after the history.
   termOpenHold(host);
+  TERM_STARTING = starting;
   fillTermHistory(session).then(() => {
     if (TERM_SESSION === session && TERM) attachTermStream(session, host);
   });
@@ -408,7 +433,11 @@ async function fillTermHistory(session) {
     // Where the stream starts so it does not repaint this history. The backlog before
     // it is raw screen paints, so it is skipped even when the history is empty.
     const cursor = res.headers.get("X-Board-Cursor");
-    if (cursor) TERM_CURSOR = cursor;
+    if (cursor) {
+      TERM_CURSOR = cursor;
+      // The stream then starts past the modes that tell the agent is up.
+      TERM_STARTING = false;
+    }
     if (!bytes.length) return;
     TERM_OPEN_CHUNKS.push(bytes);
   } catch (err) {
@@ -496,6 +525,8 @@ function streamsPaused() {
    sight holds no connection to the board. */
 function pauseSessionStream() {
   if (TERM_STREAM) { TERM_STREAM.close(); TERM_STREAM = null; }
+  // A reopened stream holds back only an empty view's history, so a partly sent one is shown.
+  agentRelease();
   agentDrain();
   agentUnfollow();
   if (QUICK_ASK?.stream) { QUICK_ASK.stream.close(); QUICK_ASK.stream = null; }
@@ -1032,7 +1063,7 @@ function closeTerminal() {
   clearTimeout(TERM_OPEN_QUIET);
   clearTimeout(TERM_OPEN_CAP);
   TERM_OPEN_QUIET = TERM_OPEN_CAP = null;
-  TERM_OPENING = false;
+  TERM_OPENING = TERM_STARTING = false;
   if (TERM_OPEN_CHUNKS.length) {
     let lost = 0;
     for (const c of TERM_OPEN_CHUNKS) lost += c.length;
@@ -1043,6 +1074,7 @@ function closeTerminal() {
   TERM_CURSOR = null;
   const host = el("pv-term");
   if (host) host.classList.remove("loading", "scrolls");
+  clearMoveWait();
 }
 
 window.addEventListener("resize", () => { if (TERM) fitTerminal(); });
