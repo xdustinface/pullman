@@ -271,7 +271,7 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
     children: [], pulls: [ROWS[1].pull], timeline: [
       { kind: "labels", author: "ana", at, added: [{ name: "web", color: "ff0000" }], removed: [] },
       { kind: "closed", author: "ana", at, reason: "not_planned", ref: null },
-      { kind: "comment", author: "ben", at, id: "C", html: "<p>Said</p>", digest: "d", url: "u", can: ["hide"] }] };
+      { kind: "comment", author: "ben", at, id: "C", html: "<p>Said</p>", digest: "d", url: "u", can: ["hide", "react"], reactions: [{ content: "EYES", count: 1, mine: true }] }] };
   reply = () => full;
   press("Enter");
   check("Enter opens the issue over the list", !el("issueview").hidden && ISSUE_OPEN === "12" && location.hash === "#issue=12", location.hash);
@@ -289,10 +289,15 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   textClick(inIssue({ textAct: "reasons", id: "C" }));
   textClick(inIssue({ textAct: "hide", id: "C", reason: "SPAM" }));
   await settle();
+  const hid = sent.splice(0);
+  textClick(inIssue({ textAct: "react", id: "C", reaction: "EYES" }));
+  await settle();
+  check("a reaction on an issue goes through its route too",
+    JSON.stringify(sent) === '[["/api/issue/text",{"number":"12","id":"C","act":"unreact","digest":"d","reason":"EYES"}]]', JSON.stringify(sent));
   fetch = reading;
   check("a comment's menu hides it through the issue's route",
-    el("iv-tl").innerHTML.includes('data-text-menu="C"') && JSON.stringify(sent) === '[["/api/issue/text",{"number":"12","id":"C","act":"hide","digest":"d","reason":"SPAM"}]]'
-    && el("iv-tl").innerHTML.includes("This comment was marked as spam."), JSON.stringify(sent));
+    el("iv-tl").innerHTML.includes('data-text-menu="C"') && JSON.stringify(hid) === '[["/api/issue/text",{"number":"12","id":"C","act":"hide","digest":"d","reason":"SPAM"}]]'
+    && el("iv-tl").innerHTML.includes("This comment was marked as spam."), JSON.stringify(hid));
   check("other issues of the same type and area are named", body.includes("Looks related") && body.includes("date picker"));
   const menuButton = (isConnected, left) => ({ isConnected, dataset: { issueMenu: "setlabel", issueOne: "12" },
     getBoundingClientRect() { return this.isConnected ? { bottom: 300, left } : { bottom: 0, left: 0 }; } });

@@ -31,7 +31,7 @@ grep -qE '\.agturn \.trow \.facts \.files \{[^}]*contain: inline-size' "$PAGE_SR
 grep -qF '.agmain:has(+ .agflow:not([hidden])) { min-height: 10%; }' "$PAGE_SRC" ||
   fail "an open converge card can squeeze the conversation out of a short window"
 
-grep -qE '\.agjump:hover \.agjlist, \.agjump:has\(:focus-visible\) \.agjlist \{[^}]*display: block' "$PAGE_SRC" ||
+grep -qE '\.agjump:hover \.agjlist, \.agjump:has\(:focus-visible\) \.agjlist \{[^}]*display: flex' "$PAGE_SRC" ||
   fail "the list of the reader's messages opens for the pointer only, or not at all"
 
 # A history row is an `.agrow` with short extra classes, so a page-wide rule for one of them restyles the row.

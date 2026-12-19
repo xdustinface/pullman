@@ -289,6 +289,11 @@ refuse = ""
 p._issues["1"] = (0.0, {})
 check("a comment is hidden through the issue's provider, and the next read is fresh",
       p.set_text("1", "N1", "hide", "", "", "OUTDATED") == {} and "minimizeComment" in calls[-1] and "1" not in p._issues, calls[-1])
+text.update(viewerCanReact=True)
+refuse = "addReaction"
+check("a comment is reacted to through the issue's provider",
+      "may not" in (refused(lambda: p.set_text("1", "N1", "react", "", "", "EYES")) or "") and '"content": "EYES"' in calls[-1], calls[-1])
+refuse = ""
 check("and one of another issue is refused", "not part of #2" in (refused(lambda: p.set_text("2", "N1", "delete", "", "", "")) or ""))
 
 refuse = "closeIssue"

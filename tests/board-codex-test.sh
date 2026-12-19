@@ -138,6 +138,8 @@ cases = [
     ("/converge 12", "codex", "$converge 12"), ("$converge 12", "claude", "/converge 12"),
     ("/check 7", "claude", "/check 7"), ("fix the build", "codex", "fix the build"),
     ("/", "codex", "/"), ("/ spaced", "codex", "/ spaced"), ("$5 tip", "codex", "$5 tip"),
+    ("/acme:check\n7", "codex", "$acme:check\n7"), ("/Users/me/drops/1-a/shot.png look", "codex", "/Users/me/drops/1-a/shot.png look"),
+    ("/var/log/run.log", "codex", "/var/log/run.log"), ("$HOME/run.log", "claude", "$HOME/run.log"),
 ]
 for text, agent, want in cases:
     if agents.skill_call(text, agent) != want:

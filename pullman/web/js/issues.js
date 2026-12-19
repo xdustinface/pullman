@@ -572,7 +572,7 @@ function issuesWritten(numbers) {
 const issueLink = ref => markRefs(extLink(ref.url, `class="pvlink"`, `<span class="mono">#${esc(ref.number)}</span> ${esc(ref.title)}`));
 
 function issueTimelineItem(e) {
-  const line = (glyph, html, tone) => pvEvent(glyph, `${pvWho(e)} ${html} ${pvAgo(e.at)}`, tone);
+  const line = (glyph, html, tone) => pvEvent(glyph, e, html, { tone });
   if (e.kind === "labels") {
     const words = [["added", e.added], ["removed", e.removed]].filter(([, l]) => l.length)
       .map(([word, l]) => `${word} ${l.map(issueLabel).join(" ")}`).join(" and ");
@@ -627,7 +627,7 @@ function drawIssue() {
   const head = i ? `${pvWho(i)} opened this issue ${pvAgo(i.created)}` : "<b>Description</b>";
   const body = text && (pvSaid(text) || TEXT_EDITING.has(text.id)) ? pvText(text)
     : !text && !error ? waitBlock("Reading the description")
-    : `<div class="empty">${text ? "This issue has no description." : "The description could not be read."}</div>`;
+    : `<div class="empty">${text ? "This issue has no description." : "The description could not be read."}</div>${pvReactions(text)}`;
   const section = (name, html) => (html ? `<section><h4>${name}</h4>${html}</section>` : "");
   const links = refs => refs.map(ref => `<div class="pvsr">${issueLink(ref)}</div>`).join("");
   const pulls = data ? data.pulls : i && i.pull ? [i.pull] : [];
