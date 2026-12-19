@@ -244,7 +244,10 @@ function prStanding(pr) {
   const turn = [checks, ...own].find(s => s.tone === "bad" || s.tone === "warn");
   if (turn) return says(turn.tone, `${turn.label}: ${turn.word}`, esc(turn.detail));
   if (checks.tone === "run") return says("run", "Checks are running", esc(checks.detail));
-  if (review.word === "stale") return says("warn", "Changed since its review", "Converge has to run again.", cv.at);
+  // A run also reads stale over uncommitted edits or an unread tree, where no commit arrived.
+  if (review.word === "stale")
+    return wf.review_stale || cv.moved ? says("warn", "Changed since its review", "Converge has to run again.", cv.at)
+      : says("warn", "Review may be out of date", esc(capitalised(cv.stale_reason || "")), cv.at);
   if (review.tone === "warn") return says("warn", `${review.label}: ${review.word}`, esc(review.detail));
   if (review.tone === "idle")
     return says("idle", pr.draft ? "Still a draft" : "Not reviewed yet",
