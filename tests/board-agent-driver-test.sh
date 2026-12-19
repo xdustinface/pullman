@@ -3122,6 +3122,22 @@ engine = Terminals()
 start(engine)
 if "22-main.txt" in engine.lines[0] or engine.typed:
     raise SystemExit("an empty start sent something: " + engine.lines[0])
+# The resumed line stays in the shell history, so running it again must not send the message again.
+launching.adopt(config.ClaudeConfig(command="python3 -c \"import json, sys; print(json.dumps(sys.argv[1:]))\""))
+run = lambda line: json.loads(subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=WORK).stdout)
+cid = workflow.claude_id("22", "main")
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+engine = Terminals()
+start(engine, text="go on\nwith the tests")
+line = engine.lines[0]
+held = list(prompts.glob("22-main-*.txt"))
+ran, again = run(line), run(line)
+if ran[-4:] != ["--resume", cid, "--", "go on\nwith the tests"] or len(held) != 1 or held[0].exists():
+    raise SystemExit("the resumed line ran " + repr(ran) + " and left " + repr(held))
+if again[-2:] != ["--resume", cid] or "--" in again:
+    raise SystemExit("a replay of the resumed line ran " + repr(again))
 engine = Terminals()
 start(engine, text="/check 22", model="codex:gpt-6-luna", mode={"approval_policy": "never", "sandbox": "read-only"}, new=True)
 line = engine.lines[0]

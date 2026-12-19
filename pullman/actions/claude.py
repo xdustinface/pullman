@@ -604,25 +604,17 @@ def _save_prompt(name: str, prompt: str, folder: str = LAUNCH_PROMPTS_SUBDIR) ->
     return path
 
 
-def _codex_start(
-    pr: str,
-    kind: str,
-    model: object,
-    prompt: str | None,
-    brief: Path | None = None,
-    mode: dict | None = None,
-) -> str:
-    """Returns the line that starts a new Codex conversation, on `prompt` when given.
+def _read_once(pr: str, kind: str, prompt: str | None) -> str:
+    """Returns the shell words that make `prompt` the arguments `"$@"`, or an empty string.
 
-    The line stays in the shell's history, and it has no Codex id to resume. So it reads
-    the prompt from a file of this launch's own and removes it. A replay after Codex exits
-    never sends the first prompt again.
+    The line stays in the shell's history. So it reads the prompt from a file of this
+    launch's own and removes it, and a replay never sends the prompt again.
     """
     if not prompt:
-        return _codex_launch(model, mode=mode, brief=brief)
+        return ""
     path = _state_word(_save_prompt(f"{pr}-{kind}-{uuid.uuid4().hex[:12]}", prompt))
-    before = f'if [ -e {path} ]; then set -- -- "$(cat {path})"; rm -f {path}; else set --; fi; '
-    return f'{_codex_launch(model, mode=mode, brief=brief, before=before)} "$@"'
+    # Named once, which keeps the line under the terminal's 1024-byte limit.
+    return f'p={path}; if [ -e "$p" ]; then set -- -- "$(cat "$p")"; rm -f "$p"; else set --; fi; '
 
 
 def _plan_conversation(
@@ -749,14 +741,16 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
 def _terminal_line(launch: Launch) -> str:
     """Returns the line that runs `launch` in a terminal."""
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
-    if launch.agent == agents.CODEX:
-        if cid:
-            line = _codex_launch(launch.model, agents.codex_id(cid), launch.mode)
-            return f"{line}{_prompt_words(pr, kind, prompt)}"
-        return _codex_start(pr, kind, launch.model, prompt, launch.brief, launch.mode)
-    if launch.resume:
-        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode)
-        return f"{cmd} --resume {cid}{_prompt_words(pr, kind, prompt)}"
+    if launch.agent == agents.CODEX or launch.resume:
+        before = _read_once(pr, kind, prompt)
+        args = ' "$@"' if before else ""
+        if launch.agent == agents.CODEX:
+            # A resumed thread already holds its developer instructions.
+            brief = None if cid else launch.brief
+            thread = agents.codex_id(cid)
+            return f"{_codex_launch(launch.model, thread, launch.mode, brief, before)}{args}"
+        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before)
+        return f"{cmd} --resume {cid}{args}"
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
