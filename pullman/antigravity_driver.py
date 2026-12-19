@@ -289,7 +289,10 @@ class AntigravityDriver(Emitter):
         if "id" in msg:
             if msg["method"] == "session/request_permission":
                 if active and not self._cancelling:
-                    self._ask(msg["id"], params)
+                    try:
+                        self._ask(msg["id"], params)
+                    except (KeyError, TypeError, AttributeError):
+                        self._answer(msg["id"], None)
                 else:
                     self._answer(msg["id"], None)
             else:

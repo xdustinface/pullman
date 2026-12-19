@@ -119,6 +119,7 @@ for line in sys.stdin:
                 {"toolCall": tool, "options": [{"kind": "allow_always", "optionId": "permanent"}]},
                 {"toolCall": tool},
                 {"toolCall": {"title": "ls"}, "options": once},
+                {"toolCall": tool, "options": ["yes"]},
             ]
             for key, request in enumerate(refused, 7):
                 send(
@@ -149,7 +150,7 @@ for line in sys.stdin:
         outcome = msg["result"]["outcome"]
         if case == "unknown":
             assert outcome == {"outcome": "cancelled"}
-            if msg["id"] == 9:
+            if msg["id"] == 10:
                 send(id=turn, result={"stopReason": "end_turn"})
             continue
         assert msg["id"] == 7
