@@ -7,6 +7,7 @@
 //! host. Like a board, the host starts a round only when a page reads the accounts and a check
 //! is due, so nothing is checked while no page is open.
 
+mod antigravity;
 mod checks;
 mod claude;
 mod cli;
@@ -243,7 +244,7 @@ impl Accounts {
     fn installed(&self) -> Vec<Provider> {
         let found: Vec<Provider> = PROVIDERS
             .into_iter()
-            .filter(|p| cli::on_path(p.id(), &self.machine.env))
+            .filter(|p| cli::on_path(p.command(), &self.machine.env))
             .collect();
         if found.is_empty() {
             vec![Provider::Claude]
@@ -343,7 +344,7 @@ impl Accounts {
                 &self.machine.codex_folder(|p| self.store.is_account_home(p)),
                 &folder,
             ),
-            None => Ok(()),
+            Some(Provider::Antigravity) | None => Ok(()),
         }
     }
 
@@ -356,6 +357,14 @@ impl Accounts {
             Ok(login) => login,
             Err(why) => return Report::plain(account, UNKNOWN, None, why),
         };
+        if provider == Provider::Antigravity && login.identity != account.identity {
+            return Report::plain(
+                account,
+                SIGNED_OUT,
+                None,
+                "Link your Google account again in Settings.".to_string(),
+            );
+        }
         if !login.signed_in {
             return Report::plain(account, SIGNED_OUT, None, String::new());
         }
@@ -405,6 +414,9 @@ impl Accounts {
                 let folder = self.store.home(account);
                 claude::login(&call, &folder, Instant::now() + self.timeouts.status)
             }
+            Provider::Antigravity => {
+                antigravity::login(&call, Instant::now() + self.timeouts.status)
+            }
             Provider::Codex => codex::login(&call, self.timeouts.codex),
         }
     }
@@ -413,6 +425,9 @@ impl Accounts {
         let call = self.call(provider, account)?;
         match provider {
             Provider::Claude => claude::usage(&call, Instant::now() + self.timeouts.usage, epoch()),
+            Provider::Antigravity => {
+                antigravity::usage(&call, Instant::now() + self.timeouts.usage, epoch())
+            }
             Provider::Codex => codex::usage(&call, self.timeouts.codex, epoch()),
         }
     }
@@ -421,7 +436,7 @@ impl Accounts {
     /// it, in an empty folder so no project's settings apply.
     fn call(&self, provider: Provider, account: &Account) -> Result<Call, String> {
         Ok(Call {
-            argv: vec![provider.id().to_string()],
+            argv: vec![provider.command().to_string()],
             env: self.machine.env(provider, &self.store.home(account)),
             cwd: self.machine.neutral_dir()?,
         })
@@ -573,6 +588,41 @@ while read -r line; do
   esac
 done
 "#;
+
+    #[test]
+    fn google_links_the_current_login_without_signing_out_the_machine() {
+        let scratch = Scratch::new("google", "exit 1");
+        let agy = scratch.dir.join("bin/agy");
+        fs::write(&agy, r#"#!/bin/sh
+case "$*" in
+"login --status") echo "Signed in as $(cat "$HOME/email") (Google OAuth)." ;;
+"usage --json") echo '{"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.7,"reset_time":"2026-12-20T00:00:00Z"},{"id":"3p-5h","remaining_fraction":0}]}]}}}' ;;
+*) touch "$HOME/unexpected"; exit 1 ;;
+esac
+"#).unwrap();
+        fs::set_permissions(&agy, fs::Permissions::from_mode(0o755)).unwrap();
+        let email = scratch.dir.join("home/email");
+        fs::write(&email, "demo@example.com").unwrap();
+        let accounts = scratch.accounts(Duration::from_secs(5));
+        let provider = "antigravity";
+        assert!(accounts.act("add", provider, "", "").is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "done"));
+        let added = accounts.store.in_use(provider).unwrap().unwrap().account;
+        assert_eq!(added.email, "demo@example.com");
+        let usage = accounts.check(added.clone(), epoch(), true).usage.unwrap();
+        assert_eq!(usage.limits.len(), 1);
+        assert_eq!(usage.limits[0].used_percentage.round(), 30.0);
+        assert!(usage.limits[0].resets_at.is_some());
+        fs::write(&email, "other@example.com").unwrap();
+        assert_eq!(
+            accounts.check(added.clone(), epoch(), false).state,
+            SIGNED_OUT
+        );
+        assert!(accounts.act("remove", provider, &added.id, "").is_ok());
+        accounts.close();
+        assert!(accounts.store.in_use(provider).unwrap().is_none());
+        assert!(!scratch.dir.join("home/unexpected").exists());
+    }
 
     #[test]
     fn account_check_times_survive_a_json_round_trip() {

@@ -190,7 +190,7 @@ done
 unset _pullman_tool
 chmod +x "$PULLMAN_TEST_HOME"/bin/*
 
-# The real zmx, codex, claude and cargo are taken off PATH, not just shadowed: a
+# The real zmx, codex, claude, agy and cargo are taken off PATH, not just shadowed: a
 # directory that holds one is replaced by a mirror of its other entries. A test
 # must never reach a real session, an agent's login or its quota, or compile
 # anything it did not ask for.
@@ -203,7 +203,7 @@ for _pullman_dir in "${_pullman_dirs[@]}"; do
     _pullman_seen="$_pullman_seen$_pullman_dir:"
     [ -n "$_pullman_dir" ] || continue
     _pullman_mirror=""
-    for _pullman_tool in zmx codex claude cargo; do
+    for _pullman_tool in zmx codex claude agy cargo; do
         [ -x "$_pullman_dir/$_pullman_tool" ] || continue
         _pullman_var="_PULLMAN_REAL_$_pullman_tool"
         [ -n "${!_pullman_var:-}" ] || printf -v "$_pullman_var" %s "$_pullman_dir/$_pullman_tool"
@@ -283,7 +283,7 @@ assert_isolated() {
     esac
     # A test may put its own fake codex or claude on PATH, never the real one.
     local tool found real
-    for tool in codex claude; do
+    for tool in codex claude agy; do
         found="$(command -v "$tool")" || continue
         _pullman_within "$found" "$PULLMAN_TEST_HOME" ||
             _pullman_abort "$tool resolves to $found, outside the sandbox"

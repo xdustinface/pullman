@@ -176,6 +176,10 @@ impl Store {
             .into_iter()
             .filter(|a| a.id != account.id)
             .collect();
+        if account.provider == "antigravity" && kept.iter().any(|a| a.provider == account.provider)
+        {
+            return Err("This machine already has a linked Google account".to_string());
+        }
         kept.push(account.clone());
         self.write(kept, None)
     }

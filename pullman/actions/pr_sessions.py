@@ -556,12 +556,12 @@ def refuse_rejoining(match, drivers) -> None:
 
 
 def opens_in_driver(
-    name: str, replacing: bool, engine: object, drivers, *, question_log: bool = False
+    name: str, replacing: bool, engine: object, drivers, *, require_driver: bool = False
 ) -> bool:
     """Whether a session action on `name` goes to a driver rather than a terminal.
 
     A running session stays in the view it runs in, and a new one starts in the view
-    Settings chose unless Chat needs a driver for the question log. Refuses a session the
+    Settings chose unless its agent or the question log needs a driver. Refuses a session the
     board has yet to rejoin.
     """
     if drivers is None:
@@ -572,7 +572,7 @@ def opens_in_driver(
         return True
     if not replacing and engine.exists(name):
         return False
-    return question_log or settings.session_view() == "agent"
+    return require_driver or settings.session_view() == "agent"
 
 
 def _open_in_driver(
@@ -733,6 +733,8 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
 
     Returns the starting driver in the agent view, and None in a terminal.
     """
+    if view == "terminal" and launch.agent == agents.ANTIGRAVITY:
+        raise ActionError("Google Antigravity runs in Agent view only", 409)
     name = sessions.session_name(launch.pr, launch.kind)
     try:
         drivers.end(name, hand_over=True)

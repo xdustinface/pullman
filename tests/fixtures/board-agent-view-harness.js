@@ -2189,6 +2189,10 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a session with no card keeps no backlog, so there is no Later and no stack",
     el("agv-later").hidden && el("agv-upnext").hidden, el("agv-later").hidden);
   PRVIEW = before;
+  mount("antigravity", [], { model: "antigravity:neon", models: agentModels("antigravity", "antigravity:neon") });
+  const googleView = el("pv-term").innerHTML;
+  check("Google fixes the model and hides permission modes", googleView.includes('id="agv-model" disabled')
+    && googleView.includes("Gemini 4 Neon") && googleView.includes('class="composechip" hidden'));
 
   // --- a pull request nothing runs for -----------------------------------------
   let review = {}, saved = null, started = null, reply = { ok: true, session: "rocket-pr-431", view: "agent", agent: "claude", mode: {} };

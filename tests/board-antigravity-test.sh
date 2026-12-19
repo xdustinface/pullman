@@ -151,4 +151,114 @@ PY
 then pass "Google model confirmation, approvals, cancellation, exit and resume"
 else fail "Google driver"
 fi
+cp "$FIXTURES/fake-agy.sh" "$PULLMAN_TEST_HOME/bin/agy"
+chmod +x "$PULLMAN_TEST_HOME/bin/agy"
+if PYTHONPATH="$BOARD" GEMINI_API_KEY=unused GOOGLE_API_KEY=unused AGY_ADC_AUTH=true python3 - <<'PY'
+import os, time
+from pathlib import Path
+from unittest.mock import patch
+from pullman import accounts, sessions, settings, state, todos, workflow, work_facts
+from pullman.accounts import sign_ins
+from pullman.actions import work
+from pullman.agent_driver import AgentError
+from pullman.drivers import Drivers
+
+home = Path.home().resolve()
+state.adopt(home / "google")
+sessions.adopt("test")
+key = "antigravity"
+assert key in accounts.installed()
+assert not any(c["agent"] == key for c in settings.model_choices())
+flow = sign_ins.SignIns()
+def until(test):
+    end = time.monotonic() + 6
+    while not test() and time.monotonic() < end:
+        time.sleep(.02)
+    assert test(), flow.shown()
+with patch("webbrowser.open", return_value=True):
+    flow.start(key, None)
+    until(lambda: flow.shown()["takes_code"])
+    assert flow.shown()["url"].startswith("https://accounts.google.com/")
+    assert flow.paste("example-code")
+    until(lambda: flow.shown()["step"] == "done")
+flow.close()
+account = accounts.current(key)
+assert account.email == "demo@example.com"
+usage = accounts.check(account).usage
+assert len(usage.limits) == 1 and usage.limits[0].used_percentage == 25
+assert usage.limits[0].resets_at > 0
+try:
+    accounts.add(key, lambda *_: None)
+    raise AssertionError("duplicate account")
+except accounts.AlreadyAdded:
+    pass
+assert not (home/"unexpected-agy").exists()
+assert any(c["agent"] == key for c in settings.model_choices())
+board = Drivers()
+with patch.object(todos, "main_checkout", return_value=home):
+    result, name = work.todo_action(home, {"action":"add","model":"antigravity:neon",
+        "prompt":"test","start":True}, prefix="/pr ", drivers=board)
+    driver = board.get(name)
+    until(lambda: driver.state() == "waiting_approval")
+    assert board.describe(name)["agent"] == key
+    assert [e["text"] for e in driver.history() if e["type"]=="message"][0] == "test"
+    item = next(t for t in todos.load() if t.get("session") == name)
+    assert workflow.claude_id(item["id"], "work") == "antigravity:conv-17"
+    facts = work_facts.read([item])[item["id"]]
+    assert facts["agent"] == key and facts["said"] == "Hello there"
+    assert settings.clean_model("antigravity:neon") is None
+    board.end(name)
+    os.environ["AGY_CASE"] = "resume"
+    work.todo_action(home, {"action":"start","id":item["id"]}, drivers=board)
+    until(lambda: board.get(name).state() == "idle")
+    assert len([e for e in board.get(name).history() if e.get("role")=="user"]) == 1
+    board.end(name)
+(home/"agy-login").write_text("other@example.com")
+assert accounts.check(account).state == accounts.SIGNED_OUT
+try:
+    accounts.sign_in_again(account, lambda *_: None)
+    raise AssertionError("replaced a linked email")
+except accounts.ProviderError:
+    pass
+assert accounts.current(key).email == "demo@example.com"
+try:
+    board.launch("changed", key, home).started()
+    raise AssertionError("wrong Google account")
+except AgentError as exc:
+    assert "Google" in str(exc)
+accounts.remove(account)
+assert (home/"agy-login").exists() and not (home/"unexpected-agy").exists()
+assert not accounts.listed(key)
+PY
+then pass "link Google, check quotas, launch and resume a Work card, refuse identity changes and unlink"
+else fail "Google subscription"
+fi
+
+if page_js - <<'JS'
+function checkGoogle(ok, why) { if (!ok) throw new Error(why); }
+const google = {id:"antigravity", label:"Google Antigravity", accounts:[]};
+HOST_ACCOUNTS = {present:true,data:{providers:[google]}};
+checkGoogle(accountsPane().includes("shared by Antigravity"), "no shared login notice");
+google.in_use = "antigravity-123";
+google.accounts.push({id:google.in_use, email:"demo@example.com", state:"ok"});
+const pane = accountsPane();
+checkGoogle(pane.includes('data-acct="remove"') && !pane.includes('data-acct="add"'), "link actions");
+checkGoogle(removeFold({name:"Google",provider:google.id}).includes("stay signed in"), "unlink");
+const neon = {id:"antigravity:neon", label:"Gemini 4 Neon", agent:google.id, work_only:true};
+boardModels = () => [neon];
+checkGoogle(!modelOptions("", "Default").includes("Neon"), "Neon leaked to automated jobs");
+checkGoogle(modelOptions("", "Default", [neon]).includes("Neon"), "no Neon on Work cards");
+checkGoogle(agentModels(google.id,neon.id)[0][1] === neon.label, "wrong model");
+boardModels = () => [];
+renderModels(neon.id);
+checkGoogle(el("todo-model").innerHTML.includes('value="antigravity:neon" selected disabled'), "lost unlinked model");
+el("todo-model").value = neon.id;
+renderModels();
+checkGoogle(composeAgent() === google.id && el("todo-model").innerHTML.includes("Neon"), "poll lost model");
+TODO_CMD = "/pr";
+checkGoogle(composePrompt("Hello").prompt === "Hello", "extra prefix");
+JS
+then pass "Accounts explains the shared login and only Work offers Neon"
+else fail "Google page controls"
+fi
 finish

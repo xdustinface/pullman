@@ -1,8 +1,8 @@
 """What every account provider answers, and the shapes it answers in.
 
 A provider is one agent vendor, such as Claude. Each of its accounts has a folder of its own,
-holding that account's login. Pullman hands the folder to the vendor's CLI and never reads,
-copies or passes on the login in it.
+holding that account's state. Claude and Codex sign in separately. Antigravity uses an explicit
+link to the shared login. Pullman never reads, copies or passes on a stored login.
 """
 
 from __future__ import annotations

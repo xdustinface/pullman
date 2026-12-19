@@ -1,7 +1,7 @@
 """The accounts the operator added, in a list every board on the machine shares.
 
-Each added account has a folder under `root()`. Pullman never uses the login a CLI keeps in its
-own folder, which belongs to the terminal.
+Each added account has a folder under `root()`. Claude and Codex sign in separately.
+Antigravity explicitly links the machine's Google login.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import time
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
+from ..agents import ANTIGRAVITY
 from ..agents import accounts_root as root
 from ..providers import UnreadableState, read_state, write_json
 from ..state import locked, private_dir
@@ -106,6 +107,8 @@ def save(account: Account) -> None:
     """Adds `account` to the list, or replaces the entry of the same id."""
     with _locked():
         kept = [a for a in added() if a.id != account.id]
+        if account.provider == ANTIGRAVITY and any(a.provider == ANTIGRAVITY for a in kept):
+            raise OSError("This machine already has a linked Google account")
         _write([*kept, account])
 
 

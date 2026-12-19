@@ -6,6 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import agents, conversations, opened_prs, sessions, workflow
+from .agent_driver import log_path, said_last_turn
 from .providers import UnreadableState
 
 # A card shows two lines of the reply.
@@ -36,6 +37,21 @@ def read(cards: list[dict]) -> dict[str, dict]:
         except UnreadableState:
             continue
         if not card.get("session") or not cid:
+            continue
+        if agents.of_conversation(cid) == agents.ANTIGRAVITY:
+            # ACP keeps its own history. Pullman has the messages in the session log.
+            path = log_path(sessions.session_name(card_id, sessions.WORK_KIND))
+            try:
+                at = path.stat().st_mtime
+            except OSError:
+                at = 0
+            out[card_id] = {
+                "agent": agents.ANTIGRAVITY,
+                "model": agents.NEON,
+                "at": at // 60 * 60,
+                "said": headline(said_last_turn(path)),
+                **counts.get(card_id, {}),
+            }
             continue
         files = conversations.transcript_files(cid)
         # `transcript_files` still returns a path it found earlier after the file was deleted.

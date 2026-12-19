@@ -20,6 +20,11 @@ const AGENT_SPECS = {
     modeValue: mode => (mode || {}).permission_mode || "default",
     run: "Allow", stop: "Deny", backgrounds: true,
   },
+  antigravity: {
+    name: "Google Antigravity", sigil: "/", busySend: "Send", busyHint: "Use Later to queue a message",
+    busyNote: "Use Later to queue a message.", modes: [], modeTitle: "", modeValue: () => "",
+    run: "Allow", stop: "Deny",
+  },
   codex: {
     name: "Codex", sigil: "$", busySend: "Steer", busyHint: "Added to the running turn",
     busyNote: "A message now is added to the running turn.",
@@ -1488,11 +1493,11 @@ function mountAgentView(host, opts) {
         <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing. It restarts by itself once it is idle and the board runs the current code.
           <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops.">Restart</button></div></div>
         <div class="sk" id="agv-skills" hidden></div>
-        <div class="composefield"><prompt-field id="agv-in" placeholder="Message ${esc(spec.name)}. ${esc(spec.sigil)} for a skill."></prompt-field></div>
+        <div class="composefield"><prompt-field id="agv-in" placeholder="Message ${esc(spec.name)}.${opts.agent === "antigravity" ? "" : ` ${esc(spec.sigil)} for a skill.`}"></prompt-field></div>
         <div class="cpbar" id="agv-cpbar">
-          <label class="composechip" title="Model, from the next turn">${providerLogo(opts.agent, spec.name)}<select id="agv-model" aria-label="Model">${AGENT_VIEW.models.map(([v, l]) =>
+          <label class="composechip" title="${opts.agent === "antigravity" ? "Gemini 4 Neon" : "Model, from the next turn"}">${providerLogo(opts.agent, spec.name)}<select id="agv-model"${opts.agent === "antigravity" ? " disabled" : ""} aria-label="Model">${AGENT_VIEW.models.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
-          <label class="composechip" title="${esc(spec.modeTitle)}">${SHIELD_SVG}<select id="agv-mode" aria-label="Permissions">${spec.modes.map(([v, l]) =>
+          <label class="composechip"${spec.modes.length ? "" : " hidden"} title="${esc(spec.modeTitle)}">${SHIELD_SVG}<select id="agv-mode" aria-label="Permissions">${spec.modes.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
           <button class="attachbtn" data-agact="attach" title="Attach a file at the cursor" aria-label="Attach a file">${CLIP_SVG}</button>
           <div class="cpstate" id="agv-state"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span><span class="agus" id="agv-usage"></span></div>
@@ -1767,6 +1772,7 @@ function agentDraw(v) {
   agentFollowStatus(v, !v.rest && !reqs.length && !flow);
   agentDrawTasks(v);
   el("agv-stop").hidden = !busy;
+  if (v.agent === "antigravity") el("agv-send").disabled = busy;
   agentRenderHost(v);
   const held = el("agv-in").held;
   if (!held || held.button !== el("agv-send")) el("agv-send").textContent = busy ? spec.busySend : "Send";
@@ -1992,6 +1998,7 @@ function mountAgentSession(session) {
    is the agent's own default, which the board's list names by the agent's id. The session's
    model is offered even when the board's list lacks it. */
 function agentModels(agent, model) {
+  if (agent === "antigravity") return [["antigravity:neon", "Gemini 4 Neon"]];
   const own = agent === "codex" ? "codex" : "claude";
   const listed = boardModels().filter(c => c.agent === own && c.id !== own).map(c => [c.id, c.label]);
   if (model && model !== own && !listed.some(([id]) => id === model)) listed.push([model, model]);
@@ -2064,7 +2071,8 @@ function labelViewSwitch() {
   if (!b) return;
   const session = shownSession();
   const fixed = isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session;
-  b.hidden = FIXTURE || fixed || !session || !!(AGENT_VIEW && AGENT_VIEW.rest);
+  b.hidden = FIXTURE || fixed || !session || !!(AGENT_VIEW && AGENT_VIEW.rest)
+    || AGENT_SESSIONS[session]?.agent === "antigravity";
   if (b.hidden) return;
   const shows = VIEW_MOVES.get(session) || (AGENT_SESSIONS[session] ? "agent" : "terminal");
   const view = shows === "agent" ? "terminal" : "agent";
@@ -2355,6 +2363,7 @@ function agentAct(act, data = {}) {
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
+    if (v.agent === "antigravity" && AGENT_BUSY.has(v.m.state)) return;
     const box = el("agv-in");
     if (box.holdFor(el("agv-send"), () => agentAct("send"))) return;
     agentSubmit(box.value);

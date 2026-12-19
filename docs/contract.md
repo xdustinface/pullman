@@ -456,7 +456,7 @@ Lists the agent accounts on this machine, which every board shares, and picks th
 
 ```
 pullman accounts [--json]
-pullman accounts add claude|codex
+pullman accounts add claude|codex|antigravity
 pullman accounts use <account>
 pullman accounts login <account>
 pullman accounts remove <account>
@@ -479,6 +479,10 @@ pullman accounts remove <account>
 |------|---------|
 | `0` | Done |
 | `1` | The sign-in did not finish, the account is already added or unknown, `remove` refused it, or the list could not be read |
+
+### `pullman antigravity`
+
+Runs `agy` with the supplied arguments after checking the email against the one linked by `pullman accounts add antigravity`. A different or missing Google login prevents launch. For this provider, `remove` only unlinks the account. See [Google Antigravity](configuration.md#google-antigravity).
 
 ### `pullman claude` and `pullman codex`
 

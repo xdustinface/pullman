@@ -214,6 +214,10 @@ def resumable_conversation(
         raise ActionError(str(exc), 409) from exc
     if launch is not None:
         return _launched_conversation(pr, kind, launch) is not None
+    # Only the ACP server can tell whether a conversation still exists. Always try
+    # to resume a recorded session. Never replay a work prompt on a failed resume.
+    if agents.of_conversation(cid or workflow.claude_id(pr, kind)) == agents.ANTIGRAVITY:
+        return True
     return conversation_age(pr, kind, cwd, home, cid) is not None
 
 
@@ -250,6 +254,8 @@ def _agent_for(kind: str, model: object) -> str:
     """Returns the agent a new conversation of this kind starts in."""
     if kind in sessions.FIXED:
         return agents.CLAUDE
+    if kind == sessions.WORK_KIND and model == agents.NEON:
+        return agents.ANTIGRAVITY
     return agents.of_model(_chosen_model(model))
 
 
@@ -658,6 +664,10 @@ def _plan_conversation(
     cid = cid or (None if fresh else workflow.claude_id(pr, kind))
     forget_launch = partial(workflow.clear_codex_launch, pr, kind)
     # A conversation resumes in the agent that holds it, whatever is picked now.
+    if agents.of_conversation(cid) == agents.ANTIGRAVITY:
+        if kind != sessions.WORK_KIND:
+            raise ActionError("Google Antigravity is available on Work cards only", 409)
+        return plan(agents.ANTIGRAVITY, cwd, cid, resume=True, model=agents.NEON)
     if agents.codex_id(cid):
         found = conversation_cwd(cid)
         if found is not None:
@@ -668,6 +678,8 @@ def _plan_conversation(
             # A resumed conversation keeps its model. The card and default only start one.
             kept = account_moves.conversation_model(_conversation_path(found, cid))
             return plan(agents.CLAUDE, found, cid, True, kept or model, record=forget_launch)
+    if _agent_for(kind, model) == agents.ANTIGRAVITY:
+        return plan(agents.ANTIGRAVITY, cwd, model=agents.NEON)
     if _agent_for(kind, model) == agents.CODEX:
         # Codex names its conversation only once it runs, so the launch is recorded for
         # `conversations.follow` to find the id. The prompt's opening tells two launches apart.
@@ -690,6 +702,8 @@ def driver_mode(agent: str) -> dict:
     Prompts off never asks, as in the terminal. Otherwise Codex's own config decides.
     """
     mode = permission_mode()
+    if agent == agents.ANTIGRAVITY:
+        return {}
     if agent == agents.CODEX:
         off = mode == PROMPTS_OFF_MODE
         return {"approval_policy": "never", "sandbox": "danger-full-access"} if off else {}
@@ -710,10 +724,13 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     fails later is logged in the session's events.
     """
     name = sessions.session_name(launch.pr, launch.kind)
-    if launch.agent == agents.CODEX:
+    args: dict
+    if launch.agent == agents.ANTIGRAVITY:
+        model, args = agents.NEON, {}
+    elif launch.agent == agents.CODEX:
         model = launch.model if launch.conversation else _chosen_model(launch.model)
         home = _account_home(agents.CODEX)
-        args: dict = {"env": dict(board_env_pairs(name)), "home": str(home)}
+        args = {"env": dict(board_env_pairs(name)), "home": str(home)}
         # A resumed thread already holds its developer instructions.
         if launch.brief and not launch.conversation:
             args["instructions"] = _read_brief(launch.brief)
@@ -751,6 +768,8 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
 def _terminal_line(launch: Launch) -> str:
     """Returns the line that runs `launch` in a terminal."""
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
+    if launch.agent == agents.ANTIGRAVITY:
+        raise ActionError("Google Antigravity runs in Agent view only", 409)
     if launch.agent == agents.CODEX or launch.resume:
         before = _read_once(pr, kind, prompt)
         args = ' "$@"' if before else ""

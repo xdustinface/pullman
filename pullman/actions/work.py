@@ -74,7 +74,7 @@ def todo_action(
         item = todos.add(
             prompt,
             plain=bool(payload.get("plain")),
-            model=settings.clean_model(payload.get("model")),
+            model=settings.work_model(payload.get("model")),
             issues=payload.get("issues"),
             auto_title=payload.get("title"),
             category=_category(payload),
@@ -97,7 +97,7 @@ def todo_action(
             str(payload.get("id", "")),
             prompt,
             plain=bool(payload.get("plain")),
-            model=settings.clean_model(payload.get("model")),
+            model=settings.work_model(payload.get("model")),
         )
         if item is None:
             raise ActionError("no saved prompt with that id")
@@ -235,10 +235,13 @@ def _todo_start(
     if not (first_time or resuming or again):
         _refuse_lost_conversation(item, name, engine, drivers)
     agent = next_agent(item["id"], "work", item.get("model"))
-    lead = "" if item.get("plain") or not prefix else agents.skill_call(prefix, agent)
+    google = (session_agent(item["id"], "work") if resuming else agent) == agents.ANTIGRAVITY
+    lead = "" if google or item.get("plain") or not prefix else agents.skill_call(prefix, agent)
     prompt = lead + item["prompt"] if first_time or not resuming else None
     try:
-        if opens_in_driver(name, False, engine, drivers):
+        if google and drivers is None:
+            raise ActionError("Google Antigravity requires Agent view", 409)
+        if opens_in_driver(name, False, engine, drivers, require_driver=google):
             started = drivers.running(name) is None
             if started:
                 model = item.get("model")
@@ -331,7 +334,7 @@ def start_ask(
         raise ActionError("the chat session is restarting, try again shortly", 409)
     home = todos.main_checkout(repo_root)
     brief = _brief(sessions.ASK_KIND)
-    driven = opens_in_driver(name, fresh, engine, drivers, question_log=question_log)
+    driven = opens_in_driver(name, fresh, engine, drivers, require_driver=question_log)
     try:
         if driven:
             started = fresh or drivers.running(name) is None

@@ -17,7 +17,7 @@ import uuid
 from collections import deque
 from pathlib import Path
 
-from . import agents
+from . import accounts, agents, sessions, todos
 from .agent_driver import (
     AgentError,
     Emitter,
@@ -35,8 +35,9 @@ from .agent_driver import (
     settle_exited,
     start_child,
 )
+from .providers import UnreadableState
 
-MODEL = agents.ANTIGRAVITY_PREFIX + "neon"
+MODEL = agents.NEON
 NEON = re.compile(r"gemini[ -](?:4[ -])?neon", re.IGNORECASE)
 ONCE = {"allow_once": "accept", "reject_once": "decline"}
 SIGN_IN = "Please sign in to Antigravity and try again."
@@ -193,7 +194,16 @@ class AntigravityDriver(Emitter):
         if model not in (None, MODEL) or mode:
             raise AgentError("Choose Gemini Neon with Antigravity's own permission settings")
         if self.env is None:
-            raise AgentError("No Google account configured for Antigravity")
+            try:
+                account = accounts.current(self.agent)
+                self.env = accounts.google_env(account)
+            except (accounts.ProviderError, UnreadableState) as exc:
+                raise AgentError(f"No Google account ready for Antigravity. {exc}") from exc
+            self.env.update(
+                PULLMAN_BOARD=sessions.board(),
+                PULLMAN_STATE_DIR=str(todos.state_dir().resolve()),
+                PULLMAN_SESSION=self.session,
+            )
         if self._proc or not cwd.is_dir():
             raise AgentError("Antigravity needs a new driver and an existing checkout")
         self._cwd = str(cwd.resolve())

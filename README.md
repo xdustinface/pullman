@@ -58,7 +58,7 @@ python3 ~/pullman setup
 ```
 
 1. Sign in to GitHub if prompted, then choose your repositories and checkout folders. Pullman can clone a repository for you.
-2. Add a Claude Code or Codex account, or choose **Continue without one** to browse issues and review pull requests.
+2. Add a Claude Code, Codex, or Google Antigravity account, or choose **Continue without one** to browse issues and review pull requests.
 3. Open your board and select a pull request to see its conversation, checks, and changed files.
 
 Setup saves personal settings under `~/.config/pullman/`. To reopen a board, run `python3 ~/pullman` from inside that project’s checkout. Press `Ctrl+C` in the terminal to stop the board.
@@ -74,6 +74,8 @@ A **Task** card links your original prompt to the conversation and the pull requ
 - **Find a task again.** Use **Columns by** to group cards by stage, category, creation date, or when you last opened them. Press `/` in **Tasks** to search by prompt, last reply, or pull request.
 
 For [agent sessions](docs/getting-started.md#sessions), install the Claude Code or Codex CLI and add an account in setup or **Settings → Accounts**. Pullman uses accounts you add there. The status bar shows the active account and its usage limits. Only the embedded terminal requires [zmx](https://github.com/neurosnap/zmx).
+
+For **Gemini 4 Neon**, install [Antigravity CLI](https://antigravity.google/docs/cli/), link your Google subscription in **Settings → Accounts**, then choose **Gemini 4 Neon** when you create a Work card. [Google setup and limits](docs/configuration.md#google-antigravity)
 
 ## The merge queue
 

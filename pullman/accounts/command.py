@@ -10,7 +10,7 @@ import sys
 import time
 from dataclasses import asdict
 
-from .. import accounts
+from .. import accounts, agents
 from ..providers import UnreadableState
 from . import checks
 from .base import Provider, ProviderError, neutral_dir
@@ -77,7 +77,12 @@ def run_agent(name: str, args: list[str]) -> int:
     try:
         account = accounts.current(name)
         accounts.prepare(account)
-        os.execvpe(argv[0], argv, provider.env(account.home))  # noqa: S606 - the operator's own CLI
+        env = (
+            accounts.google_env(account)
+            if name == agents.ANTIGRAVITY
+            else provider.env(account.home)
+        )
+        os.execvpe(argv[0], argv, env)  # noqa: S606 - the operator's own CLI
     except (ProviderError, UnreadableState, OSError) as exc:
         return _refuse(str(exc))
 
@@ -101,6 +106,8 @@ def _find(name: str) -> Account:
 
 def _in_terminal(provider: Provider, account: Account) -> None:
     """Runs the provider's own sign-in on this terminal."""
+    if provider.id == agents.ANTIGRAVITY and provider.login(account.home).signed_in:
+        return
     argv = provider.sign_in_argv(account.email)
     try:
         done = subprocess.run(  # noqa: S603 - the program is the board's configured agent

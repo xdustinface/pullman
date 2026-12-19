@@ -61,15 +61,26 @@ const ANTHROPIC_CONFIG_DIR: &str = "ANTHROPIC_CONFIG_DIR";
 pub(super) enum Provider {
     Claude,
     Codex,
+    Antigravity,
 }
 
-pub(super) const PROVIDERS: [Provider; 2] = [Provider::Claude, Provider::Codex];
+pub(super) const PROVIDERS: [Provider; 3] =
+    [Provider::Claude, Provider::Codex, Provider::Antigravity];
 
 impl Provider {
+    pub(super) fn command(self) -> &'static str {
+        if self == Self::Antigravity {
+            "agy"
+        } else {
+            self.id()
+        }
+    }
+
     pub(super) fn id(self) -> &'static str {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Antigravity => "antigravity",
         }
     }
 
@@ -77,6 +88,7 @@ impl Provider {
         match self {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
+            Self::Antigravity => "Google Antigravity",
         }
     }
 
@@ -89,6 +101,7 @@ impl Provider {
         match self {
             Self::Claude => &["auth", "logout"],
             Self::Codex => &["logout"],
+            Self::Antigravity => &[],
         }
     }
 
@@ -97,6 +110,7 @@ impl Provider {
         match self {
             Self::Claude => "CLAUDE_CONFIG_DIR",
             Self::Codex => "CODEX_HOME",
+            Self::Antigravity => "PULLMAN_ANTIGRAVITY_ACCOUNT",
         }
     }
 
@@ -104,6 +118,14 @@ impl Provider {
         match self {
             Self::Claude => &CLAUDE_LOGIN_ENV,
             Self::Codex => &CODEX_LOGIN_ENV,
+            Self::Antigravity => &[
+                "GEMINI_API_KEY",
+                "GOOGLE_API_KEY",
+                "GOOGLE_GEMINI_BASE_URL",
+                "AGY_ADC_AUTH",
+                "GOOGLE_APPLICATION_CREDENTIALS",
+                "GOOGLE_GENAI_USE_VERTEXAI",
+            ],
         }
     }
 }

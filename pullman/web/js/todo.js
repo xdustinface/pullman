@@ -31,7 +31,7 @@ function sessionModelName(agent, id) {
 
 // The empty value means the installed agent's default on the board and "the board's default"
 // on a card. It is the first option in both, ahead of each agent's models under its name.
-function modelOptions(selected, emptyLabel, models = boardModels()) {
+function modelOptions(selected, emptyLabel, models = boardModels().filter(m => !m.work_only)) {
   const option = m =>
     `<option value="${esc(m.id)}"${m.id === (selected || "") ? " selected" : ""}>${esc(m.label)}</option>`;
   const groups = new Map();
@@ -82,14 +82,19 @@ function settingSaving(key) {
 }
 
 // Rebuilt only when the markup changes, so a poll never shuts the open list.
-function renderModels() {
+function renderModels(editModel = null) {
   renderComposeRepos();
   renderTodoCategory();
   const cardSel = el("todo-model");
   if (cardSel) {
     // Built around the current pick, so a poll mid-edit keeps it.
     const board = composeSetting("model"), models = boardModels(composeState());
-    const wanted = modelOptions(cardSel.value, board ? `Board default · ${modelName(board, models)}` : "Board default", models);
+    const selected = editModel ?? cardSel.value;
+    let wanted = modelOptions(selected, board ? `Board default · ${modelName(board, models)}` : "Board default", models);
+    // Unlinking Google must never turn an existing Neon prompt into a board-default prompt.
+    if (selected === "antigravity:neon" && !models.some(m => m.id === selected)) {
+      wanted += '<option value="antigravity:neon" selected disabled>Gemini 4 Neon · check Google in Accounts</option>';
+    }
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
     if (TODO_CMD === null && STATE) { TODO_CMD = workPrefixCommand(); renderCompose(); } else renderComposeModel();
   }
@@ -428,7 +433,7 @@ function workPrefixCommand() {
    as on the board. `models` and `standard` are another repo's list and default. */
 function modelAgent(id, models = boardModels(), standard = boardSetting("model")) {
   const found = models.find(m => m.id === (id || standard || ""));
-  return found ? found.agent : "claude";
+  return found ? found.agent : id === "antigravity:neon" ? "antigravity" : "claude";
 }
 
 /* The agent the sheet's model runs on. */
@@ -463,6 +468,7 @@ function composeSplit(item) {
 /* The prompt to store for `text` under the sheet's command, and whether it skips the work
    prefix. A command alone is a prompt, the work prefix alone is not. */
 function composePrompt(text) {
+  if (composeAgent() === "antigravity") return { prompt: text.trim(), plain: true };
   const prefix = workPrefixCommand(), cmd = composeCall(TODO_CMD), body = text.trim();
   const asPrefix = !!prefix && cmd === composeCall(prefix);
   if (asPrefix || !cmd) return { prompt: body, plain: !!prefix && !asPrefix };
@@ -471,6 +477,7 @@ function composePrompt(text) {
 
 /* The rows the command list shows, or null while it is shut. */
 function composeSkillMatches() {
+  if (composeAgent() === "antigravity") return null;
   const skills = composeSkills(), sigil = composeSigil();
   if (TODO_SKILLS_ALL) return skillMatches(skills, sigil, sigil);
   return TODO_CMD ? null : skillMatches(skills, sigil, el("todo-prompt").value);
@@ -566,7 +573,8 @@ function returnPrompt(kept, why, offer) {
    removed, and the command list. */
 function renderCompose() {
   renderComposeRepos();
-  const cmd = composeCall(TODO_CMD), prefix = workPrefixCommand();
+  const google = composeAgent() === "antigravity";
+  const cmd = google ? "" : composeCall(TODO_CMD), prefix = google ? "" : workPrefixCommand();
   el("todo-cmd").hidden = !cmd;
   el("todo-cmd-name").textContent = cmd;
   el("todo-cmd-add").hidden = !!cmd || !prefix;
@@ -690,7 +698,7 @@ async function todoAction(kind, id, confirmed = null) {
     TODO_EDITING = id;
     el("compose-head").textContent = "Edit task";
     el("todo-save").textContent = "Save";
-    renderModels();
+    renderModels(item.model || "");
     if (el("todo-model")) el("todo-model").value = item.model || "";
     [TODO_CMD, el("todo-prompt").value] = composeSplit(item);
     const note = el("compose-note");
