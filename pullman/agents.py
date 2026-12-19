@@ -169,6 +169,11 @@ def codex_default_model() -> str | None:
     return next((model["slug"] for model in _catalog()), None)
 
 
+def codex_default_effort() -> object:
+    """Returns the effort level Codex's own config names, unchecked, or None without one."""
+    return _codex_config().get("model_reasoning_effort")
+
+
 def codex_efforts() -> dict[str, list]:
     """Returns the effort levels the catalog lists, by model value, with Codex's default model's
     under `codex`. Empty when the catalog names no model."""

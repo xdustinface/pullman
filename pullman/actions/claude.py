@@ -359,10 +359,11 @@ def _codex_launch(
     `mode` is the mode the session keeps or was picked for it, or None for the board's prompts
     setting. Prompts off skips Codex's approvals and sandbox, as it skips Claude's permission
     prompts. Otherwise Codex's own config decides. A resumed thread keeps its model and effort
-    unless `model` or `effort` names another. Codex runs inline, as Claude does, because the page
-    shows the saved conversation only above a normal screen. A `brief` becomes the new thread's
-    developer instructions, read from its file to keep the line short. `before` runs first, once
-    `board_env` has exported the board's environment.
+    unless `model` or `effort` names another. An empty `effort` asks for Codex's default level. The
+    thread keeps its last one when neither Codex's default model nor a level in its config is known.
+    Codex runs inline, as Claude does, because the page shows the saved conversation only above a
+    normal screen. A `brief` becomes the new thread's developer instructions, read from its file to
+    keep the line short. `before` runs first, once `board_env` has exported the board's environment.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home)
@@ -379,6 +380,9 @@ def _codex_launch(
     if resume and level == "" and chosen is None:
         # Codex restores a thread's saved model and level together unless the line names a model.
         chosen = agents.codex_default_model()
+        if chosen is None:
+            # A level of its own on the line keeps Codex from restoring the saved one too.
+            level = next(iter(efforts.levels([agents.codex_default_effort()])), "")
     if chosen:
         words += ["-m", chosen]
     if level:
