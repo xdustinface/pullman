@@ -21,7 +21,7 @@ from .. import ghbody
 from ..config import GitHubConfig, SelfReviewConfig, StepConfig
 from ..model import PullRequest
 from . import CommandFailed, run, run_bytes
-from .blobs import BlobCache
+from .blobs import BlobCache, SharedReads
 
 FIELDS = (
     "number,title,url,headRefName,headRefOid,baseRefName,isDraft,author,createdAt,updatedAt,"
@@ -506,7 +506,7 @@ class GitHubPRProvider:
         # The size of each file version a pull request listed, by path and blob id. Versions of
         # an earlier head stay, since a page drawn before a push still asks for them.
         self._versions: dict[str, dict[tuple[str, str], int]] = {}
-        self._versions_lock = threading.Lock()
+        self._listings = SharedReads()
         self._blobs = BlobCache(BLOBS_HELD_BYTES)
         self._searches: dict[str, tuple[float, list | dict]] = {}
         # Each reference's last status and when it was read, by its lower-case name.
@@ -1416,7 +1416,8 @@ class GitHubPRProvider:
             for version in filter(None, (f["before"], f["after"])):
                 sizes[version["path"], version["blob"]] = version["size"]
         # `blob` reads the files again while there is no entry, so a failed lookup adds none.
-        self._versions.setdefault(number, {}).update(sizes)
+        # A new entry starts with its sizes, since `blob` can look at it at any moment.
+        self._versions.setdefault(number, sizes).update(sizes)
         return True
 
     def _read_blobs(self, asks: list[tuple[str, str]], fields: str) -> dict[tuple[str, str], dict]:
@@ -1438,18 +1439,26 @@ class GitHubPRProvider:
             blobs |= {ask: answer[f] for f, ask in page.items() if answer[f]}
         return blobs
 
+    def _list_versions(self, number: str) -> None:
+        """Reads the files of `number` unless its versions are known by now.
+
+        Raises RuntimeError when GitHub does not answer.
+        """
+        if number in self._versions:
+            return
+        self.files(number, None)
+        if number not in self._versions:
+            raise RuntimeError(f"GitHub did not list the files of #{number}")
+
     def blob(self, number: str, path: str, oid: str) -> bytes | None:
         """Returns the contents of the version `oid` of `path` in pull request `number`.
 
         None when the pull request lists no such version or it is over `BLOB_MAX_BYTES`.
         Raises RuntimeError when GitHub does not answer.
         """
-        with self._versions_lock:
+        if number not in self._versions:
             # A page left open over a board restart asks for files this process never read.
-            if number not in self._versions:
-                self.files(number, None)
-                if number not in self._versions:
-                    raise RuntimeError(f"GitHub did not list the files of #{number}")
+            self._listings.get(number, lambda: self._list_versions(number))
         size = self._versions[number].get((path, oid))
         if size is None or size > BLOB_MAX_BYTES:
             return None

@@ -264,6 +264,8 @@ ROWS = [("logo.png", "modified", None), ("new.png", "renamed", os.environ["OLD"]
         ("a.rs", "modified", None)]
 lookups, downloads, lists = [], [], []
 down = textless = False
+listing = threading.Event()
+listing.set()
 def fake(argv, timeout=None, stdin=None):
     if ".merge_base_commit.sha" in argv:
         if down:
@@ -281,6 +283,7 @@ def fake(argv, timeout=None, stdin=None):
             k: {"oid": git("rev-parse", v), "byteSize": int(git("cat-file", "-s", v))} for k, v in asked.items()}}})
     if "--paginate" in argv:
         lists.append(1)
+        listing.wait(5)
         return "\n".join(json.dumps({"filename": p, "status": s, "previous_filename": was, "additions": int(p[-1] in "gs" and p[0] in "ia"),
             "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x" if p in ("icon.svg", "a.rs") else None}) for p, s, was in ROWS)
     return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD, "baseRefOid": BASE,
@@ -357,6 +360,32 @@ down = True
 failed = get("logo.png", logo)[0].status
 down = False
 print("restarted while down", failed, get("logo.png", logo)[0].status)
+# Four requests for #7, with its file list held open until three of them wait for the first.
+class Joined(blobs.Future):
+    def result(self, timeout=None):
+        joined.release()
+        return super().result(timeout)
+blobs.Future = Joined
+def together(meanwhile=lambda: None):
+    global joined
+    joined = threading.Semaphore(0)
+    lists.clear()
+    listing.clear()
+    statuses = []
+    threads = [threading.Thread(target=lambda: statuses.append(get("logo.png", logo)[0].status)) for _ in range(4)]
+    [t.start() for t in threads]
+    waiting = [joined.acquire(timeout=5) for _ in range(3)]
+    seen = meanwhile(), len(statuses)
+    listing.set()
+    [t.join() for t in threads]
+    return all(waiting), statuses, len(lists), seen
+board.github = provider()
+get("logo.png", logo, number="8")
+print("together", *together(lambda: get("logo.png", logo, number="8")[0].status))
+board.github = provider()
+down = True
+print("together while down", *together())
+down = False
 httpd.shutdown()
 
 held, gate, reads = blobs.BlobCache(5), threading.Event(), []
@@ -405,6 +434,8 @@ expect "up 200" "and the next one works"
 expect "pushed 200" "a page drawn before a push still gets its pictures"
 expect "restarted 200 404 1" "one drawn before the board restarted does too, after one read of the files"
 expect "restarted while down 502 200" "and a failed lookup of the versions is an error the next request recovers from"
+expect "together True [200, 200, 200, 200] 1 (200, 0)" "requests at once share that read, and a pull request already listed is served while it runs"
+expect "together while down True [502, 502, 502, 502] 1 (None, 0)" "and they fail together after one attempt"
 expect "cache 1 True b'new'" "requests at once share a download, and the oldest contents make room"
 
 section "the tab"
