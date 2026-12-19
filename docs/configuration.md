@@ -99,7 +99,7 @@ Open pull requests, read with `gh`, and the merge queue. Leave it out for a repo
 | `stale_days` | `30` | A pull request that has not moved in this many days is stale |
 | `behind_warn` | `25` | A gate that passed this many commits behind trunk needs a fresh run |
 | `limit` | `100` | How many open pull requests to ask for |
-| `check_noise_seconds` | `5.0` | A check that fails faster than this is infrastructure noise, not a test result |
+| `check_noise_seconds` | `5.0` | Ignore failures faster than this unless the job is listed in `required_checks` |
 
 The verdict decides which column a pull request sits in:
 

@@ -2070,6 +2070,21 @@ def is_noise(check: dict, noise_seconds: float) -> bool:
     return started is not None and completed is not None and (completed - started) < noise_seconds
 
 
+def board_check_state(check: dict, required: tuple[str, ...], noise_seconds: float) -> str | None:
+    """Named jobs need actual success, even for a short run or neutral result."""
+    state = run_state(check)
+    if check_name(check) in required:
+        if state in ("running", "queued", "pending"):
+            return state
+        result = check.get("conclusion") or check.get("state")
+        if check.get("status") in (None, "COMPLETED") and result == "SUCCESS":
+            return "passed"
+        return "failed"
+    if state == "failed" and is_noise(check, noise_seconds):
+        return None
+    return state
+
+
 def list_checks(
     rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
 ) -> tuple[dict, ...]:
@@ -2082,8 +2097,8 @@ def list_checks(
     checks = [c for c in rollup if isinstance(c, dict)] if isinstance(rollup, list) else []
     out = []
     for check in checks:
-        state = run_state(check)
-        if state is None or (state == "failed" and is_noise(check, noise_seconds)):
+        state = board_check_state(check, required, noise_seconds)
+        if state is None:
             continue
         workflow_run, job = actions_job(check) or (None, None)
         again = state == "failed" and check.get("conclusion") in RERUN_CONCLUSIONS
@@ -2133,14 +2148,14 @@ def summarise_checks(
     passed = 0
     dropped = 0
     for check in checks:
-        state = check_state(check)
+        state = VERDICT_STATE.get(board_check_state(check, required, noise_seconds) or "")
+        if state is None and check_state(check) == "failed":
+            dropped += 1
+            continue
         if state == "running":
             running += 1
             continue
         if state == "failed":
-            if is_noise(check, noise_seconds):
-                dropped += 1
-                continue
             failed.append(check_name(check) or "unnamed")
             continue
         if state == "passed":

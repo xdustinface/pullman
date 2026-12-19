@@ -91,6 +91,9 @@ for changed in [dict(headRefOid="b"*40), dict(state="CLOSED"), dict(isDraft=True
 for state in ["FAILURE", "SKIPPED", "NEUTRAL", "CANCELLED", "PENDING", None]:
     write(dict(pr, statusCheckRollup=[dict(ok, conclusion=state), tests]), [[bot]])
     assert blocked(), state
+    assert github.to_pull_request(json.loads((root/"pr").read_text()), settings.github).checks != "passed"
+fast = dict(ok, conclusion="FAILURE", startedAt="2026-01-01T00:00:00Z", completedAt="2026-01-01T00:00:01Z")
+assert github.summarise_checks([fast, tests], 5, settings.github.required_checks)[0] == "failed"
 for last in ["DISMISSED", "COMMENTED", "CHANGES_REQUESTED"]:
     write(pr, [[bot], [dict(bot, state=last)]])
     assert blocked(), last
