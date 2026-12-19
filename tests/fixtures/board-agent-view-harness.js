@@ -2256,7 +2256,12 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     ["turn.end", { turn: "t1", status: "completed" }], ["state", { state: "exited" }]];
   SEQ = 0;
   saved = { agent: "claude", session: "rocket-pr-431", model: "claude-opus-5-5", mode: {}, events: told.map(([type, f]) => E(type, f)) };
+  const showLatest = agentShowLatest;
+  let opened = null;
+  agentShowLatest = () => { opened = text(open()); showLatest(); };
   await shut();
+  agentShowLatest = showLatest;
+  check("a saved conversation opens at its last report too", !!opened && opened.includes("The timer starts too late."), opened);
   check("the newest saved conversation is asked for, and nothing is started",
     asked.some(u => u.includes("/api/saved?") && u.includes("kind=main") && !u.includes("cols")) && !started, asked);
   check("an old conversation shows in full, marked as not running",
