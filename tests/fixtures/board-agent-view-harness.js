@@ -520,6 +520,7 @@ check("the opened fold keeps the checks between two reports as faint lines", cou
 for (const [words, quiet, tools] of [
   ["No change. Both builds still run.", true], ["Nothing new since the last look.", true], ["Nothing has changed.", true], ["Nothing to report.", true],
   ["No response requested.", true], ["**No change** on `main`.", true, 2],
+  ["No changes since the last check.", true], ["- No change.", true], ["## Nothing new", true],
   ["That was the old watcher, already stopped.", true], ["The watch expired, so I restarted it.", true], ["That notice is from a leftover timer.", true],
   ["That watcher now reports the failed job too.", false, 1],
   ["The iOS test build succeeded.", false], ["The first review agrees with the plan.", false], ["Nothing beats a green run. All 12 jobs passed.", false],

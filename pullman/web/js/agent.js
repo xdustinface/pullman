@@ -78,7 +78,7 @@ const AGENT_PEER_NAME = { "cross-session-message": "from-name", "teammate-messag
 const AGENT_BOARD_LEAD = /^(?:Your last turn (?:stopped on an error|was cut off)\b|The question or approval you last waited on is no longer open\b)/;
 // How a report that nothing changed opens, and one on a notice from a watch that is over. Agents say
 // the second without looking at anything, so after a step the same words are about the work.
-const AGENT_SAME = /^(?:no change|nothing (?:new|(?:has |have )?changed|to (?:do|report))|no response requested)\b/i;
+const AGENT_SAME = /^(?:no changes?|nothing (?:new|(?:has |have )?changed|to (?:do|report))|no response requested)\b/i;
 const AGENT_STALE = /^(?:(?:that|this|another)\b.*\b(?:notice|watch(?:er|es)?|timer|monitor|leftover)\b|the\b.*\b(?:watch(?:er)?|monitor|timer)\b.*\b(?:expir|tim(?:ed|ing) out|clos(?:ed|ing)|ended|ran out|running out))/i;
 // A report longer than this has something to say, however it opens.
 const AGENT_QUIET_MAX = 400;
@@ -800,12 +800,15 @@ function agentCause(t) {
   return { kind, name: found[2], bad: found[3] === "failed" || found[3] === "was stopped" };
 }
 
+/* Text `s` without the heading, list or quote mark it opens with. */
+const agentUnmarked = s => s.replace(/^(#{1,6}|[-*+>])\s+/, "");
+
 /* The first line of the last thing the agent said in turn `t`, without the mark of a
    heading, a list or a quote, or "". */
 function agentReport(t) {
   const said = t.items.filter(i => i.t === "msg" && String(i.text || "").trim()).at(-1);
   const line = said ? said.text.trim().split("\n")[0] : "";
-  return line.replace(/^(#{1,6}|[-*+>])\s+/, "");
+  return agentUnmarked(line);
 }
 
 /* The sentence turn `t`'s report opens with, as plain text, or "". */
@@ -945,7 +948,7 @@ function agentSameHTML(run, m, one) {
 
 /* Whether turn `t`, which reported `words`, found nothing new. A question to the reader is news. */
 function agentQuiet(t, words) {
-  const plain = words.replace(/\*\*|`/g, "").trim();
+  const plain = agentUnmarked(words.replace(/\*\*|`/g, "").trim());
   if (plain.length > AGENT_QUIET_MAX || plain.includes("?")) return false;
   return AGENT_SAME.test(plain) || (!agentToolCount(t) && AGENT_STALE.test(plain.split(/(?<=[.!?:])\s/)[0]));
 }
