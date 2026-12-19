@@ -168,6 +168,7 @@ for command in (
     {"command": "steer", "text": "faster"}, {"command": "unqueue", "item": "m1"},
     {"command": "approve", "request": "0", "decision": "accept_session", "answers": {"q": "yes"}},
     {"command": "open", "cwd": "/work/rocket", "conversation": "codex:x"},
+    {"command": "open", "cwd": "/work/rocket", "conversation": "codex:x", "effort": ""},
     {"command": "history", "after": 4},
     {"command": "set_model", "model": "codex"}, {"command": "set_effort", "effort": "high"}, {"command": "set_effort"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}},
@@ -177,7 +178,8 @@ for command in (
     agent_driver.dispatch(stub, command)
 want = [
     ("send", "fix it", "check"), ("steer", "faster"), ("unqueue", "m1"), ("approve", "0", "accept_session", {"q": "yes"}),
-    ("open", pathlib.Path("/work/rocket"), "codex:x", None, None, None), ("history", 4), ("set_model", "codex"),
+    ("open", pathlib.Path("/work/rocket"), "codex:x", None, None, None),
+    ("open", pathlib.Path("/work/rocket"), "codex:x", None, None, ""), ("history", 4), ("set_model", "codex"),
     ("set_effort", "high"), ("set_effort", None),
     ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("stop_workflow", "toolu_1"), ("stop_task", "toolu_2"),
     ("detach",), ("stop",),

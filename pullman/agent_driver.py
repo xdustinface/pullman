@@ -227,7 +227,7 @@ def dispatch(driver: AgentDriver, command: dict) -> object:
             command.get("conversation") or None,
             command.get("model") or None,
             command.get("mode") or None,
-            command.get("effort") or None,
+            command.get("effort"),
         )
     if name == "history":
         after = command.get("after", 0)
