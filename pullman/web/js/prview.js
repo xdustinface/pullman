@@ -2450,6 +2450,7 @@ async function prAction(action, cid, front = true) {
     if (ok && body.session) {
       if (front) showPRTab("session");
       mountTerminal(body.session, true);
+      labelViewSwitch(false);
     }
     // Refresh the session chip at once after an action.
     if (ok) {
