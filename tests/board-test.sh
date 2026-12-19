@@ -5592,6 +5592,11 @@ if links(work.pr, many, spans) != ["10", "9", "7"]:
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#8\ntopic=t\n")
 if links(work.pr, many, spans) != ["8", "10", "9", "7"]:
     raise SystemExit("the open pull request the session says it is on must lead")
+# The pull request on the branch a session works on counts beside those it opened.
+taken = {**many, "8": {**many["8"], "branch": "fix/a-thing"}}
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=fix/a-thing\ntopic=t\n")
+if links(work.pr, taken, spans) != ["8", "10", "9", "7"]:
+    raise SystemExit(f"a pull request another session opened must be linked by its branch: {links(work.pr, taken, spans)}")
 (labels.LABELS_DIR / "conv-work").unlink()
 if links(work.pr, many, {"9": [[100.0, 105.0]], "42": [[1.0, 2.0]]}):
     raise SystemExit("a pull request created at another time, or not on the board, must not be linked")
@@ -5669,6 +5674,8 @@ if labels.work_branch(cards[0]) != "feat/other":
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\ntopic=t\n")
 if labels.work_branch(cards[0]) != "feat/plan":
     raise SystemExit("without a labelled branch the one of the stopped run still counts")
+if links(work.pr, {"9": {"number": 9, "branch": "feat/plan"}}, {}) != ["9"]:
+    raise SystemExit("the branch a session stamped must link its pull request without a label")
 says(phase="implementing", branch="feat/plan")
 
 started = {"id": work.pr, "session": work.name}

@@ -287,9 +287,9 @@ def poll(server) -> dict:
         for s in live_sessions
         if s.kind == sessions.WORK_KIND and s.name in choosing
     }
-    # Todo id to the pull requests its sessions opened, so the page can fold the work card into
-    # them. An absent id means "keep the work card where it is". A card whose session is parked
-    # keeps its links, and so does a live session whose card was just removed.
+    # Todo id to the pull requests its sessions opened or work on, so the page can fold the work
+    # card into them. An absent id means "keep the work card where it is". A card whose session is
+    # parked keeps its links, and so does a live session whose card was just removed.
     opened = server.board.opened_prs()
     started = [str(t["id"]) for t in snap.get("todos") or [] if t.get("session")]
     started += [s.pr for s in live_sessions if s.kind == sessions.WORK_KIND]
@@ -527,8 +527,8 @@ def work_cards(
 ) -> dict[str, dict]:
     """Returns each started work card's `stage`, `branch`, `prs` and `facts`, by todo id.
 
-    `prs` holds every pull request its sessions opened, open ones first, each with its
-    `number`, `title` and `state` (a key of the page's `REF_STATES`). `by_pr` holds the pull
+    `prs` holds every pull request its sessions opened or work on, open ones first, each with
+    its `number`, `title` and `state` (a key of the page's `REF_STATES`). `by_pr` holds the pull
     requests on the board and `finished` those that left it, whichever card they belong to.
     `facts` are those of `work_facts.read`.
     """
@@ -573,12 +573,12 @@ def labelled_prs(card_id: str) -> list[str]:
 
 
 def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) -> list[str]:
-    """Returns the pull requests on the board that a work card's sessions opened.
+    """Returns the pull requests on the board that a work card's sessions opened or work on.
 
     Open ones come first, and the first is the one the card's session is shown working on.
     `opened` is the card's entry from `Board.opened_prs`. The pull requests the session
-    labelled count too, or else the branch it labelled when exactly one open pull request has
-    that head. Nothing is guessed, since an empty list only leaves the card where it is.
+    labelled count too, and so does the one on the branch it works on, which another session
+    may have opened. A branch that several pull requests share links none of them.
     """
     try:
         cid = workflow.claude_id(card_id, sessions.WORK_KIND)
@@ -587,9 +587,9 @@ def linked_prs(card_id: str, by_pr: dict[str, dict], opened: dict[str, list]) ->
     if not cid:
         return []
     named = [pr for pr in labels.pull_requests(cid) if pr in by_pr]
-    found = list(dict.fromkeys(named + opened_prs.opened_by(opened, by_pr)))
-    wanted = labels.branch(cid)
-    if not found and wanted:
-        on_branch = [pr for pr, pull in by_pr.items() if str(pull.get("branch") or "") == wanted]
-        found = on_branch if len(on_branch) == 1 else []
+    branch = labels.work_branch({"id": card_id, "session": cid})
+    on_branch = [pr for pr, pull in by_pr.items() if branch and pull.get("branch") == branch]
+    if len(on_branch) > 1:
+        on_branch = []
+    found = dict.fromkeys(named + on_branch + opened_prs.opened_by(opened, by_pr))
     return sorted(found, key=lambda pr: by_pr[pr].get("state", "OPEN") != "OPEN")
