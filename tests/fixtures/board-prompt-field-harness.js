@@ -446,7 +446,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("Escape closes the viewer alone, and never reaches the agent's turn", !press("Escape").kept && !box.open && !interrupts.length, interrupts);
   const card = { querySelectorAll: () => [chip(PHOTO)] };
   await openPicture(PHOTO, { closest: () => card });
-  check("from the New work card it holds only the card's pictures", PICTURE.list.join() === PHOTO, PICTURE.list);
+  check("from the New task dialog it holds only the card's pictures", PICTURE.list.join() === PHOTO, PICTURE.list);
   const stage = { scrollLeft: 0, scrollTop: 0, closest: () => null, matches: () => false };
   const zoomedImg = { tagName: "IMG", closest: sel => (sel === ".picstage.zoomed" ? stage : null) };
   const pointer = (type, target, clientX) => {

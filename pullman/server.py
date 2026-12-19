@@ -1386,7 +1386,7 @@ in <code>{path}</code>.</p></main>
         )
 
     def _conversation_homes(self, pr: str) -> tuple[Path, Path]:
-        """Returns where a pull request's sessions run, and the main checkout, where a work
+        """Returns where a pull request's sessions run, and the main checkout, where a task
         session launches before it makes its worktree."""
         board = self.server.board
         worktree = (board.pull(pr) or {}).get("worktree")

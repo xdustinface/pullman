@@ -242,7 +242,7 @@ function startCardUsed() {
   return !!box && (!!box.value.trim() || !el("start-cmd").hidden);
 }
 
-/* The card a terminal session starts from, built like the New work prompt. */
+/* The card a terminal session starts from, built like the New task dialog. */
 function startCard(host, rest) {
   // The command the first message starts with, without its sigil, and the marked row of the list.
   let cmd = "", at = 0;
