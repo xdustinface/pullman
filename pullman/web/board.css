@@ -1224,6 +1224,9 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .agscroll::-webkit-scrollbar-thumb, .agflow::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
 .agmain { flex: 1; min-height: 0; display: flex; }
 #agv-tx { flex: 1; min-width: 0; padding: 12px 0 10px; }
+/* The last entry's own spacing would add to the gap above the message box. */
+#agv-col > :last-child, #agv-col > .agrow:last-child > .body > :last-child { margin-bottom: 0; }
+#agv-col > .agrow:last-child > .body { padding-bottom: 0; }
 /* The history's two boxes are one rail, so the last row of the upper one keeps its line. */
 #agv-pastcol > .agrow:last-child > .rail::before { display: block; }
 /* Beside the history: a mark per message of the reader's, oldest at the top. Hovering lists them. */
@@ -1768,8 +1771,12 @@ div.agworkh:hover { background: none; }
 .agview .cpstate .hint { flex: none; font-size: 11px; color: var(--faint); white-space: nowrap; }
 .agview .cpnote { flex: 1; min-width: 0; font-size: 11.5px; color: var(--mut); display: flex; gap: 8px; align-items: center; }
 .agview .cpnote > span:not(.chip) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Keeps its space, so the transcript never shifts as the line comes and goes. */
-.agview .cpnote.told > span { visibility: hidden; }
+/* Keeps its height but not its width, which the key hint can use. */
+.agview .cpnote.told > span { visibility: hidden; width: 0; padding-inline: 0; }
+/* In the message box the status line takes the room the buttons leave, and the key hint gives way first. */
+.agview .cpbar > .cpstate { flex: 1 1 0; min-width: 0; margin: 0 4px; }
+.agview .cpbar > .cpstate .cpnote { flex: 1 1 auto; }
+.agview .cpbar > .cpstate .hint { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* What runs in the background: a count on the status line that opens their list above it. */
 .agview .agtaskpill { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; cursor: pointer;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line2)); border-radius: 999px; background: var(--surf); font: 12px/18px var(--ui); color: var(--ink2); white-space: nowrap; }
@@ -1809,7 +1816,7 @@ div.agworkh:hover { background: none; }
 .agview .cpbar select { field-sizing: content; max-width: 190px; text-overflow: ellipsis; }
 .agview .cpbar .rbtn:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; font-size: 12.5px; white-space: nowrap; }
 .agview .cpq { padding: 0 0 8px; display: grid; gap: 3px; }
-/* Up next: everything waiting to reach the agent, between the status line and the message box. */
+/* Up next: everything waiting to reach the agent, above the message box. */
 .agview .upn { margin: 0 0 8px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); overflow: clip; }
 .agview .upnh { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 8px 2px 12px; font-size: 12.5px; color: var(--mut); }
 .agview .upnh b { font-weight: 600; color: var(--ink); }
@@ -1869,7 +1876,7 @@ div.agworkh:hover { background: none; }
 .agview .upeditbar { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
 .agview .upeditbar .hint { font-size: 11px; color: var(--faint); }
 .agview .agturn .trow .got.upfrom { color: var(--faint); font-size: 11.5px; }
-/* Context and the cost, at the right of the session's own line above the message box. */
+/* Context and the cost, at the right of the session's own status line. */
 .agview .cpstate .agus { display: inline-flex; align-items: center; gap: 14px; flex: none; margin: 0; padding-left: 14px;
   border-left: 1px solid var(--line); font-size: 11.5px; color: var(--mut); white-space: nowrap; }
 .agview .cpstate .agus:empty { display: none; }
@@ -1878,8 +1885,15 @@ div.agworkh:hover { background: none; }
 .agus .ctx b.warn { color: var(--warn); } .agus .ctx b.bad { color: var(--bad); }
 .agus .ctx .bar { position: relative; display: block; width: 40px; height: 3px; border-radius: 999px; background: color-mix(in srgb, var(--line2) 70%, transparent); }
 /* A narrow view gives up the key hints. */
+@container (max-width: 1200px) {
+  .agview .cpbar .hint { display: none; }
+}
 @container (max-width: 1000px) {
   .agview .cpbar .kbd { display: none; }
+}
+/* Narrower still, the status line gets a row of its own above the buttons. */
+@container (max-width: 900px) {
+  .agview .cpbar > .cpstate { order: -1; flex-basis: 100%; margin: 0; }
 }
 .sk { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 30; padding: 5px; border: 1px solid var(--line2);
   border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); max-height: 50vh; overflow-y: auto; }

@@ -301,8 +301,8 @@ function flowMarkHTML(r, v) {
 /* What the runs turn `t` started leave under it: nothing for the pinned run, a line for an earlier converge run, else the card. */
 const flowsAfter = (t, v) => v.m.runs.filter(r => r.after === t.id && r !== flowPinned(v.m)).map(r => (flowPins(r) ? flowMarkHTML(r, v) : flowCardHTML(r, v))).join("");
 
-/* What the line above the message box says while a run goes on and no turn does, or "". The
-   pinned card sits right over that line and already says how its run is going. */
+/* What the session's status line says while a run goes on and no turn does, or "". The
+   pinned card sits right over the message box and already says how its run is going. */
 function flowNote(m, spec) {
   const r = m.state === "idle" ? flowLive(m) : null;
   if (!r) return "";
