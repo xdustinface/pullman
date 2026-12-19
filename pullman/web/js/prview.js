@@ -240,19 +240,6 @@ function startMerge() {
   prAction("merge");
 }
 
-/* A board request that gives up after `ms`. A suspended web view can leave a
-   fetch pending forever, which would stall the workflow poll. */
-const POLL_TIMEOUT_MS = 20000;
-async function fetchWithin(url, init, ms) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), ms);
-  try {
-    return await fetch(url, Object.assign({}, init, { signal: ctl.signal }));
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 // Fired from `poll` without waiting, so this keeps a slow answer from having the
 // next one launched on top of it.
 let WFLOW_INFLIGHT = false;

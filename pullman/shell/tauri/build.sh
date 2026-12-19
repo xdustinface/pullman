@@ -58,6 +58,8 @@ stamp=$(
         cd "$here"
         # The app compiles the host in, so the host's sources are the app's too.
         find build.rs build.sh Cargo.toml Cargo.lock Info.plist tauri.conf.json icons src ../../host/Cargo.toml ../../host/src -type f | sort | xargs cat
+        # The host embeds the splash and its theme before a board is available.
+        cat ../../web/board.css ../../web/js/theme.js ../../web/js/launch.js
         cat "$here/../app.sh" "$here/../signing.sh"
         printf '%s\0' "$repo_root" "$pullman_home" "$python_bin" "$board_path" "$bundle_id" "$app_name" "$dmabuf" "$host"
         printf '%s\0' "${PULLMAN_SIGN_NAME:-}" "${PULLMAN_SIGN_KEYCHAIN:-}" "${PULLMAN_SIGN_PASS_FILE:-}"

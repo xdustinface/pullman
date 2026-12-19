@@ -21,7 +21,6 @@ const HANDOFF_KEY = "pullman-handoff";
 const VIEWS_KEY = "pullman-views";
 const HOST_POLL_MS = 10000;
 const START_POLL_MS = 1000;
-const START_WAIT_MS = 90000;
 const MACHINE_POLL_MS = 2000;
 // As often as a board's snapshot reads them.
 const ACCOUNTS_POLL_MS = 5000;
@@ -53,7 +52,7 @@ let ACCOUNTS_DRAWN = "";
 let SIGN_IN_TIMER = null;
 
 // The stopped repos the bar is starting, each opened once the host lists it running.
-const STARTING = new Set();
+const STARTING = new Map();
 // The stopped repos whose own window is open and waits for their board to run.
 const POPPING = new Set();
 
@@ -91,11 +90,20 @@ function notePopped(name, open) {
   localStorage.setItem(POPPED_KEY, JSON.stringify([...names]));
 }
 
+function returnToBoard() {
+  cancelRepoSwitch();
+  if (STATE) showBoard();
+}
+
 function startSysbar() {
   if (!FIXTURE) document.addEventListener("visibilitychange", pageShownOrHidden);
   if (!HOSTED) return;
   el("deck").classList.add("hosted");
   el("sysbar").hidden = false;
+  if (el("boot").classList.contains("opening")) {
+    el("deck").classList.add("starting");
+    el("deck").hidden = false;
+  }
   // Settings are the machine's, so the gear sits at the end of the repo tabs, above every repo.
   el("sysbar").append(el("settingsbtn"));
   if (PINNED) {
@@ -107,12 +115,12 @@ function startSysbar() {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
     if (pop) popOut(pop.dataset.pop);
     else if (seg) { dismissTabCard(seg.dataset.repo); openRepo(seg.dataset.repo); }
-    else if (ev.target.closest("[aria-current]")) showBoard();
+    else if (ev.target.closest("[aria-current]")) returnToBoard();
   });
   el("repo-segs").addEventListener("keydown", ev => {
     if (!["Enter", " "].includes(ev.key) || !ev.target.matches("[aria-current]")) return;
     ev.preventDefault();
-    showBoard();
+    returnToBoard();
   });
   watchTabCard();
   mountTabOrder();
@@ -131,7 +139,7 @@ function startSysbar() {
     ev.preventDefault();
     // Over the New work card they pick its tabs, which carry the same keys.
     if (!el("compose").hidden) { if (composeTabs().some(t => t.board === board)) todoAction("repo", board.name); return; }
-    if (board.name === HOSTED.name) showBoard(); else openRepo(board.name);
+    if (board.name === HOSTED.name) returnToBoard(); else openRepo(board.name);
   });
   if (shellWindows()) window.addEventListener("focus", () => readShellPopped().then(drawSysbar));
   el("needs-scope").hidden = false;
@@ -221,6 +229,13 @@ async function readBoards() {
       if (!res.ok) return;
       HOST_BOARDS = (await res.json()).boards || [];
     } catch { return; }
+  }
+  // Let a first visit use the other tabs without waiting on every repo's snapshot.
+  if (!STATE && el("deck").classList.contains("starting")) {
+    drawSysbar();
+    const here = HOST_BOARDS.find(b => b.name === HOSTED.name);
+    const label = el("boot").querySelector("p");
+    if (here && here.repo && label) label.textContent = `Opening ${here.repo}`;
   }
   // A hidden repo is not read at all, so its asks leave Needs you and the counts with it.
   const others = HOST_BOARDS.filter(b => b.running && !b.hidden && b.name !== HOSTED.name).map(b => b.name);
@@ -658,15 +673,20 @@ async function showOnBar(name, shown) {
   await readBoards();
 }
 
-/* Starts stopped repo `name` through the host and calls `then` once the host lists it running.
-   Resolves to whether it called `then`. It does not while a start is already under way or when
-   the board never runs.
-   The bar marks it starting meanwhile, and a failure says why in a toast. */
+/* A click back to a still-starting repo joins its first request. The last choice
+   decides where to go when it answers. */
 async function whenRunning(name, then) {
-  if (STARTING.has(name)) return false;
-  STARTING.add(name);
-  drawSysbar();
-  const failed = why => { STARTING.delete(name); drawSysbar(); toast(why, null, true); return false; };
+  if (!STARTING.has(name)) {
+    STARTING.set(name, startRepo(name).finally(() => { STARTING.delete(name); drawSysbar(); }));
+    drawSysbar();
+  }
+  if (!await STARTING.get(name)) return false;
+  then();
+  return true;
+}
+
+async function startRepo(name) {
+  const failed = why => { toast(why, null, true); return false; };
   try {
     const res = await fetchWithin(`${HOSTED.root}host/api/start`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }),
@@ -680,22 +700,39 @@ async function whenRunning(name, then) {
   }
   for (const until = Date.now() + START_WAIT_MS; Date.now() < until;) {
     await readBoards();
-    if (HOST_BOARDS.some(b => b.name === name && b.running)) {
-      STARTING.delete(name);
-      drawSysbar();
-      then();
-      return true;
-    }
+    if (HOST_BOARDS.some(b => b.name === name && b.running)) return true;
     await new Promise(r => setTimeout(r, START_POLL_MS));
   }
   return failed(`${name} did not start within ${START_WAIT_MS / 1000} seconds. Its output is in .host/${name}.log under the state root.`);
+}
+
+// A later tab choice supersedes a slow start, even if that start finishes last.
+let OPENING_REPO = null;
+function cancelRepoSwitch() {
+  OPENING_REPO = null;
+  el("switching").hidden = true;
 }
 
 /* Shows repo `name`, on the view `hash` names when given. A stopped one is started first,
    so the bar stays on screen until its board answers, in every window. */
 function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
-  if (!FIXTURE && board && !board.running) return whenRunning(name, () => openRepo(name, hash));
+  if (OPENING_REPO && OPENING_REPO.name === name) return;
+  cancelRepoSwitch();
+  if (!FIXTURE && board && !board.running) {
+    const choice = { name };
+    OPENING_REPO = choice;
+    if (!PINNED && !poppedRepos().has(name)) {
+      const box = el("switching");
+      drawLaunch(box, repoSlug(board) || name);
+      box.hidden = false;
+    }
+    return whenRunning(name, () => {
+      if (OPENING_REPO !== choice) return;
+      cancelRepoSwitch();
+      openRepo(name, hash);
+    }).finally(() => { if (OPENING_REPO === choice) cancelRepoSwitch(); });
+  }
   const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${hash && `#${hash}`}`);
   if (!PINNED && poppedRepos().has(name)) { popOut(name, hash); return; }
   // The app keeps each repo's page loaded in the main window, and shows the one asked for.

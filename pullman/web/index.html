@@ -15,11 +15,10 @@
 <script src="board-theme.js"></script>
 <script src="js/theme.js"></script>
   <link rel="stylesheet" href="vendor/xterm.css">
-  <script src="vendor/xterm.js"></script>
-  <script src="vendor/addon-fit.js"></script>
-  <script src="vendor/addon-web-links.js"></script>
 </head>
 <body>
+<div class="boot" id="boot" role="status"></div>
+<script src="js/launch.js"></script>
 
 <div class="deck" id="deck" hidden>
   <!-- The repos as tabs, shown only when one host serves every repo (`sysbar.js`). -->
@@ -31,6 +30,7 @@
       d="M4 6.5l4 4 4-4"/></svg></button>
     <span class="sp"></span>
   </div>
+  <div class="boot opening" id="switching" role="status" hidden></div>
   <div class="band">
     <div class="ident"><b id="proj">—</b><span id="ident-meta"></span></div>
     <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
@@ -383,7 +383,6 @@
 <!-- A provider's every limit, shown while the pointer rests on its unit. -->
 <div class="ipop sbhover" id="sb-hover" role="tooltip" hidden></div>
 
-<div class="boot" id="boot">starting the board…</div>
 <div class="magwarn" id="magwarn"></div>
 
 <div class="toast" id="toast" hidden><span id="toast-text"></span>
@@ -429,6 +428,9 @@
 
 <script src="js/marks.js"></script>
 <script src="js/api.js"></script>
+<script src="vendor/xterm.js"></script>
+<script src="vendor/addon-fit.js"></script>
+<script src="vendor/addon-web-links.js"></script>
 <script src="js/core.js"></script>
 <script src="js/keys.js"></script>
 <script src="js/band.js"></script>

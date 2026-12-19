@@ -4078,6 +4078,75 @@ fi
     && pass "and no script names a route from the root" \
     || fail "a script names a route from the root: $(grep -nE "[\"'\`]/api/" "$PKG"/web/js/*.js | grep -vE ':[0-9]+:\s*(//|/\*|\*)' | head -1)"
 
+section "one launch splash through to the first board, then a smaller one on a tab"
+OUT=$(page_js - --search 'b/rocket/?launch=1&pin=night#pr=42' 2>&1 <<'JS'
+const box = el("boot");
+console.log("home", box.children[0].textContent, box.classList.contains("opening"), box.innerHTML.includes('class="fan"'),
+  location.search, location.hash);
+let reads = 0;
+fetchWithin = async () => ({ ok: true, json: async () => ({ boards: [
+  { name: "other", running: true }, { name: "rocket", running: ++reads === 2 },
+] }) });
+setTimeout = fn => fn();
+location = { reload() { console.log("ready", reads); } };
+(async () => {
+  await waitForBoard(box, "rocket");
+  const now = Date.now();
+  Date.now = () => now + reads++ * 91000;
+  await waitForBoard(box, "rocket");
+  console.log("timeout", box.textContent.includes("Reload"));
+})();
+JS
+)
+if [ "$OUT" = "home Pullman false true ?pin=night #pr=42
+ready 2
+timeout true" ]; then
+    pass "launch names only Pullman, keeps the view, waits for the chosen repo and explains a timeout"
+else
+    fail "launch splash: $OUT"
+fi
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+setInterval = () => 0;
+readBoards = readAccounts = readMachine = () => {};
+el("deck").hidden = true;
+startSysbar();
+console.log("tab", el("boot").children[0].textContent, el("deck").hidden, el("sysbar").hidden);
+HOST_BOARDS = [{name: "rocket", running: true}, {name: "slow", repo: "acme/slow", running: false}, {name: "fast", running: true}];
+let finish;
+fetchWithin = () => new Promise(resolve => { finish = resolve; });
+location = { href: "" };
+(async () => {
+  const wait = openRepo("slow");
+  console.log("start", el("switching").hidden, el("switching").children[0].textContent);
+  openRepo("fast");
+  HOST_BOARDS[1].running = true;
+  finish({ ok: true });
+  await wait;
+  console.log("end", location.href, el("switching").hidden);
+  HOST_BOARDS[1].running = false;
+  const first = openRepo("slow", "pr=1");
+  returnToBoard();
+  const again = openRepo("slow", "pr=2");
+  HOST_BOARDS[1].running = true;
+  finish({ ok: true });
+  await Promise.all([first, again]);
+  console.log("again", location.href, el("switching").hidden);
+  STATE = makeFixture(false);
+  render();
+  console.log("drawn", el("boot").hidden, el("deck").classList.contains("starting"));
+})();
+JS
+)
+if [ "$OUT" = "tab Opening rocket false false
+start false Opening acme/slow
+end /b/fast/ true
+again /b/slow/#pr=2 true
+drawn true false" ]; then
+    pass "tabs stay available, a slower repo cannot steal the switch and the first render clears the splash"
+else
+    fail "first board visit: $OUT"
+fi
+
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
@@ -5024,7 +5093,8 @@ expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
 grep -qF '.runner { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h) - var(--tabs-h));' "$PKG/web/board.css" &&
-    grep -qF '.deck.hosted { --tabs-h: 42px;' "$PKG/web/board.css" &&
+    grep -qF -- '--repo-bar-h: 42px;' "$PKG/web/board.css" &&
+    grep -qF '.deck.hosted { --tabs-h: var(--repo-bar-h);' "$PKG/web/board.css" &&
     grep -qF 'height: var(--tabs-h);' "$PKG/web/board.css" &&
     pass "a view opens under the tabs, which keep their place" ||
     fail "a view covers the repo tabs"

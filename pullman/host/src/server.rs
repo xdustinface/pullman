@@ -27,10 +27,11 @@ use crate::settings;
 /// How long a board the host started may take to claim its lock before it is started again.
 const START_GRACE: Duration = Duration::from_secs(30);
 const MAX_BODY_BYTES: usize = 4096;
-/// The host's own pages load only the page's stylesheet and theme script, from the host.
+/// The host serves its own styles and scripts. Only the launch page also reads board readiness.
 const PAGE_POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'none'; frame-ancestors 'none'";
 /// Compiled in, so the host's pages look like the board's while no board runs.
 const BOARD_CSS: &str = include_str!("../../web/board.css");
+const LAUNCH_JS: &str = include_str!("../../web/js/launch.js");
 const THEME_JS: &str = include_str!("../../web/js/theme.js");
 
 pub(crate) struct Host {
@@ -116,6 +117,7 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
     }
     match (req.method(), path.as_str()) {
         (&Method::GET, "/") => home(host),
+        (&Method::GET, "/host/launch.js") => asset("text/javascript; charset=utf-8", LAUNCH_JS),
         (&Method::GET, "/host/api/boards") => json_response(
             StatusCode::OK,
             &json!({ "boards": boards::scan(&host.state_root) }),
@@ -175,7 +177,8 @@ fn home(host: &Host) -> Response<Body> {
         .find(|b| b.running)
         .or_else(|| shown().max_by(|a, b| last(a).total_cmp(&last(b))));
     if let Some(board) = pick {
-        return redirect(StatusCode::FOUND, &format!("/b/{}/", board.name));
+        // Only a visit through home gets the full splash. Repo tabs open the plain URL.
+        return redirect(StatusCode::FOUND, &format!("/b/{}/?launch=1", board.name));
     }
     let list: String = boards
         .iter()
@@ -204,10 +207,13 @@ async fn board_route(
         );
     };
     let Some(live) = &board.live else {
-        // Opening a stopped board's page starts it, and the page reloads until it answers.
-        if req.method() == Method::GET && tail == "/" && wants_html(req.headers()) {
+        // Opening a stopped board's page starts it, and the splash waits for its lock.
+        if req.method() == Method::GET
+            && matches!(tail, "/" | "/?launch=1")
+            && wants_html(req.headers())
+        {
             return match start(host, &board) {
-                Ok(()) => starting(name),
+                Ok(()) => starting(),
                 Err(why) => page(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "Pullman",
@@ -573,14 +579,16 @@ fn start(host: &Host, board: &Board) -> Result<(), String> {
     Ok(())
 }
 
-fn starting(name: &str) -> Response<Body> {
-    let mut res = page(
+fn starting() -> Response<Body> {
+    let html = "<!doctype html><html lang=en><meta charset=utf-8><title>Pullman</title>\
+                <link rel=stylesheet href=/host/board.css><script src=/host/theme.js></script>\
+                <main class=boot id=boot role=status data-starting></main>\
+                <script src=/host/launch.js></script>";
+    html_response(
         StatusCode::ACCEPTED,
-        "Pullman",
-        &format!("<p>Starting the {} board…</p>", escape(name)),
-    );
-    insert(res.headers_mut(), header::REFRESH, "2");
-    res
+        html.to_string(),
+        &format!("{PAGE_POLICY}; connect-src 'self'"),
+    )
 }
 
 fn locked() -> Response<Body> {
@@ -610,12 +618,12 @@ fn page(status: StatusCode, title: &str, body: &str) -> Response<Body> {
          <link rel=stylesheet href=/host/board.css><script src=/host/theme.js></script>\
          <main class=hostpage><h1>{title}</h1>{body}</main>"
     );
+    html_response(status, html, PAGE_POLICY)
+}
+
+fn html_response(status: StatusCode, html: String, policy: &str) -> Response<Body> {
     let mut res = respond(status, "text/html; charset=utf-8", html.into_bytes());
-    insert(
-        res.headers_mut(),
-        header::CONTENT_SECURITY_POLICY,
-        PAGE_POLICY,
-    );
+    insert(res.headers_mut(), header::CONTENT_SECURITY_POLICY, policy);
     res
 }
 

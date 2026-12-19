@@ -15,6 +15,7 @@ function selectionLive(within = "#deck") {
 function render(force) {
   if (!STATE) return false;
   el("boot").hidden = true;
+  el("deck").classList.remove("starting");
   el("deck").hidden = false;
   // A forced repaint follows a button press, so it never waits on a selection.
   if (!force && selectionLive()) return false;
