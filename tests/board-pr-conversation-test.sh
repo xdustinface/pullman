@@ -179,6 +179,7 @@ rest["issues/7"] = ('"f"', {**quiet, "comments": 252})
 FAIL["timelineItems"] = [RuntimeError("gh is down")]
 print("failed read", *look())
 calls.clear()
+print("held after it", g.opening("7", True) == c, len(calls))
 print("failed read again", g.conversation("7", "h2") is not None, len(calls))
 new = gh.GitHubPRProvider(Cfg())
 new._conversations["7"] = ("h2", 0.0, c)
@@ -291,6 +292,7 @@ for want in "just read 0 0|one read moments ago stands without asking GitHub" \
     "cannot ask 0 3|it stands while GitHub cannot be asked" \
     "can ask again 2 3|and a change seen before that failure is not lost" \
     "failed read None 3|a full read that fails answers nothing" \
+    "held after it True 0|but the last whole one is still held for the opening" \
     "failed read again True 2|and is tried again, though the change was reported once" \
     "changed since the read 2 3 0 3|the first check finds a change made since the read"; do
     echo "$out" | contains -xF "${want%%|*}" && pass "${want#*|}" || fail "${want%%|*}: $out"

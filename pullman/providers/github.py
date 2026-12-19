@@ -1151,8 +1151,10 @@ class GitHubPRProvider:
         hit = self._conversations.get(number)
         if hit is not None and hit[0] == head and self._watch.stands(number, hit[1], now):
             return hit[2]
-        # Dropped, since the change is reported only once and the read below may fail.
-        self._conversations.pop(number, None)
+        # Kept for `opening`, but due: the change is reported only once and the read below may fail.
+        # A write may have dropped it since, or another read replaced it.
+        if hit is not None and self._conversations.get(number) is hit:
+            self._conversations[number] = (hit[0], 0.0, hit[2])
         queries = (TIMELINE_QUERY, THREADS_QUERY)
         try:
             with ThreadPoolExecutor(
