@@ -243,6 +243,13 @@ agentEvents = list => { draws++; drawEvents(list); };
   // The other way, with a poll that finds the session in the agent view before the board answers.
   closeTerminal();
   TERM_SESSION = "rocket-pr-7";
+  termOpenHold(pane);
+  answer = { ok: false, status: 409, body: { error: "the session is busy" } };
+  await switchView("rocket-pr-7", "agent");
+  check("a move refused while the terminal still opens shows the terminal's loader again",
+    JSON.stringify(waits()) === '["Opening the terminal"]' && !pane.classList.contains("moving") && !button.disabled, [waits(), pane.className, button.disabled]);
+  termOpenFlush();
+  check("that loader leaves once the terminal is shown", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
   tellBoard = holdAnswer();
   move = switchView("rocket-pr-7", "agent");
   setAgentSessions({ "rocket-pr-7": { view: "agent", agent: "codex" } }, performance.now() + 1);
@@ -275,8 +282,10 @@ agentEvents = list => { draws++; drawEvents(list); };
     && JSON.stringify(waits()) === '["Opening the terminal"]' && pane.classList.contains("moving") && button.disabled, [waits(), pane.className, button.disabled]);
   tellBoard({ ok: false, status: 409, body: { error: "the session is busy" } });
   await move;
-  check("a move refused after going back uncovers the old view", AGENT_VIEW.session === "rocket-pr-7"
-    && !waits().length && !pane.classList.contains("moving") && !button.disabled, [waits(), pane.className, button.disabled]);
+  check("a move refused while the old view loads its history shows that view's loader again", AGENT_VIEW.session === "rocket-pr-7"
+    && JSON.stringify(waits()) === '["Opening the agent view"]' && !pane.classList.contains("moving") && !button.disabled, [waits(), pane.className, button.disabled]);
+  streams[streams.length - 1].listeners.ready();
+  check("the old view is uncovered once its history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
   tellBoard = holdAnswer();
   move = switchView("rocket-pr-7", "terminal");
   closeTerminal();

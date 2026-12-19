@@ -2118,6 +2118,8 @@ function endMove(session) {
   VIEW_MOVES.delete(session);
   if (shownSession() !== session) return;
   clearMoveWait();
+  // A refused move can leave the old view still opening, and hidden until it has drawn.
+  if (el("pv-term").classList.contains("loading")) drawMoveWait(AGENT_SESSIONS[session] ? "agent" : "terminal");
   labelViewSwitch();
 }
 
