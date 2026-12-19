@@ -111,6 +111,10 @@ JS
   check("board selection follows Work", selected(), "work");
   openRunner();
   check("the runner replaces Work on the shared row", selected(), "runner");
+  todoAction("open");
+  check("the prompt sheet keeps the tab of the view under it", selected(), "runner");
+  todoAction("close");
+  check("and so does closing the sheet", selected(), "runner");
   closeRunner();
   check("closing returns to Work", selected(), "work");
   openPRView(1); showPRTab("files"); mention(2); openWorkSession("rocket-work-w"); mention(3);

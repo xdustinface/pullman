@@ -655,7 +655,8 @@ function prByNumber(number) {
 /* The open view lives in the URL hash so a refresh returns to it. `replaceState`
    keeps it out of the back button's history. `under` goes into the page's state. */
 function setViewHash(hash, under = viewsUnder()) {
-  selectBoardTab(hash);
+  // The prompt sheet lies over a view, whose tab stays selected.
+  selectBoardTab(hash === "todo" ? shownHash() : hash);
   const url = new URL(location.href);
   url.hash = hash || (REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
   history.replaceState({ under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
