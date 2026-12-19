@@ -90,13 +90,13 @@ async function playFrom(time) {
   if (time && source.startsWith("http") && !video.src &&
       (!video.seekable.length || video.seekable.end(0) < time)) {
     try {
-      bufferedTour ??= fetch(source).then(response => {
+      bufferedTour ??= fetch(source, { headers: { Range: "bytes=0-0" }, cache: "no-store" }).then(response => {
         if (!response.ok) throw new Error(response.statusText);
-        return response.blob();
+        return response.status === 206 ? null : response.blob();
       });
       const file = await bufferedTour;
       if (request !== playRequest) return;
-      video.src = URL.createObjectURL(file);
+      if (file) video.src = URL.createObjectURL(file);
     } catch {
       bufferedTour = null;
       if (request !== playRequest) return;
