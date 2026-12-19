@@ -15,7 +15,7 @@ from .github import (
     _ACTOR,
     _COMMENT,
     _WRITTEN,
-    CONVERSATION_TTL_SECONDS,
+    ConversationWatch,
     _graphql,
     _nodes,
     _who,
@@ -296,6 +296,7 @@ class IssueProvider:
         self._tick_lock = threading.Lock()
         # Each opened issue as (read at, issue).
         self._issues: dict[str, tuple[float, dict]] = {}
+        self._watch = ConversationWatch(repo)
 
     def _ask(self, query: str, **variables: object) -> dict:
         owner, _, name = self.repo.partition("/")
@@ -442,12 +443,15 @@ class IssueProvider:
     def issue(self, number: str) -> dict | None:
         """Returns one issue with its description, timeline and links, or None on failure.
 
-        Cached for CONVERSATION_TTL_SECONDS. A failure caches nothing.
+        Cached for as long as `ConversationWatch` says it stands. A failure caches nothing.
         """
         now = time.time()
         hit = self._issues.get(number)
-        if hit is not None and now - hit[0] < CONVERSATION_TTL_SECONDS:
+        if hit is not None and self._watch.stands(number, hit[0], now):
             return hit[1]
+        # Dropped, since the change is reported only once and the read below may fail.
+        with self._lock:
+            self._issues.pop(number, None)
         writes = self._writes
         page = self._page(number)
         try:

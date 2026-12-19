@@ -32,6 +32,7 @@ if (FIXTURE) {
 setInterval(tickAges, 1000);
 setInterval(paintRefs, 1000);
 setInterval(refreshIssues, 1000);
+setInterval(refreshOpenConversation, 1000);
 function bootViews() {
   if (FIXTURE && feature("appruns")) DEVICES = FIXTURE_STATE.devices;
   restoreView();

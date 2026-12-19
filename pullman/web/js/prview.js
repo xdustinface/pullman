@@ -1227,13 +1227,18 @@ function diffBlocks(pr) {
 }
 
 // Each pull request's conversation as last read: the head it was read at, when,
-// and the answer or why it failed. Read again when the head moves, and at most
-// once a minute while the Conversation tab is open. `opening` is the description,
+// and the answer or why it failed. Read again when the head moves, and every few
+// seconds while a tab showing it is open. `opening` is the description,
 // reviewers and linked issues alone, drawn until the first whole answer lands in `data`.
 // `stale` marks a read whose held `data` is older than the open tab ever shows, so the
 // timeline says a newer one is on its way.
 const PR_CONV = new Map();
-const PR_CONV_EVERY_MS = 60000;
+// The board asks GitHub for the whole conversation only once it changed, so this is cheap.
+const PR_CONV_EVERY_MS = 5000;
+// After a failed read.
+const PR_CONV_RETRY_MS = 60000;
+const PR_CONV_STALE_MS = 120000;
+const convOld = held => Date.now() - held.at >= (held.error ? PR_CONV_RETRY_MS : PR_CONV_EVERY_MS);
 // Longer than the server takes to be cut off by GitHub after 10 seconds and to give `gh` 30 more,
 // so its own error arrives first.
 const PR_CONV_TIMEOUT_MS = 50000;
@@ -1340,7 +1345,7 @@ async function readOpening(number, entry) {
 }
 
 /* Reads the conversation when the head moved, when a write asks with `force`, or when a
-   tab showing it is open and the last read is a minute old. Never on every render. */
+   tab showing it is open and the last read is a few seconds old. Never on every render. */
 async function refreshConversation(number, pr, force = false) {
   const head = (pr && pr.head_sha) || "";
   const held = PR_CONV.get(number);
@@ -1349,10 +1354,10 @@ async function refreshConversation(number, pr, force = false) {
     held.again = held.again || force;
     return;
   }
-  const old = held && ["conversation", "files"].includes(PR_TAB) && Date.now() - held.at >= PR_CONV_EVERY_MS;
+  const old = held && ["conversation", "files"].includes(PR_TAB) && !document.hidden && convOld(held);
   if (held && held.head === head && !old && !force) return;
   const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, opening: held ? held.opening : null, error: null,
-    stale: !!held && Date.now() - held.at >= 2 * PR_CONV_EVERY_MS };
+    stale: !!held && Date.now() - held.at >= PR_CONV_STALE_MS };
   PR_CONV.set(number, entry);
   if (!FIXTURE && !entry.data) readOpening(number, entry);
   let was = entry.data;
@@ -1389,6 +1394,12 @@ async function refreshConversation(number, pr, force = false) {
   }
   if (entry.again) refreshConversation(number, prByNumber(number), true);
   showLinkedThread(number);
+}
+
+/* Reads the open pull request's conversation again once it is due. The view is redrawn only
+   when the board's own state changes, and comments arrive without that. */
+function refreshOpenConversation() {
+  if (PRVIEW && !FIXTURE && !document.hidden) refreshConversation(String(PRVIEW), prByNumber(PRVIEW));
 }
 
 // How long the pointer rests on a pull request before it is read ahead, so one crossing the

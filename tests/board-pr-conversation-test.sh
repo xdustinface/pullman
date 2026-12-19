@@ -9,8 +9,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 section "what is read from GitHub"
 
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
+import datetime as dt
 import json
 import threading
+import time
 from pullman.providers import CommandFailed
 from pullman.providers import github as gh
 
@@ -135,6 +137,55 @@ g._conversations["7"] = ("h2", 0.0, c)
 g.conversation("7", "h2")
 print("aged", len(calls))
 
+# Once held a while, GitHub is asked for free whether it changed before it is read in full.
+rest, conditions = {}, []
+def rest_or_graphql(argv, timeout=None, stdin=None, check=True):
+    if argv[2] != "-i":
+        return fake(argv)
+    conditions.append(argv[-1])
+    tag, body = rest[next(end for end in rest if argv[-1].split("?")[0].endswith(end))]
+    if body is None:
+        return "HTTP/2.0 500 Oops\n\n"
+    if f"If-None-Match: {tag}" in argv:
+        return f"HTTP/2.0 304 Not Modified\nEtag: {tag}\n\n"
+    return f"HTTP/2.0 200 OK\nETag: {tag}\n\n{json.dumps(body)}"
+gh.run = rest_or_graphql
+def look(read_ago=gh.CONVERSATION_TTL_SECONDS - 1, asked_ago=None, provider=g):
+    """Ages the held conversation, reads it, and returns the full reads and the checks made."""
+    head, _, held = provider._conversations["7"]
+    now = time.time()
+    provider._conversations["7"] = (head, now - read_ago, held)
+    provider._watch._asked["7"] = 0.0 if asked_ago is None else now - asked_ago
+    calls.clear()
+    conditions.clear()
+    got = provider.conversation("7", "h2")
+    return got and len(calls), len(conditions)
+quiet = {"updated_at": "2026-12-01T10:00:00Z", "comments": 0}
+rest.update({"issues/7": ('"a"', quiet), "issues/7/comments": ('"b"', []), "pulls/7/comments": ('"c"', [])})
+print("just read", *look(read_ago=1))
+print("just asked", *look(asked_ago=1))
+print("unchanged", *look(), conditions)
+print("unchanged again", *look())
+for end, body in (("issues/7", {**quiet, "comments": 250}), ("issues/7/comments", [{"id": 1}]), ("pulls/7/comments", [{"id": 2}])):
+    rest[end] = (f'"{end}"', body)
+    print("changed", end, *look(), *look())
+print("last page", conditions[1].split("?")[1])
+# The first answer fails the second, which must not lose the change the first one saw.
+rest["issues/7"], rest["pulls/7/comments"] = ('"d"', {**quiet, "comments": 251}), ('"e"', None)
+print("cannot ask", *look())
+rest["pulls/7/comments"] = ('"c2"', [{"id": 2}])
+print("can ask again", *look())
+rest["issues/7"] = ('"f"', {**quiet, "comments": 252})
+FAIL["timelineItems"] = [RuntimeError("gh is down")]
+print("failed read", *look())
+calls.clear()
+print("failed read again", g.conversation("7", "h2") is not None, len(calls))
+new = gh.GitHubPRProvider(Cfg())
+new._conversations["7"] = ("h2", 0.0, c)
+rest["issues/7"] = ('"g"', {"updated_at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), "comments": 0})
+print("changed since the read", *look(provider=new), *look(provider=new))
+gh.run = fake
+
 def failing(name, *errors):
     FAIL[name] = list(errors)
     g = gh.GitHubPRProvider(Cfg())
@@ -229,6 +280,21 @@ echo "$out" | contains -x "moved 4" \
     && pass "a moved head reads again at once" || fail "moved: $out"
 echo "$out" | contains -x "aged 6" \
     && pass "an old read is read again on the same head, since comments come without a push" || fail "aged: $out"
+for want in "just read 0 0|one read moments ago stands without asking GitHub" \
+    "just asked 0 0|and so does one just asked about" \
+    "unchanged 0 3 ['repos/o/r/issues/7', 'repos/o/r/issues/7/comments?per_page=100&page=1', 'repos/o/r/pulls/7/comments?sort=updated&direction=desc&per_page=100']|a held one is checked with three free reads, and stands" \
+    "unchanged again 0 3|for as long as nothing changes" \
+    "changed issues/7 2 3 0 3|a change to the pull request has it read in full once" \
+    "changed issues/7/comments 2 3 0 3|so does one to a comment, such as a reaction" \
+    "changed pulls/7/comments 2 3 0 3|and one to a comment on a line" \
+    "last page per_page=100&page=3|the newest comments are checked on a long one" \
+    "cannot ask 0 3|it stands while GitHub cannot be asked" \
+    "can ask again 2 3|and a change seen before that failure is not lost" \
+    "failed read None 3|a full read that fails answers nothing" \
+    "failed read again True 2|and is tried again, though the change was reported once" \
+    "changed since the read 2 3 0 3|the first check finds a change made since the read"; do
+    echo "$out" | contains -xF "${want%%|*}" && pass "${want#*|}" || fail "${want%%|*}: $out"
+done
 for name in reviewThreads timelineItems; do
     echo "$out" | contains -x "failed $name False 0 1 0" \
         && pass "a failed read of $name answers nothing and caches nothing" || fail "failure: $out"
@@ -698,7 +764,16 @@ renderPRView();
   console.log("no re-read", PR_CONV.get("412") === before);
   before.at -= PR_CONV_EVERY_MS;
   renderPRView();
-  console.log("re-read after a minute", PR_CONV.get("412") !== before);
+  console.log("re-read after a while", PR_CONV.get("412") !== before);
+  const due = (over, hidden = false) => {
+    const entry = { head: before.head, at: Date.now() - PR_CONV_EVERY_MS, busy: false, data: before.data, error: null, ...over };
+    PR_CONV.set("412", entry);
+    document.hidden = hidden;
+    renderPRView();
+    document.hidden = false;
+    return PR_CONV.get("412") !== entry;
+  };
+  console.log("due", due({}), due({}, true), due({ error: "no" }), due({ error: "no", at: Date.now() - PR_CONV_RETRY_MS }));
   PR_CONV.set("412", { head: before.head, at: Date.now(), busy: false, data: before.data,
     error: "The reviews and timeline could not be read: GitHub did not answer." });
   drawConversation("412");
@@ -752,7 +827,8 @@ JS
     expect 'merge link href="https://github.com/o/r/commit/m1"' "a merge links to the repository's page for its commit"
     expect 'push links href="https://github.com/o/r/commit/b0" href="https://github.com/o/r/commit/a1"' "a force push links both heads there too"
     expect "no re-read true" "a poll with the same head and a fresh read reads nothing"
-    expect "re-read after a minute true" "a poll on the open tab reads again once the last read is a minute old"
+    expect "re-read after a while true" "a poll on the open tab reads again once the last read is a few seconds old"
+    expect "due true false false true" "but not in a hidden window, and a failed read waits longer"
     expect "error true true" "a failed read says so in the pane and keeps what was drawn"
     expect "description empty This pull request has no description." "a pull request without a description says so"
     expect "description not sent The running board is older than this page and sent no description. Restart the board to read it." \
@@ -1235,7 +1311,7 @@ const open = () => {
   }
 
   // Opened again on a page that read it long ago.
-  PR_CONV.set("412", { head: "", at: Date.now() - 2 * PR_CONV_EVERY_MS, data: held, error: null });
+  PR_CONV.set("412", { head: "", at: Date.now() - PR_CONV_STALE_MS, data: held, error: null });
   asked = [];
   refreshConversation("412", null);
   drawConversation("412");
