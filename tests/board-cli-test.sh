@@ -622,10 +622,11 @@ wait "$first"
     pass "two restarts at once both land, one after the other" ||
     fail "concurrent restarts: $(cat "$T/first.out") / $out / $(cat "$T/serve.log")"
 
-out="$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import os, subprocess, sys, time
+out="$(PYTHONPATH="$BOARD" python3 - "$T/run-good" 2>&1 <<'PY'
+import json, os, pathlib, subprocess, sys, time
 from pullman import restart
 
+clone = pathlib.Path(sys.argv[1]).resolve()
 child = subprocess.Popen(["sleep", "0.1"])
 os.environ[restart.ADOPT_ENV] = f"{child.pid} junk"
 restart.adopt()
@@ -646,6 +647,12 @@ os.environ["PULLMAN_SESSION"] = "outer-pr-7"
 restart.adopt()
 print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.launch_home(), restart.kept_token(),
       restart.LAUNCH_ENV in os.environ or restart.LAUNCH_HOME_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or "PULLMAN_SESSION" in os.environ)
+homes = []
+for ran in (str(clone), f"{clone}/bin/pullman", "/nowhere/bin/pullman"):
+    os.environ[restart.LAUNCH_ENV] = json.dumps(["/bin/py", ran])
+    restart.adopt()
+    homes.append(restart.launch_home())
+print(homes == [clone, clone, restart.home()], homes)
 PY
 )"
 line() { sed -n "$1p" <<<"$out"; }
@@ -657,6 +664,9 @@ line() { sed -n "$1p" <<<"$out"; }
 [ "$(line 3)" = "['/bin/py', '/clone'] True /clone kept False" ] &&
     pass "a restarted board keeps its launch command, launch folder and token, and hands neither, nor the PULLMAN_SESSION it started in, to its children" ||
     fail "launch: $out"
+[[ "$(line 4)" = "True "* ]] &&
+    pass "a launch command handed on without its folder names the folder it runs, or else the running one" ||
+    fail "launch folder from the command: $out"
 
 out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && ! kill -0 "$SERVER" 2>/dev/null && pass "stop ends it" || fail "stop: $out"

@@ -210,13 +210,26 @@ def adopt() -> None:
         if isinstance(saved, list) and saved and all(isinstance(a, str) for a in saved):
             _launch = saved
     kept_home = os.environ.pop(LAUNCH_HOME_ENV, "")
-    _launch_home = Path(kept_home) if kept_home else None
+    _launch_home = Path(kept_home) if kept_home else _folder_of(_launch)
     _kept_token = os.environ.pop(KEPT_TOKEN_ENV, "") or None
     pids = os.environ.pop(ADOPT_ENV, "").split()
     os.environ.pop(sessions.SESSION_ENV, None)
     for pid in pids:
         if pid.isdigit():
             threading.Thread(target=_reap, args=(int(pid),), daemon=True).start()
+
+
+def _folder_of(launch: list[str] | None) -> Path | None:
+    """Returns the folder holding the `pullman` package that `launch` runs, or None if unclear.
+
+    A board running an older Pullman hands on only its launch command. That ends with a
+    clone or a path inside it, such as `bin/pullman`.
+    """
+    if not launch:
+        return None
+    path = Path(launch[-1]).resolve()
+    held = (folder for folder in (path, *path.parents) if (folder / "pullman" / "cli.py").is_file())
+    return next(held, None)
 
 
 def _reap(pid: int) -> None:
