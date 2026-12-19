@@ -2402,6 +2402,10 @@ div.agworkh:hover { background: none; }
 .fnote { margin: 0 10px 12px; font-size: 12px; line-height: 1.45; color: var(--mut); }
 .fbar { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 9px 16px; border-bottom: 1px solid var(--line); }
 .fbar .sp { flex: 1; }
+/* The filters and the bulk actions take turns beside the buttons that always show. */
+.mq.issues .ftop { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.mq.issues .ftop > :is(.fbar, .ibulk) { flex: 1; min-width: 0; min-height: 51px; border-bottom: 0; }
+.mq.issues .ftop > .ibtns { flex: none; padding-right: 16px; }
 .fsearch { position: relative; display: flex; align-items: center; flex: 0 1 340px; min-width: 130px; }
 .fsearch .pvicon { position: absolute; left: 10px; width: 15px; height: 15px; pointer-events: none; }
 .fsearch input { width: 100%; height: 32px; padding: 0 10px 0 33px; border: 1px solid var(--line2); border-radius: var(--r-sm);
