@@ -67,7 +67,10 @@ function accountCard(v, keys, t, flow) {
   }
   let act;
   if (switching && ACCOUNT_SWITCH.to === v.id) act = `<span class="inuse">switching…</span>`;
-  else if (v.state === "signed_out") act = acctButton("sign_in", v, "Sign in again", "go");
+  // A sign-in from here does nothing while Google holds another account, so only a check can help.
+  else if (v.state === "signed_out" && v.provider === "antigravity" && (v.error || "").startsWith("Google switched accounts")) {
+    act = acctButton("refresh", v, "Check again", "", `Once you have signed in to ${v.name} in Antigravity`);
+  } else if (v.state === "signed_out") act = acctButton("sign_in", v, "Sign in again", "go");
   else {
     act = (v.state === "expiring" ? acctButton("sign_in", v, "Renew", "", "Sign in again, so it does not end") : "")
       + (v.active ? `<span class="inuse">${TICK_SVG}In use</span>`
