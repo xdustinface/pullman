@@ -2963,6 +2963,8 @@ work = sessions.session_name(card["id"], "work")
 begun = todos.add("Rename the flag to --quick.")
 earlier = sessions.session_name(begun["id"], "work")
 todos.mark_started(begun["id"], earlier)
+# Its transcript is gone, which must not be reported before the board has tried to rejoin it.
+workflow.set_claude_id(begun["id"], "work", "5e55a0d1-0003-4abc-8def-000000000003")
 names = ("rocket-pr-7", "rocket-pr-7-review", work, earlier, "rocket-ask")
 for name in names:
     agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
@@ -2972,6 +2974,7 @@ buttons = {
     "open": lambda: press("open", board=board),
     "review": lambda: press("review", board=board),
     "work card": lambda: working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board),
+    "work card without a transcript": lambda: working.todo_action(WORK, {"action": "start", "id": begun["id"]}, drivers=board),
     "park card": lambda: working.todo_action(WORK, {"action": "park", "id": begun["id"]}, drivers=board),
     "ask": lambda: working.start_ask(WORK, engine=engine, drivers=board),
     "fresh ask": lambda: working.start_ask(WORK, fresh=True, engine=engine, drivers=board),
