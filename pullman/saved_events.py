@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import agents, conversations
 from .agent_driver import LogCopy, last_state, log_path
-from .claude_driver import ClaudeSession
+from .claude_driver import BACKFILL_TURNS, ClaudeSession
 
 # Codex files its commands in a format of its own that can change, so only messages are read.
 CODEX_MESSAGES_ONLY = (
@@ -31,7 +31,10 @@ def saved_events(session: str, conversation: str, cwd: Path) -> list[dict]:
 
 
 def _replay_codex(session: str, log: LogCopy, conversation: str) -> None:
-    """Adds the messages of `conversation` after the last ones `log` holds, as finished turns."""
+    """Adds the messages of `conversation` after the last ones `log` holds, as finished turns.
+
+    Only the newest `BACKFILL_TURNS` turns are added.
+    """
     said = [
         (e.get("role"), _words(e.get("text"))) for e in log.read() if e.get("type") == "message"
     ]
@@ -48,6 +51,9 @@ def _replay_codex(session: str, log: LogCopy, conversation: str) -> None:
         ),
         0,
     )
+    starts = [i for i, (role, *_) in enumerate(messages) if i >= held and role == "user"]
+    if len(starts) > BACKFILL_TURNS:
+        held = starts[-BACKFILL_TURNS]
     missed = messages[held:]
     if not missed:
         return

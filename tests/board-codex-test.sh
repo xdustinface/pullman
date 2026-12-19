@@ -437,6 +437,11 @@ for role, text in (("user", "the first ask"), ("assistant", "done"), ("user", "g
 events = saved_events("rocket-pr-41", cid, tree)
 if read(events)[4:] != [("notice", CODEX_MESSAGES_ONLY), *tail]:
     raise SystemExit("after the log it read " + repr(read(events)))
+more = [m for n in range(1, 130) for m in (said("assistant", "answer"), said("user", "ask %d" % n))]
+events = saved_events("rocket-pr-42", rollout(tree, "ask 0", more=[*more, said("assistant", "answer")]), tree)
+asks = [e["text"] for e in events if e.get("role") == "user"]
+if asks != ["ask %d" % n for n in range(30, 130)] or (events[1]["text"], events[1]["item"]) != ("ask 30", "saved-60"):
+    raise SystemExit("a long conversation read back from " + repr(events[1]) + " with " + str(len(asks)) + " turns")
 print("ok")'
 
 probe "a Codex context is its last count, and a count with nothing counted yet is passed over" "$CODEX_RECORDS"'
