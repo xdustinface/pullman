@@ -104,11 +104,7 @@ const budget = CYCLE_CAP + approvedCycles
 
 // How much review to buy. THIS IS THE COST DIAL.
 //
-// Measured on one real run of a normal branch, the old per-area fan-out spent 813k tokens and ~8
-// minutes on the review phase alone: 6 agents at 126k-166k each, plus 87k for the classifier that
-// only decided which of them to run. A reviewer reading a real diff is not the ~30k a do-nothing
-// agent costs, so agent count multiplies a six-figure number. Six agents each reading the same
-// diff pay for that diff six times, and packing them into three still pays three times.
+// Each reviewer loads the same instructions and diff. Limit how often the review repeats that work.
 //
 // Three questions set it, because cost has three dimensions and one answer cannot name them all:
 //
@@ -120,9 +116,7 @@ const budget = CYCLE_CAP + approvedCycles
 // Asking only the first is what made this dial useless in practice. Every rung it could reach was
 // an Opus rung, so a change that plainly needed a second pair of eyes but no reasoning about
 // control flow had nowhere to land: triage's only lever was to drop to ONE reader, which is the
-// wrong economy to make on a real code change. Measured across 350 runs, triage answered `quick`
-// five times — 1.4% — and every one was documentation, copy or a regenerated fixture. Anything
-// touching code took the full Opus shape whether or not a model needed to reason about it.
+// wrong economy to make on a real code change.
 //
 //                  plain (checklist work)            subtle (needs reasoning)
 //   trivial        1 Sonnet, self-refuting           1 Opus, self-refuting
@@ -148,15 +142,7 @@ const budget = CYCLE_CAP + approvedCycles
 // `opus` meant two finders and `sonnet` meant one. The cell a real code change most often wants,
 // "reason about this properly, but a second model has nothing to add here", could not be reached
 // at all: anything answering `subtle: true` bought two finders whether or not the second earned
-// its place. Measured over 606 standard/opus runs, that was every run but one.
-//
-// It is NOT an invitation to drop the second finder as a saving, and the numbers say why. Over
-// those same 606 runs, 27.5% of all findings that survived the judge were raised by the SONNET
-// finder alone and never independently by Opus, against 63.5% Opus-only and 9.0% both. The judge
-// reads real code and upheld the Sonnet-only ones at close to Opus's own rate, so they are real
-// defects rather than noise, and the two finders cost within 4% of each other. The second reader
-// earns its bill on code that can reach a user. This axis exists to spend it there instead of
-// everywhere, so it fails towards pairing on every unclear path.
+// its place. Keep both finders when a defect could reach a user or the impact is unclear.
 const DEPTHS = ['quick', 'standard', 'deep']
 const STRENGTHS = ['sonnet', 'opus']
 
@@ -201,8 +187,7 @@ finished.`
 //
 // A stamp is one shell command, but a workflow script cannot run one, so a dedicated stamp agent
 // costs a full agent — and an agent is never cheap. It loads the repo's CLAUDE.md, the global rules
-// and every tool schema before it reads its own prompt. Measured on this repo that is ~30k tokens
-// for an agent that reads nothing and edits nothing, and a large CLAUDE.md adds its own size again.
+// and every tool schema before it reads its own prompt.
 //
 // So NO phase spawns an agent to stamp. Every stamp rides on an agent already running:
 //
@@ -563,13 +548,7 @@ const CLASSIFY = {
 //
 // The two questions must stay independent, because the useful answer is the mixed one. A diff can
 // need a second reader and still need nothing a strong model provides — that is most ordinary code
-// review, and it is the cell the single-question version could not reach. Collapsing them back into
-// one axis is how this dial got stuck at Opus for 345 runs out of 350.
-//
-// They bleed into each other if left to. Measured, adding the second question flipped a diagnostic
-// logging diff's FIRST answer from `false` to `true`, off its own allow-list, because the checklist
-// framing of the second one carried across. Hence the explicit clause in question 1 naming logging
-// as non-trivial: each question has to be pinned to its own rule, not merely asked separately.
+// review. Apply each rule independently, especially for changes to diagnostic logging.
 //
 // Each fails expensive on its own: unsure about `trivial` means two readers, unsure about `subtle`
 // means Opus. The two mistakes are not symmetric on either axis, and answering one cheaply must
@@ -710,11 +689,9 @@ bug:
 - pipeline or batch code whose output is verified before anything publishes
 - documentation, comments and repository prose
 
-**When you are not sure, answer \`paired: true\`.** Measured over 606 runs, the second finder alone
-raised 27.5% of every defect that survived the judge, so being wrong this way costs one agent while
-being wrong the other way loses roughly a quarter of what review finds. Do not answer \`false\`
-merely because the diff is small, mechanical or in a language you find easy — only because of where
-its blast radius ends.
+**When you are not sure, answer \`paired: true\`.** A second reader can catch defects that the first
+missed. Base the decision on how far a defect could reach. A small or mechanical diff in a familiar
+language can still affect users.
 
 
 Give a short honest \`why\` covering ALL THREE answers, and name the \`nature\` of the change in a few
@@ -831,8 +808,7 @@ if (triage) {
 }
 
 // Only `deep` classifies areas. At `quick` and `standard` every agent carries every area, so there
-// is nothing for an area classifier to decide, and measured it cost 87k tokens and 1m45s to pick
-// which agents to spawn — most of a reviewer's price for none of the review.
+// is nothing for an area classifier to decide.
 let classification = null
 if (!BOT && depth === 'deep') {
   try {
@@ -882,8 +858,7 @@ const AREAS = ALL_AREAS.filter((a) => included.has(a.key))
 // The classifier decides WHICH areas have subject matter. This decides HOW MANY agents carry them,
 // and the two are different questions. Running one agent per area meant a routine change spawned
 // six finders whatever its size, when a small diff needs one reviewer and a large mixed one needs
-// three. Since an agent costs ~30k tokens before it reads a
-// line, the count is the dominant term in what a cycle costs.
+// three. Each agent loads the instructions before reading any code.
 //
 // Correctness is never packed. It stays its own paired pass on both models, because it is the one
 // stage where a miss is permanent and the pairing is the whole reason the loop can be trusted.
@@ -940,10 +915,7 @@ const PACKS = (() => {
     // precisely so that call is not a finder's to make.
     //
     // At `opus` strength the PAIRING axis decides this, not the strength. Two finders on different
-    // models when a defect here could reach a user, because a different model fails differently and
-    // 27.5% of everything the judge upholds was raised by the second one alone. One finder when it
-    // could not — a test, a build file, a pipeline step — where the second model is re-reading code
-    // that something downstream already checks.
+    // models can catch different defects. Use one finder when a downstream check covers the risk.
     //
     // At `sonnet` strength it is always ONE, whatever pairing says. Two Sonnet finders would be two
     // identical checklist scans, which rubrics/model-tiers.md already rules out for `conventions`
@@ -1039,16 +1011,8 @@ const nonEmpty = (xs) => (xs && xs.length ? xs : null)
 // ---------------------------------------------------------------------------
 // Scope guard: which sibling deliverable a path belongs to
 //
-// A run once widened an iOS-only pull request into a cross-platform one. A reviewer raised a parity
-// finding on a premise it could not check, the recommendation it handed over was a complete porting
-// instruction, and the fixer wrote four Kotlin files, tests included, into a branch whose own body
-// says Android is not fixed there. `ESCALATION_RULES` clause 4 already covered it and did not fire,
-// because reading a fully-specified fix as a scope decision was the one step nothing forced.
-//
-// It fails in the bad direction. The ported code was correct in isolation, so every later pass reads
-// it and finds nothing wrong: only its PLACEMENT is wrong, and placement is the one thing a review
-// never checks. Left alone the loop rubber-stamps its own creep, and what reaches a human is a
-// single-platform pull request silently carrying work it says it does not contain.
+// A technically correct fix can still cross into another platform outside the agreed scope.
+// Check placement independently of whether the new code works.
 //
 // So the check is arithmetic over two path lists, per the "never spend a model on arithmetic" rule
 // in rubrics/model-tiers.md, and it asks exactly one question: did this fix cross from one sibling
@@ -1085,13 +1049,7 @@ const crossingDecision = (t) => {
 // title because two findings on one file and category are usually two different defects.
 //
 // It is NOT a corroboration test, and must never be used as one. Matching two models' independent
-// prose is a thing this cannot do: measured over 74 review rounds, 208 finding pairs landed on the
-// same file AND category while exactly 4 produced the same key, so `foundBy.length > 1` reported
-// corroboration in 0 of 137 findings. Two reviewers both finding that `lastStep` can never hold a
-// step wrote it up as "`lastStep` is clobbered to nil by the very transition it exists to survive"
-// and "`lastStep` can never hold a step, so the fade-out it exists for renders nothing" — one
-// defect, two work items, and the judge was told they were unrelated. Grouping is the judge's job,
-// because deciding that two descriptions name one defect means reading the code.
+// prose requires reading the code. The judge groups descriptions of the same defect.
 const key = (f) => f.file + '|' + f.category + '|' + f.title.toLowerCase().replace(/\s+/g, ' ').slice(0, 60)
 const isBlocker = (f) =>
   f.severity === 'critical' || f.severity === 'warning' || (!blockersOnly && f.severity === 'suggestion')
@@ -1099,28 +1057,19 @@ const isBlocker = (f) =>
 // Two cycles at the full bar. From the third, only a `critical` is work, and every other blocker
 // still standing is handed back as a follow-up instead of being fixed and re-reviewed.
 //
-// Measured over 181 runs in six days (2026-09-07 to 09-13): cycles 3 and later were 52% of all
-// converge spend, and runs that reached a sixth cycle were still raising about 1.5 findings per lap,
-// flat, because every lap is a fresh read of the whole diff and a fresh read of a large diff always
-// turns up another warning. Of the 316 items fixed from cycle 3 on, 5 were `critical`, about 12%
-// were worth holding a merge for, and 39% sat on lines an earlier fixer had written. The loop was
-// ending when two reviewers happened to find nothing, not when the branch converged.
-//
+// Repeated reviews can keep generating small suggestions long after the important fixes land.
 // The bar moves here, in code. No reviewer is told which cycle it is on: the late review below is
 // told only to report criticals, which is the bar it is held to.
 const FULL_BAR_CYCLES = 2
 
 // From cycle 3 the review is one Sonnet agent that reports criticals only and refutes its own
-// findings, the `quick` shape at Sonnet strength, whatever the run's depth. Measured over 327 review
-// rounds at cycle 3 or later, the full apparatus produced one fix, so paying finders and a judge
-// there bought almost nothing. The verdict still reads the whole tree after it.
+// findings, the `quick` shape at Sonnet strength, whatever the run's depth. The verdict still reads the whole tree.
 const LATE_PACKS = EVERY_AREA.length
   ? [{ key: 'critical', areas: EVERY_AREA, files: EVERY_AREA_FILES, model: 'sonnet', selfRefute: true, criticalOnly: true }]
   : []
 
 // A commit message never holds a run at any cycle. A squash merge drops a branch's own commits, so they
-// never reach the base, and a fixer cannot reword one without rewriting pushed history. Measured:
-// "the commit body credits an AI agent" came back six times in a single run.
+// never reach the base, and a fixer cannot reword one without rewriting pushed history.
 const blocksAt = (f, cyc) => f.category !== 'commit' && (f.severity === 'critical' || cyc <= FULL_BAR_CYCLES)
 
 // The bar above is for review findings only. A verdict blocker is work at every cycle, whatever its
@@ -1164,10 +1113,7 @@ const isScopeDecision = (title) => norm(title).startsWith('scope:')
 //
 // A decision has to be keyed on the finding title, because that is the only string that appears in
 // a fixer's batch. But the only string a caller ever sees is the question, which the fixer writes
-// fresh and which matches no work item by construction. So the natural keying reached nobody:
-// measured over two days it lost 5 of 9 answered escalations, and across the whole transcript
-// history exactly one answer had ever been delivered. Asking for `finding` fixes the forward path;
-// this fixes the one the caller is most likely to take anyway, and costs a lookup.
+// fresh. Map questions back to findings so both forms of the caller's answer reach the fixer.
 const askedFor = new Map(
   (Array.isArray(A.escalations) ? A.escalations : [])
     .filter((e) => e && e.title && e.finding)
@@ -1275,16 +1221,8 @@ not "their answer would be interesting".`
 // looks for confirmation instead of defects, and across a loop that bias compounds until the loop
 // rubber-stamps its own work. This is also why the prompt is identical every cycle.
 //
-// Every cycle reviews the WHOLE diff. Narrowing cycles 2+ to the files a fix had touched was tried
-// and measured worthless: over 43 runs it fired on 143 finder prompts, cutting the nominal read from
-// the whole diff to a mean of 11 files, and finder wall time did not move (cycle 1 7m26s, cycle 2
-// 7m08s, cycle 3 7m33s, cycle 4 8m14s, cycle 6 9m22s — flat, then rising). A reviewer's cost is the
-// fixed floor of becoming one: booting, loading the repo's CLAUDE.md and the rubrics, and working
-// out what the branch is doing. Reading the diff is the cheap part, so cutting the diff cuts nothing.
-// What it did carry was the one risk the narrowing itself flagged, that a finding outside the scope
-// is never found. Paying a correctness risk for no measured time is the wrong side of every trade.
-// Every reader and fixer gets this. Measured, an Opus finder made ~36 tool calls and a verdict ~29,
-// almost all one per turn, and each turn re-read a context past 150k tokens.
+// Review the whole diff every cycle. Changes to one file can cause problems in another.
+// Give every reader and fixer the same guidance about batching independent calls.
 const BATCH_TOOLS = `Batch your tool calls. Every turn rereads your whole context, so run independent searches and
 file reads together in a single turn rather than one per turn, and read the diff in a few large calls
 rather than file by file.`
@@ -1344,8 +1282,7 @@ Never compile, never run tests, never run a gate. Never edit anything.
 Return an empty findings array if the area is clean. An empty report is a valid result.`
 
 // Reviewers over-grade, and the grade is what decides whether a finding is fixed now, deferred, or
-// dropped. Measured: the rubric puts test coverage at `suggestion`, yet "no test covers X" reached a
-// fixer as a `warning` about 56 times in six days, and nothing downstream of a finder corrected it.
+// dropped. Check that missing coverage stays at the suggestion level.
 // The judge is already reading the code the finding is about, so the second opinion costs nothing.
 const REGRADE_RULES = `Then RE-GRADE every finding you uphold and return the grade as \`severity\`. Use the severity
 table in ${R}/finding-format.md exactly as written, and grade what actually goes wrong in the code,
@@ -1371,8 +1308,7 @@ const regrade = (items, verdicts) => {
 }
 
 // One refuter per AREA, not one per finding. A refuter re-reads the same worktree with the same
-// rubric whichever finding it is judging, so paying the ~30k agent floor once per finding bought
-// nothing but repetition: eight findings meant eight agents and ~240k tokens of identical preamble.
+// rubric for every finding in that area. A batch avoids repeating that work.
 // The model-tiers rule that a refuter is never weaker than its finder is unchanged, and each
 // finding is still judged on its own evidence and its own severity.
 const refuteBatchPrompt = (items) => `Try to REFUTE each of these ${items.length} review findings.
@@ -1517,13 +1453,8 @@ COMPILE ONCE, after the last item, and DO NOT RUN TESTS. One compile of what the
 per item: a Swift typecheck, \`compileDebugKotlin\`, \`cargo check\` — whichever the languages you edited
 need to prove the tree still builds. That is the whole of your verification.
 
-Running a test suite here is the single most expensive thing you can do, and it buys nothing. This
-run's own gate runs the full suite over the settled tree, so every suite you run is a suite that runs
-again, and every commit after yours invalidates yours anyway. Measured over 43 runs, fixers spent 70%
-of their wall time blocked on suites the gate then repeated, at ten to twenty-five minutes each
-against a compile's one to three. A broken fix is caught by the
-gate, and a gate failure re-enters at the gate rather than buying a fresh review lap, so the recovery
-is cheap and the insurance was not.
+The gate runs the full suite on the settled tree. Do not run the suite here. Any later commit
+would invalidate the result, and the gate can retry a failure without another review.
 
 Read your own change instead. \`apply.md\` already tells you to self-review by READING, and a fix small
 enough to make from a finding is one you can check by eye.
@@ -2161,11 +2092,7 @@ let pending = null // what is still unresolved when the loop ends early
 // cycle. It is what `needs-approval` reports, so "approve more to continue" is an informed decision
 // rather than a guess.
 //
-// Reading it off `gate` and `verdict` at the end instead was both vague and stale. Vague, because a
-// budget spent on review laps leaves both null and the run reported the useless "still had blockers
-// at the end of the last cycle" — which is what all three of the runs that hit the cap in one
-// measured window said, naming nothing. Stale, because a gate that failed in cycle 3 and was fixed
-// in cycle 4 is still sitting in `gate` when cycle 5 runs out, and would be reported as current.
+// Gate and verdict fields can be empty or left over from an earlier cycle.
 let outstanding = null
 
 // One retry is spent on a gate that could not run, then the run stops rather than looping. Latched
@@ -2374,11 +2301,7 @@ lets a real failure through, so when a failure names a file in this branch, it i
 ` + (note || '')
 const gatePrompt = (note) => gateBaseCheck + gateRunPrompt(gateCmd, note)
 
-// An agent that died is not a gate that failed, and the difference is usually the whole answer: the
-// gate agent is one Sonnet turn told to block for as long as the gate takes, measured up to 105
-// minutes, so an API timeout kills it on exactly the runs where the gate was slowest. Four died in
-// one 48h window and three runs ended `gate-failed` because of it, one of which a human rescued by
-// running the gate by hand and finding it green.
+// A slow gate may outlive the agent waiting for it. A timeout leaves the result unknown.
 //
 // So the death buys a retry rather than ending the run. A gate command that records its result
 // against the tree it ran on answers the second attempt in seconds.
@@ -2814,11 +2737,7 @@ while (cycle < budget) {
 
   // A gate that could not RUN is not a defect, and must not be handed to a fixer
   //
-  // Measured over 54 runs: 7 gate failures, of which only 2 were the branch's code. The other 5 were
-  // a tree left dirty by a concurrent process, a machine-local file the repo does not track, an
-  // exhausted simulator pool, a lane that never finished, and an admission-control exit code the
-  // repo documents as "not a build failure". Each one dispatched an Opus fixer to edit code for a
-  // problem not in the code, and 5 of the 7 gate fixers committed nothing and touched nothing.
+  // A missing local dependency or a busy simulator pool can prevent the gate from starting.
   //
   // The existing no-op shortcut below catches this too, but only AFTER paying for that fixer. This
   // is the same conclusion reached one agent earlier and for the right reason.
@@ -2881,9 +2800,7 @@ while (cycle < budget) {
   // tree: a simulator pool that was exhausted, a runner that hung, a worktree that was never
   // bootstrapped. The tree is byte-identical to the one review just cleared and the verdict just
   // called READY, so a full lap over it re-runs identical prompts against identical input for an
-  // answer we already have. Measured over two days, that wasted lap fired on 5 of 16 gate failures,
-  // each costing two finders, a judge and a verdict before reaching the gate it was always going to
-  // reach. Go straight back to the gate instead, which is the only stage whose answer can change.
+  // answer we already have. Return directly to the gate, the only stage whose answer can change.
   //
   // This cannot spin: an identical failure summary trips the `seen` check above into
   // `not-converging`, and a differing one still burns a cycle from the same budget.

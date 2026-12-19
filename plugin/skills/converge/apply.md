@@ -22,7 +22,7 @@ Address each finding in order. For each one:
 
 **Never widen the branch to apply a finding.** Before your first edit, run `git -C <worktree> diff --name-only <base>...HEAD` and see which parts of the repo the branch actually changes. A fix that would create or edit a file under a sibling deliverable it does not cover — the other platform's app directory, another service, another package — is a scope decision belonging to whoever owns the branch, not a fix. **Stop and ask; do not apply it.** A finding that hands you a complete implementation for the other platform is exactly this case: being told precisely what to write is not authority to widen the branch.
 
-This is the one skip a reviewer will not catch afterwards. Such code is usually correct in itself, so a later pass reads it and finds nothing wrong — only its placement is wrong, and nothing downstream checks placement. A run once wrote four Kotlin files into an iOS-only pull request this way, tests and all.
+This is the one skip a reviewer will not catch afterwards. Such code is usually correct in itself, so a later pass reads it and finds nothing wrong — only its placement is wrong, and nothing downstream checks placement.
 
 **Do not push. Do not run the full gate.** The caller does both.
 
@@ -41,7 +41,7 @@ Two things override this, and only these two:
 
 ## Never poll a build you started
 
-A build you put in the background and then watch with `echo waiting`, `tail -N`, or a `sleep` loop costs a **full API round trip per poll**, each one carrying your entire context. This is not a small overhead. Measured on a real run: one fixer made 343 `echo waiting` calls and about 150 `tail` calls to show for 10 edits, spending roughly 50 million tokens on the word "waiting" — 85% of everything it did.
+A build you put in the background and then watch with `echo waiting`, `tail -N`, or a `sleep` loop costs a **full API round trip per poll**, each one carrying your entire context.
 
 The sin is the **polling**, not the backgrounding. Both ways of waiting are free if you use them properly, and which one is correct depends only on how long the command can run:
 
