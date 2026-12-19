@@ -318,7 +318,9 @@ from pullman import actions
 from pathlib import Path
 
 class Sess:
-    def __init__(self, pr, kind): self.pr, self.kind = pr, kind
+    def __init__(self, pr, kind):
+        self.pr, self.kind = pr, kind
+        self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class FakeEngine:
     def __init__(self, kinds=(), other=()):
@@ -874,7 +876,9 @@ from pullman import actions
 from pathlib import Path
 
 class Sess:
-    def __init__(self, pr, kind): self.pr, self.kind = pr, kind
+    def __init__(self, pr, kind):
+        self.pr, self.kind = pr, kind
+        self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class Fake:
     def __init__(self, kinds=(), screen=''):
@@ -973,7 +977,9 @@ from pullman import actions, workflow
 from pathlib import Path
 
 class Sess:
-    def __init__(self, pr, kind): self.pr, self.kind = pr, kind
+    def __init__(self, pr, kind):
+        self.pr, self.kind = pr, kind
+        self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class Fake:
     def available(self): return True
@@ -2088,6 +2094,7 @@ class Engine:
     def live(self):
         return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
     def launched(self, name): return (d, pid[name])
+    def exists(self, name): return name in self.alive
     def kill(self, name): self.alive.remove(name)
 class Drivers:
     def __init__(self): self.alive = ['rocket-pr-909-converge', 'rocket-pr-910-review']

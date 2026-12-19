@@ -82,6 +82,8 @@ class Recorder(backends.PoolPolicy):
         self._live, self.killed = live, []
     def live(self):
         return self._live
+    def exists(self, name):
+        return False
     def kill(self, name):
         self.killed.append(name)
 
