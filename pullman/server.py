@@ -1499,7 +1499,8 @@ in <code>{path}</code>.</p></main>
                 HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
             )
             return
-        project = project_name(board.cfg.repo, board.cfg.repo_root)
+        github = board.cfg.github
+        project = project_name(github.repo if github else None, board.cfg.repo_root)
         commits = branch_history(board.cfg.repo_root, pull, project=project)
         self._json(HTTPStatus.OK, {"commits": commits, "limit": HISTORY_LIMIT})
 

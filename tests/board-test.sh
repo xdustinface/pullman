@@ -6957,8 +6957,9 @@ H_ODD=$(git -C "$HREPO" rev-parse HEAD)
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" "$H_SECOND" "$H_TRUNK" "$H_ODD" <<'PY' 2>&1
 import sys
 import types
+from pathlib import Path
 
-from pullman import commits, server
+from pullman import commits, config, server
 from pullman.commits import area_of, branch_history, commit_files
 
 repo, local, pushed, second, trunk, odd = sys.argv[1:7]
@@ -7033,13 +7034,13 @@ if any("show" in argv for argv in ran):
     bad.append("a commit outside the pull request reached `git show`")
 ran.clear()
 
-def ask(query, known=True):
+def ask(query, known=True, route=server.BoardHandler._pr_commit, toml=b""):
     answers = []
-    board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=repo), pull=lambda n: pull if known else None)
+    board = types.SimpleNamespace(cfg=config.parse(toml, None, Path(repo)), pull=lambda n: pull if known else None)
     h = types.SimpleNamespace(server=types.SimpleNamespace(board=board))
     h._json = lambda status, body: answers.append((int(status), body))
     h._error = lambda status, msg: answers.append((int(status), msg))
-    server.BoardHandler._pr_commit(h, query)
+    route(h, query)
     return answers[0]
 
 for sha in ("-n1", "--output=x", "HEAD", local[:39], local.upper(), local + ";rm", ""):
@@ -7052,6 +7053,11 @@ if status != 200 or [f["path"] for f in body["files"]] != ["README.md", "crates/
     bad.append(f"the route answered {status} {body}")
 if ask({"number": ["5"], "sha": [trunk]})[0] != 404 or ask({"number": ["9"], "sha": [local]}, known=False)[0] != 404:
     bad.append("the route read a commit of the trunk, or one of a pull request the board does not hold")
+# The repo's name comes from `[github]`, or else from its folder, here `history`.
+for toml, areas in ((b'[github]\nrepo = "acme/rocket"', ["api", "", "docs"]), (b"", ["rocket-api", "", "docs"])):
+    status, body = ask({"number": ["5"]}, route=server.BoardHandler._pr_commits, toml=toml)
+    if status != 200 or body["limit"] != 100 or [c["sha"] for c in body["commits"]] != [c["sha"] for c in got] or body["commits"][-1]["areas"] != areas:
+        bad.append(f"the list's route answered {status} {body} with the config {toml}")
 if bad:
     sys.exit("; ".join(bad))
 print("ok")
