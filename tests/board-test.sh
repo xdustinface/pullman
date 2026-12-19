@@ -5590,12 +5590,14 @@ cards = [{"id": work.pr, "session": work.name}, {"id": "ffffffffffff", "session"
 def worktree(verdict):
     return [{"path": str(tree), "branch": "feat/plan", "tree_hash": "t1", "verdict": verdict,
              "verdict_detail": "the `lint` gate exited 1"}]
-def waits(cards, worktrees, by_pr, answered_at=0):
-    return workflow_poll.work_waits(cards, worktrees, by_pr, {work.pr: {"answered_at": answered_at}})
+def waits(cards, worktrees, by_pr, answered_at=0, working=()):
+    return workflow_poll.work_waits(cards, worktrees, by_pr, {work.pr: {"answered_at": answered_at}}, set(working))
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/plan\ntopic=t\n")
 stamp("awaiting-approval")
 if waits(cards, worktree("verified"), {}) != {work.pr: {"plan": True}}:
     raise SystemExit("a /pr plan waiting for approval must reach its work card")
+if waits(cards, worktree("verified"), {}, working=[work.pr]):
+    raise SystemExit("a worktree's plan waits only once its session stops")
 stamp("awaiting-approval", updated_at="1970-01-01T00:08:20Z")
 failed = {work.pr: {"verdict": "failed", "detail": "the `lint` gate exited 1"}}
 for answered_at, want in [(400, {work.pr: {"plan": True}}), (600, failed)]:
@@ -5623,6 +5625,8 @@ def says(**fields):
 says(phase="awaiting-approval")
 if waits(cards, [], {}) != {work.pr: {"plan": True}}:
     raise SystemExit("a plan stamped before there is a worktree must reach the card")
+if waits(cards, [], {}, working=[work.pr]):
+    raise SystemExit("a stamped plan waits only once its session stops")
 if waits(cards, [], {}, 400) != {work.pr: {"plan": True}} or waits(cards, [], {}, 600):
     raise SystemExit("a stamped plan waits until the user answers, and again once stamped after that")
 says(phase="awaiting-approval", branch="feat/plan")
@@ -6440,7 +6444,7 @@ if "not been read" in judged["feat/plan"]["verdict_detail"]:
     bad.append("the work card's worktree was judged without its cleanliness")
 if labels.work_branch(idle) or labels.work_branch({"id": card["id"]}):
     bad.append("a card with no session must name no branch")
-if workflow_poll.work_waits(snap["todos"], snap["worktrees"], {}, {}):
+if workflow_poll.work_waits(snap["todos"], snap["worktrees"], {}, {}, set()):
     bad.append("an unverified worktree must put nothing on the card")
 if bad:
     sys.exit("; ".join(bad))
