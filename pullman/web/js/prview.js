@@ -315,12 +315,13 @@ function takePRSessions(found, askedAt) {
   const live = found[PRVIEW] || [];
   const started = live.filter(k => !PRVIEW_LIVE.includes(k));
   if (!started.length && live.length === PRVIEW_LIVE.length) return;
-  PRVIEW_LIVE = PRVIEW_LIVE.filter(k => live.includes(k)).concat(started);
   const shown = openSessionKind(PRVIEW);
   const kind = ["converge", shown].find(k => started.includes(k)) || started[0];
-  if (kind && (!live.includes(shown) || started.includes(shown)) && !sessionBoxInUse()) {
-    mountTerminal(prSessionName(PRVIEW, kind), true);
-  }
+  const attach = kind && (!live.includes(shown) || started.includes(shown));
+  // A selection only delays the attach: the next answer finds these kinds started again.
+  const wait = attach && selectionLive("#pv-term");
+  PRVIEW_LIVE = PRVIEW_LIVE.filter(k => live.includes(k)).concat(wait ? [] : started);
+  if (attach && !sessionBoxInUse()) mountTerminal(prSessionName(PRVIEW, kind), true);
   renderPRView();
 }
 

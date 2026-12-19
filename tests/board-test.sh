@@ -3655,8 +3655,9 @@ const check = (name, got, want) => {
   answer(main, {});
   const selection = selectionLive;
   selectionLive = within => within === "#pv-term";
-  check("but not while the reader selects text there", answer(main, { 7: ["converge"] }), "null converge");
+  check("but not while the reader selects text there", answer(main, { 7: ["converge"] }), "null ");
   selectionLive = selection;
+  check("and it is attached once the selection is gone", answer(main, { 7: ["converge"] }), `${converge} converge`);
   answer(main, {});
   AGENT_VIEW = { session: main };
   agentRenderHost = () => {};
