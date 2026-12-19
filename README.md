@@ -12,87 +12,108 @@
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
-  <a href="#work-and-agent-sessions">Work</a> ·
+  <a href="#work-and-agent-sessions">Agent sessions</a> ·
   <a href="#the-merge-queue">Merge queue</a> ·
+  <a href="#multiple-repositories">Multiple repositories</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
-  <a href="docs/faq.md">FAQ</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-Pullman coordinates coding agents working on the same GitHub repository. It runs locally alongside your checkout and connects each task to its agent session, Git branch, and pull requests.
+Pullman is a local dashboard for GitHub pull requests, Claude Code, and Codex. See which branches are ready for review, answer an agent’s question, and open the conversation that led to a change.
 
-Suppose you’re investigating why search is slow. You start with a question on the **Work** board. The investigation leads to two changes, one to paginate the API and another to update the client. Both pull requests appear on the original card, alongside the conversation that explains why you needed them.
+Each repository gets its own board. If you work across several, **Needs you** can collect questions, approvals, and pull requests ready to merge from all of them.
 
-In the **Merge queue**, each change has its own review, checks, and discussion. You can work through them yourself or ask an agent to review and fix a branch. An optional coordinator follows the queue as a whole, requests rebases when branches conflict, and suggests which changes to merge first.
-
-![Pullman opens a search pagination PR, shows the review conversation, checks and Rust diff, then switches to the Work tab.](assets/tour.gif)
+![Pullman opens PR #412 from the merge queue, follows the conversation and checks, browses changed files, shows a Rust diff, and switches to Work.](assets/tour.gif)
 
 <p align="center">
-  <em>The demo shows a pull request for paginated search, its checks and the patch, then the Work board.</em>
-  <a href="assets/board.png">View still image</a>
+  <em>From the merge queue to the code behind paginated search.</em><br>
+  <a href="assets/board.png">View a still image</a> ·
+  <a href="#try-the-demo">Try the demo locally</a>
 </p>
 
 ## Quick start
 
-On **macOS or Linux**, use Python 3.11+, Git, and the [GitHub CLI](https://cli.github.com/). The board uses the Python standard library. You can browse issues and review pull requests without installing an agent.
-
-Run these commands from a **trusted project checkout**. If the project already has a Pullman config, read it and the scripts it calls before starting the board. Some commands run on refresh. See [Reviewing outside contributions](docs/security.md#reviewing-outside-contributions) before checking out someone else's changes.
+On **macOS or Linux**, you need **Python 3.11+** and **Git**. The board runs from the clone with the Python standard library.
 
 ```bash
 git clone https://github.com/xdustinface/pullman.git ~/pullman
-python3 ~/pullman
 ```
 
-The first time, Pullman opens a short setup in your browser. It connects GitHub, lets you pick your repositories, finds or makes their checkouts, and offers to add a Claude or Codex account. It saves your settings under `~/.config/pullman/` and then opens the board. If the project already has a Pullman config, the board opens right away. To add a repository later, run `python3 ~/pullman setup`.
+### Try the demo
 
-Choose **Merge queue** and open a pull request to see its checks. Press `Ctrl+C` in the terminal to stop the board.
+Explore a fictional repository in your browser without a server, a GitHub login, or a coding agent.
 
-To try the demo after cloning, open `~/pullman/pullman/web/index.html` in your browser and append `?fixture=1` to the address. The demo uses fictional data and works without a server or GitHub login.
+```bash
+python3 -m webbrowser "file://$HOME/pullman/pullman/web/index.html?fixture=1"
+```
 
-For agent setup, see [Sessions](docs/getting-started.md#sessions) and [Pull request skills](docs/getting-started.md#pull-request-skills). The available actions depend on the agent and installed skills. There’s also an optional [desktop app](docs/getting-started.md#the-desktop-app).
+Open PR `#412` in the **Merge queue** to see the search pagination change from the tour. Under **Files changed**, switch between a unified and a split diff. The demo enables optional features so you can try them before configuring your board.
 
-## Issues and pull requests
+### Connect a GitHub repository
 
-The **Issues** tab shows which issues have work under way, which already have a pull request, and which are still open for someone to pick up. Group them by milestone, area, or priority. You can select several issues to update their labels, move them to a milestone, or add them to **Work** for later. Related issues can share one card and session, or you can create a separate card for each.
+Install the [GitHub CLI](https://cli.github.com/). Choose a **trusted checkout** and review its `.pullman.toml` and any scripts it calls before starting a board. Some commands run on refresh.
 
-The **Pull requests** tab lets you search across all authors, including merged and closed pull requests. Filter by author, label, draft status, review, or checks. A project can also define a [**To review** tab](docs/configuration.md#review) with its own rules for what belongs on your review list.
+```bash
+python3 ~/pullman setup
+```
 
-From an open pull request you can read the discussion, browse commits, compare files side by side or in a unified diff, and follow a review thread to the line it refers to. You can reply, resolve a thread, submit a review, or rerun a failed GitHub Actions job. Pullman uses the GitHub account signed in to `gh` for these actions.
+1. Sign in to GitHub if prompted, then choose your repositories and checkout folders. Pullman can clone a repository for you.
+2. Add a Claude Code or Codex account, or choose **Continue without one** to browse issues and review pull requests.
+3. Open your board and select a pull request to see its conversation, checks, and changed files.
+
+Setup saves personal settings under `~/.config/pullman/`. To reopen a board, run `python3 ~/pullman` from inside that project’s checkout. Press `Ctrl+C` in the terminal to stop the board.
+
+[Getting started](docs/getting-started.md) · [Install the `pullman` command](docs/getting-started.md#install) · [Desktop app](docs/getting-started.md#the-desktop-app) · [FAQ](docs/faq.md)
 
 ## Work and agent sessions
 
-**Work** keeps saved prompts and running sessions on the same board. Open a card to continue the conversation, answer a question, or inspect a command the agent wants to run. Sessions can open in an embedded terminal or in a conversation view with questions and approvals inline.
+A **Work** card links your original prompt to the conversation and the pull requests it produced. If an investigation into slow search leads to separate API and client changes, you can follow both branches from the same card.
 
-**Columns by** changes how the board groups your cards.
+- **Start from an issue.** Select issues in **Issues** and add them to **Work**. Give each its own card or group related issues into one conversation. You can also save a new prompt for later.
+- **Pick up a conversation.** In **Agent view**, read your messages and the agent’s answers. Expand a turn to inspect commands and edits, approve a request inline, or add a follow-up to **Up next**.
+- **Find the work again.** Use **Columns by** to group cards by stage, category, creation date, or when you last opened them. Press `/` in **Work** to search by prompt, last reply, or pull request.
 
-| View | What it shows |
-| --- | --- |
-| **Stage** | Planning, building, review, and merged work, with separate columns for research and unstarted tasks |
-| **Category** | Columns you name and describe, such as API, mobile, or documentation. Drag cards between them as the work changes. |
-| **Created** | Tasks grouped by when you added them |
-| **Last opened** | Recent conversations, including older tasks you’ve just returned to |
-
-Under **Cards show**, choose how much detail belongs on the board. A title and the last reply may be enough for research. For implementation work, you might also want the branch, linked pull requests, model, and the number of files the agent edited.
+For [agent sessions](docs/getting-started.md#sessions), install the Claude Code or Codex CLI and add an account in setup or **Settings → Accounts**. Pullman uses accounts you add there. The status bar shows the active account and its usage limits. Only the embedded terminal requires [zmx](https://github.com/neurosnap/zmx).
 
 ## The merge queue
 
-A queue card shows review status, checks, and whether the branch can merge cleanly. Those are separate questions. A change can pass CI while a reviewer is still waiting for a fix. Open **Checks** for individual jobs and links to their logs.
+**Needs you** shows where work is waiting for a decision. Open an item to answer a session’s question, inspect a command awaiting approval, or review a pull request that’s ready to merge.
 
-By default, Pullman uses GitHub checks on the current commit to sort changes into **Review** and **In progress**. A request for changes keeps a pull request in progress even when all its checks pass. A project can instead use [local test results](docs/configuration.md#gate), or add its own [steps](docs/configuration.md#githubsteps) to each card.
+Each pull request card tracks review, checks, and merge conflicts separately. By default, a reviewer’s request for changes keeps a branch in **In progress** even when CI is green. You can also use [local test results](docs/configuration.md#gate) or add [custom checks](docs/configuration.md#githubsteps).
 
-### Converge
+### Review a change
 
-[Converge](plugin/skills/converge/SKILL.md) is a review workflow for a single pull request. It runs in its own session so the agent that wrote the change can move on to other work. It reviews the branch, addresses findings, and reviews the updated code. Once the review passes, it runs the project’s checks. If it runs out of review cycles or needs a decision, the session reports what’s left to resolve.
+The **Pull requests** tab lets you search open, merged, and closed pull requests across all authors. A project can also define a [**To review** tab](docs/configuration.md#review).
 
-### Coordinator
+| In an open pull request | What you can do |
+| --- | --- |
+| **Conversation** | Use `n` and `p` to move between open threads. Follow a comment to the line it refers to, reply, or resolve it. |
+| **Checks** | Inspect individual jobs, open their logs, and rerun a failed GitHub Actions job. |
+| **Files changed** | Compare changes side by side or in one column. For a large diff, choose **Show it** to reveal the patch. |
 
-The optional [coordinator](docs/configuration.md#coordinator) follows several pull requests at once. The **Coordinated** column shows which ones it looks after. It can start Converge, ask a branch’s session to rebase after a conflict, and arrange another review of the rebased code. Move a card to **WIP** to leave it out of future passes.
+Reviews and replies use the GitHub account signed in to `gh`.
 
-The coordinator’s briefing lists what it did, what it needs from you, and which changes it suggests merging first. You can answer a question once or keep the answer as a standing instruction for similar cases. Automatic merging is off by default. When enabled, the coordinator merges one pull request at a time.
+### Optional automation
+
+[**Converge**](plugin/skills/converge/SKILL.md) reviews one branch in a separate agent session, fixes findings, and runs the project’s checks. If it needs a decision, you can return to the question from **Needs you**. See [pull request skills](docs/getting-started.md#pull-request-skills) for setup.
+
+The [**coordinator**](docs/configuration.md#coordinator) follows the branches in **Coordinated**, requests rebases, and suggests a merge order. Move a card to **WIP** to leave it out of future passes. Automatic merging is off by default. The coordinator can still start sessions, so [review outside contributions safely](docs/security.md#reviewing-outside-contributions) before checking out a contributor’s branch.
+
+## Multiple repositories
+
+The optional [multi-repository host](docs/getting-started.md#every-repo-on-one-page) puts your boards in one window. This preview needs **Rust** and a Pullman clone. It builds on first use and starts the boards shown on the tab bar.
+
+```bash
+python3 ~/pullman host
+```
+
+Drag tabs to reorder repositories. Each tab keeps your place, even if you leave a diff open while you answer a question elsewhere. Switch **Needs you** between the current repository and all repositories, or choose a destination repo when creating new work.
+
+The host [shares settings](docs/configuration.md#settings-every-repo-shares) such as the default model, editor, and keyboard shortcuts. Each board keeps its own theme, permission prompts, and coordinator settings.
 
 ## Project settings
 
-Pullman reads `.pullman.toml` from the main checkout. You can share that file with the project and keep [personal overrides](docs/configuration.md#where-the-file-lives) in `~/.config/pullman/`. Themes, keyboard shortcuts, and the default model are available in **Settings**.
+Pullman reads `.pullman.toml` from the main checkout. You can share that file with the project and keep [personal overrides](docs/configuration.md#where-the-file-lives) in `~/.config/pullman/`.
 
 For example, this adds a **Docs** step to each pull request card, using the result of an existing GitHub check named `Build documentation`.
 
@@ -112,6 +133,6 @@ Pullman listens on `127.0.0.1`. Keep the launch URL private and read a project�
 
 ## Contributing
 
-Try the demo, [explore the architecture](docs/architecture.md), or [run the tests](CONTRIBUTING.md#tests). The [contributor guide](CONTRIBUTING.md) covers setup, pull requests, and how to [record a fresh tour](CONTRIBUTING.md#refresh-the-readme-tour).
+[Explore the architecture](docs/architecture.md) or [run the tests](CONTRIBUTING.md#tests). The [contributor guide](CONTRIBUTING.md) covers setup, pull requests, and how to [record a fresh tour](CONTRIBUTING.md#refresh-the-readme-tour).
 
 [Changelog](CHANGELOG.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Apache License 2.0](LICENSE)
