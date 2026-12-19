@@ -2013,7 +2013,8 @@ function labelViewSwitch(fixed) {
   const view = AGENT_SESSIONS[session] ? "terminal" : "agent";
   b.dataset.session = session;
   b.dataset.view = view;
-  b.textContent = view === "agent" ? "Open in agent view" : "Open in terminal";
+  el("pv-current").textContent = view === "agent" ? "Terminal" : "Agent";
+  b.textContent = view === "agent" ? "Agent" : "Terminal";
   b.title = "Ends this view's process and resumes the same conversation in the other view";
 }
 

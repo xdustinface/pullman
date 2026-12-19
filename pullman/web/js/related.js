@@ -1,0 +1,167 @@
+"use strict";
+
+// Related work sits beside the whole view, outside the panes a tab or terminal replaces.
+// Keep the same width when following a link in either direction.
+let RELATED_FOLDED = innerWidth <= 900;
+let RELATED = null;
+
+function relatedPRs(card) {
+  const prs = new Map(((WORK_CARDS[card.id] || {}).prs || []).map(p => [String(p.number), p]));
+  for (const number of workPRs(card.id)) {
+    const pr = prByNumber(number);
+    if (pr && !prs.has(number)) prs.set(number, { number, title: pr.title, state: pullState(pr) });
+  }
+  return [...prs.values()];
+}
+
+function relatedWork(number) {
+  return (STATE?.todos || []).filter(t => t.session && !ENDING_WORK.has(t.id)
+    && relatedPRs(t).some(p => String(p.number) === String(number)));
+}
+
+function relatedRow(tag, attrs, icon, short, title, tone, status) {
+  const label = esc(title + " · " + unesc(status.replace(/<[^>]+>/g, "")));
+  const hint = tag === "button" ? ` title="${label}"` : "";
+  const body = RELATED_FOLDED ? `<span>${esc(short)}</span>`
+    : `<span>${esc(title)}<small>${status}</small></span>${CHEVRON_ICON}`;
+  return `<${tag} class="relrow rel-${tone}" ${attrs}${hint} aria-label="${label}">${icon}${body}</${tag}>`;
+}
+
+function relatedLink(p) {
+  const [tone, status] = p.state === "merged" ? ["merged", "Merged"]
+    : p.state === "closed" ? ["idle", "Closed"] : workPRStatus(p);
+  const title = `#${p.number} ${bareTitle(p.title || "")}`.trim();
+  return relatedRow("a", workPRLink(p), refIcon(p.state), `#${p.number}`, title, tone, esc(status));
+}
+
+function relatedSession(t) {
+  const { word, tone } = workState(t), title = cardName(t);
+  const short = title.replace(/^[/$]\S+\s+/, "").split(/\s+/).slice(0, 2).join(" ");
+  const attrs = `data-todo="opensession" data-id="${esc(t.id)}"`;
+  return relatedRow("button", attrs, pvIcon(PR_TABS[1][2]), short, title, tone === "run" ? "ok" : tone, word);
+}
+
+function relatedArtifacts({ cards, numbers, files }) {
+  const rows = new Map();
+  const add = (path, source) => {
+    if (rows.has(path)) return;
+    rows.set(path, `<button class="relrow relfile" data-file="${esc(path)}" title="${esc(path)}">${chipIcon(path)}
+      <span>${esc(fileLabel(path))}<small>${esc(source)}</small></span>${CHEVRON_ICON}</button>`);
+  };
+  for (const f of files) {
+    const source = f.work && cards.find(t => t.id === f.work);
+    const origin = f.pr ? `PR #${f.pr}` : source && cards.length > 1 ? cardName(source) : "";
+    const speaker = f.role === "user" ? "Your upload" : "Agent reply";
+    add(f.path, origin ? `${origin} · ${speaker}` : speaker);
+  }
+  for (const t of cards) {
+    for (const { path } of attachedIn(t.prompt || "")) add(path, "Your upload");
+  }
+  for (const number of numbers) {
+    for (const c of prByNumber(number)?.check_list || []) {
+      if (c.state !== "failed" || !safeHref(c.url)) continue;
+      rows.set(c.url, extLink(c.url, 'class="relrow relfile rel-bad"',
+        `${CHIP_FILE_SVG}<span>${esc(checkLabel(c))}<small>#${number} · Failed check log ↗</small></span>`));
+    }
+  }
+  return [...rows.values()];
+}
+
+function relatedGroup(key, label, rows) {
+  if (!rows.length) return "";
+  if (RELATED_FOLDED && key === "links") return rows.join("");
+  const rail = RELATED_FOLDED && key === "files";
+  const open = rail ? !!RELATED.peek : !RELATED.closed.has(key);
+  const head = rail ? CHIP_FILE_SVG : CHEVRON_ICON + label;
+  return `<section><button class="relhead" data-rel="${key}" aria-label="${label} (${rows.length})" aria-expanded="${open}">
+    ${head}<span class="pvcount">${rows.length}</span></button>
+    <div class="rellist" ${open ? "" : "hidden"}>${rows.join("")}</div></section>`;
+}
+
+function drawRelated() {
+  const box = el("pv-related"), toggle = el("pv-fold");
+  if (!RELATED) { box.hidden = toggle.hidden = true; return; }
+  const { pulls, cards } = RELATED;
+  const links = pulls ? pulls.map(relatedLink) : cards.map(relatedSession);
+  const files = relatedArtifacts(RELATED);
+  box.hidden = toggle.hidden = !links.length && !files.length;
+  box.classList.toggle("folded", RELATED_FOLDED);
+  toggle.setAttribute("aria-expanded", String(!RELATED_FOLDED));
+  el("pv-fold-label").textContent = RELATED_FOLDED ? "Expand" : "Fold";
+  patchHTML(box, relatedGroup("links", pulls ? "Pull requests" : "Work sessions", links)
+    + relatedGroup("files", "Artifacts", files));
+}
+
+// Query only the current view and its direct neighbours. The workflow poll also
+// ticks when no card changes, so a new reply can add a file without a status change.
+async function refreshArtifacts() {
+  const view = RELATED;
+  if (!view || FIXTURE || document.hidden || view.busy || performance.now() < view.next) return;
+  view.busy = true;
+  try {
+    const res = await fetchWithin(`${API}artifacts?${view.query}`, { cache: "no-store" }, POLL_TIMEOUT_MS);
+    if (!res.ok) return;
+    const body = await res.json();
+    if (view !== RELATED || !Array.isArray(body.files)) return;
+    view.files = body.files;
+    drawRelated();
+  } catch (err) { /* Keep the last list until the next poll. */ }
+  finally { view.busy = false; view.next = performance.now() + 10000; }
+}
+
+function renderRelated(work, card) {
+  if (work && !card) { RELATED = null; drawRelated(); return; }
+  const pulls = work ? relatedPRs(card) : null;
+  const cards = work ? [card] : relatedWork(PRVIEW);
+  const numbers = pulls ? pulls.map(p => p.number) : [PRVIEW];
+  const query = new URLSearchParams();
+  for (const t of cards) query.append("work", t.id);
+  for (const number of numbers) query.append("pr", number);
+  const key = PRVIEW + "?" + query;
+  if (RELATED?.key !== key) {
+    const same = RELATED?.view === PRVIEW;
+    RELATED = { key, query, view: PRVIEW, closed: same ? RELATED.closed : new Set(), files: [], next: 0 };
+    el("pv-related").scrollTop = 0;
+  }
+  Object.assign(RELATED, { pulls, cards, numbers });
+  drawRelated();
+  refreshArtifacts();
+}
+
+el("pv-fold").addEventListener("click", () => {
+  if (!RELATED) return;
+  RELATED_FOLDED = !RELATED_FOLDED;
+  RELATED.peek = false;
+  drawRelated();
+});
+
+el("pv-related").addEventListener("click", async ev => {
+  const group = ev.target.closest("[data-rel]")?.dataset.rel;
+  if (group) {
+    if (RELATED_FOLDED) RELATED.peek = !RELATED.peek;
+    else if (!RELATED.closed.delete(group)) RELATED.closed.add(group);
+    drawRelated();
+    return;
+  }
+  const node = ev.target.closest("button[data-file]");
+  if (!node) return;
+  const path = node.dataset.file;
+  if (!DROP_PATH_RE.test(path) && desktopCan("reveal")) { revealPath(path); return; }
+  const view = RELATED;
+  const look = await fileLook(path);
+  if (view !== RELATED || !node.isConnected || node.dataset.file !== path) return;
+  const dialog = el("pv-preview");
+  dialog.querySelector(".filepeek").innerHTML = peekHTML(path, look, false);
+  if (!dialog.open) dialog.showModal();
+});
+
+function closeRelatedFiles() {
+  if (!RELATED?.peek) return false;
+  RELATED.peek = false;
+  drawRelated();
+  return true;
+}
+
+document.addEventListener("click", ev => {
+  if (RELATED?.peek && !el("pv-related").contains(ev.target)) closeRelatedFiles();
+});

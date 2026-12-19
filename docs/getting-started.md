@@ -131,7 +131,15 @@ In Terminal view, zmx keeps the session alive when you close the board. The term
 
 By default a session starts with Claude's normal permission prompts: it asks before it runs a command or changes a file. **Permission prompts** in Settings switches that off or on for the sessions this board starts next. Read [Security](security.md#claude-sessions) before you switch prompts off.
 
-**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Open in terminal** or **Open in agent view** in the view's top bar moves it to the other one on the same conversation. The ask session follows the setting too. The coordinator and the trunk-red lead always run in a terminal.
+**Session view** in Settings, under Sessions, chooses how the sessions started next show. **Terminal**, the default, shows the agent's own terminal. **Agent view** has the board run the agent through its programmatic interface and draw the conversation on the page, with each approval and question as buttons. A session already running keeps the view it started in, and **Terminal** or **Agent** in the view's top bar moves it to the other one on the same conversation. The ask session follows the setting too. The coordinator and the trunk-red lead always run in a terminal.
+
+### Related work and artifacts
+
+Open a work session to see the pull requests it opened in the right panel. Open a pull request to see the work sessions linked to it. Choose **Fold** to keep the PR numbers or short session names in reach while you read. On narrow screens the panel starts folded. Empty sections stay hidden.
+
+**Artifacts** collects uploads, local files such as reports and images linked in agent replies, and links to failed checks. Select an upload to preview it. Selecting a local file reveals it on supported desktops or shows its path in the browser.
+
+The trash button in a work session removes the saved card after confirmation. A running session keeps running.
 
 ## Turn on more
 

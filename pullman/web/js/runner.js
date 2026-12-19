@@ -473,6 +473,11 @@ function closeInnermostView(escape) {
 }
 
 document.addEventListener("keydown", ev => {
+  if (el("pv-preview").open) {
+    if (shortcutIs("close", ev)) { ev.preventDefault(); el("pv-preview").close(); }
+    return;
+  }
+  if (ev.key === "Escape" && closeRelatedFiles()) return;
   if (ev.key === "Escape" && ev.target && (ev.target.id === "mqq" || ev.target.id === "rq") && ev.target.value) {
     ev.target.value = "";
     renderMergeQueue();

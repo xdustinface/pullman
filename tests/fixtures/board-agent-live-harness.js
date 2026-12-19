@@ -201,7 +201,7 @@ agentEvents = list => { draws++; drawEvents(list); };
   labelViewSwitch(false);
   const button = el("pv-switch");
   check("the header offers the terminal for a session in the agent view", !button.hidden
-    && button.textContent === "Open in terminal" && button.dataset.view === "terminal", [button.hidden, button.textContent]);
+    && button.textContent === "Terminal" && el("pv-current").textContent === "Agent" && button.dataset.view === "terminal", [button.hidden, button.textContent]);
   const mounted = [];
   const mountReal = mountTerminal;
   mountTerminal = (name, force) => mounted.push([name, force]);
@@ -218,7 +218,7 @@ agentEvents = list => { draws++; drawEvents(list); };
     === '[["move","terminal",false],["move","terminal",true]]', posts);
   check("the moved session is shown in the terminal, and the header offers the agent view back",
     JSON.stringify(mounted) === '[["rocket-pr-7",true]]' && !AGENT_SESSIONS["rocket-pr-7"]
-    && button.textContent === "Open in agent view" && button.dataset.view === "agent", [mounted, button.textContent]);
+    && button.textContent === "Agent" && el("pv-current").textContent === "Terminal" && button.dataset.view === "agent", [mounted, button.textContent]);
   check("only the move that went through refreshes the session lists at once",
     JSON.stringify(refreshed) === '["state","workflow"]', refreshed);
   mountTerminal = mountReal;

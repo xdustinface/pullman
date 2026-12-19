@@ -367,6 +367,7 @@ function openWorkSession(session) {
   // The coordinator shows its briefing, and its terminal only once asked for.
   if (isCoordSession(session) && !COORD_TERM) { closeTerminal(); return; }
   mountTerminal(session, true);
+  labelViewSwitch(isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session);
 }
 
 /* Put the compose sheet back to writing a new prompt. Called from every path that
