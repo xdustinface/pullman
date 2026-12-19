@@ -244,12 +244,19 @@ def _todo_start(
     try:
         if google and drivers is None:
             raise ActionError("Google Antigravity requires Agent view", 409)
+        if google and engine.exists(name) and engine.exited(name):
+            # One view per session: an ended terminal still holds the name.
+            engine.kill_and_wait(name)
         if opens_in_driver(name, False, engine, drivers, require_driver=google):
             started = drivers.running(name) is None
             if started:
                 model = item.get("model")
                 launch = plan_launch(item["id"], "work", home, fresh, model=model, prompt=prompt)
                 launch_driver(drivers, keep_settings(launch, drivers) if resuming else launch)
+        elif google:
+            # A terminal still runs under this name, with the agent the card had before.
+            engine.touch(name)
+            started = False
         else:
             refuse_without_terminals(engine)
             work_command, work_home, record = _launch_command(

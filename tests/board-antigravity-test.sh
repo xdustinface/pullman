@@ -178,7 +178,7 @@ if PYTHONPATH="$BOARD" GEMINI_API_KEY=unused GOOGLE_API_KEY=unused AGY_ADC_AUTH=
 import os, time
 from pathlib import Path
 from unittest.mock import patch
-from pullman import accounts, agents, sessions, settings, state, todos, workflow, work_facts
+from pullman import accounts, agents, backends, sessions, settings, state, todos, workflow, work_facts
 from pullman.accounts import sign_ins
 from pullman.accounts.antigravity import usage_of
 from pullman.actions import whats_left, work
@@ -278,6 +278,23 @@ with patch.object(todos, "main_checkout", return_value=home):
     assert workflow.claude_id(item["id"], "work") == "antigravity:conv-18"
     assert not work_facts.read([item])[item["id"]]["gone"]
     board.end(name)
+    # A terminal the card ran in before gives way once it ended, and is attached to while it runs.
+    class Terminal(backends.PoolPolicy):
+        def __init__(self, ended): self.held, self.ended, self.touched = True, ended, False
+        def available(self): return True
+        def exists(self, _name): return self.held
+        def exited(self, _name): return self.ended
+        def kill(self, _name): self.held = False
+        def touch(self, _name): self.touched = True
+    for ended, answer in [(True, "brought back"), (False, "already running")]:
+        terminal = Terminal(ended)
+        with patch.object(backends, "current", return_value=terminal):
+            assert start("resume").startswith(answer)
+            assert terminal.held != ended and terminal.touched != ended
+            assert (board.running(name) is not None) == ended
+            if ended:
+                until(lambda: board.get(name).state() == "idle")
+            board.end(name)
 (home/"agy-login").write_text("other@example.com")
 assert accounts.check(account).state == accounts.SIGNED_OUT
 try:
