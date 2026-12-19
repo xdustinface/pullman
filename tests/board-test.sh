@@ -4163,6 +4163,60 @@ timeout true true" ]; then
 else
     fail "launch splash: $OUT"
 fi
+OUT=$(page_js - --search 'b/rocket/?launch=1' 2>&1 <<'JS'
+const { setImmediate } = require("timers");
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const box = el("boot");
+const state = makeFixture(false);
+let timers, status, visit;
+setTimeout = (fn, ms) => { timers.push({ fn, ms }); };
+performance = { now: () => 0, getEntriesByType: () => [{ type: visit }] };
+refreshWorkflow = () => {};
+fetchWithin = async () => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => state });
+const launch = (search, type = "navigate", answer = 200) => {
+  timers = []; visit = type; status = answer;
+  STATE = CONTENT_VERSION = null;
+  SPLASH_HELD = Promise.resolve();
+  box.hidden = false;
+  location.href = `http://127.0.0.1:8000/b/rocket/${search}`;
+  showLaunch();
+};
+const held = () => timers.filter(t => t.ms === SPLASH_MIN_MS);
+const report = name => console.log(name, held().length, box.hidden, !!STATE);
+(async () => {
+  launch("?launch=1");
+  let done = pollOnce();
+  await settle();
+  report("quick");
+  held()[0].fn();
+  await done;
+  report("lifted");
+  launch("?launch=1");
+  held()[0].fn();
+  await pollOnce();
+  report("slow");
+  launch("?launch=1", "reload");
+  await pollOnce();
+  report("started by the host");
+  launch("");
+  await pollOnce();
+  report("tab");
+  launch("?launch=1", "navigate", 401);
+  await pollOnce();
+  report(`error ${box.textContent.includes("token")}`);
+})();
+JS
+)
+if [ "$OUT" = "quick 1 false false
+lifted 1 true true
+slow 1 true true
+started by the host 0 true true
+tab 0 true true
+error true 1 false false" ]; then
+    pass "a quick launch keeps the splash for its minimum, and a slow one, a board the host started, a tab and an error wait for nothing"
+else
+    fail "splash minimum: $OUT"
+fi
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 setInterval = () => 0;
 readBoards = readAccounts = readMachine = () => {};

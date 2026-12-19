@@ -57,6 +57,11 @@ async function waitForBoard(box, name) {
   box.textContent = `${startTimedOut(name)} Reload to try again.`;
 }
 
+/* How long the full splash stays up at least, one beat of the fan, so a quick launch
+   does not flash it. The first snapshot waits for `SPLASH_HELD` before it is drawn. */
+const SPLASH_MIN_MS = FAN_MS / 3;
+let SPLASH_HELD = Promise.resolve();
+
 function showLaunch() {
   const box = document.getElementById("boot");
   const url = new URL(location.href);
@@ -67,6 +72,9 @@ function showLaunch() {
   if (box.hasAttribute("data-starting")) {
     waitForBoard(box, name);
   } else if (home) {
+    // After a reload, the host's page has already shown the splash while the board started.
+    const [visit] = performance.getEntriesByType("navigation");
+    if (!visit || visit.type !== "reload") SPLASH_HELD = new Promise(resolve => setTimeout(resolve, SPLASH_MIN_MS));
     url.searchParams.delete("launch");
     history.replaceState(history.state, "", url);
   }
