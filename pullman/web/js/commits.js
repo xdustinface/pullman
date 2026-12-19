@@ -307,7 +307,7 @@ function drawCommits() {
   const next = shown[at + 1];
   const entry = c && COMMIT_FILES.get(c.sha);
   const drawn = c ? JSON.stringify([c.sha, FILES_UI.mode, !entry || entry.loading ? "wait" : entry.error || "read", next && next.sha,
-    shown.length, list.length, ...COMMITS_UI.fold, ...COMMITS_UI.shown]) : "";
+    next && commitWho(next, facts.get(next.sha)), shown.length, list.length, ...COMMITS_UI.fold, ...COMMITS_UI.shown]) : "";
   if (drawn !== COMMITS_UI.drawn) {
     el("cm-diffs").innerHTML = c ? commitDiffs(c, next, facts) : "";
     COMMITS_UI.drawn = drawn;

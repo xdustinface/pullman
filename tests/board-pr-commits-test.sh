@@ -367,12 +367,18 @@ commitAct({ cm: "show", path: "src/f2.rs" });
 console.log("shown", (diffs().match(/class="pvdiff /g) || []).length);
 console.log("cut list", [12, 40].map(n => commitDiffs({ ...c, files: n }, null, new Map()).match(/class="cmend">([^<]*)/)[1]).join(" | "));
 // A redraw that changes nothing leaves the diffs as they are, so a selection in them survives.
-let wrote = 0;
-Object.defineProperty(el("cm-diffs"), "innerHTML", { configurable: true, get: () => "", set: () => { wrote++; } });
+let wrote = 0, last = "";
+Object.defineProperty(el("cm-diffs"), "innerHTML", { configurable: true, get: () => "", set: html => { wrote++; last = html; } });
 drawCommits();
-PR_CONV.set("412", { head: "", at: Date.now(), busy: false, data: { timeline: [{ kind: "commit", sha, author: "octo", checks: "running" }] } });
-drawCommits();
+const known = timeline => {
+  PR_CONV.set("412", { head: "", at: Date.now(), busy: false, data: { timeline } });
+  drawCommits();
+};
+const fact = { kind: "commit", sha, author: "octo", checks: "running" };
+known([fact]);
 console.log("quiet", wrote, /Checks in progress/.test(el("cm-rows").innerHTML));
+known([fact, { ...fact, sha: "b".repeat(40) }]);
+console.log("older author", wrote, /class="cmnext"[^]*octo/.test(last));
 commitAct({ cm: "pick", sha: "b".repeat(40) });
 const merged = el("cm-rows").innerHTML.replace(/<[^>]*>/g, " ");
 console.log("merges", wrote, /2 commits merged in/.test(merged), /a merge/.test(merged), /Brings in 2 commits merged in\./.test(el("cm-card").innerHTML), /Settled by hand/.test(el("cm-card").innerHTML));
@@ -397,7 +403,8 @@ expect "large true 11 true" "a large diff waits to be asked for, and a deleted f
 expect "shown 12" "and shows when asked"
 expect "cut list The first commit of this branch. | The first 12 of 40 files are listed." "a commit with more files than are listed says so after them"
 expect "quiet 0 true" "a redraw leaves unchanged diffs alone, while the list takes on new checks"
-expect "merges 1 true true true false" "a merge from another branch says how many commits it merged in, and one that settled nothing lists no files"
+expect "older author 1 true" "and the button to the older commit takes on its author's login"
+expect "merges 2 true true true false" "a merge from another branch says how many commits it merged in, and one that settled nothing lists no files"
 expect "copied aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa as aaaaaaa 51" "the hash button copies the whole hash"
 
 section "where the tab is wired"
