@@ -31,7 +31,7 @@ python3 ~/src/pullman            # the clone's root __main__.py
 
 `python3 -m pip install -e .` installs the `pullman` command from the clone, and `python3 -m pullman` then works from anywhere. The board reads the project's `.pullman.toml`, or `~/.config/pullman/<repo>.toml` for a project that keeps no file of its own. [`pullman/board.example.toml`](pullman/board.example.toml) lists every key.
 
-`?fixture=1` on the page URL loads made-up demo data, so the page also opens straight from disk without a server.
+`?fixture=1` on the page URL loads made-up demo data, so the page also opens straight from disk without a server. Open it from disk to see the demo's changed pictures. They are `data:` URLs, which the Content-Security-Policy of a served page blocks.
 
 ### Refresh the README tour
 
