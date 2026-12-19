@@ -217,15 +217,15 @@ Success is `200` with:
 {"ok": true, "message": "converge on #412", "session": "rocket-pr-412-converge"}
 ```
 
-A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except a `409` for a zmx failure. That one can come after the session was restarted and its review verdict cleared.
+A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for two kinds of `409`. A zmx failure can come after the session was restarted and its review verdict cleared. A `text` that did not reach a running terminal session may still sit in its input box.
 
 | Status | Why |
 |--------|-----|
-| `400` | `pr` is not a number, `action` is unknown, or the body is not a JSON object |
+| `400` | `pr` is not a number, `action` is unknown, the body is not a JSON object, `text`, `model`, `mode` or `new` is sent with an action that types its own command, `new` is sent with anything but `open`, `model` is not one the board knows, or `mode` is not an object of strings or not a mode the agent has |
 | `401` | The token is missing or wrong |
 | `403` | The `Host`, `Content-Type` or `Origin` is not acceptable |
 | `404` | The config gives the action no command |
-| `409` | The board will not do it now. The `error` says why: zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, zmx failed, or the session is busy (with `retry`) |
+| `409` | The board will not do it now. The `error` says why: zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, `model` belongs to another agent than the conversation's, `text` did not reach the running terminal session, zmx failed, or the session is busy (with `retry`) |
 | `500` | The board hit an error of its own |
 
 ## Session environment
