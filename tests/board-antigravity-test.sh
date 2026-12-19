@@ -208,6 +208,14 @@ assert account.email == "demo@example.com"
 usage = accounts.check(account).usage
 assert len(usage.limits) == 1 and usage.limits[0].used_percentage == 25
 assert usage.limits[0].resets_at > 0
+for code, expected, error in [
+    ("1", accounts.SIGNED_OUT, "Link your Google account again in Settings."),
+    ("3", accounts.UNKNOWN, "agy login --status failed with exit status 3. "
+        "Check your Antigravity CLI installation."),
+]:
+    with patch.dict(os.environ, AGY_STATUS=code):
+        report = accounts.check(account)
+        assert (report.state, report.error) == (expected, error), report
 try:
     accounts.add(key, lambda *_: None)
     raise AssertionError("duplicate account")

@@ -4,6 +4,7 @@ set -eu
 [ -z "${GEMINI_API_KEY:-}${GOOGLE_API_KEY:-}${AGY_ADC_AUTH:-}" ] || exit 3
 case "$*" in
     "login --status")
+        [ -z "${AGY_STATUS:-}" ] || exit "$AGY_STATUS"
         [ -f "$HOME/agy-login" ] || { echo "Error: not signed in" >&2; exit 1; }
         echo "Signed in as $(cat "$HOME/agy-login") (Google OAuth)."
         ;;

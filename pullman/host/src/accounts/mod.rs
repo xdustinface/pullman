@@ -595,7 +595,8 @@ done
         let agy = scratch.dir.join("bin/agy");
         fs::write(&agy, r#"#!/bin/sh
 case "$*" in
-"login --status") echo "Signed in as $(cat "$HOME/email") (Google OAuth)." ;;
+"login --status") [ -f "$HOME/exit" ] && exit "$(cat "$HOME/exit")"
+  echo "Signed in as $(cat "$HOME/email") (Google OAuth)." ;;
 "usage --json") echo '{"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.7,"reset_time":"2026-12-20T00:00:00Z"},{"id":"3p-5h","remaining_fraction":0}]}]}}}' ;;
 *) touch "$HOME/unexpected"; exit 1 ;;
 esac
@@ -613,6 +614,24 @@ esac
         assert_eq!(usage.limits.len(), 1);
         assert_eq!(usage.limits[0].used_percentage.round(), 30.0);
         assert!(usage.limits[0].resets_at.is_some());
+        let exit = scratch.dir.join("home/exit");
+        for (code, state, error) in [
+            (
+                "1",
+                SIGNED_OUT,
+                "Link your Google account again in Settings.",
+            ),
+            (
+                "3",
+                UNKNOWN,
+                "agy login --status failed with exit status 3. Check your Antigravity CLI installation.",
+            ),
+        ] {
+            fs::write(&exit, code).unwrap();
+            let report = accounts.check(added.clone(), epoch(), false);
+            assert_eq!((report.state, report.error.as_str()), (state, error));
+        }
+        fs::remove_file(&exit).unwrap();
         fs::write(&email, "other@example.com").unwrap();
         assert_eq!(
             accounts.check(added.clone(), epoch(), false).state,

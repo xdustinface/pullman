@@ -160,9 +160,14 @@ impl Running {
     /// Waits until `by` for the CLI to exit, and returns whether it exited with success. Kills
     /// what the CLI left running in its group.
     pub(super) fn succeeded(&mut self, by: Instant) -> Result<bool, TimedOut> {
+        Ok(self.status(by)?.is_some_and(|status| status.success()))
+    }
+
+    /// Waits as `succeeded` does, and returns how the CLI exited, or None when that is unknown.
+    pub(super) fn status(&mut self, by: Instant) -> Result<Option<ExitStatus>, TimedOut> {
         loop {
             if self.reaped || self.exited() {
-                return Ok(self.end().is_ok_and(|status| status.success()));
+                return Ok(self.end().ok());
             }
             if Instant::now() >= by {
                 return Err(TimedOut);

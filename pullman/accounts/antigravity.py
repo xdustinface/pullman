@@ -90,12 +90,16 @@ class AntigravityAccounts(Provider):
         status = self._run(home, "login", "--status")
         if status.returncode == 1:
             return Login(False)
-        if status.returncode == 0:
-            for line in (status.stdout + "\n" + status.stderr).splitlines():
-                if match := SIGNED_IN.fullmatch(line.strip()):
-                    email, method = match.groups()
-                    if method.lower() in ("google oauth", "oauth-personal", "consumer", "google"):
-                        return Login(True, email, email.lower(), "Google OAuth")
+        if status.returncode != 0:
+            raise ProviderError(
+                f"agy login --status failed with exit status {status.returncode}. "
+                "Check your Antigravity CLI installation."
+            )
+        for line in (status.stdout + "\n" + status.stderr).splitlines():
+            if match := SIGNED_IN.fullmatch(line.strip()):
+                email, method = match.groups()
+                if method.lower() in ("google oauth", "oauth-personal", "consumer", "google"):
+                    return Login(True, email, email.lower(), "Google OAuth")
         raise ProviderError("Choose your personal Google subscription in agy login.")
 
     def usage(self, home: Path) -> Usage:
