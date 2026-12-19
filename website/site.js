@@ -47,7 +47,7 @@ function connectSwitch(selector, panels) {
     });
   });
 }
-connectSwitch("#agents", ".sample article");
+connectSwitch("#examples", ".sample article");
 connectSwitch("#modes", ".setup article");
 
 const feedback = document.querySelector("#feedback");

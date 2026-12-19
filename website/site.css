@@ -109,7 +109,7 @@ header {
 #theme, #menu { border: 1px solid var(--line); width: 40px; height: 40px; border-radius: 50%; }
 #menu { display: none; }
 
-/* The tracks carry both agents into the same example card. */
+/* The tracks carry parallel tasks into the same example card. */
 .hero {
   background: radial-gradient(ellipse 58% 38% at 50% 78%, var(--halo), transparent);
   padding: clamp(38px, 5vh, 88px) 0 34px;
@@ -135,6 +135,17 @@ header {
   text-wrap: balance;
 }
 .actions { gap: 14px; }
+.pitch .providers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  margin: 22px auto 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.providers b { display: inline-flex; align-items: center; gap: 6px; font-weight: 590; color: var(--ink); }
 .network {
   display: grid;
   place-items: center;
