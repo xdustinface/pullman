@@ -253,9 +253,17 @@ agentEvents = list => { draws++; drawEvents(list); };
     AGENT_VIEW.session === "rocket-pr-7" && JSON.stringify(waits()) === '["Opening the agent view"]' && !pane.classList.contains("moving"), [waits(), pane.className]);
   streams[streams.length - 1].listeners.ready();
   check("the loader leaves once the history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
-  // The reader opens another session before the board answers.
+  // A move that starts while the board still restarts the session.
+  const tellRestart = holdAnswer();
+  const restart = switchView("rocket-pr-7", "agent", true);
   tellBoard = holdAnswer();
   move = switchView("rocket-pr-7", "terminal");
+  tellRestart({ ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "agent", agent: "codex" } });
+  await restart;
+  check("a restart answered mid-move leaves the move running",
+    JSON.stringify(waits()) === '["Opening the terminal"]' && pane.classList.contains("moving") && button.disabled
+    && VIEW_MOVES.get("rocket-pr-7") === "terminal", [waits(), pane.className, button.disabled, [...VIEW_MOVES]]);
+  // The reader opens another session before the board answers.
   closeTerminal();
   TERM_SESSION = "rocket-pr-8";
   labelViewSwitch();

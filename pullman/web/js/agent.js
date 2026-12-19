@@ -2134,7 +2134,8 @@ async function switchView(session, view, restart = false) {
   } catch (err) {
     body = { error: `the board could not reach the session: ${err}` };
   }
-  endMove(session);
+  // A move can start while a restart is pending, and only its own answer ends it.
+  if (!restart) endMove(session);
   VIEW_SWITCH_ARMED.delete(key);
   if (!ok && body.retry) VIEW_SWITCH_ARMED.add(key);
   const done = restart ? "the session restarted on the board's current code"
