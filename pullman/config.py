@@ -148,6 +148,7 @@ class GitHubConfig:
     # With `verdict = "checks"`, the check names that must pass. Empty means
     # every check on the head commit counts.
     required_checks: tuple[str, ...] = ()
+    required_approvers: tuple[str, ...] = ()
     cache_seconds: int = 120
     # How often to ask GitHub, free of rate limit, whether the open list changed.
     # 0 leaves the list to `cache_seconds` alone.
@@ -1218,6 +1219,7 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
         author=author.strip() if author else None,
         verdict=verdict,
         required_checks=required,
+        required_approvers=names("required_approvers"),
         cache_seconds=int(table.get("cache_seconds", 120)),
         probe_seconds=float(probe),
         stale_days=int(table.get("stale_days", 30)),

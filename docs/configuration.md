@@ -92,7 +92,8 @@ Open pull requests, read with `gh`, and the merge queue. Leave it out for a repo
 | `trunk_patterns` | `[]` | More branches a pull request may target without counting as stacked, such as `["release-*"]`. Only `*` and `?` are wildcards |
 | `author` | every author | Only this author's pull requests, such as `"@me"` |
 | `verdict` | see below | Where a pull request's verdict comes from: `"checks"`, `"artifacts"` or `"none"` |
-| `required_checks` | every check | With `verdict = "checks"`, only these checks have to pass |
+| `required_checks` | every check | Names counted in the checks verdict. Each listed check must succeed before merging. |
+| `required_approvers` | none | GitHub logins whose approval is required on the current head before merging |
 | `cache_seconds` | `120` | How long a `gh pr list` reading is served before a background refresh |
 | `probe_seconds` | `5` | How often to ask GitHub whether the open list, a running check or a check run again from the board changed. A "not modified" answer costs no rate limit, and a change refreshes the reading at once. `0` leaves the reading to `cache_seconds` |
 | `stale_days` | `30` | A pull request that has not moved in this many days is stale |
@@ -107,6 +108,29 @@ The verdict decides which column a pull request sits in:
 - `"none"` gives no verdict. A pull request up for review sits in Review, and a draft or one with changes requested stays in progress.
 
 With `"checks"` or `"none"`, GitHub's review decision counts too: a required review holds a pull request back from ready, and changes requested keep it in progress.
+
+### Merge requirements
+
+Set the rules in the trusted checkout or its personal config. For example, a project can require two jobs and an approval from its review app.
+
+```toml
+[github]
+repo = "acme/rocket"
+required_checks = ["lint", "test"]
+required_approvers = ["review-helper[bot]"]
+```
+
+The board checks these lists when you press **Merge**. The merge skill runs the same check again immediately before merging. To see what is missing, run this from the main checkout with the full head SHA.
+
+```bash
+pullman merge-check --repo acme/rocket --pr 42 --head "$sha" --json
+```
+
+Exit 0 means GitHub reports a clean, open, non-draft PR, the head still matches and all requirements passed. Exit 1 means blocked or unreadable. Exit 2 means a configuration or usage error. The command never merges. A caller must still pin the checked SHA with `gh pr merge --match-head-commit`.
+
+Each named check needs a successful result. Skipped, neutral, missing or pending results do not qualify. Without a list the command checks all reported jobs, allowing skipped jobs. Use exact GitHub logins, including `[bot]` for apps. Each listed reviewer's latest submitted review must approve that commit. A later comment, dismissal or request for changes holds the merge.
+
+Keep branch protections on GitHub too. They apply to everyone, including people using a different client. Pullman's lists can add requirements but cannot override a GitHub block. Configure a bot under `[github.review_bot]` separately if you also want Converge to ask it for reviews.
 
 ### `[github.self_review]`
 

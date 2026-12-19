@@ -110,6 +110,9 @@ trunk = "main"
 # With "checks", only these checks have to pass, and one GitHub has not reported
 # yet is still running. Default: every check on the head commit.
 # required_checks = ["test", "lint"]
+# Each listed login must approve the current head before Merge. Use the exact
+# GitHub login, including the [bot] suffix for an app.
+# required_approvers = ["review-helper[bot]"]
 # `gh pr list` is the one slow read (seconds, not milliseconds), so it is always
 # refreshed in the background and served from cache with its age shown.
 cache_seconds = 120
