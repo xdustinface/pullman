@@ -5649,6 +5649,9 @@ if waits(cards, worktree("failed"), {"9": {"number": 9, "branch": "feat/plan"}})
 forked = {"9": {"number": 9, "branch": "feat/plan", "fork": True}}
 if waits(cards, worktree("failed"), forked) != failed:
     raise SystemExit("a fork's pull request on a branch of the same name must not hide a failed gate")
+merged_pr = {"9": {"number": 9, "branch": "feat/plan", "state": "MERGED"}}
+if waits(cards, worktree("failed"), merged_pr) != failed:
+    raise SystemExit("a merged pull request on a reused branch must not hide a failed gate")
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/other\ntopic=t\n")
 if waits(cards, worktree("failed"), {}):
     raise SystemExit("another branch's worktree is not the card's")
@@ -5673,6 +5676,8 @@ if waits(cards, [], {}) != {work.pr: {"plan": True}} or waits(cards, [], {"9": {
     raise SystemExit("a stamped plan must wait until its branch has an open pull request, and no longer")
 if waits(cards, [], forked) != {work.pr: {"plan": True}}:
     raise SystemExit("a fork's pull request on a branch of the same name must not hide a stamped plan")
+if waits(cards, [], merged_pr) != {work.pr: {"plan": True}}:
+    raise SystemExit("a merged pull request on a reused branch must not hide a stamped plan")
 for over in ({"owner_pid": 2 ** 22 + 1}, {"stop": "needs-input"}):
     says(phase="awaiting-approval", **over)
     if waits(cards, [], {}):

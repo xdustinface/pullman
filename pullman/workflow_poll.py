@@ -486,7 +486,11 @@ def work_waits(
     `working` holds the cards whose session has not stopped. Their plan is not listed yet, since
     a session can stamp it and then go on preparing what it asks.
     """
-    taken = {str(p.get("branch") or "") for p in by_pr.values() if not p.get("fork")}
+    taken = {
+        str(p.get("branch") or "")
+        for p in by_pr.values()
+        if not p.get("fork") and p.get("state", "OPEN") == "OPEN"
+    }
     trees = {w["branch"]: w for w in worktrees if w.get("branch")}
     out: dict[str, dict] = {}
     for card in cards:
