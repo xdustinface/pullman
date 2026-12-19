@@ -2299,8 +2299,19 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await shut();
   check("a conversation that cannot be read leaves the start card", disposed >= 2 && !TERM && el("pv-term").innerHTML.includes("Start a session on #431"), disposed);
 
-  // The card before this one left its listeners on the stand-in's elements too.
-  for (const id of ["start-text", "start-go", "start-cmd-x", "start-model"]) el(id).listeners = {};
+  // Each card leaves its listeners on the stand-in's elements, where the next one's would join them.
+  const dropCard = () => { for (const id of ["start-text", "start-go", "start-cmd-x", "start-model"]) el(id).listeners = {}; };
+  el("start-go").click();
+  await settled();
+  check("that card starts a new conversation, not the unread one", started.action === "open" && started.new === true, started);
+  dropCard();
+  review = null;
+  await shut();
+  el("start-go").click();
+  await settled();
+  check("so does the card after a failed read of what is saved", started.action === "open" && started.new === true, started);
+
+  dropCard();
   review = { modes };
   reply = { error: "no" };
   await shut();

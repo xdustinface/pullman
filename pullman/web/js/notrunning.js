@@ -36,11 +36,13 @@ async function showNoSession() {
   closeTerminal();
   const host = el("pv-term");
   if (!host) return;
-  let saved = {};
+  let saved = null;
   try {
     const res = await fetch(`${API}review?pr=${encodeURIComponent(pr)}`);
-    if (res.ok) saved = await res.json() || {};
+    if (res.ok) saved = await res.json();
   } catch (err) { /* a new session can still be started */ }
+  const unread = !saved;
+  saved = saved || {};
   // The reader may have moved on, or a terminal mounted during the fetch.
   if (PRVIEW !== pr || shownSession() || !host.isConnected) return;
   const ages = saved.resumable && typeof saved.resumable === "object" ? saved.resumable : {};
@@ -61,8 +63,11 @@ async function showNoSession() {
   const rest = { pr, review, modes: saved.modes || {}, action: "open", picks: {}, age: null, starting: false };
   const last = newestSaved(ages);
   if (last && await showSaved(host, Object.assign({}, rest, { action: last.action, age: ages[last.kind] }), last.kind)) return;
-  // The conversation could not be read, so a new one is all that is left to offer.
-  if (PRVIEW === pr && !shownSession() && host.isConnected) showStart(host, rest);
+  // A conversation may exist that could not be read. The start then says `new`, so the board
+  // does not resume it unseen.
+  if (PRVIEW === pr && !shownSession() && host.isConnected) {
+    showStart(host, last || unread ? Object.assign(restAnew(rest), { review }) : rest);
+  }
 }
 
 /* Shows the saved conversation of session `kind` in the view Settings chose. Returns false
