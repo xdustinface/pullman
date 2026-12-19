@@ -856,11 +856,18 @@ class GitHubPRProvider:
         if pulls and self.cfg.required_approvers:
             try:
                 approved = approvals(self.cfg.repo, [p["number"] for p in pulls])
-            except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError):
-                # Keep the queue visible, but never infer approval from reviewDecision.
-                approved = {}
+            except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+                # A failed lookup gives no evidence either way. Keep the cards visible.
+                reason = (
+                    str(exc)[:200]
+                    if isinstance(exc, (RuntimeError, OSError))
+                    else "invalid response"
+                )
+                for pull in pulls:
+                    pull["approvalsError"] = f"could not read GitHub approvals ({reason})"
+                return
             for pull in pulls:
-                pull["approvedHeads"] = approved.get(pull["number"], {})
+                pull["approvedHeads"] = approved[pull["number"]]
 
     def merged(self, since: float) -> list[dict]:
         """Returns the pull requests merged at or after `since`, or raises RuntimeError."""
@@ -1991,7 +1998,7 @@ def run_state(check: dict) -> str | None:
     status = str(check.get("status") or "").upper()
     if status == "IN_PROGRESS":
         return "running"
-    if status in ("QUEUED", "PENDING", "WAITING"):
+    if status in ("QUEUED", "PENDING", "WAITING", "REQUESTED"):
         return "queued"
     if state == "PENDING":
         return "pending"
@@ -2303,8 +2310,9 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         check_list=list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks),
         step_checks=step_checks(latest, cfg.steps),
         review=review,
-        missing_approvers=missing_approvers(
-            cfg, raw.get("approvedHeads", {}), raw.get("headRefOid") or ""
-        ),
+        approvals_error=raw.get("approvalsError"),
+        missing_approvers=()
+        if raw.get("approvalsError")
+        else missing_approvers(cfg, raw.get("approvedHeads", {}), raw.get("headRefOid") or ""),
         fork=bool(raw.get("isCrossRepository")),
     )

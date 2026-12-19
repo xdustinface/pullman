@@ -526,7 +526,8 @@ function wfDisplay(number) {
   if (wf.review_stale)
     return { tone: "warn", label: "review is from an older commit — re-review?", ticks, rank: 4 };
   // A local gate and review cannot stand in for the project's named reviewers.
-  const missing = (prByNumber(number) || {}).missing_approvers;
+  const { missing_approvers: missing, approvals_error: error } = prByNumber(number) || {};
+  if (ticks.length === 2 && error) return { tone: "warn", label: error, ticks, rank: 1 };
   if (ticks.length === 2 && missing && missing.length)
     return { tone: "warn", label: `waiting for approval from ${missing.join(", ")}`, ticks, rank: 1 };
   if (ticks.length === 2)

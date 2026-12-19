@@ -109,9 +109,12 @@ for other in [dict(bot, commit={"oid": "b"*40}), dict(bot, author={"login": "rev
 assert cli().returncode == 1
 (root/"reviews").write_text("bad json")
 assert "invalid GitHub response" in blocked()[0]
-assert "reviewer[bot]" in hold()
+assert "could not read GitHub approvals" in hold()
+assert review_card().approvals_error and not review_card().missing_approvers
 (root/"reviews").unlink()
 assert "gh api graphql" in blocked()[0]
+assert "gh api graphql" in hold()
+assert github.summarise_checks([dict(ok, status="REQUESTED", conclusion=None), tests], 5, settings.github.required_checks)[0] == "running"
 write(pr, [[]])
 # The board must stop before starting a session or cancelling a pending message.
 board = SimpleNamespace(cfg=settings, github=True, snapshot=lambda: {"pulls": [{"number":42, "head_sha":sha}]})

@@ -326,6 +326,28 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 | `0` | Printed |
 | `2` | The config does not load |
 
+### `pullman merge-check`
+
+Run `pullman merge-check --repo OWNER/REPO --pr NUMBER --head FULL_SHA --json` from the trusted checkout. It reads the [merge requirements](configuration.md#merge-requirements) and the live GitHub state without changing the PR. With `--json`, a completed check prints a result like this.
+
+```json
+{
+  "repo": "you/rocket",
+  "pr": "42",
+  "head": "0123456789abcdef0123456789abcdef01234567",
+  "ready": false,
+  "blockers": ["missing check: lint"]
+}
+```
+
+| Exit | Meaning |
+|------|---------|
+| `0` | Ready on this commit, with an empty `blockers` list |
+| `1` | Blocked or GitHub could not be read |
+| `2` | Invalid arguments or configuration, including a repository mismatch. Read stderr instead of parsing JSON. |
+
+A successful check grants no authority to merge. Recheck after a wait and pin the same SHA with `gh pr merge --match-head-commit`.
+
 ### `pullman locate`, `open` and `stop`
 
 `locate` prints the running board's URL, or with `--json` the content of `board.lock`. `open` opens the URL in a browser. `stop` sends the board `SIGTERM` and waits up to 10 seconds for it to release its lock.

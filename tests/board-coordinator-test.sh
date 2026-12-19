@@ -102,6 +102,8 @@ print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdi
 print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}, verdict="unverified"))
 print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
+held_line = line(pr_run={"verdict": "READY"}, bucket="green", hold="waiting for approval")
+print("held-line", held_line, held_line.endswith(coordinator.MERGE_READY))
 print("unpushed", line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}))
 print("fresh", line())
 print("behind", line(behind_trunk=1) == line(behind_trunk=40))
@@ -112,7 +114,7 @@ print("passive", coordinator.passive(line(pr_run={"running": True})), coordinato
 told = {"3": "#3 a", "2": "#2 b", "1": "#1 c"}
 print("changes", coordinator.changes(told, {"3": "#3 a", "2": "#2 B", "4": "#4 d"}))
 
-every = [line(mergeable="CONFLICTING"), line(pr_run={"dead": True}),
+every = [held_line, line(mergeable="CONFLICTING"), line(pr_run={"dead": True}),
          line(pr_run={"running": True}), line(pr_run={"stop": "needs-input"}),
          line(pr_run={"stop": "base-broken"}), line(pr_run={"stop": "needs-approval"}),
          line(pr_run={"stop": "not-converging"}), line(pr_run={"stop": "scope-widened"}),
@@ -148,6 +150,7 @@ expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it onc
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
 expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run its CI" "a blocked CI gate asks for its CI, not a local re-gate"
 expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
+expect "held-line #1 @abcdef123 converge READY but held: waiting for approval False" "a missing approval cannot trigger a merge heartbeat"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
 expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"
@@ -988,6 +991,8 @@ coordinator.directory().mkdir(parents=True, exist_ok=True)
     "notes": {"8002": "Goes first.", "x": "junk", "7990": 4, "8011": " "},
     "summary": 3}))
 r = coordinator.read_report()
+filtered = coordinator.read_report({7990})
+assert filtered["merge_ready"] == [7990] and filtered["merge_order"] == [7990], filtered
 print("report", r["at"], r["merge_ready"], r["merge_order"], r["needs_you"], repr(r["summary"]))
 print("notes", r["notes"])
 (coordinator.directory() / coordinator.REPORT).write_text("[1, 2]")
