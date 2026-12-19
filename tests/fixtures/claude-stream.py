@@ -18,6 +18,9 @@ answering until stdin closes.
 and exits 1 if its parent goes first.
 --drop-capability leaves NAME out of `system/init`. --ask-unknown sends a control request the
 client does not handle after the `initialize` answer, and requires an error back.
+
+A switch to `bypassPermissions` is answered at any point, outside the script. Like Claude, it is
+refused unless CLAUDE_ARGS allow that mode.
 """
 
 from __future__ import annotations
@@ -28,6 +31,11 @@ import sys
 import time
 
 OWN = {"--record", "--then-die", "--refuse", "--hold", "--drop-capability"}
+NEVER_ASKS = "bypassPermissions"
+NEVER_ASKS_REFUSED = (
+    "Cannot set permission mode to bypassPermissions because the session was not launched with "
+    "--dangerously-skip-permissions"
+)
 # The environment a session's Claude must see, recorded beside its arguments.
 WATCHED_ENV = ("PULLMAN_BOARD", "PULLMAN_STATE_DIR", "PULLMAN_SESSION", "CLAUDE_CODE_CHILD_SESSION")
 
@@ -67,6 +75,26 @@ def mismatch(want: dict, got: dict) -> str | None:
     return None
 
 
+def wait_for_file(path: str) -> None:
+    parent = os.getppid()
+    while not os.path.exists(path):
+        # A check that failed before it let the start go would otherwise leave this running.
+        if os.getppid() != parent or parent == 1:
+            sys.exit(1)
+        time.sleep(0.02)
+
+
+def never_asks_answer(msg: dict, args: list[str]) -> dict | None:
+    """Returns the answer to a switch to `bypassPermissions`, or None for any other message."""
+    request = msg.get("request") or {}
+    if request.get("subtype") != "set_permission_mode" or request["mode"] != NEVER_ASKS:
+        return None
+    answer = {"subtype": "success", "request_id": msg["request_id"], "response": {}}
+    if {NEVER_ASKS, "--allow-dangerously-skip-permissions"} & set(args):
+        return answer
+    return {**answer, "subtype": "error", "error": NEVER_ASKS_REFUSED}
+
+
 def main() -> None:
     own, args = parse(sys.argv[2:])
     record = own.get("--record")
@@ -81,12 +109,8 @@ def main() -> None:
     if "--refuse" in own:
         print(own["--refuse"], file=sys.stderr, flush=True)
         sys.exit(1)
-    parent = os.getppid()
-    while "--hold" in own and not os.path.exists(own["--hold"]):
-        # A check that failed before it let the start go would otherwise leave this running.
-        if os.getppid() != parent or parent == 1:
-            sys.exit(1)
-        time.sleep(0.02)
+    if "--hold" in own:
+        wait_for_file(own["--hold"])
     conversation = next(
         (args[i + 1] for i, a in enumerate(args[:-1]) if a in ("--session-id", "--resume")), None
     )
@@ -113,7 +137,11 @@ def main() -> None:
             sys.exit(0)
         msg = json.loads(line)
         note(msg)
-        return msg
+        answer = never_asks_answer(msg, args)
+        if answer is None:
+            return msg
+        send({"type": "control_response", "response": answer})
+        return recv()
 
     ids: dict = {}
     for step in steps:

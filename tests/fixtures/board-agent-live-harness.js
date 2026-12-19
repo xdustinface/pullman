@@ -132,6 +132,16 @@ agentEvents = list => { draws++; drawEvents(list); };
   await later(5);
   check("a refused command is said", JSON.stringify(toasts) === '[["that session has no agent running",true]]', toasts);
   check("a refused message leaves the queue", !AGENT_VIEW.queued.length, AGENT_VIEW.queued);
+  for (const [key, first, second, kept] of [["mode", "never|read-only", "never|danger-full-access", "on-request|read-only"],
+    ["model", "codex:gpt-6", "codex:gpt-6-sol", "codex:gpt-6-luna"]]) {
+    for (const value of [first, second]) {
+      el(`agv-${key}`).value = value;
+      agentAct(key, { value });
+    }
+    await later(5);
+    check(`a refused ${key} leaves the picker on the one in force`,
+      el(`agv-${key}`).value === kept && AGENT_VIEW[key] === kept, [el(`agv-${key}`).value, AGENT_VIEW[key]]);
+  }
   AGENT_VIEW.m.queued = [{ item: "m1", text: "one more thing" }];
   toasts.length = 0;
   agentAct("unqueue", { item: "m1" });

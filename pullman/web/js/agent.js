@@ -1466,6 +1466,7 @@ function mountAgentView(host, opts) {
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     statusWatch: null, statusChip: null, here: null, over: null,
   };
+  AGENT_VIEW.inForce = { model: AGENT_VIEW.model, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
     <div class="agmain"><div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
@@ -2052,6 +2053,17 @@ async function switchView(session, view, restart = false) {
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
+/* Sends a picked `model` or `mode`. Shows the one in force again when the session refuses it. */
+async function agentSwitch(key, value, command) {
+  const v = AGENT_VIEW;
+  v[key] = value;
+  if (await agentCommand(command)) { v.inForce[key] = value; return; }
+  // A later pick is still being answered, and the view can be gone by now.
+  if (v[key] !== value) return;
+  v[key] = v.inForce[key];
+  if (AGENT_VIEW === v) el(`agv-${key}`).value = v[key] || "";
+}
+
 /* Sends one contract command to the session's driver. Its effect arrives as events.
    Returns whether the session took it. */
 async function agentCommand(command) {
@@ -2235,11 +2247,9 @@ function agentAct(act, data = {}) {
     agentFitComposer();
     el("agv-in").focus();
   } else if (act === "model") {
-    v.model = data.value;
-    agentCommand({ command: "set_model", model: data.value });
+    agentSwitch("model", data.value, { command: "set_model", model: data.value });
   } else if (act === "mode") {
-    v.mode = data.value;
-    agentCommand({ command: "set_mode", mode: v.spec.modeOf(data.value) });
+    agentSwitch("mode", data.value, { command: "set_mode", mode: v.spec.modeOf(data.value) });
   }
 }
 
