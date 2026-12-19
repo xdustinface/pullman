@@ -162,6 +162,7 @@ item = todos.load()[0]
 same((item["model"], item["effort"]), ("opus", "max"), "added")
 edit = lambda **more: work.todo_action(tree, {"action": "edit", "id": item["id"], "prompt": "Fix it", **more}) and todos.load()[0].get("effort")
 same(edit(model="haiku", effort="max"), None, "moved to a model without levels")
+same(edit(model="antigravity:neon", effort="high"), None, "moved to Gemini, whose agent lists no levels")
 same(edit(model="codex:gpt-6-luna", effort="ultra"), "ultra", "moved to Codex")
 todos.remove(item["id"])
 same([t["effort"] for t in todos.recently_removed()], ["ultra"], "deleted")
