@@ -65,10 +65,9 @@ def _index(_path: Path, _inode: int) -> _Index:
 
 def read(cid: str) -> list[tuple[str, str]]:
     """Return (path, speaker) pairs, newest first, from the main transcript only."""
-    files = conversations.transcript_files(cid)
-    if not files:
+    path = conversations.transcript(cid)
+    if path is None:
         return []
-    path = files[0]
     codex = agents.of_conversation(cid) == agents.CODEX
     try:
         stat = path.stat()
