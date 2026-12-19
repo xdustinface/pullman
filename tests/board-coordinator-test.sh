@@ -226,7 +226,8 @@ const busy = line({ in_scope: 17, left_alone: { draft: 8, dormant: 6, "no worktr
   held: [{ pr: 144, why: "no checks ran" }, { pr: 146, why: "no checks ran" }, { pr: 150, why: "a review is still required" }] });
 console.log("busy", busy.text, "|", busy.title.split("\n").filter(l => /scope|cannot/.test(l)).join(" / "));
 for (const coordinator of [{ report: { needs_you: [{ pr: 6, question: "Fix it?" }, { pr: null, question: "Start #12?" }] } },
-  { supervisor: { machine: { problems: [{ text: "swap is full" }] } } }, {}]) {
+  { supervisor: { machine: { problems: [{ text: "swap is full" }] } } },
+  { supervisor: { state: "absent", error: "no claude", next_spawn_at: 1030 } }, {}]) {
   STATE = { now: 1000, coordinator };
   renderCoordinator();
   console.log("tab", el("coord-count").textContent || "none", "|", el("coordbtn").title.split("\n").join(" / "));
@@ -237,6 +238,7 @@ expect "plain Coordinator · 1 ready | 3 in scope." "the button says how many pu
 expect "busy Coordinator · 1 ready · 3 cannot merge | Reviewed but cannot merge: #144, #146. No checks ran. / Reviewed but cannot merge: #150. A review is still required. / 17 in scope. Left alone: 8 in draft, 6 dormant, 6 without a worktree, 2 stacked on another branch." "and names what cannot merge with each reason once, and what it leaves alone"
 expect "tab 2 | Coordinator · 2 need you / #6: Fix it? / Start #12? / Click to open the coordinator." "the tab counts the questions and its tooltip carries the full line"
 expect "tab ! | Coordinator · swap is full / Machine: swap is full. / Click to open the coordinator." "a machine problem without a question marks it"
+expect "tab ! | Coordinator · restarts in 30s / Last start failed: no claude / Click to open the coordinator." "and so does a coordinator that is not running"
 expect "tab none | Coordinator / Click to open the coordinator." "and a quiet coordinator shows no count"
 
 echo "== its briefing =="

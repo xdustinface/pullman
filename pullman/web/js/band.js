@@ -131,7 +131,7 @@ function coordLine(c, now) {
   if (sup.error) lines.push(`Last start failed: ${sup.error}`);
   if (sup.passed_at) lines.push(`Last pass ${fmtShort(now - sup.passed_at)} ago.`);
   lines.push("Click to open the coordinator.");
-  const tone = needs.length || machine.length || sup.state === "asking" || sup.state === "ended"
+  const tone = needs.length || machine.length || ["asking", "ended", "absent"].includes(sup.state)
     ? "needs" : "";
   return { tone, text: bits.join(" · "), title: lines.join("\n") };
 }
