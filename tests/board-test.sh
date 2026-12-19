@@ -2023,6 +2023,28 @@ PY
             pass "the review endpoint says when there is nothing to bring back" ;;
         *) fail "the review endpoint did not report resumability (got: $BODY)" ;;
     esac
+    SAVED_CID=5e55a0d1-0099-4abc-8def-000000000099
+    mkdir -p "$HOME/.claude/projects/saved"
+    printf '%s\n' "{\"cwd\":\"$HOME\",\"type\":\"user\",\"uuid\":\"u-1\",\"message\":{\"role\":\"user\",\"content\":\"Why does it stall?\"}}" \
+        > "$HOME/.claude/projects/saved/$SAVED_CID.jsonl"
+    PYTHONPATH="$BOARD" python3 -c "from pathlib import Path
+from pullman import state, workflow
+state.adopt(Path('$SERVE_STATE'))
+workflow.set_claude_id('999998', 'main', '$SAVED_CID')"
+    SAVED_NAME=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main" \
+        | python3 -c 'import json, sys; print(json.load(sys.stdin)["session"])')
+    PYTHONPATH="$BOARD" python3 -c "from pathlib import Path
+from pullman import agent_driver, state
+state.adopt(Path('$SERVE_STATE'))
+agent_driver.save_meta('$SAVED_NAME', {'conversation': '$SAVED_CID', 'mode': {'permission_mode': 'plan'}, 'model': 'opus', 'model_picked': True})"
+    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main")
+    TERMINAL=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main&cols=80")
+    NONE=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=review")
+    case "$BODY|$TERMINAL|$NONE" in
+        *'"events":['*'Why does it stall?'*'"state":"exited"'*'"model":"opus","mode":{"permission_mode":"plan"}'*'|{"agent":"claude","text":'*'Why does it stall?'*'|{"error":"there is no saved conversation"}')
+            pass "a saved conversation is served as events, with the model and mode it comes back on, or as terminal text, and one that is not there is refused" ;;
+        *) fail "the saved conversation came back wrong (got: $BODY | $TERMINAL | $NONE)" ;;
+    esac
 
     HIST=$(body -H "X-Board-Token: $TOKEN" "$URL/api/history?n=20")
     case "$HIST" in
@@ -3600,6 +3622,8 @@ else
     if OUT=$(page_js - 2>&1 <<'JS'
 const showNoSessionPage = showNoSession;
 let mounted = null, sessions = [], pulls = {};
+// The stand-in page has every element, and the command tag of the start card begins hidden.
+el("start-cmd").hidden = true;
 setViewHash = () => {};
 renderPRView = () => {};
 showNoSession = () => {};
@@ -3658,6 +3682,12 @@ const check = (name, got, want) => {
   check("but not while the reader selects text there", answer(main, { 7: ["converge"] }), "null ");
   selectionLive = selection;
   check("and it is attached once the selection is gone", answer(main, { 7: ["converge"] }), `${converge} converge`);
+  answer(main, {});
+  const cardUsed = startCardUsed;
+  startCardUsed = () => true;
+  check("nor over a start card with text in it", answer(null, { 7: ["converge"] }), "null ");
+  startCardUsed = cardUsed;
+  check("and it is attached once the card is cleared", answer(null, { 7: ["converge"] }), `${converge} converge`);
   answer(main, {});
   AGENT_VIEW = { session: main };
   agentRenderHost = () => {};

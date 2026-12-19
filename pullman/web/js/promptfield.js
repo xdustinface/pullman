@@ -248,7 +248,7 @@ class PromptField extends HTMLElement {
     this.setAttribute("contenteditable", "true");
     this.setAttribute("role", "textbox");
     this.setAttribute("aria-multiline", "true");
-    this.setAttribute("aria-label", this.getAttribute("placeholder") || "");
+    this.placeholder = this.placeholder;
     this.value = this.textContent;
     this.addEventListener("beforeinput", ev => this.beforeInput(ev));
     this.addEventListener("input", ev => { if (!ev.isComposing) this.settle(ev.inputType); });
@@ -280,6 +280,14 @@ class PromptField extends HTMLElement {
   contents(marks) {
     const text = fieldText(this, marks);
     return this.lastChild && this.lastChild.nodeName === "BR" ? text.slice(0, -1) : text;
+  }
+
+  get placeholder() { return this.getAttribute("placeholder") || ""; }
+
+  // Also the field's name to a screen reader.
+  set placeholder(words) {
+    this.setAttribute("placeholder", words);
+    this.setAttribute("aria-label", words);
   }
 
   get value() { return this.contents(false); }

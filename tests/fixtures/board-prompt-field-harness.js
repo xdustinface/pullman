@@ -185,6 +185,11 @@ const drop = (f, ...files) => f.attach({ files, getData: () => "" }, false);
 const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
 
 (async () => {
+  const worded = newField();
+  worded.placeholder = "Continue the conversation.";
+  check("a new placeholder shows and names the field",
+    ["placeholder", "aria-label"].every(k => worded.getAttribute(k) === "Continue the conversation."), worded.placeholder);
+
   // --- files named in a text ---
   const named = text => attachedIn(text).map(a => text.slice(a.start, a.end));
   check("a path in the board's drop directory is an attached file",
@@ -441,7 +446,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("Escape closes the viewer alone, and never reaches the agent's turn", !press("Escape").kept && !box.open && !interrupts.length, interrupts);
   const card = { querySelectorAll: () => [chip(PHOTO)] };
   await openPicture(PHOTO, { closest: () => card });
-  check("from the New work card it holds only the card's pictures", PICTURE.list.join() === PHOTO, PICTURE.list);
+  check("from the New task dialog it holds only the card's pictures", PICTURE.list.join() === PHOTO, PICTURE.list);
   const stage = { scrollLeft: 0, scrollTop: 0, closest: () => null, matches: () => false };
   const zoomedImg = { tagName: "IMG", closest: sel => (sel === ".picstage.zoomed" ? stage : null) };
   const pointer = (type, target, clientX) => {

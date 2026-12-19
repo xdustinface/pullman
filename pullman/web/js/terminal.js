@@ -187,25 +187,12 @@ function termEncode(text) {
   return btoa(raw);
 }
 
-function mountTerminal(session, force) {
-  // A session the board drives through its agent's events has no terminal to show.
-  if (AGENT_SESSIONS[session]) { mountAgentSession(session); return; }
-  const host = el("pv-term");
-  if (!host || typeof Terminal === "undefined") return;
-  // Reuse only when nothing replaced the session behind the name. Review recreates
-  // its session under the same name, and the old attachment's pty is dead.
-  if (!force && TERM_SESSION === session && TERM) { fitTerminal(); return; }
-  // A forced re-mount keeps the terminal and replaces only the stream, which
-  // resumes at the byte the reader reached.
-  if (TERM_SESSION === session && TERM) { attachTermStream(session, host); fitTerminal(); return; }
-  closeTerminal();
-  TERM_SESSION = session;
-  labelViewSwitch();
-  host.innerHTML = "";
-
+/* Opens the page's terminal in `host`, with the board's font, theme, links and copying. */
+function openTerm(host, readOnly = false) {
   TERM = new Terminal({
+    disableStdin: readOnly,
     convertEol: false,
-    cursorBlink: true,
+    cursorBlink: !readOnly,
     // OSC 8 hyperlinks open here: xterm's own handler calls `window.open()`, which
     // the native shell answers with null.
     linkHandler: { activate: (ev, uri) => openTranscriptLink(uri) },
@@ -238,6 +225,25 @@ function mountTerminal(session, force) {
     return true;
   });
   TERM.open(host);
+}
+
+function mountTerminal(session, force) {
+  // A session the board drives through its agent's events has no terminal to show.
+  if (AGENT_SESSIONS[session]) { mountAgentSession(session); return; }
+  const host = el("pv-term");
+  if (!host || typeof Terminal === "undefined") return;
+  // Reuse only when nothing replaced the session behind the name. Review recreates
+  // its session under the same name, and the old attachment's pty is dead.
+  if (!force && TERM_SESSION === session && TERM) { fitTerminal(); return; }
+  // A forced re-mount keeps the terminal and replaces only the stream, which
+  // resumes at the byte the reader reached.
+  if (TERM_SESSION === session && TERM) { attachTermStream(session, host); fitTerminal(); return; }
+  closeTerminal();
+  TERM_SESSION = session;
+  labelViewSwitch();
+  host.innerHTML = "";
+
+  openTerm(host);
   const onHost = (type, fn, opts) => {
     host.addEventListener(type, fn, opts);
     TERM_UNMOUNT.push(() => host.removeEventListener(type, fn, opts));

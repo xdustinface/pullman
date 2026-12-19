@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import account_moves, agents, attention, backends, sessions, settings, todos, workflow
 from ..agent_driver import BUSY_STATES, AgentError, load_meta
 from ..config import ActionsConfig, expand, template_fields
-from ..drivers import Starting
+from ..drivers import CHECK_MODES, Starting
 from ..model import find_pull
 from ..providers import UnreadableState
 from .buttons import when_refusal
@@ -18,7 +18,6 @@ from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     Launch,
     _brief,
-    _launch_command,
     _terminal_line,
     launch_driver,
     mark_fresh,
@@ -55,6 +54,10 @@ BUILTIN_KINDS = frozenset(spec["kind"] for spec in SESSION_ACTIONS.values())
 
 # These refuse when there is nothing to reopen, rather than open an empty session.
 REOPEN_ACTIONS = ("reopen-review", "reopen-converge")
+
+
+# The actions that type no command, so they can start a session on a first message.
+STARTS = ("open", *REOPEN_ACTIONS)
 
 
 # Includes `main`, which needs no reopen action, so the page can still show its conversation exists.
@@ -187,15 +190,17 @@ def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
     )
 
 
-def action_spec(action: str, actions: ActionsConfig) -> dict:
+def action_spec(action: str, actions: ActionsConfig, new: bool = False) -> dict:
     """Returns how `action` runs: a built-in `SESSION_ACTIONS` entry or a configured button.
 
     A configured button gets a fresh session of its own kind in the main checkout,
     so it never sits beside a converge in the branch's worktree. It may run beside
     the pull request's other sessions there. It leaves the recorded review verdict alone.
+    `new` starts a new conversation where the built-in action would resume one.
     """
     if action in SESSION_ACTIONS:
-        return SESSION_ACTIONS[action]
+        spec = SESSION_ACTIONS[action]
+        return {**spec, "fresh": True, "keeps_review": True} if new else spec
     button = actions.button(action)
     if button is not None and button.run:
         raise ActionError(f"{action} runs a command, so it opens no session", 400)
@@ -235,6 +240,71 @@ def typed_command(action: str, pr: str, actions: ActionsConfig, pulls: list[dict
     return expand(command, values)
 
 
+def start_picks(payload: dict, action: str) -> tuple[str, str | None, dict | None]:
+    """Returns the first message, the model and the permission mode `payload` picks.
+
+    Refused on an action that types its own command, and for a model the board does not know.
+    """
+    text = str(payload.get("text") or "").strip()
+    asked, mode = payload.get("model"), payload.get("mode")
+    fresh = payload.get("new")
+    if (text or asked or mode or fresh) and action not in STARTS:
+        raise ActionError(f"{action} starts with its own command, so it takes no picks", 400)
+    if fresh and action != "open":
+        raise ActionError("only open starts a new conversation", 400)
+    model = settings.clean_model(asked)
+    if asked and model is None:
+        raise ActionError(f"{asked!r} is not a model the board knows", 400)
+    if mode and not (isinstance(mode, dict) and all(isinstance(v, str) for v in mode.values())):
+        raise ActionError("mode must be an object of strings", 400)
+    return text, model, mode or None
+
+
+def refuse_restarting(name: str, drivers, sending: bool, label: str) -> None:
+    """Refuses while session `name` restarts, naming it `label`.
+
+    A session about to be sent a message is marked first, so a restart about to begin sees it was
+    used.
+    """
+    if sending and drivers is not None:
+        drivers.touch(name)
+    if account_moves.is_moving(name) or (drivers is not None and awaits_rejoin(name, drivers)):
+        raise ActionError(f"{label} is restarting, try again shortly", 409)
+
+
+def picked_launch(
+    pr: str,
+    spec: dict,
+    where: Path,
+    home: Path,
+    cid: str | None,
+    text: str,
+    model: str | None,
+    mode: dict | None,
+    drivers=None,
+) -> Launch:
+    """Returns the launch of a pull request's session on the picks `start_picks` read.
+
+    With `drivers`, a resumed conversation takes what is not picked from `keep_settings`.
+    """
+    plan = (pr, spec["kind"], where, spec["fresh"], home, model, cid)
+    launch = plan_launch(*plan)
+    if text:
+        # Planned again, since each agent has its own way to call the skill `text` can start with.
+        launch = plan_launch(*plan, prompt=agents.skill_call(text, launch.agent))
+    if model and agents.of_model(model) != launch.agent:
+        raise ActionError("that conversation cannot go on with another agent's model", 409)
+    if mode:
+        try:
+            mode = CHECK_MODES[launch.agent](mode)
+        except AgentError as exc:
+            raise ActionError(str(exc), 400) from exc
+    if drivers is not None and not (spec["fresh"] or cid):
+        launch = keep_settings(launch, drivers)
+    # A resumed conversation keeps its own model and mode only while none is picked.
+    return replace(launch, model=model or launch.model, mode=mode or launch.mode)
+
+
 def session_action(
     repo_root: Path,
     payload: dict,
@@ -251,12 +321,14 @@ def session_action(
     opens in the main checkout, never `repo_root`, which may be another
     branch's worktree. A running session stays in the view it runs in, and a new
     one starts in the view Settings chose: a terminal, or a driver of `drivers`.
-    `prompt` is sent when the action types no command of its own.
+    `prompt` is sent when the action types no command of its own. A first message goes to
+    the session either way. The picked model and mode only start one.
     """
     pr = pr_number(payload.get("pr"))
     action = str(payload.get("action", "open")).strip()
     actions = actions or ActionsConfig()
-    spec = action_spec(action, actions)
+    spec = action_spec(action, actions, bool(payload.get("new")))
+    text, model, mode = start_picks(payload, action)
     send = typed_command(action, pr, actions, pulls or []) or prompt
     # A stacked pull request's base keeps moving, so it converges only once it
     # targets the trunk. Reopening a saved converge conversation stays allowed.
@@ -322,22 +394,27 @@ def session_action(
     # During an account move the session's name is briefly gone, so opening it
     # would create a duplicate.
     name = sessions.session_name(pr, spec["kind"])
-    if send and drivers is not None:
-        # Marked before the check below, so a restart about to begin sees the session was used.
-        drivers.touch(name)
-    if account_moves.is_moving(name):
-        raise ActionError(f"#{pr}'s session is restarting, try again shortly", 409)
+    refuse_restarting(name, drivers, bool(send or text), f"#{pr}'s session")
     replacing = spec["fresh"] or bool(wanted_cid)
     driven = opens_in_driver(name, replacing, engine, drivers)
     if not driven:
         refuse_without_terminals(engine)
-        command, where, record = _launch_command(
-            pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid
-        )
+    # A terminal session whose process ended does not count. `ensure` relaunches it on the picks.
+    running = not replacing and (
+        drivers.running(name) is not None
+        if driven
+        else engine.exists(name) and not engine.exited(name)
+    )
+    paste = False
+    if running:
+        # The session already runs, so the first message is a message to it.
+        paste = bool(text)
+        send, text, model, mode = text or send, "", None, None
     launch = None
-    if driven and (replacing or drivers.running(name) is None):
-        launch = plan_launch(pr, spec["kind"], where, spec["fresh"], home, cid=wanted_cid)
-        launch = launch if replacing else keep_settings(launch, drivers)
+    if not driven or replacing or drivers.running(name) is None:
+        keep = drivers if driven else None
+        launch = picked_launch(pr, spec, where, home, wanted_cid, text, model, mode, keep)
+    line = "" if driven else _terminal_line(launch)
     try:
         if replacing:
             refuse_busy_replace(
@@ -354,7 +431,16 @@ def session_action(
             if replacing and drivers is not None:
                 drivers.end(name)
             name, send = _open_in_terminal(
-                pr, spec["kind"], where, command, record, replacing, wanted_cid, send, engine
+                pr,
+                spec["kind"],
+                launch.cwd,
+                line,
+                launch.record,
+                replacing,
+                wanted_cid,
+                send,
+                engine,
+                paste,
             )
     except sessions.SessionError as exc:
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
@@ -365,7 +451,7 @@ def session_action(
         ok=True,
         exit_code=0,
         message=f"{action} on #{pr}",
-        command=[name, send or "(attach only)"],
+        command=[name, send or text or "(attach only)"],
     )
 
 
@@ -523,9 +609,13 @@ def _open_in_terminal(
     wanted_cid: str | None,
     send: str | None,
     engine: object,
+    paste: bool = False,
 ) -> tuple[str, str | None]:
-    """Opens the session in a terminal, types `send` into it, and returns its name and what
-    was typed."""
+    """Opens the session in a terminal, sends it `send`, and returns its name and what was sent.
+
+    A command is typed. `paste` is for a person's message, whose newlines must not each submit.
+    Raises `ActionError` when the pasted message did not arrive.
+    """
     if replacing:
         # Restart rather than ensure, which would attach to the running conversation.
         name = engine.restart(pr, where, command, kind)
@@ -546,7 +636,10 @@ def _open_in_terminal(
         # Keystrokes sent before Claude draws its prompt are dropped.
         if started:
             engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-        engine.send(name, send)
+        if not paste:
+            engine.send(name, send)
+        elif not engine.send_prompt(name, send):
+            raise ActionError("the message did not reach the session", 409)
     return name, send
 
 

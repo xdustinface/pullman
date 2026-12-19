@@ -261,6 +261,20 @@ if run(line) != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(
     raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
 print("ok")'
 
+probe "reading back a Codex conversation whose launch still waits for its id records nothing" '
+settings.set_model("codex")
+actions.claude._claude_command("16", "main", tree, False)
+waiting = workflow.codex_launch("16", "main")
+brief = home / "state" / actions.claude.BRIEFS_SUBDIR / "16.txt"
+brief.unlink()
+cid = rollout(tree, "look at the diff")
+saved = actions.claude.saved_conversation("16", "main", tree)
+if saved is None or (saved.agent, saved.conversation) != (agents.CODEX, cid):
+    raise SystemExit("read back " + repr(saved))
+if waiting is None or workflow.codex_launch("16", "main") != waiting or workflow.claude_id("16", "main") or brief.exists():
+    raise SystemExit("reading it wrote " + repr((workflow.codex_launch("16", "main"), workflow.claude_id("16", "main"), brief.exists())))
+print("ok")'
+
 probe "a work start resumes a Codex conversation the poll has not claimed yet, without its prompt" '
 import pullman.actions.work
 from pullman import todos
@@ -417,6 +431,31 @@ if got != [("user", "the first ask"), ("agent", "the **first** answer"), ("user"
 for bad in (agents.CODEX_PREFIX + str(uuid.uuid4()), "codex:../../etc/passwd", "codex:"):
     if conversations.transcript_text(bad) != "":
         raise SystemExit("rendered " + repr(bad))
+print("ok")'
+
+probe "a Codex conversation from a terminal reads back as turns of its messages, after the ones the log holds" "$CODEX_RECORDS"'
+from pullman import agent_driver
+from pullman.saved_events import CODEX_MESSAGES_ONLY, saved_events
+cid = rollout(tree, "the first ask", more=[said("user", "the first ask"), said("assistant", "done"), said("user", "go on"), said("assistant", "done"), said("user", "go on"), said("assistant", "all of it")])
+read = lambda events: [(e["type"], e.get("text") or e.get("status") or e.get("state")) for e in events]
+tail = [("message", "go on"), ("message", "all of it"), ("turn.end", "completed"), ("state", "exited")]
+whole = saved_events("rocket-pr-41", cid, tree)
+if read(whole)[0] != ("notice", CODEX_MESSAGES_ONLY) or read(whole)[-4:] != tail:
+    raise SystemExit("read back " + repr(read(whole)))
+turns = [e["turn"] for e in whole if e["type"] == "turn.end"]
+if len(turns) != len(set(turns)) or len(turns) != sum(e.get("role") == "user" for e in whole):
+    raise SystemExit("the turns were " + repr(turns))
+log = agent_driver.EventLog(agent_driver.log_path("rocket-pr-41"))
+for role, text in (("user", "the first ask"), ("assistant", "done"), ("user", "go on"), ("assistant", "done")):
+    log.append("rocket-pr-41", "message", {"turn": "t", "item": "i%d" % log.seq, "role": role, "text": text})
+events = saved_events("rocket-pr-41", cid, tree)
+if read(events)[4:] != [("notice", CODEX_MESSAGES_ONLY), *tail]:
+    raise SystemExit("after the log it read " + repr(read(events)))
+more = [m for n in range(1, 130) for m in (said("assistant", "answer"), said("user", "ask %d" % n))]
+events = saved_events("rocket-pr-42", rollout(tree, "ask 0", more=[*more, said("assistant", "answer")]), tree)
+asks = [e["text"] for e in events if e.get("role") == "user"]
+if asks != ["ask %d" % n for n in range(30, 130)] or (events[1]["text"], events[1]["item"]) != ("ask 30", "saved-60"):
+    raise SystemExit("a long conversation read back from " + repr(events[1]) + " with " + str(len(asks)) + " turns")
 print("ok")'
 
 probe "a Codex context is its last count, and a count with nothing counted yet is passed over" "$CODEX_RECORDS"'

@@ -2189,4 +2189,162 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a session with no card keeps no backlog, so there is no Later and no stack",
     el("agv-later").hidden && el("agv-upnext").hidden, el("agv-later").hidden);
   PRVIEW = before;
+
+  // --- a pull request nothing runs for -----------------------------------------
+  let review = {}, saved = null, started = null, reply = { ok: true, session: "rocket-pr-431", view: "agent", agent: "claude", mode: {} };
+  const asked = [], answer = body => ({ ok: !!body && !body.error, json: async () => body || {} });
+  fetch = async (url, opts) => {
+    asked.push(String(url));
+    if (url.startsWith("/api/review")) return answer(review);
+    if (url.startsWith("/api/saved")) return answer(saved);
+    if (url === "/api/session") { started = JSON.parse(opts.body); return answer(reply); }
+    return answer({ sessions: [] });
+  };
+  el("pv-term").isConnected = true;
+  renderPRView = showPRTab = () => {};
+  STATE.settings.models.push({ id: "codex", label: "Codex default", agent: "codex" });
+  let shows = "agent";
+  agentViewOn = () => shows === "agent";
+  prByNumber = () => ({ number: 431, branch: "fix/header-retry", worktree: "/w" });
+  const note = () => text(el("agv-note").innerHTML);
+  const shut = async () => { closeTerminal(); AGENT_SESSIONS = {}; started = null; asked.length = 0; box.value = ""; await showNoSession(); };
+  const modes = { claude: { permission_mode: "plan" }, codex: {} };
+
+  review = { modes, resumable: { main: 90000, review: 260000 } };
+  const told = [["message", { turn: "t1", item: "u1", role: "user", text: "Why does it stall?" }],
+    ["message", { turn: "t1", item: "m1", role: "assistant", text: "The timer starts too late." }],
+    ["turn.end", { turn: "t1", status: "completed" }], ["state", { state: "exited" }]];
+  SEQ = 0;
+  saved = { agent: "claude", session: "rocket-pr-431", model: "claude-opus-5-5", mode: {}, events: told.map(([type, f]) => E(type, f)) };
+  await shut();
+  check("the newest saved conversation is asked for, and nothing is started",
+    asked.some(u => u.includes("/api/saved?") && u.includes("kind=main") && !u.includes("cols")) && !started, asked);
+  check("an old conversation shows in full, marked as not running",
+    text(open()).includes("The timer starts too late.") && note().startsWith("not running Last written 1d") && note().includes("New conversation"), [note(), text(open())]);
+  check("its composer says sending brings the agent back", box.placeholder === "Continue the conversation. Sending brings Claude back.", box.placeholder);
+  agentAct("mode", { value: "acceptEdits" });
+  box.value = "go on";
+  agentAct("send");
+  check("a message waits in Up next while the agent starts", text(stack()).includes("Once Claude runs ↳ go on") && note().startsWith("starting Bringing Claude back") && !text(open()).includes("exited"), [note(), text(stack())]);
+  box.value = "and more";
+  agentAct("send");
+  check("a second message waits in the composer until then", box.value === "and more", box.value);
+  await settled();
+  check("the message continues that conversation in the mode picked",
+    started.action === "open" && started.text === "go on" && started.mode.permission_mode === "acceptEdits" && !started.model && !started.new, started);
+  agentEvents([...saved.events, E("state", { state: "starting" }), E("queued", { messages: [{ item: null, text: "go on" }] })]);
+  const times = () => (text(open()) + text(stack())).split("go on").length - 1;
+  check("the session's own view takes over and shows the message once", !AGENT_VIEW.rest && text(stack()).includes("Once Claude runs ↳ go on") && times() === 1, [text(open()), text(stack())]);
+  agentEvents([E("turn.start", { turn: "t2" }), E("message", { turn: "t2", item: "u2", role: "user", text: "go on" })]);
+  check("then as its turn's prompt", !text(stack()).includes("Once Claude runs") && AGENT_VIEW.m.turns.at(-1).prompt.text === "go on", text(stack()));
+
+  review = { modes, resumable: { main: 260000, converge: 90000 } };
+  reply = { error: "the worktree is busy" };
+  await shut();
+  box.value = "go on";
+  agentAct("send");
+  await settled();
+  check("the newest kind is the one brought back", started.action === "reopen-converge", started);
+  check("a refused start gives the message back", box.value === "go on" && note().startsWith("not running") && !text(open()).includes("go on"), [box.value, note()]);
+
+  agentAct("rest-new");
+  check("a new conversation starts from an empty view with a way back", text(open()).includes("Nothing is running on #431") && note().includes("Back to the last conversation"), note());
+  box.value = "from scratch";
+  agentAct("send");
+  await settled();
+  check("and replaces the old one", started.action === "open" && started.new === true && started.text === "from scratch", started);
+
+  const retries = () => note().includes("Saved conversations could not be read. Try again") && !note().includes("Back to the last conversation");
+  saved = null;
+  await shut();
+  check("a conversation that cannot be read offers to try again, not to go back", retries(), note());
+  review = null;
+  await shut();
+  check("so does a failed read of what is saved", retries(), note());
+
+  review = { modes };
+  await shut();
+  check("a session that never ran says where its first message starts it",
+    note() === "not started Sending starts Claude in fix/header-retry 's worktree." && !started, note());
+  check("it opens on the permission mode the board starts sessions in", el("agv-mode").value === "plan", el("agv-mode").value);
+  agentAct("model", { value: "codex" });
+  check("picking a Codex model makes it Codex's view", AGENT_VIEW.agent === "codex" && note().includes("Sending starts Codex"), note());
+  box.value = "have a look";
+  agentAct("send");
+  await settled();
+  check("the pick goes along with the first message", started.model === "codex" && started.text === "have a look" && !started.mode && !("new" in started), started);
+
+  review = { modes, resumable: { main: 600 } };
+  reply = { ok: true, session: "rocket-pr-431", view: "agent", agent: "claude", mode: {} };
+  PRVIEW_REVIVED = null;
+  await shut();
+  check("recent work is still brought back on its own", started && started.action === "open" && !started.text && !asked.some(u => u.startsWith("/api/saved")), [started, asked]);
+
+  shows = "terminal";
+  let written = "", disposed = 0, pressed = null;
+  Terminal = class {
+    constructor(options) { this.options = options; this.cols = 91; this.parser = { registerOscHandler() {} }; }
+    registerLinkProvider() {}
+    open() {}
+    write(data) { written += data; }
+    dispose() { disposed++; }
+    attachCustomKeyEventHandler(fn) { pressed = fn; }
+  };
+  FONTS_READY = true;
+  review = { modes, resumable: { review: 90000 } };
+  saved = { agent: "codex", text: "the saved words" };
+  reply = { error: "no" };
+  await shut();
+  check("a terminal shows the saved conversation at its own width, read-only and without starting it",
+    asked.some(u => u.includes("kind=review") && u.includes("cols=91")) && written.startsWith("the saved words") && TERM.options.disableStdin && !started, [asked, written]);
+  const strip = el("rest-bar").innerHTML;
+  check("the line under it says how old it is and which agent goes on", text(strip).startsWith("not running Last written 1d") && strip.includes("Brings Codex back"), strip);
+  pressed({ type: "keydown", key: "Enter" });
+  await settled();
+  check("Enter carries it on", started.action === "reopen-review" && !("text" in started), started);
+  check("a refusal leaves it to be pressed again", !el("rest-go").disabled);
+  saved = null;
+  const card = () => el("pv-term").innerHTML;
+  await shut();
+  check("a conversation that cannot be read leaves the start card", disposed >= 2 && !TERM && card().includes("Start a session on #431"), disposed);
+  const cardRetries = () => card().includes("Saved conversations could not be read") && card().includes(">Try again</button>") && !card().includes(">Back</button>");
+  check("which says so and offers to try again", cardRetries(), card());
+
+  // Each card leaves its listeners on the stand-in's elements, where the next one's would join them.
+  const dropCard = () => { for (const id of ["start-text", "start-go", "start-cmd-x", "start-model"]) el(id).listeners = {}; };
+  el("start-go").click();
+  await settled();
+  check("that card starts a new conversation, not the unread one", started.action === "open" && started.new === true, started);
+  dropCard();
+  review = null;
+  await shut();
+  check("a failed read of what is saved offers to try again too", cardRetries(), card());
+  el("start-go").click();
+  await settled();
+  check("so does the card after a failed read of what is saved", started.action === "open" && started.new === true, started);
+
+  dropCard();
+  review = { modes };
+  reply = { error: "no" };
+  await shut();
+  check("an empty card gives way to a session started elsewhere", !sessionBoxInUse());
+  check("a terminal session starts from a card", card().includes("Start a session on #431") && el("start-word").textContent === "Start Claude" && el("start-mode").value === "plan", el("start-word").textContent);
+  STATE.skills = { claude: [{ name: "check", kind: "skill" }] };
+  const first = el("start-text");
+  first.isConnected = true;
+  first.value = "/check the diff";
+  first.dispatchEvent({ type: "input" });
+  check("a card with a message in it does not", sessionBoxInUse());
+  check("a command typed out becomes the tag", first.value === "the diff" && el("start-cmd-name").textContent === "/check" && !el("start-cmd").hidden, first.value);
+  el("start-go").click();
+  await settled();
+  check("the card sends the command, the message and nothing unpicked", started.text === "/check the diff" && !started.model && !started.mode, started);
+  check("a refused start leaves the card as it was", first.value === "the diff" && !el("start-go").disabled, first.value);
+  el("start-model").dispatchEvent({ type: "change", target: { value: "codex" } });
+  check("a Codex model renames the card's button", el("start-word").textContent === "Start Codex" && el("start-cmd-name").textContent === "$check", el("start-word").textContent);
+  first.value = "";
+  el("start-cmd-x").click();
+  el("start-go").click();
+  await settled();
+  check("an empty start types nothing", !("text" in started) && started.model === "codex", started);
 })();

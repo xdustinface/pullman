@@ -16,7 +16,7 @@ const PIC_ICONS = {
 const picButton = (act, label, cls = "") =>
   `<button type="button" class="picbtn${cls}" data-pic="${act}" title="${label}" aria-label="${label}">${PIC_ICONS[act]}</button>`;
 
-/* The pictures named near `node`, each once and in reading order. Those of the New work card
+/* The pictures named near `node`, each once and in reading order. Those of the New task dialog
    for one written there, else those of the session on screen. */
 function picturesNear(node) {
   const scope = (node && node.closest(".composecard")) || (AGENT_VIEW && AGENT_VIEW.host);

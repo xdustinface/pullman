@@ -31,13 +31,16 @@ from .agent_driver import (
     settle_exited,
 )
 from .claude_driver import ClaudeDriver
+from .claude_driver import check_mode as check_claude_mode
 from .codex_driver import CodexDriver
+from .codex_driver import check_mode as check_codex_mode
 from .providers import UnreadableState, read_state, write_json
 
 # How each agent's session is joined again after a board restart. A Claude host that is gone is
 # not started again, and a Codex thread is resumed through the shared daemon.
 REJOIN = {agents.CLAUDE: ClaudeDriver.rejoin, agents.CODEX: CodexDriver.reattach}
 DRIVERS = {agents.CLAUDE: ClaudeDriver, agents.CODEX: CodexDriver}
+CHECK_MODES = {agents.CLAUDE: check_claude_mode, agents.CODEX: check_codex_mode}
 # The most characters a card is sent of a request's words, since a command can be a whole script.
 ASK_CHARS = 200
 # How long a failed start waits for its Claude host to exit, so the board may log the failure.

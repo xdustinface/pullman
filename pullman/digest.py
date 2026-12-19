@@ -83,7 +83,7 @@ def exchange(cid: str, ended_only: bool = False) -> list[tuple[str, str]]:
     """
     if agents.of_conversation(cid) == agents.CODEX:
         said = []
-        for role, text in conversations.codex_entries(cid):
+        for role, text, _ in conversations.codex_messages(cid):
             if role == "user":
                 said.append((USER, text))
             elif said and said[-1][0] == REPORT:
