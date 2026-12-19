@@ -63,7 +63,7 @@ The page's accent and fonts. The status colours (healthy, waiting, stuck) are fi
 | `font_mono` | system monospace font | CSS font-family list for code and numbers |
 | `font_display` | system UI font | CSS font-family list for headings |
 
-`[theme.day]` and `[theme.night]` override the page's own colour tokens per theme. A key is a custom property from `pullman/web/board.css` without its `--`, such as `bg`, `surf`, `ink`, `mut`, `line`, `ok`, `warn` or `bad`. Keep text at a 4.5:1 contrast ratio on its background.
+`[theme.day]` and `[theme.night]` override the page's own colour tokens per theme. A key is a custom property from `pullman/web/board.css` without its `--`, such as `bg`, `surf`, `ink`, `mut`, `line`, `ok`, `warn` or `bad`. Keep text at a 4.5:1 contrast ratio on its background. The tint behind a status follows the `ok`, `warn`, `bad` or `merged` you set, unless you also set the tint itself, such as `ok-wash`.
 
 ```toml
 [theme.night]

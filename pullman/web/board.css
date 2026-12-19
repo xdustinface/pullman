@@ -2,88 +2,11 @@
    `data-palette`, plus an entry in `PALETTES` in `js/theme.js`. The board reads
    the ids from these blocks. The blocks also match a swatch card carrying the
    name, so the card shows that palette. A new palette goes after this one, so it
-   wins at equal specificity, and keeps every text colour at WCAG AA (4.5:1).
-
-   Pullman, the default, also covers the root. `[theme.day]` and `[theme.night]`
-   override its colours. */
-:root, [data-palette="pullman"] {
-  --bg:      #f3f4f6;
-  --canvas:  #e9ecf0;
-  --surf:    #ffffff;
-  --surf2:   #f8f9fa;
-  --surf3:   #eef0f3;
-  --ink:     #1a1e24;
-  --ink2:    #3b424b;
-  --mut:     #525a64;
-  --faint:   #626a74;
-  --line:    #e0e3e8;
-  --line2:   #c9ced6;
-  --shadow:  0 10px 26px -18px rgba(26, 30, 36, .5);
-  --shadow-lg: 0 24px 60px -28px rgba(26, 30, 36, .65);
-  --scrim:   rgba(8, 12, 16, .45);
-
-  /* Identity and "running", never status. `[theme]` accents override it. */
-  --accent:  #2659b8;
-  --accent-ink: #ffffff;
-
-  /* An agent at work. Not the accent, which a palette or a project may make as green as `ok`. */
-  --run:     #2659b8;
-  --ok:      #1a7335;
-  --warn:    #855900;
-  --warn-ink: #ffffff;
-  --bad:     #b42b2b;
-  --bad-ink: #ffffff;
-  --merged:  #7342c8;
-  --idle:    #525a64;
-
-  /* A QR code needs a light quiet zone to scan, whatever the theme. */
-  --qr-bg:   #ffffff;
-
-  /* Claude's own mark, whatever the theme. */
-  --claude-mark: #d97757;
-
-  /* Read by the page for the terminal, so there is one palette. */
-  --term-bg:     #f8f9fa;
-  --term-fg:     #1a1e24;
-  --term-cursor: var(--accent);
-  --term-sel:    #d5e0f2;
-
-}
-
-:root[data-theme="night"], [data-theme="night"][data-palette="pullman"], [data-theme="night"] [data-palette="pullman"] {
-  --bg:      #0f1115;
-  --canvas:  #0b0d10;
-  --surf:    #171a1f;
-  --surf2:   #1d2127;
-  --surf3:   #242930;
-  --ink:     #e7e9ec;
-  --ink2:    #c3c8cf;
-  --mut:     #a2a9b2;
-  --faint:   #8f96a0;
-  --line:    #272c33;
-  --line2:   #363c45;
-  --shadow:  0 12px 30px -18px rgba(0, 0, 0, .9);
-  --shadow-lg: 0 30px 70px -30px rgba(0, 0, 0, .95);
-  /* Night's accent and status colours are light, so what sits on them is dark. */
-  --accent:  #79aaf2;
-  --accent-ink: #0b0d10;
-  --run:     #79aaf2;
-  --ok:      #5cc27a;
-  --warn:    #d8a63c;
-  --warn-ink: #0b0d10;
-  --bad:     #f27d71;
-  --bad-ink: #0b0d10;
-  --merged:  #b293ef;
-  --idle:    #a2a9b2;
-  /* Lifted off black so the terminal reads as a surface, and kept under `surf`
-     so it still reads as recessed. */
-  --term-bg:     #13161a;
-  --term-fg:     #d9dde2;
-  --term-sel:    #2a3a52;
-}
+   wins at equal specificity, and keeps every text colour at WCAG AA (4.5:1). */
 
 /* The washes, worked out on every node that carries a palette, so a part painted in another
-   repo's palette tints from its own colours. A palette that sets its own comes later and wins. */
+   repo's palette tints from its own colours. A palette sets its own status washes, which come
+   later and win. The accent's follows the accent, which a project may set. */
 :root, [data-palette] {
   --ok-wash:   color-mix(in srgb, var(--ok) 12%, transparent);
   --warn-wash: color-mix(in srgb, var(--warn) 14%, transparent);
@@ -103,398 +26,650 @@
   --run-wash: color-mix(in srgb, var(--run) 16%, transparent);
 }
 
-/* Moss, olive greens. */
-[data-palette="moss"] {
-  --bg:         #eef1e6;
-  --canvas:     #e4ebd7;
-  --surf:       #ffffff;
-  --surf2:      #f7f9f1;
-  --surf3:      #e9eddf;
-  --ink:        #1f2a18;
-  --ink2:       #3a4630;
-  --mut:        #4f5c43;
-  --faint:      #5a6750;
-  --line:       #dde2cd;
-  --line2:      #c3cbb0;
-  --accent:     #4e683b;
-  --accent-ink: #eef1e6;
-  --run:        #2659b8;
-  --ok:         #0b6c64;
-  --warn:       #7d5a00;
-  --warn-ink:   #ffffff;
-  --bad:        #a14433;
-  --bad-ink:    #ffffff;
-  --merged:     #6b50af;
-  --idle:       #4f5c43;
-  --term-bg:    #f7f9f1;
-  --term-fg:    #1f2a18;
-  --term-sel:   #dde4cd;
+/* Pullman, the default: a muted grey-green with a clean green accent.
+   It also covers the root. `[theme.day]` and `[theme.night]` override its colours. */
+:root, [data-palette="pullman"] {
+  --bg:          #ecf2ec;
+  --canvas:      #e2e8e2;
+  --surf:        #ffffff;
+  --surf2:       #f5fbf5;
+  --surf3:       #ecf2ec;
+  --ink:         #1f231f;
+  --ink2:        #3d413d;
+  --mut:         #555a55;
+  --faint:       #5c615c;
+  --line:        #dbe2dc;
+  --line2:       #c6ccc6;
+  --accent:      #356a3a;
+  --accent-ink:  #ffffff;
+  /* An agent at work. Not the accent, which a palette or a project may make as green as `ok`. */
+  --run:         #2659b8;
+  --ok:          #046e3e;
+  --warn:        #7d5a04;
+  --warn-ink:    #ffffff;
+  --bad:         #ab331f;
+  --bad-ink:     #ffffff;
+  --merged:      #724aab;
+  --idle:        #555a55;
+  --term-bg:     #f5fbf5;
+  --term-fg:     #1f231f;
+  --term-sel:    #d7e1d8;
+  --ok-wash:     color-mix(in srgb, #c8f8d7 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #ffeab1 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #ffd2c9 85%, transparent);
+  --merged-wash: color-mix(in srgb, #e3d6ff 85%, transparent);
+
+  --shadow:     0 10px 26px -18px rgba(26, 30, 36, .5);
+  --shadow-lg:  0 24px 60px -28px rgba(26, 30, 36, .65);
+  --scrim:      rgba(8, 12, 16, .45);
+  --term-cursor: var(--accent);
+  /* A QR code needs a light quiet zone to scan, whatever the theme. */
+  --qr-bg:      #ffffff;
+  /* Claude's own mark, whatever the theme. */
+  --claude-mark: #d97757;
 }
 
-[data-theme="night"][data-palette="moss"], [data-theme="night"] [data-palette="moss"] {
-  --bg:         #11160d;
-  --canvas:     #0e130b;
-  --surf:       #19200f;
-  --surf2:      #1e2614;
-  --surf3:      #26301b;
-  --ink:        #e8eed7;
-  --ink2:       #c9d1b6;
-  --mut:        #a3b08f;
-  --faint:      #94a180;
-  --line:       #26301b;
-  --line2:      #37432a;
-  --accent:     #89ad62;
-  --accent-ink: #11160d;
-  --run:        #79aaf2;
-  --ok:         #5cbba6;
-  --warn:       #e0a83c;
-  --warn-ink:   #161003;
-  --bad:        #e78671;
-  --bad-ink:    #161003;
-  --merged:     #a78fe0;
-  --idle:       #a3b08f;
-  --term-bg:    #141a0e;
-  --term-fg:    #e0e7cf;
-  --term-sel:   #2f4022;
+:root[data-theme="night"], [data-theme="night"][data-palette="pullman"], [data-theme="night"] [data-palette="pullman"] {
+  --bg:          #0d120d;
+  --canvas:      #090e09;
+  --surf:        #151a15;
+  --surf2:       #1a1f1a;
+  --surf3:       #212621;
+  --ink:         #e8eae8;
+  --ink2:        #cbcfcb;
+  --mut:         #a7aca7;
+  --faint:       #9ba09b;
+  --line:        #222823;
+  --line2:       #333933;
+  --accent:      #83c287;
+  --accent-ink:  #090e09;
+  --run:         #79aaf2;
+  --ok:          #66c189;
+  --warn:        #e1af4a;
+  --warn-ink:    #090e09;
+  --bad:         #f1735c;
+  --bad-ink:     #090e09;
+  --merged:      #b48df4;
+  --idle:        #a7aca7;
+  --term-bg:     #101510;
+  --term-fg:     #d5d9d5;
+  --term-sel:    #2f382f;
+  --ok-wash:     color-mix(in srgb, #0c321c 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #3b2c02 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #4c130a 85%, transparent);
+  --merged-wash: color-mix(in srgb, #311e4d 85%, transparent);
+  --shadow:     0 12px 30px -18px rgba(0, 0, 0, .9);
+  --shadow-lg:  0 30px 70px -30px rgba(0, 0, 0, .95);
 }
 
-/* GitHub, from GitHub Primer, light and dark default. */
-[data-palette="github"] {
-  --bg:         #f6f8fa;
-  --canvas:     #eff2f5;
-  --surf:       #ffffff;
-  --surf2:      #f6f8fa;
-  --surf3:      #eff2f5;
-  --ink:        #1f2328;
-  --ink2:       #31363c;
-  --mut:        #59636e;
-  --faint:      #5f6872;
-  --line:       #d1d9e0;
-  --line2:      #b7c0c9;
-  --accent:     #0960c7;
-  --accent-ink: #ffffff;
-  --run:        #0960c7;
-  --ok:         #177331;
-  --warn:       #895b00;
-  --warn-ink:   #ffffff;
-  --bad:        #bf212c;
-  --bad-ink:    #ffffff;
-  --merged:     #764acc;
-  --idle:       #59636e;
-  --term-bg:    #f6f8fa;
-  --term-fg:    #1f2328;
-  --term-sel:   #c8e1ff;
-}
-
-[data-theme="night"][data-palette="github"], [data-theme="night"] [data-palette="github"] {
-  --bg:         #0d1117;
-  --canvas:     #010409;
-  --surf:       #151b23;
-  --surf2:      #1a2029;
-  --surf3:      #212830;
-  --ink:        #f0f6fc;
-  --ink2:       #d1d7e0;
-  --mut:        #9198a1;
-  --faint:      #8a929b;
-  --line:       #262c34;
-  --line2:      #3d444d;
-  --accent:     #549cf8;
-  --accent-ink: #0d1117;
-  --run:        #549cf8;
-  --ok:         #3fb950;
-  --warn:       #d29922;
-  --warn-ink:   #0d1117;
-  --bad:        #f86e67;
-  --bad-ink:    #0d1117;
-  --merged:     #ab7df8;
-  --idle:       #9198a1;
-  --term-bg:    #0f141a;
-  --term-fg:    #e6edf3;
-  --term-sel:   #1f3a5f;
-}
-
-/* Graphite, from Linear, with zinc greys. */
-[data-palette="graphite"] {
-  --bg:         #f4f4f5;
-  --canvas:     #ececee;
-  --surf:       #ffffff;
-  --surf2:      #fafafa;
-  --surf3:      #f0f0f2;
-  --ink:        #18181b;
-  --ink2:       #3f3f46;
-  --mut:        #52525b;
-  --faint:      #5d5d66;
-  --line:       #e4e4e7;
-  --line2:      #d0d0d6;
-  --accent:     #4e57ba;
-  --accent-ink: #ffffff;
-  --run:        #4e57ba;
-  --ok:         #3d6e52;
-  --warn:       #8a5300;
-  --warn-ink:   #ffffff;
-  --bad:        #b82941;
-  --bad-ink:    #ffffff;
-  --merged:     #963da3;
-  --idle:       #52525b;
-  --term-bg:    #fafafa;
-  --term-fg:    #18181b;
-  --term-sel:   #dfe1f7;
-}
-
-[data-theme="night"][data-palette="graphite"], [data-theme="night"] [data-palette="graphite"] {
-  --bg:         #101012;
-  --canvas:     #0a0a0c;
-  --surf:       #18181b;
-  --surf2:      #1d1d21;
-  --surf3:      #25252a;
-  --ink:        #ededef;
-  --ink2:       #c8c8ce;
-  --mut:        #a1a1aa;
-  --faint:      #8f8f98;
-  --line:       #27272b;
-  --line2:      #36363c;
-  --accent:     #959cff;
-  --accent-ink: #0a0a0c;
-  --run:        #959cff;
-  --ok:         #7fb594;
-  --warn:       #e6a23c;
-  --warn-ink:   #0a0a0c;
-  --bad:        #ff7085;
-  --bad-ink:    #0a0a0c;
-  --merged:     #e08ef0;
-  --idle:       #a1a1aa;
-  --term-bg:    #141416;
-  --term-fg:    #dedee2;
-  --term-sel:   #2f3157;
-}
-
-/* High contrast, from Vercel Geist, pushed to AAA. */
-[data-palette="contrast"] {
-  --bg:         #ffffff;
-  --canvas:     #f0f0f0;
-  --surf:       #ffffff;
-  --surf2:      #fafafa;
-  --surf3:      #efefef;
-  --ink:        #000000;
-  --ink2:       #1f1f1f;
-  --mut:        #3d3d3d;
-  --faint:      #4a4a4a;
-  --line:       #d4d4d4;
-  --line2:      #a3a3a3;
-  --accent:     #111111;
-  --accent-ink: #ffffff;
-  --run:        #0048b5;
-  --ok:         #00622a;
-  --warn:       #7a4700;
-  --warn-ink:   #ffffff;
-  --bad:        #b00016;
-  --bad-ink:    #ffffff;
-  --merged:     #6022cc;
-  --idle:       #3d3d3d;
-  --term-bg:    #fafafa;
-  --term-fg:    #000000;
-  --term-sel:   #d6d6d6;
-}
-
-[data-theme="night"][data-palette="contrast"], [data-theme="night"] [data-palette="contrast"] {
-  --bg:         #000000;
-  --canvas:     #000000;
-  --surf:       #0a0a0a;
-  --surf2:      #111111;
-  --surf3:      #1a1a1a;
-  --ink:        #ffffff;
-  --ink2:       #e0e0e0;
-  --mut:        #b5b5b5;
-  --faint:      #a3a3a3;
-  --line:       #2a2a2a;
-  --line2:      #474747;
-  --accent:     #f2f2f2;
-  --accent-ink: #000000;
-  --run:        #8ab8ff;
-  --ok:         #4fdc84;
-  --warn:       #ffc247;
-  --warn-ink:   #000000;
-  --bad:        #ff7878;
-  --bad-ink:    #000000;
-  --merged:     #c4a1ff;
-  --idle:       #b5b5b5;
-  --term-bg:    #050505;
-  --term-fg:    #f2f2f2;
-  --term-sel:   #3a3a3a;
-}
-
-/* Nord, from Nord's polar night, snow storm, frost and aurora. The washes have their own
-   tints, because the status colours blend to near-identical greys on its blue-grey surfaces. */
+/* Nord, from Nord's polar night, snow storm, frost and aurora. */
 [data-palette="nord"] {
-  --bg:         #e5e9f0;
-  --canvas:     #d8dee9;
-  --surf:       #eceff4;
-  --surf2:      #f2f4f8;
-  --surf3:      #e2e7ef;
-  --ink:        #2e3440;
-  --ink2:       #3b4252;
-  --mut:        #4c566a;
-  --faint:      #515c71;
-  --line:       #d3d9e3;
-  --line2:      #bcc5d3;
-  --accent:     #415e84;
-  --accent-ink: #eceff4;
-  --run:        #415e84;
-  --ok:         #44652f;
-  --warn:       #755416;
-  --warn-ink:   #eceff4;
-  --bad:        #a02f3d;
-  --bad-ink:    #eceff4;
-  --merged:     #6b4a94;
-  --idle:       #4c566a;
-  --term-bg:    #e5e9f0;
-  --term-fg:    #2e3440;
-  --term-sel:   #c9d6e6;
-  --ok-wash:     color-mix(in srgb, #9fcf86 30%, transparent);
-  --warn-wash:   color-mix(in srgb, #f0c65a 30%, transparent);
-  --bad-wash:    color-mix(in srgb, #f08a94 26%, transparent);
-  --merged-wash: color-mix(in srgb, #b99af0 26%, transparent);
+  --bg:          #e5e9f0;
+  --canvas:      #d8dee9;
+  --surf:        #eceff4;
+  --surf2:       #f2f4f8;
+  --surf3:       #e2e7ef;
+  --ink:         #2e3440;
+  --ink2:        #3b4252;
+  --mut:         #4f5563;
+  --faint:       #535a68;
+  --line:        #d3d9e3;
+  --line2:       #bcc5d3;
+  --accent:      #415e84;
+  --accent-ink:  #eceff4;
+  --run:         #2f5f9e;
+  --ok:          #43642e;
+  --warn:        #755416;
+  --warn-ink:    #ffffff;
+  --bad:         #a02f3d;
+  --bad-ink:     #ffffff;
+  --merged:      #6b4a94;
+  --idle:        #4f5563;
+  --term-bg:     #e5e9f0;
+  --term-fg:     #2e3440;
+  --term-sel:    #c9d6e6;
+  --ok-wash:     color-mix(in srgb, #d3edc5 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #fce4ac 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #ffcdcc 85%, transparent);
+  --merged-wash: color-mix(in srgb, #e3d3fa 85%, transparent);
 }
 
 [data-theme="night"][data-palette="nord"], [data-theme="night"] [data-palette="nord"] {
-  --bg:         #242933;
-  --canvas:     #1f232c;
-  --surf:       #2a2f3a;
-  --surf2:      #2e3440;
-  --surf3:      #373e4c;
-  --ink:        #eceff4;
-  --ink2:       #d8dee9;
-  --mut:        #afb9c9;
-  --faint:      #a1abbc;
-  --line:       #3b4252;
-  --line2:      #4c566a;
-  --accent:     #88c0d0;
-  --accent-ink: #2e3440;
-  --run:        #93bdf0;
-  --ok:         #a3be8c;
-  --warn:       #ebcb8b;
-  --warn-ink:   #2e3440;
-  --bad:        #ff9ea6;
-  --bad-ink:    #2e3440;
-  --merged:     #cba6f0;
-  --idle:       #aab4c5;
-  --term-bg:    #262b35;
-  --term-fg:    #d8dee9;
-  --term-sel:   #434c5e;
+  --bg:          #242933;
+  --canvas:      #1f232c;
+  --surf:        #2a2f3a;
+  --surf2:       #2e3440;
+  --surf3:       #373e4c;
+  --ink:         #eceff4;
+  --ink2:        #d8dee9;
+  --mut:         #afb9c9;
+  --faint:       #a4aebf;
+  --line:        #3b4252;
+  --line2:       #4c566a;
+  --accent:      #88c0d0;
+  --accent-ink:  #2e3440;
+  --run:         #93bdf0;
+  --ok:          #a3be8c;
+  --warn:        #ebcb8b;
+  --warn-ink:    #2e3440;
+  --bad:         #ff9ea6;
+  --bad-ink:     #2e3440;
+  --merged:      #cba6f0;
+  --idle:        #aab4c5;
+  --term-bg:     #262b35;
+  --term-fg:     #d8dee9;
+  --term-sel:    #434c5e;
   --ok-wash:     color-mix(in srgb, #2a5f3c 46%, transparent);
   --warn-wash:   color-mix(in srgb, #7a5a14 46%, transparent);
   --bad-wash:    color-mix(in srgb, #8a2f3c 50%, transparent);
   --merged-wash: color-mix(in srgb, #5f3f8c 46%, transparent);
 }
 
-/* Colour-blind safe, from Okabe-Ito and Primer's colour-blind themes. */
+/* Midnight, navy at night and pale blue by day, with a sky blue accent. */
+[data-palette="midnight"] {
+  --bg:          #dde9f8;
+  --canvas:      #d4dfee;
+  --surf:        #ffffff;
+  --surf2:       #f0f6ff;
+  --surf3:       #e1ecfc;
+  --ink:         #10171f;
+  --ink2:        #28313c;
+  --mut:         #4d555f;
+  --faint:       #545c66;
+  --line:        #cddaec;
+  --line2:       #b5c2d3;
+  --accent:      #045f96;
+  --accent-ink:  #ffffff;
+  --run:         #2659b8;
+  --ok:          #026a2e;
+  --warn:        #7a5403;
+  --warn-ink:    #ffffff;
+  --bad:         #b01f23;
+  --bad-ink:     #ffffff;
+  --merged:      #733eb6;
+  --idle:        #4d555f;
+  --term-bg:     #f0f6ff;
+  --term-fg:     #10171f;
+  --term-sel:    #bddcf7;
+  --ok-wash:     color-mix(in srgb, #cbf7d2 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #ffe9ba 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #fed2ce 85%, transparent);
+  --merged-wash: color-mix(in srgb, #e3d6ff 85%, transparent);
+}
+
+[data-theme="night"][data-palette="midnight"], [data-theme="night"] [data-palette="midnight"] {
+  --bg:          #09122b;
+  --canvas:      #050c24;
+  --surf:        #121c36;
+  --surf2:       #18223d;
+  --surf3:       #202b46;
+  --ink:         #f0f3fa;
+  --ink2:        #dde1ec;
+  --mut:         #a4abbb;
+  --faint:       #979eae;
+  --line:        #202c4c;
+  --line2:       #324061;
+  --accent:      #76d1fe;
+  --accent-ink:  #050c24;
+  --run:         #79aaf2;
+  --ok:          #6ccd83;
+  --warn:        #eeb747;
+  --warn-ink:    #050c24;
+  --bad:         #fa706a;
+  --bad-ink:     #050c24;
+  --merged:      #bf97f7;
+  --idle:        #a4abbb;
+  --term-bg:     #0e1831;
+  --term-fg:     #dde1ec;
+  --term-sel:    #204354;
+  --ok-wash:     color-mix(in srgb, #18371a 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #423203 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #52160f 85%, transparent);
+  --merged-wash: color-mix(in srgb, #3a234f 85%, transparent);
+}
+
+/* Graphite, greys with no tint and a violet accent. */
+[data-palette="graphite"] {
+  --bg:          #f0f0f0;
+  --canvas:      #e6e6e6;
+  --surf:        #ffffff;
+  --surf2:       #f9f9f9;
+  --surf3:       #f0f0f0;
+  --ink:         #161616;
+  --ink2:        #303030;
+  --mut:         #585858;
+  --faint:       #606060;
+  --line:        #dfdfdf;
+  --line2:       #cacaca;
+  --accent:      #692fcb;
+  --accent-ink:  #ffffff;
+  --run:         #2659b8;
+  --ok:          #006f30;
+  --warn:        #815904;
+  --warn-ink:    #ffffff;
+  --bad:         #b3260e;
+  --bad-ink:     #ffffff;
+  --merged:      #922492;
+  --idle:        #585858;
+  --term-bg:     #f9f9f9;
+  --term-fg:     #161616;
+  --term-sel:    #dcd6fa;
+  --ok-wash:     color-mix(in srgb, #cbf7d2 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #ffe9ba 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #ffd2c9 85%, transparent);
+  --merged-wash: color-mix(in srgb, #f6d0f3 85%, transparent);
+}
+
+[data-theme="night"][data-palette="graphite"], [data-theme="night"] [data-palette="graphite"] {
+  --bg:          #101010;
+  --canvas:      #0c0c0c;
+  --surf:        #181818;
+  --surf2:       #1d1d1d;
+  --surf3:       #242424;
+  --ink:         #f3f3f3;
+  --ink2:        #e1e1e1;
+  --mut:         #ababab;
+  --faint:       #9e9e9e;
+  --line:        #282828;
+  --line2:       #383838;
+  --accent:      #b495fe;
+  --accent-ink:  #0c0c0c;
+  --run:         #79aaf2;
+  --ok:          #6ccd83;
+  --warn:        #eeb747;
+  --warn-ink:    #0c0c0c;
+  --bad:         #f9725a;
+  --bad-ink:     #0c0c0c;
+  --merged:      #e289db;
+  --idle:        #ababab;
+  --term-bg:     #141414;
+  --term-fg:     #e1e1e1;
+  --term-sel:    #3b334f;
+  --ok-wash:     color-mix(in srgb, #103118 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #3a2c00 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #4c130a 85%, transparent);
+  --merged-wash: color-mix(in srgb, #40173e 85%, transparent);
+}
+
+/* High contrast, black and yellow. Plain text holds 7:1 and every border 3:1. By day the accent
+   is ink, so its wash is the yellow. */
+[data-palette="contrast"] {
+  --bg:          #ffffff;
+  --canvas:      #ededed;
+  --surf:        #ffffff;
+  --surf2:       #fafafa;
+  --surf3:       #e8e8e8;
+  --ink:         #000000;
+  --ink2:        #303030;
+  --mut:         #4b4b4b;
+  --faint:       #4b4b4b;
+  --line:        #7a7a7a;
+  --line2:       #3a3a3a;
+  --accent:      #000000;
+  --accent-ink:  #ffe815;
+  --run:         #0048b5;
+  --ok:          #025826;
+  --warn:        #763b01;
+  --warn-ink:    #ffffff;
+  --bad:         #7e0033;
+  --bad-ink:     #ffffff;
+  --merged:      #632ca3;
+  --idle:        #4b4b4b;
+  --term-bg:     #fafafa;
+  --term-fg:     #000000;
+  --term-sel:    #dcdcdc;
+  --ok-wash:     color-mix(in srgb, #cbf7d3 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #ffe5d5 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #fed0d7 85%, transparent);
+  --merged-wash: color-mix(in srgb, #e3d6ff 85%, transparent);
+  --accent-wash: color-mix(in srgb, #ffe100 55%, transparent);
+}
+
+[data-theme="night"][data-palette="contrast"], [data-theme="night"] [data-palette="contrast"] {
+  --bg:          #000000;
+  --canvas:      #000000;
+  --surf:        #000000;
+  --surf2:       #0d0d0d;
+  --surf3:       #1d1d1d;
+  --ink:         #ffffff;
+  --ink2:        #e1e1e1;
+  --mut:         #ababab;
+  --faint:       #a8a8a8;
+  --line:        #717171;
+  --line2:       #aeaeae;
+  --accent:      #ffeb4e;
+  --accent-ink:  #000000;
+  --run:         #8ab8ff;
+  --ok:          #6ccd83;
+  --warn:        #ffa659;
+  --warn-ink:    #000000;
+  --bad:         #ff8295;
+  --bad-ink:     #000000;
+  --merged:      #bf97f7;
+  --idle:        #ababab;
+  --term-bg:     #000000;
+  --term-fg:     #e1e1e1;
+  --term-sel:    #3a3a3a;
+  --ok-wash:     color-mix(in srgb, #14351c 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #432408 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #501621 85%, transparent);
+  --merged-wash: color-mix(in srgb, #362150 85%, transparent);
+}
+
+/* Heather, green ground with a heather purple accent. */
+[data-palette="heather"] {
+  --bg:          #d7e8da;
+  --canvas:      #ceded0;
+  --surf:        #f2f9f3;
+  --surf2:       #f3fdf4;
+  --surf3:       #dceddf;
+  --ink:         #0f1911;
+  --ink2:        #273429;
+  --mut:         #49544b;
+  --faint:       #505b52;
+  --line:        #c7daca;
+  --line2:       #acbfaf;
+  --accent:      #82338f;
+  --accent-ink:  #ffffff;
+  --run:         #0b6079;
+  --ok:          #03662d;
+  --warn:        #775204;
+  --warn-ink:    #ffffff;
+  --bad:         #ae1b20;
+  --bad-ink:     #ffffff;
+  --merged:      #4843aa;
+  --idle:        #49544b;
+  --term-bg:     #f3fdf4;
+  --term-fg:     #0f1911;
+  --term-sel:    #ecd2f0;
+  --ok-wash:     color-mix(in srgb, #c4eecb 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #fedfa1 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #ffc5c0 85%, transparent);
+  --merged-wash: color-mix(in srgb, #ced2ff 85%, transparent);
+}
+
+[data-theme="night"][data-palette="heather"], [data-theme="night"] [data-palette="heather"] {
+  --bg:          #0d1b11;
+  --canvas:      #08150b;
+  --surf:        #16241a;
+  --surf2:       #1c2a20;
+  --surf3:       #243328;
+  --ink:         #eff5f1;
+  --ink2:        #dbe4dd;
+  --mut:         #a5b3a8;
+  --faint:       #95a398;
+  --line:        #25362a;
+  --line2:       #384a3d;
+  --accent:      #e2a3ec;
+  --accent-ink:  #08150b;
+  --run:         #6fd0ec;
+  --ok:          #6ccd83;
+  --warn:        #eeb747;
+  --warn-ink:    #08150b;
+  --bad:         #fe746d;
+  --bad-ink:     #08150b;
+  --merged:      #a2a4f8;
+  --idle:        #a5b3a8;
+  --term-bg:     #122016;
+  --term-fg:     #dbe4dd;
+  --term-sel:    #4e3952;
+  --ok-wash:     color-mix(in srgb, #1b3921 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #45340c 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #541818 85%, transparent);
+  --merged-wash: color-mix(in srgb, #2e2a5d 85%, transparent);
+}
+
+/* GitHub, as it looked for years: blue-tinted greys by day and its charcoal header by night. */
+[data-palette="github"] {
+  --bg:          #f1f8ff;
+  --canvas:      #eaf2fb;
+  --surf:        #ffffff;
+  --surf2:       #fafbfc;
+  --surf3:       #eaf2fb;
+  --ink:         #24292e;
+  --ink2:        #444d56;
+  --mut:         #575b60;
+  --faint:       #5f6469;
+  --line:        #d8e4f0;
+  --line2:       #b9cbde;
+  --accent:      #025fc9;
+  --accent-ink:  #ffffff;
+  --run:         #0960c7;
+  --ok:          #07772c;
+  --warn:        #8a5a00;
+  --warn-ink:    #ffffff;
+  --bad:         #be0f26;
+  --bad-ink:     #ffffff;
+  --merged:      #6f42c1;
+  --idle:        #575b60;
+  --term-bg:     #fafbfc;
+  --term-fg:     #24292e;
+  --term-sel:    #c9dfff;
+  --ok-wash:     color-mix(in srgb, #cef7d1 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #ffe7c1 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #fed2cf 85%, transparent);
+  --merged-wash: color-mix(in srgb, #dfd8fe 85%, transparent);
+}
+
+[data-theme="night"][data-palette="github"], [data-theme="night"] [data-palette="github"] {
+  --bg:          #1f2428;
+  --canvas:      #1b1f23;
+  --surf:        #24292e;
+  --surf2:       #2b3036;
+  --surf3:       #343b42;
+  --ink:         #fafbfc;
+  --ink2:        #d1d5da;
+  --mut:         #b9bec3;
+  --faint:       #a8adb1;
+  --line:        #3a4149;
+  --line2:       #4c555f;
+  --accent:      #79b8ff;
+  --accent-ink:  #0b0d10;
+  --run:         #79b8ff;
+  --ok:          #85e89d;
+  --warn:        #ffdf5d;
+  --warn-ink:    #0b0d10;
+  --bad:         #ff8b95;
+  --bad-ink:     #0b0d10;
+  --merged:      #bd9cfb;
+  --idle:        #b9bec3;
+  --term-bg:     #22272b;
+  --term-fg:     #d1d5da;
+  --term-sel:    #394f68;
+  --ok-wash:     color-mix(in srgb, #224328 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #4b3f14 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #5e2127 85%, transparent);
+  --merged-wash: color-mix(in srgb, #432f61 85%, transparent);
+}
+
+/* Colour-blind safe. Passing is blue, and waiting and failing differ in lightness, which holds
+   for red-green colour blindness. The accent is ink, so only status has a colour. */
 [data-palette="cvd"] {
-  --bg:         #f5f3ef;
-  --canvas:     #ebe8e2;
-  --surf:       #fffefb;
-  --surf2:      #faf8f4;
-  --surf3:      #efece6;
-  --ink:        #1c1a17;
-  --ink2:       #3d3a35;
-  --mut:        #57534c;
-  --faint:      #615d55;
-  --line:       #e4e0d8;
-  --line2:      #cdc7bc;
-  --accent:     #9e3e76;
-  --accent-ink: #ffffff;
-  --run:        #9e3e76;
-  --ok:         #0a64ad;
-  --warn:       #7f5e06;
-  --warn-ink:   #ffffff;
-  --bad:        #8f3520;
-  --bad-ink:    #ffffff;
-  --merged:     #704bce;
-  --idle:       #57534c;
-  --term-bg:    #faf8f4;
-  --term-fg:    #1c1a17;
-  --term-sel:   #e9d6e1;
+  --bg:          #e5e8ec;
+  --canvas:      #dbdee2;
+  --surf:        #fafcfd;
+  --surf2:       #f5f7f9;
+  --surf3:       #e8ebee;
+  --ink:         #141618;
+  --ink2:        #2e3133;
+  --mut:         #525457;
+  --faint:       #585a5d;
+  --line:        #d4d8dc;
+  --line2:       #babec2;
+  --accent:      #192029;
+  --accent-ink:  #ffffff;
+  --run:         #9e3e76;
+  --ok:          #0256a9;
+  --warn:        #6f5901;
+  --warn-ink:    #ffffff;
+  --bad:         #89142a;
+  --bad-ink:     #ffffff;
+  --merged:      #5d107e;
+  --idle:        #525457;
+  --term-bg:     #f5f7f9;
+  --term-fg:     #141618;
+  --term-sel:    #d0dae7;
+  --ok-wash:     color-mix(in srgb, #d7e8fe 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #f5e9a6 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #ffc1c1 85%, transparent);
+  --merged-wash: color-mix(in srgb, #e8cff8 85%, transparent);
 }
 
 [data-theme="night"][data-palette="cvd"], [data-theme="night"] [data-palette="cvd"] {
-  --bg:         #161412;
-  --canvas:     #100f0d;
-  --surf:       #1f1c19;
-  --surf2:      #25221f;
-  --surf3:      #2d2a26;
-  --ink:        #ece8e1;
-  --ink2:       #cbc5bb;
-  --mut:        #aba496;
-  --faint:      #9a9387;
-  --line:       #2f2b27;
-  --line2:      #403a34;
-  --accent:     #e294c2;
-  --accent-ink: #161412;
-  --run:        #e294c2;
-  --ok:         #69b6f2;
-  --warn:       #e8c547;
-  --warn-ink:   #161412;
-  --bad:        #f5904d;
-  --bad-ink:    #161412;
-  --merged:     #a18ff6;
-  --idle:       #aba496;
-  --term-bg:    #191715;
-  --term-fg:    #e4dfd6;
-  --term-sel:   #4a3542;
+  --bg:          #14171d;
+  --canvas:      #0e1217;
+  --surf:        #1d2126;
+  --surf2:       #23272c;
+  --surf3:       #2b2f35;
+  --ink:         #f2f4f6;
+  --ink2:        #dfe1e5;
+  --mut:         #b3b8be;
+  --faint:       #9a9fa4;
+  --line:        #2d3239;
+  --line2:       #3f444b;
+  --accent:      #eaeff5;
+  --accent-ink:  #0e1217;
+  --run:         #94f0f0;
+  --ok:          #63b1f9;
+  --warn:        #fade4e;
+  --warn-ink:    #0e1217;
+  --bad:         #fc7f41;
+  --bad-ink:     #0e1217;
+  --merged:      #cb8ed4;
+  --idle:        #b3b8be;
+  --term-bg:     #191d22;
+  --term-fg:     #dfe1e5;
+  --term-sel:    #3e4247;
+  --ok-wash:     color-mix(in srgb, #0b2f4f 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #4e4410 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #4c1600 85%, transparent);
+  --merged-wash: color-mix(in srgb, #47224c 85%, transparent);
 }
 
-/* Fern, a muted grey-green with a clean green accent and no yellow in it. */
-[data-palette="fern"] {
-  --bg:         #ecf2ec;
-  --canvas:     #e2e8e2;
-  --surf:       #ffffff;
-  --surf2:      #f5fbf5;
-  --surf3:      #ecf2ec;
-  --ink:        #1f231f;
-  --ink2:       #3d413d;
-  --mut:        #606560;
-  --faint:      #646964;
-  --line:       #dbe2dc;
-  --line2:      #c6ccc6;
-  --accent:     #356a3a;
-  --accent-ink: #ffffff;
-  --run:        #2659b8;
-  --ok:         #0b7643;
-  --warn:       #805c03;
-  --warn-ink:   #ffffff;
-  --bad:        #ab331f;
-  --bad-ink:    #ffffff;
-  --merged:     #724aab;
-  --idle:       #606560;
-  --term-bg:    #f5fbf5;
-  --term-fg:    #1f231f;
-  --term-sel:   #d7e1d8;
+/* Umber, after the British Pullman cars: umber brown, cream and brass. */
+[data-palette="umber"] {
+  --bg:          #ede0c8;
+  --canvas:      #e3d6bf;
+  --surf:        #fbf5eb;
+  --surf2:       #fff8ed;
+  --surf3:       #f3e6cf;
+  --ink:         #1b1509;
+  --ink2:        #382f1f;
+  --mut:         #564f41;
+  --faint:       #5e5648;
+  --line:        #e0d1b6;
+  --line2:       #c2b49a;
+  --accent:      #693517;
+  --accent-ink:  #ffffff;
+  --run:         #2659b8;
+  --ok:          #01652c;
+  --warn:        #854602;
+  --warn-ink:    #ffffff;
+  --bad:         #a5092f;
+  --bad-ink:     #ffffff;
+  --merged:      #6e39b0;
+  --idle:        #564f41;
+  --term-bg:     #fff8ed;
+  --term-fg:     #1b1509;
+  --term-sel:    #f8d2bf;
+  --ok-wash:     color-mix(in srgb, #c1eecb 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #ffd9bf 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #ffc4c5 85%, transparent);
+  --merged-wash: color-mix(in srgb, #dacdfa 85%, transparent);
 }
 
-[data-theme="night"][data-palette="fern"], [data-theme="night"] [data-palette="fern"] {
-  --bg:         #0d120d;
-  --canvas:     #090e09;
-  --surf:       #151a15;
-  --surf2:      #1a1f1a;
-  --surf3:      #212621;
-  --ink:        #e8eae8;
-  --ink2:       #cbcfcb;
-  --mut:        #9ba09b;
-  --faint:      #8f938f;
-  --line:       #222823;
-  --line2:      #333933;
-  --accent:     #83c287;
-  --accent-ink: #090e09;
-  --run:        #79aaf2;
-  --ok:         #66c189;
-  --warn:       #e1af4a;
-  --warn-ink:   #090e09;
-  --bad:        #f1735c;
-  --bad-ink:    #090e09;
-  --merged:     #b48df4;
-  --idle:       #9ba09b;
-  --term-bg:    #101510;
-  --term-fg:    #d5d9d5;
-  --term-sel:   #2f382f;
+[data-theme="night"][data-palette="umber"], [data-theme="night"] [data-palette="umber"] {
+  --bg:          #24140a;
+  --canvas:      #1e0e05;
+  --surf:        #2e1e14;
+  --surf2:       #35241a;
+  --surf3:       #3e2c22;
+  --ink:         #f9f2ee;
+  --ink2:        #eadfd8;
+  --mut:         #beada3;
+  --faint:       #ae9d94;
+  --line:        #432f22;
+  --line2:       #584235;
+  --accent:      #ebc578;
+  --accent-ink:  #1e0e05;
+  --run:         #79aaf2;
+  --ok:          #6ccd83;
+  --warn:        #ff9646;
+  --warn-ink:    #1e0e05;
+  --bad:         #ff737d;
+  --bad-ink:     #1e0e05;
+  --merged:      #bf97f7;
+  --idle:        #beada3;
+  --term-bg:     #2a1a10;
+  --term-fg:     #eadfd8;
+  --term-sel:    #514223;
+  --ok-wash:     color-mix(in srgb, #193d24 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #50301a 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #541a21 85%, transparent);
+  --merged-wash: color-mix(in srgb, #3b295b 85%, transparent);
+}
+
+/* Lagoon, deep sea teal with an aqua accent. */
+[data-palette="lagoon"] {
+  --bg:          #cde7e9;
+  --canvas:      #c3dddf;
+  --surf:        #edf8f9;
+  --surf2:       #edfefe;
+  --surf3:       #d3eeef;
+  --ink:         #09191a;
+  --ink2:        #1f3536;
+  --mut:         #415353;
+  --faint:       #495b5c;
+  --line:        #bbd9db;
+  --line2:       #a0bebf;
+  --accent:      #036169;
+  --accent-ink:  #ffffff;
+  --run:         #2659b8;
+  --ok:          #11651e;
+  --warn:        #755000;
+  --warn-ink:    #ffffff;
+  --bad:         #ac191f;
+  --bad-ink:     #ffffff;
+  --merged:      #6f3bb2;
+  --idle:        #415353;
+  --term-bg:     #edfefe;
+  --term-fg:     #09191a;
+  --term-sel:    #b6e6ec;
+  --ok-wash:     color-mix(in srgb, #c7ecc5 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #fcde9e 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #ffc4bd 85%, transparent);
+  --merged-wash: color-mix(in srgb, #dbcbf8 85%, transparent);
+}
+
+[data-theme="night"][data-palette="lagoon"], [data-theme="night"] [data-palette="lagoon"] {
+  --bg:          #012225;
+  --canvas:      #001a1d;
+  --surf:        #012d32;
+  --surf2:       #02353a;
+  --surf3:       #023f44;
+  --ink:         #edf5f6;
+  --ink2:        #d6e4e6;
+  --mut:         #a9bfc1;
+  --faint:       #99aeb1;
+  --line:        #034349;
+  --line2:       #16585f;
+  --accent:      #6cf4e9;
+  --accent-ink:  #001a1d;
+  --run:         #9cc3ff;
+  --ok:          #89dd76;
+  --warn:        #eeb747;
+  --warn-ink:    #001a1d;
+  --bad:         #fe877f;
+  --bad-ink:     #001a1d;
+  --merged:      #c098f9;
+  --idle:        #a9bfc1;
+  --term-bg:     #01282c;
+  --term-fg:     #d6e4e6;
+  --term-sel:    #24514d;
+  --ok-wash:     color-mix(in srgb, #2e3f1f 85%, transparent);
+  --warn-wash:   color-mix(in srgb, #513b11 85%, transparent);
+  --bad-wash:    color-mix(in srgb, #631f1c 85%, transparent);
+  --merged-wash: color-mix(in srgb, #492c5c 85%, transparent);
 }
 
 /* Shared by every palette. */
@@ -1759,7 +1934,7 @@ div.agworkh:hover { background: none; }
 .card.merged {
   border-left: 3px solid var(--merged);
   border-color: color-mix(in srgb, var(--merged) 40%, var(--line));
-  background: color-mix(in srgb, var(--merged) 9%, var(--surf2));
+  background: color-mix(in srgb, var(--merged-wash) 65%, var(--surf2));
 }
 .card.merged .n, .card.closedpr .n { display: flex; align-items: center; gap: 5px; }
 /* Search results the board is not holding, so rows rather than cards. The one
@@ -1804,7 +1979,7 @@ div.agworkh:hover { background: none; }
 .card.closedpr {
   border-left: 3px solid var(--bad);
   border-color: color-mix(in srgb, var(--bad) 40%, var(--line));
-  background: color-mix(in srgb, var(--bad) 9%, var(--surf2));
+  background: color-mix(in srgb, var(--bad-wash) 65%, var(--surf2));
 }
 .chip.closedpr { color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); background: none; }
 .dismiss { margin-left: auto; border: 1px solid var(--line2); background: none; color: var(--mut); border-radius: 5px; cursor: pointer; font-size: 11px; line-height: 1; padding: 2px 6px; }
@@ -2295,11 +2470,11 @@ div.agworkh:hover { background: none; }
 /* Outranks the ready-column green above, which otherwise wins on specificity. */
 .bucket.ready .card.merged {
   border-color: color-mix(in srgb, var(--merged) 42%, var(--line));
-  background: var(--merged-wash);
+  background: color-mix(in srgb, var(--merged-wash) 65%, var(--surf2));
 }
 .bucket.ready .card.closedpr {
   border-color: color-mix(in srgb, var(--bad) 42%, var(--line));
-  background: var(--bad-wash);
+  background: color-mix(in srgb, var(--bad-wash) 65%, var(--surf2));
 }
 .card .n { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 .card .n .prnum { font-size: 13px; font-weight: 600; color: var(--ink); }
@@ -3256,9 +3431,9 @@ a.rbtn { text-decoration: none; }
 .prcard, .gonecard { --cx: 13px; --cb: 10px; padding: 11px var(--cx) var(--cb); margin-bottom: 9px; border-radius: var(--r);
   box-shadow: 0 1px 2px rgb(0 0 0 / .08); transition: border-color .12s, box-shadow .12s; }
 .prcard:hover, .gonecard:hover { border-color: var(--line2); box-shadow: 0 4px 14px rgb(0 0 0 / .16); }
-.bucket.ready .prcard:not(.plain) { background: color-mix(in srgb, var(--ok) 5%, var(--surf2)); border-color: color-mix(in srgb, var(--ok) 22%, var(--line)); }
-.bucket.ready .prcard.blocked { background: color-mix(in srgb, var(--bad) 6%, var(--surf2)); border-color: color-mix(in srgb, var(--bad) 32%, var(--line)); }
-.bucket.ready .prcard.regate { background: color-mix(in srgb, var(--warn) 6%, var(--surf2)); border-color: color-mix(in srgb, var(--warn) 30%, var(--line)); }
+.bucket.ready .prcard:not(.plain) { background: color-mix(in srgb, var(--ok-wash) 65%, var(--surf2)); border-color: color-mix(in srgb, var(--ok) 42%, var(--line)); }
+.bucket.ready .prcard.blocked { background: color-mix(in srgb, var(--bad-wash) 65%, var(--surf2)); border-color: color-mix(in srgb, var(--bad) 42%, var(--line)); }
+.bucket.ready .prcard.regate { background: color-mix(in srgb, var(--warn-wash) 65%, var(--surf2)); border-color: color-mix(in srgb, var(--warn) 42%, var(--line)); }
 /* Highlights the card while a click would open the pull request, so not over its footer or its
    controls. The tint is a background image, so it shows over every column's colour. */
 .card[data-pr-open]:hover:not(:has(:is(a, button, .cklist, .foldwork):hover)) {

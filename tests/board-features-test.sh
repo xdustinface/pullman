@@ -691,6 +691,9 @@ print("cold", settings.mode(), settings.palette(), settings.keys())
 print("night", settings_action({"mode": "night"}).message, settings.load().get("mode"))
 print("system", settings_action({"mode": "system"}).message, "mode" in settings.load())
 print("palette", settings_action({"palette": "pullman"}).message, "palette" in settings.load())
+settings.save({"palette": "fern"})
+print("retired", settings.palette())
+settings.save({})
 print("keys", [settings.clean_key(k) for k in ("Shift+Mod+Enter", "meta+w", "f5", "alt+,")])
 print("bad keys", [settings.clean_key(k) for k in ("k", "ctrl+r", "ctrl+shift+r", "mod+mod+k", "hyper+k", "meta+home", "")])
 settings_action({"keys": {"ask": "Meta+J"}})
@@ -737,6 +740,7 @@ expect "cold system pullman {}" "with nothing stored the mode follows the system
 expect "night the board stays night night" "a mode is stored with the board"
 expect "system the board follows the system appearance False" "and System, the default, is stored as nothing"
 expect "palette theme saved False" "and so is the default palette"
+expect "retired pullman" "a stored palette the board no longer has shows the default"
 expect "view {'by': 'stage', 'show': {}} {'by': 'time', 'show': {'prs': False}} True" "what the Work tab shows is stored, its stages by default"
 expect "page parts True" "the board accepts every card part the Work tab offers"
 expect "retired {'by': 'time', 'show': {'said': False}} saved {'by': 'time', 'show': {}}" \
@@ -761,7 +765,7 @@ def board(name):
     state.adopt(state.default_dir(name))
 own = lambda name: (state.default_dir(name) / "settings.json").read_text()
 shared = state.state_root() / ".host" / "settings.json"
-board("acme"); settings_action({"mode": "night"}); settings_action({"palette": "moss"})
+board("acme"); settings_action({"mode": "night"}); settings_action({"palette": "heather"})
 board("gizmo")
 print("apart", settings.mode(), settings.shared(), shared.parent.exists())
 shared.parent.mkdir()
@@ -829,11 +833,11 @@ try:
     settings_action({"mode": "day"})
 except UnreadableState as exc:
     print("refused", str(shared) in str(exc), shared.read_text())
-print("repo still saves", settings_action({"palette": "fern"}).ok, settings.palette())
+print("repo still saves", settings_action({"palette": "umber"}).ok, settings.palette())
 ')
 expect "apart system () False" "where no host ever ran, each board keeps its own settings"
 expect "no file yet {'mode': 'day'} False" "and still does while the host has not made the shared file"
-expect "read day opus moss None ['mode', 'model']" "once it exists, a board takes the shared settings from it and the repo's from its own file"
+expect "read day opus heather None ['mode', 'model']" "once it exists, a board takes the shared settings from it and the repo's from its own file"
 expect "own file True ['mode']" "a shared setting saved leaves the board's own file alone, and no longer says where it came from"
 expect "repo setting {'mode': 'night', 'palette': 'nord'} False" "a repo's setting stays in its board's file, beside what the board held before"
 expect "other board sonnet pullman 0o600 0o600" "every other board reads the new value, from a file only the owner reads"
@@ -841,7 +845,7 @@ expect "reaches sonnet fable True" "a setting saved in one board shows in anothe
 expect "lost ['0', '0'] night haiku" "two boards saving different settings at the same time lose neither"
 expect "damaged system None pullman" "a damaged shared file reads as nothing set"
 expect "refused True {" "and a save names the file and leaves it as it is"
-expect "repo still saves True fern" "while a repo's own settings still save"
+expect "repo still saves True umber" "while a repo's own settings still save"
 
 PAGE_HEAD=$(sed -n '/<head>/,/<\/head>/p' "$PKG/web/index.html")
 if printf '%s\n' "$PAGE_HEAD" | grep -A1 'src="board-theme.js"' | contains -F 'src="js/theme.js"'; then

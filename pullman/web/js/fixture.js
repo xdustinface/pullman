@@ -12,7 +12,7 @@ function makeFixture(calm) {
   const project = {
     name: "rocket", root: "/Users/dev/repo", config: "/Users/dev/repo/.pullman.toml",
     repo: "acme/rocket", can_write: true, trunk: "main", trunk_patterns: [],
-    accent: { day: "#2659b8", night: "#79aaf2" },
+    accent: { day: null, night: null },
     theme: { day: {}, night: {} },
     sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" },
     actions: {
@@ -722,7 +722,7 @@ function makeFixture(calm) {
         state: { project: { trunk: "main", repo: "acme/acme-web", work_prefix: "/pr " }, features: {}, pulls: [], todos: [
           { id: "aw1", title: "Move the pricing page to the new grid", session: "acme-web-work-aw1" },
           { id: "aw2", title: "Send receipts from the new template", session: "acme-web-work-aw2", running: true }],
-          settings: { palette: "fern", prompts: "on", work_view: { by: "category", show: {} }, categories: [{ id: "c1", name: "Checkout", note: "" }] } },
+          settings: { palette: "umber", prompts: "on", work_view: { by: "category", show: {} }, categories: [{ id: "c1", name: "Checkout", note: "" }] } },
         workflow: { work_choosing: { aw1: { kind: "question", at: ago(m(6)),
           text: "Should the old pricing URL redirect, or answer 410?" } },
           work_cards: { aw2: { facts: { said: "The template renders. Checking the totals against three old receipts." } } } },
