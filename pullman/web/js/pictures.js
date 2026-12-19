@@ -80,6 +80,7 @@ function layPicture(at = { x: .5, y: .5 }) {
 }
 
 function zoomPicture(at) {
+  if (!PICTURE.size) return;
   PICTURE.zoomed = !PICTURE.zoomed;
   layPicture(at);
 }

@@ -387,6 +387,9 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   pointer("pointerup", stage, 60);
   pointer("click", stage, 60);
   check("and a plain click there closes it", !box.open);
+  PICTURE.size = null;
+  zoomPicture();
+  check("a picture that cannot be drawn does not zoom, so the arrow keys keep working", !PICTURE.zoomed);
 
   process.exit(fails ? 1 : 0);
 })();
