@@ -275,7 +275,7 @@ def fake(argv, timeout=None, stdin=None):
         if " text " in json.loads(stdin)["query"]:
             if textless:
                 raise RuntimeError("gh is down")
-            texts = {k: git("cat-file", "blob", v) for k, v in asked.items()}
+            texts = {k: run(["git", "-C", os.environ["REPO"], "cat-file", "blob", v], exact=True) for k, v in asked.items()}
             return json.dumps({"data": {"repository": {k: {"text": None if "\0" in text else text} for k, text in texts.items()}}})
         return json.dumps({"data": {"repository": {
             k: {"oid": git("rev-parse", v), "byteSize": int(git("cat-file", "-s", v))} for k, v in asked.items()}}})
