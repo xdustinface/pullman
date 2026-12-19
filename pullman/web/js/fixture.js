@@ -914,8 +914,7 @@ function makeFixture(calm) {
       ] },
     },
     // What `/api/pr-commits` would answer, and `/api/pr-commit` for each of its commits.
-    pr_commits: { 412: fixtureCommits(ago).commits },
-    pr_commit: fixtureCommits(ago).files,
+    ...fixtureCommits(ago),
     // What `/api/workflow` would answer. The invoice card opened #415, so it is drawn on that card.
     workflow_api: {
       workflow: {
@@ -1337,7 +1336,7 @@ function fixtureCommits(ago) {
       files: merge ? 1 : own.length, additions: own.reduce((n, f) => n + f.additions, 0), deletions: own.reduce((n, f) => n + f.deletions, 0),
       paths: merge ? ["src/api/search.rs"] : own.map(f => f.path) };
   });
-  return { commits, files };
+  return { pr_commits: { 412: commits }, pr_commit: files };
 }
 
 const FIXTURE_LABELS = { bug: "d73a4a", enhancement: "4fb3bf", epic: "8b63d9", docs: "3b82d0", "priority: high": "e0792a", "priority: low": "8a94a6" };
