@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# The public site must work from the website directory by itself.
+set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+section "static website"
+site="$ROOT/website"
+node --check "$site/site.js"
+python3 - "$site" <<'PY'
+import sys
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urlsplit
+
+site = Path(sys.argv[1])
+ids = set()
+targets = set()
+assets = set()
+
+
+class Page(HTMLParser):
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if "id" in attrs:
+            assert attrs["id"] not in ids, attrs["id"]
+            ids.add(attrs["id"])
+        if tag == "script":
+            assert attrs.get("src"), "Keep the script external"
+        assert not any(key.startswith("on") for key in attrs), tag
+        for key in ("href", "src", "poster"):
+            if key not in attrs:
+                continue
+            ref = urlsplit(attrs[key])
+            if ref.scheme or ref.netloc:
+                assert tag == "a" and ref.scheme == "https", attrs[key]
+            elif ref.path:
+                assets.add(ref.path)
+            elif ref.fragment:
+                targets.add(ref.fragment)
+
+
+Page().feed((site / "index.html").read_text())
+assert not targets - ids, f"Missing destinations: {targets - ids}"
+for asset in assets:
+    path = (site / asset).resolve()
+    assert path.is_relative_to(site.resolve()) and path.is_file() and path.stat().st_size, asset
+PY
+pass "page links and SVG references resolve and the site includes its own assets"
+finish

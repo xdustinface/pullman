@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pullman — One local board for GitHub, Claude Code and Codex</title>
+  <meta name="description" content="Track coding agents, review pull requests and manage the merge queue on a local dashboard for macOS and Linux. Free and open source.">
+  <meta property="og:title" content="Pullman — Parallel agents. One clear queue.">
+  <meta property="og:description" content="See the task, agent conversation and GitHub pull request together on your machine.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://raw.githubusercontent.com/xdustinface/pullman/main/website/media/preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/pullman.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+  <script src="site.js" defer></script>
+</head>
+<body id="top">
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8Z" fill="currentColor"/></symbol>
+    <symbol id="pr" viewBox="0 0 24 24"><path d="M6 8v8m12 0V9q0-4-4-4h-3l3-3m-3 3 3 3"/><circle cx="6" cy="5" r="2.3"/><circle cx="6" cy="19" r="2.3"/><circle cx="18" cy="19" r="2.3"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5V3H3v12h2"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img src="media/pullman.svg" width="46" height="46" alt="">Pullman</a>
+      <nav id="links" aria-label="Main">
+        <a href="#tour">Demo</a>
+        <a href="#features">Features</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md">Docs <svg><use href="#external"/></svg></a>
+        <a href="https://github.com/xdustinface/pullman"><img class="invert" src="media/github.svg" alt="" width="19" height="19">GitHub</a>
+      </nav>
+      <button id="theme" aria-label="Use dark theme"><svg><use href="#moon"/></svg></button>
+      <a class="btn" href="#install">Install <svg><use href="#arrow"/></svg></a>
+      <button id="menu" aria-label="Menu" aria-expanded="false" aria-controls="links"><svg viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg></button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="headline">
+      <div class="pitch">
+        <a class="badge" href="https://github.com/xdustinface/pullman/blob/main/LICENSE">Open source <span>·</span> Runs locally</a>
+        <h1 id="headline">Parallel agents.<br><em>One clear queue.</em></h1>
+        <p>Pullman brings Claude Code, Codex and GitHub pull requests together on one local board. See what’s running, what’s ready and what needs you.</p>
+        <div class="actions">
+          <a class="btn" href="#install">Get started <svg><use href="#arrow"/></svg></a>
+          <a class="btn outline" id="watch" href="#player"><svg><use href="#play"/></svg> Watch demo <span>0:32</span></a>
+        </div>
+      </div>
+      <div class="network">
+        <svg class="rails" viewBox="0 0 1440 340" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <path id="a" d="M-10 25H182C326 25 293 132 446 132H720"/>
+            <path id="b" d="M-10 99H256C363 99 341 152 464 152H720"/>
+            <path id="c" d="M-10 170H720"/>
+            <path id="d" d="M-10 241H256C363 241 341 188 464 188H720"/>
+            <path id="e" d="M-10 315H182C326 315 293 208 446 208H720"/>
+            <g id="runs">
+              <use href="#a" stroke="#23a37c"/><use href="#b" stroke="#7082ea"/>
+              <use href="#c" stroke="#e69151"/><use href="#d" stroke="#2cabb4"/><use href="#e" stroke="#9c76d8"/>
+            </g>
+            <g id="lines">
+              <use href="#runs" opacity=".46"/>
+              <use href="#runs" class="pulse"/>
+              <circle cx="147" cy="25" r="6" stroke="#23a37c"/><circle cx="216" cy="99" r="6" stroke="#7082ea"/>
+              <circle cx="302" cy="170" r="6" stroke="#e69151"/><circle cx="216" cy="241" r="6" stroke="#2cabb4"/>
+              <circle cx="147" cy="315" r="6" stroke="#9c76d8"/>
+            </g>
+          </defs>
+          <use href="#lines"/><use href="#lines" transform="translate(1440 0) scale(-1 1)"/>
+        </svg>
+        <div class="ticket" role="group" aria-label="Example pull requests by agent">
+          <div class="switch" id="agents">
+            <button aria-pressed="true"><img src="media/claude.svg" width="20" height="20" alt="">Claude Code</button>
+            <button aria-pressed="false"><img class="invert" src="media/codex.svg" width="20" height="20" alt="">Codex</button>
+          </div>
+          <div class="sample" aria-live="polite">
+            <article>
+              <div class="branch"><svg><use href="#pr"/></svg> #412 <span>→ main</span><b>+212 <s>−48</s></b></div>
+              <h3>Paginate search results</h3>
+              <dl>
+                <div><dt>Review</dt><dd><svg><use href="#tick"/></svg>Approved</dd></div>
+                <div><dt>Checks</dt><dd><svg><use href="#tick"/></svg>12 / 12</dd></div>
+                <div><dt>Merge</dt><dd><svg><use href="#tick"/></svg>Clean</dd></div>
+              </dl>
+            </article>
+            <article hidden>
+              <div class="branch"><svg><use href="#pr"/></svg> #415 <span>→ main</span><b>+78 <s>−12</s></b></div>
+              <h3>Export invoices as CSV</h3>
+              <dl>
+                <div><dt>Review</dt><dd class="pending">Pending</dd></div>
+                <div><dt>Checks</dt><dd class="running">Running</dd></div>
+                <div><dt>Merge</dt><dd><svg><use href="#tick"/></svg>Clean</dd></div>
+              </dl>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap tour" id="tour">
+      <div class="section-head">
+        <div><span class="label">Product tour</span><h2>Follow a pull request.</h2></div>
+        <p>Search is slow. An agent has opened a fix. Here’s how to follow the discussion, verify the checks and read the patch in Pullman.</p>
+      </div>
+      <div id="player" class="player">
+        <video controls playsinline preload="none" width="1440" height="810" poster="media/poster.webp" aria-label="Silent, annotated tour of Pullman using a fictional repository">
+          <source src="media/tour.mp4" type="video/mp4">
+          <a href="media/tour.mp4">Download the video</a>
+        </video>
+      </div>
+      <div class="chapters" role="group" aria-label="Jump to a chapter">
+        <button data-time="0"><span>00:00</span>Queue</button>
+        <button data-time="7"><span>00:07</span>Discussion</button>
+        <button data-time="12"><span>00:12</span>Checks</button>
+        <button data-time="16"><span>00:16</span>Diff</button>
+        <button data-time="26"><span>00:26</span>Tasks</button>
+      </div>
+      <details class="transcript">
+        <summary>Read the video transcript</summary>
+        <p>On the Rocket board, open #412, “Paginate the search endpoint.” The Conversation tab explains that the API now returns one page at a time and lists steps to test it. Checks shows 11 passed jobs and one skipped job. Under Files changed, open <code>src/api/search.rs</code> to see the new cursor and page limit. Close the pull request and switch to Tasks. The rate-limit plan is waiting for approval in the Planning column.</p>
+      </details>
+    </section>
+
+    <section id="features" class="wrap block">
+      <span class="label">How it works</span>
+      <h2>From the first question<br>to the <em>final diff.</em></h2>
+      <div class="walk">
+        <details name="workflow" open>
+          <summary>Start with a question</summary>
+          <p>Press ⌘K on Mac or Ctrl+K on Linux to ask Claude about slow search in Chat. Turn that exchange into a task, or pick issues from GitHub. Group related issues into one session or give each its own agent.</p>
+          <div class="scene tasks" aria-hidden="true">
+            <div class="mini">
+              <div class="row"><b>Tasks</b><small>Grouped by stage</small></div>
+              <div class="item"><small>Planning</small><strong>Investigate slow search</strong><p>Why does page 50 take two seconds to load?</p></div>
+              <div class="item"><small>Building</small><strong>Add cursor pagination</strong><p><img src="media/claude.svg" alt=""> Claude Code · Editing search.rs</p></div>
+              <div class="item"><small>In review</small><strong>Keep filters when switching pages</strong><p><img class="invert" src="media/codex.svg" alt=""> Codex · Opened #413</p></div>
+            </div>
+          </div>
+        </details>
+        <details name="workflow">
+          <summary>Steer the agent as it works</summary>
+          <p>Open the session to read the replies, expand a command or preview an attachment. Approve a request inline and queue the next instruction while the agent is busy. The status bar shows the active account and its usage limits.</p>
+          <div class="scene messages" aria-hidden="true">
+            <div class="mini">
+              <div class="row"><b>Search performance</b><small>Agent view</small></div>
+              <div class="bubble">Why is the last page so slow?</div>
+              <strong><img class="invert" src="media/codex.svg" alt=""> Codex</strong>
+              <p>The query skips 4,900 rows to get to page 50. I’ll use the last result as a cursor instead.</p>
+              <div class="item"><small>Up next</small><strong>Test an empty cursor, too.</strong></div>
+            </div>
+          </div>
+        </details>
+        <details name="workflow">
+          <summary>See what needs you</summary>
+          <p>Find questions, permission requests and branches ready to merge in one list. Use the optional multi-repository host to see every board’s requests together. Each tab remembers your place.</p>
+          <div class="scene needs" aria-hidden="true">
+            <div class="mini">
+              <div class="row"><b>Needs you</b><small>All repos</small></div>
+              <div class="item"><small>rocket · Question</small><strong>Should the API keep the old page parameter?</strong></div>
+              <div class="item"><small>docs · Plan to approve</small><strong>Update the pagination examples</strong></div>
+              <div class="item"><small>web · Ready to merge</small><strong><svg><use href="#pr"/></svg> #413 &nbsp; Keep search filters</strong></div>
+            </div>
+          </div>
+        </details>
+        <details name="workflow">
+          <summary>Review the change in context</summary>
+          <p>Jump from a task to its pull requests. Compare commits, inspect a split or unified diff and reply on the exact line. Check the logs or rerun a failed GitHub Actions job before you merge.</p>
+          <div class="scene patch" aria-hidden="true">
+            <div class="mini">
+              <div class="row"><b><svg><use href="#pr"/></svg> #412</b><small>Files changed</small></div>
+              <strong>Paginate search results</strong>
+              <div class="diff"><code>  SELECT * FROM posts</code><code>− ORDER BY id OFFSET 4900</code><code>+ WHERE id &gt; :cursor</code><code>+ ORDER BY id LIMIT 100</code></div>
+              <p><svg><use href="#tick"/></svg> Checks passed</p>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section class="extra">
+      <div class="wrap block">
+        <div class="section-head">
+          <div><span class="label">Optional tools</span><h2>Make the board yours.</h2></div>
+          <p>Start with GitHub. Add the tools your project uses in Settings or share a <code>.pullman.toml</code> with your team.</p>
+        </div>
+        <div class="tools">
+          <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md#pull-request-skills">
+            <svg viewBox="0 0 24 24"><path d="M20 9a8 8 0 0 0-14-3L3 9m0-5v5h5m-4 6a8 8 0 0 0 14 3l3-3m0 5v-5h-5M9 12l2 2 4-4"/></svg>
+            <h3>Converge</h3><p>Give a separate agent session one branch to review. It fixes findings, reviews again and runs the project’s checks.</p>
+          </a>
+          <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#coordinator">
+            <svg viewBox="0 0 24 24"><path d="M5 6v12M19 6v2q0 4-4 4H9l3-3m-3 3 3 3"/><circle cx="5" cy="4" r="2"/><circle cx="5" cy="20" r="2"/><circle cx="19" cy="4" r="2"/></svg>
+            <h3>Queue coordinator</h3><p>Have Claude flag overlapping changes, request rebases and suggest a merge order. Automatic merging is off by default.</p>
+          </a>
+          <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#gate">
+            <svg viewBox="0 0 24 24"><path d="m8 12 3 3 5-6M12 2l9 4v5q0 7-9 11-9-4-9-11V6Z"/></svg>
+            <h3>Local checks</h3><p>Use test results from the checked-out branch to decide readiness. Add project-specific checks to each card.</p>
+          </a>
+          <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#worktrees">
+            <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="16" width="7" height="5" rx="1"/><rect x="15" y="16" width="7" height="5" rx="1"/><path d="M12 7v5m-7 4v-4h14v4"/></svg>
+            <h3>Worktrees &amp; build lanes</h3><p>Spot uncommitted changes and see which branches occupy your machine’s build slots. Find out what’s waiting to run.</p>
+          </a>
+          <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#appruns">
+            <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="m10 8 5 3-5 3Zm1 10h2"/></svg>
+            <h3>App runner</h3><p>Connect a build script, pick a device or simulator and try a trusted pull request. Follow the live log from the board.</p>
+          </a>
+          <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#providers">
+            <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M2 9h20M10 9v12m4-6h4m-2-2v4"/></svg>
+            <h3>Custom panels</h3><p>Bring in information from your own tools. A script that prints JSON can put a project-specific panel on the board.</p>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap block" id="install">
+      <div>
+        <span class="label">Get started</span>
+        <h2>Run Pullman <br><em>on your machine.</em></h2>
+        <p>Use macOS or Linux with Git and Python 3.11 or newer. The board runs straight from the clone using the Python standard library.</p>
+        <a class="more" href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md">Full setup guide <svg><use href="#arrow"/></svg></a>
+      </div>
+      <div class="setup">
+        <div id="modes" class="switch" role="group" aria-label="Setup options">
+          <button aria-pressed="true">Connect GitHub</button>
+          <button aria-pressed="false" id="offline">Try offline</button>
+        </div>
+        <article>
+          <p>Install the <a href="https://cli.github.com/">GitHub CLI</a> first. Use a trusted project and review its <code>.pullman.toml</code> and scripts. Configured commands can run on refresh.</p>
+          <pre><code>git clone https://github.com/xdustinface/pullman.git ~/pullman
+python3 ~/pullman setup</code></pre>
+          <p>Choose your repositories and checkout folders in the browser. Add Claude Code or Codex now, or skip that step and open a pull request.</p>
+        </article>
+        <article hidden>
+          <p>Explore a fictional repository with sample tasks and pull requests. After cloning, the demo works offline without a server, GitHub login or agent.</p>
+          <pre><code>git clone https://github.com/xdustinface/pullman.git ~/pullman
+python3 -m webbrowser "file://$HOME/pullman/pullman/web/index.html?fixture=1"</code></pre>
+          <p>Open #412 in the merge queue to follow the video. Then switch to Tasks to explore the sample sessions.</p>
+        </article>
+        <div class="copybar"><button class="btn copy"><svg><use href="#copy"/></svg>Copy commands</button><span id="feedback" role="status"></span></div>
+      </div>
+    </section>
+
+    <section class="wrap block" id="faq">
+      <div>
+        <span class="label">FAQ</span>
+        <h2>Good to know.</h2>
+        <a class="more" href="https://github.com/xdustinface/pullman/blob/main/docs/faq.md">More answers <svg><use href="#arrow"/></svg></a>
+      </div>
+      <div>
+        <details><summary>Is Pullman free?</summary><p>Yes. Pullman is open source under the Apache 2.0 license. You don’t need a Pullman account. If you use a coding agent, its provider’s usage limits and charges still apply.</p></details>
+        <details><summary>Do I need an AI agent?</summary><p>No. You can browse issues, review a diff and manage the merge queue with GitHub alone. For agent sessions, install the Claude Code or Codex CLI and add an account in Pullman. Only the embedded terminal needs <a href="https://github.com/neurosnap/zmx">zmx</a>.</p></details>
+        <details><summary>What stays on my machine?</summary><p>The board listens on localhost and has no telemetry. Pullman talks to GitHub through your own GitHub CLI. Agents and configured scripts can contact external services and run with your permissions. Keep the launch URL private and <a href="https://github.com/xdustinface/pullman/blob/main/docs/security.md">check what a project runs</a> before starting it.</p></details>
+        <details><summary>Can I work across repositories?</summary><p>Yes. Each repository has its own board. With Rust installed, run <code>python3 ~/pullman host</code> to try the <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md#every-repo-on-one-page">multi-repository preview</a>. Reorder tabs and check Needs you across repositories without losing your place in a diff.</p></details>
+        <details><summary>Does Pullman merge automatically?</summary><p>Automatic merging is off by default. The optional coordinator can still launch sessions and request changes. Review the <a href="https://github.com/xdustinface/pullman/blob/main/docs/security.md#reviewing-outside-contributions">guidance for outside contributions</a> before running code from another author.</p></details>
+        <details><summary>Can I use a desktop window?</summary><p>Yes. The board opens in your browser by default. The <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md#the-desktop-app">optional desktop app</a> wraps it in a native window on macOS or Linux. Building the app needs Rust, the Tauri CLI and your platform’s build tools.</p></details>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <div>
+        <a class="brand" href="#top"><img src="media/pullman.svg" width="46" height="46" alt="">Pullman</a>
+        <p>A local board for GitHub, Claude Code and Codex.</p>
+      </div>
+      <nav aria-label="Product">
+        <strong>Product</strong>
+        <a href="#tour">Demo</a><a href="#features">Features</a><a href="#install">Get started</a><a href="#faq">FAQ</a>
+      </nav>
+      <nav aria-label="Resources">
+        <strong>Resources</strong>
+        <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md">Documentation</a>
+        <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md">Configuration</a>
+        <a href="https://github.com/xdustinface/pullman/blob/main/CHANGELOG.md">Changelog</a>
+        <a href="https://github.com/xdustinface/pullman/blob/main/docs/security.md">Security</a>
+      </nav>
+      <nav aria-label="Community">
+        <strong>Community</strong>
+        <a href="https://github.com/xdustinface/pullman">GitHub</a>
+        <a href="https://github.com/xdustinface/pullman/issues">Issues</a>
+        <a href="https://github.com/xdustinface/pullman/blob/main/CONTRIBUTING.md">Contribute</a>
+        <a href="https://github.com/xdustinface/pullman/blob/main/LICENSE">Apache 2.0</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
