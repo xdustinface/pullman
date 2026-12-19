@@ -319,7 +319,11 @@ function followQuickAsk(pane) {
   stream.onerror = () => {
     if (!current()) return;
     pane.loading = true;
-    pane.error = stream.readyState === EventSource.CLOSED ? "Ask disconnected. Reopen to retry." : "Reconnecting…";
+    pane.error = "Reconnecting…";
     pane.update(pane.model);
+    // The browser reconnects by itself unless it closed the stream.
+    if (stream.readyState === EventSource.CLOSED) {
+      setTimeout(() => { if (current()) followQuickAsk(pane); }, AGENT_RETRY_MS);
+    }
   };
 }

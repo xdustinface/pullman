@@ -473,6 +473,15 @@ agentEvents = list => { draws++; drawEvents(list); };
   await later(60);
   check("the popup resumes from its last event without repeating a question", streams.length === count + 1
     && stream.url === `/api/agent?session=${ask}&after=${held.seq}` && quick.rows.length === 1, [stream.url, quick.rows]);
+  stream.readyState = 2;
+  stream.onerror();
+  check("a popup stream the browser gave up on says it is reconnecting", quick.loading
+    && quick.notice.textContent === "Reconnecting…", quick.notice.textContent);
+  await later(AGENT_RETRY_MS + 100);
+  stream = streams.at(-1);
+  check("the popup opens that stream again after its last event", streams.length === count + 2
+    && stream.url === `/api/agent?session=${ask}&after=${held.seq}` && !quick.loading
+    && quick.notice.textContent !== "Reconnecting…", [streams.length - count, stream.url, quick.notice.textContent]);
   quick.field.value = "One more";
   quick.field.oninput();
   answer = { ok: false, status: 409, body: { error: "Refused" } };
@@ -490,6 +499,15 @@ agentEvents = list => { draws++; drawEvents(list); };
   closeInnermostView(true);
   check("closing the popup releases only its stream", !dialog.open && !QUICK_ASK && stream.readyState === 2
     && PRVIEW === under, PRVIEW);
+  answer = { ok: true, status: 200, body: { ok: true, view: "agent", session: ask, agent: "claude" } };
+  await openQuickAsk();
+  stream = streams.at(-1);
+  stream.readyState = 2;
+  stream.onerror();
+  const reopened = streams.length;
+  closeQuickAsk();
+  await later(AGENT_RETRY_MS + 100);
+  check("a popup closed before the retry opens no stream", !QUICK_ASK && streams.length === reopened, streams.length - reopened);
 
   const log = el("ask-log");
   log.querySelector = sel => el("log-" + sel);
