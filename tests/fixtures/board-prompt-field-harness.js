@@ -236,6 +236,31 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   f.dispatchEvent({ type: "beforeinput", inputType: "deleteContentBackward", preventDefault() {} });
   check("Backspace after a chip takes the whole file", f.value === "see " && !f.chips().length, f.value);
 
+  // --- the caret beside a file ---
+  const caretAt = (node, at) => {
+    const r = new FakeRange();
+    r.setStart(node, at);
+    r.setEnd(node, at);
+    shown = r;
+    document.listeners.selectionchange.forEach(fn => fn());
+    return f.chips().map(n => n.dataset.caret || "-").join(" ");
+  };
+  const marks = (value, at) => { f.value = value; return caretAt(f, at); };
+  const beside = [[`see ${spaced}`, 2], [`${spaced} see`, 0], [spaced, 1], [`${spaced}${spaced}`, 1], [`${spaced}\nsee`, 1],
+    [`see ${spaced} and`, 1], [`see ${spaced} and`, 2]].map(c => marks(...c));
+  check("a file draws the caret beside it where no text holds it, and the second of two does",
+    JSON.stringify(beside) === JSON.stringify(["after", "before", "after", "- before", "after", "-", "-"]), beside);
+  f.value = spaced;
+  f.put(1, [new TextNode("")]);
+  check("an empty text holds no caret", caretAt(f, 1) === "after" && caretAt(f.childNodes[1], 0) === "after", caretAt(f.childNodes[1], 0));
+  check("a caret that left the field is drawn nowhere", caretAt(new Elem("div"), 0) === "-");
+  f.value = spaced;
+  f.setSelectionRange(0, f.value.length);
+  check("and a selection has none", f.chips()[0].dataset.caret === undefined, f.chips()[0].dataset);
+  f.setSelectionRange(f.value.length, f.value.length);
+  f.insert("x");
+  check("typing beside the file gives the caret back to the text", f.chips()[0].dataset.caret === undefined, f.chips()[0].dataset);
+
   // --- a file on its way ---
   const button = { innerHTML: "Start", textContent: "" };
   let gone = 0;
@@ -259,6 +284,20 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   await turn();
   check("it goes once the file has landed, with its path", gone === 1 && !f.held && f.value.trim() === `see ${LOG}`, [gone, f.value]);
   check("and nothing holds the next one", !f.holdFor(button, go));
+  let selected = 0;
+  const select = f.select, id = f.chips()[0].dataset.chip;
+  f.select = range => { selected++; select.call(f, range); };
+  const redraw = () => { selected = 0; delete f.chips()[0].dataset.drawn; f.drawChip(id); return selected; };
+  const whenFocused = redraw(), unchanged = (selected = 0, f.drawChip(id), selected);
+  f.dispatchEvent({ type: "compositionstart" });
+  const composing = redraw();
+  f.dispatchEvent({ type: "compositionend" });
+  document.activeElement = null;
+  const elsewhere = redraw();
+  f.focus();
+  delete f.select;
+  check("a redrawn file has the caret drawn again, but not while composing or with the focus elsewhere",
+    [whenFocused, unchanged, composing, elsewhere].join() === "1,0,0,0", [whenFocused, unchanged, composing, elsewhere]);
   f.step(true);
   check("undo takes the file out", !f.chips().length && f.value === "see", f.value);
   f.step(false);
