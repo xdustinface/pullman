@@ -14,8 +14,6 @@ const PREVIEW_KINDS = {
 const PREVIEW_MAX_BYTES = 40e6;
 // The tallest a picture is drawn in a card.
 const PREVIEW_MAX_H = 560;
-// A file in Git LFS holds only this pointer in the repository, so its text diff is shown.
-const LFS_POINTER = /^[ +-]version https:\/\/git-lfs\.github\.com\/spec\//m;
 // Each version's size in pixels once it loaded, by blob, so a redraw keeps its room.
 const PREVIEW_SIZES = new Map();
 
@@ -26,7 +24,7 @@ const sameContent = f => !!(f.before && f.after && f.before.blob === f.after.blo
    and none for a file that is not shown as it looks. */
 function previewSides(f) {
   const kind = kindOf(f.path);
-  if (!kind || (f.patch && LFS_POINTER.test(f.patch))) return [];
+  if (!kind) return [];
   return ["before", "after"].filter(side => f[side] && f[side].size && kindOf(f[side].path) === kind && !(side === "before" && sameContent(f)))
     .map(side => ({ ...f[side], side }));
 }

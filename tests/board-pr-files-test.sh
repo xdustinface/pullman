@@ -227,6 +227,10 @@ printf 'shot\377\r\n\0 1' >"$P/$OLD"
 printf 'gone' >"$P/gone.gif"
 printf '<svg/>' >"$P/icon.svg"
 printf 'same' >"$P/same.png"
+POINTER='version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 130\n'
+printf "$POINTER" 1 >"$P/pointer.png"
+printf 'photo%02000d' 0 >"$P/photo.png"
+printf '<svg>flag</svg>' >"$P/flag.svg"
 git -C "$P" add -A
 git -C "$P" commit -qm fork
 git -C "$P" switch -qc branch
@@ -238,6 +242,9 @@ printf '<svg></svg>' >"$P/icon.svg"
 printf '0123456789' >"$P/clip.mp4"
 printf '%%PDF' >"$P/doc.pdf"
 printf '<script>' >"$P/page.html"
+git -C "$P" mv pointer.png lfs.png
+git -C "$P" mv flag.svg banner.svg
+printf "$POINTER" 2 >"$P/photo.png"
 git -C "$P" add -A
 git -C "$P" commit -qm branch
 git -C "$P" switch -q main
@@ -253,9 +260,10 @@ git = lambda *args: run(["git", "-C", os.environ["REPO"], *args]).strip()
 BASE, HEAD = git("rev-parse", "main"), git("rev-parse", "branch")
 ROWS = [("logo.png", "modified", None), ("new.png", "renamed", os.environ["OLD"]), ("gone.gif", "removed", None),
         ("clip.mp4", "added", None), ("doc.pdf", "added", None), ("page.html", "added", None), ("icon.svg", "modified", None),
+        ("lfs.png", "renamed", "pointer.png"), ("photo.png", "modified", None), ("banner.svg", "renamed", "flag.svg"),
         ("a.rs", "modified", None)]
 lookups, downloads, lists = [], [], []
-down = False
+down = textless = False
 def fake(argv, timeout=None, stdin=None):
     if ".merge_base_commit.sha" in argv:
         if down:
@@ -264,6 +272,11 @@ def fake(argv, timeout=None, stdin=None):
     if stdin:
         asked = {k: v for k, v in json.loads(stdin)["variables"].items() if k[0] == "f"}
         lookups.append(len(asked))
+        if " text " in json.loads(stdin)["query"]:
+            if textless:
+                raise RuntimeError("gh is down")
+            texts = {k: git("cat-file", "blob", v) for k, v in asked.items()}
+            return json.dumps({"data": {"repository": {k: {"text": None if "\0" in text else text} for k, text in texts.items()}}})
         return json.dumps({"data": {"repository": {
             k: {"oid": git("rev-parse", v), "byteSize": int(git("cat-file", "-s", v))} for k, v in asked.items()}}})
     if "--paginate" in argv:
@@ -284,7 +297,11 @@ g = provider()
 down = True
 got = g.files("7", HEAD)
 print("unread", len(got["files"]), got["filled"], any("after" in f for f in got["files"]))
-down = False
+down, textless = False, True
+got = g.files("7", HEAD, fresh=True)
+print("textless", got["filled"], any("after" in f for f in got["files"]))
+textless = False
+lookups.clear()
 files = {f["path"]: f for f in g.files("7", HEAD, fresh=True)["files"]}
 size = lambda v: v and v["size"]
 for path, f in files.items():
@@ -309,6 +326,7 @@ for path, side in (("new.png", "before"), ("icon.svg", "after"), ("clip.mp4", "a
     print("sent", path, answer.status, answer.headers["Content-Type"], len(body) == v["size"], "sandbox" in answer.headers["Content-Security-Policy"],
           answer.headers["X-Content-Type-Options"], "immutable" in answer.headers["Cache-Control"], answer.headers["Cross-Origin-Resource-Policy"])
 print("exact", get(os.environ["OLD"], files["new.png"]["before"]["blob"])[1] == b"shot\xff\r\n\0 1")
+print("pointer", get("lfs.png", git("rev-parse", "branch:lfs.png"))[0].status)
 asked = len(downloads)
 clip, logo = files["clip.mp4"]["after"]["blob"], files["logo.png"]["after"]["blob"]
 for span in ("bytes=0-1", "bytes=4-", "bytes=-3", "bytes=8-99", "bytes=10-", "bytes=0-1,4-5", "bytes=5-2", "bytes=-", "lines=1-2", "bytes=0-999999999999999999999999999999"):
@@ -356,15 +374,20 @@ again = held.get("a", lambda: b"new")
 print("cache", len(reads), out == [b"abc"] * 4, again)
 PYSRC
 )
-expect "unread 8 False False" "a failed lookup of the versions still lists every file, and is tried again"
+expect "unread 11 False False" "a failed lookup of the versions still lists every file, and is tried again"
+expect "textless False False" "so does one that fails at the search for Git LFS pointers"
 expect "versions logo.png 6 7" "the old version of a picture is the one the branch left, not main's later one"
 expect "versions new.png 10 11" "a renamed one is found by its old name, quotes and all"
 expect "versions gone.gif 4 None" "a deleted file has only its old version"
 expect "versions clip.mp4 None 10" "and a new one only its new"
 expect "versions icon.svg 6 11" "an SVG has both beside its text diff"
+expect "versions lfs.png None None" "a renamed picture in Git LFS has none, since GitHub holds only its pointer"
+expect "versions photo.png None None" "nor has one moved into Git LFS"
+expect "versions banner.svg 15 15" "a small SVG that is only renamed keeps its versions"
+expect "pointer 404" "a Git LFS pointer is not served as a picture"
 expect "versions a.rs none" "a text file is not looked up"
-expect "before rename True pages [4, 4, 2]" "the versions are asked for a page at a time"
-expect "kept 3" "and not again once they are known"
+expect "before rename True pages [4, 4, 4, 4, 4, 4, 4, 3]" "the versions are asked for a page at a time, then the text of the small ones"
+expect "kept 8" "and not again once they are known"
 for sent in "new.png 200 image/png True True" "icon.svg 200 image/svg+xml True True" "clip.mp4 200 video/mp4 True True" "doc.pdf 200 application/pdf True False"; do
     expect "sent $sent nosniff True same-origin" "${sent%% *} is served whole as its own type, and only a PDF without a sandbox"
 done
@@ -465,8 +488,7 @@ tell("svg", shown("a.svg", 6, 11, svg));
 FILES_UI.code.add("a.svg");
 const code = shown("a.svg", 6, 11, svg);
 console.log("code", code.sides, code.tools, code.html.includes("pvdiff"), code.html.includes('class="add">+1'));
-const pointer = "@@ -1 +1 @@\n version https://git-lfs.github.com/spec/v1\n-oid a\n+oid b";
-console.log("lfs", shown("a.svg", 5, 5, { patch: pointer, rows: parsePatch(pointer) }).tools === "");
+tell("lfs", shown("b.png", null, null, { status: "renamed" }));
 FILES_UI.fold.add("f.png");
 console.log("folded picture", shown("f.png", 5, 7).sides === "", shown("f.png", 5, 7).tools === "");
 FILES_UI.fold.clear();
@@ -744,7 +766,7 @@ JS
 	expect "unknown  |  |  | GitHub shows no diff for this file. It is binary or too large. Open it on GitHub ↗" "a file whose versions are unknown keeps the plain note"
 	expect "svg Changed 6 B → 11 B | before,after | look,code,before,after | " "an SVG opens as a picture"
 	expect "code  look,code true true" "and switches to its code and line counts"
-	expect "lfs true" "a Git LFS pointer stays a text diff"
+	expect "lfs  |  |  | Renamed without changes. Open it on GitHub ↗" "a renamed picture in Git LFS says only that"
 	expect "folded picture true true" "a folded card loads no picture"
 	expect "pair Changed 5 B → 7 B | before,after |  | Before After" "the split view puts them next to each other"
 	expect "in tree true true" "the tree says changed, and keeps an SVG's line counts"

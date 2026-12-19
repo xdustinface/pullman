@@ -180,6 +180,9 @@ PATCH_MAX_CHARS = 1_000_000
 DRAWN_TEXT = (".svg", ".pdf")
 # How many file versions one query asks for.
 VERSIONS_PAGE = 100
+# What the repository holds for a file in Git LFS starts with this and is never longer.
+LFS_POINTER = "version https://git-lfs.github.com/spec/"
+LFS_POINTER_MAX_BYTES = 1024
 # The largest file shown, which the page's `PREVIEW_MAX_BYTES` repeats, and how much is held.
 BLOB_MAX_BYTES = 40_000_000
 BLOBS_HELD_BYTES = 120_000_000
@@ -1372,6 +1375,7 @@ class GitHubPRProvider:
         """Adds `before` and `after` to the files of `found` the page shows without a diff.
 
         Each is the version's path, blob id and size, or None where the file does not exist.
+        Both are None when either is a Git LFS pointer, which is not the file itself.
         `before` is the version at the merge base, which is what GitHub's diff starts from.
         Returns False when GitHub did not answer.
         """
@@ -1392,40 +1396,47 @@ class GitHubPRProvider:
                     asks.append((fork, f["previous"] or f["path"]))
                 if f["status"] != "removed":
                     asks.append((found["head"], f["path"]))
-            versions = {}
-            for at in range(0, len(asks), VERSIONS_PAGE):
-                versions |= self._read_versions(asks[at : at + VERSIONS_PAGE])
+            versions = {
+                ask: {"path": ask[1], "blob": node["oid"], "size": node["byteSize"]}
+                for ask, node in self._read_blobs(asks, "oid byteSize").items()
+            }
+            small = [ask for ask, v in versions.items() if v["size"] <= LFS_POINTER_MAX_BYTES]
+            pointers = {
+                ask
+                for ask, node in self._read_blobs(small, "text").items()
+                if (node["text"] or "").startswith(LFS_POINTER)
+            }
         except (RuntimeError, ValueError, OSError, KeyError, TypeError):
             return False
         sizes = {}
         for f in wanted:
-            f["before"] = versions.get((fork, f["previous"] or f["path"]))
-            f["after"] = versions.get((found["head"], f["path"]))
+            sides = (fork, f["previous"] or f["path"]), (found["head"], f["path"])
+            in_lfs = not pointers.isdisjoint(sides)
+            f["before"], f["after"] = (None if in_lfs else versions.get(side) for side in sides)
             for version in filter(None, (f["before"], f["after"])):
                 sizes[version["path"], version["blob"]] = version["size"]
         # `blob` reads the files again while there is no entry, so a failed lookup adds none.
         self._versions.setdefault(number, {}).update(sizes)
         return True
 
-    def _read_versions(self, asks: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
-        """Returns the file at each commit and path, leaving out what is not a file there."""
+    def _read_blobs(self, asks: list[tuple[str, str]], fields: str) -> dict[tuple[str, str], dict]:
+        """Returns `fields` of the file at each commit and path, leaving out what is not a file."""
         owner, _, name = self.cfg.repo.partition("/")
-        params = "".join(f", $f{i}: String!" for i in range(len(asks)))
-        parts = " ".join(
-            f"f{i}: object(expression: $f{i}) {{ ... on Blob {{ oid byteSize }} }}"
-            for i in range(len(asks))
-        )
-        query = (
-            f"query($owner: String!, $name: String!{params}) "
-            f"{{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
-        )
-        places = {f"f{i}": f"{commit}:{path}" for i, (commit, path) in enumerate(asks)}
-        answer = _graphql(query, owner=owner, name=name, **places)["repository"]
-        return {
-            ask: {"path": ask[1], "blob": node["oid"], "size": node["byteSize"]}
-            for i, ask in enumerate(asks)
-            if (node := answer[f"f{i}"])
-        }
+        blobs = {}
+        for at in range(0, len(asks), VERSIONS_PAGE):
+            page = {f"f{i}": ask for i, ask in enumerate(asks[at : at + VERSIONS_PAGE])}
+            params = "".join(f", ${f}: String!" for f in page)
+            parts = " ".join(
+                f"{f}: object(expression: ${f}) {{ ... on Blob {{ {fields} }} }}" for f in page
+            )
+            query = (
+                f"query($owner: String!, $name: String!{params}) "
+                f"{{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+            )
+            places = {f: f"{commit}:{path}" for f, (commit, path) in page.items()}
+            answer = _graphql(query, owner=owner, name=name, **places)["repository"]
+            blobs |= {ask: answer[f] for f, ask in page.items() if answer[f]}
+        return blobs
 
     def blob(self, number: str, path: str, oid: str) -> bytes | None:
         """Returns the contents of the version `oid` of `path` in pull request `number`.
