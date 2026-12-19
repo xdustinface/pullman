@@ -196,7 +196,8 @@ JS
   showDeck("work");
   answer(); await late;
   check("returning to Work while Ask starts keeps Work in front", now(), " #worktab");
-  for (const [how, leave] of [["closing the open view", closeRunner], ["the open repo tab", showBoard]]) {
+  const boardLink = () => openBoardLink(`http://127.0.0.1:${location.port}/`);
+  for (const [how, leave] of [["closing the open view", closeRunner], ["the open repo tab", showBoard], ["a link to the board", boardLink]]) {
     asking = new Promise(r => { answer = r; });
     openRunner();
     const pending = openAsk(false);

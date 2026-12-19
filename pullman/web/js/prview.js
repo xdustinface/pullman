@@ -1097,13 +1097,7 @@ function openBoardLink(href) {
   if (pr && PRVIEW === pr) { closeIssue(); showPRTab(tab || "session"); return true; }
   if (pr && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
   // A tab of the main panel lies under every view, so they all close and leave no way back.
-  if (DECK_HASHES.includes(hash)) {
-    hideIssue();
-    hidePRView();
-    hideSettings();
-    el("runner").hidden = true;
-    setViewHash("", []);
-  }
+  if (DECK_HASHES.includes(hash)) showBoard();
   openViewForHash(hash, false);
   return true;
 }
