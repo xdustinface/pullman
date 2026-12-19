@@ -49,7 +49,7 @@
         <p>Pullman brings Claude Code, Codex and GitHub pull requests together on one local board. See what’s running, what’s ready and what needs you.</p>
         <div class="actions">
           <a class="btn" href="#install">Get started <svg><use href="#arrow"/></svg></a>
-          <a class="btn outline" id="watch" href="#player"><svg><use href="#play"/></svg> Watch demo <span>0:32</span></a>
+          <a class="btn outline" id="watch" href="#player"><svg><use href="#play"/></svg> Watch demo <span>1:16</span></a>
         </div>
       </div>
       <div class="network">
@@ -105,25 +105,31 @@
 
     <section class="wrap tour" id="tour">
       <div class="section-head">
-        <div><span class="label">Product tour</span><h2>Follow a pull request.</h2></div>
-        <p>Search is slow. An agent has opened a fix. Here’s how to follow the discussion, verify the checks and read the patch in Pullman.</p>
+        <div><span class="label">Product tour</span><h2>Inside Pullman.</h2></div>
+        <p>Check the merge queue, review a GitHub pull request and answer an agent’s questions. Switch repos and pick up where you left off.</p>
       </div>
       <div id="player" class="player">
-        <video controls playsinline preload="none" width="1440" height="810" poster="media/poster.webp" aria-label="Silent, annotated tour of Pullman using a fictional repository">
+        <video controls playsinline preload="none" width="2016" height="1134" poster="media/poster.webp" aria-label="Pullman in night mode with on-screen instructions and instrumental music">
           <source src="media/tour.mp4" type="video/mp4">
           <a href="media/tour.mp4">Download the video</a>
         </video>
       </div>
       <div class="chapters" role="group" aria-label="Jump to a chapter">
         <button data-time="0"><span>00:00</span>Queue</button>
-        <button data-time="7"><span>00:07</span>Discussion</button>
-        <button data-time="12"><span>00:12</span>Checks</button>
-        <button data-time="16"><span>00:16</span>Diff</button>
-        <button data-time="26"><span>00:26</span>Tasks</button>
+        <button data-time="14"><span>00:14</span>Issues</button>
+        <button data-time="20"><span>00:20</span>PR review</button>
+        <button data-time="41"><span>00:41</span>Repos</button>
+        <button data-time="49"><span>00:49</span>PR list</button>
+        <button data-time="56"><span>00:56</span>Agent view</button>
       </div>
       <details class="transcript">
         <summary>Read the video transcript</summary>
-        <p>On the Rocket board, open #412, “Paginate the search endpoint.” The Conversation tab explains that the API now returns one page at a time and lists steps to test it. Checks shows 11 passed jobs and one skipped job. Under Files changed, open <code>src/api/search.rs</code> to see the new cursor and page limit. Close the pull request and switch to Tasks. The rate-limit plan is waiting for approval in the Planning column.</p>
+        <p><strong>00:00 · Merge queue.</strong> On the Rocket board, #412 is approved and up to date. Inspect its checks, drag #409 back to work in progress, then hand it back to the coordinator. Select All repos to see which agents need an answer.</p>
+        <p><strong>00:14 · Issues.</strong> Filter GitHub issues to those with a pull request. Issue #398 explains why search times out on large accounts. Open the linked fix, #412.</p>
+        <p><strong>00:20 · PR review.</strong> Jump to an open thread and draft a reply, “Can we add a test for invalid cursors?” Inspect the commit that rejects a mismatched cursor. Eleven checks passed and one was skipped. Switch to a split diff in <code>search.rs</code> and open the options to comment, approve or request changes.</p>
+        <p><strong>00:41 · Repos.</strong> Preview the web project and switch to its queue. An agent asks whether the old pricing URL should redirect. Switch back to Rocket and the Files changed tab is still open.</p>
+        <p><strong>00:49 · PR list.</strong> Check To review, then filter Pull requests by “Asks for your review.” Open #431, a fix for stalled downloads.</p>
+        <p><strong>00:56 · Agent view.</strong> Expand the failed test in the Codex session and inspect the request to push. Keep the 30-second timeout, ask for the docs to match and send both answers. The push still needs approval. Return to the queue.</p>
       </details>
     </section>
 
@@ -240,7 +246,7 @@ python3 ~/pullman setup</code></pre>
           <p>Explore a fictional repository with sample tasks and pull requests. After cloning, the demo works offline without a server, GitHub login or agent.</p>
           <pre><code>git clone https://github.com/xdustinface/pullman.git ~/pullman
 python3 -m webbrowser "file://$HOME/pullman/pullman/web/index.html?fixture=1"</code></pre>
-          <p>Open #412 in the merge queue to follow the video. Then switch to Tasks to explore the sample sessions.</p>
+          <p>Open #412 in the merge queue to explore the review, checks and diff from the video. The offline demo uses one sample repository.</p>
         </article>
         <div class="copybar"><button class="btn copy"><svg><use href="#copy"/></svg>Copy commands</button><span id="feedback" role="status"></span></div>
       </div>

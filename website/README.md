@@ -2,7 +2,7 @@
 
 ![Parallel agents. One clear queue.](media/preview.png)
 
-[Watch the 32-second demo](media/tour.mp4)
+[Watch the 76-second demo](media/tour.mp4)
 
 In a local checkout, open [index.html](index.html) directly or serve this directory as a static site. The site has no build step. To try it over HTTP from the repository root, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory website`.
 
@@ -12,7 +12,9 @@ For chapter navigation, enable byte-range requests on the server. On hosts witho
 
 ## Updating the tour
 
-The silent video follows the [README tour](../scripts/record-readme.py) using the fictional Rocket repository. Record from the offline fixture, keeping the GitHub refresh successful as in the README tour. Include the on-screen instructions and keep the text transcript and chapter times in `index.html` in sync. Export the MP4 with H.264 and fast start, and save the first frame as `media/poster.webp`. Check playback, seeking and the installation examples on both desktop and mobile.
+The tour uses the board’s Pullman palette in night mode. Start with the [offline fixture](../pullman/web/index.html) and append `?fixture=1&hosted=1&pin=night` to the local URL. Use Rocket issue #398 and PR #412 for the review, then PR #431 for the Codex session. The recording uses simulated host responses for a second repository, acme-web. The standalone fixture includes only Rocket.
+
+Keep the full board in view at a fixed scale. Use the cursor and captions to guide the viewer. The original instrumental track has no narration. Keep the transcript, chapter buttons and duration in `index.html` in sync with the MP4 chapters. Export H.264 with AAC audio and fast start, and save the opening view as `media/poster.webp`. Check playback and seeking on desktop and mobile.
 
 ## Artwork
 
