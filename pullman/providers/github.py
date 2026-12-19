@@ -29,7 +29,8 @@ FIELDS = (
 )
 # A merged card shows no checks or review, so its list skips the costly fields.
 MERGED_FIELDS = (
-    "number,title,url,headRefName,headRefOid,baseRefName,author,createdAt,updatedAt,state"
+    "number,title,url,headRefName,headRefOid,baseRefName,author,createdAt,updatedAt,state,"
+    "isCrossRepository"
 )
 SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url"
 SEARCH_LIMIT = 12

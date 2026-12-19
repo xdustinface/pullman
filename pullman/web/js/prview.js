@@ -28,7 +28,7 @@ let WORK_WAITS = {};
 let WORK_CHOOSING = {};
 // Todo ids on a merged or closed card whose session rests but may run something in the background.
 let WORK_BACKGROUND = new Set();
-/* Todo id -> the pull requests its work session opened, the one it works on first. Each of
+/* Todo id -> the pull requests its work session opened or works on, that one first. Each of
    their cards has a row for the session. */
 let WORK_FOLDED = {};
 /* The pull requests whose cards are drawn in a visible column. Only such a card can ask for
@@ -558,8 +558,8 @@ function foldedState(t) {
   return { tone: "run", word: "Working", why: "" };
 }
 
-/* The pull requests a work card's session opened, as strings. A board server older than the
-   page sends one number instead of a list. */
+/* The pull requests a work card's session opened or works on, as strings. A board server
+   older than the page sends one number instead of a list. */
 function workPRs(id) {
   return [].concat(WORK_FOLDED[id] || []).map(String);
 }
@@ -601,7 +601,7 @@ function foldedModel(t) {
     name: queueShows("model") && name ? `<span class="fwmodel">${esc(name)}</span>` : "" };
 }
 
-/* The work sessions that opened this pull request, as its card's footer. A row opens its session. */
+/* The work sessions that opened this pull request or work on it, as its card's footer. A row opens its session. */
 function foldedRows(number) {
   const rows = foldedTodos(number).map(t => {
     const st = foldedState(t), model = foldedModel(t), open = `data-todo="opensession" data-id="${esc(t.id)}"`;

@@ -1562,9 +1562,10 @@ OUT=$(board_of $'trunk_patterns = ["v*-dev"]')
 expect "28 checks_passed green - True" "a base matching a trunk pattern is not stacked, and can be ready"
 
 OUT=$(py '
-import time, types
+import json, time, types
 from pullman import snapshot
 from pullman.model import Worktree
+from pullman.providers import github
 board = snapshot.Board(load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n"))
 raw = lambda n, fork: {"number": n, "title": "t", "url": "u", "headRefName": "feat/x", "headRefOid": f"{n:040d}",
                       "baseRefName": "main", "isCrossRepository": fork, "mergeable": "MERGEABLE"}
@@ -1572,9 +1573,13 @@ entry = types.SimpleNamespace(value={"pulls": [raw(1, False), raw(2, True), raw(
 trees = [Worktree(path="/w/x", name="x", head="0" * 40, branch="feat/x"), Worktree(path="/w/y", name="y", head=f"{3:040d}", branch="other")]
 pulls, _ = board._github_panel(entry, trees, time.time())
 print("fork", [(p.number, p.worktree) for p in sorted(pulls, key=lambda p: p.number)])
+# Like `gh`, answers with only the fields asked for.
+github.run = lambda cmd, **_: json.dumps([{k: v for k, v in raw(4, True).items() if k in cmd[-1].split(",")}])
+print("merged fork", [github.to_pull_request(r, board.cfg.github).fork for r in board.github.merged(0)])
 board.close()
 ')
 expect "fork [(1, '/w/x'), (2, None), (3, '/w/y')]" "a fork's pull request is never joined to a local branch of the same name, only to its head commit"
+expect "merged fork [True]" "a merged pull request still says it came from a fork"
 
 OUT=$(board_of 'verdict = "none"')
 expect "21 none green - True" "none: an approved pull request is up for review and ready"

@@ -5592,6 +5592,18 @@ if links(work.pr, many, spans) != ["10", "9", "7"]:
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\npr=#8\ntopic=t\n")
 if links(work.pr, many, spans) != ["8", "10", "9", "7"]:
     raise SystemExit("the open pull request the session says it is on must lead")
+# The pull request on the branch a session works on counts beside those it opened.
+taken = {**many, "8": {**many["8"], "branch": "fix/a-thing"}}
+(labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=fix/a-thing\ntopic=t\n")
+if links(work.pr, taken, spans) != ["8", "10", "9", "7"]:
+    raise SystemExit(f"a pull request another session opened must be linked by its branch: {links(work.pr, taken, spans)}")
+if links(work.pr, {"8": {**taken["8"], "fork": True}}, {}):
+    raise SystemExit("a fork's pull request must not be linked by a branch name it shares")
+merged = {"7": {**many["7"], "branch": "fix/a-thing"}}
+if links(work.pr, {**merged, "8": taken["8"]}, {}) != ["8"]:
+    raise SystemExit("the open pull request on a reused branch must be linked, not the merged one")
+if links(work.pr, merged, {}) != ["7"]:
+    raise SystemExit("a lone merged pull request on the branch must stay linked")
 (labels.LABELS_DIR / "conv-work").unlink()
 if links(work.pr, many, {"9": [[100.0, 105.0]], "42": [[1.0, 2.0]]}):
     raise SystemExit("a pull request created at another time, or not on the board, must not be linked")
@@ -5634,6 +5646,12 @@ if waits(cards, worktree("verified"), {}):
     raise SystemExit("a worktree waiting on nothing must say nothing")
 if waits(cards, worktree("failed"), {"9": {"number": 9, "branch": "feat/plan"}}):
     raise SystemExit("a worktree with an open pull request leaves it to that card")
+forked = {"9": {"number": 9, "branch": "feat/plan", "fork": True}}
+if waits(cards, worktree("failed"), forked) != failed:
+    raise SystemExit("a fork's pull request on a branch of the same name must not hide a failed gate")
+merged_pr = {"9": {"number": 9, "branch": "feat/plan", "state": "MERGED"}}
+if waits(cards, worktree("failed"), merged_pr) != failed:
+    raise SystemExit("a merged pull request on a reused branch must not hide a failed gate")
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/other\ntopic=t\n")
 if waits(cards, worktree("failed"), {}):
     raise SystemExit("another branch's worktree is not the card's")
@@ -5656,6 +5674,10 @@ if waits(cards, [], {}, 400) != {work.pr: {"plan": True}} or waits(cards, [], {}
 says(phase="awaiting-approval", branch="feat/plan")
 if waits(cards, [], {}) != {work.pr: {"plan": True}} or waits(cards, [], {"9": {"number": 9, "branch": "feat/plan"}}):
     raise SystemExit("a stamped plan must wait until its branch has an open pull request, and no longer")
+if waits(cards, [], forked) != {work.pr: {"plan": True}}:
+    raise SystemExit("a fork's pull request on a branch of the same name must not hide a stamped plan")
+if waits(cards, [], merged_pr) != {work.pr: {"plan": True}}:
+    raise SystemExit("a merged pull request on a reused branch must not hide a stamped plan")
 for over in ({"owner_pid": 2 ** 22 + 1}, {"stop": "needs-input"}):
     says(phase="awaiting-approval", **over)
     if waits(cards, [], {}):
@@ -5669,6 +5691,8 @@ if labels.work_branch(cards[0]) != "feat/other":
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\ntopic=t\n")
 if labels.work_branch(cards[0]) != "feat/plan":
     raise SystemExit("without a labelled branch the one of the stopped run still counts")
+if links(work.pr, {"9": {"number": 9, "branch": "feat/plan"}}, {}) != ["9"]:
+    raise SystemExit("the branch a session stamped must link its pull request without a label")
 says(phase="implementing", branch="feat/plan")
 
 started = {"id": work.pr, "session": work.name}

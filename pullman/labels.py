@@ -49,8 +49,7 @@ def pull_requests(conversation_id: str) -> list[str]:
 def branch(conversation_id: str) -> str:
     """Returns the branch this conversation's label names, or empty.
 
-    The fallback for a run that labelled its branch but never its `pr`. Only usable as an exact
-    match.
+    Only usable as an exact match.
     """
     return _field(conversation_id, "branch")
 
