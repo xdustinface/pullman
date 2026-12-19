@@ -2104,7 +2104,7 @@ function renderPRView() {
       PRVIEW_BUILT = PRVIEW;
       wireBacklog();
     }
-    labelViewSwitch(own && !ask);
+    labelViewSwitch();
     el("pv-fresh").hidden = !ask && !coord;
     // /resume is the terminal's own command, so the agent view never offers it.
     el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
@@ -2279,7 +2279,7 @@ function renderPRView() {
         || (gone && ["fix", "rebase"].includes(a.id));
   }
   if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
-  labelViewSwitch(false);
+  labelViewSwitch();
   if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
   if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
   if (el("pv-gate")) {
@@ -2450,7 +2450,6 @@ async function prAction(action, cid, front = true) {
     if (ok && body.session) {
       if (front) showPRTab("session");
       mountTerminal(body.session, true);
-      labelViewSwitch(false);
     }
     // Refresh the session chip at once after an action.
     if (ok) {
