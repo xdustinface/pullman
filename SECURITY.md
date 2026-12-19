@@ -11,7 +11,7 @@ Pullman is in its 0.x series. Only the latest release gets security fixes. Upgra
 
 ## Reporting a vulnerability
 
-Report it privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**. That opens a [private advisory](../../security/advisories/new) only the maintainers can read.
+Open the repository's **Security** tab and choose **Report a vulnerability** to [report privately on GitHub](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). Remove board URLs, tokens and personal data from logs and screenshots before sharing them.
 
 Do not open a public issue, pull request or discussion for a vulnerability.
 
@@ -23,6 +23,8 @@ A useful report says:
 - the steps to reproduce it, and what happens.
 
 We aim to acknowledge a report within 7 days and to agree a disclosure date with you once a fix is ready. We credit reporters in the advisory unless you ask us not to.
+
+For guidance on running code from a pull request, see [Reviewing outside contributions](docs/security.md#reviewing-outside-contributions).
 
 ## Scope
 

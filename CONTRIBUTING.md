@@ -53,6 +53,8 @@ ffmpeg -i assets/tour.gif -vf fps=30,format=yuv420p -c:v libx264 -crf 16 -movfla
 
 ### Running a pull request on your own board
 
+**Only use Run on branches you trust.** Pullman's runner fetches the latest pull request head when you press Run. Even the startup check imports and executes that code as you. Stop restores the board's launch code but cannot undo changes the pull request made to your files. See [Reviewing outside contributions](docs/security.md#reviewing-outside-contributions).
+
 A board for Pullman's own repo can run a pull request's code: Run on the card restarts that board in place on the pull request's head, and Stop puts it back on the code it was launched with. The board keeps its process, port and token, so the app window and the open page carry on, and the page reloads on the new code. Add this to the board's config, such as `~/.config/pullman/pullman.toml`:
 
 ```toml
@@ -68,7 +70,7 @@ The runner checks the head out in `.claude/worktrees/run-board` and asks the boa
 
 ## Tests
 
-The tests are the shell scripts `tests/board*-test.sh`. Each one sources `tests/lib.sh`, which seals the run off from your machine: a temporary `HOME`, state directory and temp directory, and a fake `zmx`. Your real `codex` and `claude` are taken off `PATH`. A test never touches your real boards, sessions or agent logins.
+The tests are the shell scripts `tests/board*-test.sh`. Each one sources `tests/lib.sh`, which sets up a temporary `HOME`, state directory and temp directory, and a fake `zmx`. Your real `codex` and `claude` are taken off `PATH`. These precautions keep the suite from disturbing your boards, sessions and agent logins. A pull request can change the test harness itself.
 
 ```sh
 bash tests/run.sh                      # every script
@@ -84,6 +86,19 @@ The whole suite loads a machine heavily, so `bash tests/run.sh` with no script n
 When `pullman-lane` is built, in this worktree's or the main checkout's `pullman/host/target/release`, or named by `PULLMAN_LANE_BINARY`, a whole-suite run first queues for a lane of the machine's `test` pool with [`pullman lane run --supersede`](docs/configuration.md#running-a-command-in-a-lane-pullman-lane), and takes a slot inside it. A waiting run then leaves the queue with exit 71 when a newer run of the same worktree arrives, or when the worktree's `HEAD` moves, which stops that push. `tests/run.sh` never compiles `pullman-lane`, and says on its first line which of the two the suite runs through. `pullman host` or `pullman lane status` in the main checkout builds it.
 
 A whole strict run that passes on a clean worktree records its tree. A later whole-suite run of the same tree, in any worktree of the clone, skips itself and names the earlier run, so a review's last check and the push after it run the suite once. A tree with uncommitted or untracked changes always runs. `PULLMAN_TEST_FORCE=1` runs it anyway.
+
+### Checking for private names
+
+On a trusted checkout, maintainers can check tracked paths and file contents against a list of private names. Keep the file outside the checkout, with one literal term per line. Matching ignores case and skips blank lines. Keep the terms and any matching paths out of public reports.
+
+```sh
+(
+  terms=$(cat /path/to/private-terms) &&
+    LEAK_DENYLIST="$terms" bash tests/board-names-test.sh
+)
+```
+
+Without `LEAK_DENYLIST` the test exercises the check on fictional data only. The [Leak check workflow](.github/workflows/leak-check.yml) skips its private list when the secret is unavailable, including on fork pull requests.
 
 ## Lint
 
@@ -118,6 +133,7 @@ The skills the board's buttons type live in `plugin/`, one per directory as `plu
 - Commit messages, branch names and pull request titles use [Conventional Commits](https://www.conventionalcommits.org/) with one of these types: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `refactor`, `test`. A check enforces the type on the pull request title.
 - Keep the subject at about 50 characters and never over 72. Say what the change does, and leave the how and why for the body.
 - Describe a change a user would notice in a `- ` line under the `## Changelog` heading of the pull request's description. Don't edit [CHANGELOG.md](CHANGELOG.md): it is written from those lines when a release is cut, and a pre-push hook fails any other branch that touches it.
+- Agents must leave outside pull requests for the repository owner unless the owner explicitly authorizes merging that specific pull request at its current commit. A new commit requires fresh permission. See [Merge authority](AGENTS.md#merge-authority).
 - Pull requests are squash-merged, so the title becomes the commit on `main`.
 
 ## License
