@@ -708,10 +708,10 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
     count(jump(), 'class="here" data-agact="jump" data-msg="uy3"') === 1 && count(jump(), 'class="it here" data-agact="jump" data-msg="uy3"') === 1, jump());
 
   const rail = el("agv-jump"), box = el("agv-jrows"), marks = el("agv-jmarks");
-  const over = (msg, inMarks, from) => {
+  const over = (msg, inMarks, from, type = "mouseover") => {
     marks.contains = () => inMarks;
     rail.contains = node => node === "inside";
-    rail.listeners.mouseover.forEach(fn => fn({ target: { closest: () => (msg ? { dataset: { msg } } : null) }, relatedTarget: from }));
+    rail.listeners[type].forEach(fn => fn({ target: { closest: () => (msg ? { dataset: { msg } } : null) }, relatedTarget: from }));
   };
   box.children = ["uy1", "um", "uy2", "uy3"].map((msg, i) => ({ dataset: { msg }, offsetTop: i * 100, offsetHeight: 100 }));
   Object.assign(box, { clientHeight: 200, scrollTop: 0 });
@@ -722,6 +722,9 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
   box.scrollTop = 100;
   over("uy3", false, "inside");
   check("pointing at a row lights its mark and leaves the list where it is", lit() === "uy3,uy3" && box.scrollTop === 100, [lit(), box.scrollTop]);
+  box.scrollTop = 0;
+  over("uy1", false, null, "focusin");
+  check("pressing a row focuses it from outside the rail and leaves the list where it is", lit() === "uy3,uy1" && box.scrollTop === 0, [lit(), box.scrollTop]);
   rail.listeners.mouseleave.forEach(fn => fn());
   check("leaving the rail lights only the message the history is at", v.here === "uy3" && v.over === null, lit());
   delete marks.contains;

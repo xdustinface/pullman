@@ -1785,13 +1785,14 @@ function agentLightHere() {
 }
 
 /* Follows the pointer or the focus over the rail. The list opens at the message the history is at,
-   and a mark brings its own row into sight. */
+   and a mark brings its own row into sight. A row never scrolls the list, since pressing it can focus
+   it and a list that moves under the pointer loses the click. */
 function agentJumpOver(ev) {
   const v = AGENT_VIEW;
   if (!v) return;
   const b = ev.target.closest("[data-msg]");
   agentLight(v, "over", b ? b.dataset.msg : null);
-  const at = b && el("agv-jmarks").contains(b) ? v.over : el("agv-jump").contains(ev.relatedTarget) ? null : v.here;
+  const at = b ? (el("agv-jmarks").contains(b) ? v.over : null) : el("agv-jump").contains(ev.relatedTarget) ? null : v.here;
   const box = el("agv-jrows"), row = at != null && [...box.children].find(r => r.dataset.msg === at);
   if (!row || (row.offsetTop >= box.scrollTop && row.offsetTop + row.offsetHeight <= box.scrollTop + box.clientHeight)) return;
   box.scrollTop = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
