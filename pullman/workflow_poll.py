@@ -541,7 +541,7 @@ def work_cards(
             continue
         tid = str(card["id"])
         spans = opened.get(tid) or {}
-        # Kept out of `linked_prs`, whose branch fallback is only for pull requests on the board.
+        # `linked_prs` links only pull requests on the board, so those that left it are added here.
         gone = [n for n in labelled_prs(tid) if n in finished]
         gone += opened_prs.opened_by(spans, finished)
         numbers = dict.fromkeys(linked_prs(tid, by_pr, spans) + gone)
