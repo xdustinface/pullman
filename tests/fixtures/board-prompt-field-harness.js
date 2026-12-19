@@ -236,6 +236,59 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   f.dispatchEvent({ type: "beforeinput", inputType: "deleteContentBackward", preventDefault() {} });
   check("Backspace after a chip takes the whole file", f.value === "see " && !f.chips().length, f.value);
 
+  const before = inputType => f.dispatchEvent({ type: "beforeinput", inputType, preventDefault() {} });
+  const typed = (text, at) => { f.childNodes[0].data = text; f.setSelectionRange(at, at); };
+  const clip = type => f.dispatchEvent({ type, preventDefault() {}, clipboardData: { getData: () => "X", setData() {} } });
+  // The caret after an undo of `edit`, made with `start` to `end` selected.
+  const undone = (value, start, end, edit) => {
+    f.value = value;
+    f.setSelectionRange(start, end);
+    edit();
+    const edited = f.value !== value;
+    f.step(true);
+    return edited && f.value === value ? f.selectionStart : f.value;
+  };
+  const carets = [
+    undone("fix it", 3, 3, () => { before("insertText"); typed("fixx it", 4); f.dispatchEvent({ type: "input", inputType: "insertText" }); }),
+    undone("fix it", 0, 0, () => clip("paste")),
+    undone("fix it now", 4, 6, () => clip("cut")),
+    undone(spaced, spaced.length, spaced.length, () => before("deleteContentBackward")),
+    undone("fix it", 3, 3, () => {
+      f.dispatchEvent({ type: "compositionstart" });
+      before("insertCompositionText");
+      typed("fix´ it", 4);
+      before("insertCompositionText");
+      typed("fixé it", 4);
+      f.dispatchEvent({ type: "compositionend" });
+    }),
+  ];
+  check("undo puts the caret back where the edit was", carets.join() === [3, 0, 4, spaced.length, 3].join(), carets);
+
+  // --- the caret beside a file ---
+  const caretAt = (node, at) => {
+    const r = new FakeRange();
+    r.setStart(node, at);
+    r.setEnd(node, at);
+    shown = r;
+    document.listeners.selectionchange.forEach(fn => fn());
+    return f.chips().map(n => n.dataset.caret || "-").join(" ");
+  };
+  const marks = (value, at) => { f.value = value; return caretAt(f, at); };
+  const beside = [[`see ${spaced}`, 2], [`${spaced} see`, 0], [spaced, 1], [`${spaced}${spaced}`, 1], [`${spaced}\nsee`, 1],
+    [`see ${spaced} and`, 1], [`see ${spaced} and`, 2]].map(c => marks(...c));
+  check("a file draws the caret beside it where no text holds it, and the second of two does",
+    JSON.stringify(beside) === JSON.stringify(["after", "before", "after", "- before", "after", "-", "-"]), beside);
+  f.value = spaced;
+  f.put(1, [new TextNode("")]);
+  check("an empty text holds no caret", caretAt(f, 1) === "after" && caretAt(f.childNodes[1], 0) === "after", caretAt(f.childNodes[1], 0));
+  check("a caret that left the field is drawn nowhere", caretAt(new TextNode(""), 0) === "-");
+  f.value = spaced;
+  f.setSelectionRange(0, f.value.length);
+  check("and a selection has none", f.chips()[0].dataset.caret === undefined, f.chips()[0].dataset);
+  f.setSelectionRange(f.value.length, f.value.length);
+  f.insert("x");
+  check("typing beside the file gives the caret back to the text", f.chips()[0].dataset.caret === undefined, f.chips()[0].dataset);
+
   // --- a file on its way ---
   const button = { innerHTML: "Start", textContent: "" };
   let gone = 0;
@@ -259,6 +312,20 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   await turn();
   check("it goes once the file has landed, with its path", gone === 1 && !f.held && f.value.trim() === `see ${LOG}`, [gone, f.value]);
   check("and nothing holds the next one", !f.holdFor(button, go));
+  let selected = 0;
+  const select = f.select, id = f.chips()[0].dataset.chip;
+  f.select = range => { selected++; select.call(f, range); };
+  const redraw = () => { selected = 0; delete f.chips()[0].dataset.drawn; f.drawChip(id); return selected; };
+  const whenFocused = redraw(), unchanged = (selected = 0, f.drawChip(id), selected);
+  f.dispatchEvent({ type: "compositionstart" });
+  const composing = redraw();
+  f.dispatchEvent({ type: "compositionend" });
+  document.activeElement = null;
+  const elsewhere = redraw();
+  f.focus();
+  delete f.select;
+  check("a redrawn file has the caret drawn again, but not while composing or with the focus elsewhere",
+    [whenFocused, unchanged, composing, elsewhere].join() === "1,0,0,0", [whenFocused, unchanged, composing, elsewhere]);
   f.step(true);
   check("undo takes the file out", !f.chips().length && f.value === "see", f.value);
   f.step(false);
@@ -330,14 +397,18 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("a picture is fitted to its room and never drawn above its own size",
     JSON.stringify([fitPicture(SIZE, 756, 900), fitPicture(SIZE, 5000, 189), fitPicture({ w: 60, h: 30 }, 756, 900)])
       === JSON.stringify([{ w: 756, h: 473 }, { w: 302, h: 189 }, { w: 60, h: 30 }]));
-  // A picture that fails to load, as the browser reports it. `inside` is the one selector it sits in.
-  const failed = inside => {
-    const img = { tagName: "IMG", closest: sel => (sel === inside ? {} : null), remove() { img.left = "removed"; }, set outerHTML(html) { img.left = html; } };
+  // A picture that fails to load, as the browser reports it. `inside` is the one selector it sits in,
+  // and `field` the prompt field around that.
+  const failed = (inside, field = null) => {
+    const img = { tagName: "IMG", closest: sel => (sel === inside ? {} : sel === "prompt-field" && !img.left ? field : null), remove() { img.left = "removed"; }, set outerHTML(html) { img.left = html; } };
     document.listeners.error.forEach(fn => fn({ target: img }));
     return img.left;
   };
   check("a picture that does not load leaves its icon in a chip and in the viewer's row",
     failed(".filechip, .picthumbs") === CHIP_IMAGE_SVG && failed(".other") === undefined, failed(".filechip, .picthumbs"));
+  let redrawn = 0;
+  failed(".filechip, .picthumbs", { redrawCaret() { redrawn++; } });
+  check("and has the field draw its caret again", redrawn === 1, redrawn);
 
   // --- the viewer ---
   const acts = path => (/data-agact="(\w+)"/.exec(chipPaths(path, true)) || [])[1];

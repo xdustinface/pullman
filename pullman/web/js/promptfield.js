@@ -252,7 +252,8 @@ class PromptField extends HTMLElement {
     this.value = this.textContent;
     this.addEventListener("beforeinput", ev => this.beforeInput(ev));
     this.addEventListener("input", ev => { if (!ev.isComposing) this.settle(ev.inputType); });
-    this.addEventListener("compositionend", () => this.settle("insertText"));
+    this.addEventListener("compositionstart", () => { this.keepCaret(); this.composing = true; });
+    this.addEventListener("compositionend", () => { this.composing = false; this.settle("insertText"); });
     this.addEventListener("keydown", ev => this.undoKey(ev));
     this.addEventListener("copy", ev => this.copyOut(ev));
     this.addEventListener("cut", ev => { if (this.copyOut(ev)) this.insertHTML(""); });
@@ -264,7 +265,7 @@ class PromptField extends HTMLElement {
       ev.preventDefault();
       this.insert(ev.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n"));
     });
-    this.onSelection = () => { this.range(); };
+    this.onSelection = () => { this.range(); this.markCaret(); };
     document.addEventListener("selectionchange", this.onSelection);
   }
 
@@ -344,6 +345,35 @@ class PromptField extends HTMLElement {
     const at = getSelection();
     at.removeAllRanges();
     at.addRange(range);
+    this.markCaret();
+  }
+
+  /* Marks the chip the caret is beside when no text is there to hold it. WebKit draws a caret
+     in the wrong place without text, so the marked chip draws it instead. */
+  markCaret() {
+    for (const node of this.chips()) delete node.dataset.caret;
+    const at = getSelection(), r = at && at.rangeCount ? at.getRangeAt(0) : null;
+    if (!r || !r.collapsed || !this.contains(r.startContainer)) return;
+    const nodes = [...this.childNodes], empty = n => n.nodeType === 3 && !n.data;
+    let to = r.startOffset;
+    if (r.startContainer !== this) {
+      if (!empty(r.startContainer)) return;
+      to = nodes.indexOf(r.startContainer);
+    }
+    const before = nodes.slice(0, to).reverse().find(n => !empty(n)), after = nodes.slice(to).find(n => !empty(n));
+    if ([before, after].some(n => n && n.nodeType === 3)) return;
+    // Between two chips the second one draws it, since it can be on the next row.
+    if (after && isChip(after)) after.dataset.caret = "before";
+    else if (before && isChip(before)) before.dataset.caret = "after";
+  }
+
+  /* Has the caret drawn again where it is. WebKit leaves it behind when a chip before it
+     changes its width. Selecting anew would end a composition or take the focus. */
+  redrawCaret() {
+    const at = getSelection();
+    if (this.composing || document.activeElement !== this || !at.rangeCount || !this.contains(at.anchorNode)) return;
+    const range = at.getRangeAt(0);
+    if (range.collapsed) this.select(range);
   }
 
   // The browser would put the caret at the start, where a text box puts it back.
@@ -358,7 +388,9 @@ class PromptField extends HTMLElement {
   /* Types `text` over the selection, with the files it names as chips. */
   insert(text) { this.insertHTML(promptHTML(text)); }
 
-  insertHTML(html) {
+  /* Puts `html` in place of the selection. An undo puts the caret back at `caret`. */
+  insertHTML(html, caret = this.selectionStart) {
+    this.keepCaret(caret);
     if (document.activeElement !== this) this.focus();
     const size = this.value.length, range = this.range() || this.rangeOf(size, size);
     range.deleteContents();
@@ -374,8 +406,13 @@ class PromptField extends HTMLElement {
     this.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
+  /* Notes where an undo of the edit about to happen puts the caret back. */
+  keepCaret(caret = this.selectionStart) { if (this.now) this.now.caret = caret; }
+
   /* Keeps the field to plain text and chips. */
   beforeInput(ev) {
+    // A composition is one edit, noted where it started.
+    if (!this.composing) this.keepCaret();
     if (/^(?:format|history|insertFromDrop$|insertParagraph$|insertLineBreak$)/.test(ev.inputType)) ev.preventDefault();
     // WebKit asks once for each of its own steps, and all of them are one press here.
     if (/^history/.test(ev.inputType) && !this.stepped) {
@@ -407,6 +444,7 @@ class PromptField extends HTMLElement {
     for (const node of this.chips()) if (node.dataset.chip) this.drawChip(node.dataset.chip);
     this.toggleAttribute("data-empty", !this.chips().length && !this.value);
     if (this.stopSending(id => !this.chip(id))) this.release();
+    this.markCaret();
     this.record(kind);
   }
 
@@ -499,6 +537,7 @@ class PromptField extends HTMLElement {
     if (node.dataset.drawn === html) return;
     node.dataset.drawn = html;
     node.innerHTML = html;
+    this.redrawCaret();
   }
 
   chipClick(ev) {
@@ -516,11 +555,11 @@ class PromptField extends HTMLElement {
   }
 
   removeChip(node) {
-    const range = document.createRange();
+    const range = document.createRange(), caret = this.selectionStart;
     range.selectNode(node);
     this.focus();
     this.select(range);
-    this.insertHTML("");
+    this.insertHTML("", caret);
   }
 
   /* Stops bringing the files `gone` picks by id, and says whether there were any. */
@@ -583,7 +622,10 @@ function pickFiles(field) {
 document.addEventListener("error", ev => {
   const img = ev.target;
   if (img.tagName !== "IMG") return;
-  if (img.closest(".filechip, .picthumbs")) img.outerHTML = CHIP_IMAGE_SVG;
+  if (!img.closest(".filechip, .picthumbs")) return;
+  const field = img.closest("prompt-field");
+  img.outerHTML = CHIP_IMAGE_SVG;
+  if (field) field.redrawCaret();
 }, true);
 
 // ---------------------------------------------------------------------------

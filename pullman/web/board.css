@@ -1069,6 +1069,13 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line)); border-radius: var(--r-sm); background: var(--accent-wash);
   font-size: .92em; line-height: 20px; font-weight: 500; color: var(--ink); }
 :has(> .filechip) { line-height: 24px; }
+/* The caret beside a chip, which WebKit draws in the wrong place (see `markCaret`). */
+prompt-field:focus:has([data-caret]) { caret-color: transparent; }
+prompt-field:focus [data-caret] { position: relative; }
+prompt-field:focus [data-caret]::after { content: ""; position: absolute; top: -1px; bottom: -1px; width: 2px;
+  background: var(--ink); pointer-events: none; animation: agcaret 1s steps(1) infinite; }
+prompt-field [data-caret="after"]::after { right: -3px; }
+prompt-field [data-caret="before"]::after { left: -3px; }
 .filechip:hover { border-color: var(--accent); }
 .filechip[data-agact], .filechip:has(> img) { cursor: pointer; }
 .filechip[data-state="sending"] { border-color: var(--line2);
