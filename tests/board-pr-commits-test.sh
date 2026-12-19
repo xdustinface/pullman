@@ -208,6 +208,12 @@ const pane = () => text(el("pv-commits").innerHTML);
   console.log("joined", /title="octo">O<img src="https:\/\/avatars\.githubusercontent\.com\/u\/1"/.test(row), /Checks failing/.test(row),
     (row.match(/Ada Lovelace/g) || []).length, /chip bad[^>]*>[^]*checks failing/.test(el("cm-card").innerHTML));
   console.log("link", (el("cm-card").innerHTML.match(/href=\x22([^\x22]*)/) || [])[1]);
+  const found = q => {
+    el("cm-q").value = q;
+    el("pv-commits").dispatchEvent({ type: "input", target: el("cm-q") });
+    return (el("cm-rows").innerHTML.match(/data-sha="\w/g) || []).map(m => m.slice(-1)).join("");
+  };
+  console.log("by author", ["octo", "ada lovelace", ""].map(found).join(" "));
   click({ cm: "pick", sha: B });
   await settle();
   click({ cm: "pick", sha: A });
@@ -305,6 +311,7 @@ expect "list asked true 1 true 3" "the commits are read once per head, without t
 expect "waiting true" "opening the tab waits for the newest commit's files"
 expect "files asked a true" "and reads those alone"
 expect "joined true true 4 true" "a commit GitHub knows shows its author's login and picture and its checks"
+expect "by author a abc abc" "the filter finds a commit by that login and by the name git holds"
 expect "link https://github.com/acme/rocket/commit/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "the link opens the commit's own page"
 expect "read once a,b" "a commit's files are read once"
 expect "late answer true false 1" "an answer that arrives for a commit the reader left is not drawn over the open one"

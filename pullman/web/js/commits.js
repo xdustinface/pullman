@@ -132,7 +132,9 @@ function commitFacts() {
 function shownCommits() {
   const q = COMMITS_UI.q.trim().toLowerCase();
   const list = (PR_COMMITS && PR_COMMITS.commits) || [];
-  return q ? list.filter(c => [c.subject, c.body, c.author, c.sha, ...c.paths].join("\n").toLowerCase().includes(q)) : list;
+  if (!q) return list;
+  const facts = commitFacts();
+  return list.filter(c => [c.subject, c.body, c.author, commitWho(c, facts.get(c.sha)), c.sha, ...c.paths].join("\n").toLowerCase().includes(q));
 }
 
 const commitWho = (c, gh) => (gh && gh.author) || c.author || "";
