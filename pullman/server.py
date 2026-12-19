@@ -99,6 +99,7 @@ from .providers.github import (
     MENTION_TYPED,
     PULL_FILTERS,
     PULL_LIST_PAGE,
+    REACTIONS,
     REF,
     REFS_MAX,
     SEARCH_CAP,
@@ -341,23 +342,33 @@ def tick_task(provider, number: str, payload: dict) -> dict:
 
 
 # Each change a text can take, as the page names it, and the words for GitHub refusing it.
-TEXT_ACTS = {"edit": "edit", "delete": "delete", "hide": "hide", "unhide": "show"}
+TEXT_ACTS = {
+    "edit": "edit",
+    "delete": "delete",
+    "hide": "hide",
+    "unhide": "show",
+    "react": "add the reaction to",
+    "unreact": "take the reaction off",
+}
+# What the `reason` of a change may be, for the changes that take one.
+TEXT_REASONS = {"hide": HIDE_REASONS, "react": REACTIONS, "unreact": REACTIONS}
 
 
 def set_text(provider, number: str, payload: dict) -> dict:
-    """Edits, deletes, hides or unhides the text `payload` names through `provider`.
+    """Changes the text `payload` names through `provider`, as its `act` says.
 
-    Returns the text as edited, or an empty dict for the other changes.
+    Returns the text as edited, its reactions after one is added or taken off, or an empty dict.
     """
     act = payload.get("act")
     if act not in TEXT_ACTS:
-        raise ActionError("act must be edit, delete, hide or unhide")
+        raise ActionError(f"act must be one of {', '.join(TEXT_ACTS)}")
     node_id = str(payload.get("id") or "")
     if not THREAD_RE.match(node_id):
         raise ActionError("id must name a text")
-    reason = payload.get("reason") if act == "hide" else ""
-    if reason not in (*HIDE_REASONS, ""):
-        raise ActionError(f"reason must be one of {', '.join(HIDE_REASONS)}")
+    reasons = TEXT_REASONS.get(act, ("",))
+    reason = payload.get("reason") if act in TEXT_REASONS else ""
+    if reason not in reasons:
+        raise ActionError(f"reason must be one of {', '.join(reasons)}")
     body = comment_body(payload) if act == "edit" else ""
     if provider is None:
         raise ActionError("this board reads no GitHub repository", 409)
@@ -1058,7 +1069,7 @@ in <code>{path}</code>.</p></main>
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _pr_text(self, payload: dict) -> None:
-        """Edits, deletes, hides or unhides one text of a pull request on GitHub."""
+        """Changes one text of a pull request on GitHub, as `set_text`."""
         text = set_text(self.server.board.github, pr_number(payload.get("pr")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
@@ -1598,7 +1609,7 @@ in <code>{path}</code>.</p></main>
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _issue_text(self, payload: dict) -> None:
-        """Edits, deletes, hides or unhides an issue's text or one of its comments on GitHub."""
+        """Changes an issue's text or one of its comments on GitHub, as `set_text`."""
         text = set_text(self.server.board.issues, pr_number(payload.get("number")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 

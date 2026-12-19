@@ -1245,6 +1245,7 @@ const PV_GLYPH = {
   file: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M9.5 1.75V5h3.25"/>',
   changes: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M8 5.5v4M6 7.5h4M6 11.75h4"/>',
   comment: '<path d="M2.25 3.25c0-.55.45-1 1-1h9.5c.55 0 1 .45 1 1v6.5c0 .55-.45 1-1 1H7l-3 2.75V10.75h-.75c-.55 0-1-.45-1-1z"/>',
+  smile: '<circle cx="8" cy="8" r="6.25"/><path d="M5.25 9.5a3.1 3.1 0 0 0 5.5 0M5.9 6.1v.05M10.1 6.1v.05"/>',
   eye: '<path d="M1.25 8S3.75 3.25 8 3.25 14.75 8 14.75 8 12.25 12.75 8 12.75 1.25 8 1.25 8z"/><circle cx="8" cy="8" r="2"/>',
   check: '<path d="M3 8.5l3 3 7-7"/>',
   issue: '<circle cx="8" cy="8" r="6.25"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/>',
@@ -1632,7 +1633,7 @@ function drawConversation(number) {
     : `<div class="empty">${description ? "This pull request has no description."
       // The page is read from disk, so it can be newer than the board process behind it.
       : conv ? "The running board is older than this page and sent no description. Restart the board to read it."
-      : "The description could not be read."}</div>`);
+      : "The description could not be read."}</div>${pvReactions(description)}`);
   const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
     : !conv ? `<div class="pvtlnote">${waitLine("Reading the reviews and timeline")}</div>` : "";
   writeTexts(host, note + (conv ? roundsHTML(number, conv, pr) : ""));

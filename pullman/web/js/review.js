@@ -476,12 +476,12 @@ function reviewInput(ev) {
   for (const b of reviewBoxes(key)) if (b !== ev.target) b.value = ev.target.value;
 }
 
-/* --- changing a written text: copy its link, edit, hide or delete it ---------
+/* --- changing a written text: copy its link, edit, hide, delete or react to it
    The same menu serves the PR view and the issue view. Each write goes through the
    view's home, as `prTaskHome` and `issueTaskHome` give it. */
 
-// The open "⋯" menu: the text's id, its view's home, and whether it lists the reasons to
-// hide the text.
+// The open menu of a text: the text's id, its view's home, and whether it lists the reasons
+// to hide the text, or the reactions to pick from.
 let TEXT_MENU = null;
 // Texts with their editor open, hidden texts the reader unfolded, and texts being written.
 const TEXT_EDITING = new Set();
@@ -490,6 +490,13 @@ const TEXT_BUSY = new Set();
 // Why a comment can be hidden, as GitHub's `ReportedContentClassifiers` names it.
 const HIDE_REASONS = [["SPAM", "Spam"], ["ABUSE", "Abuse"], ["OFF_TOPIC", "Off-topic"], ["OUTDATED", "Outdated"],
   ["DUPLICATE", "Duplicate"], ["RESOLVED", "Resolved"], ["LOW_QUALITY", "Low quality"]];
+
+// Each reaction's emoji and name, by its name in GitHub's `ReactionContent`.
+const REACTIONS = {
+  THUMBS_UP: ["\u{1F44D}", "Thumbs up"], THUMBS_DOWN: ["\u{1F44E}", "Thumbs down"], LAUGH: ["\u{1F604}", "Laugh"],
+  HOORAY: ["\u{1F389}", "Hooray"], CONFUSED: ["\u{1F615}", "Confused"], HEART: ["\u{2764}\u{FE0F}", "Heart"],
+  ROCKET: ["\u{1F680}", "Rocket"], EYES: ["\u{1F440}", "Eyes"],
+};
 
 const textHome = node => (node.closest("#issueview") ? issueTaskHome() : prTaskHome());
 const editKey = id => `edit:${id}`;
@@ -502,6 +509,22 @@ function pvMore(c) {
     title="More"${TEXT_BUSY.has(c.id) ? " disabled" : ""}>⋯</button>`;
 }
 
+/* The reactions under a text, each a button that adds or takes off the viewer's own, after
+   the button that lists them all. Nothing for a text with none that takes none. */
+function pvReactions(c) {
+  if (!c || !c.id) return "";
+  const can = (c.can || []).includes("react"), off = !can || TEXT_BUSY.has(c.id) ? " disabled" : "";
+  const given = (c.reactions || []).filter(r => REACTIONS[r.content]);
+  if (!can && !given.length) return "";
+  const add = can ? `<button class="pvreact add" data-text-act="smile" data-id="${esc(c.id)}" aria-haspopup="menu" aria-label="Add a reaction"
+    title="Add a reaction"${off}>${pvIcon(PV_GLYPH.smile)}</button>` : "";
+  return `<div class="pvreacts">${add}${given.map(r => {
+    const [emoji, name] = REACTIONS[r.content];
+    return `<button class="pvreact" data-text-act="react" data-id="${esc(c.id)}" data-reaction="${r.content}" aria-pressed="${r.mine}"
+      aria-label="${name}, ${r.count}" title="${name}${r.mine ? ", with yours" : ""}"${off}><span>${emoji}</span>${r.count}</button>`;
+  }).join("")}</div>`;
+}
+
 /* A text as it is drawn: its editor while it is edited, folded while it is hidden, or as written. */
 function pvText(c) {
   const id = c.id && esc(c.id);
@@ -512,11 +535,12 @@ function pvText(c) {
         <button class="rbtn" data-text-act="cancel" data-id="${id}"${off}>Cancel</button>
         <button class="rbtn go" data-text-act="save" data-id="${id}"${off}>${off ? "Updating…" : "Update comment"}</button></div></div>`;
   }
-  if (!c.hidden) return pvBody(c);
+  const shown = pvBody(c) + pvReactions(c);
+  if (!c.hidden) return shown;
   const open = TEXT_SHOWN.has(c.id);
   const note = `<div class="pvhidden"><span>${c.hidden === "hidden" ? "This comment was hidden." : `This comment was marked as ${esc(c.hidden)}.`}</span>
     <button class="pvlink" data-text-act="show" data-id="${id}">${open ? "Hide comment" : "Show comment"}</button></div>`;
-  return open ? note + pvBody(c) : note;
+  return open ? note + shown : note;
 }
 
 function textMenuHTML() {
@@ -526,6 +550,11 @@ function textMenuHTML() {
   if (TEXT_MENU.reasons) {
     return `<div class="ipop-h">Hide as</div>`
       + HIDE_REASONS.map(([reason, name]) => item("hide", name, ` data-reason="${reason}"`)).join("");
+  }
+  if (TEXT_MENU.react) {
+    const mine = content => (c.reactions || []).some(r => r.content === content && r.mine);
+    return Object.entries(REACTIONS).map(([content, [emoji, name]]) => `<button role="menuitemcheckbox" aria-checked="${mine(content)}"
+      aria-label="${name}" title="${name}" data-text-act="react" data-id="${esc(c.id)}" data-reaction="${content}">${emoji}</button>`).join("");
   }
   const can = c.can || [];
   const writes = [
@@ -546,8 +575,9 @@ function closeTextMenu() {
 function showTextMenu(button) {
   const pop = el("text-menu");
   pop.innerHTML = textMenuHTML();
+  pop.classList.toggle("reacts", !!TEXT_MENU.react);
   pop.hidden = false;
-  placeMenu(pop, button, true);
+  placeMenu(pop, button, !TEXT_MENU.react);
 }
 
 /* Puts the caret in the shown text box of `caret.key`, in whichever view shows it, at its
@@ -561,7 +591,7 @@ function focusDraft(caret) {
 
 /* Shows a change GitHub took in `data`, the view's last read, before the next read brings it. */
 function applyText(data, c, act, sent, text) {
-  if (act === "edit") Object.assign(c, text);
+  if (act === "edit" || act === "react" || act === "unreact") Object.assign(c, text);
   else if (act === "hide") c.hidden = sent.reason.toLowerCase().replace(/_/g, "-");
   else if (act === "unhide") c.hidden = null;
   else if (act === "delete") {
@@ -572,7 +602,7 @@ function applyText(data, c, act, sent, text) {
   }
 }
 
-/* Edits, deletes, hides or unhides text `id` on GitHub. A failure says why and leaves the
+/* Sends the change `act` of text `id` to GitHub. A failure says why and leaves the
    text as drawn. Whether GitHub took it. */
 async function changeText(home, id, act, sent = {}) {
   if (FIXTURE || TEXT_BUSY.has(id) || !findText(home, id)) return false;
@@ -605,7 +635,8 @@ async function changeText(home, id, act, sent = {}) {
   return !failed;
 }
 
-// What each `data-text-act` button does, given the button, the text and its view's home.
+// What each `data-text-act` button does, given the button, the text, its view's home and the
+// menu that was open.
 const TEXT_ACTIONS = {
   copy: (b, c) => copySelection(c.url, "link"),
   edit: (b, c, home) => {
@@ -633,19 +664,29 @@ const TEXT_ACTIONS = {
   delete: async (b, c, home) => {
     if (await askConfirm("Delete this comment? This cannot be undone.", { ok: "Delete", danger: true })) changeText(home, c.id, "delete");
   },
+  smile: (b, c, home, menu) => {
+    if (menu && menu.react && menu.id === c.id) return;
+    TEXT_MENU = { id: c.id, home, react: true };
+    showTextMenu(b);
+  },
+  react: (b, c, home) => {
+    const { reaction } = b.dataset;
+    const mine = (c.reactions || []).some(r => r.content === reaction && r.mine);
+    changeText(home, c.id, mine ? "unreact" : "react", { reason: reaction });
+  },
   show: (b, c, home) => {
     if (!TEXT_SHOWN.delete(c.id)) TEXT_SHOWN.add(c.id);
     home.draw();
   },
 };
 
-/* Handles a click on a text's "⋯" button, its menu or its editor. Any other click closes
-   the menu. Whether it was one. */
+/* Handles a click on a text's "⋯" button, its menus, its reactions or its editor. Any other
+   click closes the menu. Whether it was one. */
 function textClick(ev) {
   const open = ev.target.closest("[data-text-menu]");
   if (open) {
     const id = open.dataset.textMenu;
-    if (TEXT_MENU && TEXT_MENU.id === id) closeTextMenu();
+    if (TEXT_MENU && TEXT_MENU.id === id && !TEXT_MENU.react) closeTextMenu();
     else {
       TEXT_MENU = { id, home: textHome(open) };
       showTextMenu(open);
@@ -658,7 +699,7 @@ function textClick(ev) {
   if (!button) return false;
   const home = button.closest("#text-menu") && menu ? menu.home : textHome(button);
   const c = findText(home, button.dataset.id);
-  if (c) TEXT_ACTIONS[button.dataset.textAct](button, c, home);
+  if (c) TEXT_ACTIONS[button.dataset.textAct](button, c, home, menu);
   return true;
 }
 

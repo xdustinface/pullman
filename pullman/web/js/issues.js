@@ -627,7 +627,7 @@ function drawIssue() {
   const head = i ? `${pvWho(i)} opened this issue ${pvAgo(i.created)}` : "<b>Description</b>";
   const body = text && (pvSaid(text) || TEXT_EDITING.has(text.id)) ? pvText(text)
     : !text && !error ? waitBlock("Reading the description")
-    : `<div class="empty">${text ? "This issue has no description." : "The description could not be read."}</div>`;
+    : `<div class="empty">${text ? "This issue has no description." : "The description could not be read."}</div>${pvReactions(text)}`;
   const section = (name, html) => (html ? `<section><h4>${name}</h4>${html}</section>` : "");
   const links = refs => refs.map(ref => `<div class="pvsr">${issueLink(ref)}</div>`).join("");
   const pulls = data ? data.pulls : i && i.pull ? [i.pull] : [];

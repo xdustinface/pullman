@@ -364,6 +364,7 @@ import types
 from pullman import server
 from pullman.actions.common import ActionError
 from pullman.providers import github as gh
+from pullman.providers import issues
 
 def node(kind, **over):
     out = {"__typename": kind, "id": "N1", "url": "https://github.com/o/r/pull/7#c", "body": "old", "bodyHTML": "<p>old</p>",
@@ -379,6 +380,16 @@ theirs = gh.written(node("IssueComment", viewerCanUpdate=False, isMinimized=True
                          viewerCanUnminimize=True), "")
 print("theirs", theirs["can"], theirs["hidden"], "body" in theirs)
 print("hidden", gh.written(node("IssueComment", isMinimized=True), "")["hidden"])
+def group(content, count, mine=False):
+    return {"content": content, "viewerHasReacted": mine, "reactors": {"totalCount": count}}
+liked = gh.written(node("IssueComment", viewerCanUpdate=False, viewerCanReact=True,
+                        reactionGroups=[group("THUMBS_UP", 2, True), group("LAUGH", 0), group("EYES", 1)]), "")
+print("liked", liked["can"], json.dumps(liked["reactions"]))
+print("unliked", mine["reactions"], gh.written(node("IssueComment", reactionGroups=None), "")["reactions"])
+# An edit's answer is drawn in place of the text, so it must hold them too.
+asks = {"opening": gh.OPENING_QUERY, "timeline": gh.TIMELINE_QUERY, "threads": gh.THREADS_QUERY,
+        "issue": issues.ISSUE_QUERY, "written": gh.WRITTEN_QUERY, "edits": "".join(gh.REWRITE_MUTATIONS.values())}
+print("reaction fields", *(f"{name}={q.count('reactionGroups')}" for name, q in asks.items()))
 print("fields", all(f in q for q in (gh.THREADS_QUERY, gh.TIMELINE_QUERY) for f in ("isMinimized", "viewerCanDelete", "url")))
 
 HELD, sent, FAIL = None, [], ""
@@ -389,6 +400,8 @@ def fake(argv, timeout=None, stdin=None):
         return json.dumps({"data": {"node": HELD}})
     if FAIL:
         raise RuntimeError(FAIL)
+    if "content" in ask["variables"]:
+        return json.dumps({"data": {"done": {"reactionGroups": [group(ask["variables"]["content"], 3, True)]}}})
     body = ask["variables"].get("body", "")
     return json.dumps({"data": {"done": {"node": {"id": "N1", "url": "u", "body": body, "bodyHTML": f"<p>{body}</p>", "viewerCanUpdate": True}}}})
 gh.run = fake
@@ -417,6 +430,13 @@ HELD = node("PullRequest")
 print("edit description", change("edit", body="new")[1])
 print("delete description", *change("delete"))
 print("hide description", *change("hide", reason="SPAM"))
+for kind in ("PullRequest", "IssueComment", "PullRequestReview", "PullRequestReviewComment"):
+    HELD = node(kind, viewerCanReact=True)
+    for act in ("react", "unreact"):
+        # A digest only guards an edit, so one that changed meanwhile can still be reacted to.
+        print(act, kind, *change(act, at="0" * 16, reason="EYES"))
+HELD = node("IssueComment", viewerCanReact=False)
+print("locked", *change("react", reason="EYES"))
 HELD = node("IssueComment", pullRequest={"number": 8})
 print("elsewhere", *change("delete"))
 HELD = None
@@ -450,8 +470,10 @@ texts = Texts({})
 print("route ok", post(texts), texts.asked[-1])
 print("route edit", post(texts, act="edit", body="new"), texts.asked[-1])
 print("route issue", post(texts, server.BoardHandler._issue_text, act="delete"), texts.asked[-1])
+print("route react", post(texts, act="react", reason="EYES")[0], texts.asked[-1])
+print("route unreact", post(texts, server.BoardHandler._issue_text, act="unreact", reason="HEART")[0], texts.asked[-1])
 asked = len(texts.asked)
-for bad in ({"act": "pin"}, {"id": "N1;rm"}, {"id": ""}, {"reason": "RUDE"}, {"reason": None},
+for bad in ({"act": "react", "reason": "SPAM"}, {"act": "unreact", "reason": None}, {"reason": "EYES"}, {"act": "pin"}, {"id": "N1;rm"}, {"id": ""}, {"reason": "RUDE"}, {"reason": None},
             {"act": "edit", "body": "  "}, {"pr": "x"}):
     print("route bad", post(texts, **bad))
 print("route asked", len(texts.asked) == asked)
@@ -465,6 +487,11 @@ echo "$out" | contains -xF "mine https://github.com/o/r/pull/7#c ['edit', 'delet
 echo "$out" | contains -xF "theirs ['hide'] off-topic False" \
     && pass "a hidden text says why, and one the viewer may not edit keeps its markdown back" || fail "theirs: $out"
 echo "$out" | contains -xF "hidden hidden" && pass "a hidden text with no reason is still hidden" || fail "hidden: $out"
+echo "$out" | contains -xF "liked ['react'] [{\"content\": \"THUMBS_UP\", \"count\": 2, \"mine\": true}, {\"content\": \"EYES\", \"count\": 1, \"mine\": false}]" \
+    && pass "a text comes with the reactions it has, their counts and the viewer's own" || fail "liked: $out"
+echo "$out" | contains -xF "unliked [] []" && pass "and with none when GitHub names none" || fail "unliked: $out"
+echo "$out" | contains -xF "reaction fields opening=1 timeline=3 threads=1 issue=2 written=5 edits=5" \
+    && pass "every read of a text asks for its reactions, and so does an edit's answer" || fail "reaction fields: $out"
 echo "$out" | contains -xF "fields True" && pass "both conversation reads ask for them" || fail "fields: $out"
 for kind in IssueComment PullRequestReview PullRequestReviewComment; do
     del=$(echo "$out" | grep -E "^delete $kind ")
@@ -480,6 +507,14 @@ for kind in IssueComment PullRequestReview PullRequestReviewComment; do
     echo "$out" | contains -xF "unhide $kind {} ['unminimizeComment'] {'id': 'N1'} False" \
         && pass "and shown again" || fail "unhide $kind: $out"
 done
+for kind in PullRequest IssueComment PullRequestReview PullRequestReviewComment; do
+    for act in react:addReaction unreact:removeReaction; do
+        echo "$out" | contains -xF "${act%:*} $kind {'reactions': [{'content': 'EYES', 'count': 3, 'mine': True}]} ['${act#*:}'] {'id': 'N1', 'content': 'EYES'} False" \
+            && pass "$kind takes ${act#*:} and answers with its reactions" || fail "${act%:*} $kind: $out"
+    done
+done
+echo "$out" | contains -xF "locked refused: you may not react to it 1" \
+    && pass "a text the viewer may not react to is left alone" || fail "locked: $out"
 echo "$out" | contains -xF "edit <p>new</p> new ['edit'] ['updateIssueComment'] {'id': 'N1', 'body': 'new'} False" \
     && pass "an edit rewrites the text and answers with it" || fail "edit: $out"
 echo "$out" | contains -xF "edit changed (None, [], {'id': 'N1'}, False)" \
@@ -502,7 +537,10 @@ echo "$out" | contains -xF "route edit (200, {'ok': True, 'text': {}}) ('5', 'N1
     && pass "and an edit with its text" || fail "route edit: $out"
 echo "$out" | contains -xF "route issue (200, {'ok': True, 'text': {}}) ('6', 'N1', 'delete', 'd', '', '')" \
     && pass "the issue view has its own route, keyed by the issue" || fail "route issue: $out"
-[ "$(echo "$out" | grep -c "^route bad (400, ")" = 7 ] && echo "$out" | contains -xF "route asked True" \
+echo "$out" | contains -xF "route react 200 ('5', 'N1', 'react', 'd', '', 'EYES')" \
+    && echo "$out" | contains -xF "route unreact 200 ('6', 'N1', 'unreact', 'd', '', 'HEART')" \
+    && pass "both routes pass a reaction on" || fail "route react: $out"
+[ "$(echo "$out" | grep -c "^route bad (400, ")" = 10 ] && echo "$out" | contains -xF "route asked True" \
     && pass "a wrong change, id, reason, empty edit or number is refused before GitHub is asked" || fail "route bad: $out"
 echo "$out" | contains -xF "route changed (409, 'the text changed on GitHub since it was drawn, so try again')" \
     && pass "a text that changed meanwhile is a conflict" || fail "route changed: $out"
