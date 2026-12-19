@@ -838,8 +838,11 @@ async function todoAction(kind, id, confirmed = null) {
     const { prompt, plain } = composePrompt(box.value || "");
     if (!prompt) { toast("write the prompt first", null, true); return; }
     const model = (el("todo-model") || { value: "" }).value || null;
-    const effort = el("todo-effort").value || null;
+    let effort = el("todo-effort").value || null;
     if (TODO_EDITING) {
+      const item = ((STATE && STATE.todos) || []).find(t => t.id === TODO_EDITING);
+      // With no levels known the list is hidden, so the card's own level stays.
+      if (item && (item.model || null) === model && !modelEfforts(composeModel()).length) effort = item.effort || null;
       payload = { action: "edit", id: TODO_EDITING, prompt, plain, model, effort };
     } else {
       payload = { action: "add", prompt, start: kind === "addstart",

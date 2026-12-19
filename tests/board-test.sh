@@ -3096,6 +3096,10 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   console.log("reopened", await picks());
   STATE.settings.efforts = {}; renderModels();
   console.log("unknown", await picks());
+  await todoAction("edit", "a"); await save("y");
+  console.log("kept", posted[0].model, posted[0].effort);
+  await todoAction("edit", "a"); await picks("codex"); await save("y");
+  console.log("moved", posted[0].model, posted[0].effort);
   STATE.project.work_prefix = null;
   await todoAction("open");
   console.log("no prefix", cmd(), el("todo-cmd-add").hidden, await save("ship it"));
@@ -3118,6 +3122,8 @@ JS
     expect 'edited Default · High, Low, High, Extra high = low' "editing a card opens on its own level"
     expect 'reopened Default · High, Low, High = none' "and the next new prompt starts on the default again"
     expect 'unknown hidden = none' "a model with no known levels offers none"
+    expect 'kept opus low' "an edit then keeps the card's own level"
+    expect 'moved codex null' "unless it moves the card to another model"
     grep -qF '#todo-model-logo { display: contents; }' "$PKG/web/board.css" \
         && pass "and the chip centres that logo itself, not a line of text around it" \
         || fail "the model chip's logo sits in a box of its own, which puts it above the chip's middle"

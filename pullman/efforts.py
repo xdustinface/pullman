@@ -49,6 +49,16 @@ def clean(value: object, model: str | None) -> str | None:
     return text if text in (listed(model) or ()) else None
 
 
+def kept(value: object, model: str | None) -> str | None:
+    """Returns the level `value`, unless `model` is listed without it.
+
+    A model its agent does not list keeps any level the board can pass on.
+    """
+    if listed(model) is None:
+        return value if isinstance(value, str) and LEVEL_RE.fullmatch(value) else None
+    return clean(value, model)
+
+
 def claude_source() -> list | None:
     """Returns which installed Claude the kept levels came from, as `remember_claude` was told."""
     return _claude().get("source")
@@ -60,8 +70,8 @@ def remember_claude(source: list, efforts: dict[str, list[str]]) -> None:
 
 
 def _answers() -> dict[str, object]:
-    """Returns what Claude and Codex listed, by the board's name for the model."""
-    found = dict(_claude().get("efforts", {}))
+    """Returns what each agent listed, by the board's name for the model."""
+    found = {agents.NEON: [], **_claude().get("efforts", {})}
     if agents.CODEX in agents.installed():
         found |= agents.codex_efforts()
     return found

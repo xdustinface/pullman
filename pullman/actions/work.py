@@ -59,9 +59,12 @@ def _refuse_long_prompt(prompt: str) -> None:
 
 
 def _picks(payload: dict) -> dict[str, str | None]:
-    """Returns the model and effort a card asks for. One the board cannot launch is dropped."""
+    """Returns the model and effort a card asks for. One the board cannot launch is dropped.
+
+    A level stays while its model is not listed. The launch checks it again.
+    """
     model = settings.work_model(payload.get("model"))
-    effort = efforts.clean(payload.get("effort"), model or _chosen_model(None))
+    effort = efforts.kept(payload.get("effort"), model or _chosen_model(None))
     return {"model": model, "effort": effort}
 
 
