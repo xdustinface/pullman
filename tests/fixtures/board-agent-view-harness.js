@@ -524,7 +524,8 @@ for (const [words, quiet, tools] of [
   ["That was the old watcher, already stopped.", true], ["The watch expired, so I restarted it.", true], ["That notice is from a leftover timer.", true],
   ["That watcher now reports the failed job too.", false, 1],
   ["The iOS test build succeeded.", false], ["The first review agrees with the plan.", false], ["Nothing beats a green run. All 12 jobs passed.", false],
-  ["The gate is green. The old watch expired too.", false], ["No change. Should I keep watching?", false], [`No change in the gate. ${"The review found a bug. ".repeat(20)}`, false]]) {
+  ["The gate is green. The old watch expired too.", false], ["No change. Should I keep watching?", false],
+  ["No change to the gate, but two jobs failed.", false], ["No change. Both builds still run, but slowly.", true], [`No change in the gate. ${"The review found a bug. ".repeat(20)}`, false]]) {
   SEQ = 0;
   v = mount("claude", [...asked("u", 15000, "Watch it"), E("turn.start", { turn: "q1", at: 15100 }),
     ...Array.from({ length: tools || 0 }, (_, i) => step("q1", `sq${i}`, "make", 15101 + i)).flat(), said("q1", "rq1", words, 15200),

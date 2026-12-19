@@ -946,11 +946,13 @@ function agentSameHTML(run, m, one) {
   }).join("");
 }
 
-/* Whether turn `t`, which reported `words`, found nothing new. A question to the reader is news. */
+/* Whether turn `t`, which reported `words`, found nothing new. A question to the reader is news, and
+   so is an exception named in the opening sentence. */
 function agentQuiet(t, words) {
   const plain = agentUnmarked(words.replace(/\*\*|`/g, "").trim());
-  if (plain.length > AGENT_QUIET_MAX || plain.includes("?")) return false;
-  return AGENT_SAME.test(plain) || (!agentToolCount(t) && AGENT_STALE.test(plain.split(/(?<=[.!?:])\s/)[0]));
+  const opening = plain.split(/(?<=[.!?:])\s/)[0];
+  if (plain.length > AGENT_QUIET_MAX || plain.includes("?") || /\b(?:but|except|however)\b/i.test(opening)) return false;
+  return AGENT_SAME.test(plain) || (!agentToolCount(t) && AGENT_STALE.test(opening));
 }
 
 /* What turn `t` has to tell the reader, or null: a turn that still runs, stopped short, said nothing
