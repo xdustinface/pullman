@@ -139,6 +139,8 @@ def closest(colours):
 AA = 4.5
 # What the high contrast palette holds on a panel and its cards.
 AAA = 7.0
+# What Umber's small text holds on every ground. Brown on brown reads poorly at plain AA.
+SMALL = 6.2
 # The least two statuses may differ in every palette.
 STATUS_APART = 8.0
 # The least any two tones may differ in the colour-blind safe palette, for every reader.
@@ -277,6 +279,9 @@ for name in PALETTES:
         if name == "contrast":
             low, what = min((ratio(c[fg], c[ground]), f"{fg} on {ground}") for fg in TEXT for ground in ("surf", "surf2"))
             print(("ok   " if low >= AAA else "FAIL ") + f"{name} {theme}: every text colour holds {AAA}:1 on a panel, the lowest {what} at {low:.2f}")
+        if name == "umber":
+            low, what = min((ratio(c[fg], c[ground]), f"{fg} on {ground}") for fg in ("mut", "faint", "idle") for ground in GROUNDS)
+            print(("ok   " if low >= SMALL else "FAIL ") + f"{name} {theme}: small text holds {SMALL}:1, the lowest {what} at {low:.2f}")
         if name == "cvd":
             for kind, matrix in BLINDNESS.items():
                 near, pair = closest({tone: seen(c[tone], matrix) for tone in (*STATUSES, "accent", "idle")})
