@@ -284,8 +284,10 @@ def _chosen_effort(effort: object, model: str | None) -> str | None:
     The card wins, then the board default. Only a level the model takes is used, since the value
     reaches a shell and neither Claude nor Codex refuses another one. A model its agent does not
     list keeps the level given, such as the one a resumed conversation ran at, and never takes the
-    default.
+    default. `efforts.OWN` never takes it either.
     """
+    if effort == efforts.OWN:
+        return None
     return efforts.kept(effort, model) or efforts.clean(settings.effort(), model)
 
 
@@ -623,9 +625,9 @@ class Launch:
     `conversation` is the id resumed, or the id a new Claude conversation starts under. A new
     Codex conversation has none until Codex names it. `model` is the card's model, or the one
     a resumed conversation already ran on, and `effort` goes with it. An empty `effort` asks for
-    the default level instead of the one a resumed conversation ran at. `mode` is the permission
-    mode it opens in, kept or picked, or None for the board's prompts setting. `record` is what to
-    record once it runs.
+    the default level instead of the one a resumed conversation ran at, and `efforts.OWN` for the
+    agent's own level whatever the board default is. `mode` is the permission mode it opens in, kept
+    or picked, or None for the board's prompts setting. `record` is what to record once it runs.
     """
 
     pr: str

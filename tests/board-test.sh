@@ -2045,6 +2045,15 @@ agent_driver.save_meta('$SAVED_NAME', {'conversation': '$SAVED_CID', 'mode': {'p
             pass "a saved conversation is served as events, with the model, effort and mode it comes back on, or as terminal text, and one that is not there is refused" ;;
         *) fail "the saved conversation came back wrong (got: $BODY | $TERMINAL | $NONE)" ;;
     esac
+    PYTHONPATH="$BOARD" python3 -c "from pathlib import Path
+from pullman import agent_driver, state
+state.adopt(Path('$SERVE_STATE'))
+agent_driver.save_meta('$SAVED_NAME', {**agent_driver.load_meta('$SAVED_NAME'), 'effort': None})"
+    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main")
+    case "$BODY" in
+        *'"effort":null'*) pass "a saved conversation put back to the agent's own effort names no level" ;;
+        *) fail "the agent's own effort came back wrong (got: $BODY)" ;;
+    esac
 
     HIST=$(body -H "X-Board-Token: $TOKEN" "$URL/api/history?n=20")
     case "$HIST" in

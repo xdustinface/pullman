@@ -2422,8 +2422,9 @@ working.backends.current = lambda: engine
 toolbox = config.ActionsConfig(config.ACTION_PRESETS["claude-toolbox"])
 pulls = [{"number": 7, "branch": "feat/x", "base": "dev", "state": "OPEN"}]
 settings.set_session_view("agent")
-# Settings are kept in the state directory, so a model an earlier probe chose is dropped.
+# Settings are kept in the state directory, so a model or effort an earlier probe chose is dropped.
 settings.set_model(None)
+settings.set_effort(None)
 
 def press(action, force=False, board=None, cwd=WORK):
     payload = {"pr": "7", "action": action, "force": force}
@@ -2716,6 +2717,13 @@ if len(started()) != before + 3 or flag(started()[-1]["argv"], "--model") != "cl
     raise SystemExit("a second restart before any turn dropped the picked model: " + repr(started()[-1]["argv"]))
 if flag(started()[-1]["argv"], "--permission-mode") != "plan" or allow not in started()[-1]["argv"]:
     raise SystemExit("with prompts off, the restart cannot go back to never asking: " + repr(started()[-1]["argv"]))
+# This is what picking the default effort on the page leaves. The board default must not replace it.
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "effort": None, "effort_picked": True})
+settings.set_effort("low")
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
+back = board.running("rocket-pr-7")
+if back.conversation != cid or len(started()) != before + 4 or "--effort" in started()[-1]["argv"]:
+    raise SystemExit("the restart replaced the picked default effort: " + repr(started()[-1]["argv"]))
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
@@ -2730,6 +2738,8 @@ if [step[0] for step in term.order] != ["ended", "started"]:
     raise SystemExit("the move left the old shell in place: " + repr(term.order))
 if f"{allow} --permission-mode plan " not in term.lines[-1] or "bypassPermissions" in term.lines[-1]:
     raise SystemExit("the terminal dropped the picked mode: " + term.lines[-1])
+if "--effort" in term.lines[-1]:
+    raise SystemExit("the terminal replaced the picked default effort: " + term.lines[-1])
 print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'

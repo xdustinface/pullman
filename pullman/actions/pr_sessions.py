@@ -732,7 +732,8 @@ def keep_settings(launch: Launch, drivers) -> Launch:
     """Returns `launch` with the permission mode its conversation last had in the agent view, and
     with a picked model or effort that has not replied yet.
 
-    A session that ended keeps no mode that never asks, since prompts may be on by now.
+    A picked effort that is the agent's own level becomes `efforts.OWN`. A session that ended keeps
+    no mode that never asks, since prompts may be on by now.
     """
     name = sessions.session_name(launch.pr, launch.kind)
     try:
@@ -742,7 +743,7 @@ def keep_settings(launch: Launch, drivers) -> Launch:
     if meta.get("conversation") != launch.conversation:
         return launch
     model = meta.get("model") if meta.get("model_picked") else launch.model
-    effort = meta.get("effort") if meta.get("effort_picked") else launch.effort
+    effort = (meta.get("effort") or efforts.OWN) if meta.get("effort_picked") else launch.effort
     mode = meta.get("mode")
     if mode and never_asks(mode) and drivers.running(name) is None:
         # Without a mode of its own, the launch follows the prompts setting.

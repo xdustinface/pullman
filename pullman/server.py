@@ -48,6 +48,7 @@ from . import (
     conversations,
     coordinator,
     drivers,
+    efforts,
     error_retry,
     features,
     merge_check,
@@ -1454,7 +1455,8 @@ in <code>{path}</code>.</p></main>
             found |= {"session": name, "events": events}
             # What a message without a pick brings it back on.
             kept = keep_settings(launch, self.server.drivers)
-            found |= {"model": kept.model, "effort": kept.effort, "mode": opening_mode(kept)}
+            effort = None if kept.effort == efforts.OWN else kept.effort
+            found |= {"model": kept.model, "effort": effort, "mode": opening_mode(kept)}
         self._json(HTTPStatus.OK, found)
 
     def _gate(self, payload: dict) -> None:

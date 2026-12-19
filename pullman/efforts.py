@@ -15,6 +15,9 @@ from .providers import UnreadableState, read_state, write_json
 
 # Matched in full because a level reaches `bash -lc`.
 LEVEL_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+# Stands in a launch for a picked "agent's own level", which the board default must not replace.
+# `LEVEL_RE` never matches it, so it cannot reach an agent as a level.
+OWN = "<own>"
 CLAUDE_FILE = "claude-efforts.json"
 
 
