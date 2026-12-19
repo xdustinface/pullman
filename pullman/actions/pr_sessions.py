@@ -678,7 +678,9 @@ def park_sessions(engine: object, match, drivers=None) -> list[str]:
     """Ends the live sessions `match` selects, and returns their names.
 
     Only the process ends. The conversation id is kept, so the next open resumes it.
+    Refuses while the board has yet to rejoin a session `match` selects.
     """
+    refuse_rejoining(match, drivers)
     held = [s.name for s in live_sessions(engine, drivers) if match(s)]
     for name in held:
         end_session(engine, name, drivers)
@@ -712,9 +714,11 @@ def dismiss_sessions(
     Ends `held`, or every live session of the pull request when None. Returns the names ended.
     The kinds are recorded before the kill, so a restore can reopen them. With nothing to end,
     the trash entry already filed for the pull request keeps its kinds and branch. Raises
-    `UnreadableState` before ending anything when the trash cannot be read.
+    `UnreadableState` before ending anything when the trash cannot be read. Without `held`, refuses
+    while the board has yet to rejoin a session of the pull request.
     """
     if held is None:
+        refuse_rejoining(lambda s: s.pr == number, drivers)
         held = [s for s in live_sessions(engine, drivers) if s.pr == number]
     kinds = [s.kind for s in held if s.kind in RESUMABLE_KINDS]
     if not held:

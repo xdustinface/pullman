@@ -2917,8 +2917,9 @@ if pr_sessions.opens_in_driver("rocket-pr-7", False, Engine(), None):
     raise SystemExit("a board without drivers chose one")
 print("ok")'
 
-probe "a button starts nothing for a session the board has yet to rejoin, or beside one, in either view" "$LAUNCH"'
+probe "a button starts, ends and types nothing for a session the board has yet to rejoin, or beside one, in either view" "$LAUNCH"'
 import types
+from pullman import backlog
 # A state directory of its own, since the other probes leave sessions of #7 behind.
 state.adopt(home / "rejoining")
 def refused(label, pressed):
@@ -2930,12 +2931,25 @@ def refused(label, pressed):
         return
     raise SystemExit(f"{label} went ahead")
 
+class Shell(Engine):
+    """Holds a bare shell under the name of the session yet to be rejoined."""
+    def __init__(self): super().__init__(); self.typed = []
+    def live(self): return [sessions.Session("rocket-pr-7", "7", "main", 0.0)]
+    def send_prompt(self, name, text): self.typed.append(text); return True
+
+engine = Shell()
 options = {"claude": fake("turn")}
 agent_driver.save_meta("rocket-pr-7", {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
 board = Drivers(options)
 board.expect_saved()
 for action in ("converge", "review", "merge"):
     refused(f"{action} beside a session yet to be rejoined", lambda: press(action, board=board))
+backlog.add("pr-7", "Rename the flag to --fast.")
+refused("park", lambda: pr_sessions.park_sessions(engine, lambda s: s.pr == "7", board))
+refused("remove", lambda: pr_sessions.dismiss_sessions(engine, "7", "Feature x", "feat/x", drivers=board))
+refused("a forced queued prompt", lambda: working.backlog_action({"action": "run", "subject": "pr-7", "force": True}, board))
+if engine.typed or len(backlog.load("pr-7")["items"]) != 1 or workflow.recently_dismissed():
+    raise SystemExit("a refused press typed, dropped or filed something: " + repr((engine.typed, workflow.recently_dismissed())))
 reviewed = "5e55a0d1-0002-4abc-8def-000000000002"
 workflow.set_claude_id("7", "review", reviewed)
 saved = launching._conversation_path(WORK, reviewed)
@@ -2946,7 +2960,10 @@ refused("moving a joined session", lambda: pr_sessions.switch_view(WORK, "rocket
 
 card = todos.add("Rename the flag to --fast.")
 work = sessions.session_name(card["id"], "work")
-names = ("rocket-pr-7", "rocket-pr-7-review", work, "rocket-ask")
+begun = todos.add("Rename the flag to --quick.")
+earlier = sessions.session_name(begun["id"], "work")
+todos.mark_started(begun["id"], earlier)
+names = ("rocket-pr-7", "rocket-pr-7-review", work, earlier, "rocket-ask")
 for name in names:
     agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
 board = Drivers(options)
@@ -2955,6 +2972,7 @@ buttons = {
     "open": lambda: press("open", board=board),
     "review": lambda: press("review", board=board),
     "work card": lambda: working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board),
+    "park card": lambda: working.todo_action(WORK, {"action": "park", "id": begun["id"]}, drivers=board),
     "ask": lambda: working.start_ask(WORK, engine=engine, drivers=board),
     "fresh ask": lambda: working.start_ask(WORK, fresh=True, engine=engine, drivers=board),
 }

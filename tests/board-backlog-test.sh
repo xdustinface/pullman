@@ -360,6 +360,7 @@ class Driver:
 class Drivers:
     def __init__(self): self.driver = Driver()
     def running(self, name): return self.driver if name == 'rocket-pr-9' else None
+    def rejoining(self, name): return False
     def touch(self, name): pass
 
 drivers = Drivers()
@@ -507,6 +508,7 @@ class Driver:
 class Drivers:
     def __init__(self): self.driver = Driver()
     def running(self, name): return self.driver if name == 'rocket-pr-9' else None
+    def rejoining(self, name): return False
     def touch(self, name): pass
 
 drivers = Drivers()
