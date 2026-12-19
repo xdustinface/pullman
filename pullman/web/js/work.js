@@ -216,6 +216,8 @@ function markLongPrompts(host) {
   });
 }
 
+const WORK_GONE = "Its saved conversation was not found on this machine, so it cannot be resumed.";
+
 function workFactLine(t) {
   const facts = workFacts(t), branch = (WORK_CARDS[t.id] || {}).branch;
   return [
@@ -224,7 +226,7 @@ function workFactLine(t) {
     workShows("turns") && workCount(facts.turns, "message"),
     workShows("subagents") && workCount(facts.subagents, "subagent"),
     workShows("files") && workCount(facts.files, "file"),
-    workShows("gone") && facts.gone && !t.running && `<span title="Its saved conversation was not found on this machine, so it cannot be resumed.">conversation not found</span>`,
+    workShows("gone") && facts.gone && !t.running && `<span title="${WORK_GONE}">conversation not found</span>`,
   ].filter(Boolean).join("");
 }
 
@@ -290,7 +292,7 @@ function workRow(t) {
   const act = !t.session ? ["start", "Start"] : workGroup(t) === "part" && !gone ? ["opensession", "Resume"] : null;
   return `<div class="wrow"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}" title="${esc(t.prompt)}">`
     + `<div class="wt"><button class="wname" data-todo="${open}" data-id="${id}">${esc(cardName(t))}</button>${workAge(t)}${workMore(id)}</div>`
-    + `<div class="wrl"><div class="ws">${[workGot(t), says].filter(Boolean).join(" ")}</div>`
+    + `<div class="wrl"><div class="ws"${gone ? ` title="${WORK_GONE}"` : ""}>${[workGot(t), says].filter(Boolean).join(" ")}</div>`
     + `${act ? `<button class="rbtn tiny" data-todo="${act[0]}" data-id="${id}">${act[1]}</button>` : ""}</div></div>`;
 }
 

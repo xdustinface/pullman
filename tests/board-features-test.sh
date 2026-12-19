@@ -2180,7 +2180,11 @@ el("wq").value = "changelog"; renderWork();
 console.log("found", rows(), / disabled>/.test(html()));
 el("wq").value = ""; renderWork();
 WORK_CARDS[four.id].facts.gone = true; renderWork();
-console.log("gone", quietRow("4").includes("was not found on this machine"), quietRow("4").includes("Resume"));
+const goneRow = () => ["Its conversation was not found on this machine.", `<div class="ws" title="${WORK_GONE}">`, "Resume"].map(s => quietRow("4").includes(s)).join(" ");
+console.log("gone", goneRow());
+keepWorkView({ show: { gone: false } });
+console.log("gone unsaid", goneRow());
+keepWorkView({ show: {} });
 delete WORK_CARDS[four.id].facts.gone;
 WORK_WAITS[four.id] = gate;
 STATE.todos.forEach((t, i) => { t.category = keptCategories[i]; });
@@ -2348,7 +2352,8 @@ JS
 	expect "groups part:true:1|saved:true:1|done:false:1 45" "what is unfinished comes first, and Finished starts folded beside other cards"
 	expect "partway true true true true" "a row says where it stopped and what its session said last, with the button that goes on"
 	expect "found 6 true" "a search opens every group, so a match in Finished shows"
-	expect "gone true false" "a session whose conversation is gone says so and offers no Resume"
+	expect "gone true true false" "a session whose conversation is gone says so and offers no Resume"
+	expect "gone unsaid false true false" "and with that part turned off, its hover title still says why"
 	expect "says true true false true" "a card says what it asks, what a busy session does, and a failed gate, and an idle one is not called busy"
 	expect "answer true false" "what a session asks sits in a box with the button that answers it"
 	expect "facts true false true false" "it names its branch until a pull request is open, and a lost conversation, and no size until asked to"
