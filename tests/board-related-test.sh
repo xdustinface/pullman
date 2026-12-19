@@ -105,6 +105,41 @@ renderPRView();
 assert(el("pv-related").hidden && el("pv-fold").hidden);
 JS
     pass "both views link back, refresh without remounting, fold, keep artifacts across tabs and skip board sessions"
+    page_js - --search '?fixture=1' <<'JS'
+const assert = require("node:assert/strict");
+const sent = [];
+agentCommand = c => sent.push(c);
+loadBacklog = async () => "";
+STATE = makeFixture(false);
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+PRVIEW = "431";
+const event = (seq, type, fields) => ({ seq, at: seq, session: "rocket-pr-431", type, ...fields });
+mountAgentView(el("pv-term"), { session: "rocket-pr-431", agent: "claude", events: [
+  event(1, "state", { state: "working" }),
+  event(2, "turn.start", { turn: "t1" }),
+  event(3, "approval.request", { request: "r1", turn: "t1", item: "c1", kind: "command", title: "git push", choices: ["accept", "decline"] }),
+] });
+const press = (key, extra = {}) => {
+  let stopped = false;
+  const ev = { key, code: `Key${key.toUpperCase()}`, target: document.body, ctrlKey: false, altKey: false, shiftKey: false,
+    metaKey: false, preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...extra };
+  for (const fn of document.listeners.keydown) {
+    if (stopped) break;
+    fn(ev);
+  }
+  return stopped;
+};
+const preview = el("pv-preview");
+preview.close = () => { preview.open = false; };
+preview.open = true;
+assert(press("y"));
+assert.equal(sent.length, 0);
+assert(press("w", { metaKey: true }));
+assert(!preview.open && !el("prview").hidden);
+assert(!press("y"));
+assert.deepEqual(sent.map(c => [c.command, c.request, c.decision].join()), ["approve,r1,accept"]);
+JS
+    pass "keys pressed over the artifact preview never answer the session behind it"
     page_js - <<'JS'
 const assert = require("node:assert/strict");
 (async () => {

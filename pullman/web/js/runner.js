@@ -474,6 +474,8 @@ function closeInnermostView(escape) {
 
 document.addEventListener("keydown", ev => {
   if (el("pv-preview").open) {
+    // Later document listeners, such as the agent view's answer keys, must not act behind the modal.
+    ev.stopImmediatePropagation();
     if (shortcutIs("close", ev)) { ev.preventDefault(); el("pv-preview").close(); }
     return;
   }
