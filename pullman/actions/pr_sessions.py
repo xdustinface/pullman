@@ -448,14 +448,24 @@ def refuse_without_terminals(engine: object) -> None:
         raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
 
 
+def awaits_rejoin(name: str, drivers) -> bool:
+    """Whether the board has yet to rejoin the session `name` after it started.
+
+    `reattach_all` would join the conversation beside a process started now.
+    """
+    return drivers.rejoining(name) and drivers.running(name) is None
+
+
 def opens_in_driver(name: str, replacing: bool, engine: object, drivers) -> bool:
     """Whether a session action on `name` goes to a driver rather than a terminal.
 
     A running session stays in the view it runs in, and a new one starts in the view
-    Settings chose.
+    Settings chose. Refuses a session the board has yet to rejoin.
     """
     if drivers is None:
         return False
+    if awaits_rejoin(name, drivers):
+        raise ActionError("the session is restarting, try again shortly", 409)
     if not replacing and drivers.running(name) is not None:
         return True
     if not replacing and engine.exists(name):
@@ -552,8 +562,7 @@ def switch_view(
     already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)
     if already and not restart:
         return
-    # `reattach_all` would join the conversation beside the process started here.
-    if account_moves.is_moving(name) or (driver is None and drivers.rejoining(name)):
+    if account_moves.is_moving(name) or awaits_rejoin(name, drivers):
         raise ActionError("the session is restarting, try again shortly", 409)
     if view == "terminal":
         refuse_without_terminals(engine)

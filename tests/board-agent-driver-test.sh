@@ -2917,6 +2917,34 @@ if pr_sessions.opens_in_driver("rocket-pr-7", False, Engine(), None):
     raise SystemExit("a board without drivers chose one")
 print("ok")'
 
+probe "a button starts nothing for a session the board has yet to rejoin, in either view" "$LAUNCH"'
+card = todos.add("Rename the flag to --fast.")
+work = sessions.session_name(card["id"], "work")
+names = ("rocket-pr-7", "rocket-pr-7-review", work, "rocket-ask")
+for name in names:
+    agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
+board = Drivers({"claude": fake("turn")})
+board.expect_saved()
+buttons = {
+    "open": lambda: press("open", board=board),
+    "review": lambda: press("review", board=board),
+    "work card": lambda: working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board),
+    "ask": lambda: working.start_ask(WORK, engine=engine, drivers=board),
+    "fresh ask": lambda: working.start_ask(WORK, fresh=True, engine=engine, drivers=board),
+}
+for view in settings.SESSION_VIEWS:
+    settings.set_session_view(view)
+    for label, pressed in buttons.items():
+        try:
+            pressed()
+            raise SystemExit(f"{label} went ahead in the {view} view")
+        except ActionError as exc:
+            if exc.status != 409 or "restarting" not in str(exc):
+                raise SystemExit(f"{label} was refused in the {view} view as " + repr((exc.status, str(exc))))
+if started() or engine.killed or any(board.get(name) for name in names):
+    raise SystemExit("a refused button started or ended something: " + repr((started(), engine.killed)))
+print("ok")'
+
 probe "the last words of an exited agent wait for its stderr to be read to the end" '
 import collections, threading
 proc = agent_driver.start_child([sys.executable, "-c", "import sys; sys.stderr.write(\"no such conversation\\n\")"], None)
