@@ -6,10 +6,10 @@ use std::time::Instant;
 
 use serde_json::Value;
 
-use super::claude::epoch;
-use super::cli::{Call, Running};
-use super::provider::{Limit, Login, Usage};
-use super::sign_ins::{Browser, open_page};
+use crate::accounts::claude::epoch;
+use crate::accounts::cli::{Call, Running};
+use crate::accounts::provider::{Limit, Login, Usage};
+use crate::accounts::sign_ins::{Browser, open_page};
 
 fn read(started: io::Result<Running>, deadline: Instant) -> Result<(String, ExitStatus), String> {
     let error = "Could not check Google Antigravity. Check your agy installation.";
