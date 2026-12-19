@@ -3765,7 +3765,7 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .sbhover .hf { margin: 10px -12px 0; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--surf2); font-size: 11px; color: var(--faint); }
 
 /* Ask shares a conversation between a board tab and the quick question dialog. */
-#prview:has(> #ask-log:not([hidden])) > :is(.pvbar, #prviewbody) { display: none; }
+#prview:has(> #ask-log:not([hidden])) > :is(.pvbar, .pvworkspace) { display: none; }
 .askpane { color: var(--ink); background: var(--surf2); overflow: auto; min-height: 0; }
 #ask-log { flex: 1; padding: clamp(22px, 5vh, 58px) 4%; }
 .askinner { max-width: 850px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
