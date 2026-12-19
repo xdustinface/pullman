@@ -30,6 +30,7 @@ from .agent_driver import (
     read_events,
     settle_exited,
 )
+from .antigravity_driver import AntigravityDriver
 from .claude_driver import ClaudeDriver
 from .claude_driver import check_mode as check_claude_mode
 from .codex_driver import CodexDriver
@@ -38,8 +39,16 @@ from .providers import UnreadableState, read_state, write_json
 
 # How each agent's session is joined again after a board restart. A Claude host that is gone is
 # not started again, and a Codex thread is resumed through the shared daemon.
-REJOIN = {agents.CLAUDE: ClaudeDriver.rejoin, agents.CODEX: CodexDriver.reattach}
-DRIVERS = {agents.CLAUDE: ClaudeDriver, agents.CODEX: CodexDriver}
+REJOIN = {
+    agents.CLAUDE: ClaudeDriver.rejoin,
+    agents.CODEX: CodexDriver.reattach,
+    AntigravityDriver.agent: AntigravityDriver.reattach,
+}
+DRIVERS = {
+    agents.CLAUDE: ClaudeDriver,
+    agents.CODEX: CodexDriver,
+    AntigravityDriver.agent: AntigravityDriver,
+}
 CHECK_MODES = {agents.CLAUDE: check_claude_mode, agents.CODEX: check_codex_mode}
 # The most characters a card is sent of a request's words, since a command can be a whole script.
 ASK_CHARS = 200

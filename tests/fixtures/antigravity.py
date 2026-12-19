@@ -1,0 +1,127 @@
+"""A line-oriented ACP server for the Google driver tests. No account or network."""
+
+import json
+import os
+import sys
+
+
+def send(**message):
+    print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+
+def reply(**result):
+    send(id=msg["id"], result=result)
+
+
+def update(event, **fields):
+    send(
+        method="session/update",
+        params={"sessionId": sid, "update": {"sessionUpdate": event, **fields}},
+    )
+
+
+def config(selected):
+    return [
+        {
+            "type": "select",
+            "id": "model",
+            "category": "model",
+            "currentValue": selected,
+            "options": [
+                {
+                    "group": "Gemini",
+                    "options": [
+                        {"value": "hydrogen", "name": "Gemini Hydrogen"},
+                        *(
+                            []
+                            if case == "missing"
+                            else [{"value": "opaque", "name": "Gemini 4 Neon"}]
+                        ),
+                    ],
+                }
+            ],
+        }
+    ]
+
+
+sid = "conv-17"
+case = sys.argv[1]
+for line in sys.stdin:
+    msg = json.loads(line)
+    method = msg.get("method")
+    params = msg.get("params", {})
+    if method == "initialize":
+        assert params["protocolVersion"] == 1
+        reply(protocolVersion=1, agentCapabilities={"sessionCapabilities": {"resume": {}}})
+    elif method in ("session/new", "session/resume"):
+        assert params["cwd"] == os.getcwd() and params["mcpServers"] == []
+        assert (method == "session/resume") == (case == "resume")
+        if case == "resume":
+            assert params["sessionId"] == sid
+        if case == "auth":
+            send(id=msg["id"], error={"code": -32000, "message": "private detail"})
+            continue
+        reply(sessionId=sid, configOptions=config("hydrogen"))
+    elif method == "session/set_config_option":
+        assert params == {"sessionId": sid, "configId": "model", "value": "opaque"}
+        reply(configOptions=config("hydrogen" if case == "refused" else "opaque"))
+    elif method == "session/prompt":
+        assert params["sessionId"] == sid
+        turn = msg["id"]
+        if case == "change":
+            update("config_option_update", configOptions=config("hydrogen"))
+            reply(stopReason="end_turn")
+            continue
+        if case == "exit":
+            sys.exit(0)
+        if case == "invalid":
+            print("bad json", flush=True)
+            continue
+        if case == "resume":
+            reply(stopReason="end_turn")
+            continue
+        update("agent_message_chunk", content={"type": "text", "text": "Hello "})
+        update("agent_message_chunk", content={"type": "text", "text": "there"})
+        tool = {"toolCallId": "a", "kind": "execute", "title": "ls"}
+        update("tool_call", **tool, status="pending")
+        if case == "unknown":
+            send(
+                id=7,
+                method="session/request_permission",
+                params={
+                    "sessionId": sid,
+                    "toolCall": tool,
+                    "options": [{"kind": "allow_always", "optionId": "permanent"}],
+                },
+            )
+            continue
+        send(
+            id=7,
+            method="session/request_permission",
+            params={
+                "sessionId": sid,
+                "toolCall": tool,
+                "options": [
+                    {"kind": "allow_always", "optionId": "permanent"},
+                    {"kind": "allow_once", "optionId": "yes"},
+                    {"kind": "reject_once", "optionId": "no"},
+                ],
+            },
+        )
+    elif method == "session/cancel":
+        assert params["sessionId"] == sid
+        send(id=turn, result={"stopReason": "cancelled"})
+    else:
+        assert msg["id"] == 7
+        outcome = msg["result"]["outcome"]
+        if case == "unknown":
+            assert outcome == {"outcome": "cancelled"}
+            send(id=turn, result={"stopReason": "end_turn"})
+            continue
+        if case == "cancel":
+            assert outcome == {"outcome": "cancelled"}
+            continue
+        approved = case == "allow"
+        assert outcome == {"outcome": "selected", "optionId": "yes" if approved else "no"}
+        update("tool_call_update", toolCallId="a", status="completed" if approved else "failed")
+        send(id=turn, result={"stopReason": "end_turn"})
