@@ -259,6 +259,38 @@ def _file(section: str) -> dict:
     }
 
 
+def _show(root, sha: str, *options: str) -> str | None:
+    """Returns what `git show` printed of commit `sha`, or None when it failed."""
+    return _git(
+        root,
+        "-c",
+        "core.quotePath=false",
+        "show",
+        "--format=",
+        *options,
+        "--diff-merges=off",
+        *_PLAIN,
+        "--end-of-options",
+        sha,
+        "--",
+        timeout=30,
+    )
+
+
+def _kinds(block: str) -> dict[str, tuple[str, str | None]]:
+    """Returns each path's status and old path from a `--name-status -z` block."""
+    kinds: dict[str, tuple[str, str | None]] = {}
+    tokens = iter(block.lstrip("\x00\n").split("\x00")[:-1])
+    for letter in tokens:
+        path, previous = next(tokens, ""), None
+        if letter.startswith("R"):
+            # A rename names its old path first.
+            path, previous = next(tokens, ""), path
+        status = {"A": "added", "D": "removed", "R": "renamed"}.get(letter[:1], "modified")
+        kinds[path] = status, previous
+    return kinds
+
+
 def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dict] | None:
     """Returns the files commit `sha` changed with their patches, or None when it cannot be read.
 
@@ -273,43 +305,34 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
     own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, base))
     if own is None or sha not in own.split():
         return None
-    counts = _git(
-        root,
-        "show",
-        "--format=",
-        "-z",
-        "--numstat",
-        "--diff-merges=off",
-        *_PLAIN,
-        "--end-of-options",
-        sha,
-        "--",
-        timeout=30,
-    )
+    counts = _show(root, sha, "-z", "--numstat")
     if counts is None:
         return None
     changes = _changes(counts)
     changed_lines = sum(added + removed for _, added, removed in changes)
     if len(changes) > COMMIT_FILES_MAX or changed_lines > COMMIT_LINES_MAX:
-        return [
-            {
-                "path": path,
-                "previous": None,
-                "status": "modified",
-                "additions": added,
-                "deletions": removed,
-                "patch": None,
-            }
-            for path, added, removed in changes[:COMMIT_FILES_MAX]
-        ]
-    diff = _git(
+        named = _show(root, sha, "-z", "--name-status")
+        if named is None:
+            return None
+        kinds = _kinds(named)
+        files = []
+        for path, added, removed in changes[:COMMIT_FILES_MAX]:
+            status, previous = kinds.get(path, ("modified", None))
+            files.append(
+                {
+                    "path": path,
+                    "previous": previous,
+                    "status": status,
+                    "additions": added,
+                    "deletions": removed,
+                    "patch": None,
+                }
+            )
+        return files
+    diff = _show(
         root,
-        "-c",
-        "core.quotePath=false",
-        "show",
-        "--format=",
+        sha,
         "--patch",
-        "--diff-merges=off",
         "--no-color",
         "--submodule=short",
         "--src-prefix=a/",
@@ -317,11 +340,6 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
         # Not in `_PLAIN`: `-U3` makes `git log --numstat` print the patches too.
         "-U3",
         "--inter-hunk-context=0",
-        *_PLAIN,
-        "--end-of-options",
-        sha,
-        "--",
-        timeout=30,
     )
     if diff is None:
         return None

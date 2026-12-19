@@ -6954,6 +6954,7 @@ H_LOCAL=$(git -C "$HREPO" rev-parse HEAD)
 git -C "$HREPO" checkout -q -b odd
 printf '\000\001' > "$HREPO/q\"b é.bin"
 git -C "$HREPO" mv docs/home.md 'docs/r"1.md'
+git -C "$HREPO" rm -q latin1.txt
 git -C "$HREPO" add -A
 git -C "$HREPO" commit -q -m "odd" \
     -m "$(printf 'why\036x" onclick="y\037\0371\037Eve\037forged\037\037end')" -m "<$(printf '%030000d' 0 | tr 0 @)"
@@ -7017,7 +7018,7 @@ if spent > 2:
     bad.append(f"a message with a long run of @ took {spent:.1f} s to read")
 # Nor does a path keep the quotes git puts around it.
 quoted = [(f["path"], f["previous"], f["status"]) for f in commit_files(repo, odd_pull, odd) or []]
-if quoted != [('docs/r"1.md', "docs/home.md", "renamed"), ('q"b é.bin', None, "added")]:
+if quoted != [('docs/r"1.md', "docs/home.md", "renamed"), ("latin1.txt", None, "removed"), ('q"b é.bin', None, "added")]:
     bad.append(f"paths with a double quote read {quoted}")
 
 files = {f["path"]: f for f in commit_files(repo, pull, first["sha"]) or []}
@@ -7034,19 +7035,24 @@ commits.COMMIT_MAX_CHARS = total
 if cut != [("README.md", 1, 0, True), ("crates/rocket-api/src/lib.rs", 2, 1, False), ("docs/guide/start.md", 1, 0, False)]:
     bad.append(f"a commit past the total read {cut}")
 # Past the limit on files or on changed lines a commit lists its first files without patches.
-counts = [("README.md", 1, 0), ("crates/rocket-api/src/lib.rs", 2, 1), ("docs/guide/start.md", 1, 0)]
-for name, most, listed, patched in (
-    ("COMMIT_FILES_MAX", 3, 3, True),
-    ("COMMIT_FILES_MAX", 2, 2, False),
-    ("COMMIT_LINES_MAX", 5, 3, True),
-    ("COMMIT_LINES_MAX", 4, 3, False),
+# `second` renames a file and adds two, and `odd` removes one too.
+for sha, name, most, listed, patched in (
+    (first["sha"], "COMMIT_FILES_MAX", 3, 3, True),
+    (first["sha"], "COMMIT_FILES_MAX", 2, 2, False),
+    (first["sha"], "COMMIT_LINES_MAX", 5, 3, True),
+    (first["sha"], "COMMIT_LINES_MAX", 4, 3, False),
+    (second, "COMMIT_FILES_MAX", 2, 2, False),
+    (second, "COMMIT_LINES_MAX", 0, 3, False),
+    (odd, "COMMIT_LINES_MAX", 0, 3, False),
 ):
+    whole = commit_files(repo, odd_pull, sha) or []
+    wanted = [f if patched else {**f, "patch": None} for f in whole[:listed]]
     limit = getattr(commits, name)
     setattr(commits, name, most)
-    cut = [(f["path"], f["additions"], f["deletions"], f["patch"] is not None) for f in commit_files(repo, pull, first["sha"]) or []]
+    cut = commit_files(repo, odd_pull, sha)
     setattr(commits, name, limit)
-    if cut != [(*count, patched) for count in counts[:listed]]:
-        bad.append(f"a commit of 3 files and 5 changed lines with {name} at {most} read {cut}")
+    if len(whole) != 3 or cut != wanted:
+        bad.append(f"commit {sha[:7]} with {name} at {most} read {cut}, wanted {wanted}")
 # The user's git config changes neither the diffs nor the order of the files.
 plain = commit_files(repo, pull, first["sha"]), branch_history(repo, pull, project="rocket")
 order = Path(repo, ".git", "order")
