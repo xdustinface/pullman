@@ -328,6 +328,7 @@ class FakeEngine:
     def available(self): return True
     def live(self): return self.sessions
     def exists(self, nm): return any(nm == self.name(s.pr, s.kind) for s in self.sessions)
+    def exited(self, nm): return False
     # Named as sessions.session_name names them, so checks match sessions the board can open.
     def name(self, pr, kind):
         return f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'

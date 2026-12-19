@@ -399,8 +399,14 @@ def session_action(
     driven = opens_in_driver(name, replacing, engine, drivers)
     if not driven:
         refuse_without_terminals(engine)
+    # A terminal session whose process ended does not count. `ensure` relaunches it on the picks.
+    running = not replacing and (
+        drivers.running(name) is not None
+        if driven
+        else engine.exists(name) and not engine.exited(name)
+    )
     paste = False
-    if not replacing and (drivers.running(name) is not None if driven else engine.exists(name)):
+    if running:
         # The session already runs, so the first message is a message to it.
         paste = bool(text)
         send, text, model, mode = text or send, "", None, None

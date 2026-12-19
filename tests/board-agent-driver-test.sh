@@ -3093,10 +3093,11 @@ class Terminals(Engine):
     def __init__(self):
         super().__init__()
         self.lines, self.typed, self.pasted = [], [], []
-        self.up, self.lands = False, True
+        self.up, self.ended, self.lands = False, False, True
     def exists(self, name): return self.up
+    def exited(self, name): return self.ended
     def ensure(self, pr, where, command, kind):
-        started, self.up = not self.up, True
+        started, self.up, self.ended = self.ended or not self.up, True, False
         if started: self.lines.append(command)
         return sessions.session_name(pr, kind), started
     def restart(self, pr, where, command, kind):
@@ -3147,6 +3148,11 @@ if ran[-4:] != ["--resume", cid, "--", "go on\nwith the tests"] or len(held) != 
     raise SystemExit("the resumed line ran " + repr(ran) + " and left " + repr(held))
 if again[-2:] != ["--resume", cid] or "--" in again:
     raise SystemExit("a replay of the resumed line ran " + repr(again))
+engine.ended = True
+start(engine, text="once more", model="haiku", mode={"permission_mode": "plan"})
+ran = run(engine.lines[-1])
+if (flag(ran, "--model"), flag(ran, "--permission-mode"), ran[-1]) != ("haiku", "plan", "once more") or engine.typed or engine.pasted:
+    raise SystemExit("an ended session came back as " + repr(ran) + " and was sent " + repr((engine.pasted, engine.typed)))
 engine = Terminals()
 start(engine, text="/check 22", model="codex:gpt-6-luna", mode={"approval_policy": "never", "sandbox": "read-only"}, new=True)
 line = engine.lines[0]
