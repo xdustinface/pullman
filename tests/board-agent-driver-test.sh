@@ -1841,8 +1841,13 @@ del meta["home"]
 agent_driver.save_meta("rocket-pr-5", meta)
 stopped = agent_driver.read_events(agent_driver.log_path("rocket-pr-7"))
 board = Drivers({"codex": argvs("resume")})
+board.expect_saved()
+if not board.rejoining("rocket-pr-4") or board.rejoining("rocket-pr-404"):
+    raise SystemExit("a board that starts does not know which sessions it has yet to join")
 with contextlib.redirect_stdout(io.StringIO()):
     board.reattach_all()
+if any(board.rejoining(name) for name in ("rocket-pr-4", "rocket-pr-5")):
+    raise SystemExit("a session still reads as rejoining after the board tried it")
 notice, ended = agent_driver.read_events(agent_driver.log_path("rocket-pr-5"))[-2:]
 lost = board.lost(set())
 if board.get("rocket-pr-5") is not None or ended.get("state") != "exited" or notice.get("level") != "error" or lost != {"rocket-pr-5": notice["text"]}:
@@ -2070,6 +2075,13 @@ status, answer = post({"session": "rocket-pr-3", "command": "move", "view": "age
 if (status, answer.get("view")) != (200, "agent") or len(stub.calls) != len(commands):
     raise SystemExit("a session already in the agent view moved: " + repr((status, answer)))
 post({"session": "rocket-pr-2", "command": "stop"})
+# A board still joining its saved sessions starts no second agent for one it has not tried.
+server.MOVE_ATTACH_WAIT = 0.2
+httpd.drivers.expect_saved()
+for body in ({"command": "send", "text": "go"}, {"command": "move", "view": "agent"}):
+    status, answer = post({"session": "rocket-pr-2", **body})
+    if status != 409 or "restarting" not in answer.get("error", "") or httpd.drivers.running("rocket-pr-2"):
+        raise SystemExit("a session not joined yet answered " + repr(body) + " with " + repr((status, answer)))
 httpd.shutdown()
 print("ok")'
 
@@ -2095,6 +2107,9 @@ log.append(name, "turn.start", {"turn": "t1"})
 said("t1", VERDICT, role="user")
 said("t1", "Reading the diff.")
 httpd.drivers.add(name, types.SimpleNamespace(agent="claude", session=name, listener=None, state=lambda: "working"))
+# A shell left under the name of the session, which the poll and the list below leave out.
+from pullman import backends
+backends.ZmxBackend.live = lambda self: [sessions.Session(name=name, pr="5", kind="review", touched=1.0)]
 polled = workflow_poll.poll(httpd)
 if polled["workflow"].get("5", {}).get("review") != "running":
     raise SystemExit("an older turn or a user message gave a verdict: " + repr(polled["workflow"].get("5")))
@@ -2556,7 +2571,12 @@ for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("
         raise SystemExit(name + " moved to " + view)
     except ActionError:
         pass
+# A shell left under the name of the session ends first, or the terminal could not start.
+term.held["rocket-pr-7"] = WORK
+term.order.clear()
 pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board)
+if [step[0] for step in term.order] != ["ended", "started"]:
+    raise SystemExit("the move left the old shell in place: " + repr(term.order))
 if f"{allow} --permission-mode plan " not in term.lines[-1] or "bypassPermissions" in term.lines[-1]:
     raise SystemExit("the terminal dropped the picked mode: " + term.lines[-1])
 print("ok")'
@@ -2914,6 +2934,76 @@ if pr_sessions.opens_in_driver("rocket-pr-7", False, Engine(), None):
     raise SystemExit("a board without drivers chose one")
 print("ok")'
 
+probe "a button starts, ends and types nothing for a session the board has yet to rejoin, or beside one, in either view" "$LAUNCH"'
+import types
+from pullman import backlog
+# A state directory of its own, since the other probes leave sessions of #7 behind.
+state.adopt(home / "rejoining")
+def refused(label, pressed):
+    try:
+        pressed()
+    except ActionError as exc:
+        if exc.status != 409 or exc.retry or "restarting" not in str(exc):
+            raise SystemExit(f"{label} was refused as " + repr((exc.status, exc.retry, str(exc))))
+        return
+    raise SystemExit(f"{label} went ahead")
+
+class Shell(Engine):
+    """Holds a bare shell under the name of the session yet to be rejoined."""
+    def __init__(self): super().__init__(); self.typed = []
+    def live(self): return [sessions.Session("rocket-pr-7", "7", "main", 0.0)]
+    def send_prompt(self, name, text): self.typed.append(text); return True
+
+engine = Shell()
+options = {"claude": fake("turn")}
+agent_driver.save_meta("rocket-pr-7", {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
+board = Drivers(options)
+board.expect_saved()
+for action in ("converge", "review", "merge"):
+    refused(f"{action} beside a session yet to be rejoined", lambda: press(action, board=board))
+backlog.add("pr-7", "Rename the flag to --fast.")
+refused("park", lambda: pr_sessions.park_sessions(engine, lambda s: s.pr == "7", board))
+refused("remove", lambda: pr_sessions.dismiss_sessions(engine, "7", "Feature x", "feat/x", drivers=board))
+refused("a forced queued prompt", lambda: working.backlog_action({"action": "run", "subject": "pr-7", "force": True}, board))
+if engine.typed or len(backlog.load("pr-7")["items"]) != 1 or workflow.recently_dismissed():
+    raise SystemExit("a refused press typed, dropped or filed something: " + repr((engine.typed, workflow.recently_dismissed())))
+reviewed = "5e55a0d1-0002-4abc-8def-000000000002"
+workflow.set_claude_id("7", "review", reviewed)
+saved = launching._conversation_path(WORK, reviewed)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+board.add("rocket-pr-7-review", types.SimpleNamespace(state=lambda: "idle", agent="claude"))
+refused("moving a joined session", lambda: pr_sessions.switch_view(WORK, "rocket-pr-7-review", "terminal", engine, board))
+
+card = todos.add("Rename the flag to --fast.")
+work = sessions.session_name(card["id"], "work")
+begun = todos.add("Rename the flag to --quick.")
+earlier = sessions.session_name(begun["id"], "work")
+todos.mark_started(begun["id"], earlier)
+# Its transcript is gone, which must not be reported before the board has tried to rejoin it.
+workflow.set_claude_id(begun["id"], "work", "5e55a0d1-0003-4abc-8def-000000000003")
+names = ("rocket-pr-7", "rocket-pr-7-review", work, earlier, "rocket-ask")
+for name in names:
+    agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
+board = Drivers(options)
+board.expect_saved()
+buttons = {
+    "open": lambda: press("open", board=board),
+    "review": lambda: press("review", board=board),
+    "work card": lambda: working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board),
+    "work card without a transcript": lambda: working.todo_action(WORK, {"action": "start", "id": begun["id"]}, drivers=board),
+    "park card": lambda: working.todo_action(WORK, {"action": "park", "id": begun["id"]}, drivers=board),
+    "ask": lambda: working.start_ask(WORK, engine=engine, drivers=board),
+    "fresh ask": lambda: working.start_ask(WORK, fresh=True, engine=engine, drivers=board),
+}
+for view in settings.SESSION_VIEWS:
+    settings.set_session_view(view)
+    for label, pressed in buttons.items():
+        refused(f"{label} in the {view} view", pressed)
+if started() or engine.killed or any(board.get(name) for name in names):
+    raise SystemExit("a refused button started or ended something: " + repr((started(), engine.killed)))
+print("ok")'
+
 probe "the last words of an exited agent wait for its stderr to be read to the end" '
 import collections, threading
 proc = agent_driver.start_child([sys.executable, "-c", "import sys; sys.stderr.write(\"no such conversation\\n\")"], None)
@@ -2980,6 +3070,14 @@ parked = pr_sessions.park_sessions(engine, lambda s: s.pr == "12" and s.kind != 
 if parked != ["rocket-pr-12"] or board.running("rocket-pr-12") is not None:
     raise SystemExit("the pull request park ended " + repr(parked))
 pr_sessions.end_session(engine, "rocket-pr-12", board)
+# Ending a conversation also ends a shell left under its name, which would show in its place.
+import types
+shell = Engine()
+shell.exists = lambda name: True
+board.add("rocket-pr-12", types.SimpleNamespace(state=lambda: "idle", stop=lambda hand_over: None, listener=None))
+pr_sessions.end_session(shell, "rocket-pr-12", board)
+if shell.killed != ["rocket-pr-12"]:
+    raise SystemExit("ending the conversation left its old shell: " + repr(shell.killed))
 print("ok")'
 
 section "the recorded fixtures against the installed Codex's schema"

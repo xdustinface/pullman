@@ -86,11 +86,17 @@ def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str |
 
 def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
     """Returns the board's live sessions, in a terminal or run by `drivers`."""
-    return engine.live() + (drivers.live() if drivers is not None else [])
+    driven = drivers.live() if drivers is not None else []
+    return sessions.not_driven(engine.live(), driven) + driven
 
 
 def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
-    """Returns the session kinds live for this pull request, work sessions excluded."""
+    """Returns the session kinds live for this pull request, work sessions excluded.
+
+    Refuses while the board has yet to rejoin a built-in session of the pull request.
+    """
+    # Checked first, so a session rejoined between the two reads counts as live.
+    refuse_rejoining(lambda s: s.pr == pr and s.kind in BUILTIN_KINDS, drivers)
     return {
         s.kind
         for s in live_sessions(engine, drivers)
@@ -106,6 +112,7 @@ def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=No
     worktree nor is refused by one, because it opens in the main checkout, which
     every pull request's button sessions share anyway. A session whose directory
     cannot be read counts as in `where`, since a second writer is the worse mistake.
+    Refuses while the board has yet to rejoin a built-in session of the pull request.
     """
     if kind not in BUILTIN_KINDS:
         return []
@@ -447,14 +454,30 @@ def refuse_without_terminals(engine: object) -> None:
         raise ActionError("zmx is not installed, so the board cannot hold sessions", 409)
 
 
+def awaits_rejoin(name: str, drivers) -> bool:
+    """Whether the board has yet to rejoin the session `name` after it started.
+
+    `reattach_all` would join the conversation beside a process started now.
+    """
+    return drivers.rejoining(name) and drivers.running(name) is None
+
+
+def refuse_rejoining(match, drivers) -> None:
+    """Refuses while the board has yet to rejoin a session `match` selects."""
+    if drivers is not None and any(match(s) for s in drivers.unjoined()):
+        raise ActionError("the session is restarting, try again shortly", 409)
+
+
 def opens_in_driver(name: str, replacing: bool, engine: object, drivers) -> bool:
     """Whether a session action on `name` goes to a driver rather than a terminal.
 
     A running session stays in the view it runs in, and a new one starts in the view
-    Settings chose.
+    Settings chose. Refuses a session the board has yet to rejoin.
     """
     if drivers is None:
         return False
+    if awaits_rejoin(name, drivers):
+        raise ActionError("the session is restarting, try again shortly", 409)
     if not replacing and drivers.running(name) is not None:
         return True
     if not replacing and engine.exists(name):
@@ -551,7 +574,7 @@ def switch_view(
     already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)
     if already and not restart:
         return
-    if account_moves.is_moving(name):
+    if account_moves.is_moving(name) or awaits_rejoin(name, drivers):
         raise ActionError("the session is restarting, try again shortly", 409)
     if view == "terminal":
         refuse_without_terminals(engine)
@@ -615,7 +638,9 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
     """
     name = sessions.session_name(launch.pr, launch.kind)
     try:
-        if not drivers.end(name, hand_over=True) and engine.exists(name):
+        drivers.end(name, hand_over=True)
+        # Also a terminal left under the name of a conversation the driver ran.
+        if engine.exists(name):
             engine.kill_and_wait(name)
         if view == "agent":
             return launch_driver(drivers, launch)
@@ -653,7 +678,9 @@ def park_sessions(engine: object, match, drivers=None) -> list[str]:
     """Ends the live sessions `match` selects, and returns their names.
 
     Only the process ends. The conversation id is kept, so the next open resumes it.
+    Refuses while the board has yet to rejoin a session `match` selects.
     """
+    refuse_rejoining(match, drivers)
     held = [s.name for s in live_sessions(engine, drivers) if match(s)]
     for name in held:
         end_session(engine, name, drivers)
@@ -666,7 +693,8 @@ def end_session(engine: object, name: str, drivers=None) -> None:
     A driver that cannot be stopped raises `SessionError`, as a terminal that cannot be killed does.
     """
     try:
-        if drivers is not None and drivers.end(name):
+        # A terminal left under the name would show as the session once the driver is gone.
+        if drivers is not None and drivers.end(name) and not engine.exists(name):
             return
     except AgentError as exc:
         raise sessions.SessionError(str(exc)) from exc
@@ -686,8 +714,10 @@ def dismiss_sessions(
     Ends `held`, or every live session of the pull request when None. Returns the names ended.
     The kinds are recorded before the kill, so a restore can reopen them. With nothing to end,
     the trash entry already filed for the pull request keeps its kinds and branch. Raises
-    `UnreadableState` before ending anything when the trash cannot be read.
+    `UnreadableState` before ending anything when the trash cannot be read. Refuses while the board
+    has yet to rejoin a session of the pull request.
     """
+    refuse_rejoining(lambda s: s.pr == number, drivers)
     if held is None:
         held = [s for s in live_sessions(engine, drivers) if s.pr == number]
     kinds = [s.kind for s in held if s.kind in RESUMABLE_KINDS]

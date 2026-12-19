@@ -318,7 +318,9 @@ from pullman import actions
 from pathlib import Path
 
 class Sess:
-    def __init__(self, pr, kind): self.pr, self.kind = pr, kind
+    def __init__(self, pr, kind):
+        self.pr, self.kind = pr, kind
+        self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class FakeEngine:
     def __init__(self, kinds=(), other=()):
@@ -874,7 +876,9 @@ from pullman import actions
 from pathlib import Path
 
 class Sess:
-    def __init__(self, pr, kind): self.pr, self.kind = pr, kind
+    def __init__(self, pr, kind):
+        self.pr, self.kind = pr, kind
+        self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class Fake:
     def __init__(self, kinds=(), screen=''):
@@ -973,7 +977,9 @@ from pullman import actions, workflow
 from pathlib import Path
 
 class Sess:
-    def __init__(self, pr, kind): self.pr, self.kind = pr, kind
+    def __init__(self, pr, kind):
+        self.pr, self.kind = pr, kind
+        self.name = f'rocket-pr-{pr}' if kind == 'main' else f'rocket-pr-{pr}-{kind}'
 
 class Fake:
     def available(self): return True
@@ -2088,9 +2094,11 @@ class Engine:
     def live(self):
         return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
     def launched(self, name): return (d, pid[name])
+    def exists(self, name): return name in self.alive
     def kill(self, name): self.alive.remove(name)
 class Drivers:
-    def __init__(self): self.alive = ['rocket-pr-909-converge', 'rocket-pr-910-review']
+    def __init__(self): self.alive, self.rejoining = ['rocket-pr-909-converge', 'rocket-pr-910-review'], []
+    def unjoined(self): return self.rejoining
     def live(self):
         return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
     def end(self, name):
@@ -2108,7 +2116,7 @@ drivers = Drivers()
 server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_at=0.0, drivers=drivers)
 engine = Engine()
 by_pr = {str(pr): {'number': pr, 'state': 'OPEN' if pr == 904 else 'MERGED', 'title': f'pull {pr}', 'branch': f'fix/{pr}'}
-         for pr in range(901, 911)}
+         for pr in range(901, 912)}
 workflow.set_pinned('906', True)
 workflow._record_path('908').write_text('{')
 facts = {n: (False, 0.0, os.environ['REST']) for n in names}
@@ -2138,6 +2146,18 @@ print('no trash', check(), 'rocket-pr-905-converge' in engine.alive)
 workflow._dismissed_path().write_text(kept)
 server.merged_checked_at = 0.0
 print('later', check())
+# 911 rests in one session while the board has yet to rejoin the other.
+drivers.alive.append('rocket-pr-911-converge')
+drivers.rejoining = [sessions.Session(name='rocket-pr-911-review', pr='911', kind='review', touched=0.0)]
+for n in ('rocket-pr-911-converge', 'rocket-pr-911-review'):
+    driver_facts[n] = ('idle', merged_cards.MERGED_REST_SECONDS + 1)
+filed = lambda: [e['kinds'] for e in workflow._dismissed() if e['pr'] == '911']
+server.merged_checked_at = 0.0
+print('rejoining', check(), 'rocket-pr-911-converge' in drivers.alive, filed())
+drivers.alive.append('rocket-pr-911-review')
+drivers.rejoining = []
+server.merged_checked_at = 0.0
+print('rejoined', check(), filed())
 ")
 expect "ended ['rocket-pr-901-converge', 'rocket-pr-909-converge']" "a merged pull request whose sessions are all at rest has them ended, in either view"
 expect "alive ['rocket-pr-902-converge', 'rocket-pr-902-merge', 'rocket-pr-903-review', 'rocket-pr-904-converge', 'rocket-pr-905-converge', 'rocket-pr-906-converge', 'rocket-pr-907-converge', 'rocket-pr-908-converge'] ['rocket-pr-910-review']" \
@@ -2147,6 +2167,9 @@ expect "throttled []" "the check does not run again within its interval"
 expect "blind []" "a process table that could not be read ends nothing"
 expect "no trash [] True" "a trash that could not be read ends nothing"
 expect "later ['rocket-pr-905-converge']" "a card at rest long enough is ended on a later check"
+expect "rejoining [] True []" "a session the board has yet to rejoin keeps the whole card, and nothing is filed"
+expect "rejoined ['rocket-pr-911-converge', 'rocket-pr-911-review'] [['converge', 'review']]" \
+	"once it has rejoined, both sessions end and both can be put back"
 
 echo "== a session cut off by a usage limit is moved at once and told to carry on =="
 # The transcript names a usage limit only in an API error entry Claude files for itself.
@@ -2585,6 +2608,34 @@ print('approved', poll()['waiting']['rocket-pr-3'], len(reopened) - before)
 stubs['rocket-pr-3'].now = 'idle'
 poll()
 print('answered', [r[0] for r in reopened[before:]], stubs['rocket-pr-3'].sent)
+# The board restarts and has yet to rejoin 7, whose name a leftover shell may hold too.
+seven = 'rocket-pr-7'
+names.append(seven)
+pid[seven], waiting[seven] = 700, 1.0
+(d / (seven + '.jsonl')).write_text(line(end))
+rows.append({'pid': 700, 'ppid': 1, 'command': 'zsh', 'started': 4000.0})
+saved = agent_driver.agents_dir() / (seven + '.json')
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text('{}')
+board.expect_saved()
+m.owe_restart([seven], login_at=7000.0)
+def kept():
+    return poll()['waiting'].get(seven), seven in m.pending()['sessions']
+entry = sessions.Session(name=seven, pr='7', kind='main', touched=0.0)
+unseen = kept()
+live.append(entry); facts[seven] = (False, 0.0, '% ')
+print('rejoining', unseen, kept())
+# Rejoined after the poll read its sessions.
+board.add(seven, Stub(seven))
+shown = kept()
+live.remove(entry); del facts[seven]
+print('late', shown, kept(), seven in [r[0] for r in reopened])
+saved.unlink()
+board.expect_saved()
+live.append(entry)
+rows.append({'pid': 701, 'ppid': 700, 'command': 'claude -p --resume x', 'started': 4000.0})
+poll()
+print('rejoined', reopened[-1][0], seven in m.pending()['moved'])
 ")
 expect "both work and codex-own 6" "a Codex switch joins a Claude one still under way"
 expect "cut [('rocket-pr-2', 'previous'), ('rocket-pr-4', 'previous')]" \
@@ -2604,6 +2655,11 @@ expect "stuck ['rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] it waits for an app
 expect "raced 1 []" "nor is it restarted when the approval came up just before the restart"
 expect "approved it is working 1" "a command approved after a long wait is not cut off as stuck"
 expect "answered ['rocket-pr-6', 'rocket-pr-3'] []" "and the session restarts once it is at rest"
+expect "rejoining ('restarting now', True) ('restarting now', True)" \
+	"a session the board has yet to rejoin stays owed its move, also when a leftover shell holds its name"
+expect "late ('restarting now', True) ('restarting now', True) False" \
+	"and so does one rejoined after the poll read its sessions"
+expect "rejoined rocket-pr-7 True" "it moves on the next poll that sees its driver"
 
 echo "== another account is offered, never switched to =="
 out=$(py "

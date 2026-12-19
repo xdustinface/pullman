@@ -38,8 +38,8 @@ def end_finished(
 
     `live_sessions` holds terminal and driver sessions, and `driver_facts` is `Drivers.facts`
     for the driver ones. Returns the names ended. A pinned card is kept. A pull request whose
-    record or trash cannot be read keeps its sessions, as does every one when the process table
-    cannot be read.
+    record or trash cannot be read keeps its sessions, as does one with a session the board has
+    yet to rejoin. Every pull request does when the process table cannot be read.
     """
     held: dict[str, list] = {}
     for sess in live_sessions:
@@ -73,7 +73,7 @@ def end_finished(
                 held=group,
                 drivers=server.drivers,
             )
-        except (UnreadableState, sessions.SessionError) as exc:
+        except (ActionError, UnreadableState, sessions.SessionError) as exc:
             print(f"board: kept the sessions of merged #{pr}: {exc}", flush=True)
     if ended:
         server.board.forget_sessions()

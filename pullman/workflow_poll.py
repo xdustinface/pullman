@@ -237,14 +237,16 @@ def poll(server) -> dict:
     # scrollback dump and a pool overlaps the waits.
     with engine.batch():
         facts = session_facts(engine, live_sessions)
+    driver_facts = server.drivers.facts(now)
+    driven = driven_sessions(driver_facts, now)
+    live_sessions = sessions.not_driven(live_sessions, driven)
+    facts = {s.name: facts[s.name] for s in live_sessions}
     ended = {name: f[0] for name, f in facts.items()}
     quiet_for = {name: f[1] for name, f in facts.items()}
     waiting: dict[str, float | None] = {}
     for sess in live_sessions:
         watch.observe(sess.name, facts[sess.name][2], now, quiet_for[sess.name], drawn_by(sess))
         waiting[sess.name] = watch.waiting_since(sess.name, now)
-    driver_facts = server.drivers.facts(now)
-    driven = driven_sessions(driver_facts, {s.name for s in live_sessions}, now)
     for sess in driven:
         state, quiet = driver_facts[sess.name]
         watch.observe_state(sess.name, state, now, quiet)
@@ -431,15 +433,12 @@ def background_work(server, engine, resting: list, driver_facts: dict, now: floa
     return sorted(s.pr for s in resting if found[s.name])
 
 
-def driven_sessions(driver_facts: dict, terminal: set[str], now: float) -> list[sessions.Session]:
-    """Returns the board's sessions among `driver_facts`, other than any `terminal` one.
-
-    A session open in both views is read from its terminal.
-    """
+def driven_sessions(driver_facts: dict, now: float) -> list[sessions.Session]:
+    """Returns the board's sessions among `driver_facts`."""
     found = []
     for name in driver_facts:
         parsed = sessions.parse_name(name)
-        if parsed and name not in terminal:
+        if parsed:
             found.append(sessions.Session(name=name, pr=parsed[0], kind=parsed[1], touched=now))
     return found
 

@@ -1667,17 +1667,20 @@ in <code>{path}</code>.</p></main>
         Both the history and the stream call this, so whichever runs first opens it.
         The history's padding and resume cursor are measured against this terminal.
         """
-        # A move kills the session, then creates it again. Attaching in that gap would have zmx
-        # create a bare shell under the name, which the move then refuses to start in.
+        drivers = self.server.drivers
+        # A move kills the session, then creates it again, and a board that just started has
+        # not rejoined its conversations yet. Either way the session is back shortly.
         deadline = time.monotonic() + MOVE_ATTACH_WAIT
-        while account_moves.is_moving(name) and time.monotonic() < deadline:
-            if backends.current().exists(name):
-                break
+        while time.monotonic() < deadline and (
+            drivers.rejoining(name)
+            or (account_moves.is_moving(name) and not backends.current().exists(name))
+        ):
             time.sleep(0.2)
-        # zmx would create a bare shell under the name, and a session open in both views is
-        # read from its terminal, so that shell would hide the agent view for good.
-        if self.server.drivers.running(name) is not None and not engine.exists(name):
+        if drivers.running(name) is not None:
             raise ActionError("that session runs in the agent view", HTTPStatus.CONFLICT)
+        # `zmx attach` creates a bare shell under a name it does not hold.
+        if not backends.current().exists(name):
+            raise ActionError("that session has no terminal", HTTPStatus.CONFLICT)
         # The browser's last size, so attaching does not resize the pty and force a repaint.
         cols, rows = engine.preferred_size()
         # Mouse-reporting requests are stripped so click-and-drag selects text.
@@ -1826,7 +1829,9 @@ in <code>{path}</code>.</p></main>
         # Marked before the wait, so a restart about to begin sees the session was used.
         drivers.touch(name)
         deadline = time.monotonic() + MOVE_ATTACH_WAIT
-        while account_moves.is_moving(name) and time.monotonic() < deadline:
+        while (
+            account_moves.is_moving(name) or drivers.rejoining(name)
+        ) and time.monotonic() < deadline:
             time.sleep(0.05)
         if command == "send" and drivers.running(name) is None:
             if engine.exists(name):
@@ -1872,7 +1877,13 @@ in <code>{path}</code>.</p></main>
             return
         # Opened here, since the padding and cursor below need a terminal on a first view.
         engine = backends.current()
-        term = self._attached_terminal(name, engine) if engine.available() else None
+        try:
+            term = self._attached_terminal(name, engine) if engine.available() else None
+        except ActionError as exc:
+            # Names the view the session shows in, so the page can move to it at once.
+            body = {"error": str(exc), **self.server.drivers.describe(name)}
+            self._json(exc.status, body)
+            return
         # A session on the alternate screen redraws its own history, so a record would
         # show the conversation twice. Asked after the open, waiting for the attach to
         # set its modes, because a first view would otherwise read as normal screen.
@@ -2344,6 +2355,8 @@ def serve(
     threading.Thread(
         target=_keep_lane_cap, args=(httpd,), name="board-lane-cap", daemon=True
     ).start()
+    # Marked before the first request, which would otherwise read these sessions as not running.
+    httpd.drivers.expect_saved()
     # Its own thread, since resuming each Codex thread takes a round trip to the daemon.
     threading.Thread(target=httpd.drivers.reattach_all, name="board-drivers", daemon=True).start()
     if board.trunk_red is not None and board.trunk_red.cfg.lead:

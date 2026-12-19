@@ -37,9 +37,11 @@ from .claude import (
 from .common import ActionError, ActionResult
 from .pr_sessions import (
     _open_in_driver,
+    awaits_rejoin,
     keep_settings,
     opens_in_driver,
     park_sessions,
+    refuse_rejoining,
     refuse_without_terminals,
     send_to_driver,
 )
@@ -190,10 +192,12 @@ def _refuse_lost_conversation(item: dict, name: str, engine: object, drivers) ->
 
     The refusal can be overridden, since a new start sends the prompt again and may redo
     finished work. A Codex launch still waiting for its id never had a conversation to lose.
+    While the board has yet to rejoin the session, the refusal says so and has no override.
     """
     cid = workflow.claude_id(item["id"], "work")
     if not cid or workflow.codex_launch(item["id"], "work") is not None:
         return
+    refuse_rejoining(lambda s: s.name == name, drivers)
     if drivers is not None and drivers.running(name) is not None:
         return
     if engine.exists(name) and not engine.exited(name):
@@ -616,7 +620,7 @@ def _send_top(subject: str, force: bool, drivers=None, want: str = "") -> Action
         # Marked before the check below, so a restart about to begin sees the session was used.
         drivers.touch(name)
     # Not overridable by `force`: a prompt sent during a restart is lost.
-    if account_moves.is_moving(name):
+    if account_moves.is_moving(name) or (drivers is not None and awaits_rejoin(name, drivers)):
         raise ActionError("that session is restarting, try again shortly", 409)
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:

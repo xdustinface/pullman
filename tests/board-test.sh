@@ -6946,6 +6946,7 @@ class NoZmx(Engine):
     def exists(self, name): return False
 class NoDriver:
     def running(self, name): return None
+    def rejoining(self, name): return False
 try:
     actions.work.start_ask(home, engine=NoZmx(), drivers=NoDriver())
 except actions.common.ActionError as exc:

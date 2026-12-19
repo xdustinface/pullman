@@ -387,7 +387,15 @@ function mountTerminal(session, force) {
 async function fillTermHistory(session) {
   try {
     const res = await fetch(`${API}term/history?session=${encodeURIComponent(session)}`);
-    if (!res.ok) return;
+    if (!res.ok) {
+      const info = await res.json().catch(() => ({}));
+      if (TERM_SESSION !== session || info.view !== "agent") return;
+      // The page asked before it knew the session runs in the agent view.
+      noteSessionView(session, info);
+      mountAgentSession(session);
+      labelViewSwitch(false);
+      return;
+    }
     const bytes = new Uint8Array(await res.arrayBuffer());
     // The reader may have moved on to another session's terminal.
     if (TERM_SESSION !== session || !TERM) return;

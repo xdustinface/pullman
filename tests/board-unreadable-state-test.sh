@@ -82,6 +82,8 @@ class Recorder(backends.PoolPolicy):
         self._live, self.killed = live, []
     def live(self):
         return self._live
+    def exists(self, name):
+        return False
     def kill(self, name):
         self.killed.append(name)
 
@@ -429,11 +431,13 @@ class Engine:
     def launched(self, name):
         return (root, 100)
 from pullman import account_watch
+from pullman.drivers import Drivers
 server = types.SimpleNamespace(
     terminals=types.SimpleNamespace(get=lambda name: None),
     board=types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=root), accounts=None),
     move_waiting={},
     account_watch=account_watch.Watch(),
+    drivers=Drivers(),
 )
 account_moves.begin("work", ["rocket-pr-7"])
 got = account_mover.advance_account_move(server, Engine(), live, {"rocket-pr-7": (False, 0.0, "")},

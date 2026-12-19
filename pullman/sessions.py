@@ -185,3 +185,12 @@ def parse_name(name: str) -> tuple[str, str] | None:
     if not kind:
         return (pr, "main")
     return (pr, kind) if is_pr_kind(kind) else None
+
+
+def not_driven(terminals: list[Session], driven: list[Session]) -> list[Session]:
+    """Returns `terminals` without those that share a name with a `driven` session.
+
+    A driver runs that conversation, so such a terminal is only a shell left under its name.
+    """
+    names = {s.name for s in driven}
+    return [s for s in terminals if s.name not in names]
