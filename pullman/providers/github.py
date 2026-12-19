@@ -171,6 +171,8 @@ query($owner: String!, $name: String!, $typed: String!) {
 """
 # GitHub lists at most 3000 files of a pull request, 100 to a page.
 FILES_PAGES = 30
+# A longer patch stays on GitHub, so one generated file cannot stall the page.
+PATCH_MAX_CHARS = 1_000_000
 REPLY_MUTATION = """
 mutation($id: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) {
@@ -1192,6 +1194,8 @@ class GitHubPRProvider:
             if oid == head and base == cached["base"]:
                 for entry in cached["files"]:
                     entry["viewed"] = viewed.get(entry["path"]) == "VIEWED"
+                if not cached["filled"]:
+                    cached["filled"] = self._fill_patches(cached)
                 return cached
         try:
             # Read before the patches: a push in between then leaves them under the old
@@ -1223,15 +1227,50 @@ class GitHubPRProvider:
                     "status": str(r.get("status") or ""),
                     "additions": int(r.get("additions") or 0),
                     "deletions": int(r.get("deletions") or 0),
-                    # Absent for a binary file or one too large for GitHub to diff.
+                    # Absent for a binary file, and for a large one until `_fill_patches`.
                     "patch": r.get("patch"),
                     "viewed": viewed.get(str(r.get("filename") or "")) == "VIEWED",
                 }
                 for r in rows
             ],
         }
+        out["filled"] = self._fill_patches(out)
         self._files[number] = out
         return out
+
+    def _fill_patches(self, found: dict) -> bool:
+        """Adds the patches GitHub's file list leaves out of `found` for their size.
+
+        The compare endpoint's raw diff still holds them. A patch is added only when its
+        lines match GitHub's counts. Returns False when GitHub did not answer.
+        """
+        missing = [
+            f for f in found["files"] if f["patch"] is None and f["additions"] + f["deletions"]
+        ]
+        if not missing:
+            return True
+        try:
+            diff = run(
+                [
+                    "gh",
+                    "api",
+                    "-H",
+                    "Accept: application/vnd.github.diff",
+                    f"repos/{self.cfg.repo}/compare/{found['base']}...{found['head']}",
+                ],
+                timeout=30,
+                exact=True,
+            )
+        except (RuntimeError, OSError):
+            return False
+        patches = split_diff(diff)
+        for entry in missing:
+            patch = patches.get(entry["path"], "")
+            marks = collections.Counter(line[:1] for line in patch.split("\n"))
+            whole = (marks["+"], marks["-"]) == (entry["additions"], entry["deletions"])
+            if whole and len(patch) <= PATCH_MAX_CHARS:
+                entry["patch"] = patch
+        return True
 
     def set_viewed(self, number: str, path: str, viewed: bool) -> None:
         """Marks or unmarks `path` as viewed on GitHub, for the viewer only.
@@ -1340,6 +1379,36 @@ class GitHubPRProvider:
         path = f"repos/{self.cfg.repo}/pulls/{number}/reviews"
         argv = ["gh", "api", "--method", "POST", path, "--input", "-"]
         self._write(number, argv, stdin=json.dumps(review))
+
+
+def split_diff(diff: str) -> dict[str, str]:
+    """Returns each file's hunks in a raw git `diff`, by the file's path.
+
+    A deleted file goes by its old path. A file without hunks, such as a binary one, is left out.
+    """
+    patches = {}
+    # Every line of a hunk starts with a marker, so only a file's header matches.
+    for section in ("\n" + diff).split("\ndiff --git ")[1:]:
+        header, found, hunks = section.partition("\n@@ ")
+        if not found:
+            continue
+        names = {line[:4]: line[4:] for line in header.split("\n")}
+        name = names.get("+++ ", "")
+        if name == "/dev/null":
+            name = names.get("--- ", "")
+        patches[_diff_path(name)] = "@@ " + hunks.removesuffix("\n")
+    return patches
+
+
+def _diff_path(name: str) -> str:
+    """Returns the path in a `---` or `+++` line, without its `a/` or `b/`."""
+    # Git ends a path that holds a space with a tab.
+    name = name.removesuffix("\t")
+    if name.startswith('"'):
+        # Git writes unusual characters as C escapes, and non-ASCII ones byte by byte in octal.
+        raw = name[1:-1].encode().decode("unicode_escape")
+        name = raw.encode("latin-1").decode("utf-8", "replace")
+    return name[2:]
 
 
 def ref_state(node: dict) -> str:

@@ -123,6 +123,91 @@ echo "$out" | contains "^unread True True 0" \
 echo "$out" | contains "^gone gh returned no pull request #8" \
     && pass "a tick on a pull request GitHub does not return is refused" || fail "gone: $out"
 
+section "a patch GitHub's file list leaves out"
+
+# `gh` answers with a raw diff made by git, so its headers and quoting are the real ones.
+D="$PULLMAN_TEST_HOME/large-diff"
+git init -q -b main "$D"
+mkdir "$D/src"
+printf 'one\ntwo\n' >"$D/src/big file.rs"
+printf 'one\ntwo\nthree\nfour\n' >"$D/old.rs"
+printf 'gone\n' >"$D/gone.rs"
+printf 'a\n' >"$D/café.rs"
+printf 'a\n' >"$D/latin.c"
+printf 'a\n' >"$D/short.rs"
+printf 'a\n' >"$D/huge.json"
+git -C "$D" add -A
+git -C "$D" commit -qm base
+printf 'one\n-- 2\n++ 3\n' >"$D/src/big file.rs"
+git -C "$D" mv old.rs new.rs
+printf 'five\n' >>"$D/new.rs"
+git -C "$D" rm -q gone.rs
+printf 'b\n' >"$D/café.rs"
+printf 'caf\351\rx\r\n' >"$D/latin.c"
+printf 'b\n' >"$D/short.rs"
+python3 -c 'print("x" * 1_000_001)' >"$D/huge.json"
+printf '\0\1' >"$D/logo.png"
+git -C "$D" add -A
+git -C "$D" commit -qm head
+out=$(PYTHONPATH="$BOARD" DIFF_REPO="$D" python3 - <<'PYSRC'
+import json, os, types
+from pullman.providers import github as gh, run
+
+ROWS = [("src/big file.rs", 2, 1), ("new.rs", 1, 0), ("gone.rs", 0, 1), ("café.rs", 1, 1), ("latin.c", 1, 1),
+        ("short.rs", 9, 1), ("huge.json", 1, 1), ("logo.png", 0, 0)]
+GIVEN = {"filename": "given.rs", "status": "modified", "additions": 1, "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x"}
+asks = []
+down = True
+large = True
+def fake(argv, timeout=None, exact=False):
+    if "--paginate" in argv:
+        asks.append("files")
+        rows = [{"filename": p, "status": "modified", "additions": a, "deletions": d} for p, a, d in ROWS] if large else []
+        return "\n".join(json.dumps(r) for r in [GIVEN, *rows])
+    if "graphql" in argv:
+        return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": "h1", "baseRefOid": "b1",
+            "files": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}})
+    asks.append(argv[-1])
+    if down:
+        raise RuntimeError("gh is down")
+    return run(["git", "-C", os.environ["DIFF_REPO"], "diff", "-M", "HEAD~", "HEAD"], timeout=timeout, exact=exact)
+gh.run = fake
+
+g = gh.GitHubPRProvider(types.SimpleNamespace(repo="o/r"))
+patches = lambda got: {f["path"]: f["patch"] for f in got["files"]}
+got = patches(g.files("7", "h1"))
+print("down", len(got), [p for p, patch in got.items() if patch])
+down = False
+g.files("7", "h1")
+print("held", asks)
+got = patches(g.files("7", "h1", fresh=True))
+print("again", asks[2:])
+g.files("7", "h1", fresh=True)
+print("once", len(asks))
+for path, patch in got.items():
+    print("patch", path, json.dumps(patch, ensure_ascii=False))
+large = False
+asks.clear()
+gh.GitHubPRProvider(types.SimpleNamespace(repo="o/r")).files("7", "h1")
+print("small", asks)
+PYSRC
+)
+OUT=$out
+expect "down 9 ['given.rs']" "a failed second read still lists every file"
+expect "held ['files', 'repos/o/r/compare/b1...h1']" "the cached files are not read again for it on a poll"
+expect "again ['repos/o/r/compare/b1...h1']" "opening the tab again tries the missing patches alone"
+expect "once 3" "and no more once GitHub has answered"
+expect "small ['files']" "a pull request with every patch makes no second read"
+expect 'patch given.rs "@@ -0,0 +1 @@\n+x"' "a patch GitHub gave is kept"
+expect 'patch src/big file.rs "@@ -1,2 +1,3 @@\n one\n-two\n+-- 2\n+++ 3"' "a large file gets its patch, its name with a space and lines that look like headers too"
+expect 'patch new.rs "@@ -2,3 +2,4 @@ one\n two\n three\n four\n+five"' "a renamed file shows its edit alone"
+expect 'patch gone.rs "@@ -1 +0,0 @@\n-gone"' "a deleted file is found by its old path"
+expect 'patch café.rs "@@ -1 +1 @@\n-a\n+b"' "a path git quotes is matched"
+expect 'patch latin.c "@@ -1 +1 @@\n-a\n+caf�\rx\r"' "bytes that are not UTF-8 are replaced and carriage returns kept"
+expect "patch short.rs null" "a patch that does not match GitHub's line counts is not shown"
+expect "patch huge.json null" "a patch too long for the page stays on GitHub"
+expect "patch logo.png null" "a binary file has none"
+
 section "the tab"
 
 # A read left pending would hold `PR_FILES.loading` and block every later one.
@@ -174,6 +259,11 @@ FILES_UI.filter = "";
 resetFilesUI("1");
 console.log("reopened", FILES_UI.closed.size);
 PR_FILES = { number: "1" };
+FILES_UI.mode = "unified";
+const card = (path, text) => fileCard({ path, status: "modified", additions: 1, deletions: 0, patch: text, rows: parsePatch(text) })
+  .replace(/<header[^]*<\/header>/, "").replace(/<[^>]*>/g, "").trim();
+console.log("big", card("a.rs", `@@ -0,0 +1,401 @@\n${"+x\n".repeat(401)}`), "|", card("a.json", `@@ -0,0 +1 @@\n+${"x".repeat(100001)}`), "|",
+  card("b.rs", "@@ -0,0 +1 @@\n+x").includes("A large diff"));
 console.log("tips", [...fileTreeHTML([{ path: 'a/<b>/"c"/x.md' }, { path: "a/d/y.md" }]).matchAll(/class="pvtr dir open"[^>]*? title="([^"]*)"/g)].map(m => m[1]).join(" "));
 
 STATE = makeFixture(false);
@@ -404,6 +494,7 @@ JS
 	expect "expanded android/app/src=false docs/a=false" "a folder row says whether it is open"
 	expect "closedfiltered 0:docs/a 1:x.md" "a filter opens the closed folders, so no match is hidden"
 	expect "reopened 0" "another pull request opens with every folder open"
+	expect "big A large diff of 402 lines. Show it | A large diff. Show it | false" "a diff with many lines or very long ones waits for a click"
 	expect "tips a a/&lt;b&gt;/&quot;c&quot; a/d" "a folder row's tooltip is its full path, escaped"
 	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, and the tab counts the files"
 	expect "drawn true true 1" "the tab shows the viewed count, folds the viewed file and says when GitHub has no diff"
