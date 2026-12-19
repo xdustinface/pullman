@@ -567,6 +567,48 @@ const last = () => JSON.stringify(posts[posts.length - 1]);
   await open("C1");
   await pick("delete", "C1");
   console.log("deleted", last(), timeline().includes("second try"));
+  // Reactions, on a text the viewer may react to.
+  Object.assign(theirs, { can: ["react"], reactions: [{ content: "THUMBS_UP", count: 2, mine: false }] });
+  Object.assign(spam, { reactions: [{ content: "HEART", count: 5, mine: false }] });
+  github.description = { id: "PR1", url: "u0", digest: "d0", html: "", can: ["react"], reactions: [] };
+  await refreshConversation("412", null, true);
+  const pills = html => [...html.matchAll(/data-text-act="react" data-id="(\w+)" data-reaction="(\w+)" aria-pressed="(\w+)"\s+aria-label="[^"]*, (\d+)"[^>]*?( disabled)?>/g)]
+    .map(m => m.slice(1, 5).join(":") + (m[5] || "")).join();
+  const smiles = html => [...html.matchAll(/data-text-act="smile" data-id="(\w+)"/g)].map(m => m[1]).join();
+  TEXT_SHOWN.delete("C2");
+  redrawReview("412");
+  console.log("reactions", pills(timeline()), smiles(timeline()), smiles(el("pv-desc-body").innerHTML));
+  await click({ textAct: "show", id: "C2" });
+  console.log("cannot react", pills(timeline()).split(",")[0]);
+  TEXT_EDITING.add("N1");
+  redrawReview("412");
+  console.log("while edited", pills(timeline()).includes("N1"));
+  TEXT_EDITING.delete("N1");
+  await click({ textAct: "smile", id: "N1" });
+  console.log("picker", !el("text-menu").hidden, (menu().match(/data-reaction=/g) || []).length, menu().includes('aria-checked="true"'));
+  await click({ textAct: "smile", id: "N1" });
+  console.log("picker again", el("text-menu").hidden);
+  await click({ textAct: "smile", id: "N1" });
+  await open("N1");
+  console.log("picker to menu", !el("text-menu").hidden, menu().includes("Copy link"), menu().includes("data-reaction"));
+  await click({ textAct: "smile", id: "N1" });
+  rewritten = { reactions: [{ content: "THUMBS_UP", count: 2, mine: false }, { content: "EYES", count: 1, mine: true }] };
+  await pick("react", "N1", { reaction: "EYES" });
+  console.log("reacted", last(), pills(timeline()).replace(/^C2[^,]*,/, ""), el("text-menu").hidden);
+  reply = "GitHub did not take the reaction off it: no";
+  // The read after a failure fails too, so what is drawn is what the failure left.
+  const answers = fetch;
+  fetch = (url, opts) => (opts && opts.method === "POST" ? answers(url, opts) : Promise.reject(new Error("offline")));
+  await click({ textAct: "react", id: "N1", reaction: "EYES" });
+  fetch = answers;
+  console.log("reaction refused", toasts.pop(), JSON.parse(last())[1].act, pills(timeline()).includes("N1:EYES:true:1"));
+  reply = null;
+  rewritten = { reactions: [] };
+  const sentSoFar = posts.length;
+  click({ textAct: "react", id: "N1", reaction: "EYES" });
+  const during = pills(timeline());
+  await click({ textAct: "react", id: "N1", reaction: "EYES" });
+  console.log("double", posts.length - sentSoFar, during.includes("N1:EYES:true:1 disabled"), pills(timeline()).includes("N1"));
   await open("N1");
   textClick({ target: { closest: () => null } });
   console.log("outside", el("text-menu").hidden);
@@ -594,6 +636,15 @@ JS
     expect "cancelled false true 4" "Cancel closes the box and forgets the text"
     expect "kept Delete this comment? This cannot be undone. true true" "Delete asks first, and a no deletes nothing"
     expect 'deleted ["/api/pr/text",{"pr":"412","id":"C1","act":"delete","digest":"d9"}] false' "a deleted comment goes at once"
+    expect "reactions N1:THUMBS_UP:false:2 N1 PR1" "reactions show under a text, an empty description can get one, and a folded comment shows none"
+    expect "cannot react C2:HEART:false:5 disabled" "reactions on a text you may not react to show, but cannot be pressed"
+    expect "while edited false" "a text being edited shows none"
+    expect "picker true 8 false" "the smiley lists GitHub's eight reactions"
+    expect "picker again true" "and a second press closes the list"
+    expect "picker to menu true true false" "the ⋯ button takes the place of an open list"
+    expect 'reacted ["/api/pr/text",{"pr":"412","id":"N1","act":"react","digest":"d3","reason":"EYES"}] N1:THUMBS_UP:false:2,N1:EYES:true:1 true' "a pick adds your reaction and shows GitHub's counts"
+    expect "reaction refused bad: GitHub did not take the reaction off it: no unreact true" "a refused one says why and stays as it was"
+    expect "double 1 true false" "pressing your own takes it off, and a second press meanwhile sends nothing"
     expect "outside true" "a click elsewhere closes the menu"
     expect "escape true true false" "and so does Escape"
 fi

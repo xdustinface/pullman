@@ -1249,6 +1249,7 @@ const PV_GLYPH = {
   file: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M9.5 1.75V5h3.25"/>',
   changes: '<path d="M3.25 1.75h6.5l3 3v9.5h-9.5z"/><path d="M8 5.5v4M6 7.5h4M6 11.75h4"/>',
   comment: '<path d="M2.25 3.25c0-.55.45-1 1-1h9.5c.55 0 1 .45 1 1v6.5c0 .55-.45 1-1 1H7l-3 2.75V10.75h-.75c-.55 0-1-.45-1-1z"/>',
+  smile: '<circle cx="8" cy="8" r="6.25"/><path d="M5.25 9.5a3.1 3.1 0 0 0 5.5 0M5.9 6.1v.05M10.1 6.1v.05"/>',
   eye: '<path d="M1.25 8S3.75 3.25 8 3.25 14.75 8 14.75 8 12.25 12.75 8 12.75 1.25 8 1.25 8z"/><circle cx="8" cy="8" r="2"/>',
   check: '<path d="M3 8.5l3 3 7-7"/>',
   issue: '<circle cx="8" cy="8" r="6.25"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/>',
@@ -1527,13 +1528,16 @@ function taskChange(ev, home) {
   if (box) setTask(box, home);
 }
 
-function pvCard(e, head) {
-  return `<div class="pvit">${pvAvatar(e.author, e.bot)}<div class="pvcard">
+function pvCard(e, head, avatar = pvAvatar(e.author, e.bot)) {
+  return `<div class="pvit">${avatar}<div class="pvcard">
     <div class="pvcard-h">${head}${pvMore(e)}</div><div class="pvcard-b">${pvText(e)}</div></div></div>`;
 }
 
-const pvEvent = (glyph, html, tone = "") =>
-  `<div class="pvev"><span class="pvbadge${tone ? " " + tone : ""}">${pvIcon(PV_GLYPH[glyph])}</span><div class="pvev-t">${html}</div></div>`;
+/* One line of the timeline: what `e.author` did and when. Their avatar stands before the name,
+   or with `gutter` beside the line, where a card has its own. */
+const pvEvent = (glyph, e, html, { tone = "", gutter = false } = {}) =>
+  `<div class="pvev">${gutter ? pvAvatar(e.author, e.bot) : ""}<span class="pvbadge${tone ? " " + tone : ""}">${pvIcon(PV_GLYPH[glyph])}</span>`
+  + `<div class="pvev-t">${gutter ? "" : pvAvatar(e.author, e.bot, "xs")}${pvWho(e)} ${html} ${pvAgo(e.at)}</div></div>`;
 
 /* The diff lines a thread sits on, its own line last, as GitHub shows them above the comments.
    `anchor` marks that last line, and `numbers` shows the line numbers. */
@@ -1580,21 +1584,21 @@ function pvTimelineItem(e, pr) {
   }
   if (e.kind === "review") {
     const r = PV_REVIEW[e.state] || PV_REVIEW.COMMENTED;
-    const line = pvEvent(r.badge[1], `${pvWho(e)} ${r.word} ${pvAgo(e.at)}`, r.badge[0]);
+    const line = pvEvent(r.badge[1], e, r.word, { tone: r.badge[0], gutter: true });
     return pvSaid(e) ? line + pvCard(e, `${pvWho(e)} left a review ${pvAgo(e.at)}<span class="sp"></span>`
-      + `<span class="chip${r.chip[0] ? " " + r.chip[0] : ""}">${r.chip[1]}</span>`) : line;
+      + `<span class="chip${r.chip[0] ? " " + r.chip[0] : ""}">${r.chip[1]}</span>`, "") : line;
   }
   if (e.kind === "thread") return e.comments && e.comments.length ? pvThread(e) : "";
   if (e.kind === "comment") return pvCard(e, `${pvWho(e)} commented ${pvAgo(e.at)}`);
-  if (e.kind === "review_requested") return pvEvent("eye", `${pvWho(e)} requested a review from <b>${esc(e.who)}</b> ${pvAgo(e.at)}`);
+  if (e.kind === "review_requested") return pvEvent("eye", e, `requested a review from <b>${esc(e.who)}</b>`);
   if (e.kind === "force_pushed") {
-    return pvEvent("push", `${pvWho(e)} force-pushed the branch from ${pvSha(e.before, pr)} to ${pvSha(e.after, pr)} ${pvAgo(e.at)}`);
+    return pvEvent("push", e, `force-pushed the branch from ${pvSha(e.before, pr)} to ${pvSha(e.after, pr)}`);
   }
-  if (e.kind === "merged") return pvEvent("merged", `${pvWho(e)} merged commit ${pvSha(e.commit, pr)} ${pvAgo(e.at)}`, "merged");
-  if (e.kind === "closed") return pvEvent("closed", `${pvWho(e)} closed this ${pvAgo(e.at)}`, "bad");
-  if (e.kind === "reopened") return pvEvent("issue", `${pvWho(e)} reopened this ${pvAgo(e.at)}`, "ok");
-  if (e.kind === "ready") return pvEvent("eye", `${pvWho(e)} marked this pull request as ready for review ${pvAgo(e.at)}`);
-  if (e.kind === "draft") return pvEvent("draft", `${pvWho(e)} marked this pull request as draft ${pvAgo(e.at)}`);
+  if (e.kind === "merged") return pvEvent("merged", e, `merged commit ${pvSha(e.commit, pr)}`, { tone: "merged" });
+  if (e.kind === "closed") return pvEvent("closed", e, "closed this", { tone: "bad" });
+  if (e.kind === "reopened") return pvEvent("issue", e, "reopened this", { tone: "ok" });
+  if (e.kind === "ready") return pvEvent("eye", e, "marked this pull request as ready for review");
+  if (e.kind === "draft") return pvEvent("draft", e, "marked this pull request as draft");
   return "";
 }
 
@@ -1633,7 +1637,7 @@ function drawConversation(number) {
     : `<div class="empty">${description ? "This pull request has no description."
       // The page is read from disk, so it can be newer than the board process behind it.
       : conv ? "The running board is older than this page and sent no description. Restart the board to read it."
-      : "The description could not be read."}</div>`);
+      : "The description could not be read."}</div>${pvReactions(description)}`);
   const note = entry && entry.error ? `<div class="pvtlnote">${esc(entry.error)}</div>`
     : !conv ? `<div class="pvtlnote">${waitLine("Reading the reviews and timeline")}</div>` : "";
   writeTexts(host, note + (conv ? roundsHTML(number, conv, pr) : ""));

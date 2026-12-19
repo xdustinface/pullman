@@ -395,6 +395,8 @@ name = "probe"
 repo = "acme/rocket"
 trunk = "develop"
 trunk_patterns = ["v*-dev", "release/*"]
+required_checks = ["lint"]
+required_approvers = ["reviewer[bot]"]
 
 [github.review_bot]
 login = "manki-review"
@@ -423,6 +425,8 @@ state_dir: $PULLMAN_STATE_ROOT/probe
 root: $CTX_ROOT
 trunk: develop
 trunk_patterns: v*-dev, release/*
+required_checks: lint
+required_approvers: reviewer[bot]
 gate.run: just gate --all
 gate.labels: fast, full
 trunk_red.script: scripts/trunk-red.py
@@ -448,6 +452,8 @@ assert got == {
     "root": root,
     "trunk": "develop",
     "trunk_patterns": ["v*-dev", "release/*"],
+    "required_checks": ["lint"],
+    "required_approvers": ["reviewer[bot]"],
     "gate": {"run": "just gate --all", "labels": ["fast", "full"]},
     "trunk_red": {"script": "scripts/trunk-red.py"},
     "review_bot": {"repo": "acme/rocket", "login": "manki-review", "check": "Manki", "also": [], "ci_skip": ["PR Hygiene"], "request": "/manki review"},
@@ -466,6 +472,7 @@ got = json.load(sys.stdin)
 assert got["trunk"] is None and got["trunk_patterns"] == [], got
 assert got["gate"] == {"run": None, "labels": []} and got["trunk_red"] == {"script": None}, got
 assert got["review_bot"] is None, got
+assert got["required_checks"] == got["required_approvers"] == [], got
 assert got["converge"] == {"push": "each-fix"}, got
 ' && pass "an unconfigured section reads as null or empty, never a made-up default" ||
     fail "context --json bare: $out"

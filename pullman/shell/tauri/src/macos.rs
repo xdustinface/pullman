@@ -10,10 +10,13 @@ use std::time::{Duration, Instant};
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::runtime::Sel;
-use objc2_app_kit::{NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
+    NSWindowOrderingMode,
+};
 use objc2_foundation::{NSActivityOptions, NSProcessInfo, NSString};
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Webview, Wry};
 
 use crate::front_page;
 
@@ -121,6 +124,20 @@ fn send_action(action: &str) {
     unsafe {
         NSApplication::sharedApplication(mtm).sendAction_to_from(Sel::register(&name), None, None)
     };
+}
+
+/// Puts `page` above the other pages of its window. WebKit hands a dragged file to the topmost
+/// page even while that page is hidden.
+pub(crate) fn raise(page: &Webview) -> tauri::Result<()> {
+    page.with_webview(|webview| {
+        // SAFETY: the handle is the page's live `WKWebView`, which is an `NSView`, and tauri
+        // runs this on the main thread.
+        let view = unsafe { &*webview.inner().cast::<NSView>() };
+        // SAFETY: the superview is only used during this call.
+        if let Some(parent) = unsafe { view.superview() } {
+            parent.addSubview_positioned_relativeTo(view, NSWindowOrderingMode::Above, None);
+        }
+    })
 }
 
 /// The hold in progress. `generation` tells a replaced hold's ticker to stop.

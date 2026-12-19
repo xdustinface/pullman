@@ -276,6 +276,9 @@ def poll(server) -> dict:
         for s in live_sessions
         if s.kind == sessions.WORK_KIND and waiting[s.name] is not None
     }
+    working = {
+        s.pr for s in live_sessions if s.kind == sessions.WORK_KIND and waiting[s.name] is None
+    }
     choosing = {s.name for s in live_sessions if watch.choosing(s.name, now)}
     # What each of those asks. A terminal's menu is only known to be open, and since when.
     asks = {name: server.drivers.asked(name) or {"at": waiting[name]} for name in choosing}
@@ -404,7 +407,7 @@ def poll(server) -> dict:
         "work_folded": folded,
         "work_cards": work_cards(snap, by_pr, finished, opened, work_facts),
         "work_waits": work_waits(
-            snap.get("todos") or [], snap.get("worktrees") or [], by_pr, work_facts
+            snap.get("todos") or [], snap.get("worktrees") or [], by_pr, work_facts, working
         ),
         "account_move": account_move,
         "account_watch": account_watch.report(server),
@@ -467,7 +470,11 @@ def quiet_run_state(cid: str | None, now: float) -> str:
 
 
 def work_waits(
-    cards: list[dict], worktrees: list[dict], by_pr: dict[str, dict], facts: dict[str, dict]
+    cards: list[dict],
+    worktrees: list[dict],
+    by_pr: dict[str, dict],
+    facts: dict[str, dict],
+    working: set[str],
 ) -> dict:
     """Returns what each work card's worktree waits on, by todo id.
 
@@ -475,6 +482,8 @@ def work_waits(
     open pull request counts, since that pull request's card shows it. `plan` is a plan waiting
     for approval, which the session can also have stamped before it had a worktree. `verdict`
     and `detail` are a gate that failed in it. `facts` are those of `work_facts.read`.
+    `working` holds the cards whose session has not stopped. Their plan is not listed yet, since
+    a session can stamp it and then go on preparing what it asks.
     """
     taken = {str(p.get("branch") or "") for p in by_pr.values()}
     trees = {w["branch"]: w for w in worktrees if w.get("branch")}
@@ -485,6 +494,7 @@ def work_waits(
         answered_at = (facts.get(tid) or {}).get("answered_at") or 0
         if (
             card.get("session")
+            and tid not in working
             and stamp.get("branch") not in taken
             and work_stage.awaits_approval(stamp, answered_at)
         ):
@@ -497,6 +507,7 @@ def work_waits(
         run = prruns.load(tree["path"], branch, tree.get("tree_hash"), tree.get("head"))
         if (
             run
+            and tid not in working
             and not run.get("dead")
             and run.get("phase") == "awaiting-approval"
             and (run.get("at") or 0) >= answered_at

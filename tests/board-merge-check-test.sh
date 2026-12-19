@@ -72,6 +72,9 @@ def hold():
     return snapshot.ready_hold(replace(card, bucket="green"), settings)
 
 assert hold() is None
+def review_card():
+    return github.to_pull_request(provider.view("42"), settings.github)
+assert review_card().missing_approvers == ()
 def blocked():
     return merge_check.blockers(settings.github, "42", sha)
 
@@ -101,6 +104,7 @@ for last in ["DISMISSED", "COMMENTED", "CHANGES_REQUESTED"]:
 for other in [dict(bot, commit={"oid": "b"*40}), dict(bot, author={"login": "reviewer", "__typename":"User"})]:
     write(pr, [[other]])
     assert blocked(), other
+    assert review_card().missing_approvers == ("reviewer[bot]",)
     assert "reviewer[bot]" in hold()
 assert cli().returncode == 1
 (root/"reviews").write_text("bad json")

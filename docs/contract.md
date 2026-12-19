@@ -72,7 +72,7 @@ The phases `pullman stamp` knows, with the stage each belongs to:
 | `review`, `fix`, `gate`, `verdict` | `converge` |
 | `pushing`, `done` | `publish` |
 
-A run may use another phase name. The board shows it as written. From a run record it reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval. On a work card that ends once the user answers in the card's session, so a session that still waits after an answer stamps `awaiting-approval` again. A work card's stage also reads `planning`, `awaiting-approval`, `implementing` and `pushing` by name, from what `pullman stamp` told the card.
+A run may use another phase name. The board shows it as written. From a run record it reads one phase by name: `awaiting-approval`, which it lists as a plan waiting for approval. On a work card the plan is listed once the card's session has stopped for a minute, so a session that stamps the phase and works on is not shown as waiting. It ends once the user answers in the card's session, so a session that still waits after an answer stamps `awaiting-approval` again. A work card's stage also reads `planning`, `awaiting-approval`, `implementing` and `pushing` by name, from what `pullman stamp` told the card.
 
 ### Running, finished or dead
 
@@ -302,6 +302,8 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
   "root": "/home/you/src/rocket",
   "trunk": "main",
   "trunk_patterns": [],
+  "required_checks": [],
+  "required_approvers": [],
   "gate": {"run": null, "labels": []},
   "trunk_red": {"script": null},
   "review_bot": {

@@ -54,7 +54,12 @@ Stop at the first rule that applies.
 
 ## Step 3: Check the live merge requirements
 
-In the trusted main checkout, confirm `owner/repo` with `gh repo view --json nameWithOwner` and compare it with the intended target. Run `pullman merge-check --repo <owner/repo> --pr <pr> --head <headRefOid>` immediately before merging. It reads the board's required checks and approvers and GitHub's live merge state. On any error, missing command or nonzero exit, report the blockers and stop. Never bypass a check, even on a documentation change. Repeat after any wait or push. Recheck ownership and approval if the head changes.
+In the trusted main checkout, confirm `owner/repo` with `gh repo view --json nameWithOwner` and compare it with the intended target. Read `pullman context --json` again immediately before merging. Stop on an error or if either list below is missing. Upgrade Pullman if the command does not expose the lists.
+
+- If `required_checks` or `required_approvers` is nonempty, run `pullman merge-check --repo <owner/repo> --pr <pr> --head <headRefOid>`. It checks the board's rules and the live GitHub merge state. Stop on any error, missing command or nonzero exit and report the blockers.
+- If both lists are empty, use GitHub's requirements. Run `gh pr checks <pr> --repo <owner/repo> --required --json name,state,bucket,link`. When GitHub has no required checks, read all checks without `--required`. Require every selected check to pass or be skipped. If no checks were reported, proceed only after verifying the repository has no workflows. Stop on read errors, pending jobs, cancelled jobs or failures and report them with links. Confirm the live PR is still open, ready for review and mergeable at the same head, with no outstanding review requirement, changes requested or GitHub block.
+
+Never bypass a check, even on a documentation change. Repeat after any wait or push. Recheck ownership and approval if the head changes.
 
 ## Step 4: Merge
 

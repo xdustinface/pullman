@@ -620,6 +620,8 @@ def context(args: argparse.Namespace) -> int:
         "root": str(todos.main_checkout(cfg.repo_root)),
         "trunk": cfg.github.trunk if cfg.github else None,
         "trunk_patterns": list(cfg.github.trunk_patterns) if cfg.github else [],
+        "required_checks": list(cfg.github.required_checks) if cfg.github else [],
+        "required_approvers": list(cfg.github.required_approvers) if cfg.github else [],
         "gate": {"run": gate.run, "labels": list(gate.labels)},
         "trunk_red": {"script": cfg.trunk_red.script if cfg.trunk_red else None},
         "review_bot": {
