@@ -228,6 +228,7 @@ console.log("busy", busy.text, "|", busy.title.split("\n").filter(l => /scope|ca
 for (const coordinator of [{ report: { needs_you: [{ pr: 6, question: "Fix it?" }, { pr: null, question: "Start #12?" }] } },
   { supervisor: { machine: { problems: [{ text: "swap is full" }] } } },
   { supervisor: { state: "absent", error: "no claude", next_spawn_at: 1030 } }, {}]) {
+  FETCHED_AT = Date.now() / 1000;
   STATE = { now: 1000, coordinator };
   renderCoordinator();
   console.log("tab", el("coord-count").textContent || "none", "|", el("coordbtn").title.split("\n").join(" / "));
