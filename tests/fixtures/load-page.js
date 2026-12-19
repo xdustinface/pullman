@@ -130,7 +130,12 @@ function makeDocument() {
     createDocumentFragment: () => new FakeElement("fragment"),
     querySelector: () => null,
     querySelectorAll: () => [],
-    addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+    // Those of the capture phase first, as the browser calls them.
+    addEventListener(type, fn, capture) {
+      const all = listeners[type] = listeners[type] || [];
+      all.capturing = all.capturing || 0;
+      all.splice(capture === true ? all.capturing++ : all.length, 0, fn);
+    },
     removeEventListener() {},
     execCommand: () => false,
     hasFocus: () => true,
@@ -194,7 +199,8 @@ function loadPage({ search = "", page = BOARD_PAGE } = {}) {
   const context = vm.createContext(sandbox);
   vm.runInContext(
     "globalThis.window = globalThis; globalThis.self = globalThis;"
-      + "globalThis.addEventListener = () => {}; globalThis.removeEventListener = () => {};",
+      + "globalThis.windowListeners = {}; globalThis.removeEventListener = () => {};"
+      + "globalThis.addEventListener = (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); };",
     context,
   );
   for (const name of pageScripts(page)) {

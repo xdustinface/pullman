@@ -1048,7 +1048,7 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
   font-size: .92em; line-height: 20px; font-weight: 500; color: var(--ink); }
 :has(> .filechip) { line-height: 24px; }
 .filechip:hover { border-color: var(--accent); }
-.filechip[data-agact] { cursor: pointer; }
+.filechip[data-agact], .filechip:has(> img) { cursor: pointer; }
 .filechip[data-state="sending"] { border-color: var(--line2);
   background: linear-gradient(90deg, var(--accent-wash) calc(var(--done) * 100%), var(--surf) 0); }
 .filechip[data-state="failed"] { max-width: 400px; border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); background: var(--bad-wash); }
@@ -1072,7 +1072,51 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .filepeek .top button { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; }
 .filepeek .top button:hover { text-decoration: underline; }
 .filepeek pre { margin: 0; padding: 9px 12px; border-top: 1px solid var(--line); font: 11.5px/1.55 var(--mono); white-space: pre; overflow: hidden; }
-.filepeek img { display: block; width: 100%; max-height: 300px; border-top: 1px solid var(--line); object-fit: contain; object-position: top; background: var(--surf3); }
+/* A picture takes the popup's whole width, with its name under it. */
+.refcard.filepeek.pic { padding: 6px; border-radius: var(--r-lg); box-shadow: var(--shadow-lg); }
+.filepeek img { display: block; width: 100%; margin: 0 auto; border-radius: calc(var(--r-lg) - 6px); cursor: zoom-in; }
+.filepeek.pic .top { gap: 10px; padding: 8px 4px 3px 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.filepeek .fcicon { display: block; width: 14px; height: 14px; }
+/* An attached picture over the whole window. Its controls float, so nothing but the picture has an edge. */
+.picview { position: fixed; inset: 0; box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden;
+  color: var(--ink); background: color-mix(in srgb, var(--canvas) 88%, transparent);
+  backdrop-filter: blur(28px) saturate(1.3); -webkit-backdrop-filter: blur(28px) saturate(1.3); }
+.picview:focus { outline: none; }
+.picview button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.picview::backdrop { background: none; }
+.picview svg { display: block; width: 16px; height: 16px; }
+.picstage { position: absolute; inset: 0; box-sizing: border-box; display: grid; place-items: center; padding: 68px 76px 104px; overflow: hidden; }
+.picstage img { display: block; border-radius: 12px; cursor: zoom-in;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent), 0 30px 80px -24px rgba(0, 0, 0, .55); }
+.picstage.zoomed { place-items: safe center; padding: 0; overflow: auto; }
+.picstage.zoomed img { border-radius: 0; cursor: grab; }
+.picstage.zoomed img:active { cursor: grabbing; }
+.picstage p { margin: 0; color: var(--mut); }
+.pictools, .picdock, .picbtn.side { border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); background: color-mix(in srgb, var(--surf) 78%, transparent);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: var(--shadow); }
+.pictools { position: absolute; top: 16px; right: 16px; display: flex; gap: 2px; padding: 4px; border-radius: 999px; }
+.picbtn { display: grid; place-items: center; box-sizing: border-box; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none;
+  color: var(--ink2); cursor: pointer; transition: background .12s ease, color .12s ease; }
+.picbtn:hover, .picbtn.side:hover { background: var(--surf3); color: var(--ink); }
+.picbtn.side { position: absolute; top: calc(50% - 20px); width: 40px; height: 40px; }
+.picbtn[data-pic="prev"] { left: 18px; }
+.picbtn[data-pic="next"] { right: 18px; }
+.picdock { position: absolute; left: 50%; bottom: 18px; box-sizing: border-box; max-width: calc(100% - 36px); transform: translateX(-50%); display: flex; align-items: center; gap: 14px;
+  padding: 7px 8px 7px 16px; border-radius: 16px; }
+.piccap { display: grid; min-width: 0; padding-right: 8px; font-size: 12px; line-height: 1.4; color: var(--mut); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.piccap b { overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--ink); }
+.picthumbs { display: flex; gap: 6px; min-width: 0; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+.picthumbs button { flex: none; display: grid; place-items: center; width: 60px; height: 42px; padding: 0; border: 0; border-radius: 9px; overflow: hidden; background: var(--surf3);
+  opacity: .55; cursor: pointer; transition: opacity .12s ease; }
+.picthumbs button:hover { opacity: 1; }
+.picthumbs button[aria-current="true"] { opacity: 1; box-shadow: 0 0 0 2px var(--accent); }
+.picthumbs img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+@media (prefers-reduced-motion: no-preference) {
+  .picview[open] { animation: picfade .16s ease-out; }
+  .picstage img { animation: picgrow .2s cubic-bezier(.2, .8, .2, 1); }
+}
+@keyframes picfade { from { opacity: 0; } }
+@keyframes picgrow { from { opacity: 0; transform: scale(.96); } }
 .filepeek p { padding: 9px 12px; border-top: 1px solid var(--line); }
 .attachbtn { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; font: inherit; font-size: 12.5px; color: var(--mut);
   border: 1px dashed var(--line2); border-radius: var(--r-sm); background: none; cursor: pointer; }
