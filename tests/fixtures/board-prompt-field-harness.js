@@ -185,6 +185,11 @@ const drop = (f, ...files) => f.attach({ files, getData: () => "" }, false);
 const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
 
 (async () => {
+  const worded = newField();
+  worded.placeholder = "Continue the conversation.";
+  check("a new placeholder shows and names the field",
+    ["placeholder", "aria-label"].every(k => worded.getAttribute(k) === "Continue the conversation."), worded.placeholder);
+
   // --- files named in a text ---
   const named = text => attachedIn(text).map(a => text.slice(a.start, a.end));
   check("a path in the board's drop directory is an attached file",

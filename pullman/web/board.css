@@ -2048,7 +2048,7 @@ div.agworkh:hover { background: none; }
 .startcard .composehead span { display: block; margin-top: 2px; font: 400 12.5px/1.5 var(--ui); color: var(--mut); }
 .startcard .composechip > span { display: inline-grid; }
 .startcard .composechip select { field-sizing: content; }
-.startcard .composefield textarea { min-height: 110px; resize: none; }
+.startcard .composefield textarea { display: block; border: 0; background-color: transparent; min-height: 110px; resize: none; }
 .startcard .composecmd b { display: inline-flex; align-items: center; }
 .agscroll { position: relative; }
 .restempty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; font-size: 13px; line-height: 1.55; color: var(--mut); }

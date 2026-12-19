@@ -445,6 +445,15 @@ agentEvents = list => { draws++; drawEvents(list); };
   closeTerminal();
   check("closing the session takes the button away", button.hidden, button.hidden);
 
+  // A hosted page opens its streams again once it is back in sight.
+  const had = streams.length;
+  mountAgentView(el("pv-term"), { session: "rocket-pr-9", agent: "claude", rest: { pr: "9", picks: {}, modes: {}, age: 90000 } });
+  resumeSessionStream();
+  check("a session that is not running gets no stream", streams.length === had, streams.length - had);
+  mountAgentSession("rocket-pr-9");
+  check("so its own view takes over once it starts", !AGENT_VIEW.rest && streams.length === had + 1, [AGENT_VIEW.rest, streams.length - had]);
+  closeTerminal();
+
   // The popup owns a second stream. The mounted PR and its keys stay behind it.
   const dialog = el("ask-popup");
   dialog.querySelector = sel => el("quick-" + sel);

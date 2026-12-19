@@ -327,7 +327,7 @@ function takePRSessions(found, askedAt) {
 
 /* Whether the reader has an unsent draft or a selection in the session box. */
 function sessionBoxInUse() {
-  return selectionLive("#pv-term") || !!(AGENT_VIEW && agentDrafts()[AGENT_VIEW.session]);
+  return selectionLive("#pv-term") || !!(AGENT_VIEW && agentDrafts()[AGENT_VIEW.session]) || startCardUsed();
 }
 
 /* Sets what each pull request and task card waits on from a `/api/workflow` answer. */

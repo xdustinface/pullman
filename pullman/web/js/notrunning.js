@@ -227,6 +227,12 @@ async function restStart(v, text) {
 // ---------------------------------------------------------------------------
 // The start card, in the terminal's place
 // ---------------------------------------------------------------------------
+/* Whether the start card is open with something written in it, which closing it would lose. */
+function startCardUsed() {
+  const box = el("start-text");
+  return !!box && (!!box.value.trim() || !el("start-cmd").hidden);
+}
+
 /* The card a terminal session starts from, built like the New work prompt. */
 function startCard(host, rest) {
   // The command the first message starts with, without its sigil, and the marked row of the list.

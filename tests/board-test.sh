@@ -3622,6 +3622,8 @@ else
     if OUT=$(page_js - 2>&1 <<'JS'
 const showNoSessionPage = showNoSession;
 let mounted = null, sessions = [], pulls = {};
+// The stand-in page has every element, and the command tag of the start card begins hidden.
+el("start-cmd").hidden = true;
 setViewHash = () => {};
 renderPRView = () => {};
 showNoSession = () => {};
