@@ -561,8 +561,8 @@ def opens_in_driver(
     """Whether a session action on `name` goes to a driver rather than a terminal.
 
     A running session stays in the view it runs in, and a new one starts in the view
-    Settings chose unless its agent or the question log needs a driver. Refuses a session the
-    board has yet to rejoin.
+    Settings chose unless its agent needs a driver. Refuses a session the board has yet to
+    rejoin.
     """
     if drivers is None:
         return False

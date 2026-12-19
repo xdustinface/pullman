@@ -2942,58 +2942,6 @@ refused(lambda: ask("send", session=first, text="gone"))
 ask("delete", session=second)
 print("ok")'
 
-probe "the question log starts Chat in a driver even with Terminal chosen, keeps its brief, and respects a move to a terminal" "$LAUNCH$TERMINALS"'
-launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
-board = Drivers({"claude": {"timeout": 5}})
-term = Term()
-settings.session_view = lambda: "terminal"
-first = working.start_ask(WORK, engine=term, drivers=board, question_log=True)
-settings.session_view = lambda: "agent"
-ask = board.running("rocket-ask")
-cid = workflow.claude_id("ask", "ask")
-args = started()[-1]["argv"]
-brief = str(launching.brief_file(launching.ASK_BRIEF))
-if first.message != "chat session started" or ask is None or term.lines or flag(args, "--session-id") != cid:
-    raise SystemExit("the ask started as " + first.message + " with " + repr(args))
-if flag(args, "--append-system-prompt-file") != brief or flag(args, "--name") != "rocket-ask" or board.describe("rocket-ask")["view"] != "agent":
-    raise SystemExit("the ask lost its brief or name: " + repr(args))
-before = len(started())
-if working.start_ask(WORK, engine=term, drivers=board).message != "chat session open" or board.running("rocket-ask") is not ask or len(started()) != before:
-    raise SystemExit("a second open started another ask")
-fresh = working.start_ask(WORK, fresh=True, engine=term, drivers=board)
-now = workflow.claude_id("ask", "ask")
-if fresh.message != "fresh chat started" or now == cid or cid not in workflow.superseded_ids("ask", "ask") or flag(started()[-1]["argv"], "--session-id") != now:
-    raise SystemExit("the fresh chat was " + fresh.message + " on " + repr(started()[-1]["argv"]))
-saved = launching._conversation_path(WORK, now)
-saved.parent.mkdir(parents=True, exist_ok=True)
-saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
-settled(board.running("rocket-ask"), "idle")
-pr_sessions.switch_view(WORK, "rocket-ask", "terminal", term, board)
-line = term.lines[-1]
-if board.running("rocket-ask") or f"--resume {now}" not in line or f"--append-system-prompt-file {brief}" not in line or "--name rocket-ask" not in line:
-    raise SystemExit("the ask moved to a terminal as " + line)
-moved = len(started())
-working.start_ask(WORK, engine=term, drivers=board, question_log=True)
-if board.running("rocket-ask") or len(started()) != moved or term.lines[-1] != line:
-    raise SystemExit("an ask in the terminal was opened in the agent view")
-try:
-    pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board)
-    raise SystemExit("a busy ask was moved without a second press")
-except ActionError as exc:
-    if not exc.retry or not str(exc).startswith("the chat session is busy: "):
-        raise SystemExit("the busy ask was refused as " + str(exc))
-pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board, force=True)
-back = board.running("rocket-ask")
-if back is None or flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--append-system-prompt-file") != brief:
-    raise SystemExit("the ask came back to the agent view as " + repr(started()[-1]["argv"]))
-board.end("rocket-ask")
-agent_driver.save_meta("rocket-ask", {**agent_driver.load_meta("rocket-ask"), "mode": {"permission_mode": "plan"}})
-working.start_ask(WORK, engine=term, drivers=board)
-if flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--permission-mode") != "plan":
-    raise SystemExit("the ended ask reopened with " + repr(started()[-1]["argv"]))
-board.end("rocket-ask")
-print("ok")'
-
 probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'
 from pullman import agents
 thread = "0b9e6a52-3c1d-7e4f-9a2b-5c8d7e6f1a20"
@@ -3091,7 +3039,7 @@ earlier = sessions.session_name(begun["id"], "work")
 todos.mark_started(begun["id"], earlier)
 # Its transcript is gone, which must not be reported before the board has tried to rejoin it.
 workflow.set_claude_id(begun["id"], "work", "5e55a0d1-0003-4abc-8def-000000000003")
-names = ("rocket-pr-7", "rocket-pr-7-review", work, earlier, "rocket-ask")
+names = ("rocket-pr-7", "rocket-pr-7-review", work, earlier)
 for name in names:
     agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
 board = Drivers(options)
@@ -3102,8 +3050,6 @@ buttons = {
     "work card": lambda: working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board),
     "work card without a transcript": lambda: working.todo_action(WORK, {"action": "start", "id": begun["id"]}, drivers=board),
     "park card": lambda: working.todo_action(WORK, {"action": "park", "id": begun["id"]}, drivers=board),
-    "ask": lambda: working.start_ask(WORK, engine=engine, drivers=board),
-    "fresh ask": lambda: working.start_ask(WORK, fresh=True, engine=engine, drivers=board),
 }
 for view in settings.SESSION_VIEWS:
     settings.set_session_view(view)

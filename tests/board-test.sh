@@ -7316,15 +7316,13 @@ else
 fi
 
 echo
-echo "== the chat session is one conversation, kept, briefed and never reaped =="
+echo "== the chat session is named, briefed and never reaped =="
 
-# A stand-in engine: what matters is the directory, the command, and resume or replace.
 add_test_account "$STATE_HOME/ask-user"
 OUT=$(HOME="$STATE_HOME/ask-user" PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 import pullman.actions.accounts
 import pullman.actions.claude
-import pullman.actions.work
 from pullman import state, actions, backends, sessions, todos, workflow
 state.adopt(pathlib.Path('$STATE_HOME/ask'))
 sessions.adopt('rocket')
@@ -7333,33 +7331,9 @@ def transcript(cid):
     path.parent.mkdir(parents=True, exist_ok=True); path.write_text('{}\\n')
 home = pathlib.Path('$STATE_HOME/ask-home'); home.mkdir(parents=True, exist_ok=True)
 todos._CHECKOUTS[str(home)] = home
-class Engine:
-    def __init__(self): self.calls, self.up = [], set()
-    def available(self): return True
-    def ensure(self, pr, cwd, command, kind):
-        name = sessions.session_name(pr, kind); started = name not in self.up
-        self.up.add(name); self.calls.append(('ensure', cwd, command)); return name, started
-    def restart(self, pr, cwd, command, kind):
-        name = sessions.session_name(pr, kind); self.up.add(name)
-        self.calls.append(('restart', cwd, command)); return name
-e = Engine()
-first = actions.work.start_ask(home, engine=e)
-cid = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
-print('first', first.command[0], first.message, e.calls[-1][1] == home)
-cmd = e.calls[-1][2]
-print('briefed', f'--append-system-prompt-file {actions.claude.brief_file(actions.claude.ASK_BRIEF)}' in cmd, cid in cmd)
-transcript(cid)
-e.up.clear()
-again = actions.work.start_ask(home, engine=e)
-cmd = e.calls[-1][2]
-print('again', again.message, workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND) == cid,
-      f'--resume {cid}' in cmd, '--append-system-prompt-file' in cmd)
-print('open', actions.work.start_ask(home, engine=e).message)
-fresh = actions.work.start_ask(home, fresh=True, engine=e)
+fresh_cmd = actions.claude._claude_command(sessions.ASK_ID, sessions.ASK_KIND, home, fresh=True)[0]
 now = workflow.claude_id(sessions.ASK_ID, sessions.ASK_KIND)
-print('fresh', e.calls[-1][0], now != cid, cid in workflow.superseded_ids(sessions.ASK_ID, sessions.ASK_KIND))
 transcript(now)
-fresh_cmd = e.calls[-1][2]
 moved = actions.accounts.move_command(sessions.Session('rocket-ask', 'ask', 'ask', 1.0), home, home, None)
 print('moved', f'--resume {now}' in moved[0], '--append-system-prompt-file' in moved[0])
 class Pool(backends.PoolPolicy):
@@ -7391,19 +7365,7 @@ print('pr brief', f'--append-system-prompt-file {word}' in pr_line, 'they mean #
       f'--append-system-prompt-file {word}' in pr_moved[0],
       f'-c \"developer_instructions=\$(cat {word})\"' in codex_line,
       actions.claude._brief('work', 'a1b2c3') is None)
-class NoZmx(Engine):
-    def available(self): return False
-    def exists(self, name): return False
-class NoDriver:
-    def running(self, name): return None
-    def rejoining(self, name): return False
-try:
-    actions.work.start_ask(home, engine=NoZmx(), drivers=NoDriver())
-except actions.common.ActionError as exc:
-    print('no zmx', exc)
 " 2>&1)
-[ "$(echo "$OUT" | sed -n 1p)" = "first rocket-ask chat session started True" ] \
-    && pass "Chat starts its session in the main checkout" || fail "ask start: $OUT"
 echo "$OUT" | contains -x "named True True True" \
     && pass "Chat starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
@@ -7413,21 +7375,10 @@ echo "$OUT" | contains -x "pr brief True True True True True" \
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
     || fail "trunk-red relaunch: $OUT"
-[ "$(echo "$OUT" | sed -n 2p)" = "briefed True True" ] \
-    && pass "briefed from its file, on a conversation id the board remembers" || fail "ask brief: $OUT"
-[ "$(echo "$OUT" | sed -n 3p)" = "again chat session started True True True" ] \
-    && pass "brought back after it stopped, it resumes the same conversation, still briefed" || fail "ask again: $OUT"
-[ "$(echo "$OUT" | sed -n 4p)" = "open chat session open" ] \
-    && pass "and pressing it while it runs only opens it" || fail "ask open: $OUT"
-[ "$(echo "$OUT" | sed -n 5p)" = "fresh restart True True" ] \
-    && pass "a fresh chat replaces it, and the old conversation stays recorded" || fail "ask fresh: $OUT"
-[ "$(echo "$OUT" | sed -n 6p)" = "moved True True" ] \
+[ "$(echo "$OUT" | sed -n 1p)" = "moved True True" ] \
     && pass "a move to another account resumes it and keeps the brief" || fail "ask move: $OUT"
-[ "$(echo "$OUT" | sed -n 7p)" = "reaped ['rocket-pr-7']" ] \
+[ "$(echo "$OUT" | sed -n 2p)" = "reaped ['rocket-pr-7']" ] \
     && pass "and no closed-PR or idle reap ever takes it" || fail "ask reap: $OUT"
-echo "$OUT" | contains -x "no zmx zmx is not installed, so the board cannot hold sessions" \
-    && pass "without zmx, Chat in the terminal view says zmx is not installed" \
-    || fail "ask without zmx: $OUT"
 
 # A terminal cuts a typed line past 1024 bytes, so the brief rides as a file.
 OUT=$(HOME=/Users/someone PYTHONPATH="$BOARD" python3 -c "

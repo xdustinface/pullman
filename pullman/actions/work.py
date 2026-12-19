@@ -1,4 +1,4 @@
-"""Tasks started from a prompt: todos, the backlog, chat, the coordinator and the trunk-red lead."""
+"""Tasks started from a prompt: todos, the backlog, the coordinator and the trunk-red lead."""
 
 from __future__ import annotations
 
@@ -36,7 +36,6 @@ from .claude import (
 )
 from .common import ActionError, ActionResult
 from .pr_sessions import (
-    _open_in_driver,
     keep_settings,
     opens_in_driver,
     park_sessions,
@@ -322,61 +321,6 @@ def start_trunk_red_lead(repo_root: Path, prompt: str, engine: object | None = N
     except sessions.SessionError as exc:
         raise ActionError(f"the trunk-red lead could not be started: {exc}", 409) from exc
     return name
-
-
-def start_ask(
-    repo_root: Path,
-    fresh: bool = False,
-    engine: object | None = None,
-    drivers=None,
-    *,
-    question_log: bool = False,
-) -> ActionResult:
-    """Opens the chat session in the main checkout, starting it when it is not running.
-
-    One conversation is resumed for every question. `fresh` replaces it, and the
-    old one stays recorded as superseded. A running ask stays in the view it runs in,
-    and the question log requests a driver for new conversations.
-    """
-    engine = engine if engine is not None else backends.current()
-    name = sessions.fixed_name(sessions.ASK_KIND)
-    if account_moves.is_moving(name):
-        raise ActionError("the chat session is restarting, try again shortly", 409)
-    home = todos.main_checkout(repo_root)
-    brief = _brief(sessions.ASK_KIND)
-    driven = opens_in_driver(name, fresh, engine, drivers, require_driver=question_log)
-    try:
-        if driven:
-            started = fresh or drivers.running(name) is None
-            if started:
-                launch = plan_launch(sessions.ASK_ID, sessions.ASK_KIND, home, fresh, brief=brief)
-                launch = launch if fresh else keep_settings(launch, drivers)
-                _open_in_driver(name, launch, None, None, engine, drivers)
-        else:
-            refuse_without_terminals(engine)
-            command, where = _claude_command(
-                sessions.ASK_ID, sessions.ASK_KIND, home, fresh=fresh, brief=brief
-            )
-            if fresh:
-                if drivers is not None:
-                    drivers.end(name)
-                name = engine.restart(sessions.ASK_ID, where, command, sessions.ASK_KIND)
-                started = True
-            else:
-                name, started = engine.ensure(sessions.ASK_ID, where, command, sessions.ASK_KIND)
-            if started:
-                mark_fresh(name)
-    except (sessions.SessionError, AgentError) as exc:
-        raise ActionError(f"the chat session could not be started: {exc}", 409) from exc
-    if fresh and driven:
-        message = "fresh chat started"
-    elif fresh:
-        message = "fresh chat started, /resume brings back the last one"
-    elif started:
-        message = "chat session started"
-    else:
-        message = "chat session open"
-    return ActionResult(True, 0, message, [name])
 
 
 def start_coordinator(
