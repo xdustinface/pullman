@@ -621,6 +621,16 @@ wait "$first"
 [ $? = 0 ] && [ "$second" = 0 ] && grep -c "restarting on" "$T/serve.log" | grep -qx 4 &&
     pass "two restarts at once both land, one after the other" ||
     fail "concurrent restarts: $(cat "$T/first.out") / $out / $(cat "$T/serve.log")"
+# The main checkout holds Pullman too, as in Pullman's own repo.
+cp "$BOARD/__main__.py" "$LOCAL/" && cp -R "$PKG" "$LOCAL/pullman"
+main="$(cd "$LOCAL" && pwd -P)"
+out="$(cd "$LOCAL" && pullman restart --from "$LOCAL" 2>&1)"
+[ $? = 0 ] && [ "$(lock_field home)" = "$main" ] && [ "$(lock_field launch_home)" = "$main" ] &&
+    pass "a restart from the main checkout makes it the launch code" ||
+    fail "restart --from the main checkout: $out, launch_home $(lock_field launch_home)"
+out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1 && pullman restart 2>&1)"
+[ $? = 0 ] && [ "$(lock_field home)" = "$main" ] && [ "$(lock_field launch_home)" = "$main" ] &&
+    pass "and a bare restart from a worktree goes back there" || fail "restart to the main checkout: $out"
 
 out="$(PYTHONPATH="$BOARD" python3 - "$T/run-good" 2>&1 <<'PY'
 import json, os, pathlib, subprocess, sys, time
@@ -670,6 +680,8 @@ line() { sed -n "$1p" <<<"$out"; }
 
 out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && ! kill -0 "$SERVER" 2>/dev/null && pass "stop ends it" || fail "stop: $out"
+# Or the board below would import this copy from its working directory.
+rm -rf "$LOCAL/pullman" "$LOCAL/__main__.py"
 began=$SECONDS
 out="$(cd "$LOCAL" && pullman restart 2>&1)"
 rc=$?

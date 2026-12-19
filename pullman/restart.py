@@ -219,6 +219,17 @@ def adopt() -> None:
             threading.Thread(target=_reap, args=(int(pid),), daemon=True).start()
 
 
+def settle(checkout: Path) -> None:
+    """Makes the running code the launch code when it is the repo's main `checkout`.
+
+    A board launched from a worktree could otherwise never leave it for good, since each
+    restart hands on the first launch.
+    """
+    global _launch, _launch_home
+    if home() == checkout.resolve():
+        _launch = _launch_home = None
+
+
 def _folder_of(launch: list[str] | None) -> Path | None:
     """Returns the folder holding the `pullman` package that `launch` runs, or None if unclear.
 

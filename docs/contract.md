@@ -161,7 +161,7 @@ A running board holds an exclusive `flock` on `board.lock` in its state director
 | `name` | string | The board's name |
 | `root` | string | The repo's main checkout, as an absolute resolved path |
 | `home` | string | The folder holding the `pullman` package the board runs, as an absolute resolved path. `pullman restart --from` changes it |
-| `launch_home` | string | The folder holding the `pullman` package the board was launched with, as an absolute resolved path. `pullman restart --from` leaves it. Absent for a board running an older Pullman |
+| `launch_home` | string | The folder holding the `pullman` package the board was launched with, as an absolute resolved path. `pullman restart --from` leaves it, except that the repo's main checkout becomes the new launch code. Absent for a board running an older Pullman |
 | `repo` | string | The repo's `org/repo` on GitHub. Absent for a board without `[github]` |
 
 The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content. `pullman locate --json` does this for you.
@@ -340,7 +340,7 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 pullman restart [--from <worktree>]
 ```
 
-Restarts the running board in place, so it keeps its process, its URL and its token. With `--from`, the board runs the Pullman in that worktree of its own repo, which must hold `pullman/restart.py`. Without it, the board goes back to the code it was launched with. It waits up to 60 seconds for the board to serve again. A board in the middle of another restart is waited for first.
+Restarts the running board in place, so it keeps its process, its URL and its token. With `--from`, the board runs the Pullman in that worktree of its own repo, which must hold `pullman/restart.py`. Without it, the board goes back to the code it was launched with. Restarting from the repo's main checkout counts as a new launch, so the board goes back there from then on. It waits up to 60 seconds for the board to serve again. A board in the middle of another restart is waited for first.
 
 | Exit | Meaning |
 |------|---------|
