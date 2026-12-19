@@ -105,6 +105,7 @@ async function showSaved(host, rest, kind) {
   }
   mountAgentView(host, { session: found.session, agent: found.agent, model: found.model || "", mode: found.mode,
     models: agentModels(found.agent, found.model), events: found.events, rest });
+  agentShowLatest();
   return true;
 }
 

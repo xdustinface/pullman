@@ -443,20 +443,23 @@ v = mount("claude", [
   E("state", { state: "working" })]);
 const LINE = '<button class="agline';
 const RUN = '<div class="agbtw';
-check("turns the reader had no part in fold into one dashed line saying how many, with what started them as its tip",
-  text(past()) === `› 2 turns on its own ${fmtClock(8000)} to ${fmtClock(8901)}` && past().includes('title="1 background task · 1 wake-up"')
-  && (past().split(RUN).length - 1) === 1 && !past().includes(LINE) && !past().includes('class="agturn'), past());
+const count = (html, what) => html.split(what).length - 1;
+// When a fold starts and ends, as its line writes it.
+const spanned = (from, to) => fmtClock(from) + (fmtClock(from) === fmtClock(to) ? "" : ` to ${fmtClock(to)}`);
+check("the last report of turns the reader had no part in reads like an answer, under one dashed line for the turn before it",
+  text(past()) === `› 1 earlier report ${spanned(8000, 8004)} Claude ${fmtClock(8901)} Noted. › The whole turn · 0 tools · 1.0s`
+  && past().includes('title="1 background task"') && count(past(), RUN) === 1 && !past().includes(LINE) && !past().includes('class="agturn'), past());
 agentAct("fold", { key: "run:k", open: "0" });
-check("an opened run shows a line per turn: when, what started it and what the agent reported",
-  /class="agline"[^>]*data-key="k"[^]*<span class="why">Task<\/span><span class="res">Pushed\.<\/span>/.test(past())
-  && /class="agline"[^>]*data-key="q"[^]*<span class="why">Woke up<\/span><span class="res">Noted\.<\/span>/.test(past()), past());
-agentAct("fold", { key: "k", open: "0" });
-agentAct("fold", { key: "q", open: "0" });
+check("one press on that line shows the earlier report as text, on the rail",
+  text(past()).includes(`Claude ${fmtClock(8004)} Pushed. › The whole turn · 0 tools · 4.0s Claude ${fmtClock(8901)} Noted.`) && count(past(), 'class="agrow rep"') === 2
+  && !past().includes(LINE), past());
+whole("k");
+whole("q");
 check("a turn a background task started names the task's notice as its prompt",
   past().includes('<span class="ask">Background task: Monitor event: &quot;push&quot;: <code>PUSH-EXIT=0</code></span>'), past());
 check("a turn started with no notice says the agent started it", text(past()).includes("Claude started this turn on its own."), past());
 agentAct("fold", { key: "k", open: "1" });
-check("closing such a turn brings its line back", /class="agline"[^>]*data-key="k"/.test(past()) && /class="agturn open"/.test(past()), past());
+check("closing such a turn leaves its report", text(past()).includes("Pushed. › The whole turn") && count(past(), 'class="agturn open"') === 1, past());
 check("a notice that arrives during a turn shows as the task's own row",
   /class="agrow user peer"><span class="at"><span><b>Task<\/b>/.test(open())
   && open().includes('<div class="from"><b>Background task</b><span>sent while it worked</span></div><div class="txt">Agent &quot;&lt;scan&gt;&quot; completed</div>'), open());
@@ -475,7 +478,6 @@ const woke = (id, at, report, more = {}) => [
 ];
 const asked = (id, at, words) => [E("turn.start", { turn: id, at }), E("message", { turn: id, item: `u${id}`, role: "user", text: words, at }),
   said(id, `r${id}`, "Done.", at + 1), E("turn.end", { turn: id, status: "completed", at: at + 2 })];
-const count = (html, what) => html.split(what).length - 1;
 SEQ = 0;
 v = mount("claude", [
   ...asked("u", 10000, "Watch it"),
@@ -485,34 +487,52 @@ v = mount("claude", [
   ...woke("w4", 10400, "- Uploaded `v1`.\nMore below.", { notice: 'Background command "Upload <b>" completed (exit code 0)' }),
   ...woke("w5", 10500, "No change!"),
   E("state", { state: "idle" })]);
-check("the run that reaches the newest turn sits under your last message and says what the agent last reported",
+const w4 = `Claude ${fmtClock(10402)} Uploaded v1 . More below. › The whole turn · 1 tool · 3.0s · $0.10`;
+check("checks that found nothing new never stand as the last report, and fold to a faint line on either side of it",
   !past() && text(open()) === `You ${fmtClock(10000)} Watch it Claude ${fmtClock(10001)} Done. › The whole turn · 0 tools · 2.0s`
-    + ` › 5 turns on its own · latest: No change! ${fmtClock(10100)} to ${fmtClock(10503)}` && !open().includes(LINE), text(open()));
-check("a run's tip adds up what started its turns, its tools and what they cost", open().includes('title="4 wake-ups · 1 finished command · 5 tools · $0.40"'), open());
+    + ` › 3 checks found nothing new ${spanned(10100, 10303)} ${w4} › 1 check found nothing new ${spanned(10500, 10503)}`
+  && count(open(), 'class="agbtwh quiet"') === 2 && !open().includes(LINE), text(open()));
+check("a fold's tip adds up what started its turns, its tools and what they cost", open().includes('title="3 wake-ups · 3 tools · $0.20"'), open());
 agentAct("fold", { key: "run:w1", open: "0" });
-agentAct("fold", { key: "same:w1", open: "0" });
-check("a line leads with the task's name, escaped, and shows the report's first line without its list mark",
-  open().includes('<span class="why">Command</span><span class="res"><span class="of">Upload &lt;b&gt;:</span> Uploaded <code>v1</code>.</span>')
-  && !open().includes("Upload <b>") && !text(open()).includes("More below"), open());
-check("a line carries no handler of its own", !/\son\w+=/.test(open()), open());
-agentAct("fold", { key: "same:w1", open: "1" });
-check("an opened run folds turns in a row that open with the same sentence, whatever its case or emphasis",
-  count(open(), 'class="agline same"') === 1 && !text(open()).includes("latest:")
+check("an opened fold lists its turns, and those in a row that open with the same sentence as one, whatever its case or emphasis",
+  count(open(), 'class="agline same"') === 1
   && text(open()).includes(`3 times No change. until ${fmtClock(10300)} 3 tools · $0.20`) && !text(open()).includes("Builds compile"), text(open()));
-check("a turn that reports the same alone keeps its own line", /data-key="w5"[^]*<span class="res">No change!<\/span>/.test(open()), open());
 agentAct("fold", { key: "same:w1", open: "0" });
-check("the folded turns open to a line each", text(open()).includes("No change. Builds compile.") && count(open(), LINE) === 6, text(open()));
+check("the folded turns open to a line each", text(open()).includes("No change. Builds compile.") && count(open(), LINE) === 4, text(open()));
+check("a line carries no handler of its own", !/\son\w+=/.test(open()), open());
 agentEvents(woke("w6", 10600, "No change!"));
-check("what the reader opened stays open as another turn joins the run",
-  text(open()).includes("6 turns on its own") && text(open()).includes("No change. Builds compile.")
-  && text(open()).includes(`2 times No change! until ${fmtClock(10600)}`), text(open()));
+check("what the reader opened stays open as another turn joins",
+  text(open()).includes(`${w4} › 2 checks found nothing new`) && text(open()).includes("No change. Builds compile."), text(open()));
 agentEvents([E("turn.start", { turn: "w7", at: 10700 })]);
-check("a turn that has only begun leaves the run above it as it was",
-  text(open()).includes("6 turns on its own") && text(open()).includes("No change. Builds compile.") && /class="agbtw open"[^]*class="agturn cur open bare"/.test(open()), text(open()));
+check("a turn that has only begun leaves what is above it as it was",
+  text(open()).includes("2 checks found nothing new") && text(open()).includes("No change. Builds compile.") && /class="agbtw open"[^]*class="agturn cur open bare"/.test(open()), text(open()));
 agentEvents([E("tool.start", { turn: "w7", item: "cw7", kind: "command", title: "check w7", at: 10701 })]);
-check("a running turn nobody sent is the run's last entry, drawn open",
-  count(open(), RUN) === 1 && text(open()).includes("7 turns on its own")
+check("a running turn nobody sent is the last entry, drawn open, and the last report stays",
+  text(open()).includes(w4) && text(open()).includes("2 checks found nothing new")
   && /class="agturn cur open"[^]*Claude started this turn on its own\./.test(open()) && open().includes(`<span class="mono">to now</span>`), open());
+agentEvents([said("w7", "rw7", "Both builds are out.", 10702), E("turn.end", { turn: "w7", status: "completed", at: 10703 })]);
+check("a new report takes the last one's place, which joins the earlier ones",
+  text(open()).includes(`Done. › The whole turn · 0 tools · 2.0s › 1 earlier report ${spanned(10100, 10603)}`)
+  && text(open()).endsWith(`Claude ${fmtClock(10702)} Both builds are out. › The whole turn · 1 tool · 3.0s`) && count(open(), 'class="agbtwh') === 3, text(open()));
+check("the opened fold keeps the checks between two reports as faint lines", count(open(), 'class="agbtwh quiet"') === 2 && text(open()).includes(w4), text(open()));
+
+// Which reports hold news. The rest fold to the faint line, with what each of them was.
+for (const [words, quiet, tools] of [
+  ["No change. Both builds still run.", true], ["Nothing new since the last look.", true], ["Nothing has changed.", true], ["Nothing to report.", true],
+  ["No response requested.", true], ["**No change** on `main`.", true, 2],
+  ["No changes since the last check.", true], ["- No change.", true], ["## Nothing new", true],
+  ["That was the old watcher, already stopped.", true], ["The watch expired, so I restarted it.", true], ["That notice is from a leftover timer.", true],
+  ["That watcher now reports the failed job too.", false, 1],
+  ["The iOS test build succeeded.", false], ["The first review agrees with the plan.", false], ["Nothing beats a green run. All 12 jobs passed.", false],
+  ["The gate is green. The old watch expired too.", false], ["No change. Should I keep watching?", false],
+  ["No change to the gate, but two jobs failed.", false], ["No change. Both builds still run, but slowly.", true], [`No change in the gate. ${"The review found a bug. ".repeat(20)}`, false]]) {
+  SEQ = 0;
+  v = mount("claude", [...asked("u", 15000, "Watch it"), E("turn.start", { turn: "q1", at: 15100 }),
+    ...Array.from({ length: tools || 0 }, (_, i) => step("q1", `sq${i}`, "make", 15101 + i)).flat(), said("q1", "rq1", words, 15200),
+    E("turn.end", { turn: "q1", status: "completed", at: 15201 })]);
+  check(`${quiet ? "no news" : "news"}: ${words.slice(0, 60)}`, text(open()).endsWith(`1 check found nothing new ${spanned(15100, 15201)}`) === quiet
+    && (count(open(), 'class="agrow rep"') === 1) === quiet, text(open()));
+}
 
 // What has to stay in sight does, and what stopped short says so.
 SEQ = 0;
@@ -527,13 +547,18 @@ v = mount("claude", [
   E("turn.start", { turn: "y", at: 20600 }), E("message", { turn: "y", item: "uy", role: "user", text: "ok", at: 20600 }),
   E("state", { state: "waiting_approval" })]);
 check("a folded run keeps the turn that waits on the reader in sight, with its request",
-  text(past()).includes("› 5 turns on its own · 1 failed") && past().includes('title="5 wake-ups · 5 tools · $0.50"')
-  && /class="agbtw">[^]*class="agturn open"[^]*data-agact="approve"/.test(past()) && !past().includes(LINE), past());
-agentAct("fold", { key: "run:a1", open: "0" });
+  text(past()).includes(`› 1 earlier report ${spanned(20100, 20203)}`) && past().includes('title="2 wake-ups · 2 tools · $0.20"')
+  && /class="agbtw">[^]*class="agturn open"[^]*data-agact="approve"[^]*class="agrow rep"/.test(past()) && !past().includes(LINE), past());
+check("a turn that failed or said nothing is never the last report, and the line after it counts both",
+  text(past()).endsWith(`Claude ${fmtClock(20302)} Fine. › The whole turn · 1 tool · 3.0s · $0.10 › 1 turn without a report · 1 turn failed ${spanned(20400, 20503)}`)
+  && past().includes('<span class="bad">1 turn failed</span>'), text(past()));
+agentAct("fold", { key: "quiet:a4", open: "0" });
 check("a turn that failed says so on its line, in the colour of a failure",
   /class="agline bad"[^>]*data-key="a4"[^]*<span class="res">Failed: rate limited<\/span>/.test(past()), past());
 check("a turn without a report says so", /data-key="a5"[^]*<span class="res">No report\.<\/span>/.test(past()), past());
-check("the turn in sight keeps the same reports around it apart", !past().includes("agline same"), past());
+agentAct("fold", { key: "run:a1", open: "0" });
+check("the opened fold shows the turn in sight once, after the report before it",
+  count(past(), 'class="agturn') === 1 && /Fine\.[^]*data-agact="approve"[^]*Fine\./.test(past()), past());
 
 // A background agent asks between turns, so its request names no turn and lands in the last one.
 SEQ = 0;
@@ -546,7 +571,8 @@ v = mount("claude", [
 check("a request made between turns is in sight, though the turn that holds it has ended",
   /class="agturn cur open"[^]*data-agact="approve"/.test(open()), open());
 agentEvents([E("approval.resolved", { request: "r3", decision: "accept" }), E("state", { state: "idle" })]);
-check("the turn folds back behind the run's line once the request is answered", !open().includes('class="agturn') && text(open()).includes("2 turns on its own · latest: Fine."), open());
+check("the turn's report takes its place once the request is answered", !open().includes('class="agturn')
+  && text(open()).endsWith(`› 1 earlier report ${spanned(25100, 25103)} Claude ${fmtClock(25202)} Fine. › The whole turn · 1 tool · 3.0s · $0.10`), open());
 
 // The driver logs why the session died as a notice between turns, which lands in the last one.
 SEQ = 0;
@@ -557,12 +583,8 @@ v = mount("claude", [
   E("notice", { level: "error", text: "lost the connection", at: 26300 }),
   E("state", { state: "exited" })]);
 const died = html => count(html, 'class="agquiet error"') === 1 && text(html).includes("lost the connection");
-check("an error logged in a turn nobody sent shows under the run's closed line",
-  /class="agbtw">[^]*class="agquiet error"/.test(open()) && !open().includes(LINE) && died(open()), open());
-agentAct("fold", { key: "run:d1", open: "0" });
-check("the opened run shows it once, under its turn's own line",
-  count(open(), LINE) === 2 && !open().includes("agline same") && /data-key="d2"[^]*class="agquiet error"/.test(open()) && died(open()), open());
-agentAct("fold", { key: "d2", open: "0" });
+check("an error logged in a turn nobody sent shows once under its report", /Fine\.[^]*class="agquiet error"/.test(open()) && !open().includes(LINE) && died(open()), open());
+whole("d2");
 check("the opened turn shows it once, inside its card", /class="agturn cur open"[^]*class="agquiet error"/.test(open()) && died(open()), open());
 
 // A message from another session is none of the reader's, so its turn joins the run and keeps its card there.
@@ -575,10 +597,11 @@ v = mount("claude", [
   ...woke("p3", 30200, "Two."),
   ...asked("p4", 30300, "thanks")]);
 check("a turn another session sent joins the run, which counts it apart",
-  count(past(), RUN) === 1 && text(past()) === `› 2 turns on its own · 1 message from another session ${fmtClock(30000)} to ${fmtClock(30203)}`
-  && past().includes('title="2 wake-ups · 2 tools · $0.20"'), past());
+  text(past()) === `› 2 earlier reports · 1 message from another session ${spanned(30000, 30102)} Claude ${fmtClock(30202)} Two. › The whole turn · 1 tool · 3.0s · $0.10`
+  && past().includes('title="1 wake-up · 1 tool · $0.10"'), past());
 agentAct("fold", { key: "run:p1", open: "0" });
-check("the opened run keeps the other session's turn as a card between the lines", count(past(), LINE) === 2 && text(past()).includes("lead: status?"), past());
+whole("p2");
+check("its report keeps the other session's message behind the link", text(past()).includes("All good. › Hide the turn") && text(past()).includes("lead: status?"), past());
 
 // What Pullman sends a session itself is nobody's typing, so it is never the reader's.
 SEQ = 0;
@@ -589,10 +612,10 @@ v = mount("claude", [
   E("message", { turn: "e2", item: "ue2", role: "user", text: NUDGE, at: 35600 }),
   E("message", { turn: "e2", item: "ue3", role: "user", text: "The question or approval you last waited on is no longer open, and the user never answered it.", at: 35601 }),
   said("e2", "re2", "Back at it.", 35602), E("turn.end", { turn: "e2", status: "completed", at: 35603 })]);
-check("a turn Pullman started is none of the reader's, so it folds into the run",
-  text(open()) === `You ${fmtClock(35000)} Go on Claude ${fmtClock(35001)} Done. › The whole turn · 0 tools · 2.0s › 1 turn on its own · latest: Back at it. ${fmtClock(35600)} to ${fmtClock(35603)}`,
+check("a turn Pullman started is none of the reader's, so only its report shows",
+  text(open()) === `You ${fmtClock(35000)} Go on Claude ${fmtClock(35001)} Done. › The whole turn · 0 tools · 2.0s Claude ${fmtClock(35602)} Back at it. › The whole turn · 0 tools · 3.0s`,
   text(open()));
-agentAct("fold", { key: "run:e2", open: "0" });
+whole("e2");
 check("a message Pullman sent itself names Pullman, on the turn's line and on the rail",
   text(open()).includes("Pullman: Your last turn stopped on an error: rate limited.") && text(open()).includes("Pullman 09:53 Pullman sent while it worked The question or approval"),
   text(open()));
@@ -615,16 +638,17 @@ check("showing a step opens the run, the folded turns and the turn it sits in",
 SEQ = 0;
 v = mount("claude", [...asked("u", 60000, "Watch it"), ...Array.from({ length: 300 }, (_, i) => woke(`m${i}`, 60100 + i * 10, `Update ${i}.`)).flat(),
   ...asked("y", 70000, "thanks"), ...asked("y2", 70100, "bye")]);
-check("a long run draws as its one line, with no turn built behind it",
-  count(past(), RUN) === 1 && !past().includes(LINE) && !inCard(past()) && text(past()).includes("› 300 turns on its own") && past().includes('title="300 wake-ups · 300 tools · $30.00"'),
+check("a long run draws as its one line and the last report, with no turn built behind it",
+  count(past(), RUN) === 1 && !past().includes(LINE) && !inCard(past()) && text(past()).includes("› 299 earlier reports") && text(past()).includes("Update 299.")
+  && !text(past()).includes("Update 298.") && past().includes('title="299 wake-ups · 299 tools · $29.90"'),
   text(past()).slice(0, 300));
 
 location.search = "?fixture=1&watch=1";
 mountAgentView(el("pv-term"), makeAgentFixture("claude"));
-check("the fixture's watch folds into three runs between your messages, one of them sent while a turn Claude started ran",
-  count(all(), RUN) === 3 && text(past()).includes("› 11 turns on its own") && text(past()).includes("› 5 turns on its own · 1 message from another session")
+check("the fixture's watch shows the last news between your messages, with what came before and after it folded",
+  count(all(), RUN) === 5 && text(past()).includes("Both iOS tests that failed in the full run pass when run alone") && text(past()).includes("› 1 earlier report · 1 message from another session")
   && text(open()).includes("sent while it worked dont give the build to the testers before i say so Claude")
-  && text(open()).includes("› 8 turns on its own · 1 failed · latest: No change. Both builds are out") && !all().includes(LINE), text(all()));
+  && /› 2 earlier reports · 1 turn failed [^›]* Claude [^›]* iOS 65 is uploaded to TestFlight[^›]*› The whole turn[^›]*› 4 checks found nothing new/.test(text(open())) && !all().includes(LINE), text(all()));
 location.search = "?fixture=1";
 
 // --- your messages and the answers to them ----------------------------------------
@@ -654,7 +678,7 @@ check("a message you sent into a turn nobody typed is on the rail with the repor
 check("an error the turn logged shows under the answer, and its other notices stay behind the link",
   /Yes, fine\.[^]*class="agquiet error"[^]*lost the connection/.test(past()) && !past().includes("retrying"), past());
 check("the turn you wrote into is in no run, so each run counts only what is around it",
-  count(past(), RUN) === 2 && text(past()).includes("› 1 turn on its own") && text(past()).includes("› 1 turn on its own · 1 failed"), text(past()));
+  count(past(), RUN) === 2 && text(past()).includes("› 1 check found nothing new") && text(past()).includes("› 1 turn failed"), text(past()));
 check("an answer older than your last two is cut short and offers the rest",
   /class="agrep cut"[^]*data-key="ans:ry1" data-open="0">Show all<\/button>/.test(past()) && !text(past()).includes("The end.")
   && count(all(), 'class="agrep cut"') === 1 && count(all(), "Show all") === 1, past());
@@ -678,7 +702,8 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
   const tx = el("agv-tx"), find = tx.querySelectorAll, rect = tx.getBoundingClientRect, was = tx.scrollTop, height = tx.scrollHeight;
   let scrolled = 0;
   const landed = [];
-  const fake = (msg, y) => ({ dataset: { msg }, closest: sel => (msg === "inner" ? {} : null), getBoundingClientRect: () => ({ top: y - scrolled }),
+  const fake = (msg, y) => ({ dataset: { msg }, closest: sel => (msg === "inner" ? {} : null),
+    matches: sel => sel === (["rep", "inner"].includes(msg) ? ".agrow.rep" : ".um[data-msg]"), getBoundingClientRect: () => ({ top: y - scrolled }),
     classList: { remove() {}, add: name => landed.push(`${msg}:${name}`) }, offsetWidth: 0 });
   const laid = [fake("uy1", 100), fake("inner", 150), fake("um", 400), fake("uy2", 700), fake("uy3", 900)];
   tx.querySelectorAll = () => laid;
@@ -750,6 +775,32 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
   check("leaving the rail lights only the message the history is at", v.here === "uy3" && v.over === null, lit());
   delete marks.contains;
   delete rail.contains;
+  // A row of the history `y` down, whose top the view's edge cuts off at the history's end or not.
+  const opens = (y, state, ...after) => {
+    const rows = [fake("uy1", 50), fake("rep", y), ...after];
+    tx.querySelectorAll = sel => rows.filter(r => sel.split(", ").some(r.matches));
+    Object.defineProperty(tx, "scrollTop", { configurable: true, get: () => scrolled, set: top => { scrolled = Math.min(top, 4400); } });
+    AGENT_VIEW.m.state = state;
+    agentShowLatest();
+    return scrolled;
+  };
+  const stood = AGENT_VIEW.m.state, lead = AGENT_JUMP_TOP + AGENT_REPORT_LEAD;
+  check("a session opens at the first line of a last report too long to show whole, past a copy inside a turn's card",
+    opens(3000, "idle") === 3000 - lead && opens(3000, "idle", fake("inner", 4990)) === 3000 - lead, scrolled);
+  check("it opens at its end when the report fits, or while a turn runs", opens(4600, "idle") === 4400 && opens(3000, "working") === 4400, scrolled);
+  check("it opens at its end when your last message came after the report", opens(3000, "idle", fake("uy3", 3500)) === 4400, scrolled);
+  for (const [what, top, ...events] of [
+    ["at its end when a newer turn failed", 4400, ...woke("e2", 80900, "API down", { status: "failed", error: "API down" })],
+    ["at its end when a newer turn was interrupted", 4400, ...woke("e4", 81100, "Checking.", { status: "interrupted" })],
+    ["at its end when an error came after the report", 4400, E("notice", { level: "error", text: "lost the connection" })],
+    ["at the report when only quiet checks follow", 3000 - lead, ...woke("e7", 81400, "No change.")],
+    ["at its end when starting the agent again failed", 4400, E("state", { state: "exited" }), E("notice", { level: "error", text: "could not start" })]]) {
+    // Each case starts with a new report, so what went wrong in the one before is older than it.
+    const turn = `rep${SEQ}`;
+    agentEvents([...woke(turn, 80800, big), ...events].map(ev => Object.assign(ev, { seq: ++SEQ })));
+    check(`it opens ${what}`, opens(3000, "idle") === top, scrolled);
+  }
+  AGENT_VIEW.m.state = stood;
   tx.querySelectorAll = find;
   tx.getBoundingClientRect = rect;
   delete tx.scrollTop;
@@ -813,15 +864,16 @@ check("a failed turn gives its error once, in the colour of a failure",
   text(open()) === `You ${fmtClock(83000)} Go › The whole turn · 1 tool · 1m 11s Failed: API down` && open().includes('<span class="bad">Failed: API down</span>'), text(open()));
 check("one message of yours is nothing to jump between", el("agv-jump").hidden && !jump(), jump());
 
-// A session nobody typed into has no messages to hang the rest between, so its run starts open.
+// A session nobody typed into shows its last report too.
 SEQ = 0;
 v = mount("claude", [
   E("turn.start", { turn: "p1", at: 84000 }),
   E("message", { turn: "p1", item: "up1", role: "user", text: '<cross-session-message from="x" from-name="lead">status?</cross-session-message>', at: 84000 }),
   said("p1", "rp1", "All good.", 84001), E("turn.end", { turn: "p1", status: "completed", at: 84002 }),
   ...woke("p2", 84100, "One."), ...woke("p3", 84200, "Two.")]);
-check("a session without a message of yours starts with its run open and no rail",
-  /^<div class="agbtw open">/.test(open()) && !past() && count(open(), LINE) === 2 && text(open()).includes("lead: status?") && el("agv-jump").hidden, open());
+check("a session without a message of yours shows its last report whole, under the fold",
+  text(open()) === `› 2 earlier reports · 1 message from another session ${spanned(84000, 84103)} Claude ${fmtClock(84202)} Two. › The whole turn · 1 tool · 3.0s · $0.10`
+  && !past() && !open().includes(LINE) && el("agv-jump").hidden, open());
 
 // --- a turn read back from history ----------------------------------------------
 SEQ = 0;
@@ -2216,7 +2268,12 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     ["turn.end", { turn: "t1", status: "completed" }], ["state", { state: "exited" }]];
   SEQ = 0;
   saved = { agent: "claude", session: "rocket-pr-431", model: "claude-opus-5-5", mode: {}, events: told.map(([type, f]) => E(type, f)) };
+  const showLatest = agentShowLatest;
+  let opened = null;
+  agentShowLatest = () => { opened = text(open()); showLatest(); };
   await shut();
+  agentShowLatest = showLatest;
+  check("a saved conversation opens at its last report too", !!opened && opened.includes("The timer starts too late."), opened);
   check("the newest saved conversation is asked for, and nothing is started",
     asked.some(u => u.includes("/api/saved?") && u.includes("kind=main") && !u.includes("cols")) && !started, asked);
   check("an old conversation shows in full, marked as not running",
