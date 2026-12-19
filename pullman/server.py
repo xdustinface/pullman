@@ -442,7 +442,13 @@ class BoardHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         """Logs nothing, since every poll would be logged."""
 
-    def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
+    def _send(
+        self,
+        status: int,
+        body: bytes | memoryview,
+        content_type: str,
+        extra: dict | None = None,
+    ) -> None:
         # Before the reply, because the page polls as soon as it has one. Keys typed into a
         # terminal change nothing a snapshot shows.
         if self.command == "POST" and not self.path.startswith("/api/term/"):
@@ -1596,7 +1602,7 @@ in <code>{path}</code>.</p></main>
                 status, part = HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE, b""
                 headers["Content-Range"] = f"bytes */{len(data)}"
             else:
-                status, part = HTTPStatus.PARTIAL_CONTENT, data[start:end]
+                status, part = HTTPStatus.PARTIAL_CONTENT, memoryview(data)[start:end]
                 headers["Content-Range"] = f"bytes {start}-{end - 1}/{len(data)}"
         try:
             self._send(status, part, content_type, headers)
