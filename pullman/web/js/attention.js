@@ -244,7 +244,8 @@ function prStanding(pr) {
   const turn = [checks, ...own].find(s => s.tone === "bad" || s.tone === "warn");
   if (turn) return says(turn.tone, `${turn.label}: ${turn.word}`, esc(turn.detail));
   if (checks.tone === "run") return says("run", "Checks are running", esc(checks.detail));
-  if (review.tone === "warn") return says("warn", "Changed since its review", "Converge has to run again.", cv.at);
+  if (review.word === "stale") return says("warn", "Changed since its review", "Converge has to run again.", cv.at);
+  if (review.tone === "warn") return says("warn", `${review.label}: ${review.word}`, esc(review.detail));
   if (review.tone === "idle")
     return says("idle", pr.draft ? "Still a draft" : "Not reviewed yet",
       shown ? capitalised(shown.label.replace(" — ", ", ")) : "No converge has run on it.");
