@@ -669,9 +669,9 @@ check("the history's markup carries no inline handler", !/\son\w+=/.test(all()),
 const jump = () => el("agv-jump").innerHTML;
 check("the rail beside the history has a mark per message of yours, hollow for one sent while a turn ran",
   !el("agv-jump").hidden && [...jump().matchAll(/<button( class="mid")? data-agact="jump" data-msg="(\w+)" aria-label/g)].map(f => f[2] + (f[1] ? "*" : "")).join() === "uy1,um*,uy2,uy3", jump());
-check("its list names each message by its time and first line, escaped",
-  text(jump()).startsWith(`Your messages 4 ${fmtClock(80000)} First &lt;b&gt; ${fmtClock(80330)} is it ok? sent while a turn ran ${fmtClock(80600)} thanks`)
-  && !jump().includes("First <b>"), jump());
+check("its list shows each message and its time, escaped, with the rail's own mark beside it",
+  text(jump()).startsWith(`Your messages 4 First &lt;b&gt; ${fmtClock(80000)} is it ok? ${fmtClock(80330)} thanks ${fmtClock(80600)}`)
+  && /class="it mid" data-agact="jump" data-msg="um" title="Sent while a turn ran"><i><\/i>/.test(jump()) && !jump().includes("First <b>"), jump());
 check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
 {
   // The stand-in page lays nothing out, so the rows and where they sit are given.
@@ -699,12 +699,59 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
   scrolled = 0;
   agentAct("jump", { by: "-1" });
   check("above your first message the step up stays put", scrolled === 0, scrolled);
+  const lit = () => [v.here, v.over].join();
+  const seen = y => { scrolled = y; tx.listeners.scroll.forEach(fn => fn()); return v.here; };
+  check("the message the history is at is the one you jumped to or scrolled past, the first above it and the last at the end",
+    [0, 400 - AGENT_JUMP_TOP, 650, 5000].map(seen).join() === "uy1,um,um,uy3", v.here);
+  agentRender();
+  check("a redraw keeps it lit, on its mark and in the list",
+    count(jump(), 'class="here" data-agact="jump" data-msg="uy3"') === 1 && count(jump(), 'class="it here" data-agact="jump" data-msg="uy3"') === 1, jump());
+
+  const rail = el("agv-jump"), box = el("agv-jrows"), marks = el("agv-jmarks");
+  const over = (msg, inMarks, from, type = "mouseover") => {
+    marks.contains = () => inMarks;
+    rail.contains = node => node === "inside";
+    rail.listeners[type].forEach(fn => fn({ target: { closest: () => (msg ? { dataset: { msg } } : null) }, relatedTarget: from }));
+  };
+  box.children = ["uy1", "um", "uy2", "uy3"].map((msg, i) => ({ dataset: { msg }, offsetTop: i * 100, offsetHeight: 100 }));
+  Object.assign(box, { clientHeight: 200, scrollTop: 0 });
+  over(null, false, null);
+  check("the list opens at the message the history is at", box.scrollTop === 250, box.scrollTop);
+  over("uy1", true, "inside");
+  check("pointing at a mark lights its message and brings its row into sight", lit() === "uy3,uy1" && box.scrollTop === -50, [lit(), box.scrollTop]);
+  box.scrollTop = 100;
+  over("uy3", false, "inside");
+  check("pointing at a row lights its mark and leaves the list where it is", lit() === "uy3,uy3" && box.scrollTop === 100, [lit(), box.scrollTop]);
+  box.scrollTop = 0;
+  over("uy1", false, null, "focusin");
+  check("pressing a row focuses it from outside the rail and leaves the list where it is", lit() === "uy3,uy1" && box.scrollTop === 0, [lit(), box.scrollTop]);
+  rail.listeners.mouseleave.forEach(fn => fn());
+  check("leaving the rail lights only the message the history is at", v.here === "uy3" && v.over === null, lit());
+  delete marks.contains;
+  delete rail.contains;
   tx.querySelectorAll = find;
   tx.getBoundingClientRect = rect;
   delete tx.scrollTop;
   delete tx.scrollHeight;
   Object.assign(tx, { scrollTop: was, scrollHeight: height });
 }
+
+SEQ = 0;
+const SHOT = "/srv/state/rocket/drops/1797500002-a1b2c3d4/pasted-2026-12-19-130502.png";
+v = mount("claude", [...asked("f1", 81000, `${SHOT}\nlook at this`), ...asked("f2", 81100, `/check the log in /var/log/app/run.log ${SHOT}`)]);
+{
+  const listed = [...jump().matchAll(/<span class="tx">([^]*?)<\/span><span class="tm">/g)].map(found => found[1]);
+  const chip = `<span class="filechip" data-file="${SHOT}">`;
+  check("a file in a message is the same chip in the list as in the history, with the words after it",
+    listed[0].startsWith(chip) && text(listed[0]).endsWith("look at this") && text(listed[0]).includes("Screen shot 13:05") && onRail().includes(`data-file="${SHOT}"`), listed);
+  check("a skill is a token in the list, and a path that is no attached file is cut to its name",
+    listed[1].startsWith('<span class="skill">/check</span> the log in run.log ') && listed[1].includes(chip), listed);
+}
+
+SEQ = 0;
+v = mount("claude", [...asked("f3", 81200, "see #431 and [docs](https://example.com/a)"), ...asked("f4", 81300, "thanks")]);
+check("a mention and a link are plain words in the list, since its row is a button",
+  jump().includes('<span class="tx">see #431 and docs</span>') && !jump().includes("<a"), jump());
 
 // A running turn nobody sent, with a message of yours in it, keeps its work in sight.
 SEQ = 0;

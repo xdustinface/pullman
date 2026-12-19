@@ -25,6 +25,8 @@ CODEX_PREFIX = "codex:"
 # A Codex model as its catalog names it. Matched in full because it reaches `bash -lc`.
 CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 CODEX_ID_RE = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+# A skill's name and nothing else, so a path such as `/var/log/run.log` is none.
+SKILL_CALL_RE = re.compile(r"[/$][^\W_][\w:-]*(?!\S)")
 SHELL_DIR = Path(__file__).parent / "shell"
 
 
@@ -264,9 +266,9 @@ def skill_call(text: str, agent: str) -> str:
     """Returns `text` with a leading skill call written the way `agent` calls skills.
 
     Both agents read the same skills. Claude calls one as `/name` and Codex as `$name`. Text
-    that starts with neither is a plain prompt and is returned unchanged.
+    that starts with neither, or with a file's path, is a plain prompt and is returned unchanged.
     """
-    if len(text) < 2 or text[0] not in "/$" or not text[1].isalnum():
+    if not SKILL_CALL_RE.match(text):
         return text
     return ("$" if agent == CODEX else "/") + text[1:]
 
