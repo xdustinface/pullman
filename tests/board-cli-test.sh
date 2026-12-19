@@ -604,6 +604,8 @@ out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1)"
 [ $? = 0 ] && [ "$(lock_field home)" = "$(cd "$T/run-good" && pwd -P)" ] && [ "$(lock_field pid)" = "$SERVER" ] &&
     [ "$(lock_field url)" = "$url" ] && [ "$(lock_field started_at)" != "$started" ] &&
     pass "the board runs the worktree's code, with the same pid and URL" || fail "restart --from: $out"
+[ "$(lock_field launch_home)" = "$(cd "$BOARD" && pwd -P)" ] &&
+    pass "and its lock still names the code it was launched with" || fail "launch_home: $(lock_field launch_home)"
 contains "runs the Pullman in $(cd "$T/run-good" && pwd -P)" <<<"$out" && pass "and says what it runs" ||
     fail "restart did not say what it runs: $out"
 out="$(cd "$LOCAL" && pullman restart 2>&1)"
@@ -638,11 +640,12 @@ sys.argv = ["/x/pullman/__main__.py", "--port", "8800", "--config", "c.toml", "-
 sys.orig_argv = ["python3", "-X", "dev", "-m", "pullman", *sys.argv[1:]]
 print(restart.launch_prefix()[1:], restart.board_args(9000), restart.config_args())
 os.environ[restart.LAUNCH_ENV] = '["/bin/py", "/clone"]'
+os.environ[restart.LAUNCH_HOME_ENV] = "/clone"
 os.environ[restart.KEPT_TOKEN_ENV] = "kept"
 os.environ["PULLMAN_SESSION"] = "outer-pr-7"
 restart.adopt()
-print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.kept_token(),
-      restart.LAUNCH_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or "PULLMAN_SESSION" in os.environ)
+print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.launch_home(), restart.kept_token(),
+      restart.LAUNCH_ENV in os.environ or restart.LAUNCH_HOME_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or "PULLMAN_SESSION" in os.environ)
 PY
 )"
 line() { sed -n "$1p" <<<"$out"; }
@@ -651,8 +654,8 @@ line() { sed -n "$1p" <<<"$out"; }
 [ "$(line 2)" = "['-X', 'dev', '-m', 'pullman'] ['--config', 'c.toml', '--once', '--state-dir=/s', '--no-open', '--port', '9000'] ['--config', 'c.toml', '--state-dir=/s']" ] &&
     pass "the launch command keeps the interpreter's flags, the board's arguments its port, and the test run its config" ||
     fail "launch_prefix: $out"
-[ "$(line 3)" = "['/bin/py', '/clone'] True kept False" ] &&
-    pass "a restarted board keeps its launch command and token, and hands neither, nor the PULLMAN_SESSION it started in, to its children" ||
+[ "$(line 3)" = "['/bin/py', '/clone'] True /clone kept False" ] &&
+    pass "a restarted board keeps its launch command, launch folder and token, and hands neither, nor the PULLMAN_SESSION it started in, to its children" ||
     fail "launch: $out"
 
 out="$(cd "$LOCAL" && pullman stop 2>&1)"

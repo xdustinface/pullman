@@ -294,6 +294,7 @@ def _serve(board: Board, args: argparse.Namespace) -> int:
             board.cfg.name,
             todos.main_checkout(board.cfg.repo_root),
             home=restart.home(),
+            launch_home=restart.launch_home(),
             repo=board.cfg.github.repo if board.cfg.github else None,
         )
     except state.AlreadyRunning as exc:

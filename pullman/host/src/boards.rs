@@ -31,7 +31,7 @@ pub(crate) struct Board {
     pub(crate) root: Option<String>,
     /// Its `org/repo` on GitHub, which a stopped board cannot answer itself.
     pub(crate) repo: Option<String>,
-    /// The folder of the Pullman code it ran, which starts it again.
+    /// The folder of the Pullman code it was launched with, which starts it again.
     #[serde(skip)]
     pub(crate) home: Option<String>,
     #[serde(skip)]
@@ -69,6 +69,7 @@ struct Holder {
     root: Option<String>,
     repo: Option<String>,
     home: Option<String>,
+    launch_home: Option<String>,
     url: Option<String>,
     started_at: Option<f64>,
 }
@@ -172,7 +173,8 @@ pub(crate) fn read(dir: &Path) -> Option<Board> {
         name,
         root: holder.root,
         repo: holder.repo,
-        home: holder.home,
+        // `home` can be a pull request's worktree. An older board writes no `launch_home`.
+        home: holder.launch_home.or(holder.home),
         running: live.is_some(),
         live,
         started_at: holder.started_at,
@@ -278,11 +280,11 @@ mod tests {
         };
         write(
             "rocket",
-            r#"{"name":"rocket","root":"/src/rocket","repo":"acme/rocket","home":"/src/pullman","url":"http://127.0.0.1:8701/?t=tok"}"#,
+            r#"{"name":"rocket","root":"/src/rocket","repo":"acme/rocket","home":"/src/pullman/run-board","launch_home":"/src/pullman","url":"http://127.0.0.1:8701/?t=tok"}"#,
         );
         write(
             "manki",
-            r#"{"name":"manki","root":"/src/manki","url":"http://127.0.0.1:8702/?t=x"}"#,
+            r#"{"name":"manki","root":"/src/manki","home":"/src/older","url":"http://127.0.0.1:8702/?t=x"}"#,
         );
         write(".lanes", r#"{"name":"lanes"}"#);
         fs::create_dir_all(root.join("empty")).unwrap();
@@ -309,7 +311,12 @@ mod tests {
             boards[0].live, None,
             "a stopped board's old URL is never used"
         );
-        assert_eq!(boards[1].home.as_deref(), Some("/src/pullman"));
+        assert_eq!(
+            boards[1].home.as_deref(),
+            Some("/src/pullman"),
+            "a board moved to a worktree starts again from its launch code"
+        );
+        assert_eq!(boards[0].home.as_deref(), Some("/src/older"));
         assert_eq!(boards[1].repo.as_deref(), Some("acme/rocket"));
         assert_eq!(boards[0].repo, None);
         // Unlocked, not only closed: a process another test is spawning shares the open file

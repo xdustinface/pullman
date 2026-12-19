@@ -23,6 +23,8 @@ from .providers.worktrees import parse_worktree_list
 # The command the board was first launched with, as a JSON list, without its own
 # arguments. It survives each restart, so a board on a worktree can go back.
 LAUNCH_ENV = "PULLMAN_LAUNCH"
+# The folder of the code the board was first launched with, kept across each restart too.
+LAUNCH_HOME_ENV = "PULLMAN_LAUNCH_HOME"
 # The token of the board before its last restart, so its URL keeps working.
 KEPT_TOKEN_ENV = "PULLMAN_KEPT_TOKEN"  # noqa: S105 - a variable name, not a secret
 # The children of the board before its last restart, which only it can reap.
@@ -33,6 +35,7 @@ PREFLIGHT_SECONDS = 30.0
 # Taken out of the environment by `adopt`, so no session or runner the board
 # starts inherits them and a board started there acts as a first launch.
 _launch: list[str] | None = None
+_launch_home: Path | None = None
 _kept_token: str | None = None
 
 
@@ -48,6 +51,11 @@ class Restart(Exception):
 def home() -> Path:
     """Returns the folder holding the `pullman` package this board runs."""
     return Path(__file__).resolve().parent.parent
+
+
+def launch_home() -> Path:
+    """Returns the folder holding the `pullman` package the board was first launched with."""
+    return _launch_home or home()
 
 
 def launch_prefix() -> list[str]:
@@ -177,6 +185,7 @@ def environment(token: str) -> dict[str, str]:
     return {
         **os.environ,
         LAUNCH_ENV: json.dumps(launch_prefix()),
+        LAUNCH_HOME_ENV: str(launch_home()),
         KEPT_TOKEN_ENV: token,
         ADOPT_ENV: " ".join(str(pid) for pid in children()),
     }
@@ -195,11 +204,13 @@ def adopt() -> None:
     as running. It also drops `PULLMAN_SESSION`, which a board started from an
     agent-view session inherits, so no session it starts takes that name.
     """
-    global _launch, _kept_token
+    global _launch, _launch_home, _kept_token
     with contextlib.suppress(ValueError, TypeError):
         saved = json.loads(os.environ.pop(LAUNCH_ENV, ""))
         if isinstance(saved, list) and saved and all(isinstance(a, str) for a in saved):
             _launch = saved
+    kept_home = os.environ.pop(LAUNCH_HOME_ENV, "")
+    _launch_home = Path(kept_home) if kept_home else None
     _kept_token = os.environ.pop(KEPT_TOKEN_ENV, "") or None
     pids = os.environ.pop(ADOPT_ENV, "").split()
     os.environ.pop(sessions.SESSION_ENV, None)

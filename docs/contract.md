@@ -161,6 +161,7 @@ A running board holds an exclusive `flock` on `board.lock` in its state director
 | `name` | string | The board's name |
 | `root` | string | The repo's main checkout, as an absolute resolved path |
 | `home` | string | The folder holding the `pullman` package the board runs, as an absolute resolved path. `pullman restart --from` changes it |
+| `launch_home` | string | The folder holding the `pullman` package the board was launched with, as an absolute resolved path. `pullman restart --from` leaves it. Absent for a board running an older Pullman |
 | `repo` | string | The repo's `org/repo` on GitHub. Absent for a board without `[github]` |
 
 The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content. `pullman locate --json` does this for you.
