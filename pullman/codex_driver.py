@@ -452,6 +452,12 @@ def check_mode(mode: dict) -> dict:
     return {key: value for key, value in mode.items() if value is not None}
 
 
+def _check_level(effort: str) -> None:
+    """Raises `AgentError` for an effort level that is not shaped like one."""
+    if not efforts.LEVEL_RE.fullmatch(effort):
+        raise AgentError(f"{effort!r} is not an effort level")
+
+
 class CodexDriver(Emitter):
     """One Codex conversation driven through `codex app-server`, logged per session."""
 
@@ -562,7 +568,9 @@ class CodexDriver(Emitter):
         if model is not None:
             self.set_model(model)
         if effort:
-            self.set_effort(effort)
+            # A thread's own level must not stop it from opening once its model left the catalog.
+            _check_level(effort)
+            self.effort = effort
         if mode is not None:
             self.set_mode(mode)
         thread_id = (conversation or "").removeprefix(agents.CODEX_PREFIX)
@@ -679,8 +687,13 @@ class CodexDriver(Emitter):
         That one is looked up and sent like any other, since a thread keeps its last level until
         a turn names another.
         """
-        if effort and not efforts.LEVEL_RE.fullmatch(effort):
-            raise AgentError(f"{effort!r} is not an effort level")
+        if effort:
+            _check_level(effort)
+            listed = agents.codex_efforts().values()
+            known = {level for found in listed for level in efforts.levels(found)}
+            # Codex takes any level and keeps it. An unreadable catalog refuses none.
+            if known and effort not in known:
+                raise AgentError(f"Codex has no effort level {effort!r}")
         self.effort = effort or self._own_effort(self.cwd)
         with self._meta_lock:
             self._save()

@@ -511,7 +511,15 @@ if models != want or driver.transport != "stdio":
     raise SystemExit("models " + repr(models) + " over " + str(driver.transport))
 if not any("control socket" in e["text"] for e in of(driver, "notice")):
     raise SystemExit("the fallback went unexplained: " + repr(of(driver, "notice")))
-for bad in (lambda: driver.set_model("opus"), lambda: driver.set_effort("high; rm"), lambda: driver.set_mode({"sandbox": "everywhere"}),
+driver.set_effort("ultra")
+agents.CODEX_HOME = home / "listing"
+agents.CODEX_HOME.mkdir()
+(agents.CODEX_HOME / "models_cache.json").write_text(json.dumps({"models": [
+    {"slug": "gpt-6-luna", "visibility": "list", "supported_reasoning_levels": [{"effort": "low"}, {"effort": "high"}]}]}))
+agents.forget()
+driver.set_effort("high")
+for bad in (lambda: driver.set_model("opus"), lambda: driver.set_effort("high; rm"), lambda: driver.set_effort("ultra"),
+            lambda: driver.open(pathlib.Path("/work/rocket"), effort="high; rm"), lambda: driver.set_mode({"sandbox": "everywhere"}),
             lambda: driver.set_mode({"permission_mode": "plan"}), lambda: driver.open(pathlib.Path("/work/rocket"), "codex:not-an-id")):
     try:
         bad()
@@ -519,7 +527,7 @@ for bad in (lambda: driver.set_model("opus"), lambda: driver.set_effort("high; r
         continue
     raise SystemExit("accepted a bad setting")
 try:
-    driver.open(pathlib.Path("/work/rocket"), "codex:7f000000-0000-7000-8000-000000000000")
+    driver.open(pathlib.Path("/work/rocket"), "codex:7f000000-0000-7000-8000-000000000000", effort="ultra")
 except AgentError as exc:
     if "no rollout found" not in str(exc):
         raise SystemExit("refused with " + str(exc))
