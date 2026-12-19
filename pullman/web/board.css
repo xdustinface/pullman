@@ -1223,27 +1223,37 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 /* Beside the history: a mark per message of the reader's, oldest at the top. Hovering lists them. */
 .agjump { position: relative; flex: none; display: flex; flex-direction: column; gap: 6px; width: 24px; padding: 12px 8px 10px 0; }
 .agjump[hidden] { display: none; }
-.agjmarks { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 0;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--surf2); }
+.agjmarks { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 6px 0; border-radius: 12px; }
+.agjump:hover .agjmarks { background: var(--surf2); }
 .agjmarks button { flex: 0 1 16px; min-height: 3px; padding: 0; border: 0; background: none; cursor: pointer; display: flex; align-items: center; justify-content: center; }
-.agjmarks button::before { content: ""; width: 14px; height: 4px; max-height: 100%; box-sizing: border-box; border-radius: 2px; background: var(--accent); }
-.agjmarks button.mid::before { background: none; border: 1.5px solid var(--accent); }
-.agjmarks button:hover::before, .agjmarks button:focus-visible::before { width: 20px; box-shadow: 0 0 0 3px var(--accent-wash); }
+.agjmarks button::before, .agjlist .it > i { content: ""; width: 10px; height: 4px; max-height: 100%; box-sizing: border-box; border-radius: 2px; background: var(--accent); opacity: .55; }
+.agjmarks .mid::before, .agjlist .it.mid > i { background: none; border: 1px solid var(--accent); }
+.agjmarks .here::before { width: 16px; opacity: 1; }
+.agjmarks .over::before, .agjmarks button:focus-visible::before { width: 20px; opacity: 1; }
 .agjmarks button:focus-visible { outline: 0; }
 .agjnav { display: grid; gap: 4px; }
-.agjnav button { height: 22px; padding: 0; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--surf); font: 12px/1 var(--ui); color: var(--ink2); cursor: pointer; }
-.agjnav button:hover { background: var(--surf2); }
-.agjlist { position: absolute; z-index: 5; top: 12px; right: 100%; display: none; width: 420px; max-width: 60vw; max-height: calc(100% - 22px); overflow-y: auto; padding: 5px;
-  border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); }
-.agjump:hover .agjlist, .agjump:has(:focus-visible) .agjlist { display: block; }
-.agjlist .h { display: flex; gap: 8px; padding: 5px 9px 4px; font-size: 11.5px; line-height: 18px; font-weight: 600; color: var(--faint); }
-.agjlist .h span { font-weight: 500; }
-.agjlist .it { display: grid; grid-template-columns: 38px minmax(0, 1fr); column-gap: 8px; width: 100%; padding: 6px 9px; border: 0; border-radius: var(--r-sm); background: none;
+.agjnav button { display: grid; place-items: center; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--mut); cursor: pointer; }
+.agjnav button:hover { background: var(--surf3); color: var(--ink); }
+.agjnav svg { width: 14px; height: 14px; }
+/* Its head stays put while the rows scroll. It leaves some of the history in sight on a small window. */
+.agjlist { position: absolute; z-index: 5; top: 12px; right: 100%; display: none; flex-direction: column; width: min(760px, 70vw); max-height: calc(100% - 22px); overflow: hidden;
+  border: 1px solid var(--line2); border-radius: var(--r-lg); background: var(--surf); box-shadow: var(--shadow-lg); }
+.agjump:hover .agjlist, .agjump:has(:focus-visible) .agjlist { display: flex; }
+.agjlist .h { flex: none; display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink); }
+.agjlist .h b { font-weight: 600; }
+.agjlist .h span { font-size: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.agjrows { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 6px;
+  mask-image: linear-gradient(transparent, var(--ink) 8px calc(100% - 8px), transparent); }
+.agjlist .it { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 10px; width: 100%; padding: 8px 12px 8px 10px; border: 0; border-radius: var(--r); background: none;
   font: inherit; text-align: left; cursor: pointer; }
-.agjlist .it:hover, .agjlist .it:focus-visible { background: var(--surf3); outline: 0; }
-.agjlist .tm { font: 10.5px/19px var(--mono); color: var(--faint); }
-.agjlist .tx { font-size: 13px; line-height: 19px; color: var(--ink); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.agjlist .tag { grid-column: 2; font-size: 11px; line-height: 16px; color: var(--faint); }
+.agjlist .it.over, .agjlist .it:focus-visible { background: var(--surf2); outline: 0; }
+.agjlist .it.here { background: var(--accent-wash); }
+.agjlist .it > i { width: 14px; margin-top: 8px; }
+.agjlist .it.here > i, .agjlist .it.over > i { opacity: 1; }
+.agjlist .tx { min-width: 0; font-size: 13.5px; line-height: 21px; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.agjlist .tx:has(> .filechip) { line-height: 25px; }
+.agjlist .filechip { cursor: inherit; }
+.agjlist .tm { font-size: 11.5px; line-height: 21px; color: var(--faint); font-variant-numeric: tabular-nums; }
 /* The message a jump lands on. */
 .agview .um.landed { animation: aglanded 1.6s ease-out; }
 @keyframes aglanded { from { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 45%, transparent); } to { box-shadow: 0 0 0 4px transparent; } }

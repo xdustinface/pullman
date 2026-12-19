@@ -49,6 +49,8 @@ const AGENT_WORK_EDGE = 2;
 const AGENT_ANSWER_CUT = 1200;
 // How far under the history's top edge a jump puts the reader's message, in pixels.
 const AGENT_JUMP_TOP = 14;
+// How much of a message the list of the reader's messages holds, well past the lines it shows.
+const AGENT_LISTED_MAX = 2000;
 // What started a turn nobody sent: its word on the turn's line, then how a run counts it.
 const AGENT_CAUSES = {
   command: ["Command", "1 finished command", "# finished commands"],
@@ -813,14 +815,11 @@ const agentInSight = (t, m) => agentActive(t, m) || m.runs.some(r => r.after ===
 const agentErrors = turns => turns.flatMap(t => t.notes.concat(t.items))
   .filter(it => it.t === "note" && it.level === "error").map(it => agentNotice(it));
 
-/* A turn's prompt for its line, with its skill as a token. A folded turn cuts each path to
-   its file name, which is what tells one prompt from another. An open turn links each path
+/* A message's words for a line, with its skill as a token and its files as chips. Any other path
+   is cut to its file name, which is what tells one message from another. With `open` it is linked
    whole, as the rail does. */
-function agentTurnAsk(t, spec, open) {
-  if (!t.prompt) {
-    return `<span class="t-faint">${agentAuto(t, spec) ? `${esc(spec.name)} started this turn on its own.` : "No prompt recorded."}</span>`;
-  }
-  const [skill, rest] = agentSkill(t.prompt.text, spec);
+function agentWords(said, spec, open) {
+  const [skill, rest] = agentSkill(said, spec);
   let at = 0, text = "";
   const attached = open ? [] : attachedIn(rest);
   for (const { start, end } of open ? [] : findPaths(rest)) {
@@ -834,7 +833,15 @@ function agentTurnAsk(t, spec, open) {
   }
   text += rest.slice(at);
   const body = (skill ? agentSkillChip(skill) : "") + chipPaths(mdInline(text, open), open);
-  return (t.prompt.from ? `${esc(t.prompt.from)}: ` : "") + (open ? linkPaths(body) : body);
+  return open ? linkPaths(body) : body;
+}
+
+/* A turn's prompt for its line. */
+function agentTurnAsk(t, spec, open) {
+  if (!t.prompt) {
+    return `<span class="t-faint">${agentAuto(t, spec) ? `${esc(spec.name)} started this turn on its own.` : "No prompt recorded."}</span>`;
+  }
+  return (t.prompt.from ? `${esc(t.prompt.from)}: ` : "") + agentWords(t.prompt.text, spec, open);
 }
 
 /* A turn's card. Its line says what was asked, how it is going or why it stopped short, and its
@@ -1457,7 +1464,7 @@ function mountAgentView(host, opts) {
     model: opts.model, mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
-    statusWatch: null, statusChip: null,
+    statusWatch: null, statusChip: null, here: null, over: null,
   };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
@@ -1518,6 +1525,12 @@ function mountAgentView(host, opts) {
   }, "[data-agown]");
   el("agv-model").addEventListener("change", ev => agentAct("model", { value: ev.target.value }));
   el("agv-mode").addEventListener("change", ev => agentAct("mode", { value: ev.target.value }));
+  el("agv-tx").addEventListener("scroll", agentLightHere);
+  const rail = el("agv-jump"), leave = () => { if (AGENT_VIEW) agentLight(AGENT_VIEW, "over", null); };
+  rail.addEventListener("mouseover", agentJumpOver);
+  rail.addEventListener("focusin", agentJumpOver);
+  rail.addEventListener("mouseleave", leave);
+  rail.addEventListener("focusout", leave);
   mountUpnext(AGENT_VIEW);
   agentWatchStatus(AGENT_VIEW);
   agentEvents(opts.events || []);
@@ -1661,6 +1674,7 @@ function agentRender(hold) {
   // transcript, so the pin spans them too.
   // A selection in the transcript holds it still, so the text never moves under the pointer.
   agentPinned(el("agv-tx"), () => agentDraw(v), hold, selectionLive("#agv-tx"));
+  agentLightHere();
   const back = own && v.host.querySelector(`[data-agown="${own.dataset.agown}"][data-q="${own.dataset.q}"]`);
   if (back && back !== own) {
     back.focus();
@@ -1705,7 +1719,7 @@ function agentDraw(v) {
   patchHTML(el("agv-col"), chunks.slice(from).join("") + m.held.map(agentNotice).join(""));
   const mine = yours.flatMap(agentMine);
   el("agv-jump").hidden = mine.length < 2;
-  patchHTML(el("agv-jump"), mine.length < 2 ? "" : agentJumpHTML(mine));
+  patchHTML(el("agv-jump"), mine.length < 2 ? "" : agentJumpHTML(mine, v));
   const busy = AGENT_BUSY.has(m.state);
   // While the agent asks, the composer gives way, so the answers are the only way on.
   // It stays while the reader types in it, so their next keys never pick an answer.
@@ -1733,28 +1747,70 @@ function agentDraw(v) {
   upnextDraw(v);
 }
 
+const agentJumpArrow = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+
 /* The rail beside the history: a mark for each of `mine`, the reader's messages, which jumps to
-   it. A message sent while a turn ran has a hollow mark. Hovering the rail lists them, and two
-   buttons step to the one above or below what is in sight. */
-function agentJumpHTML(mine) {
-  const jump = it => `data-agact="jump" data-msg="${esc(it.id)}"`;
+   it. A message sent while a turn ran has a hollow mark. Hovering the rail lists them beside the
+   same marks, and two buttons step to the one above or below what is in sight. */
+function agentJumpHTML(mine, v) {
   const line = it => it.text.trim().split("\n")[0].slice(0, AGENT_SENT_MAX);
-  return `<div class="agjlist"><div class="h"><b>Your messages</b><span>${mine.length}</span></div>`
-    + mine.map(it => `<button class="it" ${jump(it)}><span class="tm">${esc(fmtClock(it.at))}</span><span class="tx">${esc(line(it))}</span>`
-      + `${it.steer ? `<span class="tag">sent while a turn ran</span>` : ""}</button>`).join("") + `</div>`
-    + `<div class="agjmarks">${mine.map(it => `<button${it.steer ? ` class="mid"` : ""} ${jump(it)} aria-label="${esc(`Your message at ${fmtClock(it.at)}: ${line(it)}`)}"></button>`).join("")}</div>`
-    + `<div class="agjnav"><button data-agact="jump" data-by="-1" title="Your message above" aria-label="Your message above">↑</button>`
-    + `<button data-agact="jump" data-by="1" title="Your message below" aria-label="Your message below">↓</button></div>`;
+  const button = (it, cls, rest) => {
+    const all = [cls, it.steer ? "mid" : "", it.id === v.here ? "here" : "", it.id === v.over ? "over" : ""].filter(Boolean).join(" ");
+    return `<button${all ? ` class="${all}"` : ""} data-agact="jump" data-msg="${esc(it.id)}"${rest}</button>`;
+  };
+  return `<div class="agjlist"><div class="h"><b>Your messages</b><span>${mine.length}</span></div><div class="agjrows" id="agv-jrows">`
+    + mine.map(it => button(it, "it", `${it.steer ? ` title="Sent while a turn ran"` : ""}><i></i>`
+      + `<span class="tx">${agentWords(it.text.trim().slice(0, AGENT_LISTED_MAX), v.spec)}</span><span class="tm">${esc(fmtClock(it.at))}</span>`)).join("") + `</div></div>`
+    + `<div class="agjmarks" id="agv-jmarks">${mine.map(it => button(it, "", ` aria-label="${esc(`Your message at ${fmtClock(it.at)}: ${line(it)}`)}">`)).join("")}</div>`
+    + `<div class="agjnav"><button data-agact="jump" data-by="-1" title="Your message above" aria-label="Your message above">${agentJumpArrow("M4 10l4-4 4 4")}</button>`
+    + `<button data-agact="jump" data-by="1" title="Your message below" aria-label="Your message below">${agentJumpArrow("M4 6l4 4 4-4")}</button></div>`;
+}
+
+/* Lights message `id`, or none, on its mark and in the list: `here` is the one the history is at,
+   `over` the one under the pointer. */
+function agentLight(v, as, id) {
+  if (v[as] === id) return;
+  v[as] = id;
+  for (const b of el("agv-jump").querySelectorAll("[data-msg]")) b.classList.toggle(as, b.dataset.msg === id);
+}
+
+/* Lights the message whose exchange is at the top of what is in sight, or the last one at the end. */
+function agentLightHere() {
+  const v = AGENT_VIEW, tx = el("agv-tx");
+  if (!v || !tx || el("agv-jump").hidden) return;
+  const rows = agentMineRows(), off = agentJumpOff();
+  const atEnd = tx.scrollHeight - tx.scrollTop - tx.clientHeight < 2;
+  const row = atEnd ? rows.at(-1) : rows.findLast(r => off(r) <= 2) || rows[0];
+  agentLight(v, "here", row ? row.dataset.msg : null);
+}
+
+/* Follows the pointer or the focus over the rail. The list opens at the message the history is at,
+   and a mark brings its own row into sight. */
+function agentJumpOver(ev) {
+  const v = AGENT_VIEW;
+  if (!v) return;
+  const b = ev.target.closest("[data-msg]");
+  agentLight(v, "over", b ? b.dataset.msg : null);
+  const at = b && el("agv-jmarks").contains(b) ? v.over : el("agv-jump").contains(ev.relatedTarget) ? null : v.here;
+  const box = el("agv-jrows"), row = at != null && [...box.children].find(r => r.dataset.msg === at);
+  if (!row || (row.offsetTop >= box.scrollTop && row.offsetTop + row.offsetHeight <= box.scrollTop + box.clientHeight)) return;
+  box.scrollTop = row.offsetTop - (box.clientHeight - row.offsetHeight) / 2;
+}
+
+/* The reader's messages in the history. A turn's card draws its messages again, so only the rows
+   on the history's own rail count. */
+const agentMineRows = () => [...el("agv-tx").querySelectorAll(".um[data-msg]")].filter(row => !row.closest(".agturn"));
+
+/* Measures how far a row is below where a jump puts it. */
+function agentJumpOff() {
+  const edge = el("agv-tx").getBoundingClientRect().top + AGENT_JUMP_TOP;
+  return row => row.getBoundingClientRect().top - edge;
 }
 
 /* Scrolls the history to the reader's message `id`. Without one it steps by `by` to their message
    above (`-1`) or below (`1`) the top of what is in sight, and past the last one to the end. */
 function agentJump(id, by) {
-  const tx = el("agv-tx");
-  // A turn's card draws its messages again, so only the rows on the history's own rail count.
-  const rows = [...tx.querySelectorAll(".um[data-msg]")].filter(row => !row.closest(".agturn"));
-  const edge = tx.getBoundingClientRect().top + AGENT_JUMP_TOP;
-  const off = row => row.getBoundingClientRect().top - edge;
+  const tx = el("agv-tx"), rows = agentMineRows(), off = agentJumpOff();
   const row = id != null ? rows.find(r => r.dataset.msg === id) : by < 0 ? rows.findLast(r => off(r) < -2) : rows.find(r => off(r) > 2);
   if (!row) {
     if (by > 0) tx.scrollTop = tx.scrollHeight;
