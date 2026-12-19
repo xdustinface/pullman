@@ -662,8 +662,7 @@ console.log("\n18. Answering a late question leaves the earlier fixer prompts by
 
 // ---------------------------------------------------------------------------
 // The two triage axes. `trivial` sets how many readers, `subtle` sets how strong.
-// The cell that matters is not-trivial + not-subtle: it is the one the single-question
-// triage could not reach, and the reason the dial sat at Opus for 345 runs out of 350.
+// Check that a non-trivial change can still use the lighter model.
 // ---------------------------------------------------------------------------
 
 // Reaches the finders and stops, which is all these cases need to see.
@@ -913,9 +912,7 @@ console.log('\n28. A raised question names the key its answer must come back und
 
 console.log('\n29. Running out of cycles names what is still outstanding')
 {
-  // The reported failure: three runs that hit the cap in one measured window all reported "still
-  // had blockers at the end of the last cycle" and named nothing, so "approve more to continue"
-  // was a decision taken blind.
+  // Show the outstanding findings before asking the user for more cycles.
   const { result } = await run({
     args: { ...BASE_ARGS, cycleCap: 3 },
     answer: (label, prompt, calls) => {
@@ -961,9 +958,7 @@ console.log('\n30. A stale gate failure is not reported as the current outstandi
 
 console.log('\n31. A gate that could not run is re-gated, never handed to a fixer')
 {
-  // Measured: of 7 gate failures in 48h only 2 were the branch's code. The rest were a dirty tree, a
-  // missing machine-local file, an exhausted simulator pool, a lane that never finished and an
-  // admission-control exit code. Each sent an Opus fixer at a problem that is not in the code.
+  // An unavailable build environment needs no code fix.
   let attempts = 0
   const { result, labels, logs } = await run({
     args: BASE_ARGS,
@@ -1033,10 +1028,7 @@ console.log('\n33. A real gate failure still goes to a fixer')
 
 console.log('\n34. A dead gate agent buys a retry, not an error')
 {
-  // The gate agent is one turn told to block for as long as the gate takes, measured up to 105
-  // minutes, so an API timeout kills it on exactly the runs where the gate was slowest. Four died in
-  // one 48h window; one of the three runs it ended was rescued by a human running the gate by hand
-  // and finding it green.
+  // A gate can succeed even after the agent waiting for it times out.
   let attempts = 0
   const { result, labels } = await run({
     args: BASE_ARGS,
@@ -1273,8 +1265,6 @@ const SUBTLE = { trivial: false, subtle: true, paired: true, why: 'w', nature: '
 
 console.log('\n44. From cycle 3 one sonnet agent reviews for criticals, a warning is a follow-up, a critical is fixed')
 {
-  // Measured over 181 runs: cycles 3 and later were 52% of converge spend, 5 of the 316 items they
-  // fixed were critical, and long runs raised ~1.5 findings per lap without decaying.
   const perCycle = [
     [finding({ severity: 'warning', title: 'warning one' })],
     [finding({ severity: 'warning', title: 'warning two', line: 20 })],
@@ -1305,7 +1295,6 @@ console.log('\n44. From cycle 3 one sonnet agent reviews for criticals, a warnin
   check('the finder prompt never names a cycle or the bar', !/follow-up|cycle \d/i.test(promptOf(calls, 'scan:all:opus')))
 
   // From cycle 3 the review is one Sonnet agent that reports criticals only and refutes itself.
-  // Measured over 327 rounds at cycle 3 or later, the full apparatus produced 1 fix.
   const scans = calls.filter((c) => c.label.startsWith('scan:'))
   const reviewOf = (n) => {
     const fix = labels.indexOf('fix:review:' + (n - 1))
