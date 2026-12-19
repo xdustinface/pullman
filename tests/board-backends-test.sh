@@ -349,6 +349,7 @@ print("ok")
 probe "a view waits out an account move recreating its session, and only that" '
 import types
 from pullman import account_moves, backends, server
+from pullman.actions.common import ActionError
 
 opened, asked = [], []
 class Terms:
@@ -365,31 +366,35 @@ class Fresh:
         return len(asked) > gone_for[0]
 class Drivers:
     def running(self, name): return None
+    def rejoining(self, name): return False
 backends.current = lambda: Fresh()
 me = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), drivers=Drivers()))
 attach = lambda: server.BoardHandler._attached_terminal(me, "rocket-pr-1", Engine())
 
 attach()
-if opened[-1] != ("rocket-pr-1", 0):
+if opened[-1] != ("rocket-pr-1", 1):
     raise SystemExit("a session nobody is moving waited before attaching: " + repr(opened))
 
+asked.clear(); gone_for[0] = 2
 account_moves.claim("rocket-pr-1")
-gone_for[0] = 2
 attach()
-if opened[-1] != ("rocket-pr-1", 3):
+if len(opened) != 2 or opened[-1][1] < 3:
     raise SystemExit("a view attached before the moved session was there again: " + repr(opened))
 
 asked.clear(); gone_for[0] = 10**6
 server.MOVE_ATTACH_WAIT = 0.3
-attach()
-if len(opened) != 3:
-    raise SystemExit("a move that never brings the session back held the view forever")
+try:
+    attach()
+    raise SystemExit("a session that never came back was attached, which creates a bare shell")
+except ActionError as exc:
+    if exc.status != 409 or len(opened) != 2:
+        raise SystemExit("the refusal was " + repr((exc.status, opened)))
 account_moves.release("rocket-pr-1")
 print("ok")'
 
 probe "a view never attaches a terminal over a session the agent view runs" '
 import types
-from pullman import server
+from pullman import backends, server
 from pullman.actions.common import ActionError
 
 opened = []
@@ -404,24 +409,38 @@ class Engine:
     def exists(self, name): return name in held
 class Drivers:
     def running(self, name): return "driver" if name in driven else None
+    def rejoining(self, name):
+        # The board joins the session again on the second look.
+        if name != "rocket-work-def" or name in driven:
+            return False
+        looks.append(name)
+        if len(looks) > 1:
+            driven.add(name)
+        return True
+looks = []
+backends.current = lambda: Engine()
 me = types.SimpleNamespace(server=types.SimpleNamespace(terminals=Terms(), drivers=Drivers()))
 attach = lambda name: server.BoardHandler._attached_terminal(me, name, Engine())
 
-try:
-    attach("rocket-work-abc")
-    raise SystemExit("an attach would have zmx create a bare shell over an agent session")
-except ActionError as exc:
-    if exc.status != 409:
-        raise SystemExit(f"the refusal answers {exc.status}, not a conflict")
-if opened:
-    raise SystemExit("the refused attach still opened a terminal: " + repr(opened))
+def refused(name, why):
+    try:
+        attach(name)
+    except ActionError as exc:
+        if exc.status != 409 or why not in str(exc):
+            raise SystemExit(f"{name} was refused with {exc.status} {exc}")
+    if opened:
+        raise SystemExit("an attach would have zmx create a bare shell: " + repr(opened))
 
-# A driven session that also has a terminal, and a plain terminal session, still attach.
+refused("rocket-work-abc", "agent view")
+# A page opened as the board starts asks before the session is joined again.
+refused("rocket-work-def", "agent view")
+refused("rocket-work-fff", "no terminal")
+# A shell left under the name does not hide the conversation.
 held.add("rocket-work-abc")
-attach("rocket-work-abc")
+refused("rocket-work-abc", "agent view")
 held.add("rocket-pr-2")
 attach("rocket-pr-2")
-if opened != ["rocket-work-abc", "rocket-pr-2"]:
+if opened != ["rocket-pr-2"]:
     raise SystemExit("a session zmx holds no longer attaches: " + repr(opened))
 print("ok")'
 
@@ -452,6 +471,7 @@ class Engine:
     def attach_argv(self, name): return ["zmx", "attach", name]
 class Drivers:
     def running(self, name): return None
+    def rejoining(self, name): return False
 backends.current = lambda: Engine()
 terms, said = Terms(), []
 me = types.SimpleNamespace(server=types.SimpleNamespace(terminals=terms, drivers=Drivers()))

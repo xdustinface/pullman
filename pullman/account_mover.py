@@ -465,7 +465,7 @@ def prompt_to_carry_on(
 def driver_of(server, name: str, facts: dict):
     """Returns the driver running the session `name`, or None for a terminal session.
 
-    A session open in both views is read from its terminal, as the poll reads it.
+    `facts` holds the sessions the poll read from a terminal.
     """
     return None if name in facts else server.drivers.running(name)
 

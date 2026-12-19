@@ -140,16 +140,33 @@ class Drivers:
         self._last: dict[str, float] = {}
         self._version: dict[str, int] = {}
         self._followed: dict[str, Followed] = {}
+        # The saved sessions `reattach_all` has not tried yet.
+        self._rejoining: set[str] = set()
         # Called with each event a session logs, after its readers are woken.
         self.observers: list[Callable[[str, dict], None]] = []
 
+    def expect_saved(self) -> list[str]:
+        """Marks every session the state directory holds as `rejoining`, and returns their names."""
+        names = sorted(path.stem for path in agents_dir().glob("*.json"))
+        with self._changed:
+            self._rejoining = set(names)
+        return names
+
+    def rejoining(self, session: str) -> bool:
+        """Whether `reattach_all` has yet to try `session`, so `running` cannot answer for it."""
+        with self._changed:
+            return session in self._rejoining
+
     def reattach_all(self) -> None:
         """Joins every session the state directory holds that did not end."""
-        for path in sorted(agents_dir().glob("*.json")):
+        for session in self.expect_saved():
             try:
-                self.reattach(path.stem)
+                self.reattach(session)
             except Exception as exc:  # noqa: BLE001 - one broken session must not keep the rest
-                print(f"board: could not reattach {path.stem}: {exc}", flush=True)
+                print(f"board: could not reattach {session}: {exc}", flush=True)
+            finally:
+                with self._changed:
+                    self._rejoining.discard(session)
 
     def reattach(self, session: str) -> AgentDriver | None:
         """Joins `session` again, or logs it `exited` when its conversation is gone.

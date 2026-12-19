@@ -110,9 +110,20 @@ const send = (stream, text) => stream.onmessage({ data: btoa(text), lastEventId:
     console.log("failed", state, hidden(), JSON.stringify(writes));
     closeTerminal();
   }
+  const opened = streams.length;
+  fetch = async () => ({ ok: false, json: async () => ({ error: "that session runs in the agent view", view: "agent", agent: "codex" }) });
+  mountAgentSession = session => { closeTerminal(); console.log("moved", session, AGENT_SESSIONS[session].agent); };
+  writes.length = 0;
+  mountTerminal("s3");
+  await later(5);
+  console.log("refused", streams.length - opened, JSON.stringify(writes));
 })();
 JS
   )
+  for want in "moved s3 codex" "refused 0 []"; do
+    printf '%s\n' "$OUT" | contains -xF "$want" ||
+      fail "a terminal refused for an agent session does not move to the agent view (wanted '$want'): $OUT"
+  done
   for want in "mounted true 0" "history true 0 true" "opened true 0" 'revealed false ["past\r\nscreen"]' 'reconnect ["again"]'; do
     printf '%s\n' "$OUT" | contains -xF "$want" ||
       fail "a new terminal does not hold its history for the opening burst (wanted '$want'): $OUT"

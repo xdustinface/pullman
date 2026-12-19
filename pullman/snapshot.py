@@ -1291,7 +1291,8 @@ class Board:
             background=True,
         )
         if self.drivers is not None:
-            live = live + self.drivers.live()
+            driven = self.drivers.live()
+            live = sessions.not_driven(live, driven) + driven
         if epoch == self._sessions_epoch:
             self._live_sessions = (now, live)
         self._live_read_ok = True

@@ -86,7 +86,8 @@ def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str |
 
 def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
     """Returns the board's live sessions, in a terminal or run by `drivers`."""
-    return engine.live() + (drivers.live() if drivers is not None else [])
+    driven = drivers.live() if drivers is not None else []
+    return sessions.not_driven(engine.live(), driven) + driven
 
 
 def live_kinds(pr: str, engine: object, drivers=None) -> set[str]:
@@ -615,7 +616,9 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
     """
     name = sessions.session_name(launch.pr, launch.kind)
     try:
-        if not drivers.end(name, hand_over=True) and engine.exists(name):
+        drivers.end(name, hand_over=True)
+        # Also a terminal left under the name of a conversation the driver ran.
+        if engine.exists(name):
             engine.kill_and_wait(name)
         if view == "agent":
             return launch_driver(drivers, launch)
@@ -666,7 +669,8 @@ def end_session(engine: object, name: str, drivers=None) -> None:
     A driver that cannot be stopped raises `SessionError`, as a terminal that cannot be killed does.
     """
     try:
-        if drivers is not None and drivers.end(name):
+        # A terminal left under the name would show as the session once the driver is gone.
+        if drivers is not None and drivers.end(name) and not engine.exists(name):
             return
     except AgentError as exc:
         raise sessions.SessionError(str(exc)) from exc

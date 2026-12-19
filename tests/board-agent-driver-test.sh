@@ -1827,8 +1827,13 @@ del meta["home"]
 agent_driver.save_meta("rocket-pr-5", meta)
 stopped = agent_driver.read_events(agent_driver.log_path("rocket-pr-7"))
 board = Drivers({"codex": argvs("resume")})
+board.expect_saved()
+if not board.rejoining("rocket-pr-4") or board.rejoining("rocket-pr-404"):
+    raise SystemExit("a board that starts does not know which sessions it has yet to join")
 with contextlib.redirect_stdout(io.StringIO()):
     board.reattach_all()
+if any(board.rejoining(name) for name in ("rocket-pr-4", "rocket-pr-5")):
+    raise SystemExit("a session still reads as rejoining after the board tried it")
 notice, ended = agent_driver.read_events(agent_driver.log_path("rocket-pr-5"))[-2:]
 lost = board.lost(set())
 if board.get("rocket-pr-5") is not None or ended.get("state") != "exited" or notice.get("level") != "error" or lost != {"rocket-pr-5": notice["text"]}:
@@ -2081,6 +2086,9 @@ log.append(name, "turn.start", {"turn": "t1"})
 said("t1", VERDICT, role="user")
 said("t1", "Reading the diff.")
 httpd.drivers.add(name, types.SimpleNamespace(agent="claude", session=name, listener=None, state=lambda: "working"))
+# A shell left under the name of the session, which the poll and the list below leave out.
+from pullman import backends
+backends.ZmxBackend.live = lambda self: [sessions.Session(name=name, pr="5", kind="review", touched=1.0)]
 polled = workflow_poll.poll(httpd)
 if polled["workflow"].get("5", {}).get("review") != "running":
     raise SystemExit("an older turn or a user message gave a verdict: " + repr(polled["workflow"].get("5")))
@@ -2539,7 +2547,12 @@ for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("
         raise SystemExit(name + " moved to " + view)
     except ActionError:
         pass
+# A shell left under the name of the session ends first, or the terminal could not start.
+term.held["rocket-pr-7"] = WORK
+term.order.clear()
 pr_sessions.switch_view(WORK, "rocket-pr-7", "terminal", term, board)
+if [step[0] for step in term.order] != ["ended", "started"]:
+    raise SystemExit("the move left the old shell in place: " + repr(term.order))
 if f"{allow} --permission-mode plan " not in term.lines[-1] or "bypassPermissions" in term.lines[-1]:
     raise SystemExit("the terminal dropped the picked mode: " + term.lines[-1])
 print("ok")'
@@ -2963,6 +2976,14 @@ parked = pr_sessions.park_sessions(engine, lambda s: s.pr == "12" and s.kind != 
 if parked != ["rocket-pr-12"] or board.running("rocket-pr-12") is not None:
     raise SystemExit("the pull request park ended " + repr(parked))
 pr_sessions.end_session(engine, "rocket-pr-12", board)
+# Ending a conversation also ends a shell left under its name, which would show in its place.
+import types
+shell = Engine()
+shell.exists = lambda name: True
+board.add("rocket-pr-12", types.SimpleNamespace(state=lambda: "idle", stop=lambda hand_over: None, listener=None))
+pr_sessions.end_session(shell, "rocket-pr-12", board)
+if shell.killed != ["rocket-pr-12"]:
+    raise SystemExit("ending the conversation left its old shell: " + repr(shell.killed))
 print("ok")'
 
 section "the recorded fixtures against the installed Codex's schema"
