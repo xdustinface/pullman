@@ -271,6 +271,9 @@ function reviewStep(pr) {
   const settled = cv.stop && !cv.running && cv.verdict && !cv.stale;
   if (cv.running || (flow.converge_session === "running" && !settled) || flow.review === "running")
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
+  if (pr.approvals_error && pr.review !== "CHANGES_REQUESTED") return { ...step("warn", "unknown"), detail: pr.approvals_error };
+  if (pr.missing_approvers && pr.missing_approvers.length && pr.review !== "CHANGES_REQUESTED")
+    return { ...step("warn", "waiting"), detail: `Waiting for approval on this commit from ${pr.missing_approvers.join(", ")}` };
   if ((said === "READY" && !cv.stale) || (flow.review === "ready" && !flow.review_stale)) return step("ok", "ready");
   // A review of an older tree is owed again, so it outranks what GitHub says.
   if (flow.review_stale || (cv.stale && cv.stop && cv.verdict)) return step("warn", "stale");
@@ -311,6 +314,8 @@ function mergeStep(pr) {
   if (pr.mergeable === "CONFLICTING") return step("bad", "rebase", `Conflicts with ${base}. Rebase it, or merge ${base} in.`);
   if (pr.mergeable === "UNKNOWN") return step("run", "computing", "GitHub has its merge state computing, so whether it merges is not known yet");
   if (pr.base && !isTrunk(pr.base)) return step("warn", "stacked", `Targets ${base}, so merging it does not land on the trunk`);
+  if (pr.merge_blockers && pr.merge_blockers.length)
+    return step("warn", "held", pr.merge_blockers.join(", "));
   if (passTooOld(pr))
     return step("warn", `${behind} behind`, `The gate passed ${behind} commits behind ${base}, too far to say how the merged result behaves.`);
   if (behind) return step("ok", `${behind} behind`, `${behind} commits behind ${base}`);

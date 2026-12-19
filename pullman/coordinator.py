@@ -99,9 +99,11 @@ def merging(cfg: object) -> bool:
 # -- what each pull request is doing --------------------------------------------
 
 
-# Lines that ask nothing of the session: a converge that is running, or one the
-# board restarts by itself once the trunk is fixed. Entering one wakes nobody.
-PASSIVE = (" converging", ": the board restarts it once fixed")
+# The full reason for a hold is on the card. GitHub can change it on every
+# refresh, so keep it out of the wake-up line until the PR can merge.
+HELD = " converge READY but held"
+WAITING = " converge READY but waiting"
+PASSIVE = (" converging", ": the board restarts it once fixed", WAITING)
 MERGE_READY = " merge-ready"
 
 
@@ -206,6 +208,16 @@ def classify(
     # Ahead of the stops, so a gate re-run by hand that went green reads as
     # ready even while the card still carries the stop it was blocked on.
     if ready and pull.get("bucket") == "green" and pushed:
+        if pull.get("hold"):
+            waiting = (
+                pull.get("approvals_error")
+                or pull.get("missing_approvers")
+                or pull.get("mergeable") == "UNKNOWN"
+                or pull.get("merge_state") == "UNKNOWN"
+            )
+            if waiting and pull.get("review") != "CHANGES_REQUESTED":
+                return f"{tag}{WAITING}"
+            return f"{tag}{HELD}"
         return f"{tag}{MERGE_READY}"
     if stop == "base-broken":
         return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
@@ -327,7 +339,7 @@ def store(record: dict) -> None:
         write_json(path, record)
 
 
-def read_report() -> dict | None:
+def read_report(ready: set[int] | None = None) -> dict | None:
     """What the session last reported, kept to the shape the page draws.
 
     Written by a model, so every field is checked rather than trusted, and a
@@ -344,7 +356,12 @@ def read_report() -> dict | None:
         value = raw.get(key)
         if not isinstance(value, list):
             return []
-        return [int(n) for n in value if isinstance(n, int) and not isinstance(n, bool)]
+        # The agent's last report may predate a push or a dismissed approval.
+        return [
+            n
+            for n in value
+            if isinstance(n, int) and not isinstance(n, bool) and (ready is None or n in ready)
+        ]
 
     def words(value: object) -> list[str]:
         if not isinstance(value, list):

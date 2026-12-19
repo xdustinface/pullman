@@ -556,7 +556,7 @@ class Board:
                 "todos": self._todos_view(),
                 # What the new prompt dialog offers before its own session runs.
                 "skills": offered_skills(),
-                "coordinator": self._coordinator_view(),
+                "coordinator": self._coordinator_view({p.number for p in ready}),
                 "coordinated": [
                     p.number
                     for p in pulls
@@ -921,6 +921,7 @@ class Board:
                 "trunk_patterns": list(cfg.trunk_patterns),
                 "verdict": cfg.verdict,
                 "required_checks": list(cfg.required_checks),
+                "required_approvers": list(cfg.required_approvers),
                 "count": len(pulls),
                 "loading": entry.loading and entry.value is None,
                 "stale_days": cfg.stale_days,
@@ -1090,14 +1091,14 @@ class Board:
         """Returns where the durable state lives and whether it is empty."""
         return {"dir": str(todos.state_dir()), "empty": state.is_empty()}
 
-    def _coordinator_view(self) -> dict | None:
+    def _coordinator_view(self, ready: set[int]) -> dict | None:
         """Returns the coordinator's session, supervisor status and last report."""
         if self.cfg.coordinator is None:
             return None
         return {
             "session": sessions.fixed_name(sessions.COORD_KIND),
             "supervisor": self.coordinator_status,
-            "report": coordinator.read_report(),
+            "report": coordinator.read_report(ready),
             "merge": coordinator.merging(self.cfg.coordinator),
         }
 
@@ -1516,10 +1517,16 @@ def ready_hold(pull: PullRequest, cfg: BoardConfig) -> str | None:
         return "it waits on its author's self-review"
     if pull.bucket != "green":
         return "changes were requested" if on_author(pull, cfg) else pull.verdict_detail
+    if pull.approvals_error:
+        return pull.approvals_error
+    if pull.missing_approvers:
+        return "waiting for approval on this commit from " + ", ".join(pull.missing_approvers)
     if pull.mergeable != "MERGEABLE":
         if pull.mergeable == "CONFLICTING":
             return "it conflicts with the trunk"
         return "GitHub has not said whether it merges cleanly"
+    if pull.merge_blockers:
+        return ", ".join(pull.merge_blockers)
     if cfg.verdict != "artifacts":
         return "a review is still required" if pull.review == "REVIEW_REQUIRED" else None
     behind = pull.behind_trunk

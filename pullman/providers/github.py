@@ -914,7 +914,27 @@ class GitHubPRProvider:
             self.viewer = self._read_viewer()
         if not self.can_write:
             self.can_write = self._read_can_write()
-        return {"repo": self.cfg.repo, "pulls": self._list("open", FIELDS)}
+        pulls = self._list("open", FIELDS)
+        self._attach_approvals(pulls)
+        return {"repo": self.cfg.repo, "pulls": pulls}
+
+    def _attach_approvals(self, pulls: list[dict]) -> None:
+        """Use the same review evidence for queue cards and individual review cards."""
+        if pulls and self.cfg.required_approvers:
+            try:
+                approved = approvals(self.cfg.repo, [p["number"] for p in pulls])
+            except (RuntimeError, ValueError, OSError, KeyError, TypeError, AttributeError) as exc:
+                # A failed lookup gives no evidence either way. Keep the cards visible.
+                reason = (
+                    str(exc)[:200]
+                    if isinstance(exc, (RuntimeError, OSError))
+                    else "invalid response"
+                )
+                for pull in pulls:
+                    pull["approvalsError"] = f"could not read GitHub approvals ({reason})"
+                return
+            for pull in pulls:
+                pull["approvedHeads"] = approved[pull["number"]]
 
     def merged(self, since: float) -> list[dict]:
         """Returns the pull requests merged at or after `since`, or raises RuntimeError."""
@@ -1106,6 +1126,8 @@ class GitHubPRProvider:
             raise RuntimeError(f"gh returned output that is not JSON: {exc}") from exc
         if not isinstance(payload, dict):
             raise RuntimeError(f"gh returned something other than pull request #{number}")
+        if payload.get("state") == "OPEN":
+            self._attach_approvals([payload])
         return payload
 
     def _pull(self, query: str, number: str) -> dict:
@@ -1570,6 +1592,61 @@ def _graphql(query: str, **variables: object) -> dict:
     ]
 
 
+def approvals(repo: str, numbers: list[int]) -> dict[int, dict[str, str]]:
+    """Standing approval per login and PR, keyed to the commit reviewed.
+
+    Batch the board's requests. Unlike gh pr list --json reviews, GraphQL tells
+    a bot apart from a user with the same login. Read every page in order.
+    """
+    owner, name = repo.split("/")
+    approved: dict[int, dict[str, str]] = {n: {} for n in numbers}
+    for offset in range(0, len(numbers), 25):
+        cursors = dict.fromkeys(numbers[offset : offset + 25], None)
+        while cursors:
+            parts = [
+                f"p{n}: pullRequest(number: {n:d}) {{"
+                f"reviews(first: 100, after: {json.dumps(cursor)}) {{"
+                "pageInfo { hasNextPage endCursor } "
+                "nodes { author { __typename login } state commit { oid } } } }"
+                for n, cursor in cursors.items()
+            ]
+            data = _graphql(
+                "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { "
+                + " ".join(parts)
+                + " } }",
+                owner=owner,
+                name=name,
+            )["repository"]
+            for n, cursor in list(cursors.items()):
+                page = data[f"p{n}"]["reviews"]
+                for review in page["nodes"]:
+                    author = review["author"]
+                    # GitHub records thread replies as COMMENTED reviews, including
+                    # replies an app posts to mark findings fixed after approval.
+                    if not author or review["state"] not in STANDING:
+                        continue
+                    login = author["login"].lower()
+                    if author["__typename"] == "Bot":
+                        login += "[bot]"
+                    approved[n].pop(login, None)
+                    if review["state"] == "APPROVED" and review["commit"]:
+                        approved[n][login] = review["commit"]["oid"]
+                info = page["pageInfo"]
+                if info["hasNextPage"] is False:
+                    del cursors[n]
+                elif info["endCursor"] and info["endCursor"] != cursor:
+                    cursors[n] = info["endCursor"]
+                else:
+                    raise ValueError("missing review cursor")
+    return approved
+
+
+def missing_approvers(cfg: GitHubConfig, approved: dict, head: str) -> tuple[str, ...]:
+    return tuple(
+        name for name in cfg.required_approvers if not head or approved.get(name.lower()) != head
+    )
+
+
 def reactions(node: dict) -> list[dict]:
     """Returns each reaction a text has, with its count and whether the viewer is in it."""
     out = []
@@ -1998,9 +2075,9 @@ def run_state(check: dict) -> str | None:
     status = str(check.get("status") or "").upper()
     if status == "IN_PROGRESS":
         return "running"
-    if status in ("QUEUED", "PENDING", "WAITING"):
+    if status in ("QUEUED", "PENDING", "WAITING", "REQUESTED"):
         return "queued"
-    if state == "PENDING":
+    if state in ("PENDING", "EXPECTED"):
         return "pending"
     if state in ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR"):
         return "failed"
@@ -2107,6 +2184,39 @@ def latest_checks(rollup: object) -> object:
         ):
             latest[key] = check
     return list(latest.values())
+
+
+def _checks(rollup: object, required: tuple[str, ...]) -> list[str]:
+    if not isinstance(rollup, list) or not all(isinstance(item, dict) for item in rollup):
+        return ["invalid checks"]
+    reasons = []
+    seen = set()
+    for check in latest_checks(rollup):
+        name = check_name(check)
+        if required and name not in required:
+            continue
+        seen.add(name)
+        state = check.get("conclusion") or check.get("state") or check.get("status")
+        if check.get("status") not in (None, "COMPLETED"):
+            state = check["status"]
+        if state != "SUCCESS" and not (not required and state == "SKIPPED"):
+            reasons.append(f"{name or 'unnamed check'}: {state or 'unknown'}")
+    return [*reasons, *(f"missing check: {name}" for name in required if name not in seen)]
+
+
+def merge_blockers(pr: dict, cfg: GitHubConfig) -> list[str]:
+    """One GitHub policy for cached cards and the final live read."""
+    reasons = []
+    if pr.get("state") != "OPEN" or pr.get("isDraft") is not False:
+        reasons.append("pull request must be open and ready for review")
+    # Optional jobs can leave the aggregate unstable. GitHub still enforces
+    # its own required checks via BLOCKED, even with a shorter local list.
+    allowed = ("CLEAN", "UNSTABLE", "HAS_HOOKS") if cfg.required_checks else ("CLEAN", "HAS_HOOKS")
+    if pr.get("mergeable") != "MERGEABLE" or pr.get("mergeStateStatus") not in allowed:
+        reasons.append(f"GitHub merge status: {pr.get('mergeStateStatus') or 'unknown'}")
+    if "reviewDecision" not in pr or pr["reviewDecision"] not in (None, "", "APPROVED"):
+        reasons.append(f"review: {pr.get('reviewDecision') or 'unknown'}")
+    return reasons + _checks(pr.get("statusCheckRollup"), cfg.required_checks)
 
 
 def is_noise(check: dict, noise_seconds: float) -> bool:
@@ -2293,7 +2403,14 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks_detail=checks_detail,
         checks_failing=failing,
         check_list=list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks),
+        merge_blockers=tuple(merge_blockers(raw, cfg))
+        if cfg.required_checks or cfg.required_approvers
+        else (),
         step_checks=step_checks(latest, cfg.steps),
         review=review,
+        approvals_error=raw.get("approvalsError"),
+        missing_approvers=()
+        if raw.get("approvalsError")
+        else missing_approvers(cfg, raw.get("approvedHeads", {}), raw.get("headRefOid") or ""),
         fork=bool(raw.get("isCrossRepository")),
     )

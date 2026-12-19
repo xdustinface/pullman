@@ -257,6 +257,11 @@ run("a stalled run says it stopped moving, and where",
     wfStrip(1) === `<div class="wfstrip t-bad">stopped on an API error: API Error: Can&#39;t reach the API server (ENOTFOUND)</div>`,
     wfStrip(1));
   const pr = { number: 1, state: "OPEN" };
+  STATE.pulls = [{ ...pr, missing_approvers: ["reviewer[bot]"] }];
+  run("a local pass still waits for the named approver", { review: "ready", gate: "passed" },
+    "waiting for approval from reviewer[bot]");
+  check("a missing approval keeps Merge out of Needs you", prNeed(STATE.pulls[0]) === null, prNeed(STATE.pulls[0]));
+  STATE.pulls = [];
   WFLOW = { "1": { converge_session: "stalled", converge: stuck,
                    api_error: { text: offline, at: NOW - 120, tries: 1, retry_at: NOW + 180, needs_you: false } } };
   let step = reviewStep(pr);

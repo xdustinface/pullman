@@ -49,6 +49,7 @@ from . import (
     drivers,
     error_retry,
     features,
+    merge_check,
     restart,
     sessions,
     settings,
@@ -768,6 +769,15 @@ in <code>{path}</code>.</p></main>
         # Asked about a pull request it does not list yet, such as one opened a moment ago.
         if number and board.github is not None and not find_pull(pulls, number):
             board.cache.expire("github")
+        if (
+            str(payload.get("action", "")).strip() == "merge"
+            and (github := board.cfg.github)
+            and (github.required_checks or github.required_approvers)
+        ):
+            head = (find_pull(pulls, number) or {}).get("head_sha") or ""
+            reasons = merge_check.blockers(github, number, head)
+            if reasons:
+                raise ActionError("Cannot merge: " + ", ".join(reasons), 409)
         drivers = self.server.drivers
         # These can type into the main session, which starts a turn the wait must not send into.
         if payload.get("action") in ("rebase", "merge"):

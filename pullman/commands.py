@@ -31,6 +31,7 @@ from . import (
     desktop,
     features,
     hosting,
+    merge_check,
     platforms,
     server,
     sessions,
@@ -48,6 +49,7 @@ NAMES = (
     "init",
     "doctor",
     "context",
+    "merge-check",
     "locate",
     "open",
     "stop",
@@ -151,6 +153,13 @@ def build_parser() -> argparse.ArgumentParser:
     add_config_args(context)
     context.add_argument("--json", action="store_true", help="print it as JSON")
 
+    merge = sub.add_parser("merge-check", help="check the live merge requirements for a PR head")
+    add_config_args(merge)
+    merge.add_argument("--repo", required=True, help="expected GitHub owner/repository")
+    merge.add_argument("--pr", required=True, help="pull request number")
+    merge.add_argument("--head", required=True, help="full expected head SHA")
+    merge.add_argument("--json", action="store_true", help="print the result as JSON")
+
     for name, text in (
         ("locate", "print the running board's URL"),
         ("open", "open the running board in the browser"),
@@ -215,6 +224,7 @@ def main(argv: list[str]) -> int:
         "init": init,
         "doctor": doctor,
         "context": context,
+        "merge-check": check_merge,
         "locate": locate,
         "open": open_board,
         "stop": stop,
@@ -562,6 +572,40 @@ def _plugin_check(cfg: config.BoardConfig) -> dict:
     return {"name": "plugin", "state": "off", "detail": "not installed"}
 
 
+def check_merge(args: argparse.Namespace) -> int:
+    try:
+        cfg = config.load(args.config)
+    except config.ConfigError as exc:
+        _say(str(exc))
+        return 2
+    if not cfg.github or cfg.github.repo.lower() != args.repo.lower():
+        _say("the configured GitHub repository does not match --repo")
+        return 2
+    if not merge_check.valid_target(args.pr, args.head):
+        _say("need a pull request number and its full head SHA")
+        return 2
+    reasons = merge_check.blockers(cfg.github, args.pr, args.head)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "repo": cfg.github.repo,
+                    "pr": args.pr,
+                    "head": args.head,
+                    "ready": not reasons,
+                    "blockers": reasons,
+                },
+                indent=2,
+            )
+        )
+    elif reasons:
+        for reason in reasons:
+            _say(reason)
+    else:
+        print(f"{cfg.github.repo}#{args.pr} meets the merge requirements at {args.head}")
+    return int(bool(reasons))
+
+
 def context(args: argparse.Namespace) -> int:
     try:
         cfg = config.load(args.config)
@@ -576,6 +620,8 @@ def context(args: argparse.Namespace) -> int:
         "root": str(todos.main_checkout(cfg.repo_root)),
         "trunk": cfg.github.trunk if cfg.github else None,
         "trunk_patterns": list(cfg.github.trunk_patterns) if cfg.github else [],
+        "required_checks": list(cfg.github.required_checks) if cfg.github else [],
+        "required_approvers": list(cfg.github.required_approvers) if cfg.github else [],
         "gate": {"run": gate.run, "labels": list(gate.labels)},
         "trunk_red": {"script": cfg.trunk_red.script if cfg.trunk_red else None},
         "review_bot": {

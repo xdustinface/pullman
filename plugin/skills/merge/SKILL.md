@@ -7,13 +7,13 @@ disable-model-invocation: true
 
 # Merge
 
-Merge a pull request and clean up after it: retarget and rebase the pull requests stacked on it, close the issues it fully resolves, then remove its worktree and delete its branch locally and on the remote. Typing this command is the approval to merge, so ask nothing more unless a step below says to stop and ask.
+Merge a pull request and clean up after it: retarget and rebase the pull requests stacked on it, close the issues it fully resolves, then remove its worktree and delete its branch locally and on the remote. Verify the author, source repository and head against the trusted base before acting. Forks, bots, other authors and uncertain ownership are outside contributions. Never merge one, enable auto-merge, queue it or delegate it without explicit owner approval for that PR and that exact head. A changed head needs fresh approval. Do not push to an outside branch or rebase it.
 
 Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter, for example about who may merge, which merge method to use or whether to delete branches.
 
 Three rules hold throughout:
 
-- **Only merge a clean pull request.** It must be open, not a draft, free of conflicts, and its required checks must have passed. When the checks could not run at all, say so and ask. Never merge around a failed check, and never use `--admin` to bypass branch protection.
+- **Only merge a clean pull request.** It must be open, not a draft, free of conflicts, and its required checks must have passed. When required checks cannot run, stop. Never merge around a failed check, and never use `--admin` to bypass branch protection.
 - **Never destroy a commit.** Push local work the pull request has not seen before merging, and check the branch head again right before deleting the branch. A commit made after the merge must survive.
 - **Report as you go.** Before each step that changes something (the merge, a retarget, a rebase, closing an issue, removing a worktree, deleting a branch), say what you are about to do, then say what happened and whether you are continuing.
 
@@ -32,9 +32,9 @@ Without a number and without such a review, stop and say: "Usage: `/pullman:merg
 
 1. Find the main checkout: `git rev-parse --path-format=absolute --git-common-dir` names its `.git` directory, and the main checkout is the directory that holds it. Call it `MAIN`. Run git commands as `git -C <MAIN> …` unless a step names another checkout. Never hard-code a path.
 2. `git -C <MAIN> fetch origin --prune`, since other merges may have landed.
-3. `gh pr view <pr> --json number,title,url,state,isDraft,mergeable,mergeStateStatus,baseRefName,headRefName,headRefOid,isCrossRepository,body`. Keep `headRefOid`: it is what gets merged. When `isCrossRepository` is true, the head branch lives in the contributor's fork, and a branch of the same name here or on `origin` is a different branch. Then skip every step that acts on `headRefName`: item 6 below, the conflict rebase and the local branch check in step 2, and steps 6, 8, 10 and 11. Report that the fork's branch is the contributor's to delete.
+3. `gh pr view <pr> --json number,author,title,url,state,isDraft,mergeable,mergeStateStatus,baseRefName,headRefName,headRefOid,isCrossRepository,body`. Keep `headRefOid`: it is what gets merged. When `isCrossRepository` is true, the head branch lives in the contributor's fork, and a branch of the same name here or on `origin` is a different branch. Then skip every step that acts on `headRefName`: item 6 below, the conflict rebase and the local branch check in step 2, and steps 6, 8, 10 and 11. Report that the fork's branch is the contributor's to delete.
 4. Read the repository's settings: `gh repo view --json defaultBranchRef,squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed,deleteBranchOnMerge`.
-5. Run `pullman context --json` in `MAIN` and keep `trunk` and `trunk_red.script`. If `pullman` is missing or fails, treat both as unset and say so.
+5. Run `pullman context --json` in `MAIN` and keep `trunk` and `trunk_red.script`. If `pullman` is missing or fails, stop.
 6. List the pull requests stacked on this one, before its branch disappears: `gh pr list --state open --base <headRefName> --json number,title,headRefName,isCrossRepository`.
 7. Find out whether this pull request is itself stacked: `gh pr list --state open --head <baseRefName> --json number,title,isCrossRepository`. A result whose `isCrossRepository` is false means its base is another open pull request, not the trunk. Ignore a fork's pull request, since its head is a branch of the fork that only shares the name.
 
@@ -52,19 +52,19 @@ Stop at the first rule that applies.
   - Ahead only: push the local commits with `git -C <worktree> push` from the branch's worktree, then read `mergeable` and `headRefOid` again. Report the commits you pushed. If the push is refused, stop.
   - Behind, or diverged both ways: stop and report the counts. The remote has commits the local branch lacks, and that is the user's to reconcile.
 
-## Step 3: Check the checks
+## Step 3: Check the live merge requirements
 
-Read the required checks: `gh pr checks <pr> --required --json name,state,bucket,link`. If the base branch has no required checks, treat every check on the pull request as required: `gh pr checks <pr> --json name,state,bucket,link`.
+In the trusted main checkout, confirm `owner/repo` with `gh repo view --json nameWithOwner` and compare it with the intended target. Read `pullman context --json` again immediately before merging. Stop on an error or if either list below is missing. Upgrade Pullman if the command does not expose the lists.
 
-- **All passed or skipped**: go on. The same goes for a repository with no workflows and no checks at all, since nothing is waiting to run. Say so in the output.
-- **Any failed or cancelled**: do not merge. Name each failing check with its link and stop.
-- **Some still running**: wait with `gh pr checks <pr> --required --watch`, then decide again.
-- **They could not run at all**: say so, explain why, and ask whether to merge anyway. This covers a pull request with no checks at all while the repository has workflows, and a failure where the job never started, such as a run that ended with no steps or with a billing or runner message (`gh run view <run> --json jobs`). This is a question, not a refusal, because nothing judged the code. But never merge on your own over it.
+- If `required_checks` or `required_approvers` is nonempty, run `pullman merge-check --repo <owner/repo> --pr <pr> --head <headRefOid>`. It checks the board's rules and the live GitHub merge state. Stop on any error, missing command or nonzero exit and report the blockers.
+- If both lists are empty, use GitHub's requirements. Run `gh pr checks <pr> --repo <owner/repo> --required --json name,state,bucket,link`. When GitHub has no required checks, read all checks without `--required`. Require every selected check to pass or be skipped. If no checks were reported, proceed only after verifying the repository has no workflows. Stop on read errors, pending jobs, cancelled jobs or failures and report them with links. Confirm the live PR is still open, ready for review and mergeable at the same head, with no outstanding review requirement, changes requested or GitHub block.
+
+Never bypass a check, even on a documentation change. Repeat after any wait or push. Recheck ownership and approval if the head changes.
 
 ## Step 4: Merge
 
 1. Pick the method. Use the one the user asked for when the repository allows it. Otherwise take the first the repository allows: squash, then a merge commit, then rebase. If the requested method is not allowed, say so and use the allowed one in that order.
-2. `gh pr merge <pr> --<method> --match-head-commit <headRefOid>`. The head check refuses the merge if a commit landed since step 1. Do not pass `--delete-branch`, since the branch is usually checked out in a worktree. The cleanup below deletes it.
+2. `gh pr merge <pr> --repo <owner/repo> --<method> --match-head-commit <headRefOid>`. The head check refuses the merge if a commit landed since step 1. Do not pass `--delete-branch`, since the branch is usually checked out in a worktree. The cleanup below deletes it.
 3. If the merge fails for any reason, stop and report it. Leave the branch and the worktree alone.
 4. Confirm with `gh pr view <pr> --json state,mergeCommit` that the state is `MERGED`, and keep the merge commit.
 
