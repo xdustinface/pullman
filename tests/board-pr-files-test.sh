@@ -334,6 +334,11 @@ HEAD = git("rev-parse", "branch")
 board.github = provider()
 lists.clear()
 print("restarted", get("logo.png", logo)[0].status, get("logo.png", "0" * 40)[0].status, len(lists))
+board.github = provider()
+down = True
+failed = get("logo.png", logo)[0].status
+down = False
+print("restarted while down", failed, get("logo.png", logo)[0].status)
 httpd.shutdown()
 
 held, gate, reads = blobs.BlobCache(5), threading.Event(), []
@@ -376,6 +381,7 @@ expect "down 502 no-store GitHub did not send the file: gh is down" "a download 
 expect "up 200" "and the next one works"
 expect "pushed 200" "a page drawn before a push still gets its pictures"
 expect "restarted 200 404 1" "one drawn before the board restarted does too, after one read of the files"
+expect "restarted while down 502 200" "and a failed lookup of the versions is an error the next request recovers from"
 expect "cache 1 True b'new'" "requests at once share a download, and the oldest contents make room"
 
 section "the tab"

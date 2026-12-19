@@ -1375,13 +1375,13 @@ class GitHubPRProvider:
         `before` is the version at the merge base, which is what GitHub's diff starts from.
         Returns False when GitHub did not answer.
         """
-        known = self._versions.setdefault(number, {})
         wanted = [
             f
             for f in found["files"]
             if "after" not in f and (f["patch"] is None or f["path"].lower().endswith(DRAWN_TEXT))
         ]
         if not wanted:
+            self._versions.setdefault(number, {})
             return True
         compare = f"repos/{self.cfg.repo}/compare/{found['base']}...{found['head']}"
         try:
@@ -1397,11 +1397,14 @@ class GitHubPRProvider:
                 versions |= self._read_versions(asks[at : at + VERSIONS_PAGE])
         except (RuntimeError, ValueError, OSError, KeyError, TypeError):
             return False
+        sizes = {}
         for f in wanted:
             f["before"] = versions.get((fork, f["previous"] or f["path"]))
             f["after"] = versions.get((found["head"], f["path"]))
             for version in filter(None, (f["before"], f["after"])):
-                known[version["path"], version["blob"]] = version["size"]
+                sizes[version["path"], version["blob"]] = version["size"]
+        # `blob` reads the files again while there is no entry, so a failed lookup adds none.
+        self._versions.setdefault(number, {}).update(sizes)
         return True
 
     def _read_versions(self, asks: list[tuple[str, str]]) -> dict[tuple[str, str], dict]:
@@ -1432,8 +1435,10 @@ class GitHubPRProvider:
         """
         with self._versions_lock:
             # A page left open over a board restart asks for files this process never read.
-            if number not in self._versions and self.files(number, None) is None:
-                raise RuntimeError(f"GitHub did not list the files of #{number}")
+            if number not in self._versions:
+                self.files(number, None)
+                if number not in self._versions:
+                    raise RuntimeError(f"GitHub did not list the files of #{number}")
         size = self._versions[number].get((path, oid))
         if size is None or size > BLOB_MAX_BYTES:
             return None
