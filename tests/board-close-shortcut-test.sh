@@ -204,6 +204,13 @@ JS
     answer(); await pending;
     check(`so does ${how}`, now(), " #worktab");
   }
+  const tool = () => el("prview").classList.contains("boardtool"), under = [];
+  await openAsk(false); under.push(tool());
+  openPRView(1); under.push(tool());
+  openWorkSession("rocket-coordinator"); under.push(tool());
+  openWorkSession("rocket-work-w"); under.push(tool());
+  check("only Ask and the coordinator open under the tab row", under.join(), "true,false,true,false");
+  showBoard();
   await settle(); mounted.length = 0;
   openPRView(2); openPRView(3); await settle();
   check("a late answer for a view already left does nothing", mounted.join(), "none for 3");
