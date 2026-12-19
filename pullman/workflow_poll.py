@@ -415,7 +415,17 @@ def poll(server) -> dict:
         "account_watch": account_watch.report(server),
         # Which sessions the page shows in the agent view, with their agent, model and mode.
         "agent_sessions": {s.name: server.drivers.describe(s.name) for s in driven},
+        "pr_sessions": pr_sessions(live_sessions),
     }
+
+
+def pr_sessions(live_sessions: list[sessions.Session]) -> dict[str, list[str]]:
+    """Returns the kinds of session each pull request has live, by its number."""
+    found: dict[str, list[str]] = {}
+    for sess in live_sessions:
+        if sess.kind == "main" or sessions.is_pr_kind(sess.kind):
+            found.setdefault(sess.pr, []).append(sess.kind)
+    return found
 
 
 def background_work(server, engine, resting: list, driver_facts: dict, now: float) -> list[str]:

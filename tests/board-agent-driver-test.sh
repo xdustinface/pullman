@@ -2022,6 +2022,8 @@ spans = {"4": [[49.0, 51.0]], "5": [[59.0, 61.0]]}
 board.opened_prs = lambda: {c["id"]: spans for c in cards}
 board.snapshot = lambda: {"pulls": pulls, "todos": cards, "worktrees": []}
 polled = workflow_poll.poll(httpd)
+if polled["pr_sessions"] != {"2": ["main"], "3": ["main"]}:
+    raise SystemExit("a work session is listed under a pull request: " + repr(polled["pr_sessions"]))
 if polled["work_folded"] != {c["id"]: ["5", "4"] for c in cards}:
     raise SystemExit("the cards are linked to " + repr(polled["work_folded"]))
 if polled["workflow"]["5"].get("work_session") != "running" or polled["workflow"].get("4", {}).get("work_session"):
@@ -2115,6 +2117,8 @@ if polled["workflow"].get("5", {}).get("review") != "running":
     raise SystemExit("an older turn or a user message gave a verdict: " + repr(polled["workflow"].get("5")))
 if polled["agent_sessions"] != {name: {"view": "agent", "agent": "claude", "model": "haiku", "mode": {}}}:
     raise SystemExit("the page is told " + repr(polled["agent_sessions"]))
+if polled["pr_sessions"] != {"5": ["review"]}:
+    raise SystemExit("the live sessions by pull request are " + repr(polled["pr_sessions"]))
 said("t1", "Two small fixes.\n\n**Verdict:** ADDRESS FIRST\n\n**Verification:** ran the suite.")
 polled = workflow_poll.poll(httpd)
 if polled["workflow"]["5"].get("review") != "address" or workflow._load("5")["review"]["sha"] != "abc":
