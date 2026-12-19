@@ -96,14 +96,17 @@ def command(agent: str) -> str:
 def installed() -> tuple[str, ...]:
     """Returns the agents whose command is on the board's PATH.
 
-    Claude when neither is found, because a board started outside a login shell can miss both.
+    Claude too when neither Claude nor Codex is found, because a board started outside a login
+    shell can miss both.
     """
     return _cached("installed", _find_installed)
 
 
 def _find_installed() -> tuple[str, ...]:
     found = tuple(agent for agent, command in _COMMANDS.items() if shutil.which(command.split()[0]))
-    return found or (CLAUDE,)
+    if CLAUDE not in found and CODEX not in found:
+        found = (CLAUDE, *found)
+    return found
 
 
 def of_model(model: str | None) -> str:

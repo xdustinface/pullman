@@ -239,18 +239,17 @@ impl Accounts {
         Ok(found)
     }
 
-    /// Returns the agents whose CLI is on the PATH. Claude when neither is found, because a
-    /// host started outside a login shell can miss both.
+    /// Returns the agents whose CLI is on the PATH. Claude too when neither Claude nor Codex is
+    /// found, because a host started outside a login shell can miss both.
     fn installed(&self) -> Vec<Provider> {
-        let found: Vec<Provider> = PROVIDERS
+        let mut found: Vec<Provider> = PROVIDERS
             .into_iter()
             .filter(|p| cli::on_path(p.command(), &self.machine.env))
             .collect();
-        if found.is_empty() {
-            vec![Provider::Claude]
-        } else {
-            found
+        if !found.contains(&Provider::Claude) && !found.contains(&Provider::Codex) {
+            found.insert(0, Provider::Claude);
         }
+        found
     }
 
     /// Returns every account added to the installed providers.
@@ -641,6 +640,11 @@ esac
         accounts.close();
         assert!(accounts.store.in_use(provider).unwrap().is_none());
         assert!(!scratch.dir.join("home/unexpected").exists());
+        fs::remove_file(scratch.dir.join("bin/claude")).unwrap();
+        assert_eq!(
+            accounts.installed(),
+            [Provider::Claude, Provider::Antigravity]
+        );
     }
 
     #[test]

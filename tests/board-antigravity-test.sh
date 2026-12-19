@@ -178,7 +178,7 @@ if PYTHONPATH="$BOARD" GEMINI_API_KEY=unused GOOGLE_API_KEY=unused AGY_ADC_AUTH=
 import os, time
 from pathlib import Path
 from unittest.mock import patch
-from pullman import accounts, sessions, settings, state, todos, workflow, work_facts
+from pullman import accounts, agents, sessions, settings, state, todos, workflow, work_facts
 from pullman.accounts import sign_ins
 from pullman.actions import work
 from pullman.agent_driver import AgentError
@@ -188,7 +188,8 @@ home = Path.home().resolve()
 state.adopt(home / "google")
 sessions.adopt("test")
 key = "antigravity"
-assert key in accounts.installed()
+# Only `agy` is on the PATH here, and the board still offers Claude.
+assert agents.installed() == (agents.CLAUDE, key), agents.installed()
 assert not any(c["agent"] == key for c in settings.model_choices())
 flow = sign_ins.SignIns()
 def until(test):
