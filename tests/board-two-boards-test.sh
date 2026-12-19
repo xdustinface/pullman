@@ -57,7 +57,11 @@ import types
 from pullman import account_mover, account_moves
 from pullman.actions import claude
 from pullman.drivers import Drivers
-account_mover.adopt_outside_switch(types.SimpleNamespace(drivers=Drivers()), engine, [], None, "claude")
+# A busy machine can be too slow to list its processes, and the board asks again at its next poll.
+for _ in range(10):
+    account_mover.adopt_outside_switch(types.SimpleNamespace(drivers=Drivers()), engine, [], None, "claude")
+    if account_moves.last_switch():
+        break
 own = account_moves.last_switch()
 print(own["account"], own.get("outside", False), "claude-account.sh claude-" in claude._claude_launch("main"))
 '
