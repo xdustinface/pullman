@@ -988,6 +988,7 @@ check("a lone question taking one answer has no tabs and no Send", !qcard.includ
 check("the turn points nowhere else for an approval", !text(open()).includes("at the top") && text(open()).includes("needs approval"), text(open()));
 check("the composer hides while the agent asks, and says how to go on", el("agv-cp").hidden
   && text(el("agv-note").innerHTML).includes("Answer Claude above to write to it again. Or stop the turn with esc"), el("agv-note").innerHTML);
+check("the status line steps out of the hidden composer", el("agv-state").parentNode === el("agv-dock"), "");
 check("the skill key cannot reach the hidden composer", !key("/"), "");
 
 check("y allows", key("y") && sent.pop().decision === "accept");
@@ -1058,6 +1059,7 @@ agentEvents([
 ]);
 check("the bar empties once every request is resolved", el("agv-bar").hidden && bar() === "", bar());
 check("the composer is back once nothing is asked", !el("agv-cp").hidden, "");
+check("the status line is back in the composer with it", el("agv-state").parentNode === el("agv-cpbar"), "");
 check("the transcript stays at its bottom as the composer comes back", tx.scrollTop === 500, tx.scrollTop);
 check("keys answer nothing with nothing pending", !key("y") && !sent.length, sent);
 check("an approved command shows as its tool row", text(open()).includes("Ran git push origin x") && !text(open()).includes("needs approval"), text(open()));

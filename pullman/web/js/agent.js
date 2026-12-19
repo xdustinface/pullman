@@ -1472,23 +1472,22 @@ function mountAgentView(host, opts) {
     <div class="agmain"><div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
       <div class="agjump" id="agv-jump" hidden></div></div>
     <div class="agflow" id="agv-flow" hidden></div>
-    <div class="agdock"><div class="agcol">
+    <div class="agdock"><div class="agcol" id="agv-dock">
       <div class="agtasks" id="agv-tasks" hidden></div>
-      <div class="cpstate"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span><span class="agus" id="agv-usage"></span></div>
       <div class="upn" id="agv-upnext" hidden></div>
       <div class="cp" id="agv-cp">
         <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing. It restarts by itself once it is idle and the board runs the current code.
           <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops.">Restart</button></div></div>
         <div class="sk" id="agv-skills" hidden></div>
         <div class="composefield"><prompt-field id="agv-in" placeholder="Message ${esc(spec.name)}. ${esc(spec.sigil)} for a skill."></prompt-field></div>
-        <div class="cpbar">
+        <div class="cpbar" id="agv-cpbar">
           <label class="composechip" title="Model, from the next turn">${providerLogo(opts.agent, spec.name)}<select id="agv-model" aria-label="Model">${AGENT_VIEW.models.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
           <label class="composechip" title="${esc(spec.modeTitle)}">${SHIELD_SVG}<select id="agv-mode" aria-label="Permissions">${spec.modes.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
           <button class="attachbtn" data-agact="attach" title="Attach a file at the cursor" aria-label="Attach a file">${CLIP_SVG}</button>
-          <span class="sp"></span>
-          <span class="cpacts"><button class="rbtn tiny" id="agv-bg" data-agact="background" hidden>Background ${agentKeycap(keyLabel("ctrl+b"))}</button>
+          <div class="cpstate" id="agv-state"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span><span class="agus" id="agv-usage"></span></div>
+          <span class="cpacts" id="agv-acts"><button class="rbtn tiny" id="agv-bg" data-agact="background" hidden>Background ${agentKeycap(keyLabel("ctrl+b"))}</button>
           <button class="rbtn tiny stop" id="agv-stop" data-agact="interrupt">Interrupt ${agentKeycap("esc")}</button>
           <button class="rbtn tiny" id="agv-later" data-agact="later" hidden title="Add it to Up next, to go after this turn">Later ${agentKeycap(shortcutLabel("queue"))}</button>
           <button class="rbtn tiny go" id="agv-send" data-agact="send">Send</button></span>
@@ -1727,6 +1726,11 @@ function agentDraw(v) {
   const asking = busy && reqs.length > 0 && document.activeElement !== el("agv-in");
   const cp = el("agv-cp");
   const shown = cp.hidden && !asking;
+  // The status line sits in the composer, so it steps out while the composer is hidden.
+  if (cp.hidden !== asking) {
+    if (asking) el("agv-dock").insertBefore(el("agv-state"), cp);
+    else el("agv-cpbar").insertBefore(el("agv-state"), el("agv-acts"));
+  }
   cp.hidden = asking;
   if (shown) agentFitComposer();
   const flow = flowNote(m, spec);

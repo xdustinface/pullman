@@ -22,7 +22,7 @@ grep -qF 'switchView(viewSwitch.dataset.session, viewSwitch.dataset.view)' "$PAG
 
 grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$PAGE_SRC" ||
   fail "the composer's status line wraps a long command over several lines"
-grep -qE '\.agview \.cpnote\.told > span \{ visibility: hidden; \}' "$PAGE_SRC" ||
+grep -qE '\.agview \.cpnote\.told > span \{ visibility: hidden;[^}]*\}' "$PAGE_SRC" ||
   fail "the status line repeats the running turn's line while that is in view, or shifts the transcript as it goes"
 
 grep -qE '\.agturn \.trow \.facts \.files \{[^}]*contain: inline-size' "$PAGE_SRC" ||
