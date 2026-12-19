@@ -23,7 +23,15 @@ _RECORD, _FIELD = f"\x1e{_MARK}", f"\x1f{_MARK}"
 # The author's name only, never an email address.
 _LOG_FORMAT = f"--format={_RECORD}%H{_FIELD}%P{_FIELD}%ct{_FIELD}%aN{_FIELD}%s{_FIELD}%b{_FIELD}"
 # The user's git config must not change what a diff looks like.
-_PLAIN = ["--no-show-signature", "--no-ext-diff", "--no-textconv", "-M"]
+_PLAIN = [
+    "--no-show-signature",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--diff-algorithm=myers",
+    "--indent-heuristic",
+    "-O/dev/null",
+    "-M",
+]
 _ADDRESS = re.compile(r" ?<[^<>\s]+@[^<>\s]+>")
 
 
@@ -270,6 +278,9 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
         "--submodule=short",
         "--src-prefix=a/",
         "--dst-prefix=b/",
+        # Not in `_PLAIN`: `-U3` makes `git log --numstat` print the patches too.
+        "-U3",
+        "--inter-hunk-context=0",
         *_PLAIN,
         "--end-of-options",
         sha,

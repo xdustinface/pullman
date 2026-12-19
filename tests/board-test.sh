@@ -6955,6 +6955,7 @@ git -C "$HREPO" commit -q --allow-empty -m "odd" \
     -m "$(printf 'why\036x" onclick="y\037\0371\037Eve\037forged\037\037end')"
 H_ODD=$(git -C "$HREPO" rev-parse HEAD)
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" "$H_SECOND" "$H_TRUNK" "$H_ODD" <<'PY' 2>&1
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -7019,6 +7020,17 @@ cut = [(f["path"], f["additions"], f["deletions"], f["patch"] is not None) for f
 commits.COMMIT_MAX_CHARS = total
 if cut != [("README.md", 1, 0, True), ("crates/rocket-api/src/lib.rs", 2, 1, False), ("docs/guide/start.md", 1, 0, False)]:
     bad.append(f"a commit past the total read {cut}")
+# The user's git config changes neither the diffs nor the order of the files.
+plain = commit_files(repo, pull, first["sha"]), branch_history(repo, pull, project="rocket")
+order = Path(repo, ".git", "order")
+order.write_text("docs/*\n")
+settings = {"diff.context": "0", "diff.orderFile": str(order)}
+for key, value in settings.items():
+    subprocess.run(["git", "-C", repo, "config", key, value], check=True)
+if (commit_files(repo, pull, first["sha"]), branch_history(repo, pull, project="rocket")) != plain:
+    bad.append("the user's git config changed a commit's diffs or the order of its files")
+for key in settings:
+    subprocess.run(["git", "-C", repo, "config", "--unset", key], check=True)
 files = {f["path"]: f for f in commit_files(repo, pull, second) or []}
 home, icon, text = (files.get(p) or {} for p in ("docs/home.md", "crates/rocket_cli/icon.bin", "latin1.txt"))
 if (home.get("status"), home.get("previous"), home.get("patch")) != ("renamed", "docs/index.md", None):
