@@ -94,6 +94,7 @@ function closePicture() {
   el("picview").close();
 }
 
+// The end of a drag is a click too, so `PICTURE.dragged` keeps it from zooming or closing.
 el("picview").addEventListener("click", ev => {
   const b = ev.target.closest("[data-pic]"), act = b && b.dataset.pic;
   if (act === "close") closePicture();
@@ -106,9 +107,8 @@ el("picview").addEventListener("click", ev => {
     closePicture();
     revealPath(path);
   } else if (ev.target.matches(".picstage img")) {
-    // The end of a drag is a click too.
     if (!PICTURE.dragged) zoomPicture({ x: ev.offsetX / ev.target.offsetWidth, y: ev.offsetY / ev.target.offsetHeight });
-  } else if (!ev.target.closest(".picdock, .pictools")) closePicture();
+  } else if (!PICTURE.dragged && !ev.target.closest(".picdock, .pictools")) closePicture();
 });
 
 el("picview").addEventListener("pointerdown", ev => {

@@ -199,7 +199,8 @@ function loadPage({ search = "", page = BOARD_PAGE } = {}) {
   const context = vm.createContext(sandbox);
   vm.runInContext(
     "globalThis.window = globalThis; globalThis.self = globalThis;"
-      + "globalThis.addEventListener = () => {}; globalThis.removeEventListener = () => {};",
+      + "globalThis.windowListeners = {}; globalThis.removeEventListener = () => {};"
+      + "globalThis.addEventListener = (type, fn) => { (windowListeners[type] = windowListeners[type] || []).push(fn); };",
     context,
   );
   for (const name of pageScripts(page)) {

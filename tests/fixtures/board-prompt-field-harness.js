@@ -369,7 +369,22 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   const card = { querySelectorAll: () => [chip(PHOTO)] };
   await openPicture(PHOTO, { closest: () => card });
   check("from the New work card it holds only the card's pictures", PICTURE.list.join() === PHOTO, PICTURE.list);
-  closePicture();
+  const stage = { scrollLeft: 0, scrollTop: 0, closest: () => null, matches: () => false };
+  const zoomedImg = { tagName: "IMG", closest: sel => (sel === ".picstage.zoomed" ? stage : null) };
+  const pointer = (type, target, clientX) => {
+    const ev = { type, target, pointerType: "mouse", clientX, clientY: 0 };
+    box.dispatchEvent(ev);
+    (windowListeners[type] || []).forEach(fn => fn(ev));
+  };
+  pointer("pointerdown", zoomedImg, 100);
+  pointer("pointermove", zoomedImg, 60);
+  pointer("pointerup", stage, 60);
+  pointer("click", stage, 60);
+  check("a drag of the zoomed picture let go beside it pans and keeps the viewer open", box.open && stage.scrollLeft === 40, stage.scrollLeft);
+  pointer("pointerdown", stage, 60);
+  pointer("pointerup", stage, 60);
+  pointer("click", stage, 60);
+  check("and a plain click there closes it", !box.open);
 
   process.exit(fails ? 1 : 0);
 })();
