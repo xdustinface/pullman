@@ -22,7 +22,7 @@ $script" 2>&1)
 
 # Every probe shares one state directory, so a later probe is a board restarted on it.
 HARNESS='
-import json, os, pathlib, subprocess, sys, time
+import contextlib, io, json, os, pathlib, subprocess, sys, time
 from pullman import agent_driver, agents, codex_driver, state
 from pullman.agent_driver import AgentError, DECISIONS
 from pullman.claude_driver import ClaudeDriver
@@ -1816,9 +1816,26 @@ gone("rocket-cl-9", pid)
 left_by_a_board("rocket-pr-9")
 for name in ("rocket-cl-9", "rocket-pr-9"):
     agent_driver.log_starting(name)
+left_by_a_board("rocket-pr-5")
+meta = agent_driver.load_meta("rocket-pr-5")
+del meta["home"]
+agent_driver.save_meta("rocket-pr-5", meta)
 stopped = agent_driver.read_events(agent_driver.log_path("rocket-pr-7"))
 board = Drivers({"codex": argvs("resume")})
-board.reattach_all()
+with contextlib.redirect_stdout(io.StringIO()):
+    board.reattach_all()
+notice, ended = agent_driver.read_events(agent_driver.log_path("rocket-pr-5"))[-2:]
+lost = board.lost(set())
+if board.get("rocket-pr-5") is not None or ended.get("state") != "exited" or notice.get("level") != "error" or lost != {"rocket-pr-5": notice["text"]}:
+    raise SystemExit("a session that could not be joined again logged " + repr((notice, ended)) + " and is lost as " + repr(lost))
+if "Settings, Accounts. Open it again" not in notice["text"]:
+    raise SystemExit("the reason does not say what to do: " + notice["text"])
+again = Drivers()
+again.reattach("rocket-pr-5")
+if again.lost({"rocket-pr-4"}) != lost:
+    raise SystemExit("a second restart forgot why the session is lost")
+if again.lost({"rocket-pr-5"}) or again.lost(set()):
+    raise SystemExit("a session that runs again still reads as lost")
 joined = board.get("rocket-cl-7")
 if joined is None or joined.conversation != cid or joined.state() != "idle" or any("argv" in m for m in sent()):
     raise SystemExit("did not rejoin the running host, or started another claude")
@@ -1844,7 +1861,7 @@ print("ok")'
 
 probe "the board streams a session's history then its live events, runs each command and a move through its route, and the card waits on the driver's state" '
 import http.client, threading, types
-from pullman import attention, server, sessions, workflow, workflow_poll
+from pullman import attention, drivers, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
 pulls = [{"number": n, "head_sha": "abc", "branch": "b" + str(n), "state": "OPEN"} for n in (2, 3)]
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None, forget_snapshot=lambda: None,
@@ -1985,6 +2002,14 @@ if polled["work_folded"] != {c["id"]: ["5", "4"] for c in cards}:
     raise SystemExit("the cards are linked to " + repr(polled["work_folded"]))
 if polled["workflow"]["5"].get("work_session") != "running" or polled["workflow"].get("4", {}).get("work_session"):
     raise SystemExit("the live session shows on " + repr(polled["workflow"]))
+drivers.lost_path().write_text(json.dumps({name: "why" for name in (*(c["session"] for c in cards), "rocket-pr-3-converge")}))
+work.now = "starting"
+workflow_poll.poll(httpd)
+if WORKER not in (held := json.loads(drivers.lost_path().read_text())):
+    raise SystemExit("a start that can still fail forgot why the session was lost, leaving " + repr(held))
+work.now = "working"
+if (told := workflow_poll.poll(httpd)["work_lost"]) != {"aaaaaaaaaaaa": "why"}:
+    raise SystemExit("the page is told it lost " + repr(told))
 del pulls[2:]
 board.snapshot = lambda: {"pulls": pulls, "todos": [], "worktrees": []}
 board.opened_prs = lambda: {}

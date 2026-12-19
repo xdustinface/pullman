@@ -31,6 +31,7 @@ function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
   WORK_ATTENTION = {};
   WORK_WAITS = {};
   WORK_ERRORS = {};
+  WORK_LOST = {};
   WORK_FOLDED = folded;
   ENDING_WORK.clear();
   FOLD_HOSTS = new Set(hosts.map(String));
@@ -111,7 +112,7 @@ check("a session in the footer has one state at a time", () => {
     set();
     const row = foldedRows(7);
     WORK_CHOOSING = {};
-    return ["Working", "Idle", "Retrying", "Waits for you", "Checking…", "Ended"].filter(w => row.includes(`</i><span>${w}`)).join()
+    return ["Working", "Idle", "Retrying", "Waits for you", "Checking…", "Ended", "Disconnected"].filter(w => row.includes(`</i><span>${w}`)).join()
       + (row.includes("Resume<svg") ? ", Resume" : ", Open");
   };
   eq(state({}), "Working, Open", "a running session");
@@ -120,6 +121,10 @@ check("a session in the footer has one state at a time", () => {
   eq(state({}, () => { WORK_ERRORS = { [RUN.id]: { text: "Connection error", at: 50, tries: 1, retry_at: 60, needs_you: false } }; }), "Retrying, Open", "a session the board retries after an API error");
   eq(state({ running: false, session_unknown: true }), "Checking…, Open", "a session list not read yet");
   eq(state({ running: false }), "Ended, Resume", "an ended session");
+  const lost = () => { WORK_LOST = { [RUN.id]: "It ran on <another> login." }; };
+  eq(state({ running: false }, lost), "Disconnected, Resume", "a session the board could not reconnect to");
+  eq(foldedRows(7).includes("It ran on &lt;another&gt; login."), true, "the footer does not say why the session was lost");
+  eq(state({}, lost), "Working, Open", "a lost session that runs again");
 });
 
 check("a card carrying nothing draws no row at all", () => {

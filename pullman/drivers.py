@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from . import agents, sessions
+from . import agents, sessions, todos
 from .agent_driver import (
     BUSY_STATES,
     PAGE_COMMANDS,
@@ -32,6 +32,7 @@ from .agent_driver import (
 )
 from .claude_driver import ClaudeDriver
 from .codex_driver import CodexDriver
+from .providers import UnreadableState, read_state, write_json
 
 # How each agent's session is joined again after a board restart. A Claude host that is gone is
 # not started again, and a Codex thread is resumed through the shared daemon.
@@ -44,6 +45,11 @@ FAILED_START_WAIT = 2.0
 # Claude's tools that wake its session later. Unless told to save it, Claude keeps the timer in
 # its own process.
 TIMER_TOOLS = ("CronCreate", "ScheduleWakeup")
+
+
+def lost_path() -> Path:
+    """Returns the file that keeps why each session could not be joined again, by session name."""
+    return todos.state_dir() / "lost-sessions.json"
 
 
 class Starting:
@@ -166,13 +172,36 @@ class Drivers:
         heard = functools.partial(self._heard, session)
         try:
             driver = rejoin(session, listener=heard, **self.options.get(agent, {}))
-        except AgentError:
-            settle_exited(session)
+        except AgentError as exc:
+            reason = (
+                f"The board could not reconnect to this session: {str(exc).rstrip('.')}."
+                " Open it again to resume its conversation."
+            )
+            settle_exited(session, reason)
+            with self._changed:
+                write_json(lost_path(), {**read_state(lost_path(), dict), session: reason})
             raise
         if driver.state() == "exited":
             return None
         self.add(session, driver, events[-1]["at"] if events else None)
         return driver
+
+    def lost(self, live: set[str]) -> dict[str, str]:
+        """Returns why each session could not be joined again, by name, and forgets the `live` ones.
+
+        Kept on disk, since a later restart does not try an ended session again.
+        """
+        with self._changed:
+            try:
+                held = read_state(lost_path(), dict)
+            except UnreadableState:
+                return {}
+            kept = {name: reason for name, reason in held.items() if name not in live}
+            if kept != held:
+                # One that cannot be forgotten now is tried again on the next poll.
+                with contextlib.suppress(OSError):
+                    write_json(lost_path(), kept)
+            return kept
 
     def add(self, session: str, driver: AgentDriver, last: float | None = None) -> None:
         """Holds `driver` as the board's handle on `session`, which last logged at `last`."""
