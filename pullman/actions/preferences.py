@@ -54,8 +54,9 @@ def settings_action(
     chosen = settings.set_model(wanted)
     label = settings.model_label(chosen, labels) if chosen else f"your {settings.default_label()}"
     said = f"new sessions will run on {label}"
-    level = settings.effort()
-    if level and not efforts.clean(level, _chosen_model(None)):
+    level, known = settings.effort(), efforts.listed(_chosen_model(None))
+    # A model not listed yet can still take the level, and every launch checks it again.
+    if level and known is not None and level not in known:
         settings.set_effort(None)
         said += f", which has no {level} effort, so the level is back on the default"
     return ActionResult(True, 0, said, [])

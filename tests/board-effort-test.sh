@@ -140,6 +140,10 @@ settings_action({"model": "codex:gpt-6-luna"})
 settings_action({"effort": "ultra"})
 settings_action({"effort": ""})
 same(settings.effort(), None, "cleared")
+settings.set_effort("high")
+(todos.state_dir() / efforts.CLAUDE_FILE).unlink()
+said = settings_action({"model": "opus"}).message
+same([settings.effort(), "no high effort" in said], ["high", False], "a model whose levels are not known yet")
 print("ok")'
 
 section "cards"
