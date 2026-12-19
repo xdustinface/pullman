@@ -4127,6 +4127,8 @@ location = { href: "" };
   const first = openRepo("slow", "pr=1");
   returnToBoard();
   const again = openRepo("slow", "pr=2");
+  openRepo("slow", "pr=3");
+  openRepo("slow");
   HOST_BOARDS[1].running = true;
   finish({ ok: true });
   await Promise.all([first, again]);
@@ -4160,13 +4162,13 @@ JS
 if [ "$OUT" = "tab Opening rocket false false
 start false Opening acme/slow
 end /b/fast/ true
-again /b/slow/#pr=2 true
+again /b/slow/#pr=3 true
 popping true
 popped kept /b/slow/?window=pinned
 tab after true
 popped kept /b/slow/?window=pinned#pr=2
 drawn true false" ]; then
-    pass "tabs stay available, neither a slower repo nor one popped out takes the switch and the first render clears the splash"
+    pass "tabs stay available, neither a slower repo nor one popped out takes the switch, a repeat click's view wins and the first render clears the splash"
 else
     fail "first board visit: $OUT"
 fi

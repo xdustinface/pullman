@@ -718,11 +718,12 @@ function cancelRepoSwitch() {
    so the bar stays on screen until its board answers, in every window. */
 function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
-  if (OPENING_REPO && OPENING_REPO.name === name) return;
+  // The start on its way takes the last view asked for.
+  if (OPENING_REPO && OPENING_REPO.name === name) { if (hash) OPENING_REPO.hash = hash; return; }
   cancelRepoSwitch();
   if (!PINNED && POPPING.has(name)) { popOut(name, hash); return; }
   if (!FIXTURE && board && !board.running) {
-    const choice = { name };
+    const choice = { name, hash };
     OPENING_REPO = choice;
     if (!PINNED && !poppedRepos().has(name)) {
       const box = el("switching");
@@ -732,7 +733,7 @@ function openRepo(name, hash = "") {
     return whenRunning(name, () => {
       if (OPENING_REPO !== choice) return;
       cancelRepoSwitch();
-      openRepo(name, hash);
+      openRepo(name, choice.hash);
     }).finally(() => { if (OPENING_REPO === choice) cancelRepoSwitch(); });
   }
   const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${hash && `#${hash}`}`);
