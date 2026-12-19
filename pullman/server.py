@@ -184,7 +184,7 @@ FILE_POLICY = (
     "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
 )
 PDF_POLICY = "frame-ancestors 'self'"
-BYTE_RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+BYTE_RANGE = re.compile(r"bytes=(\d{0,20})-(\d{0,20})")
 # Inline style stays allowed: the page and xterm.js set `style` attributes and
 # xterm injects `<style>`.
 CONTENT_SECURITY_POLICY = (

@@ -311,7 +311,7 @@ for path, side in (("new.png", "before"), ("icon.svg", "after"), ("clip.mp4", "a
 print("exact", get(os.environ["OLD"], files["new.png"]["before"]["blob"])[1] == b"shot\xff\r\n\0 1")
 asked = len(downloads)
 clip, logo = files["clip.mp4"]["after"]["blob"], files["logo.png"]["after"]["blob"]
-for span in ("bytes=0-1", "bytes=4-", "bytes=-3", "bytes=8-99", "bytes=10-", "bytes=0-1,4-5", "bytes=5-2", "bytes=-", "lines=1-2"):
+for span in ("bytes=0-1", "bytes=4-", "bytes=-3", "bytes=8-99", "bytes=10-", "bytes=0-1,4-5", "bytes=5-2", "bytes=-", "lines=1-2", "bytes=0-999999999999999999999999999999"):
     answer, body = get("clip.mp4", clip, span=span)
     print("range", span, answer.status, answer.headers["Content-Range"], body.decode() if answer.status < 400 else "")
 print("html", get("page.html", files["page.html"]["after"]["blob"])[0].status, "other path", get("logo.png", clip)[0].status,
@@ -369,7 +369,7 @@ expect "range bytes=4- 206 bytes 4-9/10 456789" "an open range runs to the end"
 expect "range bytes=-3 206 bytes 7-9/10 789" "one from the end too"
 expect "range bytes=8-99 206 bytes 8-9/10 89" "and one past the end is cut there"
 expect "range bytes=10- 416 bytes */10 " "a range outside the file is refused"
-for whole in "bytes=0-1,4-5" "bytes=5-2" "bytes=-" "lines=1-2"; do expect "range $whole 200 None 0123456789" "$whole gets the whole file"; done
+for whole in "bytes=0-1,4-5" "bytes=5-2" "bytes=-" "lines=1-2" "bytes=0-999999999999999999999999999999"; do expect "range $whole 200 None 0123456789" "$whole gets the whole file"; done
 expect "html 404 other path 404 unlisted 404 asked 0" "a page, another file's contents and a version the pull request does not list are refused without asking GitHub"
 expect "large 404 0" "so is a file over the limit"
 expect "down 502 no-store GitHub did not send the file: gh is down" "a download GitHub refuses is an error the browser does not keep"
