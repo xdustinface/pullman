@@ -98,6 +98,7 @@ print("raced", g.conversation("9", "h")["timeline"], "9" in g._conversations)
 PYSRC
 )
 expect "stdin typed" "a command can be fed text"
+expect "bytes b'\\xff\\r\\n'" "a command's output can be read as the bytes it is"
 expect "stdout kept True said True" "a failed command keeps what it printed"
 expect "comment ['--method', 'POST', 'repos/o/r/issues/7/comments'] ['body=@hi\nthere'] False" "a comment posts its text as typed, and the cached conversation goes"
 expect "reply True ['id=T1', 'body=ok']" "a reply names its thread"
