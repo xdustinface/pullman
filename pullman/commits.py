@@ -13,6 +13,8 @@ from .providers.github import PATCH_MAX_CHARS, diff_path
 HISTORY_LIMIT = 100
 # The changed paths listed with one commit, for the page's filter.
 PATHS_MAX = 200
+# The patches sent with one commit, so a vendored dependency tree cannot stall the page.
+COMMIT_MAX_CHARS = 5 * PATCH_MAX_CHARS
 SHA = re.compile(r"[0-9a-f]{40}")
 
 # A commit message can hold any byte except NUL, so the separators cannot be guessable.
@@ -248,7 +250,7 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
 
     Only a commit `branch_history` lists for `pull` is read, so no other object in the
     repository can be asked for. A merge has no files of its own. A file without a patch is
-    binary, only renamed, or too large.
+    binary, only renamed, too large, or past `COMMIT_MAX_CHARS` for the whole commit.
     """
     tip, base = _ends(pull, remote)
     if not tip or not SHA.fullmatch(sha):
@@ -276,7 +278,15 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
     )
     if diff is None:
         return None
-    return [_file(section) for section in ("\n" + diff).split("\ndiff --git ")[1:]]
+    files = [_file(section) for section in ("\n" + diff).split("\ndiff --git ")[1:]]
+    left = COMMIT_MAX_CHARS
+    for file in files:
+        size = len(file["patch"] or "")
+        if size > left:
+            file["patch"] = None
+        else:
+            left -= size
+    return files
 
 
 def project_name(repo: str | None, root) -> str:

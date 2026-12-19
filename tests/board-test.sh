@@ -7012,6 +7012,13 @@ if sorted(files) != ["README.md", "crates/rocket-api/src/lib.rs", "docs/guide/st
     bad.append(f"one commit's files were {sorted(files)}")
 if (lib.get("status"), lib.get("additions"), lib.get("deletions")) != ("modified", 2, 1) or not str(lib.get("patch")).startswith("@@ -1,2 +1,3 @@"):
     bad.append(f"a changed file read {lib}")
+# Past the commit's total a file keeps its counts and loses its patch.
+total = commits.COMMIT_MAX_CHARS
+commits.COMMIT_MAX_CHARS = len(files["README.md"]["patch"])
+cut = [(f["path"], f["additions"], f["deletions"], f["patch"] is not None) for f in commit_files(repo, pull, first["sha"])]
+commits.COMMIT_MAX_CHARS = total
+if cut != [("README.md", 1, 0, True), ("crates/rocket-api/src/lib.rs", 2, 1, False), ("docs/guide/start.md", 1, 0, False)]:
+    bad.append(f"a commit past the total read {cut}")
 files = {f["path"]: f for f in commit_files(repo, pull, second) or []}
 home, icon, text = (files.get(p) or {} for p in ("docs/home.md", "crates/rocket_cli/icon.bin", "latin1.txt"))
 if (home.get("status"), home.get("previous"), home.get("patch")) != ("renamed", "docs/index.md", None):
