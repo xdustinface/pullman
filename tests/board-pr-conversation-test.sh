@@ -644,6 +644,13 @@ renderPRView();
   el("pv-conv").onclick({ target: { closest: () => ({ dataset: { pvFold: "T1" } }) } });
   console.log("unfolded", (el("pv-timeline").innerHTML.match(/class="pvthread folded"/g) || []).length, /Hide conversation/.test(el("pv-timeline").innerHTML));
   console.log("merged", /merged commit .*c0ffee1/.test(pvTimelineItem({ kind: "merged", author: "dev", commit: "c0ffee1abc", at: 1 }, null)));
+  // Each avatar's place and size, against the names on the line and card.
+  const faces = html => [...html.matchAll(/class="(pv(?:ev|it|ev-t))">(?=<span class="pvav( xs)?)/g)].map(([, at, xs]) => at + (xs || "")).join(" ")
+    + ` ${(html.match(/<b>ann<\/b>/g) || []).length}`;
+  const ann = { author: "ann", bot: false, at: 1 };
+  console.log("event faces", [...["merged", "closed", "reopened", "ready", "draft", "force_pushed", "review_requested"].map(kind => pvTimelineItem({ ...ann, kind }, null)),
+    issueTimelineItem({ ...ann, kind: "renamed", before: "a", after: "b" })].map(faces).join(", "));
+  console.log("review faces", ["", "said"].map(body => faces(pvTimelineItem({ ...ann, kind: "review", id: "R", state: "APPROVED", body }, null))).join(", "));
   const linked = { url: "https://github.com/o/r/pull/7" };
   const hrefs = (e) => (pvTimelineItem(e, linked).match(/href="[^"]+"/g) || []).join(" ");
   console.log("merge link", hrefs({ kind: "merged", author: "dev", commit: "m1", at: 1 }));
@@ -697,6 +704,8 @@ JS
     expect "entries 2 3 3 2 2 1 1 1 1 1 1" "the timeline draws commits, threads, comments, reviews, requests, a force push and each event"
     expect "threads 1 1 1 2" "a resolved thread is folded, an outdated one says so, and each open thread shows its lines"
     expect "bots true true" "a bot gets a square avatar and a bot tag"
+    expect "event faces $(printf 'pvev-t xs 1, %.0s' 1 2 3 4 5 6 7)pvev-t xs 1" "each one-line event has the avatar of who did it before the name"
+    expect "review faces pvev 1, pvev 2" "a review has it beside its line, and the card under it does not repeat it"
     expect "desc true D true" "the description stays the first card, opened by its author"
     expect "reviewers alice,manki-review,carol true true" "the side column lists who reviewed and who is asked, with where each stands"
     expect "count 10" "and the pill still counts them once the tab is open"
