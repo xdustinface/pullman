@@ -34,6 +34,9 @@ grep -qF '.agmain:has(+ .agflow:not([hidden])) { min-height: 10%; }' "$PAGE_SRC"
 grep -qE '\.agjump:hover \.agjlist, \.agjump:has\(:focus-visible\) \.agjlist \{[^}]*display: flex' "$PAGE_SRC" ||
   fail "the list of the reader's messages opens for the pointer only, or not at all"
 
+grep -qF '.agmain:has(> .agjump:not([hidden])) > .agscroll:not(.moving, .near) { --thumb: transparent; }' "$PAGE_SRC" ||
+  fail "the history's scrollbar does not step back beside the marks, or also hides in a session without them"
+
 # A history row is an `.agrow` with short extra classes, so a page-wide rule for one of them restyles the row.
 ROW_CLASSES=$(grep -oE '\.agrow(\.[a-z]+)+' "$PKG/web/board.css" | tr '.' '\n' | grep -vx 'agrow' | sort -u | grep .)
 contains '^steps$' <<<"$ROW_CLASSES" || fail "the history rows' classes were not read from board.css: $ROW_CLASSES"

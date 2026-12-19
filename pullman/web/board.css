@@ -1285,7 +1285,10 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .agview .sp { flex: 1; }
 .agscroll { overflow-y: auto; min-height: 0; }
 .agscroll::-webkit-scrollbar, .agflow::-webkit-scrollbar { width: 9px; }
-.agscroll::-webkit-scrollbar-thumb, .agflow::-webkit-scrollbar-thumb { background: var(--line2); border-radius: 5px; }
+.agscroll::-webkit-scrollbar-thumb, .agflow::-webkit-scrollbar-thumb { background: var(--thumb, var(--line2)); border-radius: 5px; }
+/* Beside the marks the thumb shows only while the reader scrolls or points near it. WebKit redraws
+   it only when a property of the scroller itself changes, so the colour is set through `--thumb`. */
+.agmain:has(> .agjump:not([hidden])) > .agscroll:not(.moving, .near) { --thumb: transparent; }
 .agmain { flex: 1; min-height: 0; display: flex; }
 #agv-tx { flex: 1; min-width: 0; padding: 12px 0 10px; }
 /* The last entry's own spacing would add to the gap above the message box. */
@@ -1307,6 +1310,7 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .agjnav { display: grid; gap: 4px; }
 .agjnav button { display: grid; place-items: center; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--mut); cursor: pointer; }
 .agjnav button:hover { background: var(--surf3); color: var(--ink); }
+.agjump.end .agjnav [data-by="1"] { opacity: .35; cursor: default; background: none; }
 .agjnav svg { width: 14px; height: 14px; }
 /* Its head stays put while the rows scroll. It leaves some of the history in sight on a small window. */
 .agjlist { position: absolute; z-index: 5; top: 12px; right: 100%; display: none; flex-direction: column; width: min(760px, 70vw); max-height: calc(100% - 22px); overflow: hidden;
