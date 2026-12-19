@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 
 from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
-from ..agent_driver import AgentDriver, AgentError
+from ..agent_driver import AgentDriver, AgentError, board_env_pairs
 from ..antigravity_driver import conversation_missing
 from ..claude_driver import ALLOW_NEVER_ASKING
 from ..config import PROMPTS_OFF_MODE, ClaudeConfig, CodexConfig
@@ -453,19 +453,6 @@ def _state_word(path: Path) -> str:
     except ValueError:
         return shlex.quote(str(path))
     return f'"$PULLMAN_STATE_DIR"/{shlex.quote(str(rest))}'
-
-
-def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
-    """Returns `board_env` as `(name, value)` pairs, and `PULLMAN_SESSION` for a given `session`.
-
-    Tools a session runs read `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` to find the board.
-    A driver's session has no zmx to set `ZMX_SESSION`, so `PULLMAN_SESSION` names it instead.
-    """
-    pairs = [
-        ("PULLMAN_BOARD", sessions.board()),
-        ("PULLMAN_STATE_DIR", str(todos.state_dir().resolve())),
-    ]
-    return [*pairs, (sessions.SESSION_ENV, session)] if session else pairs
 
 
 def _fixed_name(kind: str) -> str | None:

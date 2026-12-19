@@ -17,7 +17,7 @@ import uuid
 from collections import deque
 from pathlib import Path
 
-from . import accounts, agents, sessions, todos
+from . import accounts, agents
 from .agent_driver import (
     AgentError,
     Emitter,
@@ -25,6 +25,7 @@ from .agent_driver import (
     JsonLines,
     Listener,
     Pipe,
+    board_env_pairs,
     checked_session,
     drain,
     end_child,
@@ -231,11 +232,7 @@ class AntigravityDriver(Emitter):
                 self.env = accounts.google_env(account)
             except (accounts.ProviderError, UnreadableState) as exc:
                 raise AgentError(f"No Google account ready for Antigravity. {exc}") from exc
-            self.env.update(
-                PULLMAN_BOARD=sessions.board(),
-                PULLMAN_STATE_DIR=str(todos.state_dir().resolve()),
-                PULLMAN_SESSION=self.session,
-            )
+            self.env.update(board_env_pairs(self.session))
         self._cwd = str(cwd.resolve())
         self._proc = start_child(self.argv, cwd, self.env)
         threading.Thread(target=drain, args=(self._proc, self._stderr), daemon=True).start()
