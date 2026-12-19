@@ -252,14 +252,14 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("a poll asked after them is taken as it is",
     !AGENT_SESSIONS["rocket-pr-9"] && (AGENT_SESSIONS["rocket-pr-10"] || {}).agent === "codex", AGENT_SESSIONS);
   AGENT_SESSIONS = { "rocket-pr-8": { view: "agent", agent: "claude" } };
-  // --- the ask session follows the board's view, the coordinator stays in a terminal ---------
+  // --- the chat session follows the board's view, the coordinator stays in a terminal ---------
   const opened = [];
   const openReal = openWorkSession;
   openWorkSession = name => opened.push(name);
   const ask = sessionNames().ask;
   answer = { ok: true, status: 200, body: { ok: true, session: ask, view: "agent", agent: "claude", mode: {} } };
   await openAsk(false);
-  check("the ask session opens in the agent view when the board runs it there",
+  check("the chat session opens in the agent view when the board runs it there",
     (AGENT_SESSIONS[ask] || {}).agent === "claude" && JSON.stringify(opened) === JSON.stringify([ask]), [AGENT_SESSIONS, opened]);
   openWorkSession = openReal;
   const shown = TERM_SESSION;
@@ -463,7 +463,7 @@ agentEvents = list => { draws++; drawEvents(list); };
   deliver(stream, q, q, E("message", { role: "assistant", item: "reply", turn: "turn", text: "My answer" }),
     E("turn.end", { turn: "turn", status: "completed" }));
   await later(60);
-  check("overlapping history appears once in Quick Ask", quick.rows.length === 1 && quick.rows[0].answer === "My answer", quick.rows);
+  check("overlapping history appears once in Quick chat", quick.rows.length === 1 && quick.rows[0].answer === "My answer", quick.rows);
   const held = quick.events.at(-1), count = streams.length;
   pauseSessionStream();
   check("a page out of sight closes the popup's stream", stream.readyState === 2 && dialog.open, stream.readyState);
@@ -494,7 +494,7 @@ agentEvents = list => { draws++; drawEvents(list); };
     && quick.notice.textContent === "the board could not reach the session: TypeError: Failed to fetch", quick.notice.textContent);
   answer = { ok: true, status: 200, body: { ok: true } };
   await quick.send();
-  check("the retry sends only to Ask", posts.at(-1)[1].session === ask && posts.at(-1)[1].text === "One more"
+  check("the retry sends only to Chat", posts.at(-1)[1].session === ask && posts.at(-1)[1].text === "One more"
     && quick.field.value === "", posts.at(-1));
   closeInnermostView(true);
   check("closing the popup releases only its stream", !dialog.open && !QUICK_ASK && stream.readyState === 2
@@ -523,9 +523,9 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("the log returns after the answer", !log.hidden && !agentViewLive(), log.hidden);
   const before = posts.length;
   await AGENT_VIEW.askPane.act("work", { question: "My question", answer: "My answer" });
-  check("the handoff only opens an editable new work prompt", !el("compose").hidden
+  check("the handoff only opens an editable new task prompt", !el("compose").hidden
     && el("todo-prompt").value.includes("My answer") && posts.length === before, el("todo-prompt").value);
   await todoAction("close");
-  check("canceling keeps Ask open and starts nothing", !log.hidden && posts.length === before, posts);
+  check("canceling keeps Chat open and starts nothing", !log.hidden && posts.length === before, posts);
   closeTerminal();
 })();

@@ -178,7 +178,7 @@ settings.set_model("codex:gpt-6-luna")
 ask, _ = actions.claude._claude_command(sessions.ASK_ID, sessions.ASK_KIND, tree, True)
 got = run(ask)
 if got[0] != "claude" or any(word.startswith("codex") for word in got):
-    raise SystemExit("the ask session ran " + repr(got))
+    raise SystemExit("the chat session ran " + repr(got))
 print("ok")'
 
 probe "the poll finds a launch its conversation, and the next open resumes it in Codex whatever is picked" '
@@ -281,7 +281,7 @@ if got != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1
     raise SystemExit("restarted with " + repr(got) + ": " + res.message)
 print("ok")'
 
-probe "a work card whose conversation is gone starts over only once that is confirmed" '
+probe "a task card whose conversation is gone starts over only once that is confirmed" '
 import pullman.actions.work
 from pullman import todos
 class Engine:

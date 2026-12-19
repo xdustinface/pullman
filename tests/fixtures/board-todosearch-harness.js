@@ -1,4 +1,4 @@
-// Drives the page's `todoScores()` over the work cards the board holds.
+// Drives the page's `todoScores()` over the task cards the board holds.
 STATE = { todos: [] };
 let fails = 0;
 
@@ -17,7 +17,7 @@ function run(name, query, todos, expect) {
 const CARDS = [
   { id: "a1", title: "Fire history layer", prompt: "publish the NAFI scars pack" },
   { id: "b2", title: "", prompt: "fix the paywall trial copy on Android" },
-  { id: "c3", title: "Board search", prompt: "make work cards searchable too" },
+  { id: "c3", title: "Board search", prompt: "make task cards searchable too" },
 ];
 
 // An empty query is "show all", the same answer the pull request side gives.
@@ -31,7 +31,7 @@ run("a card is found by its name", "fire", CARDS, ["a1"]);
 run("a card with no name is found by its prompt", "paywall", CARDS, ["b2"]);
 
 // Every term has to hit the same card, so a second word narrows.
-run("two words narrow rather than widen", "work cards", CARDS, ["c3"]);
+run("two words narrow rather than widen", "task cards", CARDS, ["c3"]);
 run("and a term that hits nothing drops the card", "fire android", CARDS, []);
 
 // The id is never matched, since nobody types it.
@@ -71,5 +71,5 @@ for (const [name, card, expect] of [
   console.log((got === expect ? "  ok  " : "  FAIL ") + name + (got === expect ? "" : `\n      got: ${got}`));
 }
 
-console.log(fails ? "\n" + fails + " failed" : "\nall work-card search checks passed");
+console.log(fails ? "\n" + fails + " failed" : "\nall task-card search checks passed");
 process.exit(fails ? 1 : 0);

@@ -188,7 +188,7 @@ awk '/def _restore_pr\(/,/def _workflow\(/' "$SERVER" | contains -F 'if not open
 grep -qF 'data-pr-restore' "$HTML" ||
   fail "the trash list offers no way to put a pull request back"
 awk '/list.innerHTML = items.map/,/^  }).join/' "$HTML" | contains -F 'if (t.pr)' ||
-  fail "a dismissed pull request is drawn as a work card, so its restore never runs"
+  fail "a dismissed pull request is drawn as a task card, so its restore never runs"
 pass "a dismissed pull request is recorded before the kill and put back by reopening it"
 
 finish

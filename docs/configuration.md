@@ -223,7 +223,7 @@ Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
 
 What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
 
-`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The skills are Claude Code's, so a Codex session cannot run them. For new work, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
+`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The skills are Claude Code's, so a Codex session cannot run them. For new tasks, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
 
 | Key | Meaning |
 |-----|---------|
@@ -280,9 +280,9 @@ confirm = "Mark #{pr} ready and post /self-reviewed for {head}?"
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `prefix` | none | Text typed before a new work prompt, such as a command that plans, branches and opens a pull request. With a prefix, the New dialog offers a switch to use it. Without one, a prompt goes into a plain session as it is |
+| `prefix` | none | Text typed before a new task prompt, such as a command that plans, branches and opens a pull request. With a prefix, the New dialog offers a switch to use it. Without one, a prompt goes into a plain session as it is |
 
-A work session starts in the main checkout, so a prefix that creates its own worktree keeps the checkout clean.
+A task session starts in the main checkout, so a prefix that creates its own worktree keeps the checkout clean.
 
 ## `[converge]`
 
@@ -300,7 +300,7 @@ How the board launches Claude.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `command` | `"claude"` | The command that starts Claude, for a session and for the short calls that title a new work card, file it into your categories and read what a session left unfinished |
+| `command` | `"claude"` | The command that starts Claude, for a session and for the short calls that title a new task card, file it into your categories and read what a session left unfinished |
 | `permission_mode` | none | Passed as `--permission-mode`: `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` or `bypassPermissions`. Unset, Claude prompts as it normally does |
 | `model` | Claude's own default | The model a session gets when neither its card nor the default model in Settings names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
 | `brief_dir` | none | A directory with your own `ask.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs |
@@ -313,7 +313,7 @@ Permission prompts in Settings overrides `permission_mode` for this board, and n
 |-----|---------|---------|
 | `command` | `"codex"` | The command that starts Codex |
 
-With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Ask, the coordinator and the trunk lead always run Claude. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
+With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat, the coordinator and the trunk lead always run Claude. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
 
 ## `[[pools]]`
 
@@ -503,7 +503,7 @@ What you change in Settings is kept by Pullman, never in a config file. Some of 
 | Setting | Belongs to |
 |---------|------------|
 | Mode (system, day or night), shortcuts, editor, default model, session view | The machine. One value for every repo |
-| Theme, permission prompts, Work columns and categories, whether Claude files new cards, whether the coordinator merges, what the cards show | The repo, kept with its board |
+| Theme, permission prompts, Task columns and categories, whether Claude files new cards, whether the coordinator merges, what the cards show | The repo, kept with its board |
 
 The theme stays with the repo so you can tell repos apart by it. Permission prompts stay with it because turning them off is a decision about one repo's code and who may send it pull requests.
 

@@ -78,7 +78,7 @@ function searchScores(query, pulls) {
   return new Map(shown.map(h => [h.p.number, h.score]));
 }
 
-/* The same ranking for work cards, over their name and prompt, keyed by id. */
+/* The same ranking for task cards, over their name and prompt, keyed by id. */
 function todoScores(query) {
   const q = (query || "").replace(/#/g, "").toLowerCase().split(/\s+/).filter(Boolean);
   if (!q.length) return null;

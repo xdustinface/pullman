@@ -3,7 +3,7 @@
 // ---------------------------------------------------------------------------
 // Issues: the repo's issues in the merge queue's place, and one issue full-cover
 // ---------------------------------------------------------------------------
-// Whether the Issues tab is the one shown. `WORK_ON` is the Work tab's, and `showDeck` sets both.
+// Whether the Issues tab is the one shown. `WORK_ON` is the Tasks tab's, and `showDeck` sets both.
 let ISSUES_ON = false;
 /* The open issues as the board last sent them. `version` names that answer, and the board
    leaves the rows out while it still holds the same one. */
@@ -58,7 +58,7 @@ const issueRow = row => ({ ...row, ...issueTitle(row.title) });
 
 const issueOpenState = i => i.state === "issue_open";
 const issueStand = i => (i.pull ? "pull" : issueWork(i.number) ? "work" : "free");
-const ISSUE_STANDS = { free: "Not started", work: "In Work", pull: "Has a pull request" };
+const ISSUE_STANDS = { free: "Not started", work: "Has a task", pull: "Has a pull request" };
 function issuePriority(i) {
   for (const l of i.labels) {
     const m = ISSUE_PRIORITY.exec(l.name);
@@ -207,13 +207,13 @@ const issueParts = i => (i.parts ? `<span class="iparts" title="${i.parts[0]} of
 // The pull request that closes an issue. `openMention` opens one the board holds.
 const issuePull = (p, cls, inner) => extLink(p.url, `class="${cls}" data-mention="${esc(p.number)}" title="${esc(p.title)}"`, inner);
 
-// The work card an issue is in, which opens its session once it has one.
+// The task card an issue is in, which opens its session once it has one.
 function issueWorkChip(number) {
   const card = issueWork(number);
   if (!card) return "";
   return card.session
-    ? `<button class="chip iwork accent" data-issue-session="${esc(card.id)}" title="Open its session: ${esc(cardName(card))}">In Work</button>`
-    : `<span class="chip accent" title="${esc(cardName(card))}">In Work</span>`;
+    ? `<button class="chip iwork accent" data-issue-session="${esc(card.id)}" title="Open its session: ${esc(cardName(card))}">Has a task</button>`
+    : `<span class="chip accent" title="${esc(cardName(card))}">Has a task</span>`;
 }
 
 const issueRowHTML = i => listRow({ attrs: `data-issue="${i.number}"`,
@@ -632,7 +632,7 @@ function drawIssue() {
   const none = (read, words) => (read || error ? `<span class="t-mut">${words}</span>` : waitLine("Reading"));
   const edit = menu => ` <button class="pvlink" data-issue-menu="${menu}" data-issue-one="${ISSUE_OPEN}" aria-haspopup="true">Edit</button>`;
   issueWrite(el("iv-side"), `${section("Pull requests", links(pulls) || none(data, "None yet."))}
-      ${section("Work", i && issueWork(i.number) && `<div class="pvsr">${issueWorkChip(i.number)} ${esc(cardName(issueWork(i.number)))}</div>`)}
+      ${section("Task", i && issueWork(i.number) && `<div class="pvsr">${issueWorkChip(i.number)} ${esc(cardName(issueWork(i.number)))}</div>`)}
       ${section(`Labels${edit("setlabel")}`, `<div class="pvchips">${((i && i.labels) || []).map(issueLabel).join("") || none(i, "None yet.")}</div>`)}
       ${section(`Milestone${edit("setmilestone")}`, (i && i.milestone && esc(i.milestone)) || none(i, "None."))}
       ${section("Part of", data && data.parent && links([data.parent]))}

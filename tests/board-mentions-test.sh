@@ -158,7 +158,7 @@ done
 expect "partial {'Acme/a#1': 'merged', 'acme/b#2': None, 'acme/c#3': None, 'acme/a#1': 'merged'}" \
     "a missing number or repo hides only itself, and an unexplained one is left out"
 expect "pulls {'1': {'number': 1, 'title': 't', 'state': 'MERGED', 'draft': False, 'created_ts': 100.0, 'branch': 'feat/a'}, '2': {}, '3': {}} 1" \
-    "the pull requests a work card opened are read in one query, an issue and a missing one as empty, an unanswered one left out"
+    "the pull requests a task card opened are read in one query, an issue and a missing one as empty, an unanswered one left out"
 expect "outcomes {'1': ['merged', 't', 100.0, 200.0, 'Closes #2'], '2': ['issue_completed', 'i', 100.0, None, ''], '3': {}}" \
 	"how a pull request and an issue stand, with one that is missing empty and one not answered left out"
 expect "batches 2 {} 2" "a long list is split into queries of a hundred, and none asks nothing"

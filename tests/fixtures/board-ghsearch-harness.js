@@ -35,7 +35,7 @@ check("the overview is the row's sibling, never its child", depth === 0,
   "div depth at the overview is " + depth);
 check("the overview offers GitHub and the number, and no board action",
   open.includes(REAL.url) && open.includes('data-copy="#57"')
-  && !open.toLowerCase().includes("converge") && !open.toLowerCase().includes("start work"));
+  && !open.toLowerCase().includes("converge") && !open.toLowerCase().includes("start task"));
 
 // -- the list, and what it says while it does not have an answer ------------
 

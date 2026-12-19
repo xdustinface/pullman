@@ -1,5 +1,5 @@
-// Drives how a work session shows on the pull requests it opened: a row on each of their
-// cards, and one place that asks what the session waits on. The Work tab lists it either way.
+// Drives how a task session shows on the pull requests it opened: a row on each of their
+// cards, and one place that asks what the session waits on. The Tasks tab lists it either way.
 
 let failures = 0;
 function check(name, fn) {
@@ -15,7 +15,7 @@ function eq(actual, expected, what) {
   if (actual !== expected) throw new Error(`${what}: expected ${expected}, got ${actual}`);
 }
 
-const RUN = { id: "a1b2c3d4e5f6", prompt: "fold the work card", title: "fold the work card",
+const RUN = { id: "a1b2c3d4e5f6", prompt: "fold the task card", title: "fold the task card",
               session: "rocket-work-a1b2c3d4e5f6", running: true, started_at: 100, created_at: 90 };
 const SAVED = { id: "ffffffffffff", prompt: "not started yet", session: null, running: false,
                 created_at: 90 };
@@ -37,22 +37,22 @@ function setUp({ folded = {}, hosts = [], todos = [RUN, SAVED] } = {}) {
   FOLD_HOSTS = new Set(hosts.map(String));
 }
 
-// --- the Work tab lists every card ------------------------------------------
-check("a run shown on its pull request's card keeps its own in Work", () => {
+// --- the Tasks tab lists every card ------------------------------------------
+check("a run shown on its pull request's card keeps its own in Tasks", () => {
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   const html = panelHtml();
   eq(html.includes(RUN.title) && html.includes(SAVED.prompt), true, "both cards are listed");
-  eq(el("work").innerHTML.includes("No work in flight"), false, "a board with work reads as empty");
+  eq(el("work").innerHTML.includes("No tasks yet"), false, "a board with work reads as empty");
 });
 
 // --- the row the pull request's card carries -------------------------------
-check("the footer says it is a work session, its state, and opens or deletes it", () => {
+check("the footer says it is a task session, its state, and opens or deletes it", () => {
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   const row = foldedRows(7);
-  eq(row.includes("<b>Work session</b>"), true, "the footer does not say what it is");
+  eq(row.includes("<b>Task</b>"), true, "the footer does not say what it is");
   eq(row.includes(`data-todo="opensession" data-id="${RUN.id}"`), true, "the row offers no way into the session");
   eq(row.includes(`data-todo="delete" data-id="${RUN.id}"`), true, "the row offers no way to delete the session");
-  eq(row.includes('aria-label="Delete this work session"'), true, "the icon button has no name");
+  eq(row.includes('aria-label="Delete this task"'), true, "the icon button has no name");
 });
 
 check("the footer shows the title and the prompt, each once and only where it says something", () => {
@@ -61,12 +61,12 @@ check("the footer shows the title and the prompt, each once and only where it sa
     STATE.settings = { queue_view: { show } };
     return [...foldedRows(7).matchAll(/class="fw(title|prompt)">([^<]*)</g)].map(m => `${m[1]}: ${m[2]}`).join(" | ");
   };
-  const both = { auto_title: "Fold work cards", prompt: "/pr put the session on the card" };
-  eq(lines(both), "title: Fold work cards | prompt: /pr put the session on the card", "a titled session");
-  eq(lines(both, { prompt: false }), "title: Fold work cards", "with the prompt turned off");
+  const both = { auto_title: "Fold task cards", prompt: "/pr put the session on the card" };
+  eq(lines(both), "title: Fold task cards | prompt: /pr put the session on the card", "a titled session");
+  eq(lines(both, { prompt: false }), "title: Fold task cards", "with the prompt turned off");
   eq(lines(both, { title: false }), "prompt: /pr put the session on the card", "with the title turned off");
   eq(lines(both, { title: false, prompt: false }), "", "with both turned off");
-  eq(lines({ auto_title: "Fold work cards", prompt: "/pr fold work cards." }), "title: Fold work cards", "a prompt that is the title");
+  eq(lines({ auto_title: "Fold task cards", prompt: "/pr fold task cards." }), "title: Fold task cards", "a prompt that is the title");
   eq(lines({ prompt: "put the session on the card" }), "prompt: put the session on the card", "a session with no title");
   eq(lines({ prompt: "put the session on the card" }, { prompt: false }), "prompt: put the session on the card", "no title, and the prompt stands in for it");
 });
@@ -144,15 +144,15 @@ check("a merged card carries its folded run, and only its own", () => {
   eq(card(8).includes("foldwork"), false, "a merged card drew a run that is not its own");
 });
 
-check("a merged card holds back its exit while a session prints, unless its own work session may be working", () => {
+check("a merged card holds back its exit while a session prints, unless its own task session may be working", () => {
   const exit = () => prCard({ number: 7, state: "MERGED", title: "merged pull" }).includes("data-pr-dismiss");
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
   WF_BUSY = new Set(["7"]);
-  eq(exit(), true, "a working work session hid the exit that asks about it");
+  eq(exit(), true, "a working task session hid the exit that asks about it");
   WORK_ATTENTION = { [RUN.id]: 50 };
   eq(exit(), false, "another session's work was cut off without a question");
   setUp({ hosts: [7] });
-  eq(exit(), false, "a busy card with no work session offered its exit");
+  eq(exit(), false, "a busy card with no task session offered its exit");
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7], todos: [{ ...RUN, pinned: true }] });
   eq(exit(), false, "a pinned run, which stays, offered an exit that asks nothing");
   WF_BUSY = new Set();
@@ -182,7 +182,7 @@ check("a question is asked on the open pull request, and by the run itself once 
     WORK_CHOOSING = { [RUN.id]: { at: 50 } };
     WFLOW = { 7: { choosing: { session: "work", at: 50 } } };
     eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
-    eq(panelHtml().includes("Waiting on a choice."), true, "its card in Work hid the question");
+    eq(panelHtml().includes("Waiting on a choice."), true, "its card in Tasks hid the question");
   }
   // A pull request asks one thing at a time, and its own converge comes first.
   setUp({ folded: { [RUN.id]: ["7"] }, hosts: [7] });
@@ -200,7 +200,7 @@ check("an API error is asked on the open pull request, and by the run itself onc
     WFLOW = { 7: { api_error: { text: "Not logged in", at: 50, needs_you: true, session: "work" } } };
     eq(!!workNeed(RUN), asked, `with #7 ${state}, the run asking itself`);
   }
-  eq(prNeed({ number: 7 }).todo, RUN.id, "the pull request's row did not open the work session");
+  eq(prNeed({ number: 7 }).todo, RUN.id, "the pull request's row did not open the task session");
   WORK_ERRORS = {};
 });
 

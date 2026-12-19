@@ -48,7 +48,7 @@
         Issues<span class="mono" data-issue-count></span></button>
       <button role="tab" data-board-tab="work" data-deck="work">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM9 4v16m6-16v16"/></svg>
-        Work<span class="mono" data-work-count></span></button>
+        Tasks<span class="mono" data-work-count></span></button>
       <span class="tabdivider" aria-hidden="true"></span>
       <button role="tab" data-board-tab="runner" id="runnerbtn" hidden data-runner="open">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M10 8l6 4-6 4z"/></svg>
@@ -56,9 +56,9 @@
       <button role="tab" data-board-tab="coord" id="coordbtn" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5a3 3 0 11-6 0 3 3 0 016 0M5 8v8m3 3a3 3 0 11-6 0 3 3 0 016 0M21 5a3 3 0 11-6 0 3 3 0 016 0M18 8q0 5-5 5H9q-4 0-4 4"/></svg>
         Coordinator<span class="mono" id="coord-count"></span></button>
-      <button role="tab" data-board-tab="ask" id="askbtn" data-keytitle="ask Quick Ask" title="Quick Ask (⌘K)">
+      <button role="tab" data-board-tab="ask" id="askbtn" data-keytitle="ask Quick chat" title="Quick chat (⌘K)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a5 5 0 01-5 5H9l-6 4V8a5 5 0 015-5h8a5 5 0 015 5zM9.5 8a2.5 2.5 0 114 2c-1 .8-1.5 1-1.5 2m0 2.5v.1"/></svg>
-        Ask</button>
+        Chat</button>
     </nav>
     <button class="runnerbtn trunkred" id="trunkred" hidden></button>
     <button class="runnerbtn trunkred waiting" id="cleanupbtn" hidden
@@ -70,15 +70,15 @@
       7.01V8.99L13.14 9.28L12.54 10.73L13.67 12.27L12.27 13.67L10.73 12.54L9.28 13.14L8.99 15.03H7.01L6.72
       13.14L5.27 12.54L3.73 13.67L2.33 12.27L3.46 10.73L2.86 9.28L.97 8.99V7.01L2.86 6.72L3.46 5.27L2.33
       3.73L3.73 2.33L5.27 3.46Z"/><circle cx="8" cy="8" r="2.3"/></svg></button>
-    <button class="btn primary" id="todobtn" data-todo="open" data-keytitle="new Write a new work prompt"
-      title="Write a new work prompt (⌘N)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>New work</button>
+    <button class="btn primary" id="todobtn" data-todo="open" data-keytitle="new Write a new task"
+      title="Write a new task (⌘N)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>New task</button>
     <div class="link" id="link"></div>
   </div>
 
-  <!-- Writing a new work prompt, saved on disk so it is never lost. -->
+  <!-- Writing a new task prompt, saved on disk so it is never lost. -->
   <div class="composedim" id="compose" hidden>
-    <div class="composecard" id="compose-card" role="dialog" aria-modal="true" aria-label="New work prompt">
-      <div class="composehead" id="compose-head">New work prompt<span class="mono" data-keycap="new">⌘N</span></div>
+    <div class="composecard" id="compose-card" role="dialog" aria-modal="true" aria-label="New task">
+      <div class="composehead" id="compose-head">New task<span class="mono" data-keycap="new">⌘N</span></div>
       <!-- Under a host, a tab per repo the card can go to. The sheet takes the picked repo's colours. -->
       <div class="repotabs composetabs" id="compose-repos" role="tablist" aria-label="Which repo's board the card goes on" hidden></div>
       <div class="composefield" id="compose-field">
@@ -87,7 +87,7 @@
           title="Pick the command this prompt is typed after"></button><button class="composecmd-x" data-todo="cmdclear"
           title="Send the prompt as written" aria-label="Remove the command"><svg viewBox="0 0 16 16" fill="none"
           stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button></span>
-        <prompt-field id="todo-prompt" placeholder="Describe the work."></prompt-field>
+        <prompt-field id="todo-prompt" placeholder="Describe the task."></prompt-field>
         <div class="sk" id="todo-skills" hidden></div>
       </div>
       <!-- Only while editing a card whose session already exists. -->
@@ -98,7 +98,7 @@
         <label class="composechip" title="Which model this prompt's session runs on. Board default follows the default model in Settings.">
           <span id="todo-model-logo"></span><select id="todo-model" aria-label="Model"></select></label>
         <!-- Only for a new prompt on a board with categories. -->
-        <label class="composechip" id="todo-category-chip" title="Which Work category this card goes in" hidden><svg
+        <label class="composechip" id="todo-category-chip" title="Which category this card goes in" hidden><svg
           viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path
           d="M2 4.5c0-.6.4-1 1-1h3.2l1.4 1.5H13c.6 0 1 .4 1 1V12c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1z"/></svg><select
           id="todo-category" aria-label="Category"></select></label>
@@ -114,7 +114,7 @@
     </div>
   </div>
 
-  <!-- One work category: its name and what belongs there. -->
+  <!-- One task category: its name and what belongs there. -->
   <div class="composedim" id="catdim" hidden>
     <div class="composecard askcard" role="dialog" aria-modal="true" aria-labelledby="cat-head">
       <div class="composehead" id="cat-head"></div>
@@ -180,11 +180,11 @@
     </div>
   </div>
 
-  <dialog id="ask-popup" class="askpane" aria-label="Quick Ask"></dialog>
+  <dialog id="ask-popup" class="askpane" aria-label="Quick chat"></dialog>
 
-  <!-- A pull request or a session, including the Ask log. -->
+  <!-- A pull request or a session, including the Chat log. -->
   <div class="runner" id="prview" hidden>
-    <section class="askpane" id="ask-log" aria-label="Ask" hidden></section>
+    <section class="askpane" id="ask-log" aria-label="Chat" hidden></section>
     <!-- One bar names the pull request or session and holds its links. What it
          says about the view is filled in by `renderPRView`. -->
     <div class="runnerbar pvbar">
@@ -204,7 +204,7 @@
         <svg viewBox="0 0 16 16" class="pvicon" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M10 3v10"/></svg>
         <span id="pv-fold-label"></span>
       </button>
-      <button class="rbtn pvtrash" id="pv-remove" aria-label="Remove work card" title="Remove work card" hidden></button>
+      <button class="rbtn pvtrash" id="pv-remove" aria-label="Remove task" title="Remove task" hidden></button>
       <button class="rbtn pvclose" data-pv="close" aria-label="Close" data-keytitle="close Close" title="Close (⌘W)"><span aria-hidden="true">×</span></button>
     </div>
     <!-- A pull request's tabs. Each one replaces the body under it. -->
@@ -371,12 +371,12 @@
       </div>
     </section>
 
-    <!-- Every work prompt and the session it started, in columns. -->
+    <!-- Every task prompt and the session it started, in columns. -->
     <section class="mq work" id="panel-work" hidden>
       <div class="itop">
         <div class="ibar">
           <span class="wlab">Columns by</span><span class="iseg" id="work-by"></span>
-          <input class="logfilter" id="wq" placeholder="Find by name, #number or PR title…" title="Find a work card (/)" autocomplete="off">
+          <input class="logfilter" id="wq" placeholder="Find by name, #number or PR title…" title="Find a task (/)" autocomplete="off">
           <span class="ibtns" id="work-open"></span>
           <span class="sp"></span>
           <span class="ibtns" id="work-cats"></span>
@@ -409,7 +409,7 @@
 <div class="toast" id="toast" hidden><span id="toast-text"></span>
   <button class="btn sm" id="toast-undo">Undo</button></div>
 
-<!-- Closing issues or putting them in Work, drawn by `openIssueAsk`. -->
+<!-- Closing issues or putting them in Tasks, drawn by `openIssueAsk`. -->
 <div class="composedim" id="issuedlg" hidden>
   <form class="composecard" id="issue-form" role="dialog" aria-modal="true" aria-label="Issues"></form>
 </div>

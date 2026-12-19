@@ -310,7 +310,7 @@ class BoardServer(LocalServer):
         self.login_checked_at = 0.0
         # When merged pull requests' sessions were last checked for being at rest.
         self.merged_checked_at = 0.0
-        # Whether each work session on a merged or closed card may run something in the
+        # Whether each task session on a merged or closed card may run something in the
         # background, and when that was last checked.
         self.background: dict[str, bool] = {}
         self.background_checked_at = 0.0
@@ -833,7 +833,7 @@ in <code>{path}</code>.</p></main>
         self._reply(result, {"session": name, **drivers.describe(name)})
 
     def _ask(self, payload: dict) -> None:
-        """Opens the ask session, starting it or a fresh chat in it as asked."""
+        """Opens the chat session, starting it or a fresh chat in it as asked."""
         drivers = self.server.drivers
         result = start_ask(
             self.server.board.cfg.repo_root,
@@ -897,7 +897,7 @@ in <code>{path}</code>.</p></main>
         self._json(HTTPStatus.OK, {"sessions": live})
 
     def _todo(self, payload: dict) -> None:
-        """Adds or removes a saved prompt, or starts one as a work session."""
+        """Adds or removes a saved prompt, or starts one as a task session."""
         cfg = self.server.board.cfg
         drivers = self.server.drivers
         result, session = todo_action(
@@ -915,11 +915,11 @@ in <code>{path}</code>.</p></main>
         self._reply(result, extra)
 
     def _categories(self, payload: dict) -> None:
-        """Has Claude file the unsorted work cards, or suggest categories for them."""
+        """Has Claude file the unsorted task cards, or suggest categories for them."""
         self._reply(*categories_action(payload))
 
     def _whats_left(self, payload: dict) -> None:
-        """Has Claude read what a work card's session leaves unfinished."""
+        """Has Claude read what a task card's session leaves unfinished."""
         found = whats_left.check_card(payload.get("id"), self.server.board.github)
         self._json(HTTPStatus.OK, {"ok": True, **found})
 
@@ -1363,7 +1363,7 @@ in <code>{path}</code>.</p></main>
         board = self.server.board
         worktree = (board.pull(pr) or {}).get("worktree")
         tree = Path(worktree) if worktree else None
-        # Also the main checkout, where a work session launches before it makes its worktree.
+        # Also the main checkout, where a task session launches before it makes its worktree.
         home = todos.main_checkout(board.cfg.repo_root)
         where = tree if tree and tree.is_dir() else home
         self._json(

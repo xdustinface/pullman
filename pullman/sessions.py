@@ -136,7 +136,7 @@ def session_name(pr: str | int, kind: str = "main") -> str:
         return fixed_name(kind)
     if kind == WORK_KIND:
         if not _work_id(pr):
-            raise SessionError("a work session needs a todo id")
+            raise SessionError("a task session needs a todo id")
         return f"{work_prefix()}{pr}"
     if not _pr_number(pr):
         raise SessionError("a session belongs to a pull request number")

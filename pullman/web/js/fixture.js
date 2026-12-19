@@ -98,7 +98,7 @@ function makeFixture(calm) {
     }
     return snap;
   };
-  // A work card as `todos.load` returns it, with the snapshot's session stamps.
+  // A task card as `todos.load` returns it, with the snapshot's session stamps.
   const work = (id, title, extra = {}) => Object.assign({
     id, prompt: title, title, plain: false, model: null, pinned: false, created_at: ago(h(30)),
     started_at: null, session: extra.started_at ? `rocket-work-${id}` : null,
@@ -1532,7 +1532,7 @@ function agentFixtureReply(view, cmd) {
   return out;
 }
 
-// The Ask tab and popup see the same sample conversation, even after closing either.
+// The Chat tab and popup see the same sample conversation, even after closing either.
 const ASK_FIXTURE = [];
 let ASK_FIXTURE_STARTED = false;
 function askFixtureInfo(fresh = false) {
@@ -1547,7 +1547,7 @@ function askFixtureInfo(fresh = false) {
   return { session: sessionNames().ask, view: "agent", agent: "claude", message: "Fresh chat started" };
 }
 
-function askFixtureSend(text, answer = "This is a sample answer. Try turning it into an editable work prompt.") {
+function askFixtureSend(text, answer = "This is a sample answer. Try turning it into an editable task prompt.") {
   const turn = String(ASK_FIXTURE.length + 1);
   const batch = [
     { type: "turn.start" },

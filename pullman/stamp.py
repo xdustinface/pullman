@@ -63,7 +63,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     parser = sub.add_parser("stamp", help="record a run's progress for the board's card")
     parser.add_argument(
         "--root",
-        help="the worktree the run works in. Without one, only the work card of the board "
+        help="the worktree the run works in. Without one, only the task card of the board "
         "session this runs in hears of it",
     )
     parser.add_argument(
@@ -109,7 +109,7 @@ def run(args: argparse.Namespace) -> int:
     told = _stamp_card(args, branch)
     if root is None or branch is None:
         if not told:
-            _say("no --root, and this is no work session of a board, so nothing was recorded")
+            _say("no --root, and this is no task session of a board, so nothing was recorded")
         return 0
     paths = prruns.record_paths(root, branch)
     if args.clear:
@@ -158,7 +158,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _stamp_card(args: argparse.Namespace, branch: str | None) -> bool:
-    """Records the phase on the work card whose session this runs in. Returns whether it has one."""
+    """Records the phase on the task card whose session this runs in. Returns whether it has one."""
     board, state_dir = os.environ.get("PULLMAN_BOARD"), os.environ.get("PULLMAN_STATE_DIR")
     if not board or not state_dir:
         return False

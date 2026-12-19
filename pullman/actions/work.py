@@ -1,4 +1,4 @@
-"""Work started from a prompt: todos, the backlog, ask, the coordinator and the trunk-red lead."""
+"""Tasks started from a prompt: todos, the backlog, chat, the coordinator and the trunk-red lead."""
 
 from __future__ import annotations
 
@@ -227,7 +227,7 @@ def _todo_start(
     name = sessions.session_name(item["id"], "work")
     if account_moves.is_moving(name):
         raise ActionError("that session is restarting, try again shortly", 409)
-    # Work sessions run in the main checkout, never the board's own root, so
+    # Task sessions run in the main checkout, never the board's own root, so
     # their transcripts are filed where every board looks. `resuming` is read
     # first because `_launch_command` silently starts fresh when nothing is found.
     home = todos.main_checkout(repo_root)
@@ -267,7 +267,7 @@ def _todo_start(
             message = "already running — attaching"
         return ActionResult(True, 0, message, [name]), name
     except sessions.SessionError as exc:
-        raise ActionError(f"the work session could not be prepared: {exc}", 409) from exc
+        raise ActionError(f"the task could not be prepared: {exc}", 409) from exc
 
 
 def _brief_kept_session(engine: object, name: str, prompt: str, what: str) -> None:
@@ -319,7 +319,7 @@ def start_ask(
     *,
     question_log: bool = False,
 ) -> ActionResult:
-    """Opens the ask session in the main checkout, starting it when it is not running.
+    """Opens the chat session in the main checkout, starting it when it is not running.
 
     One conversation is resumed for every question. `fresh` replaces it, and the
     old one stays recorded as superseded. A running ask stays in the view it runs in,
@@ -328,7 +328,7 @@ def start_ask(
     engine = engine if engine is not None else backends.current()
     name = sessions.fixed_name(sessions.ASK_KIND)
     if account_moves.is_moving(name):
-        raise ActionError("the ask session is restarting, try again shortly", 409)
+        raise ActionError("the chat session is restarting, try again shortly", 409)
     home = todos.main_checkout(repo_root)
     brief = _brief(sessions.ASK_KIND)
     driven = opens_in_driver(name, fresh, engine, drivers, question_log=question_log)
@@ -354,15 +354,15 @@ def start_ask(
             if started:
                 mark_fresh(name)
     except (sessions.SessionError, AgentError) as exc:
-        raise ActionError(f"the ask session could not be started: {exc}", 409) from exc
+        raise ActionError(f"the chat session could not be started: {exc}", 409) from exc
     if fresh and driven:
         message = "fresh chat started"
     elif fresh:
         message = "fresh chat started, /resume brings back the last one"
     elif started:
-        message = "ask session started"
+        message = "chat session started"
     else:
-        message = "ask session open"
+        message = "chat session open"
     return ActionResult(True, 0, message, [name])
 
 

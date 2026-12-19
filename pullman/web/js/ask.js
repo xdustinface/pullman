@@ -1,6 +1,6 @@
 "use strict";
 
-// The log is a reading of the board's existing Ask conversation. Use the same
+// The log is a reading of the board's existing Chat conversation. Use the same
 // message boundaries as the agent view, including a question sent mid-turn.
 function askExchanges(m) {
   const rows = [];
@@ -23,7 +23,7 @@ function askExchanges(m) {
 }
 
 function askWorkPrompt(row) {
-  return `Turn this idea into a change.\n\nQuestion\n${row.question}\n\nAnswer from Ask\n${row.answer}`;
+  return `Turn this idea into a change.\n\nQuestion\n${row.question}\n\nAnswer from Chat\n${row.answer}`;
 }
 
 function askRow(row, open) {
@@ -36,7 +36,7 @@ function askRow(row, open) {
       ${row.answer ? prMarkdown(row.answer) : ""}
       ${row.status || !row.answer ? `<p class="t-mut">${esc(row.status || "No reply recorded.")}</p>` : ""}
       <div class="askactions"><button class="btn" data-ask="follow">Follow up →</button>
-        ${row.answer && !row.status ? '<button class="btn primary" data-ask="work">Turn into work →</button>' : ""}</div>
+        ${row.answer && !row.status ? '<button class="btn primary" data-ask="work">Turn into a task →</button>' : ""}</div>
     </div>` : ""}</article>`;
 }
 
@@ -57,13 +57,13 @@ class AskPane {
     this.loading = quick;
     host.scrollTop = 0;
     host.innerHTML = `<div class="askinner">
-      <div class="askhead"><h2>${quick ? "Quick Ask" : "What’s on your mind?"}</h2>
+      <div class="askhead"><h2>${quick ? "Quick chat" : "What’s on your mind?"}</h2>
         ${quick ? `<button class="btn" data-ask="recent">Recent</button>
-          <button class="btn" data-ask="expand">Open in Ask</button>` :
+          <button class="btn" data-ask="expand">Open in Chat</button>` :
           `<button class="btn" data-ask="session">Full session</button>`}
-        <button class="askclose" data-ask="close" aria-label="Close Ask">×</button>
+        <button class="askclose" data-ask="close" aria-label="Close Chat">×</button>
       </div>
-      ${quick ? "" : '<p class="askhint">Explore an idea here. Nothing goes to Work until you send it there.</p>'}
+      ${quick ? "" : '<p class="askhint">Explore an idea here. Nothing goes to Tasks until you send it there.</p>'}
       <div class="askbox">
         <button class="asktarget" data-ask="clear" hidden></button>
         <textarea rows="${quick ? 1 : 2}" aria-label="Question" placeholder="Ask a quick question…"></textarea>
@@ -126,8 +126,8 @@ class AskPane {
     const pending = agentPending(m).length;
     const busy = AGENT_BUSY.has(m.state) || this.sending;
     this.sendButton.disabled = !!(this.loading || pending || busy || this.unavailable);
-    this.notice.textContent = this.unavailable || this.error || (this.loading ? "Opening Ask…"
-      : pending ? "Open in Ask to answer the pending request."
+    this.notice.textContent = this.unavailable || this.error || (this.loading ? "Opening Chat…"
+      : pending ? "Open in Chat to answer the pending request."
       : busy ? "Thinking…" : "");
     this.host.querySelector(".askbox").hidden = !!(pending || this.unavailable);
     this.drawHistory();
@@ -179,7 +179,7 @@ class AskPane {
       const box = el("todo-prompt");
       const prompt = askWorkPrompt(row);
       if (box.value.trim() && box.value !== prompt &&
-          !await askConfirm("Replace your unsaved work prompt with this question and answer?", { ok: "Replace" })) return;
+          !await askConfirm("Replace your unsaved task prompt with this question and answer?", { ok: "Replace" })) return;
       todoAction("open");
       box.value = prompt;
       renderCompose();
@@ -253,7 +253,7 @@ function closeQuickAsk() {
 }
 
 // Opening a popup must not replace the PR's terminal, driver or view history.
-// When Ask itself is mounted it can supply the events without another stream.
+// When Chat itself is mounted it can supply the events without another stream.
 async function openQuickAsk() {
   if (QUICK_ASK || !STATE || !el("askdim").hidden || !el("compose").hidden) return;
   const host = el("ask-popup");
@@ -273,7 +273,7 @@ async function openQuickAsk() {
     if (QUICK_ASK !== pane) return;
     noteSessionView(info.session, info);
     if (info.view !== "agent") {
-      pane.unavailable = "Ask is running in a terminal. Open in Ask and choose Agent in the top bar for quick questions.";
+      pane.unavailable = "Chat is running in a terminal. Open in Chat and choose Agent in the top bar for quick questions.";
       pane.update(pane.model);
       return;
     }

@@ -43,7 +43,7 @@ uv run scripts/record-readme.py
 
 The script runs Playwright in a fresh, offline Chrome session against the local fixture. It shows the busy queue with a successful GitHub refresh and normal memory pressure. No GitHub login, agent, or running board is needed. uv installs the recording tools in an isolated environment.
 
-Open [the still](assets/board.png) and [the loop](assets/tour.gif) before committing them. Follow demo PR #412 from the queue to the conversation, checks and search diff, then look for the Work tab. If a control moves, update the selectors and hold times in `TOUR` and run the same command again.
+Open [the still](assets/board.png) and [the loop](assets/tour.gif) before committing them. Follow demo PR #412 from the queue to the conversation, checks and search diff, then look for the Tasks tab. If a control moves, update the selectors and hold times in `TOUR` and run the same command again.
 
 For a video you can share separately, convert the recorded GIF with FFmpeg.
 

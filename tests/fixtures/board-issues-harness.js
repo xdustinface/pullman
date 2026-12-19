@@ -144,7 +144,7 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   tick(13);
   click("issue-act", "close");
   check("closing asks first and names what has work already", posts.length === 0 && !el("issuedlg").hidden
-    && formHTML().includes("Close 2 issues?") && formHTML().includes("#12 already has a work card or a pull request") && !formHTML().includes("<img"), formHTML());
+    && formHTML().includes("Close 2 issues?") && formHTML().includes("#12 already has a task or a pull request") && !formHTML().includes("<img"), formHTML());
   closeInnermostView(true);
   check("Escape closes the question and nothing else", el("issuedlg").hidden && ticked() === "12 13" && posts.length === 0);
   click("issue-act", "close");
@@ -167,7 +167,7 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   posts.length = 0;
   answer = (url, sent) => ({ ok: true, added: `c${sent.issues}` });
   tick(11); click("issue-act", "work"); await drain();
-  check("one issue goes to Work at once", posts.length === 1 && posts[0][0] === "/api/todo" && posts[0][1].issues[0] === 11
+  check("one issue goes to Tasks at once", posts.length === 1 && posts[0][0] === "/api/todo" && posts[0][1].issues[0] === 11
     && posts[0][1].title === "feat(api): page the search" && posts[0][1].prompt.includes("Closes #11") && !posts[0][1].start, JSON.stringify(posts));
   posts.length = 0;
   answer = (url, sent) => ({ ok: true, session: `s${sent.issues}` });
@@ -176,7 +176,7 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   posts.length = 0;
   answer = (url, sent) => ({ ok: true, added: `c${sent.issues}` });
   tick(11); tick(12); tick(14); click("issue-act", "work");
-  check("several are asked about, without those that have work already", posts.length === 0 && formHTML().includes("1 of the 3 selected already has a work card or a pull request"));
+  check("several are asked about, without those that have work already", posts.length === 0 && formHTML().includes("1 of the 3 selected already has a task or a pull request"));
   form.pick = "one"; form.text = { value: "Both" }; sendIssueAsk(); await drain();
   check("one card can hold them all", posts.length === 1 && posts[0][1].prompt === "Both" && posts[0][1].issues.join() === "11,14" && posts[0][1].title === null, JSON.stringify(posts));
   posts.length = 0;
@@ -233,7 +233,7 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   ISSUES.rows = ROWS.map(issueRow); pickIssues([11, 13], true);
   STATE.project.trunk = "main"; posts.length = 0; answer = () => ({ ok: true, session: "s9" });
   click("issue-act", "check"); click("issue-act", "check"); await drain();
-  check("a check starts one session that only reports, outside Work's issues", posts.length === 1 && !ISSUE_BUSY.size && posts[0][1].start && posts[0][1].plain
+  check("a check starts one session that only reports, outside Tasks' issues", posts.length === 1 && !ISSUE_BUSY.size && posts[0][1].start && posts[0][1].plain
     && !posts[0][1].issues && posts[0][1].prompt.includes("- #13") && posts[0][1].prompt.includes("do not close"), JSON.stringify(posts));
   el("iq").value = "#11, #14"; renderIssues();
   check("a list of numbers in the search finds each", shown() === "11 14", shown());
@@ -241,12 +241,12 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
 
   STATE.todos = [{ id: "c1", prompt: "p", title: "Date card", issues: [14], session: "s1", running: true }];
   issueWorkChanged();
-  check("an issue with a card shows as in Work", issueStand(issueByNumber(14)) === "work" && list().includes('data-issue-session="c1"'));
+  check("an issue with a card shows as having a task", issueStand(issueByNumber(14)) === "work" && list().includes('data-issue-session="c1"'));
   filter("stand", "work");
   check("and can be filtered by it", shown() === "14", shown());
   click("issues", "clear");
   check("its view opens the session instead of starting another",
-    issueActsHTML(issueByNumber(14)).includes("Open its session") && !issueActsHTML(issueByNumber(14)).includes("Start work"));
+    issueActsHTML(issueByNumber(14)).includes("Open its session") && !issueActsHTML(issueByNumber(14)).includes("Start task"));
 
   const saved = { id: "c2", prompt: "p", title: "Saved card", issues: [11, 14], session: null };
   STATE.todos = [];
@@ -254,12 +254,12 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   posts.length = 0;
   answer = () => { STATE.todos = [saved]; return { error: "no session" }; };
   tick(14); click("issue-act", "start"); await drain();
-  check("a failed start says that its card was saved", ticked() === "14" && toastText() === "no session. Its card is saved in Work", toastText());
+  check("a failed start says that its card was saved", ticked() === "14" && toastText() === "no session. Its card is saved in Tasks", toastText());
   check("a saved card can be started from the issue",
-    issueActsHTML(issueByNumber(14)).includes("Start work") && !issueActsHTML(issueByNumber(14)).includes("Add to Work"));
+    issueActsHTML(issueByNumber(14)).includes("Start task") && !issueActsHTML(issueByNumber(14)).includes("Add to Tasks"));
   posts.length = 0;
   click("issue-act", "work"); await drain();
-  check("but not be added a second time", posts.length === 0 && toastText().includes("already has a work card"), toastText());
+  check("but not be added a second time", posts.length === 0 && toastText().includes("already has a task"), toastText());
   answer = () => ({ ok: true, session: "s2" });
   tick(11); click("issue-act", "start"); await drain();
   check("starting its issues starts that card once", JSON.stringify(posts.map(p => p[1])) === JSON.stringify([{ action: "start", id: "c2" }])

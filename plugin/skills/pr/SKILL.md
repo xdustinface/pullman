@@ -31,7 +31,7 @@ Record each phase, which the board shows on the card:
 pullman stamp --root <worktree> --phase <phase> --pid <pid>
 ```
 
-Leave `--root` out while there is no worktree yet. The stamp then reaches the work card this session runs on, and does nothing outside a board session.
+Leave `--root` out while there is no worktree yet. The stamp then reaches the task card this session runs on, and does nothing outside a board session.
 
 | When | `--phase` |
 |---|---|
@@ -83,7 +83,7 @@ The work happens on its own branch in its own worktree, so the checkout the user
 3. Run every later command in that worktree.
 4. Stamp `planning` again, with `--root`.
 
-The worktree comes before the plan so that the run record exists from the start. The board shows it on the pull request's card once the pull request exists. Before that, a session started from a work card shows it there. If the user stops the run before anything is committed, remove the worktree again.
+The worktree comes before the plan so that the run record exists from the start. The board shows it on the pull request's card once the pull request exists. Before that, a session started from a task card shows it there. If the user stops the run before anything is committed, remove the worktree again.
 
 ## Step 4: Plan
 

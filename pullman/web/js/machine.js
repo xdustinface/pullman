@@ -418,7 +418,7 @@ function extraLanes(laneActs, prs) {
   }).join("");
 }
 
-/* Shows the panel of the tab picked. Without a merge queue, Work is all there is. */
+/* Shows the panel of the tab picked. Without a merge queue, Tasks is all there is. */
 function layoutDeck() {
   const machine = machineShown(), queue = feature("github");
   el("machinesum").hidden = !machine;

@@ -55,7 +55,7 @@ def branch(conversation_id: str) -> str:
 
 
 def work_branch(card: dict) -> str:
-    """Returns the branch the work card's session works on, or empty.
+    """Returns the branch the task card's session works on, or empty.
 
     The branch of a stamped run wins until that run stops. After that the session's label
     wins, since the session may have moved on to another branch without stamping it.

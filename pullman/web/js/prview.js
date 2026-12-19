@@ -20,22 +20,22 @@ let PRVIEW_LIVE_AT = 0;
    since a verdict can land while the rest of the state answers 304. */
 let WFLOW = {};
 /* Todo id -> when its session started waiting. Keyed by the card, since the pull
-   request a work session opened is a separate card with its own marker. */
+   request a task session opened is a separate card with its own marker. */
 let WORK_ATTENTION = {};
 let WORK_ERRORS = {};
-// Why the board could not reconnect to a work card's session after a restart, by card id.
+// Why the board could not reconnect to a task card's session after a restart, by card id.
 let WORK_LOST = {};
-// What a work card's own worktree waits on, by todo id: a plan to approve or a failed gate.
+// What a task card's own worktree waits on, by todo id: a plan to approve or a failed gate.
 let WORK_WAITS = {};
 // Todo id -> what its session asks, for one at a menu, an approval or a question.
 let WORK_CHOOSING = {};
 // Todo ids on a merged or closed card whose session rests but may run something in the background.
 let WORK_BACKGROUND = new Set();
-/* Todo id -> the pull requests its work session opened or works on, that one first. Each of
+/* Todo id -> the pull requests its task session opened or works on, that one first. Each of
    their cards has a row for the session. */
 let WORK_FOLDED = {};
 /* The pull requests whose cards are drawn in a visible column. Only such a card can ask for
-   what its work session waits on. */
+   what its task session waits on. */
 let FOLD_HOSTS = new Set();
 /* The whole last workflow answer as one string, so a change in any part of it
    triggers a re-render. */
@@ -330,7 +330,7 @@ function sessionBoxInUse() {
   return selectionLive("#pv-term") || !!(AGENT_VIEW && agentDrafts()[AGENT_VIEW.session]);
 }
 
-/* Sets what each pull request and work card waits on from a `/api/workflow` answer. */
+/* Sets what each pull request and task card waits on from a `/api/workflow` answer. */
 function takeWorkflow(body) {
   WFLOW = body.workflow || {};
   WORK_ATTENTION = body.work_attention || {};
@@ -430,7 +430,7 @@ function wfDisplay(number) {
   // and the artifact (the detail, and the only source for why a run stopped).
   const cv = wf.converge || null;
   const cs = wf.converge_session || null;
-  // The work session, resolved by the server from the number it
+  // The task session, resolved by the server from the number it
   // labelled itself with.
   const ws = wf.work_session || null;
   // `ended` means its Claude exited. A live process is the one thing that can
@@ -491,12 +491,12 @@ function wfDisplay(number) {
     const age = cv && cv.running ? wfStampAge(cv) : "";
     return { tone: "warn", label: where ? `converge — ${where}…${age}` : "converge running…", ticks, rank: 3 };
   }
-  // The work session ranks below converge, the more specific claim, and above anything
+  // The task session ranks below converge, the more specific claim, and above anything
   // settled. The stage comes from the artifact and liveness from the session.
   if (ws === "running") {
     const stage = cv && cv.running ? (wfPhaseWait(cv, number) || cv.stage) : null;
     const age = cv && cv.running ? wfStampAge(cv) : "";
-    return { tone: "warn", label: stage ? `work session — ${esc(stage)}…${age}` : "a work session is working on this…", ticks, rank: 3 };
+    return { tone: "warn", label: stage ? `task — ${esc(stage)}…${age}` : "a task is working on this…", ticks, rank: 3 };
   }
   // A live run whose transcripts have not been written for an hour, judged by the
   // server, since the session waits at its prompt while the workflow works.
@@ -507,15 +507,15 @@ function wfDisplay(number) {
   }
   if (cs === "idle")
     return { tone: "idle", label: "converge session open, not running", ticks, rank: 4 };
-  // Named from the artifact's stage, since most work sessions never converge. Only
+  // Named from the artifact's stage, since most task sessions never converge. Only
   // while the artifact is about the current tree and no live session contradicts
   // "died", which is inferred from an owner pid that no longer answers.
   if (cv && cv.dead && !cv.stale && !workAlive)
     return { tone: "bad", label: `${esc(cv.stage || "a run")} died mid-run — worktree state unknown`, ticks, rank: 2 };
-  // A work session that is there but idle: a parked run, which is news only when
+  // A task session that is there but idle: a parked run, which is news only when
   // nothing has a verdict yet.
   if (ws === "idle" && !ticks.length && !wf.review && !wf.gate)
-    return { tone: "idle", label: "work session open, not running", ticks, rank: 4 };
+    return { tone: "idle", label: "task open, not running", ticks, rank: 4 };
   // A stale verdict only. A finished work run may never have converged and have no
   // verdict, and then the review and gate state below is what counts.
   if (cv && cv.stale && cv.stop && cv.verdict)
@@ -560,7 +560,7 @@ function wfStrip(number) {
   return d ? `<div class="wfstrip t-${d.tone}">${esc(d.label)}</div>` : "";
 }
 
-/* What a folded work card's session is doing, in one state: the tone of its dot, its words as
+/* What a folded task card's session is doing, in one state: the tone of its dot, its words as
    HTML and the tooltip that explains them. Words with markup also come as plain text in `label`. */
 function foldedState(t) {
   const idle = WORK_ATTENTION[t.id], err = WORK_ERRORS[t.id];
@@ -574,13 +574,13 @@ function foldedState(t) {
   return { tone: "run", word: "Working", why: "" };
 }
 
-/* The pull requests a work card's session opened or works on, as strings. A board server
+/* The pull requests a task card's session opened or works on, as strings. A board server
    older than the page sends one number instead of a list. */
 function workPRs(id) {
   return [].concat(WORK_FOLDED[id] || []).map(String);
 }
 
-/* The work cards the server links to this pull request, drawn on its card or not.
+/* The task cards the server links to this pull request, drawn on its card or not.
    One being deleted is left out. */
 function foldedTodos(number) {
   return ((STATE && STATE.todos) || []).filter(t =>
@@ -617,17 +617,17 @@ function foldedModel(t) {
     name: queueShows("model") && name ? `<span class="fwmodel">${esc(name)}</span>` : "" };
 }
 
-/* The work sessions that opened this pull request or work on it, as its card's footer. A row opens its session. */
+/* The task sessions that opened this pull request or work on it, as its card's footer. A row opens its session. */
 function foldedRows(number) {
   const rows = foldedTodos(number).map(t => {
     const st = foldedState(t), model = foldedModel(t), open = `data-todo="opensession" data-id="${esc(t.id)}"`;
-    return `<div class="fwrow" ${open} title="${esc(`Open the work session “${cardName(t)}”. ${st.why}`.trim())}">
+    return `<div class="fwrow" ${open} title="${esc(`Open the task “${cardName(t)}”. ${st.why}`.trim())}">
       <button class="fwopen" ${open}>${model.mark}
-        <span class="fwlines"><span class="fwhead"><b>Work session</b>${model.name}
+        <span class="fwlines"><span class="fwhead"><b>Task</b>${model.name}
           <span class="fwstate ${st.tone}"><i class="cvdot ${st.tone}"></i><span>${st.word}</span></span></span>${foldedLines(t)}</span>
         <span class="fwgo">${t.running || t.session_unknown ? "Open" : "Resume"}${CHEVRON_ICON}</span></button>
       <button class="fwbin" data-todo="delete" data-id="${esc(t.id)}"
-        title="Delete this work session" aria-label="Delete this work session">${BIN_GLYPH}</button></div>`;
+        title="Delete this task" aria-label="Delete this task">${BIN_GLYPH}</button></div>`;
   });
   return rows.length ? `<div class="foldwork">${rows.join("")}</div>` : "";
 }
@@ -742,7 +742,7 @@ function leaveView(hash) {
   let back = under.pop();
   while (back && !shown(back) && sessionEnded(back)) back = under.pop();
   if (back && !shown(back)) openViewForHash(back);
-  // The ask session and the coordinator show only once the board has answered.
+  // The chat session and the coordinator show only once the board has answered.
   setViewHash(shownHash() || back || "", under);
 }
 
@@ -776,7 +776,7 @@ const RUNNER_HASH = /^runner(?:=([A-Za-z0-9_.-]+))?$/;
 // The PR view's tab follows a slash. Session, the tab it opens on, is left out.
 const PR_HASH = /^pr=(\d+)(?:\/([a-z]+))?$/;
 
-/* The hash for what the PR view shows. A work session shows there too, without tabs. */
+/* The hash for what the PR view shows. A task session shows there too, without tabs. */
 function prViewHash() {
   const work = String(PRVIEW).match(/^work:(.+)$/);
   if (work) return `work=${work[1]}`;
@@ -1038,7 +1038,7 @@ function closePRView() {
   closeView(prViewHash());
 }
 
-/* Closes the pull request or work session `hash` names. One waiting under another view is
+/* Closes the pull request or task session `hash` names. One waiting under another view is
    only forgotten, so going back does not reopen it. */
 function closeView(hash) {
   if (PRVIEW && viewId(prViewHash()) === viewId(hash)) hidePRView();
@@ -1123,7 +1123,7 @@ function openBoardLink(href) {
   if (session && [names.ask, names.coordinator, trunkRedLead()].includes(session)) { openViewForHash(hash, false); return true; }
   if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
   // Attaching to a session that is not there would create an empty one under its name.
-  if (session) { toast("That work card is not on this board.", null, true); return true; }
+  if (session) { toast("That task is not on this board.", null, true); return true; }
   const [, issue] = /^issue=(\d+)$/.exec(hash) || [];
   // Opened directly, so the view the link is in stays under it.
   if (issue) { openIssue(issue); return true; }
@@ -1806,7 +1806,7 @@ let BACKLOG_EDITING = null;
    anyway. */
 let BACKLOG_ARMED = false;
 
-/* Which backlog the view belongs to. A work card is keyed by its id, not its
+/* Which backlog the view belongs to. A task card is keyed by its id, not its
    session name, so the queue survives the session being parked and reopened. */
 function backlogSubject() {
   if (!PRVIEW) return null;
@@ -1887,7 +1887,7 @@ async function openBacklog() {
   const pane = el("pv-backlog");
   if (!pane) return;
   if (!subject) {
-    // A work session with no card: say so rather than show an empty drawer.
+    // A task session with no card: say so rather than show an empty drawer.
     pane.innerHTML = `<div class="empty">This session has no saved card, so there is
       nowhere to keep a backlog for it.</div>`;
     return;
@@ -2098,7 +2098,7 @@ function renderPRView() {
   const item = work && !own && STATE?.todos?.find(t => t.session === work);
   renderRelated(work, item);
   if (work) {
-    el("pv-num").textContent = lead ? `${trunkRedName()} red` : ask ? "ask" : "";
+    el("pv-num").textContent = lead ? `${trunkRedName()} red` : "";
     el("pv-num").classList.remove("ref");
     el("pv-gh").hidden = true;
     el("pv-editor").hidden = true;
@@ -2107,7 +2107,7 @@ function renderPRView() {
     // card is resolved here. The view closes on confirmation.
     const rm = el("pv-remove");
     if (rm) {
-      // The trunk-red lead, the ask session and the coordinator have no card to remove.
+      // The trunk-red lead, the chat session and the coordinator have no card to remove.
       rm.hidden = !item;
       if (!rm.firstChild) rm.innerHTML = BIN_GLYPH;
       rm.onclick = () => {
@@ -2160,7 +2160,7 @@ function renderPRView() {
       return;
     }
     if (ask) {
-      el("pv-title").textContent = "Ask anything";
+      el("pv-title").textContent = "Chat";
       el("pv-backlog-toggle").hidden = true;
       setPRState("one conversation kept open for questions. It reads, and changes nothing unless you ask it to.");
       return;

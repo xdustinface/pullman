@@ -1,4 +1,4 @@
-"""Asks Claude Haiku for a work card's title, so a card reads well whatever its prompt says."""
+"""Asks Claude Haiku for a task card's title, so a card reads well whatever its prompt says."""
 
 from __future__ import annotations
 

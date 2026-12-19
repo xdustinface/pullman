@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="#quick-start"><strong>Quick start</strong></a> ·
-  <a href="#work-and-agent-sessions">Agent sessions</a> ·
+  <a href="#tasks-and-agent-sessions">Agent sessions</a> ·
   <a href="#the-merge-queue">Merge queue</a> ·
   <a href="#multiple-repositories">Multiple repositories</a> ·
   <a href="docs/configuration.md">Configuration</a> ·
@@ -23,7 +23,7 @@ Pullman is a local dashboard for GitHub pull requests, Claude Code, and Codex. S
 
 Each repository gets its own board. If you work across several, **Needs you** can collect questions, approvals, and pull requests ready to merge from all of them.
 
-![Pullman opens PR #412 from the merge queue, follows the conversation and checks, browses changed files, shows a Rust diff, and switches to Work.](assets/tour.gif)
+![Pullman opens PR #412 from the merge queue, follows the conversation and checks, browses changed files, shows a Rust diff, and switches to Tasks.](assets/tour.gif)
 
 <p align="center">
   <em>From the merge queue to the code behind paginated search.</em><br>
@@ -65,13 +65,13 @@ Setup saves personal settings under `~/.config/pullman/`. To reopen a board, run
 
 [Getting started](docs/getting-started.md) · [Install the `pullman` command](docs/getting-started.md#install) · [Desktop app](docs/getting-started.md#the-desktop-app) · [FAQ](docs/faq.md)
 
-## Work and agent sessions
+## Tasks and agent sessions
 
-A **Work** card links your original prompt to the conversation and the pull requests it produced. If an investigation into slow search leads to separate API and client changes, you can follow both branches from the same card.
+A **Task** card links your original prompt to the conversation and the pull requests it produced. If an investigation into slow search leads to separate API and client changes, you can follow both branches from the same card.
 
-- **Start from an issue.** Select issues in **Issues** and add them to **Work**. Give each its own card or group related issues into one conversation. You can also save a new prompt for later.
+- **Start from an issue.** Select issues in **Issues** and add them to **Tasks**. Give each its own card or group related issues into one conversation. You can also save a new prompt for later.
 - **Pick up a conversation.** In **Agent view**, read your messages and the agent’s answers. Expand a turn to inspect commands and edits, approve a request inline, or add a follow-up to **Up next**.
-- **Find the work again.** Use **Columns by** to group cards by stage, category, creation date, or when you last opened them. Press `/` in **Work** to search by prompt, last reply, or pull request.
+- **Find a task again.** Use **Columns by** to group cards by stage, category, creation date, or when you last opened them. Press `/` in **Tasks** to search by prompt, last reply, or pull request.
 
 For [agent sessions](docs/getting-started.md#sessions), install the Claude Code or Codex CLI and add an account in setup or **Settings → Accounts**. Pullman uses accounts you add there. The status bar shows the active account and its usage limits. Only the embedded terminal requires [zmx](https://github.com/neurosnap/zmx).
 
@@ -107,7 +107,7 @@ The optional [multi-repository host](docs/getting-started.md#every-repo-on-one-p
 python3 ~/pullman host
 ```
 
-Drag tabs to reorder repositories. Each tab keeps your place, even if you leave a diff open while you answer a question elsewhere. Switch **Needs you** between the current repository and all repositories, or choose a destination repo when creating new work.
+Drag tabs to reorder repositories. Each tab keeps your place, even if you leave a diff open while you answer a question elsewhere. Switch **Needs you** between the current repository and all repositories, or choose a destination repo when creating a new task.
 
 The host [shares settings](docs/configuration.md#settings-every-repo-shares) such as the default model, editor, and keyboard shortcuts. Each board keeps its own theme, permission prompts, and coordinator settings.
 

@@ -1,4 +1,4 @@
-"""What a work card says about its session: its last words, its model, when it was used and how
+"""What a task card says about its session: its last words, its model, when it was used and how
 big it is."""
 
 from __future__ import annotations

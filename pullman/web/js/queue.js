@@ -11,7 +11,7 @@ const QUEUE_PARTS = {
     size: ["Lines changed", true],
     labels: ["Labels", true],
   },
-  "Work session": {
+  "Task": {
     model: ["Model", true],
     title: ["Its title", true],
     prompt: ["Your prompt", true],
@@ -222,7 +222,7 @@ function prCard(pr, extraClass) {
       ${foldedRows(pr.number)}</div>`;
   }
   const wf = wfDisplay(pr.number);
-  // The footer already shows the state of a work session that stopped, so the card needs no idle chip.
+  // The footer already shows the state of a task session that stopped, so the card needs no idle chip.
   const told = foldedTodos(pr.number).some(t => t.running && WORK_ATTENTION[t.id]);
   const stalled = (!told && (WFLOW[String(pr.number)] || {}).attention) || null;
   const drags = panel("github").present && canHand(pr);
@@ -636,7 +636,7 @@ function partitionPulls(pulls, inFlow, stackedTest) {
   };
 }
 
-/* The queue, then the Work tab, whose cards show the same pull requests. */
+/* The queue, then the Tasks tab, whose cards show the same pull requests. */
 function renderMergeQueue() {
   // Redrawing would remove the dragged card from the page, which ends the drag.
   if (DRAGGED) return;
@@ -647,7 +647,7 @@ function renderMergeQueue() {
   renderWork();
 }
 
-/* The queue before GitHub has answered once. Only the work cards and other repos' asks under
+/* The queue before GitHub has answered once. Only the task cards and other repos' asks under
    Needs you are known, so no column says it is empty. `#mq-wait` shows only while `#buckets` is `asking`. */
 function drawQueueWait(readyHtml, needs) {
   document.querySelectorAll("[data-queue-count]").forEach(n => { n.textContent = ""; });
@@ -743,7 +743,7 @@ function renderQueueColumns() {
       stale: stale.filter(p => yours(p) && !takenBack(p)),
     };
   }
-  // Cards a work card may fold into. A hidden stale column is excluded: folding into
+  // Cards a task card may fold into. A hidden stale column is excluded: folding into
   // it would take the session off the board.
   for (const p of [...asking, ...merged, ...shown.settled, ...shown.green, ...shown.rest, ...shown.active,
                    ...(STALE_HIDDEN ? [] : shown.stale)]) {
@@ -759,7 +759,7 @@ function renderQueueColumns() {
   // Nothing on the board matched in any column, so GitHub is asked. Checked against
   // the score map, or a pull request in Stale would still send the reader to GitHub.
   const query = ((el("mqq") || {}).value || "").trim();
-  // A matching work card under Needs you counts as the board answering.
+  // A matching task card under Needs you counts as the board answering.
   const workMatched = needs.some(i => i.todo);
   if (!pullsPending() && scores && scores.size === 0 && query && !workMatched) {
     ghSearchFor(query);
@@ -790,7 +790,7 @@ function renderQueueColumns() {
   if (scores) {
     if (empty && !(scores.size === 0 && query && !workMatched)) {
       readyHtml += workMatched
-        ? `<div class="note">No open pull request matches that. The match is a work card under Needs you.</div>`
+        ? `<div class="note">No open pull request matches that. The match is a task under Needs you.</div>`
         : `<div class="note">No open pull request here matches that.</div>`;
     }
   } else {

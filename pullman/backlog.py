@@ -253,7 +253,7 @@ def counts() -> dict[str, int]:
 
 
 def prune(reachable_cards: set[str]) -> list[str]:
-    """Deletes the backlogs of work cards not in `reachable_cards`, returning their subjects.
+    """Deletes the backlogs of task cards not in `reachable_cards`, returning their subjects.
 
     Pass every card that can still be restored (`todos.remembered_ids`), not only
     the live ones, or a card restored from the trash comes back without its

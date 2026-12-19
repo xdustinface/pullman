@@ -108,15 +108,15 @@ JS
   };
 
   showDeck("work");
-  check("board selection follows Work", selected(), "work");
+  check("board selection follows Tasks", selected(), "work");
   openRunner();
-  check("the runner replaces Work on the shared row", selected(), "runner");
+  check("the runner replaces Tasks on the shared row", selected(), "runner");
   todoAction("open");
   check("the prompt sheet keeps the tab of the view under it", selected(), "runner");
   todoAction("close");
   check("and so does closing the sheet", selected(), "runner");
   closeRunner();
-  check("closing returns to Work", selected(), "work");
+  check("closing returns to Tasks", selected(), "work");
   openPRView(1); showPRTab("files"); mention(2); openWorkSession("rocket-work-w"); mention(3);
   check("a pull request closes to the session that mentioned it", close(), at("work=rocket-work-w"));
   check("then to the pull request before", close(), at("pr=2"));
@@ -161,7 +161,7 @@ JS
   openPRView(3); await parkPR(1);
   check("one parked under another view leaves that view open, and is not gone back to", [now(), close()].join(), [at("pr=3"), " #worktab"].join());
   openWorkSession("rocket-work-w"); openPRView(3); dismissPR(3, ["w"]);
-  check("nor is a work session removed with its pull request", now(), " #worktab");
+  check("nor is a task session removed with its pull request", now(), " #worktab");
   openPRView(1); openWorkSession("rocket-work-w"); openPRView(2);
   STATE.todos[0].running = false;
   check("a session that ended meanwhile is skipped", close(), at("pr=1"));
@@ -182,7 +182,7 @@ JS
   let answer;
   asking = new Promise(r => { answer = r; });
   posted.length = 0; close(); answer(); await settle(); await settle();
-  check("the ask session comes back through the board", `${now()} ${posted.includes("/api/ask")}`, `${at("work=rocket-ask")} true`);
+  check("the chat session comes back through the board", `${now()} ${posted.includes("/api/ask")}`, `${at("work=rocket-ask")} true`);
   check("with the way back still under it", close(), at("pr=1"));
   await openAsk(false); openPRView(2);
   asking = new Promise(r => { answer = r; });
@@ -199,7 +199,7 @@ JS
   const late = openAsk(false);
   showDeck("work");
   answer(); await late;
-  check("returning to Work while Ask starts keeps Work in front", now(), " #worktab");
+  check("returning to Tasks while Chat starts keeps Tasks in front", now(), " #worktab");
   const boardLink = () => openBoardLink(`http://127.0.0.1:${location.port}/`);
   for (const [how, leave] of [["closing the open view", closeRunner], ["the open repo tab", showBoard], ["a link to the board", boardLink]]) {
     asking = new Promise(r => { answer = r; });
@@ -224,7 +224,7 @@ JS
   openPRView(1); under.push(tool());
   openWorkSession("rocket-coordinator"); under.push(tool());
   openWorkSession("rocket-work-w"); under.push(tool());
-  check("only Ask and the coordinator open under the tab row", under.join(), "true,false,true,false");
+  check("only Chat and the coordinator open under the tab row", under.join(), "true,false,true,false");
   showBoard();
   openRunner(); await openAsk(false); openWorkSession("rocket-coordinator");
   check("a board tool opened from another one takes its place", close(), " #worktab");

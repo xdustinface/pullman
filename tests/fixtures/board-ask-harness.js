@@ -172,7 +172,7 @@ fetch = async (url, opts) => {
   el("ask-cancel").click();
   await answer;
 
-  // Removing a merged card that a work card folds into.
+  // Removing a merged card that a task card folds into.
   STATE = { todos: [{ id: "w1", prompt: "fix the flag", title: "Flag fix", session: "rocket-work-w1", running: true }] };
   WORK_FOLDED = { w1: ["77"] };
   PRVIEW = null;
@@ -188,8 +188,8 @@ fetch = async (url, opts) => {
   posted = [];
   toasts = [];
   let asked = confirmDismissPR("77");
-  check("removing a card with a work session at rest asks whether it goes too, naming it",
-    open() && el("ask-text").textContent === "Remove #77 and its work session?\n\n“Flag fix”"
+  check("removing a card with a task session at rest asks whether it goes too, naming it",
+    open() && el("ask-text").textContent === "Remove #77 and its task?\n\n“Flag fix”"
       && el("ask-choices").children.map(b => b.textContent).join() === "Keep session,Remove both",
     el("ask-text").textContent);
   check("with Remove both the default, and red", document.activeElement === choice("Remove both")
@@ -224,7 +224,7 @@ fetch = async (url, opts) => {
     set();
     asked = confirmDismissPR("77");
     check(`a session ${what} is named as maybe still working`,
-      open() && el("ask-text").textContent === "Remove #77 and its work session? It may still be working, "
+      open() && el("ask-text").textContent === "Remove #77 and its task? It may still be working, "
         + "and removing it stops what it is doing.\n\n“Flag fix”",
       el("ask-text").textContent);
     el("ask-cancel").click();
@@ -235,7 +235,7 @@ fetch = async (url, opts) => {
   WF_BUSY = new Set(["77"]);
   asked = confirmDismissPR("77");
   check("a card whose own sessions still print says removing it stops them",
-    open() && el("ask-text").textContent === "Remove #77 and its work session? It may still be working, "
+    open() && el("ask-text").textContent === "Remove #77 and its task? It may still be working, "
       + "and removing it stops what it is doing. The card's own sessions are still printing, "
       + "and removing the card stops them.\n\n“Flag fix”", el("ask-text").textContent);
   el("ask-cancel").click();
@@ -247,17 +247,17 @@ fetch = async (url, opts) => {
   clearTimeout(PENDING_DISMISS.get("77").timer);
   await reallyDismissPR("77");
   await tick();
-  check("once the grace is spent, the work card is removed with its session ended",
+  check("once the grace is spent, the task card is removed with its session ended",
     posted.includes('/api/todo {"action":"remove","id":"w1","end":true}')
     && posted.some(p => p.startsWith("/api/pr/dismiss ")), posted.join());
-  check("the ended work card stays hidden until a poll issued after the delete answers",
+  check("the ended task card stays hidden until a poll issued after the delete answers",
     ENDING_WORK.has("w1") && (settleConfirmed(POLL_SEQ), ENDING_WORK.has("w1")));
   settleConfirmed(POLL_SEQ + 1);
   check("and leaves it to the board after that, so a restore from the trash shows it again",
     !ENDING_WORK.has("w1"));
   forget();
 
-  // A session with another pull request on the board, or pinned in Work, stays without a question.
+  // A session with another pull request on the board, or pinned in Tasks, stays without a question.
   WORK_ATTENTION = { w1: 50 };
   for (const [what, folded, pinned] of [["on another pull request whose card is not drawn", ["77", "78"], false], ["pinned", ["77"], true]]) {
     WORK_FOLDED = { w1: folded };
@@ -289,7 +289,7 @@ fetch = async (url, opts) => {
   WORK_ATTENTION = { w2: 50 };
   asked = confirmDismissPR("77");
   check("a card with sessions that stay asks only about the one going, saying why the others stay",
-    open() && el("ask-text").textContent === "Remove #77 and its work session?\n\n“Tidy up”"
+    open() && el("ask-text").textContent === "Remove #77 and its task?\n\n“Tidy up”"
       + "\n\n“Flag fix” stays, it is also on #78, #79.\n“Pinned one” stays, it is pinned."
       && el("ask-choices").children.map(b => b.textContent).join() === "Keep session,Remove both"
       && document.activeElement === choice("Remove both"), el("ask-text").textContent);
@@ -304,7 +304,7 @@ fetch = async (url, opts) => {
   WORK_ATTENTION = {};
   WORK_FOLDED = { w1: ["77"] };
 
-  // Deleting that work session alone, from its row on the card.
+  // Deleting that task session alone, from its row on the card.
   const erase = button => {
     posted = [];
     toasts = [];
@@ -315,9 +315,9 @@ fetch = async (url, opts) => {
   STATE.todos[0].running = true;
   posted = [];
   const deleting = todoAction("delete", "w1");
-  check("deleting a work session asks first, naming it and what stops",
+  check("deleting a task session asks first, naming it and what stops",
     open() && el("ask-ok").textContent === "Delete" && el("ask-ok").classList.contains("stop")
-    && el("ask-text").textContent.startsWith("Delete this work session?\n\n“Flag fix”\n\nIt is still running,"),
+    && el("ask-text").textContent.startsWith("Delete this task?\n\n“Flag fix”\n\nIt is still running,"),
     el("ask-text").textContent);
   el("ask-cancel").click();
   await deleting;
@@ -339,7 +339,7 @@ fetch = async (url, opts) => {
   WORK_FOLDED = {};
   posted = [];
   confirmDismissPR("78");
-  check("a card with no work session is removed without a question", !open() && PENDING_DISMISS.has("78"));
+  check("a card with no task session is removed without a question", !open() && PENDING_DISMISS.has("78"));
   forget();
 
   // The callers, through the real dialog.

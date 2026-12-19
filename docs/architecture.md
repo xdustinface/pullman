@@ -35,7 +35,7 @@ Everything is in the `pullman` package:
 - `server.py` is the HTTP surface. `actions/` holds what a button does: start a session, run a gate, reorder the queue, switch an account.
 - `backends.py` and `sessions.py` drive zmx and name the sessions. `terminals.py` attaches a pseudo-terminal to a session for the page.
 - `web/` is the page: `index.html`, `board.css` and classic scripts in `web/js/`, loaded in order with no build step. `web/vendor/` holds xterm.js.
-- `prompts/` holds the built-in briefs for the ask, coordinator and trunk lead sessions.
+- `prompts/` holds the built-in briefs for the chat, coordinator and trunk lead sessions.
 - `shell/` holds the desktop app: a Tauri project in `shell/tauri/`, and the scripts its build shares for naming and signing the app.
 
 ## Providers and the cache
@@ -48,13 +48,13 @@ A provider that is absent, still loading or failing is reported as exactly that.
 
 ## The snapshot
 
-The snapshot is one JSON document: the board's name and features, every panel's reading with its timestamp, the pull requests with their columns, the worktrees, the work cards and the sessions. `pullman --dump-state` prints it.
+The snapshot is one JSON document: the board's name and features, every panel's reading with its timestamp, the pull requests with their columns, the worktrees, the task cards and the sessions. `pullman --dump-state` prints it.
 
 The page polls `/api/state` every two seconds. The server sends an `ETag`, so an unchanged board answers `304 Not Modified` and costs almost nothing. Some parts, such as review verdicts and a pull request's detail, have routes of their own.
 
 ## The page
 
-The page is static: markup, one stylesheet and plain scripts that share globals, with no framework and no bundler. It renders the snapshot into the header and the main panel's tabs (the merge queue, the issues and the work cards), and opens the pull request view, the runner page and dialogs over them.
+The page is static: markup, one stylesheet and plain scripts that share globals, with no framework and no bundler. It renders the snapshot into the header and the main panel's tabs (the merge queue, the issues and the task cards), and opens the pull request view, the runner page and dialogs over them.
 
 `?fixture=1` loads `web/js/fixture.js`, a made-up board, instead of polling. That is how the page is styled and screenshotted without a live board, and it works when the page is opened straight from disk.
 
@@ -68,14 +68,14 @@ Sessions are named after the board:
 |---------|------|
 | A pull request's main session | `<name>-pr-<n>` |
 | A pull request's review, converge or custom button session | `<name>-pr-<n>-<kind>` |
-| Work started from a prompt | `<name>-work-<id>` |
-| Ask | `<name>-ask` |
+| A task started from a prompt | `<name>-work-<id>` |
+| Chat | `<name>-ask` |
 | The coordinator | `<name>-coordinator` |
 | The trunk lead | `<name>-trunk-red-lead` |
 
 zmx lists every board's sessions, so the name is what tells them apart. A board only ever touches sessions that carry its own name.
 
-To start a session, the board runs the agent in a login shell through `zmx run`. A work prompt is handed to the agent on its command line. A button's command is typed into the session once its input box is drawn. The board records each session's conversation id, so a later press resumes the same conversation. It also sets `PULLMAN_BOARD` (the board's name) and `PULLMAN_STATE_DIR` (its state directory) in the session's environment, so tools the session runs can find the board.
+To start a session, the board runs the agent in a login shell through `zmx run`. A task prompt is handed to the agent on its command line. A button's command is typed into the session once its input box is drawn. The board records each session's conversation id, so a later press resumes the same conversation. It also sets `PULLMAN_BOARD` (the board's name) and `PULLMAN_STATE_DIR` (its state directory) in the session's environment, so tools the session runs can find the board.
 
 The page shows a session through a pseudo-terminal the board opens on `zmx attach`. Output goes to the browser as server-sent events, keystrokes come back as POSTs, and xterm.js draws the screen. Closing the view only detaches. The board also reads each session's screen to tell when it is waiting on you, and flags it.
 
@@ -87,16 +87,16 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 |------|---------------|
 | `board.lock` | The running board: see below |
 | `pool.lock` | Held while a board owns this name's sessions |
-| `todos.json` | Saved work prompts, with the issues each was made from, the title typed for it, its automatic one, from Claude Haiku or its issue, and its Work category |
+| `todos.json` | Saved task prompts, with the issues each was made from, the title typed for it, its automatic one, from Claude Haiku or its issue, and its category |
 | `todos-removed.json` | Removed prompts, for undo |
 | `backlog/` | Prompts queued behind a running session |
-| `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each work card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each work card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
+| `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each task card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each task card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |
 | `briefs/` | The brief each pull request's session starts with, which names its pull request |
 | `drops/` | Files dropped or pasted into a prompt or a session's terminal, removed again after a while |
-| `settings.json` | Settings changed on the page, such as permission prompts, the theme, what the Work tab shows and its categories. Also the [shared settings](configuration.md#settings-every-repo-shares) while no host has run on the machine |
+| `settings.json` | Settings changed on the page, such as permission prompts, the theme, what the Tasks tab shows and its categories. Also the [shared settings](configuration.md#settings-every-repo-shares) while no host has run on the machine |
 | `account-*.json` | Account switches in progress |
-| `skills-*.json` | The commands and skills each agent last listed, offered by the New work prompt dialog. Kept here rather than in the temp directory so the list survives a reboot |
+| `skills-*.json` | The commands and skills each agent last listed, offered by the New task dialog. Kept here rather than in the temp directory so the list survives a reboot |
 | `zmx-size.json` | The terminal size the browser last reported |
 
 Settings live on the server, not in the browser, so the page, the app and every tab see one value. The ones that belong to the person or the machine sit in one file for every repo, `.host/settings.json` under the state root, once a host has made it. `settings.py` reads and writes that file in each board and checks every value it reads, since the model reaches a shell. The host only makes the file (`pullman/host/src/settings.rs`), so a page saves through its board, under a host too.

@@ -64,8 +64,8 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
 
   // -- a repo's page -----------------------------------------------------------
   openViewForHash("settings=repo/rocket");
-  check("this repo's page holds its theme, colour, prompts, Work tab and coordinator",
-    SETTINGS_SECTION === "repo/rocket" && ["Theme", "Project colour", "Permission prompts", "Work columns", "Work categories",
+  check("this repo's page holds its theme, colour, prompts, Tasks tab and coordinator",
+    SETTINGS_SECTION === "repo/rocket" && ["Theme", "Project colour", "Permission prompts", "Task columns", "Task categories",
       "Claude files new cards", "Coordinator merges"].every(w => pane().includes(`>${w}<`)), SETTINGS_SECTION);
   await pick("palette", "heather");
   check("and saves with its own board", saved() === '[["/b/rocket/api/settings",{"palette":"heather"}]]', null);
@@ -74,7 +74,7 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   openSettings("repo/cursors");
   check("another repo's page shows that repo's values",
     picked("cursors/palette", "nord") && picked("cursors/prompts", "off") && picked("cursors/coordinator_merge", "off")
-      && pane().includes("no Work categories yet") && !pane().includes("Claude files new cards"), null);
+      && pane().includes("no task categories yet") && !pane().includes("Claude files new cards"), null);
   check("the repo on screen keeps its own theme", settingsNow().palette === "heather", settingsNow().palette);
   await pick("cursors/palette", "umber");
   check("a change there goes to that repo's board", saved() === '[["/b/cursors/api/settings",{"palette":"umber"}]]', null);
@@ -92,7 +92,7 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   openSettings("repo/acme-web");
   REPO_READS.get("acme-web").state.settings.work_view = { by: "category", show: { said: false } };
   await pick("acme-web/work_view", "time");
-  check("the Work columns change without losing what the cards show",
+  check("the Task columns change without losing what the cards show",
     saved() === '[["/b/acme-web/api/settings",{"work_view":{"by":"time","show":{"said":false}}}]]', null);
   check("a repo without a coordinator says so, with the lines that turn it on",
     pane().includes("This repo has no coordinator.") && pane().includes("[coordinator]"), null);

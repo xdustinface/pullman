@@ -108,7 +108,7 @@ if (rows[1].answer !== "Other answer" || rows[2].answer !== "Useful answer") thr
 const prompt = askWorkPrompt(rows[2]);
 if (!prompt.includes("First idea") || !prompt.includes("Useful answer") || /Second|Other|preliminary/.test(prompt)) throw Error(prompt);
 if (askRow(rows[0], true).includes("<untrusted>")) throw Error("unsafe question");
-if (askRow(rows[0], true).includes("Turn into work")) throw Error("offered to send an incomplete answer");
+if (askRow(rows[0], true).includes("Turn into a task")) throw Error("offered to send an incomplete answer");
 const [failed, cut, done] = askExchanges(agentFold([
   msg("4", "4a", "user", "Answered idea"),
   msg("4", "4b", "assistant", "Full answer", "final_answer"),
@@ -118,12 +118,12 @@ const [failed, cut, done] = askExchanges(agentFold([
   msg("5", "5b", "assistant", "usage limit reached"),
   { type: "turn.end", turn: "5", status: "failed", error: "usage limit reached" },
 ]));
-if (done.status || !askRow(done, true).includes("Turn into work")) throw Error("an answered question took the turn's status");
+if (done.status || !askRow(done, true).includes("Turn into a task")) throw Error("an answered question took the turn's status");
 if (cut.answer || cut.status !== "Interrupted.") throw Error("an interrupted question lost its status");
 if (failed.answer || askRow(failed, true).split("usage limit reached").length !== 2) throw Error("an error shows twice");
 console.log("ok");
 JS
 )
-[ "$ASK" = ok ] && pass "Ask pairs each question with its own answer and hands off just that exchange" ||
-  fail "the Ask log mixed questions or handed over the wrong text: $ASK"
+[ "$ASK" = ok ] && pass "Chat pairs each question with its own answer and hands off just that exchange" ||
+  fail "the Chat log mixed questions or handed over the wrong text: $ASK"
 finish

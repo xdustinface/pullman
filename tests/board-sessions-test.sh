@@ -49,7 +49,7 @@ print('crossed', crossed)
 	pass "a PR session cannot claim the work kind, which is the other namespace" ||
 	fail "pr-work parse wrong: $out"
 [ "$(echo "$out" | sed -n 2p)" = "rocket-work-a26aeb60a56e" ] &&
-	pass "and a real work session is still named for its todo" || fail "work name wrong: $out"
+	pass "and a real task session is still named for its todo" || fail "work name wrong: $out"
 [ "$(echo "$out" | sed -n 3p)" = "('a26aeb60a56e', 'work')" ] &&
 	pass "and parses back" || fail "work parse wrong: $out"
 [ "$(echo "$out" | sed -n 4p)" = "crossed []" ] &&
@@ -66,7 +66,7 @@ try:
 except sessions.SessionError: print('refused')
 ")
 [ "$(echo "$out" | sed -n 1p)" = "rocket-ask" ] &&
-	pass "the ask session has one fixed name" || fail "ask name wrong: $out"
+	pass "the chat session has one fixed name" || fail "ask name wrong: $out"
 [ "$(echo "$out" | sed -n 2p)" = "('ask', 'ask')" ] &&
 	pass "which parses back as the board's own, so its terminal can be opened" || fail "ask parse wrong: $out"
 [ "$(echo "$out" | sed -n 3p)" = "None None" ] &&

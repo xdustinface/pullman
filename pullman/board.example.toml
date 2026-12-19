@@ -40,7 +40,7 @@ name = "my-project"
 # for every board and the host, and a browser then gets a page saying so. The
 # API is never refused. Default: off. See docs/configuration.md.
 
-# Where the board keeps everything it must not lose: the saved work prompts and
+# Where the board keeps everything it must not lose: the saved task prompts and
 # their trash, each session's Claude conversation id, the review verdicts and the
 # gate logs. Default `~/.local/state/pullman/<name>`.
 #
@@ -267,7 +267,7 @@ check_noise_seconds = 5.0
 # confirm = "Mark #{pr} ready and post /self-reviewed for {head}?"
 
 # ---------------------------------------------------------------------------
-# New work: what a work prompt is typed after.
+# New tasks: what a prompt is typed after.
 # ---------------------------------------------------------------------------
 # With a prefix the New dialog offers a switch to type the prompt after it, such
 # as a command that plans, branches and opens a pull request. Without one the
@@ -307,7 +307,7 @@ check_noise_seconds = 5.0
 # How the board launches Codex.
 # ---------------------------------------------------------------------------
 # With Codex installed, its models join the model dropdowns, and a session whose
-# model is a Codex one runs Codex. The ask, coordinator and trunk-red lead
+# model is a Codex one runs Codex. The chat, coordinator and trunk-red lead
 # sessions always run Claude. With permission prompts off in Settings, Codex
 # starts without approvals or sandbox. Otherwise its own ~/.codex/config.toml
 # decides.

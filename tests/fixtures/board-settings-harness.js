@@ -92,7 +92,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("a key the board cannot keep is refused", conflict("ask", "meta+home") === "fixed", conflict("ask", "meta+home"));
   check("another command's key in the same place is taken",
     conflict("settings", "meta+n") === "taken" && keyConflict("settings", "meta+n").other.id === "new", null);
-  check("Ask and Run a PR share ⌘K, since the runner covers the board", conflict("ask", "mod+k") === null, null);
+  check("Chat and Run a PR share ⌘K, since the runner covers the board", conflict("ask", "mod+k") === null, null);
   check("the same keys in places that never meet are free", conflict("queue", "mod+n") === "taken"
     && conflict("start", "meta+j") === null && conflict("queue", "meta+enter") === null, conflict("queue", "meta+enter"));
 
@@ -101,7 +101,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("the view hash opens Settings on its section",
     !el("settings").hidden && SETTINGS_SECTION === "shortcuts" && pane().includes(">Fixed<"), SETTINGS_SECTION);
   check("every rebindable command is listed with its keys",
-    KEYMAP.every(s => pane().includes(`data-id="${s.id}"`)) && pane().includes("Shares ⌘K with Ask a question"), null);
+    KEYMAP.every(s => pane().includes(`data-id="${s.id}"`)) && pane().includes("Shares ⌘K with Quick chat"), null);
   check("the app window's own keys show only inside it", !pane().includes("Full screen"), null);
 
   act("record", { id: "settings" });
@@ -109,7 +109,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   rebind("settings", "meta+n");
   check("a taken key unfolds the conflict instead of saving",
     SETTINGS_FOLD && SETTINGS_FOLD.kind === "key" && SETTINGS_FOLD.conflict.kind === "taken", SETTINGS_FOLD);
-  check("and offers the swap", pane().includes("Swap with “New work prompt”") && posted.length === 0, posted);
+  check("and offers the swap", pane().includes("Swap with “New task”") && posted.length === 0, posted);
   act("swap");
   await new Promise(r => setTimeout(r, 0));
   check("the swap stores both, and nothing on its default",
