@@ -796,9 +796,10 @@ def is_fresh(name: str) -> bool:
 
 def consume_fresh(name: str) -> bool:
     """Whether this session's pane was just launched. True once per launch."""
-    fresh = is_fresh(name)
-    FRESH_REPLAY.pop(name, None)
-    return fresh
+    now = time.time()
+    for stale in [n for n, at in FRESH_REPLAY.items() if now - at > FRESH_REPLAY_TTL]:
+        del FRESH_REPLAY[stale]
+    return FRESH_REPLAY.pop(name, None) is not None
 
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
