@@ -575,6 +575,19 @@ done
 "#;
 
     #[test]
+    fn account_check_times_survive_a_json_round_trip() {
+        let scratch = Scratch::new("check-time", "exit 1");
+        scratch.add(&["claude-a"]);
+        let accounts = scratch.accounts(Duration::from_secs(1));
+        // A fractional epoch that can round to the adjacent float on a second read.
+        let checked_at = 1_797_663_500.000_002_1_f64;
+        let path = scratch.dir.join("home").join(ROOT).join("checks.json");
+        let entry = json!({"claude-a": {"checked_at": checked_at}});
+        fs::write(path, entry.to_string()).unwrap();
+        assert_eq!(accounts.checks.read()["claude-a"]["checked_at"], checked_at);
+    }
+
+    #[test]
     fn a_page_read_checks_what_is_due_and_writes_it_down_for_every_board() {
         let scratch = Scratch::new("round", SIGNED_IN);
         let accounts = scratch.accounts(Duration::from_secs(10));
