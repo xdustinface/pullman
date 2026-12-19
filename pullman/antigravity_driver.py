@@ -304,10 +304,17 @@ class AntigravityDriver(Emitter):
                 tool["cwd"] = self._cwd
             self._tools[item] = tool
             self._emit("tool.start", **tool)
-        for block in update.get("content") or []:
-            content = block.get("content") or {}
-            if content.get("type") == "text":
-                self._emit("tool.output", turn=self._turn, item=item, text=content["text"])
+        if update.get("content") is not None:
+            # ACP sends the whole output each time. Text that does not extend the last one
+            # reaches the page with `tool.end`, whose `output` replaces what it showed.
+            blocks = [block.get("content") or {} for block in update["content"]]
+            text = "".join(b["text"] for b in blocks if b.get("type") == "text")
+            shown = self._tools[item].get("output", "")
+            if text != shown:
+                if text.startswith(shown):
+                    added = text[len(shown) :]
+                    self._emit("tool.output", turn=self._turn, item=item, text=added)
+                self._tools[item]["output"] = text
         if update.get("status") in ("completed", "failed"):
             self._emit("tool.end", **self._tools.pop(item), status=update["status"])
 

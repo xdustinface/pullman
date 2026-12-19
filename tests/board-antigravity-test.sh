@@ -91,6 +91,18 @@ for case, reason in [
     finally:
         d.stop()
 
+d = make("output")
+try:
+    d.open(home)
+    d.send("test")
+    wait(d, "idle")
+    for item, printed, output in [("a", ["one", " two"], "one two"), ("b", ["draft"], "final")]:
+        events = [e for e in d.history() if e.get("item") == item]
+        assert [e["text"] for e in events if e["type"] == "tool.output"] == printed, events
+        assert [e["output"] for e in events if e["type"] == "tool.end"] == [output], events
+finally:
+    d.stop()
+
 for case in ("change", "unknown"):
     board = Drivers({"antigravity": options(case)})
     d = board.launch(case, "antigravity", home, model="antigravity:neon").started()

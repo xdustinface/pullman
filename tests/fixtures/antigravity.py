@@ -91,6 +91,18 @@ for line in sys.stdin:
         update("agent_message_chunk", content={"type": "text", "text": "there"})
         tool = {"toolCallId": "a", "kind": "execute", "title": "ls"}
         update("tool_call", **tool, status="pending")
+        if case == "output":
+            for item, text, status in [
+                ("a", "one", "in_progress"),
+                ("a", "one two", "in_progress"),
+                ("a", "one two", "completed"),
+                ("b", "draft", "in_progress"),
+                ("b", "final", "completed"),
+            ]:
+                content = [{"type": "content", "content": {"type": "text", "text": text}}]
+                update("tool_call_update", toolCallId=item, status=status, content=content)
+            reply(stopReason="end_turn")
+            continue
         if case == "unknown":
             once = [{"kind": "allow_once", "optionId": "yes"}]
             refused = [
