@@ -3353,6 +3353,10 @@ grep -A 2 '^\.filechip {' "$PKG/web/board.css" | contains -F 'vertical-align: ba
     && grep '^\.fcname {' "$PKG/web/board.css" | contains -F 'align-self: baseline' \
     && pass "a chip's name sits on the baseline of the text around it, whatever its icon" \
     || fail "a chip is no longer lined up by its name, so its icon or picture moves it"
+grep '^\.fcname > span {' "$PKG/web/board.css" | contains -F -e '-webkit-line-clamp: 1' \
+    && grep '^\.fcname > :empty {' "$PKG/web/board.css" | contains -F 'display: none' \
+    && pass "a chip's name is no line of a message cut to a few, and a short name stays level" \
+    || fail "Safari counts a chip's name as a line of the message around it, or a short name lifts its chip"
 grep -q '<prompt-field id="todo-prompt"' "$PKG/web/index.html" && grep -q '<prompt-field id="agv-in"' "$PKG/web/js/agent.js" \
     && pass "the new work prompt and the message box show a file as a chip" \
     || fail "the new work prompt or the message box is not a prompt field"
