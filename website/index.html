@@ -49,7 +49,7 @@
         <p>Pullman brings your coding agents and GitHub pull requests together on one local board. See what’s running, what’s ready and what needs you.</p>
         <div class="actions">
           <a class="btn" href="#install">Get started <svg><use href="#arrow"/></svg></a>
-          <a class="btn outline" id="watch" href="#player"><svg><use href="#play"/></svg> Watch demo <span>0:36</span></a>
+          <a class="btn outline" id="watch" href="#player"><svg><use href="#play"/></svg> Watch demo <span>0:45</span></a>
         </div>
         <p class="providers">Works with <b><img src="media/claude.svg" width="18" height="18" alt="">Claude Code</b> <b><img class="invert" src="media/codex.svg" width="18" height="18" alt="">Codex</b> <span>More to come</span></p>
       </div>
@@ -106,33 +106,33 @@
 
     <section class="wrap tour" id="tour">
       <div class="section-head">
-        <div><span class="label">Product tour</span><h2>Two repos. <em>One feature.</em></h2></div>
-        <p>Search takes eleven seconds. Watch two agents fix it, from the first prompt to two merged pull requests.</p>
+        <div><span class="label">Product tour</span><h2>From question <em>to merged.</em></h2></div>
+        <p>Ask why something is slow, hand the fix to an agent and follow it through review. Across all your repositories.</p>
       </div>
       <div class="screening">
         <div id="player" class="player">
-          <video controls playsinline preload="none" width="1600" height="1200" poster="media/poster.webp" aria-label="Two tasks from prompt to merge in Pullman, with on-screen titles and music">
+          <video controls playsinline preload="none" width="1600" height="1200" poster="media/poster.webp" aria-label="Tasks going from a question to merged pull requests in Pullman, with on-screen titles and music">
             <source src="media/tour.mp4" type="video/mp4">
             <a href="media/tour.mp4">Download the video</a>
           </video>
         </div>
         <div class="chapters" role="group" aria-label="Jump to a chapter">
-          <button data-time="0"><span>00:00</span>Prompt<small>Hand off the fix</small></button>
-          <button data-time="4"><span>00:04</span>Board<small>See everything at once</small></button>
-          <button data-time="8"><span>00:08</span>Agent view<small>Answer a question</small></button>
-          <button data-time="12"><span>00:12</span>Second repo<small>Run two agents at once</small></button>
-          <button data-time="16"><span>00:16</span>Review<small>Thread, diff and checks</small></button>
-          <button data-time="22"><span>00:22</span>Merge<small>Land both changes</small></button>
+          <button data-time="0"><span>00:00</span>The problem<small>Everything needs you</small></button>
+          <button data-time="4"><span>00:04</span>Board<small>See it all in one place</small></button>
+          <button data-time="8"><span>00:08</span>Chat<small>Turn a question into a task</small></button>
+          <button data-time="12"><span>00:12</span>Agents and tasks<small>Answer, then run more</small></button>
+          <button data-time="22"><span>00:22</span>GitHub<small>Threads, diffs and checks</small></button>
+          <button data-time="30"><span>00:30</span>Coordinator<small>Line up the merges</small></button>
         </div>
       </div>
       <details class="transcript">
         <summary>Read the video transcript</summary>
-        <p><strong>00:00 · Prompt.</strong> A timer runs to eleven seconds, the time one search takes. “Hand it off.” In New task, type “Fix slow search in #398. Return one page at a time and add a test for duplicate results.” Select Start.</p>
+        <p><strong>00:00 · The problem.</strong> “Agents here. PRs there. You, everywhere.” Notices pile up on screen: agents waiting, failed checks, review requests and merge conflicts. They are all pulled into the Pullman icon. “Meet Pullman.”</p>
         <p><strong>00:04 · Board.</strong> “Every agent. Every PR. One board.” The camera flies over the merge queue for <code>acme/rocket</code>, and its pull request cards lift off the page.</p>
-        <p><strong>00:08 · Agent view.</strong> “It asks.” The agent wants to know how many results the API should return by default. “You answer.” Choose 50 results per page. “It keeps going.”</p>
-        <p><strong>00:12 · Second repo.</strong> “Next repo.” Switch to <code>acme/acme-web</code> and ask for a Load more button. “Two agents. At once.” Both sessions work side by side.</p>
-        <p><strong>00:16 · Review.</strong> “Catch the bug.” A review thread on #412 suggests rejecting a bad cursor. “Read every line.” The split diff compares the old and new API. “All green.” Eleven checks pass and one is skipped.</p>
-        <p><strong>00:22 · Merge.</strong> “Approved. Gated. Green. Ready.” Select Merge. #412 and #213 both turn purple. “Two repos. One feature.” The Pullman logo appears with “Parallel agents. One clear queue.”</p>
+        <p><strong>00:08 · Chat.</strong> “Just ask.” In Chat, type “Why is search slow on large accounts?” The answer suggests returning one page at a time. “Make it a task.” Select Turn into a task. “Hand it off.” The prompt asks for the fix and a test. Select Start.</p>
+        <p><strong>00:12 · Agents and tasks.</strong> “It asks. You answer. It keeps going.” The agent wants a page size, so choose 50 results. “Any repo.” Switch to <code>acme/acme-web</code> and start another task. “All your agents. All at once.” A wall of sessions works in parallel. “Every task. In its place.” A card moves from Building to In review on the task board.</p>
+        <p><strong>00:22 · GitHub.</strong> “GitHub, built in.” The pull request list turns over to show the issues. “Catch the bug.” A review thread suggests a fix. “Read every line.” A split diff compares the old and new code. “All green.” Eleven checks pass and one is skipped.</p>
+        <p><strong>00:30 · Coordinator.</strong> “Your coordinator lines up merges.” It asks which pull request goes first and lists the one that is ready. “Approved. Gated. Green. Ready.” Select Merge. Six pull requests turn purple, one after another. “Everything on track.” The film ends on the Pullman logo and “Parallel agents. One clear queue.”</p>
       </details>
     </section>
 
