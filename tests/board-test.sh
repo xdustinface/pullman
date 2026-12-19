@@ -1850,10 +1850,10 @@ print("name", held["name"])
 print("root", held["root"] == str(pathlib.Path(sys.argv[2]).resolve()))
 print("pid", isinstance(held["pid"], int) and held["pid"] != os.getpid())
 print("url", held["url"].startswith(sys.argv[3] + "/?t="))
-print("home", held["home"] == str(pathlib.Path(sys.argv[4]).resolve()))
+print("home", held["home"] == held["launch_home"] == str(pathlib.Path(sys.argv[4]).resolve()))
 PY
 )
-    [ "$(echo "$LOCK_OUT" | sed -n 1p)" = "keys ['home', 'name', 'pid', 'root', 'started_at', 'url']" ] \
+    [ "$(echo "$LOCK_OUT" | sed -n 1p)" = "keys ['home', 'launch_home', 'name', 'pid', 'root', 'started_at', 'url']" ] \
         && pass "board.lock holds the pid, start time, URL, board name, repo root and code home" \
         || fail "board.lock fields: $LOCK_OUT"
     [ "$(echo "$LOCK_OUT" | sed -n '2,6p' | tr '\n' ' ')" = "name board-serve root True pid True url True home True " ] \

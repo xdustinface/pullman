@@ -38,14 +38,15 @@ HOST_BIN="$PKG/host/target/debug/pullman-host"
 section "one host in front of the boards"
 T=$(mktemp -d)
 # A board that never ran here, but whose lock file says where it lives, is started by
-# opening its page. Its stand-in Pullman notes how it was started.
+# opening its page. It last ran a pull request's code, but was launched from its stand-in
+# Pullman, which notes how it was started.
 mkdir -p "$T/stopped-repo" "$T/stopped-pullman" "$PULLMAN_STATE_ROOT/stopped"
 cat >"$T/stopped-pullman/__main__.py" <<EOF
 import os, sys
 open("$T/started", "w").write(" ".join(sys.argv[1:]) + "\n" + os.getcwd() + "\n")
 EOF
-printf '{"pid": 1, "name": "stopped", "root": "%s", "home": "%s", "repo": "acme/stopped", "url": "http://127.0.0.1:1/?t=old", "started_at": 2}' \
-    "$T/stopped-repo" "$T/stopped-pullman" >"$PULLMAN_STATE_ROOT/stopped/board.lock"
+printf '{"pid": 1, "name": "stopped", "root": "%s", "home": "%s", "launch_home": "%s", "repo": "acme/stopped", "url": "http://127.0.0.1:1/?t=old", "started_at": 2}' \
+    "$T/stopped-repo" "$T/a-pull-request" "$T/stopped-pullman" >"$PULLMAN_STATE_ROOT/stopped/board.lock"
 # A board that started before it, and never said where it lives.
 mkdir -p "$PULLMAN_STATE_ROOT/older"
 printf '{"pid": 1, "name": "older", "started_at": 1}' >"$PULLMAN_STATE_ROOT/older/board.lock"

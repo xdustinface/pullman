@@ -115,6 +115,7 @@ A running board holds an exclusive lock on `board.lock` for its whole life, and 
 | `name` | The board's name |
 | `root` | The repo's main checkout |
 | `home` | The folder of the Pullman code it runs, which `pullman restart --from` changes |
+| `launch_home` | The folder of the Pullman code it was launched with, which the host starts it from again |
 | `repo` | The repo's `org/repo` on GitHub, when the board has `[github]` |
 
 The kernel releases the lock when the process dies, so a crash never leaves the directory stuck. A second board on the same directory, or for the same name, is refused and told who holds it. The file is readable only by you, because the URL carries the token.
@@ -125,7 +126,7 @@ Other tools find a running board through this file, or through `PULLMAN_BOARD` a
 
 `pullman host` runs `pullman/host/`, a Rust program that serves every board on the machine from one loopback port. It finds the boards from the `board.lock` files under the state root, so it knows each board's checkout and, while the lock is held, its URL and token. The page of board `<name>` is at `/b/<name>/`. It names its routes relative to its own path, so its requests come back under the same prefix, and the host forwards them to the board with the board's token, `Host` and `Origin`.
 
-The host checks its own token or cookie, `Host` and `Origin` first, as a board does. It drops a board's cookie from the answers, since the browser holds only the host's. A stopped board starts when its page is opened, with the Pullman code it last ran. The host keeps its token in `.host/host.json` and its own lock in `.host/host.lock` under the state root, both readable by their owner only. A board's name never starts with a dot, so the directory is never a board's.
+The host checks its own token or cookie, `Host` and `Origin` first, as a board does. It drops a board's cookie from the answers, since the browser holds only the host's. A stopped board starts when its page is opened, with the Pullman code it was last launched with. The host keeps its token in `.host/host.json` and its own lock in `.host/host.lock` under the state root, both readable by their owner only. A board's name never starts with a dot, so the directory is never a board's.
 
 The host reads the machine itself at `/host/api/machine`, from the pools and process rules of `~/.config/pullman/machine.toml`. `pullman/host/src/machine/` holds the Rust counterparts of `providers/slots.py`, `providers/leases.py`, `providers/processes.py` and the machine panels of `snapshot.py`, and answers in the same panel shape, so the page draws either. It runs `ps` once per `[processes] cache_seconds` for every repo. Without the file it answers `{"machine": null}` and the page keeps its board's panels. The boards still read the machine themselves for now. The host also keeps each declared lane pool's lane cap (`machine/lane/cap.rs`), the Rust counterpart of `lanes.py`, and serves the queue's reorder. A board leaves such a pool to a running host.
 

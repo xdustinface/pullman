@@ -604,6 +604,8 @@ out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1)"
 [ $? = 0 ] && [ "$(lock_field home)" = "$(cd "$T/run-good" && pwd -P)" ] && [ "$(lock_field pid)" = "$SERVER" ] &&
     [ "$(lock_field url)" = "$url" ] && [ "$(lock_field started_at)" != "$started" ] &&
     pass "the board runs the worktree's code, with the same pid and URL" || fail "restart --from: $out"
+[ "$(lock_field launch_home)" = "$(cd "$BOARD" && pwd -P)" ] &&
+    pass "and its lock still names the code it was launched with" || fail "launch_home: $(lock_field launch_home)"
 contains "runs the Pullman in $(cd "$T/run-good" && pwd -P)" <<<"$out" && pass "and says what it runs" ||
     fail "restart did not say what it runs: $out"
 out="$(cd "$LOCAL" && pullman restart 2>&1)"
@@ -619,11 +621,22 @@ wait "$first"
 [ $? = 0 ] && [ "$second" = 0 ] && grep -c "restarting on" "$T/serve.log" | grep -qx 4 &&
     pass "two restarts at once both land, one after the other" ||
     fail "concurrent restarts: $(cat "$T/first.out") / $out / $(cat "$T/serve.log")"
+# The main checkout holds Pullman too, as in Pullman's own repo.
+cp "$BOARD/__main__.py" "$LOCAL/" && cp -R "$PKG" "$LOCAL/pullman"
+main="$(cd "$LOCAL" && pwd -P)"
+out="$(cd "$LOCAL" && pullman restart --from "$LOCAL" 2>&1)"
+[ $? = 0 ] && [ "$(lock_field home)" = "$main" ] && [ "$(lock_field launch_home)" = "$main" ] &&
+    pass "a restart from the main checkout makes it the launch code" ||
+    fail "restart --from the main checkout: $out, launch_home $(lock_field launch_home)"
+out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1 && pullman restart 2>&1)"
+[ $? = 0 ] && [ "$(lock_field home)" = "$main" ] && [ "$(lock_field launch_home)" = "$main" ] &&
+    pass "and a bare restart from a worktree goes back there" || fail "restart to the main checkout: $out"
 
-out="$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import os, subprocess, sys, time
+out="$(PYTHONPATH="$BOARD" python3 - "$T/run-good" 2>&1 <<'PY'
+import json, os, pathlib, subprocess, sys, time
 from pullman import restart
 
+clone = pathlib.Path(sys.argv[1]).resolve()
 child = subprocess.Popen(["sleep", "0.1"])
 os.environ[restart.ADOPT_ENV] = f"{child.pid} junk"
 restart.adopt()
@@ -638,11 +651,18 @@ sys.argv = ["/x/pullman/__main__.py", "--port", "8800", "--config", "c.toml", "-
 sys.orig_argv = ["python3", "-X", "dev", "-m", "pullman", *sys.argv[1:]]
 print(restart.launch_prefix()[1:], restart.board_args(9000), restart.config_args())
 os.environ[restart.LAUNCH_ENV] = '["/bin/py", "/clone"]'
+os.environ[restart.LAUNCH_HOME_ENV] = "/clone"
 os.environ[restart.KEPT_TOKEN_ENV] = "kept"
 os.environ["PULLMAN_SESSION"] = "outer-pr-7"
 restart.adopt()
-print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.kept_token(),
-      restart.LAUNCH_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or "PULLMAN_SESSION" in os.environ)
+print(restart.launch_prefix(), restart.launcher(None) == restart.launch_prefix(), restart.launch_home(), restart.kept_token(),
+      restart.LAUNCH_ENV in os.environ or restart.LAUNCH_HOME_ENV in os.environ or restart.KEPT_TOKEN_ENV in os.environ or "PULLMAN_SESSION" in os.environ)
+homes = []
+for ran in (str(clone), f"{clone}/bin/pullman", "/nowhere/bin/pullman"):
+    os.environ[restart.LAUNCH_ENV] = json.dumps(["/bin/py", ran])
+    restart.adopt()
+    homes.append(restart.launch_home())
+print(homes == [clone, clone, restart.home()], homes)
 PY
 )"
 line() { sed -n "$1p" <<<"$out"; }
@@ -651,12 +671,17 @@ line() { sed -n "$1p" <<<"$out"; }
 [ "$(line 2)" = "['-X', 'dev', '-m', 'pullman'] ['--config', 'c.toml', '--once', '--state-dir=/s', '--no-open', '--port', '9000'] ['--config', 'c.toml', '--state-dir=/s']" ] &&
     pass "the launch command keeps the interpreter's flags, the board's arguments its port, and the test run its config" ||
     fail "launch_prefix: $out"
-[ "$(line 3)" = "['/bin/py', '/clone'] True kept False" ] &&
-    pass "a restarted board keeps its launch command and token, and hands neither, nor the PULLMAN_SESSION it started in, to its children" ||
+[ "$(line 3)" = "['/bin/py', '/clone'] True /clone kept False" ] &&
+    pass "a restarted board keeps its launch command, launch folder and token, and hands neither, nor the PULLMAN_SESSION it started in, to its children" ||
     fail "launch: $out"
+[[ "$(line 4)" = "True "* ]] &&
+    pass "a launch command handed on without its folder names the folder it runs, or else the running one" ||
+    fail "launch folder from the command: $out"
 
 out="$(cd "$LOCAL" && pullman stop 2>&1)"
 [ $? = 0 ] && ! kill -0 "$SERVER" 2>/dev/null && pass "stop ends it" || fail "stop: $out"
+# Or the board below would import this copy from its working directory.
+rm -rf "$LOCAL/pullman" "$LOCAL/__main__.py"
 began=$SECONDS
 out="$(cd "$LOCAL" && pullman restart 2>&1)"
 rc=$?
