@@ -88,7 +88,7 @@ function drawRelated() {
   box.classList.toggle("folded", RELATED_FOLDED);
   toggle.setAttribute("aria-expanded", String(!RELATED_FOLDED));
   el("pv-fold-label").textContent = RELATED_FOLDED ? "Expand" : "Fold";
-  patchHTML(box, relatedGroup("links", pulls ? "Pull requests" : "Work sessions", links)
+  patchHTML(box, relatedGroup("links", pulls ? "Pull requests" : "Tasks", links)
     + relatedGroup("files", "Artifacts", files));
 }
 

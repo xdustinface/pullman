@@ -3533,7 +3533,7 @@ a.pvsha:hover { color: var(--accent); }
 .hl-str, .hl-num { color: var(--accent); }
 .hl-com { color: var(--faint); font-style: italic; }
 .hl-ty { color: var(--warn); }
-/* Work sessions and pull requests share the same view switch and related panel. */
+/* Task sessions and pull requests share the same view switch and related panel. */
 #prview > .pvbar { column-gap: 9px; }
 #prview .pvttl h3 { white-space: normal; overflow-wrap: anywhere; display: -webkit-box;
   -webkit-box-orient: vertical; -webkit-line-clamp: 2; letter-spacing: -.015em; }

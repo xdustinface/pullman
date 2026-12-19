@@ -100,6 +100,8 @@ assert.match(side(), /&lt;unsafe&gt;/);
 assert.doesNotMatch(side(), /<unsafe>/);
 showPRTab("checks");
 assert.match(side(), /report.txt/);
+el("pv-fold").click();
+assert.match(side(), /aria-label="Tasks \(1\)"/);
 PRVIEW = "work:" + sessionNames().ask;
 renderPRView();
 assert(el("pv-related").hidden && el("pv-fold").hidden);
