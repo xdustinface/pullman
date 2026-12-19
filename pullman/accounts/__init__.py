@@ -151,7 +151,10 @@ def google_switched(account: Account) -> str:
 
 
 def google_env(account: Account) -> dict[str, str]:
-    """Verify the linked Google identity each time a new agy process will run."""
+    """Returns the environment for a new `agy` process, once the linked Google login is verified.
+
+    Raises `ProviderError` when nobody is signed in or Google switched accounts.
+    """
     vendor = PROVIDERS[agents.ANTIGRAVITY]
     login = vendor.login(account.home)
     if not login.signed_in:
