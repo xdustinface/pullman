@@ -40,6 +40,7 @@ async function fetchWithin(url, init, ms) {
 /* A stopped board cannot serve its page yet. Keep this document until it can,
    then reload the original address once, including a pinned window or view. */
 const START_WAIT_MS = 90000;
+const startTimedOut = name => `${name} did not start within ${START_WAIT_MS / 1000} seconds. Its output is in .host/${name}.log under the state root.`;
 async function waitForBoard(box, name) {
   const until = Date.now() + START_WAIT_MS;
   while (Date.now() < until) {
@@ -53,7 +54,7 @@ async function waitForBoard(box, name) {
     } catch { /* The host may still be coming up. */ }
     await new Promise(resolve => setTimeout(resolve, 400));
   }
-  box.textContent = "The board hasn’t started. Reload to try again.";
+  box.textContent = `${startTimedOut(name)} Reload to try again.`;
 }
 
 function launch() {

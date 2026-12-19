@@ -703,7 +703,7 @@ async function startRepo(name) {
     if (HOST_BOARDS.some(b => b.name === name && b.running)) return true;
     await new Promise(r => setTimeout(r, START_POLL_MS));
   }
-  return failed(`${name} did not start within ${START_WAIT_MS / 1000} seconds. Its output is in .host/${name}.log under the state root.`);
+  return failed(startTimedOut(name));
 }
 
 // A later tab choice supersedes a slow start, even if that start finishes last.

@@ -4094,13 +4094,13 @@ location = { reload() { console.log("ready", reads); } };
   const now = Date.now();
   Date.now = () => now + reads++ * 91000;
   await waitForBoard(box, "rocket");
-  console.log("timeout", box.textContent.includes("Reload"));
+  console.log("timeout", box.textContent.includes("Reload"), box.textContent.includes(".host/rocket.log"));
 })();
 JS
 )
 if [ "$OUT" = "home Pullman false true ?pin=night #pr=42
 ready 2
-timeout true" ]; then
+timeout true true" ]; then
     pass "launch names only Pullman, keeps the view, waits for the chosen repo and explains a timeout"
 else
     fail "launch splash: $OUT"
