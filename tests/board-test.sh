@@ -4131,6 +4131,17 @@ location = { href: "" };
   finish({ ok: true });
   await Promise.all([first, again]);
   console.log("again", location.href, el("switching").hidden);
+  HOST_BOARDS[1].running = false;
+  location.href = "kept";
+  const win = { location: { href: "about:blank" }, focus() {} };
+  open = () => win;
+  const tab = openRepo("slow");
+  const pop = popOut("slow");
+  console.log("popping", el("switching").hidden);
+  HOST_BOARDS[1].running = true;
+  finish({ ok: true });
+  await Promise.all([tab, pop]);
+  console.log("popped", location.href, win.location.href);
   STATE = makeFixture(false);
   render();
   console.log("drawn", el("boot").hidden, el("deck").classList.contains("starting"));
@@ -4141,8 +4152,10 @@ if [ "$OUT" = "tab Opening rocket false false
 start false Opening acme/slow
 end /b/fast/ true
 again /b/slow/#pr=2 true
+popping true
+popped kept /b/slow/?window=pinned
 drawn true false" ]; then
-    pass "tabs stay available, a slower repo cannot steal the switch and the first render clears the splash"
+    pass "tabs stay available, neither a slower repo nor one popped out takes the switch and the first render clears the splash"
 else
     fail "first board visit: $OUT"
 fi

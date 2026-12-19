@@ -820,6 +820,7 @@ function takeHandoff() {
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
 // A stopped one is started first, since the host starts a board only for its plain page.
 function popOut(name, hash = "") {
+  if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch();
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!FIXTURE && board && !board.running) {
     // A browser opens a window only during the click, so it opens now and loads the board once it runs.
