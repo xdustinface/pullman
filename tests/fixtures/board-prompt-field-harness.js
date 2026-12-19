@@ -273,7 +273,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   f.value = spaced;
   f.put(1, [new TextNode("")]);
   check("an empty text holds no caret", caretAt(f, 1) === "after" && caretAt(f.childNodes[1], 0) === "after", caretAt(f.childNodes[1], 0));
-  check("a caret that left the field is drawn nowhere", caretAt(new Elem("div"), 0) === "-");
+  check("a caret that left the field is drawn nowhere", caretAt(new TextNode(""), 0) === "-");
   f.value = spaced;
   f.setSelectionRange(0, f.value.length);
   check("and a selection has none", f.chips()[0].dataset.caret === undefined, f.chips()[0].dataset);
