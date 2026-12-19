@@ -6949,17 +6949,19 @@ git -C "$HREPO" merge -q --no-ff -m "merge the trunk" dev
 H_PUSHED=$(git -C "$HREPO" rev-parse HEAD)
 git -C "$HREPO" commit -q --allow-empty -m "third, not pushed"
 H_LOCAL=$(git -C "$HREPO" rev-parse HEAD)
-# Paths git quotes, and a message with control bytes that imitates a second commit of the log.
+# Paths git quotes, and a message with control bytes that imitates a second commit of the log
+# and a long run of `@` that never closes as an address.
 git -C "$HREPO" checkout -q -b odd
 printf '\000\001' > "$HREPO/q\"b é.bin"
 git -C "$HREPO" mv docs/home.md 'docs/r"1.md'
 git -C "$HREPO" add -A
 git -C "$HREPO" commit -q -m "odd" \
-    -m "$(printf 'why\036x" onclick="y\037\0371\037Eve\037forged\037\037end')"
+    -m "$(printf 'why\036x" onclick="y\037\0371\037Eve\037forged\037\037end')" -m "<$(printf '%030000d' 0 | tr 0 @)"
 H_ODD=$(git -C "$HREPO" rev-parse HEAD)
 if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" "$H_SECOND" "$H_TRUNK" "$H_ODD" <<'PY' 2>&1
 import subprocess
 import sys
+import time
 import types
 from pathlib import Path
 
@@ -7006,9 +7008,13 @@ if branch_history(repo, {"base": "dev", "remote_head": {"sha": "f" * 40}}) is no
     bad.append("an unknown head read as an empty history")
 # A message cannot pass for another commit.
 odd_pull = {"base": "dev", "local_head": {"sha": odd}}
+began = time.process_time()
 listed = [(c["sha"], c["subject"], c["body"]) for c in branch_history(repo, odd_pull) or []]
-if len(listed) != 5 or listed[0] != (odd, "odd", 'why\x1ex" onclick="y\x1f\x1f1\x1fEve\x1fforged\x1f\x1fend'):
-    bad.append(f"a message holding control bytes listed {listed}")
+spent = time.process_time() - began
+if len(listed) != 5 or listed[0] != (odd, "odd", 'why\x1ex" onclick="y\x1f\x1f1\x1fEve\x1fforged\x1f\x1fend\n\n<' + "@" * 30000):
+    bad.append(f"a message holding control bytes listed {[(sha, subject, body[:80]) for sha, subject, body in listed]}")
+if spent > 2:
+    bad.append(f"a message with a long run of @ took {spent:.1f} s to read")
 # Nor does a path keep the quotes git puts around it.
 quoted = [(f["path"], f["previous"], f["status"]) for f in commit_files(repo, odd_pull, odd) or []]
 if quoted != [('docs/r"1.md', "docs/home.md", "renamed"), ('q"b é.bin', None, "added")]:

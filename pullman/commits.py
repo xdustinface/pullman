@@ -36,7 +36,7 @@ _PLAIN = [
     "-O/dev/null",
     "-M",
 ]
-_ADDRESS = re.compile(r" ?<[^<>\s]+@[^<>\s]+>")
+_ADDRESS = re.compile(r" ?<[^<>\s@]+@[^<>\s]+>")
 
 
 def _git(root, *args: str, timeout: float = 15.0) -> str | None:
