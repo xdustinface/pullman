@@ -321,15 +321,55 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
     peekHTML(LOG, { size: 5 }, true).includes("Remove") && !peekHTML(LOG, { size: 5 }, false).includes("Remove"));
   check("and says when the board no longer has it", peekHTML(SHOT, { gone: true }, false).includes("this one is gone")
     && !peekHTML(SHOT, { gone: true }, false).includes("<img"));
-  check("it shows a stored picture", PICTURES.every(p => peekHTML(p, { size: 5 }, false).includes(`<img src="/api/drop?`)) && !peekHTML(LOG, { size: 5 }, false).includes("<img"));
+  const SIZE = { w: 3024, h: 1890 };
+  check("it shows a stored picture with its measures, and opens it", PICTURES.every(p => {
+    const html = peekHTML(p, { size: 5000 }, false, SIZE);
+    return html.includes(`<img src="/api/drop?`) && html.includes("3024 × 1890 · 5 KB") && html.includes(`data-chipact="open"`);
+  }) && !peekHTML(LOG, { size: 5 }, false).includes("<img"), peekHTML(SHOT, { size: 5000 }, false, SIZE));
+  check("and says when the browser cannot show one", peekHTML(PHOTO, { size: 5 }, false).includes("cannot show this picture"));
+  check("a picture is fitted to its room and never drawn above its own size",
+    JSON.stringify([fitPicture(SIZE, 756, 900), fitPicture(SIZE, 5000, 189), fitPicture({ w: 60, h: 30 }, 756, 900)])
+      === JSON.stringify([{ w: 756, h: 473 }, { w: 302, h: 189 }, { w: 60, h: 30 }]));
   // A picture that fails to load, as the browser reports it. `inside` is the one selector it sits in.
   const failed = inside => {
     const img = { tagName: "IMG", closest: sel => (sel === inside ? {} : null), remove() { img.left = "removed"; }, set outerHTML(html) { img.left = html; } };
     document.listeners.error.forEach(fn => fn({ target: img }));
     return img.left;
   };
-  check("a picture that does not load leaves the popup, and leaves its icon in a chip",
-    failed("#filepeek") === "removed" && failed(".filechip") === CHIP_IMAGE_SVG && failed(".other") === undefined, [failed("#filepeek"), failed(".filechip")]);
+  check("a picture that does not load leaves its icon in a chip and in the viewer's row",
+    failed(".filechip, .picthumbs") === CHIP_IMAGE_SVG && failed(".other") === undefined, failed(".filechip, .picthumbs"));
+
+  // --- the viewer ---
+  const acts = path => (/data-agact="(\w+)"/.exec(chipPaths(path, true)) || [])[1];
+  check("a click on a sent picture opens it, and on another file shows where it lies", acts(SHOT) === "picture" && acts(LOG) === "reveal", [acts(SHOT), acts(LOG)]);
+  globalThis.Image = class { set src(v) { [this.naturalWidth, this.naturalHeight] = [SIZE.w, SIZE.h]; setTimeout(() => this.onload(), 0); } };
+  fileLook = async () => ({ size: 5000 });
+  const box = el("picview"), parts = { ".piccap": {}, ".picstage": { querySelector: () => null } };
+  Object.assign(box, { open: false, showModal() { box.open = true; }, close() { box.open = false; }, querySelector: sel => parts[sel] });
+  const chip = path => ({ dataset: { file: path } });
+  document.querySelector = sel => (sel === ".agview" ? { querySelectorAll: () => [chip(SHOT), chip(LOG), chip(PHOTO), chip(SHOT), chip(undefined)] } : null);
+  const shows = label => parts[".piccap"].innerHTML.includes(`<b>${label}</b>`);
+  await openPicture(PHOTO);
+  check("the viewer opens on the picture, with each other one of the session beside it",
+    box.open && shows("IMG_8440.HEIC") && PICTURE.list.join() === [SHOT, PHOTO].join(), PICTURE.list);
+  const press = key => {
+    const ev = { key, target: {}, kept: true, preventDefault() { ev.stopped = true; }, stopPropagation() { ev.kept = false; } };
+    document.listeners.keydown.forEach(fn => { if (ev.kept) fn(ev); });
+    return ev;
+  };
+  press("ArrowRight");
+  await turn();
+  check("an arrow key goes to the next one, and from the last to the first", shows(fileLabel(SHOT)), parts[".piccap"].innerHTML);
+  PICTURE.zoomed = true;
+  press("ArrowRight");
+  check("but not while it is zoomed in", PICTURE.path === SHOT);
+  const interrupts = [];
+  closeInnermostView = escape => interrupts.push(escape);
+  check("Escape closes the viewer alone, and never reaches the agent's turn", !press("Escape").kept && !box.open && !interrupts.length, interrupts);
+  const card = { querySelectorAll: () => [chip(PHOTO)] };
+  await openPicture(PHOTO, { closest: () => card });
+  check("from the New work card it holds only the card's pictures", PICTURE.list.join() === PHOTO, PICTURE.list);
+  closePicture();
 
   process.exit(fails ? 1 : 0);
 })();

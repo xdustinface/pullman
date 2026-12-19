@@ -47,6 +47,7 @@ const FIXED_KEYS = [
   { keys: "1 – 9", label: "Pick an answer to the coordinator's question", where: "Coordinator briefing" },
   { keys: "o", label: "Answer the coordinator's question in your own words", where: "Coordinator briefing" },
   { keys: "← →", label: "Move between the coordinator's questions", where: "Coordinator briefing" },
+  { keys: "← →", label: "Move between the pictures of a session", where: "Attached picture" },
   { binding: "mod+a", label: "Select the whole log", where: "App runner log", chords: ["meta+a"] },
   { binding: "meta+c", label: "Copy the selection", where: "Terminal", chords: ["meta+c"] },
   { binding: "shift+enter", label: "New line instead of send", where: "Terminal" },

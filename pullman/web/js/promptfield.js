@@ -89,16 +89,20 @@ function chipInner(label, path = "", note = "") {
 }
 
 /* `html` with every attached file it names drawn as a chip. `html` must be built from
-   `esc`-ed text, as for `linkPaths`. With `open` a chip shows its file when clicked. */
+   `esc`-ed text, as for `linkPaths`. With `open` a click on a chip opens its picture, or shows
+   any other file where it lies. */
 function chipPaths(html, open = false) {
-  const reveal = path => (open && desktopCan("reveal") ? ` role="link" tabindex="0" data-agact="reveal" data-path="${esc(path)}"` : "");
+  const acts = path => {
+    const act = !open ? "" : showsImage(path) ? "picture" : desktopCan("reveal") ? "reveal" : "";
+    return act && ` role="${act === "picture" ? "button" : "link"}" tabindex="0" data-agact="${act}" data-path="${esc(path)}"`;
+  };
   return html.split(/(<[^>]*>)/).map((part, i) => {
     if (i % 2 || !part) return part;
     const text = unesc(part), files = attachedIn(text);
     if (!files.length) return part;
     let at = 0, out = "";
     for (const { start, end, path } of files) {
-      out += `${esc(text.slice(at, start))}<span class="filechip" data-file="${esc(path)}"${reveal(path)}>${chipInner(fileLabel(path), path)}</span>`;
+      out += `${esc(text.slice(at, start))}<span class="filechip" data-file="${esc(path)}"${acts(path)}>${chipInner(fileLabel(path), path)}</span>`;
       at = end;
     }
     return out + esc(text.slice(at));
@@ -579,8 +583,7 @@ function pickFiles(field) {
 document.addEventListener("error", ev => {
   const img = ev.target;
   if (img.tagName !== "IMG") return;
-  if (img.closest(".filechip")) img.outerHTML = CHIP_IMAGE_SVG;
-  else if (img.closest("#filepeek")) img.remove();
+  if (img.closest(".filechip, .picthumbs")) img.outerHTML = CHIP_IMAGE_SVG;
 }, true);
 
 // ---------------------------------------------------------------------------
@@ -602,37 +605,81 @@ async function fileLook(path) {
   return FILE_LOOKS.get(path);
 }
 
+const FILE_GONE = "The board keeps a dropped file for a week, so this one is gone.";
+const PICTURE_UNSHOWN = "This browser cannot show this picture.";
+const PEEK_EXPAND_SVG = chipSvg(`<path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/>`);
+
+/* The size in pixels of the picture at `path`, or null when the browser cannot show it. */
+function loadPicture(path) {
+  return new Promise(done => {
+    const img = new Image();
+    img.onload = () => done({ w: img.naturalWidth, h: img.naturalHeight });
+    img.onerror = () => done(null);
+    img.src = dropUrl(path);
+  });
+}
+
+/* The size to draw a picture at within `width` by `height`, never above its own. */
+function fitPicture(pic, width, height) {
+  const scale = Math.min(1, width / pic.w, height / pic.h);
+  return { w: Math.round(pic.w * scale), h: Math.round(pic.h * scale) };
+}
+
+const fileFacts = (look, pic = null) => (!look || look.gone ? "" : [
+  pic ? `${pic.w} × ${pic.h}` : "",
+  look.lines != null ? `${look.lines.toLocaleString("en")} line${look.lines === 1 ? "" : "s"}` : "",
+  fileSize(look.size)].filter(Boolean).join(" · "));
+
 const lookLine = line =>
   `<span class="${/\b(?:E\/|error|fatal|panic)/i.test(line) ? "t-bad" : /\b(?:W\/|warn)/i.test(line) ? "t-warn" : ""}">${esc(line)}</span>`;
 
-/* The popup's contents. `look` is null for a file the board did not store. */
-function peekHTML(path, look, inField) {
-  const facts = look && !look.gone
-    ? [look.lines != null ? `${look.lines.toLocaleString("en")} line${look.lines === 1 ? "" : "s"}` : "", fileSize(look.size)].filter(Boolean).join(" · ")
-    : "";
-  const body = look && look.gone ? `<p>The board keeps a dropped file for a week, so this one is gone.</p>`
-    : showsImage(path) ? `<img src="${esc(dropUrl(path))}" alt="">`
+/* The popup's contents. `look` is null for a file the board did not store, and `pic` is the
+   size of a picture the browser can show. */
+function peekHTML(path, look, inField, pic = null) {
+  const name = `<b>${esc(fileLabel(path))}</b><span>${fileFacts(look, pic)}</span>${
+    inField ? `<button type="button" data-chipact="remove">Remove</button>` : ""}`;
+  if (pic) {
+    return `<img src="${esc(dropUrl(path))}" alt="" data-chipact="open"><div class="top">${name}<button type="button" data-chipact="open"
+      title="Open the picture" aria-label="Open the picture">${PEEK_EXPAND_SVG}</button></div>`;
+  }
+  const body = look && look.gone ? `<p>${FILE_GONE}</p>`
+    : showsImage(path) ? `<p>${PICTURE_UNSHOWN}</p>`
     : look && look.tail ? `<pre>${look.tail.map(lookLine).join("\n")}</pre>`
     : look ? "" : `<p class="mono">${esc(path)}</p>`;
-  return `<div class="top"><b>${esc(fileLabel(path))}</b><span>${facts}</span>${
-    inField ? `<button type="button" data-chipact="remove">Remove</button>` : ""}</div>${body}`;
+  return `<div class="top">${name}</div>${body}`;
 }
 
+const PEEK_EDGE = 10;
+const PEEK_GAP = 8;
+const PEEK_PICTURE_W = 760;
+// Room for the name and the buttons beside a narrow picture.
+const PEEK_MIN_W = 340;
+
 async function showPeek(node) {
-  const path = node.dataset.file, look = await fileLook(path);
+  const path = node.dataset.file;
+  const [look, pic] = await Promise.all([fileLook(path), showsImage(path) ? loadPicture(path) : null]);
   if (PEEK.node !== node || !node.isConnected) return;
-  const box = el("filepeek");
-  box.innerHTML = peekHTML(path, look, isChip(node));
+  const box = el("filepeek"), at = node.getBoundingClientRect();
+  box.innerHTML = peekHTML(path, look, isChip(node), pic);
+  box.classList.toggle("pic", !!pic);
+  box.style.width = "";
   box.hidden = false;
-  const place = () => {
-    const at = node.getBoundingClientRect(), above = at.top - box.offsetHeight - 8;
-    box.style.left = `${Math.max(10, Math.min(at.left, innerWidth - box.offsetWidth - 10))}px`;
-    box.style.top = `${above > 8 ? above : at.bottom + 8}px`;
-  };
-  place();
-  // A picture has its height only once it has loaded.
-  const img = box.querySelector("img");
-  if (img) img.addEventListener("load", place);
+  const room = { above: at.top - PEEK_GAP - PEEK_EDGE, below: innerHeight - at.bottom - PEEK_GAP - PEEK_EDGE };
+  let above = room.above >= box.offsetHeight;
+  if (pic) {
+    // What the popup holds around the picture: its padding and the line with the name.
+    const img = box.querySelector("img"), rest = box.offsetHeight - img.offsetHeight, pad = box.offsetWidth - img.offsetWidth;
+    const width = Math.min(PEEK_PICTURE_W, innerWidth - 2 * PEEK_EDGE) - pad;
+    const [up, down] = [room.above, room.below].map(h => fitPicture(pic, width, Math.max(0, h - rest)));
+    // Above, as for any file, unless the picture is clearly larger below.
+    above = down.w <= up.w * 1.1;
+    const fit = above ? up : down;
+    img.style.width = `${fit.w}px`;
+    img.style.height = `${fit.h}px`;
+    box.style.width = `${Math.max(PEEK_MIN_W, fit.w + pad)}px`;
+  }
+  box.style.left = `${Math.max(PEEK_EDGE, Math.min(at.left, innerWidth - box.offsetWidth - PEEK_EDGE))}px`;
+  box.style.top = `${above ? at.top - box.offsetHeight - PEEK_GAP : at.bottom + PEEK_GAP}px`;
 }
 
 function hidePeek() {
@@ -661,8 +708,14 @@ document.addEventListener("mouseover", ev => {
 document.addEventListener("keydown", () => { if (PEEK.node) hidePeek(); }, true);
 document.addEventListener("scroll", ev => { if (PEEK.node && ev.target.contains(PEEK.node)) hidePeek(); }, true);
 el("filepeek").addEventListener("click", ev => {
-  const node = PEEK.node;
-  if (!node || !ev.target.closest("[data-chipact=remove]")) return;
+  const node = PEEK.node, act = node && ev.target.closest("[data-chipact]");
+  if (!act) return;
+  if (act.dataset.chipact === "open") { openPicture(node.dataset.file, node); return; }
   hidePeek();
   node.closest("prompt-field").removeChip(node);
+});
+// A chip in a sent message opens through `agentAct`, where Enter works too.
+document.addEventListener("click", ev => {
+  const node = ev.target.closest && ev.target.closest("prompt-field .filechip");
+  if (node && showsImage(node.dataset.file)) openPicture(node.dataset.file, node);
 });

@@ -2215,6 +2215,8 @@ function agentAct(act, data = {}) {
     agentCommand({ command: "unqueue", item: data.item });
   } else if (act === "restart" && agentOutdated(v)) {
     switchView(v.session, "agent", true);
+  } else if (act === "picture") {
+    openPicture(data.path);
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
