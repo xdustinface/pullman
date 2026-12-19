@@ -19,11 +19,11 @@ function relatedWork(number) {
     && relatedPRs(t).some(p => String(p.number) === String(number)));
 }
 
-function relatedRow(tag, attrs, icon, short, title, tone, status) {
-  const label = esc(title + " · " + unesc(status.replace(/<[^>]+>/g, "")));
+function relatedRow(tag, attrs, icon, short, title, tone, status, statusHTML = esc(status)) {
+  const label = esc(`${title} · ${status}`);
   const hint = tag === "button" ? ` title="${label}"` : "";
   const body = RELATED_FOLDED ? `<span>${esc(short)}</span>`
-    : `<span>${esc(title)}<small>${status}</small></span>${CHEVRON_ICON}`;
+    : `<span>${esc(title)}<small>${statusHTML}</small></span>${CHEVRON_ICON}`;
   return `<${tag} class="relrow rel-${tone}" ${attrs}${hint} aria-label="${label}">${icon}${body}</${tag}>`;
 }
 
@@ -31,14 +31,14 @@ function relatedLink(p) {
   const [tone, status] = p.state === "merged" ? ["merged", "Merged"]
     : p.state === "closed" ? ["idle", "Closed"] : workPRStatus(p);
   const title = `#${p.number} ${bareTitle(p.title || "")}`.trim();
-  return relatedRow("a", workPRLink(p), refIcon(p.state), `#${p.number}`, title, tone, esc(status));
+  return relatedRow("a", workPRLink(p), refIcon(p.state), `#${p.number}`, title, tone, status);
 }
 
 function relatedSession(t) {
-  const { word, tone } = workState(t), title = cardName(t);
+  const { word, label = word, tone } = workState(t), title = cardName(t);
   const short = title.replace(/^[/$]\S+\s+/, "").split(/\s+/).slice(0, 2).join(" ");
   const attrs = `data-todo="opensession" data-id="${esc(t.id)}"`;
-  return relatedRow("button", attrs, pvIcon(PR_TABS[1][2]), short, title, tone === "run" ? "ok" : tone, word);
+  return relatedRow("button", attrs, pvIcon(PR_TABS[1][2]), short, title, tone === "run" ? "ok" : tone, label, word);
 }
 
 function relatedArtifacts({ cards, numbers, files }) {

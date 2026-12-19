@@ -546,7 +546,7 @@ function wfStrip(number) {
 }
 
 /* What a folded work card's session is doing, in one state: the tone of its dot, its words as
-   HTML and the tooltip that explains them. */
+   HTML and the tooltip that explains them. Words with markup also come as plain text in `label`. */
 function foldedState(t) {
   const idle = WORK_ATTENTION[t.id], err = WORK_ERRORS[t.id];
   if (workAsk(t)) return { tone: "warn", word: "Waits for you", why: workAsk(t).ask };
@@ -554,7 +554,8 @@ function foldedState(t) {
   if (!t.running && WORK_LOST[t.id]) return { tone: "warn", word: "Disconnected", why: WORK_LOST[t.id] };
   if (!t.running) return { tone: "ended", word: "Ended", why: "Opening it resumes the conversation." };
   if (err) return { tone: "warn", word: "Retrying", why: `Stopped on an API error, ${apiRetryWhen(err)}.` };
-  if (idle) return { tone: "idle", word: `Idle ${ageSpan(idle, "", true)}`, why: `It has sat at its prompt this long. ${IDLE_NOTE}` };
+  if (idle) return { tone: "idle", word: `Idle ${ageSpan(idle, "", true)}`, label: `Idle ${fmtShort(now() - idle)}`,
+    why: `It has sat at its prompt this long. ${IDLE_NOTE}` };
   return { tone: "run", word: "Working", why: "" };
 }
 
