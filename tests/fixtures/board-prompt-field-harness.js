@@ -253,8 +253,16 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
     undone("fix it", 0, 0, () => clip("paste")),
     undone("fix it now", 4, 6, () => clip("cut")),
     undone(spaced, spaced.length, spaced.length, () => before("deleteContentBackward")),
+    undone("fix it", 3, 3, () => {
+      f.dispatchEvent({ type: "compositionstart" });
+      before("insertCompositionText");
+      typed("fix´ it", 4);
+      before("insertCompositionText");
+      typed("fixé it", 4);
+      f.dispatchEvent({ type: "compositionend" });
+    }),
   ];
-  check("undo puts the caret back where the edit was", carets.join() === [3, 0, 4, spaced.length].join(), carets);
+  check("undo puts the caret back where the edit was", carets.join() === [3, 0, 4, spaced.length, 3].join(), carets);
 
   // --- the caret beside a file ---
   const caretAt = (node, at) => {
@@ -389,14 +397,18 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("a picture is fitted to its room and never drawn above its own size",
     JSON.stringify([fitPicture(SIZE, 756, 900), fitPicture(SIZE, 5000, 189), fitPicture({ w: 60, h: 30 }, 756, 900)])
       === JSON.stringify([{ w: 756, h: 473 }, { w: 302, h: 189 }, { w: 60, h: 30 }]));
-  // A picture that fails to load, as the browser reports it. `inside` is the one selector it sits in.
-  const failed = inside => {
-    const img = { tagName: "IMG", closest: sel => (sel === inside ? {} : null), remove() { img.left = "removed"; }, set outerHTML(html) { img.left = html; } };
+  // A picture that fails to load, as the browser reports it. `inside` is the one selector it sits in,
+  // and `field` the prompt field around that.
+  const failed = (inside, field = null) => {
+    const img = { tagName: "IMG", closest: sel => (sel === inside ? {} : sel === "prompt-field" && !img.left ? field : null), remove() { img.left = "removed"; }, set outerHTML(html) { img.left = html; } };
     document.listeners.error.forEach(fn => fn({ target: img }));
     return img.left;
   };
   check("a picture that does not load leaves its icon in a chip and in the viewer's row",
     failed(".filechip, .picthumbs") === CHIP_IMAGE_SVG && failed(".other") === undefined, failed(".filechip, .picthumbs"));
+  let redrawn = 0;
+  failed(".filechip, .picthumbs", { redrawCaret() { redrawn++; } });
+  check("and has the field draw its caret again", redrawn === 1, redrawn);
 
   // --- the viewer ---
   const acts = path => (/data-agact="(\w+)"/.exec(chipPaths(path, true)) || [])[1];

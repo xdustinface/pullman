@@ -252,7 +252,7 @@ class PromptField extends HTMLElement {
     this.value = this.textContent;
     this.addEventListener("beforeinput", ev => this.beforeInput(ev));
     this.addEventListener("input", ev => { if (!ev.isComposing) this.settle(ev.inputType); });
-    this.addEventListener("compositionstart", () => { this.composing = true; });
+    this.addEventListener("compositionstart", () => { this.keepCaret(); this.composing = true; });
     this.addEventListener("compositionend", () => { this.composing = false; this.settle("insertText"); });
     this.addEventListener("keydown", ev => this.undoKey(ev));
     this.addEventListener("copy", ev => this.copyOut(ev));
@@ -411,7 +411,8 @@ class PromptField extends HTMLElement {
 
   /* Keeps the field to plain text and chips. */
   beforeInput(ev) {
-    this.keepCaret();
+    // A composition is one edit, noted where it started.
+    if (!this.composing) this.keepCaret();
     if (/^(?:format|history|insertFromDrop$|insertParagraph$|insertLineBreak$)/.test(ev.inputType)) ev.preventDefault();
     // WebKit asks once for each of its own steps, and all of them are one press here.
     if (/^history/.test(ev.inputType) && !this.stepped) {
@@ -621,7 +622,10 @@ function pickFiles(field) {
 document.addEventListener("error", ev => {
   const img = ev.target;
   if (img.tagName !== "IMG") return;
-  if (img.closest(".filechip, .picthumbs")) img.outerHTML = CHIP_IMAGE_SVG;
+  if (!img.closest(".filechip, .picthumbs")) return;
+  const field = img.closest("prompt-field");
+  img.outerHTML = CHIP_IMAGE_SVG;
+  if (field) field.redrawCaret();
 }, true);
 
 // ---------------------------------------------------------------------------
