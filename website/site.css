@@ -37,6 +37,27 @@
   --shadow: 0 24px 65px -20px #0007;
 }
 [data-theme=night] .invert { filter: invert(1); }
+/* Follows the system theme until site.js sets `data-theme`, or when scripts are off. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --paper: #0b1613;
+    --ink: #e9f8ef;
+    --muted: #b3c8bd;
+    --soft: #14271f;
+    --panel: #192e27;
+    --line: #31483f;
+    --green: #73e5b1;
+    --button: #8ceabb;
+    --on-button: #0b3125;
+    --halo: #113c2d;
+    --blue: #9fbcff;
+    --amber: #f7c878;
+    --red: #ffa694;
+    --shadow: 0 24px 65px -20px #0007;
+  }
+  :root:not([data-theme]) .invert { filter: invert(1); }
+}
 body {
   margin: 0;
   background: var(--paper);
