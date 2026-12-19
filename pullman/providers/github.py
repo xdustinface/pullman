@@ -20,7 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from .. import ghbody
 from ..config import GitHubConfig, SelfReviewConfig, StepConfig
 from ..model import PullRequest
-from . import CommandFailed, run
+from . import CommandFailed, run, run_bytes
+from .blobs import BlobCache, SharedReads
 
 FIELDS = (
     "number,title,url,headRefName,headRefOid,baseRefName,isDraft,author,createdAt,updatedAt,"
@@ -175,6 +176,17 @@ query($owner: String!, $name: String!, $typed: String!) {
 FILES_PAGES = 30
 # A longer patch stays on GitHub, so one generated file cannot stall the page.
 PATCH_MAX_CHARS = 1_000_000
+# Files shown as they look, though GitHub can have a text diff for them.
+DRAWN_TEXT = (".svg", ".pdf")
+# How many file versions one query asks for.
+VERSIONS_PAGE = 100
+# What the repository holds for a file in Git LFS starts with this and is never longer.
+LFS_POINTER = "version https://git-lfs.github.com/spec/"
+LFS_POINTER_MAX_BYTES = 1024
+# The largest file shown, which the page's `PREVIEW_MAX_BYTES` repeats, and how much is held.
+BLOB_MAX_BYTES = 40_000_000
+BLOBS_HELD_BYTES = 120_000_000
+BLOB_TIMEOUT_SECONDS = 90
 REPLY_MUTATION = """
 mutation($id: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) {
@@ -491,6 +503,11 @@ class GitHubPRProvider:
         self._tick_lock = threading.Lock()
         # Each pull request's files at the head they were read at.
         self._files: dict[str, dict] = {}
+        # The size of each file version a pull request listed, by path and blob id. Versions of
+        # an earlier head stay, since a page drawn before a push still asks for them.
+        self._versions: dict[str, dict[tuple[str, str], int]] = {}
+        self._listings = SharedReads()
+        self._blobs = BlobCache(BLOBS_HELD_BYTES)
         self._searches: dict[str, tuple[float, list | dict]] = {}
         # Each reference's last status and when it was read, by its lower-case name.
         self._refs: dict[str, tuple[float, str | None]] = {}
@@ -1272,7 +1289,7 @@ class GitHubPRProvider:
                 for entry in cached["files"]:
                     entry["viewed"] = viewed.get(entry["path"]) == "VIEWED"
                 if not cached["filled"]:
-                    cached["filled"] = self._fill_patches(cached)
+                    cached["filled"] = self._fill(number, cached)
                 return cached
         try:
             # Read before the patches: a push in between then leaves them under the old
@@ -1311,9 +1328,14 @@ class GitHubPRProvider:
                 for r in rows
             ],
         }
-        out["filled"] = self._fill_patches(out)
+        out["filled"] = self._fill(number, out)
         self._files[number] = out
         return out
+
+    def _fill(self, number: str, found: dict) -> bool:
+        """Adds what GitHub's file list leaves out. Returns False when GitHub did not answer."""
+        patched = self._fill_patches(found)
+        return self._fill_versions(number, found) and patched
 
     def _fill_patches(self, found: dict) -> bool:
         """Adds the patches GitHub's file list leaves out of `found` for their size.
@@ -1348,6 +1370,101 @@ class GitHubPRProvider:
             if whole and len(patch) <= PATCH_MAX_CHARS:
                 entry["patch"] = patch
         return True
+
+    def _fill_versions(self, number: str, found: dict) -> bool:
+        """Adds `before` and `after` to the files of `found` the page shows without a diff.
+
+        Each is the version's path, blob id and size, or None where the file does not exist.
+        Both are None when either is a Git LFS pointer, which is not the file itself.
+        `before` is the version at the merge base, which is what GitHub's diff starts from.
+        Returns False when GitHub did not answer.
+        """
+        wanted = [
+            f
+            for f in found["files"]
+            if "after" not in f and (f["patch"] is None or f["path"].lower().endswith(DRAWN_TEXT))
+        ]
+        if not wanted:
+            self._versions.setdefault(number, {})
+            return True
+        compare = f"repos/{self.cfg.repo}/compare/{found['base']}...{found['head']}"
+        try:
+            fork = run(["gh", "api", "--jq", ".merge_base_commit.sha", compare], timeout=30).strip()
+            asks = []
+            for f in wanted:
+                if f["status"] not in ("added", "copied"):
+                    asks.append((fork, f["previous"] or f["path"]))
+                if f["status"] != "removed":
+                    asks.append((found["head"], f["path"]))
+            versions = {
+                ask: {"path": ask[1], "blob": node["oid"], "size": node["byteSize"]}
+                for ask, node in self._read_blobs(asks, "oid byteSize").items()
+            }
+            small = [ask for ask, v in versions.items() if v["size"] <= LFS_POINTER_MAX_BYTES]
+            pointers = {
+                ask
+                for ask, node in self._read_blobs(small, "text").items()
+                if (node["text"] or "").startswith(LFS_POINTER)
+            }
+        except (RuntimeError, ValueError, OSError, KeyError, TypeError):
+            return False
+        sizes = {}
+        for f in wanted:
+            sides = (fork, f["previous"] or f["path"]), (found["head"], f["path"])
+            in_lfs = not pointers.isdisjoint(sides)
+            f["before"], f["after"] = (None if in_lfs else versions.get(side) for side in sides)
+            for version in filter(None, (f["before"], f["after"])):
+                sizes[version["path"], version["blob"]] = version["size"]
+        # `blob` reads the files again while there is no entry, so a failed lookup adds none.
+        # A new entry starts with its sizes, since `blob` can look at it at any moment.
+        self._versions.setdefault(number, sizes).update(sizes)
+        return True
+
+    def _read_blobs(self, asks: list[tuple[str, str]], fields: str) -> dict[tuple[str, str], dict]:
+        """Returns `fields` of the file at each commit and path, leaving out what is not a file."""
+        owner, _, name = self.cfg.repo.partition("/")
+        blobs = {}
+        for at in range(0, len(asks), VERSIONS_PAGE):
+            page = {f"f{i}": ask for i, ask in enumerate(asks[at : at + VERSIONS_PAGE])}
+            params = "".join(f", ${f}: String!" for f in page)
+            parts = " ".join(
+                f"{f}: object(expression: ${f}) {{ ... on Blob {{ {fields} }} }}" for f in page
+            )
+            query = (
+                f"query($owner: String!, $name: String!{params}) "
+                f"{{ repository(owner: $owner, name: $name) {{ {parts} }} }}"
+            )
+            places = {f: f"{commit}:{path}" for f, (commit, path) in page.items()}
+            answer = _graphql(query, owner=owner, name=name, **places)["repository"]
+            blobs |= {ask: answer[f] for f, ask in page.items() if answer[f]}
+        return blobs
+
+    def _list_versions(self, number: str) -> None:
+        """Reads the files of `number` unless its versions are known by now.
+
+        Raises RuntimeError when GitHub does not answer.
+        """
+        if number in self._versions:
+            return
+        self.files(number, None)
+        if number not in self._versions:
+            raise RuntimeError(f"GitHub did not list the files of #{number}")
+
+    def blob(self, number: str, path: str, oid: str) -> bytes | None:
+        """Returns the contents of the version `oid` of `path` in pull request `number`.
+
+        None when the pull request lists no such version or it is over `BLOB_MAX_BYTES`.
+        Raises RuntimeError when GitHub does not answer.
+        """
+        if number not in self._versions:
+            # A page left open over a board restart asks for files this process never read.
+            self._listings.get(number, lambda: self._list_versions(number))
+        size = self._versions[number].get((path, oid))
+        if size is None or size > BLOB_MAX_BYTES:
+            return None
+        argv = ["gh", "api", "-H", "Accept: application/vnd.github.raw"]
+        argv.append(f"repos/{self.cfg.repo}/git/blobs/{oid}")
+        return self._blobs.get(oid, lambda: run_bytes(argv, timeout=BLOB_TIMEOUT_SECONDS))
 
     def set_viewed(self, number: str, path: str, viewed: bool) -> None:
         """Marks or unmarks `path` as viewed on GitHub, for the viewer only.

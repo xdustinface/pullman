@@ -8,6 +8,9 @@ function makeFixture(calm) {
   const ago = s => NOW - s;
   const m = n => n * 60, h = n => n * 3600, d = n => n * 86400;
   const wt = p => `/Users/dev/repo/.claude/worktrees/${p}`;
+  // A changed picture, drawn here since the demo has no server to read one from.
+  const drawing = (path, size, stroke) => ({ path, blob: `${path} ${stroke}`, size, url: `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="520" height="320" viewBox="0 0 52 32" fill="none" stroke="${stroke}" stroke-linecap="round"><circle cx="24" cy="14" r="8"/><path d="M30 20l7 7M21 14h6"/></svg>`)}` });
 
   const project = {
     name: "rocket", root: "/Users/dev/repo", config: "/Users/dev/repo/.pullman.toml",
@@ -910,7 +913,13 @@ function makeFixture(calm) {
           patch: "@@ -21,5 +21,6 @@ class SearchResultsViewModel(private val api: SearchApi) {\n     fun load(query: String) {\n         scope.launch {\n-            hits.value = api.search(query)\n+            val page = api.search(query, cursor = next)\n+            hits.value += page.hits\n         }\n     }\n@@ -31,3 +32,3 @@ class SearchResultsViewModel(private val api: SearchApi) {\n     fun clear() {\n-        hits.value = emptyList()\n+        hits.value = emptyList<Hit>().also { next = null }\n     }\n" },
         { path: "clients/android/app/src/main/kotlin/com/example/shop/settings/PageSize.kt", status: "added", additions: 2, deletions: 0, viewed: false,
           patch: "@@ -0,0 +1,2 @@\n+/** How many results one page holds. */\n+const val PAGE_SIZE = 50\n" },
-        { path: "assets/search-empty.png", status: "added", additions: 0, deletions: 0, viewed: false, patch: null },
+        { path: "assets/search-empty.png", status: "added", additions: 0, deletions: 0, viewed: false, patch: null,
+          before: null, after: drawing("assets/search-empty.png", 8980, "#83c287") },
+        { path: "assets/search-icon.svg", status: "modified", additions: 1, deletions: 1, viewed: false,
+          patch: "@@ -1,3 +1,3 @@\n <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 52 32\">\n-  <g stroke=\"#79aaf2\">\n+  <g stroke=\"#e1af4a\">\n     <circle cx=\"24\" cy=\"14\" r=\"8\"/>\n",
+          before: drawing("assets/search-icon.svg", 312, "#79aaf2"), after: drawing("assets/search-icon.svg", 312, "#e1af4a") },
+        { path: "assets/Inter.woff2", status: "modified", additions: 0, deletions: 0, viewed: false, patch: null,
+          before: { path: "assets/Inter.woff2", blob: "f1", size: 108204 }, after: { path: "assets/Inter.woff2", blob: "f2", size: 111268 } },
       ] },
     },
     // What `/api/pr-commits` would answer, and `/api/pr-commit` for each of its commits.

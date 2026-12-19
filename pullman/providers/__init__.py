@@ -146,26 +146,43 @@ def run(
     `env` is added to the environment. `exact` keeps the line endings of stdout and
     replaces bytes that are not UTF-8, for output that quotes file contents.
     """
+    proc = _execute(
+        argv,
+        timeout,
+        cwd=str(cwd) if cwd else None,
+        input=stdin.encode() if exact and stdin is not None else stdin,
+        env={**os.environ, **env} if env else None,
+        text=not exact,
+    )
+    out, err = proc.stdout, proc.stderr
+    if exact:
+        out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    if check and proc.returncode != 0:
+        raise _failure(argv, proc.returncode, out, err)
+    return out
+
+
+def run_bytes(argv: list[str], *, timeout: float = 30.0) -> bytes:
+    """Run a command and return its stdout undecoded, raising as `run` does."""
+    proc = _execute(argv, timeout)
+    if proc.returncode != 0:
+        out, err = (s.decode("utf-8", "replace") for s in (proc.stdout, proc.stderr))
+        raise _failure(argv, proc.returncode, out, err)
+    return proc.stdout
+
+
+def _execute(argv: list[str], timeout: float, **options) -> subprocess.CompletedProcess:
     try:
-        proc = subprocess.run(  # noqa: S603 - an argv list, never a shell
-            argv,
-            cwd=str(cwd) if cwd else None,
-            capture_output=True,
-            timeout=timeout,
-            check=False,
-            input=stdin.encode() if exact and stdin is not None else stdin,
-            env={**os.environ, **env} if env else None,
-            text=not exact,
+        return subprocess.run(  # noqa: S603 - an argv list, never a shell
+            argv, capture_output=True, timeout=timeout, check=False, **options
         )
     except FileNotFoundError as exc:
         raise RuntimeError(f"{argv[0]} is not on PATH") from exc
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{' '.join(argv[:3])} timed out after {timeout:g}s") from exc
-    out, err = proc.stdout, proc.stderr
-    if exact:
-        out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
-    if check and proc.returncode != 0:
-        detail = (err or out or "").strip().splitlines()
-        first = detail[0] if detail else f"exit {proc.returncode}"
-        raise CommandFailed(f"{' '.join(argv[:3])}: {first}", out or "")
-    return out
+
+
+def _failure(argv: list[str], status: int, out: str, err: str) -> CommandFailed:
+    detail = (err or out or "").strip().splitlines()
+    first = detail[0] if detail else f"exit {status}"
+    return CommandFailed(f"{' '.join(argv[:3])}: {first}", out or "")

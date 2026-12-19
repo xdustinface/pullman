@@ -62,6 +62,8 @@ On top of that, the page escapes every value it draws from the snapshot. The one
 
 A ticked task box in such a text is written to GitHub through your `gh` login, as a tick on github.com is. The server reads the text again first and refuses when it changed, or when it is not part of that pull request.
 
+A picture, video or PDF a pull request changes is shown in the Files changed tab. The board fetches it from GitHub with your `gh` login and serves it itself. It sends only files that pull request lists, up to 40 MB, as one of a fixed set of types, so a changed HTML page is never served. An SVG can carry script, so the page only draws it as a picture, and its response has a policy that stops script when someone opens its address directly. A PDF has no such policy, because Chrome would not show it. The browser's own viewer isolates it. Other sites cannot embed any of these files.
+
 A link from a pull request becomes a link only when its scheme is `http`, `https` or `mailto`. A `javascript:` link would run inside the board, where it could type into every session, so the page decodes the URL the way a browser does before it checks the scheme.
 
 Re-run in the Checks tab starts GitHub Actions jobs again with your `gh` login. The server takes only a job it lists as failed on that pull request itself, so a request cannot start any other workflow run.

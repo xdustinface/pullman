@@ -3442,7 +3442,7 @@ a.pvsha:hover { color: var(--accent); }
 .pvprog { display: inline-flex; align-items: center; gap: 9px; font-size: 12.5px; color: var(--mut); white-space: nowrap; }
 .pvprog i { width: 70px; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; display: block; }
 .pvprog i b { display: block; height: 100%; background: var(--accent); }
-.pvftop .pvseg .rbtn[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent); }
+:is(.pvftop, .pvfh, .picdock) .pvseg .rbtn[aria-pressed="true"] { background: var(--accent-wash); color: var(--accent); }
 .pvfgrid { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(272px, 24%, 420px) minmax(0, 1fr); gap: 18px; }
 .pvfgrid.notree { grid-template-columns: minmax(0, 1fr); }
 .pvtree { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
@@ -3470,7 +3470,8 @@ a.pvsha:hover { color: var(--accent); }
 .pvtr.dir .nm > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pvtr.dir .up { flex: 0 9999 auto; }
 .pvtstat { font: 600 11px var(--mono); white-space: nowrap; }
-.pvdiffs { overflow: auto; min-height: 0; padding-right: 2px; }
+/* `holdDiffScroll` keeps the place, which some browsers would do a second time. */
+.pvdiffs { overflow: auto; overflow-anchor: none; min-height: 0; padding-right: 2px; }
 .pvfile { background: var(--surf); border: 1px solid var(--line2); border-radius: 8px; margin-bottom: 16px; overflow: clip; }
 .pvfh { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 10px; padding: 7px 12px 7px 8px;
   background: var(--surf2); border-bottom: 1px solid var(--line); font-size: 12.5px; }
@@ -3488,6 +3489,26 @@ a.pvsha:hover { color: var(--accent); }
 .pvviewed:has(input:checked) { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line2)); background: var(--accent-wash); }
 .pvviewed input { margin: 0; accent-color: var(--accent); }
 .pvfnote { padding: 14px 16px; color: var(--mut); font-size: 13px; }
+.pvfword { font: 600 12px var(--ui); }
+.pvtstat .pvfword { font-size: 11.5px; font-weight: 500; }
+.pvfsize { font-size: 12px; color: var(--mut); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* A changed picture, video or PDF. Both versions share one cell, so switching moves nothing. */
+.pvstage { display: grid; padding: 18px; background: var(--surf2); }
+.pvlayer { grid-area: 1 / 1; min-width: 0; visibility: hidden; }
+.pvlayer.on { visibility: visible; }
+.pvmedia { max-width: 100%; margin: 0 auto; border-radius: var(--r-sm); overflow: hidden; box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 10%, transparent); }
+/* The squares show through where a picture is transparent. */
+.pvmedia > img { background: repeating-conic-gradient(color-mix(in srgb, var(--ink) 7%, transparent) 0 25%, transparent 0 50%) 0 0 / 18px 18px; cursor: zoom-in; }
+.pvmedia > :is(img, video) { display: block; width: 100%; height: 100%; }
+.pvmedia.waiting { height: 240px; box-shadow: none; }
+.pvmedia.waiting > :is(img, video) { opacity: 0; }
+.pvpdf { display: block; box-sizing: border-box; width: 100%; height: 560px; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.pvunshown { margin: 0; color: var(--mut); font-size: 13px; text-align: center; }
+.pvpair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: var(--surf2); }
+.pvpair figure { margin: 0; }
+.pvpair figure + figure { border-left: 1px solid var(--line); }
+.pvpair figcaption { padding: 9px 18px 0; font-size: 12px; font-weight: 600; }
+.pvpair .pvstage { padding-top: 10px; }
 .pvdiff { width: 100%; border-collapse: collapse; table-layout: fixed; font: 12px/20px var(--mono); }
 .pvdiff col.n { width: 50px; }
 /* `:where`, so a table in a review comment keeps its own padding. */

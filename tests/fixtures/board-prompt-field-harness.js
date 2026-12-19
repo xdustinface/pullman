@@ -463,6 +463,33 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   pointer("pointerup", stage, 60);
   pointer("click", stage, 60);
   check("and a plain click there closes it", !box.open);
+  // --- a picture a pull request changes ---
+  PR_FILES = { number: "7", files: ["a.png", "b.txt", "c.svg"].map((path, i) => ({ path, patch: null, rows: null,
+    before: i ? null : { path, blob: "old", size: 2000 }, after: { path, blob: `new${i}`, size: 3000 } })) };
+  const sides = parts[".picsides"] = { children: ["before", "after"].map(pic => Object.assign(document.createElement("button"), { dataset: { pic } })) };
+  const url = () => PICTURE.source.url(PICTURE.path, PICTURE.side);
+  await openChangedPicture("a.png", "before");
+  check("a changed picture opens on the side clicked, among the pull request's pictures",
+    shows("a.png") && url().includes("blob=old") && PICTURE.list.join() === "a.png,c.svg" && !sides.hidden && sides.children[0].getAttribute("aria-pressed") === "true", PICTURE.list);
+  check("without a way to show it in its folder", !box.innerHTML.includes('data-pic="reveal"'));
+  const inStage = { offsetLeft: 0, offsetTop: 0, offsetWidth: 100, offsetHeight: 100, style: {} };
+  parts[".picstage"].querySelector = () => inStage;
+  const layers = layPicture;
+  layPicture = () => {};
+  press(" ");
+  await turn();
+  check("Space swaps in the other version of the same picture", inStage.src.includes("blob=new0") && PICTURE.path === "a.png"
+    && parts[".piccap"].innerHTML.includes("3 KB") && sides.children[1].getAttribute("aria-pressed") === "true", inStage.src);
+  layPicture = layers;
+  parts[".picstage"].querySelector = () => null;
+  press("ArrowRight");
+  await turn();
+  check("a new picture has no other version", shows("c.svg") && sides.hidden);
+  press("Escape");
+  delete parts[".picsides"];
+  await openPicture(PHOTO);
+  check("and an attached one opens as before", PICTURE.list.join() === [SHOT, PHOTO].join() && !PICTURE.source.both(PHOTO), PICTURE.list);
+  press("Escape");
   PICTURE.size = null;
   zoomPicture();
   check("a picture that cannot be drawn does not zoom, so the arrow keys keep working", !PICTURE.zoomed);

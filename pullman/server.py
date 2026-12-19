@@ -165,6 +165,26 @@ DROP_IMAGE_TYPES = {
     ".tif": "image/tiff",
     ".tiff": "image/tiff",
 }
+# What a pull request's file is shown as. An SVG can carry script, so it gets `FILE_POLICY`.
+PREVIEW_TYPES = {
+    **DROP_IMAGE_TYPES,
+    ".avif": "image/avif",
+    ".bmp": "image/bmp",
+    ".ico": "image/x-icon",
+    ".svg": "image/svg+xml",
+    ".mp4": "video/mp4",
+    ".m4v": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".pdf": "application/pdf",
+}
+# Keeps a file opened by its address from running script or loading anything. Chrome does not
+# draw a PDF under it, so a PDF, which its viewer isolates, is only kept out of other sites.
+FILE_POLICY = (
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+)
+PDF_POLICY = "frame-ancestors 'self'"
+BYTE_RANGE = re.compile(r"bytes=(\d{0,20})-(\d{0,20})")
 # Inline style stays allowed: the page and xterm.js set `style` attributes and
 # xterm injects `<style>`.
 CONTENT_SECURITY_POLICY = (
@@ -191,6 +211,23 @@ def project_css(cfg) -> str:
             body = "".join(f"  --{name}: {value};\n" for name, value in chosen)
             rules.append(f"{selector} {{\n{body}}}\n")
     return "".join(rules)
+
+
+def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
+    """Returns where the range a `Range` header asks for starts and ends in `size` bytes.
+
+    The start is not below the end for a range outside the file. None for no range, several
+    or a malformed one, which are answered with the whole file.
+    """
+    asked = BYTE_RANGE.fullmatch(header or "")
+    if asked is None or asked[0] == "bytes=-":
+        return None
+    first, last = asked.groups()
+    if not first:
+        return max(0, size - int(last)), size
+    if last and int(last) < int(first):
+        return None
+    return int(first), min(size, int(last) + 1) if last else size
 
 
 def page_version() -> str:
@@ -405,7 +442,13 @@ class BoardHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         """Logs nothing, since every poll would be logged."""
 
-    def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
+    def _send(
+        self,
+        status: int,
+        body: bytes | memoryview,
+        content_type: str,
+        extra: dict | None = None,
+    ) -> None:
         # Before the reply, because the page polls as soon as it has one. Keys typed into a
         # terminal change nothing a snapshot shows.
         if self.command == "POST" and not self.path.startswith("/api/term/"):
@@ -1529,6 +1572,44 @@ in <code>{path}</code>.</p></main>
             return
         self._json(HTTPStatus.OK, {"ok": True, "head": files["head"], "files": files["files"]})
 
+    def _pr_file(self, query: dict) -> None:
+        """Serves one version of a file a pull request changes, whole or the range asked for."""
+        number = pr_number((query.get("number") or [""])[0])
+        path, blob = ((query.get(name) or [""])[0] for name in ("path", "blob"))
+        content_type = PREVIEW_TYPES.get(Path(path).suffix.lower())
+        github = self.server.board.github
+        try:
+            data = github.blob(number, path, blob) if github and content_type else None
+        except (RuntimeError, OSError) as exc:
+            raise ActionError(
+                f"GitHub did not send the file: {exc}", status=HTTPStatus.BAD_GATEWAY
+            ) from exc
+        if data is None:
+            raise ActionError(f"#{number} has no such file to show", status=HTTPStatus.NOT_FOUND)
+        pdf = content_type == PREVIEW_TYPES[".pdf"]
+        headers = {
+            # A blob id names its contents, so they never change.
+            "Cache-Control": "private, max-age=604800, immutable",
+            "Content-Security-Policy": PDF_POLICY if pdf else FILE_POLICY,
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Accept-Ranges": "bytes",
+        }
+        status, part = HTTPStatus.OK, data
+        span = byte_range(self.headers.get("Range"), len(data))
+        if span is not None:
+            start, end = span
+            if start >= end:
+                status, part = HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE, b""
+                headers["Content-Range"] = f"bytes */{len(data)}"
+            else:
+                status, part = HTTPStatus.PARTIAL_CONTENT, memoryview(data)[start:end]
+                headers["Content-Range"] = f"bytes {start}-{end - 1}/{len(data)}"
+        try:
+            self._send(status, part, content_type, headers)
+        except (BrokenPipeError, ConnectionResetError):
+            # A video player drops a request it no longer needs, as when the reader seeks.
+            self.close_connection = True
+
     def _pr_commits(self, query: dict) -> None:
         """Returns a pull request's recent commits from local git, uncached."""
         number = (query.get("number") or [""])[0].strip()
@@ -2290,6 +2371,7 @@ in <code>{path}</code>.</p></main>
         "/api/pr-opening": _pr_opening,
         "/api/pr-conversation": _pr_conversation,
         "/api/pr-files": _pr_files,
+        "/api/pr-file": _pr_file,
         "/api/devices": _devices,
         "/api/adb-pair": _adb_pair_status,
         "/api/term": _term_stream,

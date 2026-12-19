@@ -14,7 +14,9 @@ let FILES_CLOCK = 0;
 const VIEWED_TICKS = new Map();
 const tickKey = (number, path) => `${number} ${path}`;
 // What the reader chose in the tab. Reset when another pull request opens.
-const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), closed: new Set(), active: null };
+const FILES_UI = { number: null, mode: "unified", filter: "", tree: true, fold: new Set(), shown: new Set(), closed: new Set(), active: null,
+  // The files whose old version shows in the unified view, and those that show their code.
+  side: new Map(), code: new Set() };
 // A file with more diff lines than this opens folded, so a big pull request stays quick.
 const FILES_BIG = 400;
 // So does one with more text than this, such as a minified file's few very long lines.
@@ -39,6 +41,8 @@ function resetFilesUI(number) {
   FILES_UI.fold = new Set();
   FILES_UI.shown = new Set();
   FILES_UI.closed = new Set();
+  FILES_UI.side = new Map();
+  FILES_UI.code = new Set();
   PR_FILES = null;
 }
 
@@ -90,7 +94,7 @@ async function refreshPRFiles(pr, fresh = false) {
   // reader folded or unfolded by hand stays as it is.
   for (const f of files) {
     const was = prev.get(f.path);
-    if ((f.viewed && !(was && was.viewed)) || (!was && bigDiff(f))) FILES_UI.fold.add(f.path);
+    if ((f.viewed && !(was && was.viewed)) || (!was && bigDiff(f) && !showsPreview(f))) FILES_UI.fold.add(f.path);
     else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
   }
   PR_FILES = { number, head: body.head || asked, asked, at: now(), files };
@@ -324,14 +328,12 @@ function filePath(f) {
 
 function fileCard(f) {
   const folded = FILES_UI.fold.has(f.path);
-  const pr = prByNumber(PRVIEW);
-  const page = pr && safeHref(pr.url) ? `${pr.url}/files` : "";
   let body = "";
   if (!folded) {
     const split = FILES_UI.mode === "split";
-    body = !f.rows
-      ? `<div class="pvfnote">${f.status === "renamed" && !f.additions && !f.deletions ? "Renamed without changes."
-        : `GitHub shows no diff for this file. It is binary or too large.`} ${extLink(page, "", "Open it on GitHub ↗")}</div>${loneComments(PR_FILES.number, f.path)}`
+    body = showsPreview(f) ? previewBody(f) + loneComments(PR_FILES.number, f.path)
+      : !f.rows
+      ? `<div class="pvfnote">${fileNote(f)} ${filesOnGitHub()}</div>${loneComments(PR_FILES.number, f.path)}`
       : bigDiff(f) && !FILES_UI.shown.has(f.path)
         ? `<div class="pvfnote">A large diff${f.rows.length > FILES_BIG ? ` of ${f.rows.length} lines` : ""}. <button class="rbtn tiny" data-pvf="show" data-path="${esc(f.path)}">Show it</button></div>`
         : diffTable(f, split, fileNotes(f, split));
@@ -339,7 +341,7 @@ function fileCard(f) {
   return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
     <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
       ${filePath(f)}
-      ${diffStat(f)}${diffBlocks(f)}<span class="sp"></span>${fileTalk(f, "big")}
+      ${fileStat(f)}<span class="sp"></span>${fileTalk(f, "big")}${folded ? "" : previewTools(f)}
       <label class="pvviewed"><input type="checkbox" data-pvf="viewed" data-path="${esc(f.path)}"${f.viewed ? " checked" : ""}>Viewed</label></header>
     ${body}</section>`;
 }
@@ -375,7 +377,7 @@ function fileTreeHTML(files) {
   const walk = (nd, depth, parent) => [...nd.dirs].map(([name, sub]) => dirRow(name, sub, depth, parent)).join("")
     + nd.files.map(f => `<button class="pvtr file${f.viewed ? " viewed" : ""}${FILES_UI.active === f.path ? " on" : ""}" style="--d:${depth}"
         data-pvf="goto" data-path="${esc(f.path)}" title="${esc(f.path)}">${pvIcon(f.viewed ? FILE_ICONS.check : FILE_ICONS.file)}
-        <span class="nm">${esc(f.path.split("/").pop())}</span>${fileTalk(f)}<span class="pvtstat">${diffStat(f)}</span></button>`).join("");
+        <span class="nm">${esc(f.path.split("/").pop())}</span>${fileTalk(f)}<span class="pvtstat">${fileTreeStat(f)}</span></button>`).join("");
   return walk(root, 0, "");
 }
 
@@ -432,7 +434,7 @@ function renderPRFiles(full = false) {
   const keepTree = list ? list.scrollTop : 0;
   const filter = pane.querySelector("[data-pvf-filter]");
   const typing = filter && document.activeElement === filter;
-  writeTexts(pane, `<div class="pvfiles">
+  keepPreviews(pane, () => writeTexts(pane, `<div class="pvfiles">
     <div class="pvftop">${filesTopHTML(files)}</div>
     <div id="pv-reviewpop">${reviewPopHTML(PR_FILES.number)}</div>
     <div class="pvfgrid${FILES_UI.tree ? "" : " notree"}">
@@ -440,7 +442,7 @@ function renderPRFiles(full = false) {
         <input data-pvf-filter placeholder="Filter files…" value="${esc(FILES_UI.filter)}"></label>
         <div class="pvtreelist">${fileTreeHTML(files)}</div></nav>` : ""}
       <div class="pvdiffs">${files.map(fileCard).join("")}${strayComments(files)}</div>
-    </div></div>`);
+    </div></div>`));
   const fresh = pane.querySelector(".pvdiffs");
   if (fresh) {
     fresh.scrollTop = keep;
@@ -561,6 +563,14 @@ function wireFilesPane(pane) {
     } else if (act === "show") {
       FILES_UI.shown.add(path);
       renderPRFiles(true);
+    } else if (act === "picture") {
+      openChangedPicture(b.closest(".pvfile").dataset.file, b.dataset.side);
+    } else if (act === "side") {
+      flipPreview(b.closest(".pvfile"), path, b.dataset.to);
+    } else if (act === "code") {
+      if (b.dataset.to === "code") FILES_UI.code.add(path);
+      else FILES_UI.code.delete(path);
+      renderPRFiles(true);
     } else if (act === "mode") {
       FILES_UI.mode = b.dataset.mode;
       renderPRFiles(true);
@@ -578,6 +588,9 @@ function wireFilesPane(pane) {
       scrollToFile(path);
     }
   });
+  // Neither bubbles, so both are caught on the way down.
+  for (const type of ["load", "loadedmetadata"]) pane.addEventListener(type, previewLoaded, true);
+  pane.addEventListener("error", previewFailed, true);
   pane.addEventListener("change", ev => {
     taskChange(ev);
     const box = ev.target.closest("[data-pvf=\"viewed\"]");
