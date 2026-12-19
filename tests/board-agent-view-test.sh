@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Guard the agent view: a session drawn from the driver's events. Each event kind
-# renders, finished turns and runs of steps fold, requests sit in the bar at the top,
+# renders, the history is the reader's messages and the answers to them with the rest
+# folded between, runs of steps fold, requests sit in the bar at the top,
 # every key answer and click sends the right contract command, Claude queues where
 # Codex steers, and a subagent is one block under the tool call that started it.
 # Wired to the board, Settings switches it on, it follows a session's event stream and
 # resumes it, every command is posted to the board, and the top bar moves a session
-# between the terminal and the agent view. A background workflow has a card between the turns, and a converge run's is pinned above them.
+# between the terminal and the agent view. A background workflow has a card between the turns, and a converge run's is pinned below them.
 set -uo pipefail
 # shellcheck source=lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -25,6 +26,12 @@ grep -qE '\.agview \.cpnote > span:not\(\.chip\) \{[^}]*white-space: nowrap' "$P
 grep -qE '\.agturn \.trow \.facts \.files \{[^}]*contain: inline-size' "$PAGE_SRC" ||
   fail "a turn's list of changed files widens its column and squeezes the ask to a sliver"
 
+grep -qF '.agmain:has(+ .agflow:not([hidden])) { min-height: 10%; }' "$PAGE_SRC" ||
+  fail "an open converge card can squeeze the conversation out of a short window"
+
+grep -qE '\.agjump:hover \.agjlist, \.agjump:has\(:focus-visible\) \.agjlist \{[^}]*display: block' "$PAGE_SRC" ||
+  fail "the list of the reader's messages opens for the pointer only, or not at all"
+
 # A history row is an `.agrow` with short extra classes, so a page-wide rule for one of them restyles the row.
 ROW_CLASSES=$(grep -oE '\.agrow(\.[a-z]+)+' "$PKG/web/board.css" | tr '.' '\n' | grep -vx 'agrow' | sort -u | grep .)
 contains '^steps$' <<<"$ROW_CLASSES" || fail "the history rows' classes were not read from board.css: $ROW_CLASSES"
@@ -42,6 +49,19 @@ printf '%s\n' "$OUT" | contains '^FAIL\|Error' && fail "the agent view does not 
 printf '%s\n' "$OUT" | contains '^ok ' || fail "the agent view's checks did not run: $OUT"
 
 [ "$FAILURES" -eq 0 ] && pass "the agent view renders the driver's events and answers with contract commands"
+
+# The page tells Pullman's own messages from the reader's by their words, so both sides must agree on them.
+OWN=$(PYTHONPATH="$BOARD" python3 -c '
+import json
+from pullman import account_mover, error_retry
+print(json.dumps([error_retry.prompt("API Error: overloaded."), account_mover.CARRY_ON_PROMPT, account_mover.REASK_PROMPT]))') ||
+  fail "the messages Pullman sends a session could not be read"
+SEEN=$(page_js - <<EOF 2>&1
+console.log(JSON.stringify(${OWN:-[]}.map(text => agentSent(text).from)));
+EOF
+)
+[ "$SEEN" = '["Pullman","Pullman","Pullman"]' ] ||
+  fail "the agent view takes a message Pullman sends a session for one the reader typed: $SEEN"
 
 FLOW=$(page_js "$FIXTURES/board-agent-flow-harness.js" --search '?fixture=1' 2>&1)
 printf '%s\n' "$FLOW" | grep -v '^ok ' | sed 's/^/  /'

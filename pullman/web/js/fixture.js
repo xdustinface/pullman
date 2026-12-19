@@ -974,7 +974,8 @@ function makeFixture(calm) {
    `/converge` whose run goes on, and with `&flow=done` the run has ended. With `&flow=again`
    an earlier `/converge` ended before the one that goes on. With `&tasks=1`
    the third starts two agents and a command in the background, and one agent is back. With
-   `&watch=1` the third leaves Claude to watch a release, and it wakes itself 23 times. */
+   `&watch=1` the third leaves Claude to watch a release, and it wakes itself 23 times. The
+   reader writes into one of those turns, another session writes once, and a turn fails. */
 function makeAgentFixture(agent) {
   const codex = agent === "codex";
   const NOW = Date.parse("2026-07-26T14:32:10+10:00") / 1000;
@@ -1127,13 +1128,15 @@ function makeAgentFixture(agent) {
   if (!codex && new URLSearchParams(location.search).get("watch")) {
     const checks = ["tail -n 20 /tmp/release-check.done", "just slots", "gh run list --branch release/2.4.0 --limit 5"];
     // A turn Claude starts itself `ago` minutes back. A timer logs no notice, a task logs its own.
-    const woke = (ago, notice, report, steps = 1) => {
+    // `sent` is a message the reader sends while it runs.
+    const woke = (ago, notice, report, steps = 1, sent = "") => {
       clock = NOW - ago * 60;
       turn = `w${ago}`;
       ev("state", { state: "working" });
       ev("turn.start", { turn });
       if (notice) ev("message", { turn, item: next(), role: "user", text: notice, origin: "task" });
       checks.slice(0, steps).forEach(check => command(1, check, "", 1.5));
+      if (sent) ev("message", { turn, item: next(), role: "user", text: sent });
       say(2, report, "final_answer");
       end(clock + 1, 0.1 + 0.04 * steps, 60000);
     };
@@ -1167,10 +1170,27 @@ function makeAgentFixture(agent) {
     end(clock + 1, 0.61, 61000);
     woke(36, "", "No change. The iOS archive is second in line for a build slot.");
     expired(35, "No change. The watch expired again, so I restarted it.");
+    start("p33", NOW - 33 * 60, "Another Claude session sent a message: <cross-session-message from=\"uds:/tmp/cc-socks/21353.sock\" from-name=\"Play listing\">"
+      + "The 2.4.0 release notes are in the Play listing now, in all four languages. Tell me when Android 63 leaves the internal track.</cross-session-message>");
+    say(4, "Thanks. Android 63 is on the internal track only, and I'll tell you when it moves on.", "final_answer");
+    end(clock + 1, 0.09, 61000);
     woke(31, "", "No change.");
     woke(26, "", "The iOS archive has its build slot and is building.");
     expired(25, "No change. The watch expired again, so I restarted it.");
-    woke(21, "", "No change. The archive is compiling.");
+    woke(21, "", "**No, nothing goes to testers until you say so.** The upload only puts iOS 65 into TestFlight. Giving it to a tester group is a separate step, and I'll ask before I take it.\n\n"
+      + "Nothing else changed at this check: the archive is compiling.", 1, "dont give the build to the testers before i say so");
+    const down = "API Error: Can't reach the API server. Check your internet or DNS (ENOTFOUND)";
+    clock = NOW - 19 * 60;
+    turn = "w19";
+    ev("state", { state: "working" });
+    ev("turn.start", { turn });
+    say(40, down, "final_answer");
+    ev("turn.end", { turn, status: "failed", error: down });
+    ev("state", { state: "idle" });
+    start("w18", NOW - 18 * 60, `Your last turn stopped on an error: ${down}. Check where you were and carry on with what was interrupted, restarting any subagent or workflow that died with it.`);
+    checks.forEach(check => command(1, check, "", 1.5));
+    say(3, "I'm back after the API error and nothing was lost: the archive kept compiling and the timer is still set.", "final_answer");
+    end(clock + 1, 0.31, 61500);
     woke(16, "", "The iOS 65 build is finished and is uploading to TestFlight now. I confirmed it's the tester build, from commit `4ef4b85`, with a clean tree.", 3);
     woke(14, "Background command \"Upload iOS 65 to TestFlight\" completed (exit code 0)", "iOS 65 is uploaded to TestFlight, and the release is tagged `v2.4.0-65`.", 2);
     expired(13, "Nothing new since iOS 65 was uploaded and tagged. The watch had timed out, so I restarted it.");

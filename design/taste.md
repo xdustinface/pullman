@@ -20,6 +20,7 @@ Follow the design-variations rule for running a round. In Pullman, record the re
 - Where a card sits saying who has it or what state it is in, rather than a label or a button state on the card that has to be read.
 - Moving a card by dragging it, with a button kept for the same move.
 - Finished work folded to one line where it happened, in order, with the newest part open and whatever still needs an answer in sight.
+- A session's history built from the reader's own messages and the answers to them, with what the agent did on its own in between behind one line. A message sent while a turn ran counts like any other.
 - Everything an agent waits on built the same way: a card in the conversation where it was asked, a tab each when several wait, and the message box hidden until they are answered.
 - A list to pick from as one dense row each, built like the Issues tab, rather than cards. Picked for issues, for the pull requests waiting on review, and for Needs you, where the rows sit in a group per kind. For the Pull requests and Issues tabs themselves, two lines per row beside a sidebar of filters has since replaced it.
 
@@ -30,6 +31,7 @@ Follow the design-variations rule for running a round. In Pullman, record the re
 - Cards stretched across the full width with their content at the left: "a bit weird". A single list gets rows, or cards at their usual width.
 - A paragraph of prose with linked numbers in it where a few short facts would do: "still a hard read". Leave out commit hashes and the repo's name.
 - A page held to a narrow reading column: "why is it not full width?". Only running text keeps a line limit, and wide rows line up in columns.
+- Making the rows of a busy list quieter when the reader cannot find their own entries in it: "im not quite happy with them". Decide what the reader looks for first, then where the rest goes.
 - Buttons used every day in the PR view (App runner, Park) behind a ⋯ overflow menu. Keep them in sight. A menu is only for things opened now and then, such as the PR's drawers. A work card is the exception: its Park lives in its ⋯ menu, as asked for in `work-cards-3/`.
 
 ## Needs a reason
