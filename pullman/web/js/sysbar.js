@@ -820,7 +820,7 @@ function takeHandoff() {
 }
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
-// A stopped one is started first, since the host starts a board only for its plain page.
+// A stopped one is started first, as openRepo does.
 function popOut(name, hash = "") {
   if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch();
   // The window on its way takes the last view asked for.

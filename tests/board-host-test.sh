@@ -175,6 +175,10 @@ print("start form", call("POST", "/host/api/start", b"name=stopped", {"Content-T
 status, headers, raw = call("GET", "/b/stopped/", headers={"Accept": "text/html"})
 print("starting", status, headers.get("Refresh"), b"id=boot" in raw, b"src=/host/launch.js" in raw,
       "connect-src 'self'" in headers.get("Content-Security-Policy", ""), call("GET", "/host/launch.js")[0])
+html = {"Accept": "text/html"}
+views = [call("GET", f"/b/stopped/?{query}", headers=html) for query in ("needs=all", "window=pinned")]
+print("starting views", [(status, b"data-starting" in raw) for status, _, raw in views],
+      call("GET", "/b/stopped/api/state?x=1", headers=html)[0])
 print("again", *body("/host/api/start", body=b'{"name": "stopped"}'), pathlib.Path(os.environ["T"], "started").exists())
 print("running start", *body("/host/api/start", body=b'{"name": "rocket"}'))
 
@@ -209,7 +213,6 @@ print("order file", json.loads((state.state_root() / ".host" / "order.json").rea
 machine = pathlib.Path(os.environ["HOME"], ".config", "pullman", "machine.toml")
 machine.parent.mkdir(parents=True, exist_ok=True)
 machine.write_text("[desktop]\nonly = true\n")
-html = {"Accept": "text/html"}
 status, headers, raw = call("GET", "/b/rocket/", headers=html)
 print("desktop only", status, b"set to open only in the desktop app" in raw, b"class=hostpage" in raw,
       b"~/.config/pullman/machine.toml" in raw)
@@ -270,6 +273,7 @@ expect "unknown 404 404" "a board or route it does not know is a 404"
 expect "stopped api 503" "a stopped board's routes say it is not running"
 expect "start form 415" "a board can only be started by a JSON POST, which a page elsewhere cannot send"
 expect "starting 202 None True True True 200" "a stopped board uses the launch script to wait without a timed page refresh"
+expect "starting views [(202, True), (202, True)] 503" "its page starts it whatever view the address names, and its routes never do"
 expect "again 202 {'ok': True, 'running': False} False" "a board still coming up is not started twice"
 expect "running start 200 {'ok': True, 'running': True}" "starting a running board does nothing"
 expect "hide refused 403 415 404" "a repo is hidden only by a JSON POST from the host's page, and only one that ran here"

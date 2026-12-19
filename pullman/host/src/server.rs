@@ -209,7 +209,7 @@ async fn board_route(
     let Some(live) = &board.live else {
         // Opening a stopped board's page starts it, and the splash waits for its lock.
         if req.method() == Method::GET
-            && matches!(tail, "/" | "/?launch=1")
+            && tail.split('?').next() == Some("/")
             && wants_html(req.headers())
         {
             return match start(host, &board) {
