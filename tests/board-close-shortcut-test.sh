@@ -205,6 +205,16 @@ JS
     answer(); await pending;
     check(`so does ${how}`, now(), " #worktab");
   }
+  STATE.todos = [{ id: "e", prompt: "fix the door" }];
+  for (const [kind, id] of [["open"], ["edit", "e"]]) {
+    asking = new Promise(r => { answer = r; });
+    const pending = openAsk(false);
+    todoAction(kind, id);
+    answer(); await pending;
+    check(`the ${kind} prompt sheet stays up too`, `${el("compose").hidden} ${TODO_EDITING} ${now()}`, `false ${id || null}  #todo`);
+    todoAction("close");
+  }
+  STATE.todos = [];
   const tool = () => el("prview").classList.contains("boardtool"), under = [];
   await openAsk(false); under.push(tool());
   openPRView(1); under.push(tool());
