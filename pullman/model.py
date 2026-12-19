@@ -202,6 +202,7 @@ class PullRequest:
     review: str | None = None
     missing_approvers: tuple[str, ...] = ()
     approvals_error: str | None = None
+    merge_blockers: tuple[str, ...] = ()
     # A fork's head branch is not the local branch of the same name.
     fork: bool = False
     # MERGED or CLOSED keeps a pull with live board sessions on the board until

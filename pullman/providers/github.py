@@ -2000,7 +2000,7 @@ def run_state(check: dict) -> str | None:
         return "running"
     if status in ("QUEUED", "PENDING", "WAITING", "REQUESTED"):
         return "queued"
-    if state == "PENDING":
+    if state in ("PENDING", "EXPECTED"):
         return "pending"
     if state in ("FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR"):
         return "failed"
@@ -2109,6 +2109,39 @@ def latest_checks(rollup: object) -> object:
     return list(latest.values())
 
 
+def _checks(rollup: object, required: tuple[str, ...]) -> list[str]:
+    if not isinstance(rollup, list) or not all(isinstance(item, dict) for item in rollup):
+        return ["invalid checks"]
+    reasons = []
+    seen = set()
+    for check in latest_checks(rollup):
+        name = check_name(check)
+        if required and name not in required:
+            continue
+        seen.add(name)
+        state = check.get("conclusion") or check.get("state") or check.get("status")
+        if check.get("status") not in (None, "COMPLETED"):
+            state = check["status"]
+        if state != "SUCCESS" and not (not required and state == "SKIPPED"):
+            reasons.append(f"{name or 'unnamed check'}: {state or 'unknown'}")
+    return [*reasons, *(f"missing check: {name}" for name in required if name not in seen)]
+
+
+def merge_blockers(pr: dict, cfg: GitHubConfig) -> list[str]:
+    """One GitHub policy for cached cards and the final live read."""
+    reasons = []
+    if pr.get("state") != "OPEN" or pr.get("isDraft") is not False:
+        reasons.append("pull request must be open and ready for review")
+    # Optional jobs can leave the aggregate unstable. GitHub still enforces
+    # its own required checks via BLOCKED, even with a shorter local list.
+    allowed = ("CLEAN", "UNSTABLE", "HAS_HOOKS") if cfg.required_checks else ("CLEAN",)
+    if pr.get("mergeable") != "MERGEABLE" or pr.get("mergeStateStatus") not in allowed:
+        reasons.append(f"GitHub merge status: {pr.get('mergeStateStatus') or 'unknown'}")
+    if "reviewDecision" not in pr or pr["reviewDecision"] not in (None, "", "APPROVED"):
+        reasons.append(f"review: {pr.get('reviewDecision') or 'unknown'}")
+    return reasons + _checks(pr.get("statusCheckRollup"), cfg.required_checks)
+
+
 def is_noise(check: dict, noise_seconds: float) -> bool:
     """Whether a check finished in under `noise_seconds`, too fast for a real failure."""
     started = parse_ts(check.get("startedAt"))
@@ -2116,10 +2149,14 @@ def is_noise(check: dict, noise_seconds: float) -> bool:
     return started is not None and completed is not None and (completed - started) < noise_seconds
 
 
-def board_check_state(check: dict, required: tuple[str, ...], noise_seconds: float) -> str | None:
+def board_check_state(
+    check: dict, required: tuple[str, ...], noise_seconds: float, strict_all: bool
+) -> str | None:
     """Named jobs need actual success, even for a short run or neutral result."""
     state = run_state(check)
-    if check_name(check) in required:
+    if strict_all or check_name(check) in required:
+        if strict_all and state == "skipped" and check.get("status") in (None, "COMPLETED"):
+            return "skipped"
         if state in ("running", "queued", "pending"):
             return state
         result = check.get("conclusion") or check.get("state")
@@ -2132,7 +2169,11 @@ def board_check_state(check: dict, required: tuple[str, ...], noise_seconds: flo
 
 
 def list_checks(
-    rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
+    rollup: object,
+    noise_seconds: float,
+    required: tuple[str, ...] = (),
+    *,
+    strict_all: bool = False,
 ) -> tuple[dict, ...]:
     """Returns every check for the page's check list: its name, state, times and log link.
 
@@ -2143,7 +2184,7 @@ def list_checks(
     checks = [c for c in rollup if isinstance(c, dict)] if isinstance(rollup, list) else []
     out = []
     for check in checks:
-        state = board_check_state(check, required, noise_seconds)
+        state = board_check_state(check, required, noise_seconds, strict_all)
         if state is None:
             continue
         workflow_run, job = actions_job(check) or (None, None)
@@ -2179,7 +2220,11 @@ def list_checks(
 
 
 def summarise_checks(
-    rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
+    rollup: object,
+    noise_seconds: float,
+    required: tuple[str, ...] = (),
+    *,
+    strict_all: bool = False,
 ) -> tuple[str, str | None, tuple[str, ...]]:
     """Reduces a check rollup to a word, a note on dropped noise, and the failed check names.
 
@@ -2194,7 +2239,9 @@ def summarise_checks(
     passed = 0
     dropped = 0
     for check in checks:
-        state = VERDICT_STATE.get(board_check_state(check, required, noise_seconds) or "")
+        state = VERDICT_STATE.get(
+            board_check_state(check, required, noise_seconds, strict_all) or ""
+        )
         if state is None and check_state(check) == "failed":
             dropped += 1
             continue
@@ -2260,8 +2307,9 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     labels = raw.get("labels")
     latest = latest_checks(raw.get("statusCheckRollup"))
     rollup, unreviewed = without_self_review(latest, cfg.self_review)
+    strict_all = bool(cfg.required_approvers and not cfg.required_checks)
     checks, checks_detail, failing = summarise_checks(
-        rollup, cfg.check_noise_seconds, cfg.required_checks
+        rollup, cfg.check_noise_seconds, cfg.required_checks, strict_all=strict_all
     )
     names = tuple(
         str(item.get("name"))
@@ -2307,7 +2355,12 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks=checks,
         checks_detail=checks_detail,
         checks_failing=failing,
-        check_list=list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks),
+        check_list=list_checks(
+            rollup, cfg.check_noise_seconds, cfg.required_checks, strict_all=strict_all
+        ),
+        merge_blockers=tuple(merge_blockers(raw, cfg))
+        if cfg.required_checks or cfg.required_approvers
+        else (),
         step_checks=step_checks(latest, cfg.steps),
         review=review,
         approvals_error=raw.get("approvalsError"),

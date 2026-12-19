@@ -97,6 +97,23 @@ for state in ["FAILURE", "SKIPPED", "NEUTRAL", "CANCELLED", "PENDING", None]:
     assert github.to_pull_request(json.loads((root/"pr").read_text()), settings.github).checks != "passed"
 fast = dict(ok, conclusion="FAILURE", startedAt="2026-01-01T00:00:00Z", completedAt="2026-01-01T00:00:01Z")
 assert github.summarise_checks([fast, tests], 5, settings.github.required_checks)[0] == "failed"
+# Configuring only reviewers keeps all jobs in scope, even short failures.
+only = replace(settings.github, required_checks=())
+for change, ready in [
+    ({}, True), (dict(mergeStateStatus="UNSTABLE"), False),
+    (dict(mergeStateStatus="BLOCKED"), False),
+    (dict(statusCheckRollup=[dict(ok, conclusion="SKIPPED"), tests]), True),
+    (dict(statusCheckRollup=[dict(ok, conclusion="NEUTRAL"), tests]), False),
+    (dict(statusCheckRollup=[fast, tests]), False),
+]:
+    data = {**pr, **change}
+    write(data, [[bot]])
+    card = github.to_pull_request(dict(data, approvedHeads={"reviewer[bot]":sha}), only)
+    assert (not merge_check.blockers(only, "42", sha)) == ready, change
+    assert snapshot.is_ready(replace(card, bucket="green"), replace(settings, github=only)) == ready, change
+    if "statusCheckRollup" in change:
+        assert (card.checks == "passed") == ready, change
+
 for last in ["DISMISSED", "COMMENTED", "CHANGES_REQUESTED"]:
     write(pr, [[bot], [dict(bot, state=last)]])
     assert blocked(), last

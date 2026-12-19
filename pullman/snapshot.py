@@ -1525,6 +1525,8 @@ def ready_hold(pull: PullRequest, cfg: BoardConfig) -> str | None:
         if pull.mergeable == "CONFLICTING":
             return "it conflicts with the trunk"
         return "GitHub has not said whether it merges cleanly"
+    if pull.merge_blockers:
+        return ", ".join(pull.merge_blockers)
     if cfg.verdict != "artifacts":
         return "a review is still required" if pull.review == "REVIEW_REQUIRED" else None
     behind = pull.behind_trunk

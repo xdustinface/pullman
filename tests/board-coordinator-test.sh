@@ -103,7 +103,8 @@ print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "ga
 print("regated", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, bucket="green"))
 print("ready", line(pr_run={"verdict": "READY"}, bucket="green"))
 held_line = line(pr_run={"verdict": "READY"}, bucket="green", hold="waiting for approval")
-print("held-line", held_line, held_line.endswith(coordinator.MERGE_READY))
+transient = line(pr_run={"verdict": "READY"}, bucket="green", hold="GitHub timed out")
+print("held-line", held_line, held_line.endswith(coordinator.MERGE_READY), coordinator.passive(held_line), transient == held_line)
 print("unpushed", line(pr_run={"verdict": "READY"}, bucket="green", local_head={"sha": "fff"}))
 print("fresh", line())
 print("behind", line(behind_trunk=1) == line(behind_trunk=40))
@@ -150,7 +151,7 @@ expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it onc
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
 expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run its CI" "a blocked CI gate asks for its CI, not a local re-gate"
 expect "regated #1 @abcdef123 merge-ready" "and once the re-gate is green it reads merge-ready over the stale stop"
-expect "held-line #1 @abcdef123 converge READY but held: waiting for approval False" "a missing approval cannot trigger a merge heartbeat"
+expect "held-line #1 @abcdef123 converge READY but held False True True" "a missing approval cannot trigger a merge heartbeat"
 expect "ready #1 @abcdef123 merge-ready" "READY on a green, pushed head is merge-ready"
 expect "unpushed #1 @abcdef123 converge READY with unpushed commits: have its session push them" "but never with commits only on the disk"
 expect "fresh #1 @abcdef123 not converged yet" "a pull request with no run asks for one"

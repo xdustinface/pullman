@@ -166,6 +166,8 @@ ok(html.includes(">fmt<") && !html.includes("passed or skipped"), "with nothing 
 ok(checksStep(green).word === "2/2" && checksStep(green).tone === "ok", "and the step counts them finished");
 ok(checksStep({ number: 12, check_list: [c("unit", "running")] }).tone === "run", "a check still going keeps the step running");
 ok(checksStep({ number: 13 }).word === "none" && !stepsRow({ number: 13 }).includes(`data-checks="13"`), "with no checks the step is no toggle");
+ok(reviewStep({ number: 18, review: "CHANGES_REQUESTED", approvals_error: "offline" }).word === "changes",
+  "keep changes requested visible during a review outage");
 const unknown = reviewStep({ number: 17, review: "APPROVED", approvals_error: "could not read approvals" });
 ok(unknown.tone === "warn" && unknown.detail === "could not read approvals", "an unreadable approval is not a missing one");
 const held = reviewStep({ number: 16, review: "APPROVED", missing_approvers: ["reviewer[bot]"] });

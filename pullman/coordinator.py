@@ -99,9 +99,10 @@ def merging(cfg: object) -> bool:
 # -- what each pull request is doing --------------------------------------------
 
 
-# Lines that ask nothing of the session: a converge that is running, or one the
-# board restarts by itself once the trunk is fixed. Entering one wakes nobody.
-PASSIVE = (" converging", ": the board restarts it once fixed")
+# The full reason for a hold is on the card. GitHub can change it on every
+# refresh, so keep it out of the wake-up line until the PR can merge.
+HELD = " converge READY but held"
+PASSIVE = (" converging", ": the board restarts it once fixed", HELD)
 MERGE_READY = " merge-ready"
 
 
@@ -207,7 +208,7 @@ def classify(
     # ready even while the card still carries the stop it was blocked on.
     if ready and pull.get("bucket") == "green" and pushed:
         if pull.get("hold"):
-            return f"{tag} converge READY but held: {pull['hold']}"
+            return f"{tag}{HELD}"
         return f"{tag}{MERGE_READY}"
     if stop == "base-broken":
         return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
