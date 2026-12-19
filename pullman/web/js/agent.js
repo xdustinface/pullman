@@ -2108,14 +2108,16 @@ function agentRelease() {
 }
 
 /* Scrolls to the history's end, or to the first line of its last report when that is too long to
-   show whole. While a turn runs or waits on the reader, the end is what counts. */
+   show whole and follows the reader's last message. While a turn runs or waits on the reader, the
+   end is what counts. */
 function agentShowLatest() {
   const tx = el("agv-tx");
   if (!tx) return;
   tx.scrollTop = tx.scrollHeight;
   if (AGENT_BUSY.has(AGENT_VIEW.m.state)) return;
-  const row = [...tx.querySelectorAll(".agrow.rep")].findLast(r => !r.closest(".agturn"));
-  const above = row ? agentJumpOff()(row) - AGENT_REPORT_LEAD : 0;
+  const last = [...tx.querySelectorAll(".agrow.rep, .um[data-msg]")].findLast(r => !r.closest(".agturn"));
+  if (!last || !last.matches(".agrow.rep")) return;
+  const above = agentJumpOff()(last) - AGENT_REPORT_LEAD;
   if (above < 0) tx.scrollTop += above;
 }
 

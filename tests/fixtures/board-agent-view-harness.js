@@ -700,7 +700,8 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
   const tx = el("agv-tx"), find = tx.querySelectorAll, rect = tx.getBoundingClientRect, was = tx.scrollTop, height = tx.scrollHeight;
   let scrolled = 0;
   const landed = [];
-  const fake = (msg, y) => ({ dataset: { msg }, closest: sel => (msg === "inner" ? {} : null), getBoundingClientRect: () => ({ top: y - scrolled }),
+  const fake = (msg, y) => ({ dataset: { msg }, closest: sel => (msg === "inner" ? {} : null),
+    matches: sel => sel === (["rep", "inner"].includes(msg) ? ".agrow.rep" : ".um[data-msg]"), getBoundingClientRect: () => ({ top: y - scrolled }),
     classList: { remove() {}, add: name => landed.push(`${msg}:${name}`) }, offsetWidth: 0 });
   const laid = [fake("uy1", 100), fake("inner", 150), fake("um", 400), fake("uy2", 700), fake("uy3", 900)];
   tx.querySelectorAll = () => laid;
@@ -773,8 +774,9 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
   delete marks.contains;
   delete rail.contains;
   // A row of the history `y` down, whose top the view's edge cuts off at the history's end or not.
-  const opens = (y, state, inner) => {
-    tx.querySelectorAll = () => [fake("other", 50), fake("rep", y), ...(inner ? [fake("inner", 4990)] : [])];
+  const opens = (y, state, ...after) => {
+    const rows = [fake("uy1", 50), fake("rep", y), ...after];
+    tx.querySelectorAll = sel => rows.filter(r => sel.split(", ").some(r.matches));
     Object.defineProperty(tx, "scrollTop", { configurable: true, get: () => scrolled, set: top => { scrolled = Math.min(top, 4400); } });
     AGENT_VIEW.m.state = state;
     agentShowLatest();
@@ -782,8 +784,9 @@ check("the rail carries no inline handler", !/\son\w+=/.test(jump()), jump());
   };
   const stood = AGENT_VIEW.m.state, lead = AGENT_JUMP_TOP + AGENT_REPORT_LEAD;
   check("a session opens at the first line of a last report too long to show whole, past a copy inside a turn's card",
-    opens(3000, "idle") === 3000 - lead && opens(3000, "idle", true) === 3000 - lead, scrolled);
+    opens(3000, "idle") === 3000 - lead && opens(3000, "idle", fake("inner", 4990)) === 3000 - lead, scrolled);
   check("it opens at its end when the report fits, or while a turn runs", opens(4600, "idle") === 4400 && opens(3000, "working") === 4400, scrolled);
+  check("it opens at its end when your last message came after the report", opens(3000, "idle", fake("uy3", 3500)) === 4400, scrolled);
   AGENT_VIEW.m.state = stood;
   tx.querySelectorAll = find;
   tx.getBoundingClientRect = rect;
