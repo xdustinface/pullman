@@ -704,6 +704,8 @@ function leaveView(hash) {
   const at = location.hash.slice(1);
   const under = viewsUnder().filter(h => viewId(h) !== viewId(hash));
   if (viewId(at) !== viewId(hash)) { setViewHash(at, under); return; }
+  // Before the view under it opens, which can wait on an answer of its own.
+  BOARD_OPEN++;
   const shown = h => viewId(h) === viewId(shownHash());
   let back = under.pop();
   while (back && !shown(back) && sessionEnded(back)) back = under.pop();
@@ -716,6 +718,7 @@ function leaveView(hash) {
 function showBoard() {
   showMachine(false);
   if (!shownHash()) return;
+  BOARD_OPEN++;
   hideSettings();
   el("runner").hidden = true;
   hideIssue();

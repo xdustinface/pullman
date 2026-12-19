@@ -196,6 +196,14 @@ JS
   showDeck("work");
   answer(); await late;
   check("returning to Work while Ask starts keeps Work in front", now(), " #worktab");
+  for (const [how, leave] of [["closing the open view", closeRunner], ["the open repo tab", showBoard]]) {
+    asking = new Promise(r => { answer = r; });
+    openRunner();
+    const pending = openAsk(false);
+    leave();
+    answer(); await pending;
+    check(`so does ${how}`, now(), " #worktab");
+  }
   await settle(); mounted.length = 0;
   openPRView(2); openPRView(3); await settle();
   check("a late answer for a view already left does nothing", mounted.join(), "none for 3");
