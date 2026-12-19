@@ -406,6 +406,8 @@ class PromptField extends HTMLElement {
 
   /* Keeps the field to plain text and chips. */
   beforeInput(ev) {
+    // Where an undo of this edit puts the caret back.
+    if (this.now) this.now.caret = this.selectionStart;
     if (/^(?:format|history|insertFromDrop$|insertParagraph$|insertLineBreak$)/.test(ev.inputType)) ev.preventDefault();
     // WebKit asks once for each of its own steps, and all of them are one press here.
     if (/^history/.test(ev.inputType) && !this.stepped) {
