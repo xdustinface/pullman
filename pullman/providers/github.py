@@ -1552,7 +1552,7 @@ def _graphql(query: str, **variables: object) -> dict:
 
 
 def approvals(repo: str, numbers: list[int]) -> dict[int, dict[str, str]]:
-    """Latest submitted approval per login and PR, keyed to the commit reviewed.
+    """Standing approval per login and PR, keyed to the commit reviewed.
 
     Batch the board's requests. Unlike gh pr list --json reviews, GraphQL tells
     a bot apart from a user with the same login. Read every page in order.
@@ -1580,7 +1580,9 @@ def approvals(repo: str, numbers: list[int]) -> dict[int, dict[str, str]]:
                 page = data[f"p{n}"]["reviews"]
                 for review in page["nodes"]:
                     author = review["author"]
-                    if not author or review["state"] == "PENDING":
+                    # GitHub records thread replies as COMMENTED reviews, including
+                    # replies an app posts to mark findings fixed after approval.
+                    if not author or review["state"] not in STANDING:
                         continue
                     login = author["login"].lower()
                     if author["__typename"] == "Bot":

@@ -119,8 +119,14 @@ for change, ready in [
     assert snapshot.is_ready(replace(card, bucket="green"), replace(settings, github=only)) == ready, change
     assert bool(card.merge_blockers) != ready, change
 
-for last in ["DISMISSED", "COMMENTED", "CHANGES_REQUESTED"]:
-    write(pr, [[bot], [dict(bot, state=last)]])
+# GitHub records each reply that the app posts after approving as a review.
+reply = dict(bot, state="COMMENTED")
+write(pr, [[bot], [reply] * 4])
+assert not blocked() and hold() is None
+write(pr, [[reply]])
+assert blocked() and hold()
+for last in ["DISMISSED", "CHANGES_REQUESTED"]:
+    write(pr, [[bot], [dict(bot, state=last), reply]])
     assert blocked(), last
     assert "reviewer[bot]" in hold()
 for other in [dict(bot, commit={"oid": "b"*40}), dict(bot, author={"login": "reviewer", "__typename":"User"})]:
