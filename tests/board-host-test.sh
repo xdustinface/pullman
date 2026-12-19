@@ -988,7 +988,7 @@ from pullman import features, server, settings, state
 
 root = state.state_root()
 own = {
-    "acme": '{"mode": "night", "model":  "opus", "palette": "moss"}',
+    "acme": '{"mode": "night", "model":  "opus", "palette": "heather"}',
     "gizmo": '{"model": "haiku", "session_view": "agent", "prompts": "off"}',
 }
 for n, (name, text) in enumerate(own.items()):
@@ -1051,7 +1051,7 @@ PY
 expect "before night opus ()" "before any host ran, a board goes by its own file"
 expect "made {'model': 'haiku', 'session_view': 'agent', 'moved': {'mode': {'from': None, 'others': {'acme': 'night'}}, 'model': {'from': 'gizmo', 'others': {'acme': 'opus'}}, 'session_view': {'from': 'gizmo', 'others': {}}}}" \
     "the host takes each shared setting from the board saved last, and the mode only when all agree"
-expect "taken system haiku agent moss None" "a running board goes by them at once, and keeps its own theme and prompts"
+expect "taken system haiku agent heather None" "a running board goes by them at once, and keeps its own theme and prompts"
 expect "look window.BOARD_THEME = {\"mode\": \"system\"};" "the host's own pages take the shared mode"
 expect "saved 200 window.BOARD_THEME = {\"mode\": \"night\"};" "a save through a board reaches them too"
 expect "host gone night sonnet sonnet" "once the host stopped, the boards still share the file"

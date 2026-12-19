@@ -40,6 +40,7 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   HOST_BOARDS = STATE.host_boards;
   for (const [name, read] of Object.entries(STATE.host_repos)) REPO_READS.set(name, { ...read, tags: { state: "tag" } });
   STATE.settings.model = "opus";
+  STATE.project.accent = { day: "#2659b8", night: "#79aaf2" };
 
   openSettings("agents");
   const order = ["This machine", ">Agents<", ">Sessions<", ">Build lanes<", ">Accounts<", ">Appearance<", ">Shortcuts<",
@@ -66,20 +67,20 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   check("this repo's page holds its theme, colour, prompts, Work tab and coordinator",
     SETTINGS_SECTION === "repo/rocket" && ["Theme", "Project colour", "Permission prompts", "Work columns", "Work categories",
       "Claude files new cards", "Coordinator merges"].every(w => pane().includes(`>${w}<`)), SETTINGS_SECTION);
-  await pick("palette", "moss");
-  check("and saves with its own board", saved() === '[["/b/rocket/api/settings",{"palette":"moss"}]]', null);
+  await pick("palette", "heather");
+  check("and saves with its own board", saved() === '[["/b/rocket/api/settings",{"palette":"heather"}]]', null);
   check("without touching another repo's", REPO_READS.get("cursors").state.settings.palette === "nord", null);
 
   openSettings("repo/cursors");
   check("another repo's page shows that repo's values",
     picked("cursors/palette", "nord") && picked("cursors/prompts", "off") && picked("cursors/coordinator_merge", "off")
       && pane().includes("no Work categories yet") && !pane().includes("Claude files new cards"), null);
-  check("the repo on screen keeps its own theme", settingsNow().palette === "moss", settingsNow().palette);
-  await pick("cursors/palette", "fern");
-  check("a change there goes to that repo's board", saved() === '[["/b/cursors/api/settings",{"palette":"fern"}]]', null);
+  check("the repo on screen keeps its own theme", settingsNow().palette === "heather", settingsNow().palette);
+  await pick("cursors/palette", "umber");
+  check("a change there goes to that repo's board", saved() === '[["/b/cursors/api/settings",{"palette":"umber"}]]', null);
   check("and shows at once, before that repo is read again",
-    picked("cursors/palette", "fern") && settingsNow().palette === "moss", null);
-  check("its Undo puts that repo's old theme back", toasts.at(-1).message === "cursors uses the Fern theme", toasts.at(-1));
+    picked("cursors/palette", "umber") && settingsNow().palette === "heather", null);
+  check("its Undo puts that repo's old theme back", toasts.at(-1).message === "cursors uses the Umber theme", toasts.at(-1));
   toasts.at(-1).undo();
   await settle();
   check("on the same board", saved() === '[["/b/cursors/api/settings",{"palette":"nord"}]]', null);
