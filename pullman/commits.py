@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import collections
 import re
+import secrets
 from pathlib import Path
 
 from .providers import run
@@ -14,7 +15,9 @@ HISTORY_LIMIT = 100
 PATHS_MAX = 200
 SHA = re.compile(r"[0-9a-f]{40}")
 
-_RECORD, _FIELD = "\x1e", "\x1f"
+# A commit message can hold any byte except NUL, so the separators cannot be guessable.
+_MARK = secrets.token_hex(8)
+_RECORD, _FIELD = f"\x1e{_MARK}", f"\x1f{_MARK}"
 # The author's name only, never an email address.
 _LOG_FORMAT = f"--format={_RECORD}%H{_FIELD}%P{_FIELD}%ct{_FIELD}%aN{_FIELD}%s{_FIELD}%b{_FIELD}"
 # The user's git config must not change what a diff looks like.

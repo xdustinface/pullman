@@ -153,10 +153,10 @@ function commitRow(c, gh, pr) {
     ? `<span class="cmmerge">${pvIcon(COMMIT_ICONS.merge)}${esc(mergeSource(c, pr))}</span>`
     : `${areas.slice(0, 3).join("")}${areas.length > 3 ? `<span class="t-faint">+${areas.length - 3}</span>` : ""}<span class="sp"></span>`
       + `<span class="t-faint">${countWord(c.files, "file")}</span>${diffStat(c)}`;
-  return `<button class="cmit${on ? " on" : ""}${COMMITS_UI.seen.has(c.sha) ? " seen" : ""}" data-cm="pick" data-sha="${c.sha}" aria-current="${on}">`
+  return `<button class="cmit${on ? " on" : ""}${COMMITS_UI.seen.has(c.sha) ? " seen" : ""}" data-cm="pick" data-sha="${esc(c.sha)}" aria-current="${on}">`
     + `<b>${commitInline(commitTitle(c.subject).title)}</b>`
     + `<span class="cmby">${pvAvatar(who, false, "xs")}<span class="nm">${esc(who)}</span><i>·</i><span>${c.ts == null ? "" : fmtClock(c.ts)}</span>`
-    + `<span class="sp"></span>${state}<span class="mono cmhash">${c.sha.slice(0, 7)}</span></span>`
+    + `<span class="sp"></span>${state}<span class="mono cmhash">${esc(c.sha.slice(0, 7))}</span></span>`
     + `<span class="cmft">${foot}</span></button>`;
 }
 
@@ -218,7 +218,7 @@ function commitCard(c, gh, pr, at, shown) {
     <h2>${commitInline(t.title)}</h2>
     <div class="cmbyl">${pvAvatar(who, false, "sm")}<b>${esc(who)}</b>${c.ts == null ? "" : `<span>committed ${ageSpan(c.ts, "", true)} ago</span>
       <span class="t-faint">${esc(commitDay(c.ts))} ${fmtClock(c.ts)}</span>`}
-      <button class="pvsha mono" data-cm="copy" data-sha="${c.sha}" title="Copy the commit's hash">${c.sha.slice(0, 7)}${pvIcon(COMMIT_ICONS.copy)}</button>
+      <button class="pvsha mono" data-cm="copy" data-sha="${esc(c.sha)}" title="Copy the commit's hash">${esc(c.sha.slice(0, 7))}${pvIcon(COMMIT_ICONS.copy)}</button>
       ${checks}${c.unpushed ? `<span class="chip warn">not pushed</span>` : ""}</div>
     <div class="cmprose">${note}${commitProse(c.body) || (c.merge ? "" : `<p class="none">This commit has only a title.</p>`)}</div>
     ${commitIndex(c)}</div>`;

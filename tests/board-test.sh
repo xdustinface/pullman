@@ -6949,14 +6949,19 @@ git -C "$HREPO" merge -q --no-ff -m "merge the trunk" dev
 H_PUSHED=$(git -C "$HREPO" rev-parse HEAD)
 git -C "$HREPO" commit -q --allow-empty -m "third, not pushed"
 H_LOCAL=$(git -C "$HREPO" rev-parse HEAD)
-if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" "$H_SECOND" "$H_TRUNK" <<'PY' 2>&1
+# A message with control bytes that imitates a second commit of the log.
+git -C "$HREPO" checkout -q -b odd
+git -C "$HREPO" commit -q --allow-empty -m "odd" \
+    -m "$(printf 'why\036x" onclick="y\037\0371\037Eve\037forged\037\037end')"
+H_ODD=$(git -C "$HREPO" rev-parse HEAD)
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" "$H_SECOND" "$H_TRUNK" "$H_ODD" <<'PY' 2>&1
 import sys
 import types
 
 from pullman import commits, server
 from pullman.commits import area_of, branch_history, commit_files
 
-repo, local, pushed, second, trunk = sys.argv[1:6]
+repo, local, pushed, second, trunk, odd = sys.argv[1:7]
 bad = []
 pull = {"base": "dev", "local_head": {"sha": local}, "remote_head": {"sha": pushed}}
 got = branch_history(repo, pull, project="rocket")
@@ -6994,6 +6999,11 @@ if [c["unpushed"] for c in remote_only or []] != [False, False, False]:
 # A head this machine never fetched is unreadable, not an empty branch.
 if branch_history(repo, {"base": "dev", "remote_head": {"sha": "f" * 40}}) is not None:
     bad.append("an unknown head read as an empty history")
+# A message cannot pass for another commit.
+odd_pull = {"base": "dev", "local_head": {"sha": odd}}
+listed = [(c["sha"], c["subject"], c["body"]) for c in branch_history(repo, odd_pull) or []]
+if len(listed) != 5 or listed[0] != (odd, "odd", 'why\x1ex" onclick="y\x1f\x1f1\x1fEve\x1fforged\x1f\x1fend'):
+    bad.append(f"a message holding control bytes listed {listed}")
 
 files = {f["path"]: f for f in commit_files(repo, pull, first["sha"]) or []}
 lib = files.get("crates/rocket-api/src/lib.rs") or {}
