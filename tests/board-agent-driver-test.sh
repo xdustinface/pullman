@@ -1866,7 +1866,7 @@ print("ok")'
 
 probe "the board streams a session's history then its live events, runs each command and a move through its route, and the card waits on the driver's state" '
 import http.client, threading, types
-from pullman import attention, drivers, server, sessions, workflow, workflow_poll
+from pullman import attention, drivers, server, sessions, work_stage, workflow, workflow_poll
 sessions.adopt("rocket")
 pulls = [{"number": n, "head_sha": "abc", "branch": "b" + str(n), "state": "OPEN"} for n in (2, 3)]
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="rocket", repo_root=WORK), features={}, accounts=None, forget_sessions=lambda: None, forget_snapshot=lambda: None,
@@ -2015,9 +2015,17 @@ if WORKER not in (held := json.loads(drivers.lost_path().read_text())):
 work.now = "working"
 if (told := workflow_poll.poll(httpd)["work_lost"]) != {"aaaaaaaaaaaa": "why"}:
     raise SystemExit("the page is told it lost " + repr(told))
+# The stamp says a plan waits, but only a session that stopped waits on a person.
 del pulls[2:]
-board.snapshot = lambda: {"pulls": pulls, "todos": [], "worktrees": []}
 board.opened_prs = lambda: {}
+stamp = work_stage.stamp_path(workflow.directory(), "1a2b3c4d5e6f")
+stamp.parent.mkdir(parents=True, exist_ok=True)
+stamp.write_text(json.dumps({"phase": "awaiting-approval", "stop": None, "branch": None, "owner_pid": os.getpid(), "at": time.time()}))
+for now, want in (("working", {}), ("idle", {"1a2b3c4d5e6f": {"plan": True}}), ("working", {})):
+    work.now = now
+    if (told := workflow_poll.poll(httpd)["work_waits"]) != want:
+        raise SystemExit("a stamped plan of a session that is " + now + " reads " + repr(told))
+board.snapshot = lambda: {"pulls": pulls, "todos": [], "worktrees": []}
 stub.now = "waiting_input"
 if not card("3").get("attention") or not card("3").get("choosing"):
     raise SystemExit("a session waiting on an answer leaves its card " + repr(card("3")))
