@@ -1540,10 +1540,15 @@ function mountAgentView(host, opts) {
   rail.addEventListener("focusout", leave);
   mountUpnext(AGENT_VIEW);
   agentWatchStatus(AGENT_VIEW);
+  if (opts.session && opts.session === sessionNames().ask) {
+    AGENT_VIEW.askPane = new AskPane(el("ask-log"), false);
+    ASK_FOCUS = null;
+  }
   agentEvents(opts.events || []);
   agentFitComposer();
   const box = el("agv-in");
-  if (caretFreeFor(host) && focusComposer()) box.setSelectionRange(box.value.length, box.value.length);
+  if (AGENT_VIEW.askPane && !AGENT_VIEW.askPane.host.hidden) AGENT_VIEW.askPane.field.focus();
+  else if (caretFreeFor(host) && focusComposer()) box.setSelectionRange(box.value.length, box.value.length);
 }
 
 /* Sizes a text box to its text, up to `limit` pixels. Past that it scrolls. */
@@ -1578,6 +1583,11 @@ function focusComposer() {
 function closeAgentView() {
   agentUnfollow();
   if (!AGENT_VIEW) return;
+  if (AGENT_VIEW.askPane) {
+    el("ask-log").hidden = el("ask-return").hidden = true;
+    el("ask-log").onclick = el("ask-log").onkeydown = null;
+    el("ask-log").innerHTML = "";
+  }
   if (AGENT_VIEW.statusWatch) AGENT_VIEW.statusWatch.disconnect();
   AGENT_VIEW.host.removeEventListener("click", agentClick);
   AGENT_VIEW.host.removeEventListener("keydown", agentFieldKey);
@@ -1606,7 +1616,8 @@ function agentCanBackground(v) {
 /* Whether the view is mounted and in front, so its keys may answer. */
 function agentViewLive() {
   // On another tab the view is out of sight, so its keys must not answer or interrupt.
-  return !!AGENT_VIEW && AGENT_VIEW.pr === PRVIEW && frontView() === "prview" && PR_TAB === "session";
+  return !!AGENT_VIEW && (!AGENT_VIEW.askPane || AGENT_VIEW.askPane.host.hidden)
+    && AGENT_VIEW.pr === PRVIEW && frontView() === "prview" && PR_TAB === "session";
 }
 
 /* Drops one message `text` from those the view holds as queued. Returns whether it held one. */
@@ -1674,6 +1685,7 @@ function agentPinned(box, draw, hold, still) {
 function agentRender(hold) {
   const v = AGENT_VIEW;
   if (!v) return;
+  renderAskLog(v);
   // A question's own answer keeps its focus and caret across a redraw.
   const active = document.activeElement;
   const own = active && active.dataset && active.dataset.agown != null ? active : null;
@@ -1957,6 +1969,7 @@ function mountAgentSession(session) {
   const info = AGENT_SESSIONS[session] || {};
   const model = info.model === info.agent ? "" : info.model || "";
   mountAgentView(host, { session, agent: info.agent, model, mode: info.mode,
+    events: FIXTURE && session === sessionNames().ask ? ASK_FIXTURE : [],
     models: agentModels(info.agent, info.model) });
   labelViewSwitch();
   agentFollow(AGENT_VIEW);
@@ -2093,26 +2106,28 @@ async function agentSwitch(key, value, command) {
   if (AGENT_VIEW === v) el(`agv-${key}`).value = v[key] || "";
 }
 
+async function postAgentCommand(session, command) {
+  const res = await fetch(`${API}agent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session, ...command }),
+  }).catch(err => { throw new Error(`the board could not reach the session: ${err}`); });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.ok) throw new Error(body.error || `the session refused ${command.command} (${res.status})`);
+}
+
 /* Sends one contract command to the session's driver. Its effect arrives as events.
    Returns whether the session took it. */
 async function agentCommand(command) {
   const v = AGENT_VIEW;
   if (!v) return false;
   if (FIXTURE) { agentEvents(agentFixtureReply(v, command)); return true; }
-  let said;
   try {
-    const res = await fetch(`${API}agent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(Object.assign({ session: v.session }, command)),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) return true;
-    said = body.error || `the session refused ${command.command} (${res.status})`;
+    await postAgentCommand(v.session, command);
+    return true;
   } catch (err) {
-    said = `the board could not reach the session: ${err}`;
+    toast(err.message, null, true);
   }
-  toast(said, null, true);
   // A message the agent never took leaves the queue above the composer, or the turn.
   const unheld = command.command === "steer" && agentUnhold(v, command.text);
   const unsent = command.command === "send" && v.sent && v.sent.text === command.text;

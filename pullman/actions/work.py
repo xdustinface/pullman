@@ -312,13 +312,18 @@ def start_trunk_red_lead(repo_root: Path, prompt: str, engine: object | None = N
 
 
 def start_ask(
-    repo_root: Path, fresh: bool = False, engine: object | None = None, drivers=None
+    repo_root: Path,
+    fresh: bool = False,
+    engine: object | None = None,
+    drivers=None,
+    *,
+    question_log: bool = False,
 ) -> ActionResult:
     """Opens the ask session in the main checkout, starting it when it is not running.
 
     One conversation is resumed for every question. `fresh` replaces it, and the
     old one stays recorded as superseded. A running ask stays in the view it runs in,
-    and a new one starts in the view Settings chose.
+    and the question log requests a driver for new conversations.
     """
     engine = engine if engine is not None else backends.current()
     name = sessions.fixed_name(sessions.ASK_KIND)
@@ -326,7 +331,7 @@ def start_ask(
         raise ActionError("the ask session is restarting, try again shortly", 409)
     home = todos.main_checkout(repo_root)
     brief = _brief(sessions.ASK_KIND)
-    driven = opens_in_driver(name, fresh, engine, drivers)
+    driven = opens_in_driver(name, fresh, engine, drivers, question_log=question_log)
     try:
         if driven:
             started = fresh or drivers.running(name) is None

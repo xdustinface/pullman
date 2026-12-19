@@ -20,6 +20,7 @@ let answer = { ok: true, status: 200, body: { ok: true, result: null } };
 fetch = async (url, opts) => {
   posts.push([url, JSON.parse(opts.body)]);
   const given = answer;
+  if (given instanceof Error) throw given;
   return { ok: given.ok, status: given.status, json: async () => given.body };
 };
 const toasts = [];
@@ -443,4 +444,88 @@ agentEvents = list => { draws++; drawEvents(list); };
   }
   closeTerminal();
   check("closing the session takes the button away", button.hidden, button.hidden);
+
+  // The popup owns a second stream. The mounted PR and its keys stay behind it.
+  const dialog = el("ask-popup");
+  dialog.querySelector = sel => el("quick-" + sel);
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  el("askdim").hidden = el("compose").hidden = true;
+  AUTO_READY = true;
+  const under = PRVIEW;
+  answer = { ok: true, status: 200, body: { ok: true, view: "agent", session: ask, agent: "claude" } };
+  await openQuickAsk();
+  const quick = QUICK_ASK;
+  let stream = streams.at(-1);
+  check("the popup opens the question log without navigating", dialog.open && PRVIEW === under
+    && posts.at(-1)[1].question_log && stream.url.includes("session=" + ask), posts.at(-1));
+  const q = E("message", { role: "user", item: "question", turn: "turn", text: "My question" });
+  deliver(stream, q, q, E("message", { role: "assistant", item: "reply", turn: "turn", text: "My answer" }),
+    E("turn.end", { turn: "turn", status: "completed" }));
+  await later(60);
+  check("overlapping history appears once in Quick Ask", quick.rows.length === 1 && quick.rows[0].answer === "My answer", quick.rows);
+  const held = quick.events.at(-1), count = streams.length;
+  pauseSessionStream();
+  check("a page out of sight closes the popup's stream", stream.readyState === 2 && dialog.open, stream.readyState);
+  resumeSessionStream();
+  stream = streams.at(-1);
+  deliver(stream, held);
+  await later(60);
+  check("the popup resumes from its last event without repeating a question", streams.length === count + 1
+    && stream.url === `/api/agent?session=${ask}&after=${held.seq}` && quick.rows.length === 1, [stream.url, quick.rows]);
+  stream.readyState = 2;
+  stream.onerror();
+  check("a popup stream the browser gave up on says it is reconnecting", quick.loading
+    && quick.notice.textContent === "Reconnecting…", quick.notice.textContent);
+  await later(AGENT_RETRY_MS + 100);
+  stream = streams.at(-1);
+  check("the popup opens that stream again after its last event", streams.length === count + 2
+    && stream.url === `/api/agent?session=${ask}&after=${held.seq}` && !quick.loading
+    && quick.notice.textContent !== "Reconnecting…", [streams.length - count, stream.url, quick.notice.textContent]);
+  quick.field.value = "One more";
+  quick.field.oninput();
+  answer = { ok: false, status: 409, body: { error: "Refused" } };
+  await quick.send();
+  check("a refused send leaves the question ready to retry", quick.field.value === "One more"
+    && quick.notice.textContent === "Refused", quick.notice.textContent);
+  answer = new TypeError("Failed to fetch");
+  await quick.send();
+  check("a send that never arrives says the session could not be reached", quick.field.value === "One more"
+    && quick.notice.textContent === "the board could not reach the session: TypeError: Failed to fetch", quick.notice.textContent);
+  answer = { ok: true, status: 200, body: { ok: true } };
+  await quick.send();
+  check("the retry sends only to Ask", posts.at(-1)[1].session === ask && posts.at(-1)[1].text === "One more"
+    && quick.field.value === "", posts.at(-1));
+  closeInnermostView(true);
+  check("closing the popup releases only its stream", !dialog.open && !QUICK_ASK && stream.readyState === 2
+    && PRVIEW === under, PRVIEW);
+  answer = { ok: true, status: 200, body: { ok: true, view: "agent", session: ask, agent: "claude" } };
+  await openQuickAsk();
+  stream = streams.at(-1);
+  stream.readyState = 2;
+  stream.onerror();
+  const reopened = streams.length;
+  closeQuickAsk();
+  await later(AGENT_RETRY_MS + 100);
+  check("a popup closed before the retry opens no stream", !QUICK_ASK && streams.length === reopened, streams.length - reopened);
+
+  const log = el("ask-log");
+  log.querySelector = sel => el("log-" + sel);
+  PRVIEW = "work:" + ask;
+  mountAgentSession(ask);
+  const active = streams.at(-1);
+  deliver(active, E("approval.request", { request: "allow", kind: "command", turn: "t42",
+    item: "cmd", title: "Build", choices: ["accept", "decline"] }));
+  await later(10);
+  check("a pending request shows the full session", log.hidden && agentViewLive(), log.hidden);
+  deliver(active, E("approval.resolved", { request: "allow", decision: "decline" }));
+  await later(10);
+  check("the log returns after the answer", !log.hidden && !agentViewLive(), log.hidden);
+  const before = posts.length;
+  await AGENT_VIEW.askPane.act("work", { question: "My question", answer: "My answer" });
+  check("the handoff only opens an editable new work prompt", !el("compose").hidden
+    && el("todo-prompt").value.includes("My answer") && posts.length === before, el("todo-prompt").value);
+  await todoAction("close");
+  check("canceling keeps Ask open and starts nothing", !log.hidden && posts.length === before, posts);
+  closeTerminal();
 })();

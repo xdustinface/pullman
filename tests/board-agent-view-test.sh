@@ -89,4 +89,41 @@ elif printf '%s\n' "$LIVE" | contains '^ok '; then
 else
   fail "the wired agent view's checks did not run: $LIVE"
 fi
+ASK=$(page_js - 2>&1 <<'JS'
+const msg = (turn, item, role, text, phase) => ({ type: "message", turn, item, role, text, phase, at: 100 });
+const log = agentFold([
+  msg("1", "1a", "user", "First idea"),
+  msg("1", "1b", "assistant", "A preliminary note"),
+  msg("1", "1c", "assistant", "Useful answer", "final_answer"),
+  msg("1", "1d", "user", "Second idea"),
+  msg("1", "1e", "assistant", "Other answer"),
+  { type: "turn.end", turn: "1", status: "completed" },
+  msg("2", "2a", "assistant", "Unsolicited"),
+  msg("3", "3a", "user", "<untrusted>"),
+  { type: "turn.end", turn: "3", status: "failed", error: "offline" },
+]);
+const rows = askExchanges(log);
+if (rows.length !== 3 || rows[0].question !== "<untrusted>" || !rows[0].status.includes("offline")) throw Error("wrong history");
+if (rows[1].answer !== "Other answer" || rows[2].answer !== "Useful answer") throw Error("answer crossed a message");
+const prompt = askWorkPrompt(rows[2]);
+if (!prompt.includes("First idea") || !prompt.includes("Useful answer") || /Second|Other|preliminary/.test(prompt)) throw Error(prompt);
+if (askRow(rows[0], true).includes("<untrusted>")) throw Error("unsafe question");
+if (askRow(rows[0], true).includes("Turn into work")) throw Error("offered to send an incomplete answer");
+const [failed, cut, done] = askExchanges(agentFold([
+  msg("4", "4a", "user", "Answered idea"),
+  msg("4", "4b", "assistant", "Full answer", "final_answer"),
+  msg("4", "4c", "user", "Cut off idea"),
+  { type: "turn.end", turn: "4", status: "interrupted" },
+  msg("5", "5a", "user", "Doomed idea"),
+  msg("5", "5b", "assistant", "usage limit reached"),
+  { type: "turn.end", turn: "5", status: "failed", error: "usage limit reached" },
+]));
+if (done.status || !askRow(done, true).includes("Turn into work")) throw Error("an answered question took the turn's status");
+if (cut.answer || cut.status !== "Interrupted.") throw Error("an interrupted question lost its status");
+if (failed.answer || askRow(failed, true).split("usage limit reached").length !== 2) throw Error("an error shows twice");
+console.log("ok");
+JS
+)
+[ "$ASK" = ok ] && pass "Ask pairs each question with its own answer and hands off just that exchange" ||
+  fail "the Ask log mixed questions or handed over the wrong text: $ASK"
 finish

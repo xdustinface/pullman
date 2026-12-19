@@ -437,6 +437,7 @@ const FRONT_VIEWS = [["issueask", "issuedlg"], ["compose", "compose"], ["categor
 
 /* The name of the view in front, or null when only the board shows. */
 function frontView() {
+  if (QUICK_ASK) return "ask-popup";
   const open = FRONT_VIEWS.find(([, id]) => !el(id).hidden);
   return open ? open[0] : null;
 }
@@ -448,6 +449,7 @@ function focusSession() {
   if (isTyping(active) || (active && active.tagName === "SELECT")) return;
   // Focusing a text box drops the page's selection, which the reader may be about to copy.
   if (String(window.getSelection() || "")) return;
+  if (AGENT_VIEW?.askPane && !AGENT_VIEW.askPane.host.hidden) { AGENT_VIEW.askPane.field.focus(); return; }
   if (agentViewLive()) { focusComposer(); return; }
   // `focusTerminal` refuses while a button holds the focus.
   if (TERM && active) active.blur();
@@ -464,7 +466,7 @@ function closeInnermostView(escape) {
     return;
   }
   const close = {
-    issueask: closeIssueAsk, compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
+    "ask-popup": closeQuickAsk, issueask: closeIssueAsk, compose: () => todoAction("close"), trash: () => todoAction("trashclose"),
     category: closeCategory, palette: closePalette, settings: closeSettings,
     runner: closeRunner, issue: closeIssue, prview: escape ? null : closePRView, machine: () => showMachine(false),
   }[front];
@@ -516,7 +518,7 @@ document.addEventListener("keydown", ev => {
   }
   if (shortcutIs("ask", ev)) {
     ev.preventDefault();
-    openAsk(false);
+    openQuickAsk();
     return;
   }
   // Compose works from any view: a thought is often caught while looking at

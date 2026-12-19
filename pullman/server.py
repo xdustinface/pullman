@@ -835,7 +835,10 @@ in <code>{path}</code>.</p></main>
         """Opens the ask session, starting it or a fresh chat in it as asked."""
         drivers = self.server.drivers
         result = start_ask(
-            self.server.board.cfg.repo_root, fresh=bool(payload.get("fresh")), drivers=drivers
+            self.server.board.cfg.repo_root,
+            fresh=bool(payload.get("fresh")),
+            drivers=drivers,
+            question_log=payload.get("question_log") is True,
         )
         self.server.board.forget_sessions()
         name = result.command[0]

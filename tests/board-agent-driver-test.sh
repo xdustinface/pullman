@@ -2839,11 +2839,13 @@ for ended, want in ((False, "bypassPermissions"), (True, None)):
 board.end(name)
 print("ok")'
 
-probe "with the agent view chosen, the ask session runs through a driver with its brief, resumes, starts a fresh chat and moves to a terminal and back, asking first while busy" "$LAUNCH$TERMINALS"'
+probe "the question log starts Ask in a driver even with Terminal chosen, keeps its brief, and respects a move to a terminal" "$LAUNCH$TERMINALS"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
 board = Drivers({"claude": {"timeout": 5}})
 term = Term()
-first = working.start_ask(WORK, engine=term, drivers=board)
+settings.session_view = lambda: "terminal"
+first = working.start_ask(WORK, engine=term, drivers=board, question_log=True)
+settings.session_view = lambda: "agent"
 ask = board.running("rocket-ask")
 cid = workflow.claude_id("ask", "ask")
 args = started()[-1]["argv"]
@@ -2868,7 +2870,7 @@ line = term.lines[-1]
 if board.running("rocket-ask") or f"--resume {now}" not in line or f"--append-system-prompt-file {brief}" not in line or "--name rocket-ask" not in line:
     raise SystemExit("the ask moved to a terminal as " + line)
 moved = len(started())
-working.start_ask(WORK, engine=term, drivers=board)
+working.start_ask(WORK, engine=term, drivers=board, question_log=True)
 if board.running("rocket-ask") or len(started()) != moved or term.lines[-1] != line:
     raise SystemExit("an ask in the terminal was opened in the agent view")
 try:
