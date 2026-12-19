@@ -318,8 +318,8 @@ function takePRSessions(found, askedAt) {
   const shown = openSessionKind(PRVIEW);
   const kind = ["converge", shown].find(k => started.includes(k)) || started[0];
   const attach = kind && (!live.includes(shown) || started.includes(shown));
-  // A selection only delays the attach: the next answer finds these kinds started again.
-  const wait = attach && selectionLive("#pv-term");
+  // A selection or a start card in use only delays the attach: the next answer finds these kinds started again.
+  const wait = attach && (selectionLive("#pv-term") || startCardUsed());
   PRVIEW_LIVE = PRVIEW_LIVE.filter(k => live.includes(k)).concat(wait ? [] : started);
   if (attach && !sessionBoxInUse()) mountTerminal(prSessionName(PRVIEW, kind), true);
   renderPRView();

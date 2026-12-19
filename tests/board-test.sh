@@ -3683,6 +3683,12 @@ const check = (name, got, want) => {
   selectionLive = selection;
   check("and it is attached once the selection is gone", answer(main, { 7: ["converge"] }), `${converge} converge`);
   answer(main, {});
+  const cardUsed = startCardUsed;
+  startCardUsed = () => true;
+  check("nor over a start card with text in it", answer(null, { 7: ["converge"] }), "null ");
+  startCardUsed = cardUsed;
+  check("and it is attached once the card is cleared", answer(null, { 7: ["converge"] }), `${converge} converge`);
+  answer(main, {});
   AGENT_VIEW = { session: main };
   agentRenderHost = () => {};
   agentDrafts = () => ({ [main]: "half a message" });
