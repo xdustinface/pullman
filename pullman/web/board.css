@@ -817,7 +817,7 @@ button { font: inherit; color: inherit; }
 .deck.hosted .ident { display: none; }
 .sysbar #ident-meta { flex: none; color: var(--mut); font-size: 12px; max-width: 12vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sysbar .link { border: none; padding-inline: 8px; }
-.sysbar .repotabs { flex-shrink: 1; overflow-x: auto; scrollbar-width: thin; }
+.sysbar .repotabs { flex-shrink: 1; overflow-x: auto; scrollbar-width: thin; padding: 2px; }
 .band .trunkred { order: 1; max-width: 100%; white-space: normal; margin: 6px 0; }
 #todobtn { margin-left: auto; height: 32px; font-size: 13px; border-radius: 8px; white-space: nowrap; }
 .band :is(.mtabs, #todobtn) svg { width: 16px; height: 16px; fill: none; stroke: currentColor;
