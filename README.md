@@ -28,7 +28,8 @@ Each repository gets its own board. If you work across several, **Needs you** ca
 <p align="center">
   <em>From the merge queue to the code behind paginated search.</em><br>
   <a href="assets/board.png">View a still image</a> ·
-  <a href="#try-the-demo">Try the demo locally</a>
+  <a href="#try-the-demo">Try the demo locally</a> ·
+  <a href="website/README.md">Website preview</a>
 </p>
 
 ## Quick start

@@ -1,4 +1,4 @@
-- 2026-12-19, `design-variations/pullman-website/`, six public landing pages for Pullman. The brief was “neat and professional with a wow effect”. No choice or rejection yet. I recommend Switchyard for the way its lines bring two agents to one queue, followed by Workbench’s tour for visitors who want to see the board before installing.
+- 2026-12-19, `design-variations/pullman-website/`, six public landing pages for Pullman. The brief was “neat and professional with a wow effect”. On December 20 the owner liked the direction of 1, Switchyard, and asked for a full site. No reasons were given for leaving the other five aside. I recommend Switchyard for the way its lines bring two agents to one queue, followed by Workbench’s tour for visitors who want to see the board before installing.
 
 | Concept | What visitors can do | Trade-off |
 | --- | --- | --- |
