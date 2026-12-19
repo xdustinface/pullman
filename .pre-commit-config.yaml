@@ -15,7 +15,7 @@ repos:
         args: [-x, --severity=warning]
         exclude: ^pullman/shell/
 
-  # The suite starts real boards and takes minutes, so it runs on push.
+  # Keep pushes fast. GitHub runs the strict suite on each supported Python version.
   - repo: local
     hooks:
       - id: changelog
@@ -31,4 +31,4 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-push]
+        stages: [manual]

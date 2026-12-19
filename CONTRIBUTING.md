@@ -79,13 +79,13 @@ pytest tests                           # the same scripts as pytest cases
 pytest tests -k routes                 # select by name
 ```
 
-A missing tool, such as `node`, `zmx` or `codex`, makes a check skip. `PULLMAN_TEST_STRICT=1` turns every skip into a failure, and CI runs that way. `pytest tests` and the pre-push hook always run strict, so they pass only with node, zmx and Codex installed. `bash tests/run.sh` without `PULLMAN_TEST_STRICT` is the only run that skips a missing tool.
+A missing tool such as `node`, `zmx` or `codex` makes a check skip. `PULLMAN_TEST_STRICT=1` turns a skip into a failure. GitHub runs the full strict suite on pull requests and pushes to main. To do the same locally, use `pytest tests` or `pre-commit run tests --all-files --hook-stage manual`.
 
-The whole suite loads a machine heavily, so `bash tests/run.sh` with no script named takes one of three slots shared by every worktree of the clone. A fourth whole-suite run, such as another worktree's push, waits and says whose runs it waits for. A killed run frees its slot at once. `SLOTS` in `tests/suite_lock.py` sets the number.
+The whole suite loads a machine heavily, so `bash tests/run.sh` with no script named takes one of three slots shared by every worktree of the clone. A fourth whole-suite run waits and says whose runs it waits for. A killed run frees its slot at once. `SLOTS` in `tests/suite_lock.py` sets the number.
 
-When `pullman-lane` is built, in this worktree's or the main checkout's `pullman/host/target/release`, or named by `PULLMAN_LANE_BINARY`, a whole-suite run first queues for a lane of the machine's `test` pool with [`pullman lane run --supersede`](docs/configuration.md#running-a-command-in-a-lane-pullman-lane), and takes a slot inside it. A waiting run then leaves the queue with exit 71 when a newer run of the same worktree arrives, or when the worktree's `HEAD` moves, which stops that push. `tests/run.sh` never compiles `pullman-lane`, and says on its first line which of the two the suite runs through. `pullman host` or `pullman lane status` in the main checkout builds it.
+When `pullman-lane` is built, in this worktree's or the main checkout's `pullman/host/target/release`, or named by `PULLMAN_LANE_BINARY`, a whole-suite run first queues for a lane of the machine's `test` pool with [`pullman lane run --supersede`](docs/configuration.md#running-a-command-in-a-lane-pullman-lane), and takes a slot inside it. A waiting run then leaves the queue with exit 71 when a newer run of the same worktree arrives, or when the worktree's `HEAD` moves, which stops that run. `tests/run.sh` never compiles `pullman-lane`, and says on its first line which of the two the suite runs through. `pullman host` or `pullman lane status` in the main checkout builds it.
 
-A whole strict run that passes on a clean worktree records its tree. A later whole-suite run of the same tree, in any worktree of the clone, skips itself and names the earlier run, so a review's last check and the push after it run the suite once. A tree with uncommitted or untracked changes always runs. `PULLMAN_TEST_FORCE=1` runs it anyway.
+A whole strict run that passes on a clean worktree records its tree. A later whole-suite run of the same tree, in any worktree of the clone, skips itself and names the earlier run, so a repeated check of the same commit can reuse the result. A tree with uncommitted or untracked changes always runs. `PULLMAN_TEST_FORCE=1` runs it anyway.
 
 ### Checking for private names
 
@@ -102,7 +102,7 @@ Without `LEAK_DENYLIST` the test exercises the check on fictional data only. The
 
 ## Lint
 
-pre-commit runs `ruff check`, `ruff format --check` and `shellcheck` on each commit, and the whole test suite on push. Run everything CI runs before you open a pull request:
+pre-commit runs `ruff check`, `ruff format --check` and `shellcheck` on commit and push. Pushes also check the changelog. Run the fast checks across the whole tree before your last commit and test the code you changed locally.
 
 ```sh
 pre-commit run --all-files --hook-stage pre-push
