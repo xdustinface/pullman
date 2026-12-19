@@ -17,7 +17,7 @@ HARNESS='
 import contextlib, io, json, os, pathlib, tempfile
 import pullman.actions.claude as launching
 from pullman import agents, conversations, efforts, sessions, settings, state, todos
-from pullman.actions import claude_levels, work
+from pullman.actions import claude_levels, titles, work
 from pullman.actions.common import ActionError
 from pullman.actions.preferences import settings_action
 from pullman.config import ClaudeConfig, CodexConfig
@@ -156,6 +156,7 @@ print("ok")'
 section "cards"
 
 probe "a card keeps the level its model takes through an edit and the list of deleted cards" '
+titles.request = lambda item: None
 card = work.todo_action(tree, {"action": "add", "prompt": "Fix it", "model": "opus", "effort": "max"})
 item = todos.load()[0]
 same((item["model"], item["effort"]), ("opus", "max"), "added")
