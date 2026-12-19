@@ -673,6 +673,13 @@ function viewId(hash) {
   return hash.replace(/^(runner|settings)=.*/, "$1").replace(/\/.*/, "");
 }
 
+/* The tab of the board tool a view-hash names: "runner", "ask" or "coord". "" for any other view. */
+function boardTool(hash) {
+  const { ask, coordinator } = sessionNames();
+  return RUNNER_HASH.test(hash) ? "runner" : hash === `work=${coordinator}` ? "coord"
+    : hash === `work=${ask}` ? "ask" : "";
+}
+
 /* The view-hash of the view in front, or "" when only the main panel shows. A sheet over
    a view does not count. */
 function shownHash() {
@@ -684,13 +691,15 @@ function shownHash() {
 }
 
 /* Called before a view opens, while the one it opens from still shows. Closing the new view
-   returns to that one. Settings opens over any view and an issue over a pull request. Any
-   other view is hidden. */
+   returns to that one, but a board tool takes the place of another one. Settings opens over
+   any view and an issue over a pull request. Any other view is hidden. */
 function enterView(hash) {
   BOARD_OPEN++;
   const from = shownHash(), id = viewId(hash);
+  const replaces = boardTool(from) && boardTool(hash);
   // A reload opens the view its hash already names, with nothing shown yet.
-  setViewHash(hash, from ? [...viewsUnder(), from] : viewId(location.hash.slice(1)) === id ? viewsUnder() : []);
+  const reloads = !from && viewId(location.hash.slice(1)) === id;
+  setViewHash(hash, replaces || reloads ? viewsUnder() : from ? [...viewsUnder(), from] : []);
   if (id === "settings") return;
   hideSettings();
   if (id === "runner") hidePRView();

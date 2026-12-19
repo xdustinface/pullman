@@ -378,10 +378,8 @@ const DECK_KEY = "board.deck";
 
 // Tool views keep the panel underneath, including its filters and scroll position.
 function selectBoardTab(hash = "") {
-  const { ask, coordinator } = sessionNames();
-  const tab = RUNNER_HASH.test(hash) ? "runner" : hash === `work=${coordinator}` ? "coord"
-    : hash === `work=${ask}` ? "ask" : workShown() ? "work"
-    : REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : "queue";
+  const tab = boardTool(hash) || (workShown() ? "work"
+    : REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : "queue");
   document.querySelectorAll("[data-board-tab]").forEach(b => {
     b.setAttribute("aria-selected", String(b.dataset.boardTab === tab));
   });

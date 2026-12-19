@@ -211,6 +211,10 @@ JS
   openWorkSession("rocket-work-w"); under.push(tool());
   check("only Ask and the coordinator open under the tab row", under.join(), "true,false,true,false");
   showBoard();
+  openRunner(); await openAsk(false); openWorkSession("rocket-coordinator");
+  check("a board tool opened from another one takes its place", close(), " #worktab");
+  openPRView(1); openRunner(); await openAsk(false);
+  check("and closes to the view under the first one", [close(), close()].join(), [at("pr=1"), " #worktab"].join());
   await settle(); mounted.length = 0;
   openPRView(2); openPRView(3); await settle();
   check("a late answer for a view already left does nothing", mounted.join(), "none for 3");

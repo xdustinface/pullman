@@ -365,7 +365,7 @@ function openWorkSession(session) {
   enterView(`work=${session}`);
   PRVIEW = "work:" + session;
   // Opening it can start it, which records a pass the briefing has not read yet.
-  el("prview").classList.toggle("boardtool", isCoordSession(session) || session === sessionNames().ask);
+  el("prview").classList.toggle("boardtool", !!boardTool(`work=${session}`));
   if (isCoordSession(session)) COORD_LOG_KEY = null;
   el("prview").hidden = false;
   renderPRView();
