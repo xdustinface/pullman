@@ -399,9 +399,11 @@ def session_action(
     driven = opens_in_driver(name, replacing, engine, drivers)
     if not driven:
         refuse_without_terminals(engine)
+    paste = False
     if not replacing and (drivers.running(name) is not None if driven else engine.exists(name)):
         # The session already runs, so the first message is a message to it.
-        send, text, model, mode = send or text or None, "", None, None
+        paste = bool(text)
+        send, text, model, mode = text or send, "", None, None
     launch = None
     if not driven or replacing or drivers.running(name) is None:
         keep = drivers if driven else None
@@ -432,6 +434,7 @@ def session_action(
                 wanted_cid,
                 send,
                 engine,
+                paste,
             )
     except sessions.SessionError as exc:
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
@@ -600,9 +603,13 @@ def _open_in_terminal(
     wanted_cid: str | None,
     send: str | None,
     engine: object,
+    paste: bool = False,
 ) -> tuple[str, str | None]:
-    """Opens the session in a terminal, types `send` into it, and returns its name and what
-    was typed."""
+    """Opens the session in a terminal, sends it `send`, and returns its name and what was sent.
+
+    A command is typed. `paste` is for a person's message, whose newlines must not each submit.
+    Raises `ActionError` when the pasted message did not arrive.
+    """
     if replacing:
         # Restart rather than ensure, which would attach to the running conversation.
         name = engine.restart(pr, where, command, kind)
@@ -623,7 +630,10 @@ def _open_in_terminal(
         # Keystrokes sent before Claude draws its prompt are dropped.
         if started:
             engine.wait_until_ready(name, CLAUDE_BOOT_TIMEOUT)
-        engine.send(name, send)
+        if not paste:
+            engine.send(name, send)
+        elif not engine.send_prompt(name, send):
+            raise ActionError("the message did not reach the session", 409)
     return name, send
 
 

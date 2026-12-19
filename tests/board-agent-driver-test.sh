@@ -3086,13 +3086,14 @@ for picks, want in (({"mode": {"permission_mode": "plan"}}, "plan"), ({}, "plan"
     board.end("rocket-pr-21")
 print("ok")'
 
-probe "a terminal session starts on a first message too, which a running one gets typed" "$LAUNCH"'
+probe "a terminal session starts on a first message too, which a running one gets pasted whole" "$LAUNCH"'
 settings.set_session_view("terminal")
 settings.set_prompts("off")
 class Terminals(Engine):
     def __init__(self):
         super().__init__()
-        self.lines, self.typed, self.up = [], [], False
+        self.lines, self.typed, self.pasted = [], [], []
+        self.up, self.lands = False, True
     def exists(self, name): return self.up
     def ensure(self, pr, where, command, kind):
         started, self.up = not self.up, True
@@ -3103,6 +3104,7 @@ class Terminals(Engine):
         return sessions.session_name(pr, kind)
     def wait_until_ready(self, name, timeout): pass
     def send(self, name, text): self.typed.append(text)
+    def send_prompt(self, name, text): self.pasted.append(text); return self.lands
     def screen(self, name): return "> "
 def start(engine, **picks):
     return pr_sessions.session_action(WORK, {"pr": "22", "action": "open", **picks}, cwd=WORK, engine=engine, pulls=pulls, actions=toolbox, drivers=Drivers({}))
@@ -3110,17 +3112,24 @@ prompts = todos.state_dir() / launching.LAUNCH_PROMPTS_SUBDIR
 engine = Terminals()
 start(engine, text="/check 22", model="opus", mode={"permission_mode": "acceptEdits"})
 line = engine.lines[0]
-if "--model opus" not in line or "--permission-mode acceptEdits" not in line or "bypassPermissions" in line or engine.typed:
+if "--model opus" not in line or "--permission-mode acceptEdits" not in line or "bypassPermissions" in line or engine.typed or engine.pasted:
     raise SystemExit("the line was " + line + " and typed " + repr(engine.typed))
 if (prompts / "22-main.txt").read_text() != "/check 22" or "22-main.txt" not in line:
     raise SystemExit("the first message is not on the line " + line)
-start(engine, text="$and now this")
-if engine.typed != ["/and now this"] or len(engine.lines) != 1:
-    raise SystemExit("a running terminal was typed " + repr(engine.typed))
+start(engine, text="$and now this\nand that")
+if engine.pasted != ["/and now this\nand that"] or engine.typed or len(engine.lines) != 1:
+    raise SystemExit("a running terminal was sent " + repr((engine.pasted, engine.typed)))
+engine.lands = False
+try:
+    start(engine, text="lost")
+    raise SystemExit("a message that did not arrive was taken as sent")
+except ActionError as exc:
+    if (exc.status, str(exc)) != (409, "the message did not reach the session"):
+        raise SystemExit("a lost message was refused as " + repr((exc.status, str(exc))))
 workflow.set_claude_id("22", "main", "5e55a0d1-0022-4abc-8def-000000000022")
 engine = Terminals()
 start(engine)
-if "22-main.txt" in engine.lines[0] or engine.typed:
+if "22-main.txt" in engine.lines[0] or engine.typed or engine.pasted:
     raise SystemExit("an empty start sent something: " + engine.lines[0])
 # The resumed line stays in the shell history, so running it again must not send the message again.
 launching.adopt(config.ClaudeConfig(command="python3 -c \"import json, sys; print(json.dumps(sys.argv[1:]))\""))
