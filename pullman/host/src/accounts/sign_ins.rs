@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use crate::accounts::cli::{self, Call, Running, TimedOut};
 use crate::accounts::provider::Provider;
 use crate::accounts::store::Account;
-use crate::accounts::{Accounts, claude, codex, files, name};
+use crate::accounts::{Accounts, antigravity, claude, codex, files, google_switched, name};
 use crate::machine::{Refusal, epoch};
 
 // Where a sign-in stands.
@@ -422,8 +422,13 @@ impl Accounts {
     /// keychain is filed under the folder's path, so the error names the path.
     fn add(&self, provider: &str, browser: &Browser) -> Result<Account, Failure> {
         let vendor = Provider::of(provider).ok_or_else(|| "no such provider".to_string())?;
-        if !cli::on_path(vendor.id(), &self.machine.env) {
+        if !cli::on_path(vendor.command(), &self.machine.env) {
             return Err(format!("{} is not installed", vendor.label()).into());
+        }
+        if vendor == Provider::Antigravity && self.store.in_use(provider)?.is_some() {
+            return Err("This machine already has a linked Google account"
+                .to_string()
+                .into());
         }
         let account = self.store.new_home(provider, epoch())?;
         let added = (|| -> Result<Account, Failure> {
@@ -461,6 +466,9 @@ impl Accounts {
         self.prepare_folder(account)?;
         self.sign_in(vendor, account, browser)?;
         let signed = self.signed_in(account)?;
+        if vendor == Provider::Antigravity && signed.identity != account.identity {
+            return Err(google_switched(account).into());
+        }
         Ok(self
             .store
             .note(account, &signed.email, &signed.identity, &signed.plan)?)
@@ -480,6 +488,9 @@ impl Accounts {
         let call = self.call(vendor, account)?;
         match vendor {
             Provider::Claude => claude::sign_in(&call, &account.email, browser),
+            Provider::Antigravity => {
+                antigravity::sign_in(&call, browser, Instant::now() + self.timeouts.status)
+            }
             Provider::Codex => codex::sign_in(&call, self.timeouts.codex, browser),
         }
     }
@@ -576,7 +587,7 @@ impl Accounts {
         // A build started in a session inherits its environment, so only the CLI itself counts.
         Ok(listing.lines().any(|line| {
             let program = line.split(' ').next().unwrap_or_default();
-            Path::new(program).file_name().and_then(|n| n.to_str()) == Some(vendor.id())
+            Path::new(program).file_name().and_then(|n| n.to_str()) == Some(vendor.command())
                 && format!("{line} ").contains(&selected)
         }))
     }
@@ -585,6 +596,10 @@ impl Accounts {
     fn sign_out(&self, account: &Account) -> Result<(), String> {
         let vendor =
             Provider::of(&account.provider).ok_or_else(|| "no such provider".to_string())?;
+        // Unlinking a shared login must never sign the other apps out.
+        if vendor.sign_out_words().is_empty() {
+            return Ok(());
+        }
         let label = vendor.label();
         let call = self.call(vendor, account)?;
         let deadline = Instant::now() + SIGN_OUT_TIMEOUT;

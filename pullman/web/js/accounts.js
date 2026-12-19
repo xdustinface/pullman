@@ -19,6 +19,7 @@ const accountDate = ts => `${new Date(ts * 1000).getDate()} ${ACCOUNT_MONTHS[new
 
 /* What an account's sign-in says, as `[tone, words]`. */
 function accountSignedIn(v, t) {
+  if (v.state === "signed_out" && v.provider === "antigravity") return ["bad", "Google signed out or switched accounts"];
   if (v.state === "signed_out") {
     return ["bad", v.expires && v.expires <= t ? `Its sign-in ended ${accountDate(v.expires)}` : "Signed out"];
   }
@@ -53,6 +54,9 @@ function accountCard(v, keys, t, flow) {
   const check = `<button class="linkbtn" data-acct="refresh">Check now</button>`;
   const lines = [`<span class="st"><span class="${tone}">${tone ? `<i class="dot ${tone}"></i>` : ""}${esc(words)}</span>`
     + `${v.renews && usable ? ` · renews ${v.renews}` : ""}</span>`];
+  if (v.state === "signed_out" && v.provider === "antigravity" && v.error) {
+    lines.push(`<span class="st">${esc(v.error)}</span>`);
+  }
   if (v.credits) {
     lines.push(`<span class="st">${v.credits} unused limit reset${v.credits === 1 ? "" : "s"}`
       + `${v.creditsEnd ? `, ${v.credits === 1 ? "expires" : "the first expires"} ${accountDate(v.creditsEnd)}` : ""}</span>`);
@@ -63,13 +67,16 @@ function accountCard(v, keys, t, flow) {
   }
   let act;
   if (switching && ACCOUNT_SWITCH.to === v.id) act = `<span class="inuse">switching…</span>`;
-  else if (v.state === "signed_out") act = acctButton("sign_in", v, "Sign in again", "go");
+  // A sign-in from here does nothing while Google holds another account, so only a check can help.
+  else if (v.state === "signed_out" && v.provider === "antigravity" && (v.error || "").startsWith("Google switched accounts")) {
+    act = acctButton("refresh", v, "Check again", "", `Once you have signed in to ${v.name} in Antigravity`);
+  } else if (v.state === "signed_out") act = acctButton("sign_in", v, "Sign in again", "go");
   else {
     act = (v.state === "expiring" ? acctButton("sign_in", v, "Renew", "", "Sign in again, so it does not end") : "")
       + (v.active ? `<span class="inuse">${TICK_SVG}In use</span>`
         : usable && !switching ? acctButton("use", v, "Use", "", "Start sessions on it, and move the running ones over") : "");
   }
-  if (!v.active) {
+  if (!v.active || v.provider === "antigravity") {
     act += `<button class="acctbin" data-acct="remove" data-id="${esc(v.id)}" title="Remove this account"`
       + ` aria-label="Remove ${esc(v.name)}">${BIN_SVG}</button>`;
   }
@@ -83,7 +90,8 @@ function accountCard(v, keys, t, flow) {
 
 function removeFold(v, busy) {
   return `<div class="sfold"><div class="head">Remove ${esc(v.name)}?</div>
-    <div class="composenote">This signs the account out on this machine. Its conversations stay, and you can add it again later.</div>
+    <div class="composenote">${v.provider === "antigravity" ? "This disconnects Pullman. You stay signed in to Antigravity and keep your conversations."
+      : "This signs the account out on this machine. Its conversations stay, and you can add it again later."}</div>
     <div class="composeacts"><span class="sp"></span>
       <button class="rbtn" data-settings="cancel"${busy ? " disabled" : ""}>Cancel</button>
       <button class="rbtn stop" data-acct="gone" data-provider="${esc(v.provider)}" data-id="${esc(v.id)}"${busy ? " disabled" : ""}>${busy ? "Removing…" : "Remove account"}</button></div>
@@ -108,6 +116,10 @@ function signInFold(flow, vendor, again) {
       `${code}<span class="sp"></span>${button("cancel", "Cancel")}`);
   }
   const retry = `<span class="sp"></span>${button("cancel", "Close")}${button(flow.account ? "sign_in" : "add", "Try again", "go")}`;
+  if (flow.step === "done" && flow.provider === "antigravity") {
+    return fold(`Linked ${esc(flow.email || vendor)}`, "Choose Gemini 4 Neon on a new task card.",
+      `<span class="sp"></span>${button("cancel", "Done", "go")}`);
+  }
   if (flow.step === "done") {
     return fold(`<i class="dot ok"></i>${esc(flow.email || vendor)} is ${again ? "signed in again" : "added"}`,
       again ? "Its limits are being checked." : "Sessions stay where they are until you switch to it.",
@@ -152,16 +164,18 @@ function accountsPane() {
   const providers = accountProviders(data, t);
   const label = data.checking ? "Checking every account's limits…" : "Check every account's limits now";
   return accountNotices(providers.flatMap(q => q.views)) + providers.map(q => {
+    const google = q.id === "antigravity";
     const keys = limitKeys(q.views);
     const read = q.views.filter(v => v.updated).map(v => v.updated);
     const count = `${q.views.length} account${q.views.length === 1 ? "" : "s"}`;
     return `<section class="acctcard"><div class="aph">${providerLogo(q.id, q.label, "tile")}`
       + `<div><h2>${esc(q.label)}</h2><p>${count}${read.length ? ` · checked ${ageSpan(Math.min(...read), "", true)} ago` : ""}</p></div>`
       + `<span class="sp"></span><button class="acct-refresh${data.checking ? " spin" : ""}" data-acct="refresh" title="${label}" aria-label="${label}">${REFRESH_SVG}</button>`
-      + `<button class="rbtn" data-acct="add" data-provider="${esc(q.id)}" aria-label="Add ${esc(q.label)} account"`
-      + ` title="Opens ${esc(q.label)}'s own sign-in in your browser">Add account</button></div>`
+      + (google && q.views.length ? "" : `<button class="rbtn" data-acct="add" data-provider="${esc(q.id)}" aria-label="Add ${esc(q.label)} account"`
+      + ` title="Opens ${esc(q.label)}'s own sign-in in your browser">Add account</button>`) + "</div>"
       + (flow && flow.provider === q.id && !flow.account ? signInFold(flow, q.label, "") : "")
       + (q.views.length ? q.views.map(v => accountCard(v, keys, t, flow)).join("")
+        : google ? '<div class="ax"><div class="who"><span class="st">Add account links the Google login shared by Antigravity on this machine. Choose your personal subscription when signing in. One Google account can be linked at a time.</span></div></div>'
         : `<div class="ax"><div class="who"><span class="st">No ${esc(q.label)} account yet. Add one to start`
           + ` ${esc(q.label)} sessions. Pullman never uses the login your terminal has.</span></div></div>`)
       + `</section>`;

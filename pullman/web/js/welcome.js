@@ -15,6 +15,7 @@ const INSTALL = {
   gh: "https://cli.github.com/",
   claude: "https://docs.anthropic.com/en/docs/claude-code",
   codex: "https://github.com/openai/codex",
+  antigravity: "https://antigravity.google/docs/cli/",
 };
 const providerLogo = id => `<span class="plogo ${esc(id)}" aria-hidden="true">${PROVIDER_LOGOS[id]
   ? `<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="${PROVIDER_LOGOS[id]}"/></svg>` : esc(id[0])}</span>`;
@@ -162,9 +163,10 @@ function accountRow(p, a) {
   const mine = flow && flow.provider === p.id && (a ? flow.account === a.id : !flow.account);
   const waits = mine && flow.step === "waiting";
   const ready = a && READY_STATES.includes(a.state);
-  const said = !p.installed ? "Not installed on this machine" : !a ? "No account added yet" : a.state === "signed_out" ? "Not signed in"
+  const said = !p.installed ? "Not installed on this machine" : !a && p.id === "antigravity" ? "Links this machine’s shared Antigravity login. Choose your personal Google subscription."
+    : !a ? "No account added yet" : a.state === "signed_out" ? "Not signed in"
     : a.state === "no_plan" ? `${a.email || "Signed in"}, but with no paid plan` : a.state === "unknown" ? a.error
-      : [a.email, a.plan && `${a.plan} plan`].filter(Boolean).join(", ") || "Signed in";
+      : [a.email, a.plan && p.id !== "antigravity" && `${a.plan} plan`].filter(Boolean).join(", ") || "Signed in";
   const act = !p.installed ? `<a class="btn" href="${INSTALL[p.id]}" target="_blank" rel="noreferrer">How to install</a>`
     : ready ? DONE : waits ? BUSY : a ? `<button class="btn" data-act="account" data-op="sign_in" data-provider="${esc(p.id)}" data-account="${esc(a.id)}">Sign in</button>`
       : `<button class="btn" data-act="account" data-op="add" data-provider="${esc(p.id)}" title="Opens ${esc(p.label)}'s own sign-in in your browser">Add account</button>`;
@@ -180,7 +182,7 @@ function signingRow(flow, p) {
 }
 
 function accountsScreen() {
-  const head = title("Who does the work?", "Add the Claude or Codex account Pullman works with. One is enough to start.");
+  const head = title("Who does the work?", "Add an account for the coding agent you use. One is enough to start.");
   if (!data.accounts) return head + `<div class="waits">${BUSY}Looking for your accounts</div>`;
   const rows = data.providers.map(p => {
     const mine = p.installed ? data.accounts.filter(a => a.provider === p.id) : [];

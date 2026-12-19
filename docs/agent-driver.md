@@ -1,8 +1,20 @@
 # The agent driver
 
-A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers both agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
+See the [coding agent roadmap](agent-roadmap.md) for proposed integrations and their acceptance tests.
+
+A second way to show a session (issue #61): the board drives the agent through its programmatic interface and draws the conversation itself, instead of showing the agent's terminal. This document is the contract between the board and the page for that view. One contract covers the agents, so the page never needs to know which one it talks to, except where the agents really differ (see the end).
 
 The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names below, the event log), `pullman/codex_driver.py` (the Codex driver), `pullman/claude_driver.py` (the Claude driver), `pullman/workflow_run.py` (what a background workflow came to), `pullman/agenthost.py` (the host process a Claude conversation runs in) and `pullman/drivers.py` (the board's driver sessions). The page's view of a session is `pullman/web/js/agent.js`, and `pullman/web/js/agentflow.js` draws the card of a background workflow. **Session view** in Settings chooses it for the sessions the board starts next (see [On the board](#on-the-board)). The page's fixture opens it too, with `?fixture=1&agent=claude#pr=431`, or `agent=codex`. `&flow=1` and `&flow=done` add a converge run to the Claude one, `&flow=again` adds two, and `&tasks=1` two agents and a command running in the background, and `&watch=1` a release Claude is left to watch, with the turns it starts itself.
+
+## Google Antigravity driver
+
+[Link the machine’s Google Antigravity subscription](configuration.md#google-antigravity) to choose Gemini 4 Neon on task cards. New and resumed sessions check the linked email before launching. Google runs in Agent view regardless of the preferred session view.
+
+`pullman/antigravity_driver.py` runs one `agy acp` process per conversation. It finds Gemini Neon in the [session model options](https://antigravity.google/docs/ide/extensions/acp/), selects the value Google returned and checks the result before accepting a prompt. A model change away from Neon blocks the next prompt. The board records `antigravity:<sessionId>` and resumes the same conversation without replaying prompts. If Antigravity answers that the conversation no longer exists, the card shows it as not found, and opening the card again asks before it sends the original prompt to a new conversation. It never copies the process environment to the event log or session metadata.
+
+Only one-time tool decisions appear. An ACP grant that persists past the session would exceed the scope of Pullman's session approval. A request with no one-time options is cancelled. The driver accepts plain text, interruption and stop. It declines skills, steering, background work and changes to the model or permission mode.
+
+Run `bash tests/board-antigravity-test.sh` to exercise the protocol with a scripted child process. It needs no Google account.
 
 ## Events to the page
 

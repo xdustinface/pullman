@@ -7,6 +7,7 @@
 //! host. Like a board, the host starts a round only when a page reads the accounts and a check
 //! is due, so nothing is checked while no page is open.
 
+mod antigravity;
 mod checks;
 mod claude;
 mod cli;
@@ -238,18 +239,17 @@ impl Accounts {
         Ok(found)
     }
 
-    /// Returns the agents whose CLI is on the PATH. Claude when neither is found, because a
-    /// host started outside a login shell can miss both.
+    /// Returns the agents whose CLI is on the PATH. Claude too when neither Claude nor Codex is
+    /// found, because a host started outside a login shell can miss both.
     fn installed(&self) -> Vec<Provider> {
-        let found: Vec<Provider> = PROVIDERS
+        let mut found: Vec<Provider> = PROVIDERS
             .into_iter()
-            .filter(|p| cli::on_path(p.id(), &self.machine.env))
+            .filter(|p| cli::on_path(p.command(), &self.machine.env))
             .collect();
-        if found.is_empty() {
-            vec![Provider::Claude]
-        } else {
-            found
+        if !found.contains(&Provider::Claude) && !found.contains(&Provider::Codex) {
+            found.insert(0, Provider::Claude);
         }
+        found
     }
 
     /// Returns every account added to the installed providers.
@@ -306,6 +306,7 @@ impl Accounts {
         let account = report.account;
         let called = name(&account);
         match report.state {
+            SIGNED_OUT if report.error == google_switched(&account) => return Err(report.error),
             SIGNED_OUT => {
                 return Err(format!(
                     "{called} is signed out. Run `pullman accounts login {}` first",
@@ -343,7 +344,7 @@ impl Accounts {
                 &self.machine.codex_folder(|p| self.store.is_account_home(p)),
                 &folder,
             ),
-            None => Ok(()),
+            Some(Provider::Antigravity) | None => Ok(()),
         }
     }
 
@@ -356,6 +357,14 @@ impl Accounts {
             Ok(login) => login,
             Err(why) => return Report::plain(account, UNKNOWN, None, why),
         };
+        if provider == Provider::Antigravity && login.identity != account.identity {
+            let error = if login.signed_in {
+                google_switched(&account)
+            } else {
+                "Sign in again to the linked Google account in Settings, Accounts.".to_string()
+            };
+            return Report::plain(account, SIGNED_OUT, None, error);
+        }
         if !login.signed_in {
             return Report::plain(account, SIGNED_OUT, None, String::new());
         }
@@ -405,6 +414,9 @@ impl Accounts {
                 let folder = self.store.home(account);
                 claude::login(&call, &folder, Instant::now() + self.timeouts.status)
             }
+            Provider::Antigravity => {
+                antigravity::login(&call, Instant::now() + self.timeouts.status)
+            }
             Provider::Codex => codex::login(&call, self.timeouts.codex),
         }
     }
@@ -413,6 +425,9 @@ impl Accounts {
         let call = self.call(provider, account)?;
         match provider {
             Provider::Claude => claude::usage(&call, Instant::now() + self.timeouts.usage, epoch()),
+            Provider::Antigravity => {
+                antigravity::usage(&call, Instant::now() + self.timeouts.usage, epoch())
+            }
             Provider::Codex => codex::usage(&call, self.timeouts.codex, epoch()),
         }
     }
@@ -421,7 +436,7 @@ impl Accounts {
     /// it, in an empty folder so no project's settings apply.
     fn call(&self, provider: Provider, account: &Account) -> Result<Call, String> {
         Ok(Call {
-            argv: vec![provider.id().to_string()],
+            argv: vec![provider.command().to_string()],
             env: self.machine.env(provider, &self.store.home(account)),
             cwd: self.machine.neutral_dir()?,
         })
@@ -435,6 +450,15 @@ fn name(account: &Account) -> String {
     } else {
         account.email.clone()
     }
+}
+
+/// Returns what to do once Google's shared login is another account than the linked one.
+fn google_switched(account: &Account) -> String {
+    format!(
+        "Google switched accounts. Sign in to {} in Antigravity again, or remove this link and \
+         add the new account.",
+        name(account)
+    )
 }
 
 /// Whether Python would take `value` as true.
@@ -573,6 +597,72 @@ while read -r line; do
   esac
 done
 "#;
+
+    #[test]
+    fn google_links_the_current_login_without_signing_out_the_machine() {
+        let scratch = Scratch::new("google", "exit 1");
+        let agy = scratch.dir.join("bin/agy");
+        fs::write(&agy, r#"#!/bin/sh
+case "$*" in
+"login --status") cat >/dev/null
+  [ -f "$HOME/exit" ] && exit "$(cat "$HOME/exit")"
+  echo "Signed in as $(cat "$HOME/email") (Google OAuth)." ;;
+"usage --json") echo notice >&2; echo '{"status":"SUCCESS","command":{"data":{"groups":[{"buckets":[{"id":"gemini-weekly","remaining_fraction":0.7,"reset_time":"2026-12-20T00:00:00Z"},{"id":"3p-5h","remaining_fraction":0}]}]}}}' ;;
+*) touch "$HOME/unexpected"; exit 1 ;;
+esac
+"#).unwrap();
+        fs::set_permissions(&agy, fs::Permissions::from_mode(0o755)).unwrap();
+        let email = scratch.dir.join("home/email");
+        fs::write(&email, "demo@example.com").unwrap();
+        let accounts = scratch.accounts(Duration::from_secs(5));
+        let provider = "antigravity";
+        assert!(accounts.act("add", provider, "", "").is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "done"));
+        let added = accounts.store.in_use(provider).unwrap().unwrap().account;
+        assert_eq!(added.email, "demo@example.com");
+        let usage = accounts.check(added.clone(), epoch(), true).usage.unwrap();
+        assert_eq!(usage.limits.len(), 1);
+        assert_eq!(usage.limits[0].used_percentage.round(), 30.0);
+        assert!(usage.limits[0].resets_at.is_some());
+        let exit = scratch.dir.join("home/exit");
+        for (code, state, error) in [
+            (
+                "1",
+                SIGNED_OUT,
+                "Sign in again to the linked Google account in Settings, Accounts.",
+            ),
+            (
+                "3",
+                UNKNOWN,
+                "agy login --status failed with exit status 3. Check your Antigravity CLI installation.",
+            ),
+        ] {
+            fs::write(&exit, code).unwrap();
+            let report = accounts.check(added.clone(), epoch(), false);
+            assert_eq!((report.state, report.error.as_str()), (state, error));
+        }
+        fs::remove_file(&exit).unwrap();
+        fs::write(&email, "other@example.com").unwrap();
+        let switched = "Google switched accounts. Sign in to demo@example.com in Antigravity again, \
+                        or remove this link and add the new account.";
+        let report = accounts.check(added.clone(), epoch(), false);
+        assert_eq!(
+            (report.state, report.error.as_str()),
+            (SIGNED_OUT, switched)
+        );
+        assert!(accounts.act("sign_in", provider, &added.id, "").is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "failed"));
+        assert_eq!(accounts.sign_in_shown()["error"], switched);
+        assert!(accounts.act("remove", provider, &added.id, "").is_ok());
+        accounts.close();
+        assert!(accounts.store.in_use(provider).unwrap().is_none());
+        assert!(!scratch.dir.join("home/unexpected").exists());
+        fs::remove_file(scratch.dir.join("bin/claude")).unwrap();
+        assert_eq!(
+            accounts.installed(),
+            [Provider::Claude, Provider::Antigravity]
+        );
+    }
 
     #[test]
     fn account_check_times_survive_a_json_round_trip() {

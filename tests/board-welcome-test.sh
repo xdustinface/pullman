@@ -340,7 +340,7 @@ ask /api/welcome/place '{"repo":"../x","path":"~/GIT"}' | contains "not a repo" 
 
 section "the accounts"
 until_is 'd["accounts"] is not None' True
-[ "$(field '[(p["id"], p["installed"]) for p in d["providers"]]')" = "[('claude', False), ('codex', False)]" ] &&
+[ "$(field '[(p["id"], p["installed"]) for p in d["providers"]]')" = "[('claude', False), ('codex', False), ('antigravity', False)]" ] &&
     pass "an agent that is not installed is said to be missing" || fail "$(field 'd["providers"]')"
 printf '#!/bin/sh\n[ "$1 $2" = "auth status" ] && echo "{\\"loggedIn\\":false}"\nexit 1\n' >"$PULLMAN_TEST_HOME/bin/claude"
 chmod +x "$PULLMAN_TEST_HOME/bin/claude"

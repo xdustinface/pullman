@@ -21,8 +21,8 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import agents, backends, lanes, platforms, state, todos
-from .providers import read_state, write_json
+from . import accounts, agents, backends, lanes, platforms, state, todos
+from .providers import UnreadableState, read_state, write_json
 
 # Claude CLI model aliases. An allow-list because the chosen value is interpolated
 # into a command that reaches `bash -lc`.
@@ -69,6 +69,11 @@ def clean_model(value: object) -> str | None:
     return agents.clean_codex_model(text)
 
 
+def work_model(value: object) -> str | None:
+    """Accept Neon only on task cards, never as a default for automated jobs."""
+    return agents.NEON if value == agents.NEON else clean_model(value)
+
+
 def model_choices() -> list[dict]:
     """Returns the models the pickers offer: Claude's always, and Codex's when it is installed.
 
@@ -79,6 +84,20 @@ def model_choices() -> list[dict]:
     if agents.CODEX in agents.installed():
         codex = [(agents.CODEX, "Codex default"), *agents.codex_models()]
         choices += [{"id": m, "label": label, "agent": agents.CODEX} for m, label in codex]
+    if agents.ANTIGRAVITY in agents.installed():
+        try:
+            linked = accounts.in_use(agents.ANTIGRAVITY)
+        except UnreadableState:
+            linked = None
+        if linked:
+            choices.append(
+                {
+                    "id": agents.NEON,
+                    "label": "Gemini 4 Neon",
+                    "agent": agents.ANTIGRAVITY,
+                    "work_only": True,
+                }
+            )
     return choices
 
 

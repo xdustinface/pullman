@@ -24,7 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from . import todos
+from . import sessions, todos
 from .providers import UnreadableState, file_stamp, read_state, write_json
 
 STATES = ("starting", "working", "waiting_approval", "waiting_input", "idle", "exited", "error")
@@ -224,6 +224,19 @@ def dispatch(driver: AgentDriver, command: dict) -> object:
 
 def agents_dir() -> Path:
     return todos.state_dir() / AGENTS_SUBDIR
+
+
+def board_env_pairs(session: str | None = None) -> list[tuple[str, str]]:
+    """Returns the variables that name this board, and `session` when given, to a session's tools.
+
+    Tools a session runs read `PULLMAN_BOARD` and `PULLMAN_STATE_DIR` to find the board.
+    A driver's session has no zmx to set `ZMX_SESSION`, so `PULLMAN_SESSION` names it instead.
+    """
+    pairs = [
+        ("PULLMAN_BOARD", sessions.board()),
+        ("PULLMAN_STATE_DIR", str(todos.state_dir().resolve())),
+    ]
+    return [*pairs, (sessions.SESSION_ENV, session)] if session else pairs
 
 
 def is_number(value: object) -> bool:

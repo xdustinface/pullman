@@ -74,7 +74,7 @@ def todo_action(
         item = todos.add(
             prompt,
             plain=bool(payload.get("plain")),
-            model=settings.clean_model(payload.get("model")),
+            model=settings.work_model(payload.get("model")),
             issues=payload.get("issues"),
             auto_title=payload.get("title"),
             category=_category(payload),
@@ -97,7 +97,7 @@ def todo_action(
             str(payload.get("id", "")),
             prompt,
             plain=bool(payload.get("plain")),
-            model=settings.clean_model(payload.get("model")),
+            model=settings.work_model(payload.get("model")),
         )
         if item is None:
             raise ActionError("no saved prompt with that id")
@@ -235,19 +235,32 @@ def _todo_start(
     if not (first_time or resuming or again):
         _refuse_lost_conversation(item, name, engine, drivers)
     agent = next_agent(item["id"], "work", item.get("model"))
-    lead = "" if item.get("plain") or not prefix else agents.skill_call(prefix, agent)
+    google = (session_agent(item["id"], "work") if resuming else agent) == agents.ANTIGRAVITY
+    lead = "" if google or item.get("plain") or not prefix else agents.skill_call(prefix, agent)
     prompt = lead + item["prompt"] if first_time or not resuming else None
+    # Without `fresh`, a launch always resumes a recorded Antigravity conversation.
+    held = workflow.claude_id(item["id"], "work")
+    fresh = not resuming and agents.of_conversation(held) == agents.ANTIGRAVITY
     try:
-        if opens_in_driver(name, False, engine, drivers):
+        if google and drivers is None:
+            raise ActionError("Google Antigravity requires Agent view", 409)
+        if google and engine.exists(name) and engine.exited(name):
+            # One view per session: an ended terminal still holds the name.
+            engine.kill_and_wait(name)
+        if opens_in_driver(name, False, engine, drivers, require_driver=google):
             started = drivers.running(name) is None
             if started:
                 model = item.get("model")
-                launch = plan_launch(item["id"], "work", home, False, model=model, prompt=prompt)
+                launch = plan_launch(item["id"], "work", home, fresh, model=model, prompt=prompt)
                 launch_driver(drivers, keep_settings(launch, drivers) if resuming else launch)
+        elif google:
+            # A terminal still runs under this name, with the agent the card had before.
+            engine.touch(name)
+            started = False
         else:
             refuse_without_terminals(engine)
             work_command, work_home, record = _launch_command(
-                item["id"], "work", home, fresh=False, model=item.get("model"), prompt=prompt
+                item["id"], "work", home, fresh=fresh, model=item.get("model"), prompt=prompt
             )
             name, started = engine.ensure(item["id"], work_home, work_command, "work")
             if started:
@@ -331,7 +344,7 @@ def start_ask(
         raise ActionError("the chat session is restarting, try again shortly", 409)
     home = todos.main_checkout(repo_root)
     brief = _brief(sessions.ASK_KIND)
-    driven = opens_in_driver(name, fresh, engine, drivers, question_log=question_log)
+    driven = opens_in_driver(name, fresh, engine, drivers, require_driver=question_log)
     try:
         if driven:
             started = fresh or drivers.running(name) is None

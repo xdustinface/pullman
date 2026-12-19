@@ -57,7 +57,7 @@ pub(super) fn sign_in(call: &Call, email: &str, browser: &Browser) -> Result<(),
     if !email.is_empty() {
         words.extend(["--email", email]);
     }
-    let mut running = Running::start_merged(call, &words, browser.deadline() + EXIT_TIMEOUT)
+    let mut running = Running::start_merged(call, &words, true, browser.deadline() + EXIT_TIMEOUT)
         .map_err(|e| format!("Claude's sign-in could not run: {e}"))?;
     let mut said = String::new();
     while let Some(line) = browser.next_line(&mut running)? {

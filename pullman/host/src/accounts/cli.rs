@@ -49,10 +49,15 @@ impl Running {
         Self::spawn(call, extra, talk, false, deadline)
     }
 
-    /// Starts `call` as `start` does with `talk`, reading what it writes to stderr as lines of
-    /// its output too, as Python's `stderr=STDOUT`.
-    pub(super) fn start_merged(call: &Call, extra: &[&str], deadline: Instant) -> io::Result<Self> {
-        Self::spawn(call, extra, true, true, deadline)
+    /// Starts `call` as `start` does, reading what it writes to stderr as lines of its output
+    /// too, as Python's `stderr=STDOUT`.
+    pub(super) fn start_merged(
+        call: &Call,
+        extra: &[&str],
+        talk: bool,
+        deadline: Instant,
+    ) -> io::Result<Self> {
+        Self::spawn(call, extra, talk, true, deadline)
     }
 
     fn spawn(
@@ -160,9 +165,14 @@ impl Running {
     /// Waits until `by` for the CLI to exit, and returns whether it exited with success. Kills
     /// what the CLI left running in its group.
     pub(super) fn succeeded(&mut self, by: Instant) -> Result<bool, TimedOut> {
+        Ok(self.status(by)?.is_some_and(|status| status.success()))
+    }
+
+    /// Waits as `succeeded` does, and returns how the CLI exited, or None when that is unknown.
+    pub(super) fn status(&mut self, by: Instant) -> Result<Option<ExitStatus>, TimedOut> {
         loop {
             if self.reaped || self.exited() {
-                return Ok(self.end().is_ok_and(|status| status.success()));
+                return Ok(self.end().ok());
             }
             if Instant::now() >= by {
                 return Err(TimedOut);
@@ -304,7 +314,7 @@ pub(super) mod tests {
                 cwd: dir.clone(),
             };
             let deadline = Instant::now() + Duration::from_secs(60);
-            let mut running = Running::start_merged(&call, &[], deadline).unwrap();
+            let mut running = Running::start_merged(&call, &[], false, deadline).unwrap();
             assert_eq!(running.output(), Ok("out\nerr".to_string()));
             for _ in 0..2 {
                 assert_eq!(running.succeeded(deadline), Ok(ok));
@@ -330,7 +340,7 @@ pub(super) mod tests {
         let deadline = Instant::now() + Duration::from_secs(60);
         for running in [
             Running::start(&call, &[], false, deadline),
-            Running::start_merged(&call, &[], deadline),
+            Running::start_merged(&call, &[], false, deadline),
         ] {
             assert_eq!(running.unwrap().output(), Ok("out".to_string()));
         }

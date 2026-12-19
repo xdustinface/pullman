@@ -18,6 +18,7 @@ from .. import agents
 from ..providers import UnreadableState
 from ..state import private_dir
 from . import store
+from .antigravity import AntigravityAccounts
 from .base import AlreadyAdded, Limit, Login, Provider, ProviderError, Usage, neutral_dir
 from .claude import ClaudeAccounts
 from .codex import CodexAccounts
@@ -34,7 +35,9 @@ __all__ = [
     "Usage",
 ]
 
-PROVIDERS: dict[str, Provider] = {p.id: p for p in (ClaudeAccounts(), CodexAccounts())}
+PROVIDERS: dict[str, Provider] = {
+    p.id: p for p in (ClaudeAccounts(), CodexAccounts(), AntigravityAccounts())
+}
 
 # What an account's state can be.
 OK = "ok"
@@ -47,6 +50,7 @@ UNKNOWN = "unknown"
 EXPIRING_SECONDS = 3 * 86400.0
 SIGN_OUT_SECONDS = 30.0
 PS_SECONDS = 15.0
+GOOGLE_SIGNED_OUT = "Sign in again to the linked Google account in Settings, Accounts."
 
 
 @dataclass(frozen=True)
@@ -103,6 +107,9 @@ def check(account: Account, now: float | None = None, limits: bool = True) -> Re
         login = provider.login(account.home)
     except ProviderError as exc:
         return Report(account, UNKNOWN, error=str(exc))
+    if account.provider == agents.ANTIGRAVITY and login.identity != account.identity:
+        error = google_switched(account) if login.signed_in else GOOGLE_SIGNED_OUT
+        return Report(account, SIGNED_OUT, error=error)
     if not login.signed_in:
         return Report(account, SIGNED_OUT)
     error = ""
@@ -135,6 +142,28 @@ def check_all(accounts: list[Account]) -> list[Report]:
         return list(pool.map(check, accounts))
 
 
+def google_switched(account: Account) -> str:
+    """Returns what to do once Google's shared login is another account than the linked one."""
+    return (
+        f"Google switched accounts. Sign in to {name(account)} in Antigravity again,"
+        " or remove this link and add the new account."
+    )
+
+
+def google_env(account: Account) -> dict[str, str]:
+    """Returns the environment for a new `agy` process, once the linked Google login is verified.
+
+    Raises `ProviderError` when nobody is signed in or Google switched accounts.
+    """
+    vendor = PROVIDERS[agents.ANTIGRAVITY]
+    login = vendor.login(account.home)
+    if not login.signed_in:
+        raise ProviderError(GOOGLE_SIGNED_OUT)
+    if not login.identity or login.identity != account.identity:
+        raise ProviderError(google_switched(account))
+    return vendor.env(account.home)
+
+
 def prepare(account: Account) -> None:
     """Makes `account` ready for a session to start on. Raises `ProviderError`."""
     try:
@@ -156,6 +185,8 @@ def use(account: Account) -> Account:
     report = check(account, limits=False)
     account = report.account
     if report.state == SIGNED_OUT:
+        if report.error == google_switched(account):
+            raise ProviderError(report.error)
         raise ProviderError(
             f"{name(account)} is signed out. Run `pullman accounts login {account.id}` first"
         )
@@ -178,6 +209,8 @@ def add(provider: str, sign_in: Callable[[Provider, Account], None]) -> Account:
     vendor = PROVIDERS[provider]
     if not shutil.which(vendor.command()[0]):
         raise ProviderError(f"{vendor.label} is not installed")
+    if provider == agents.ANTIGRAVITY and listed(provider):
+        raise AlreadyAdded("This machine already has a linked Google account")
     account = store.new_home(provider)
     try:
         # Before the sign-in, or the CLI would create its own copy of what is shared.
@@ -204,6 +237,8 @@ def sign_in_again(account: Account, sign_in: Callable[[Provider, Account], None]
     prepare(account)
     sign_in(PROVIDERS[account.provider], account)
     signed = _signed_in(account)
+    if account.provider == agents.ANTIGRAVITY and account.identity != signed.identity:
+        raise ProviderError(google_switched(account))
     return store.note(account, signed.email, signed.identity, signed.plan)
 
 
@@ -248,8 +283,9 @@ def _running_on(account: Account) -> bool:
         raise ProviderError(f"what still runs on {name(account)} could not be read") from exc
     selected = f" {provider.home_env}={account.home} "
     # A build started in a session inherits its environment, so only the CLI itself counts.
+    command = "agy" if provider.id == agents.ANTIGRAVITY else provider.id
     return any(
-        os.path.basename(line.split(" ", 1)[0]) == provider.id and selected in f"{line} "
+        os.path.basename(line.split(" ", 1)[0]) == command and selected in f"{line} "
         for line in listing.splitlines()
     )
 
@@ -260,9 +296,12 @@ def _sign_out(account: Account) -> None:
     Raises `ProviderError` when it did not.
     """
     provider = PROVIDERS[account.provider]
+    argv = provider.sign_out_argv()
+    if not argv:
+        return
     try:
         done = subprocess.run(  # noqa: S603 - the program is the board's configured agent
-            provider.sign_out_argv(),
+            argv,
             capture_output=True,
             stdin=subprocess.DEVNULL,
             timeout=SIGN_OUT_SECONDS,

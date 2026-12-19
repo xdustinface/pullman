@@ -7,7 +7,7 @@ import json
 import re
 import subprocess
 
-from .. import digest, sessions, todos, workflow
+from .. import agents, digest, sessions, todos, workflow
 from . import haiku
 from .common import ActionError
 
@@ -54,6 +54,8 @@ def check_card(card_id: object, github=None) -> dict:
     cid = workflow.claude_id(card_id, sessions.WORK_KIND)
     if not cid:
         raise ActionError("this card has no conversation to read yet", 409)
+    if agents.of_conversation(cid) == agents.ANTIGRAVITY:
+        raise ActionError("What's left? cannot read Google Antigravity conversations yet", 409)
     replaced = workflow.superseded_ids(card_id, sessions.WORK_KIND)
     return check([*reversed(replaced), cid], github)
 

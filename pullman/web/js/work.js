@@ -481,7 +481,8 @@ const LEFT_KINDS = {
 };
 
 /* Whether there is a conversation to read, and no turn under way that would read as unfinished. */
-const canAskWhatsLeft = t => !!t.session && !(t.running && !WORK_ATTENTION[t.id]) && !(workFacts(t).gone && !t.running);
+const canAskWhatsLeft = t => !!t.session && workFacts(t).agent !== "antigravity"
+  && !(t.running && !WORK_ATTENTION[t.id]) && !(workFacts(t).gone && !t.running);
 
 /* Has Claude read a card's session for anything unfinished, and shows what it found. */
 async function askWhatsLeft(id) {

@@ -1,4 +1,4 @@
-"""The agent a session runs: Claude Code or Codex, which are installed, and their files.
+"""The agents a session can run, which are installed, and their files.
 
 A model value names its agent. Claude takes its aliases and model ids. Codex takes `codex` for
 its own default model, or `codex:<model>`. A Codex conversation id is stored as `codex:<id>`, so a
@@ -21,6 +21,9 @@ from pathlib import Path
 CLAUDE = "claude"
 CODEX = "codex"
 CODEX_PREFIX = "codex:"
+ANTIGRAVITY = "antigravity"
+ANTIGRAVITY_PREFIX = "antigravity:"
+NEON = ANTIGRAVITY_PREFIX + "neon"
 
 # A Codex model as its catalog names it. Matched in full because it reaches `bash -lc`.
 CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
@@ -57,7 +60,7 @@ def _own_codex_home() -> Path:
 # Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
 CODEX_HOME = _own_codex_home()
 
-_COMMANDS = {CLAUDE: "claude", CODEX: "codex"}
+_COMMANDS = {CLAUDE: "claude", CODEX: "codex", ANTIGRAVITY: "agy"}
 
 # `installed` and `codex_models` run on every snapshot, and neither answer changes often.
 CACHE_SECONDS = 60.0
@@ -93,20 +96,25 @@ def command(agent: str) -> str:
 def installed() -> tuple[str, ...]:
     """Returns the agents whose command is on the board's PATH.
 
-    Claude when neither is found, because a board started outside a login shell can miss both.
+    Claude too when neither Claude nor Codex is found, because a board started outside a login
+    shell can miss both.
     """
     return _cached("installed", _find_installed)
 
 
 def _find_installed() -> tuple[str, ...]:
     found = tuple(agent for agent, command in _COMMANDS.items() if shutil.which(command.split()[0]))
-    return found or (CLAUDE,)
+    if CLAUDE not in found and CODEX not in found:
+        found = (CLAUDE, *found)
+    return found
 
 
 def of_model(model: str | None) -> str:
     """Returns the agent a model runs on. No model means Claude, so Codex runs only when picked."""
     if not model:
         return CLAUDE
+    if model == NEON:
+        return ANTIGRAVITY
     return CODEX if model == CODEX or model.startswith(CODEX_PREFIX) else CLAUDE
 
 
@@ -251,6 +259,8 @@ def _mcp_servers() -> list[dict]:
 
 
 def of_conversation(cid: str | None) -> str:
+    if cid and cid.startswith(ANTIGRAVITY_PREFIX):
+        return ANTIGRAVITY
     return CODEX if cid and cid.startswith(CODEX_PREFIX) else CLAUDE
 
 

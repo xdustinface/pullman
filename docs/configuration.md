@@ -388,9 +388,17 @@ match    = ["Xcode.app/Contents/MacOS/Xcode"]
 services = ["XCBBuildService", "SWBBuildService"]
 ```
 
+## Google Antigravity
+
+1. Install [Antigravity CLI](https://antigravity.google/docs/cli/) and make sure Pullman can find `agy` on your PATH. Check `agy acp --help` and `agy login --status`.
+2. Choose **Settings → Accounts → Google Antigravity → Add account**. You can also use `pullman accounts add antigravity`. This links the Google login already used by Antigravity on this machine. If signed out, choose your personal Google subscription in the browser and paste the authorization code into Pullman. The CLI keeps your login.
+3. Create a task card and choose **Gemini 4 Neon**. Work starts in Agent view in the main checkout, without the board's work prefix. Ask for a worktree in your prompt if needed. The agent must confirm Neon before receiving the prompt. If unavailable, check `agy models` for access. The setting for default models and the agents that handle PRs stay unchanged.
+
+The status bar shows the Gemini five-hour and weekly limits when `agy usage --json` reports them. **Sign in again** reconnects the same email. Google [shares its login across local apps](https://antigravity.google/docs/install/?tab=cli), so Pullman links one Google login at a time. If you change Google accounts, end open Google sessions, remove the old link and add the new one. Removing the link leaves Antigravity signed in.
+
 ## `[accounts]`
 
-The agent accounts on this machine and their limits. Every board shares them, and this is on without the section. The status bar along the bottom of the page has a box for Claude and one for Codex: the account in use, the limit nearest its end, a model's own limits such as Fable's among them, and a bar segment for every limit. Holding the pointer on a box shows every limit and when it resets, and a click opens a table of that provider's accounts to switch between. Context and the cost of a conversation stay in the agent view. Settings, Accounts shows each one with its sign-in and every limit its provider reports, such as Claude's weekly Fable limit. Picking an account starts that provider's new sessions on it at once, on every board, and moves running ones over as each comes to rest, in the terminal or the agent view.
+The agent accounts on this machine and their limits. Every board shares them, and this is on without the section. The status bar along the bottom of the page has a box for each installed agent: the account in use, the limit nearest its end, a model's own limits such as Fable's among them, and a bar segment for every limit. Holding the pointer on a box shows every limit and when it resets, and a click opens a table of that provider's accounts to switch between. Context and the cost of a conversation stay in the agent view. Settings, Accounts shows each one with its sign-in and every limit its provider reports, such as Claude's weekly Fable limit. Picking an account starts that provider's new sessions on it at once, on every board, and moves running ones over as each comes to rest, in the terminal or the agent view.
 
 Accounts are added, signed in again and removed in Settings, Accounts, or with [`pullman accounts`](contract.md#pullman-accounts) in a terminal, not here. Sessions start only on an account added there, never on the logins your terminal has in `~/.claude` and `~/.codex`, and an agent's first account added is in use until another is picked. The board checks the account in use every 5 minutes and the others every 15.
 
