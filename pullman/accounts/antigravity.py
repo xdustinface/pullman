@@ -104,24 +104,34 @@ class AntigravityAccounts(Provider):
 
     def usage(self, home: Path) -> Usage:
         result = self._run(home, "usage", "--json")
-        limits = []
         try:
-            data = json.loads(result.stdout)
-            if result.returncode or data["status"] != "SUCCESS":
+            if result.returncode:
                 raise ValueError
-            for group in data["command"]["data"]["groups"]:
-                for bucket in group.get("buckets", []):
-                    window = WINDOWS.get(bucket.get("id"))
-                    left = bucket.get("remaining_fraction")
-                    if not window or not is_number(left) or not 0 <= left <= 1:
-                        continue
-                    try:
-                        reset = datetime.fromisoformat(bucket.get("reset_time")).timestamp()
-                    except (TypeError, ValueError, OSError, OverflowError):
-                        reset = 0
-                    limits.append(Limit(*window, 100 * (1 - left), reset if reset > 0 else None))
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            data = json.loads(result.stdout)
+        except ValueError as exc:
             raise ProviderError("Could not read agy usage --json") from exc
-        if not limits:
-            raise ProviderError("Antigravity did not report Gemini limits")
-        return Usage(tuple(limits), time.time())
+        return usage_of(data, time.time())
+
+
+def usage_of(data: dict, now: float) -> Usage:
+    """Returns the Gemini limits in an `agy usage --json` answer. Raises `ProviderError`."""
+    limits = []
+    try:
+        if data["status"] != "SUCCESS":
+            raise ValueError
+        for group in data["command"]["data"]["groups"]:
+            for bucket in group.get("buckets", []):
+                window = WINDOWS.get(bucket.get("id"))
+                left = bucket.get("remaining_fraction")
+                if not window or not is_number(left) or not 0 <= left <= 1:
+                    continue
+                try:
+                    reset = datetime.fromisoformat(bucket.get("reset_time")).timestamp()
+                except (TypeError, ValueError, OSError, OverflowError):
+                    reset = 0
+                limits.append(Limit(*window, 100 * (1 - left), reset if reset > 0 else None))
+    except (ValueError, TypeError, KeyError, AttributeError) as exc:
+        raise ProviderError("Could not read agy usage --json") from exc
+    if not limits:
+        raise ProviderError("Antigravity did not report Gemini limits")
+    return Usage(tuple(limits), now)
