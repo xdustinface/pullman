@@ -122,12 +122,14 @@ async function pollOnce() {
     }
     if (!res.ok) { connection(false, `the board answered ${res.status}`, "bad"); return; }
     const state = await res.json();
+    const fetched = Date.now() / 1000;
+    if (!STATE) await SPLASH_HELD;
     // Polls can overlap, and a slow one would put back what a newer answer replaced.
     if (seq < POLL_TAKEN) return;
     POLL_TAKEN = seq;
     ETAG = res.headers.get("ETag");
     STATE = state;
-    FETCHED_AT = Date.now() / 1000;
+    FETCHED_AT = fetched;
     settleConfirmed(seq);
     // A tab outlives its source, so reload once when the page on disk changed.
     // The guard keeps a flapping version from looping.
