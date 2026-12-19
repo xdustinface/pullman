@@ -6,7 +6,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 section "static website"
 site="$ROOT/website"
-node --check "$site/site.js"
+if have node "the site script cannot be syntax-checked"; then
+    node --check "$site/site.js"
+fi
 python3 - "$site" <<'PY'
 import sys
 from html.parser import HTMLParser
