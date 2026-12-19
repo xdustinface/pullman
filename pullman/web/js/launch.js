@@ -57,7 +57,7 @@ async function waitForBoard(box, name) {
   box.textContent = `${startTimedOut(name)} Reload to try again.`;
 }
 
-function launch() {
+function showLaunch() {
   const box = document.getElementById("boot");
   const url = new URL(location.href);
   const repo = url.pathname.match(/\/b\/([^/]+)\/$/);
@@ -71,4 +71,4 @@ function launch() {
     history.replaceState(history.state, "", url);
   }
 }
-launch();
+showLaunch();
