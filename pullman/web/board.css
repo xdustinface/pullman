@@ -3763,3 +3763,53 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .sbhover .hn { margin: 9px 0 0; font-size: 11.5px; }
 .sbhover .hn.warn { color: var(--warn); } .sbhover .hn.bad { color: var(--bad); }
 .sbhover .hf { margin: 10px -12px 0; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--surf2); font-size: 11px; color: var(--faint); }
+
+/* Ask shares a conversation between a board tab and the quick question dialog. */
+#prview:has(> #ask-log:not([hidden])) > :is(.pvbar, #prviewbody) { display: none; }
+.askpane { color: var(--ink); background: var(--surf2); overflow: auto; min-height: 0; }
+#ask-log { flex: 1; padding: clamp(22px, 5vh, 58px) 4%; }
+.askinner { max-width: 850px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.askhead, .askactions, .askquestion { display: flex; align-items: center; gap: 10px; }
+.askhead { flex-wrap: wrap; }
+.askhead h2 { margin: 0 auto 0 0; font: 620 28px/1.22 var(--disp); letter-spacing: -.03em; }
+.askclose { border: 0; background: none; border-radius: 8px; cursor: pointer; width: 30px; height: 30px;
+  font: 400 21px/1 var(--ui); color: var(--mut); }
+.askclose:hover, .askquestion:hover { background: var(--surf3); color: var(--ink); }
+.askhint, .askrepo, .asknotice { color: var(--mut); font-size: 13px; margin: 0; }
+.askinner > .askhint { font-size: 14px; margin: -4px 0 10px; }
+.asknotice:empty, .askhistory:empty { display: none; }
+.askbox { border: 1px solid var(--line2); border-radius: var(--r-lg); padding: 14px; background: var(--surf); box-shadow: var(--shadow); }
+.askbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.askbox textarea { display: block; width: 100%; resize: vertical; min-height: 30px; max-height: 35vh; outline: none; border: 0;
+  background: transparent; color: var(--ink); font: 400 15px/1.55 var(--ui); padding: 2px; margin: 0 0 8px; }
+.askbox textarea::placeholder { color: var(--faint); }
+.askactions .btn { min-height: 32px; font-size: 13px; border-radius: 8px; }
+.askrepo { margin-right: auto; color: var(--accent); font-weight: 550; }
+.askbox .btn { padding: 0 8px; }
+.askbox svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.asktarget { cursor: pointer; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; margin-bottom: 8px;
+  padding: 4px 8px; background: var(--accent-wash); color: var(--accent); border-radius: 6px; border: 0; }
+.askhistory h3 { font-size: 13px; font-weight: 600; color: var(--mut); margin: 16px 0 10px; }
+.askentry { background: var(--surf); border: 1px solid var(--line); overflow: hidden; }
+.askentry:first-of-type { border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.askentry:last-child { border-bottom-left-radius: var(--r-lg); border-bottom-right-radius: var(--r-lg); }
+.askentry + .askentry { border-top: 0; }
+.askentry:has([aria-expanded="true"]) { box-shadow: inset 3px 0 var(--accent); }
+.askquestion { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; width: 100%; min-height: 48px;
+  text-align: left; border: 0; background: none; padding: 12px 18px; font: 550 14px/1.5 var(--ui); cursor: pointer; }
+.askquestion[aria-expanded="false"] > :nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.askquestion[aria-expanded="true"] > :nth-child(2) { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; font-weight: 620; }
+.askchev { text-align: center; font-size: 19px; color: var(--mut); }
+.askquestion[aria-expanded="true"] .askchev { transform: rotate(90deg); }
+.asktime { display: grid; font-size: 12px; font-weight: 400; color: var(--mut); text-align: right; }
+.askreply { margin: 0 20px 18px 44px; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.askreply > :first-child { margin-top: 0; }
+.askreply pre { overflow: auto; padding: 12px; background: var(--surf2); border-radius: 8px; font-size: 13px; }
+.askreply .btn.primary { margin-left: auto; }
+#ask-popup { width: min(710px, 95vw); margin: 12vh auto auto; max-height: 78dvh; padding: 20px 22px;
+  border: 1px solid var(--line2); border-radius: 18px; background: var(--surf); box-shadow: var(--shadow-lg); }
+#ask-popup::backdrop { background: var(--scrim); backdrop-filter: blur(2px); }
+#ask-popup .askhead h2 { font-size: 20px; }
+#ask-popup .askbox { order: 1; background: var(--surf2); margin-top: 4px; }
+#ask-popup .askhistory { max-height: 42vh; overflow: auto; }
+#ask-popup .askreply { margin-left: 16px; }

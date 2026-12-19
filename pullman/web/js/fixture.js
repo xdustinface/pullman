@@ -1491,3 +1491,31 @@ function agentFixtureReply(view, cmd) {
   }
   return out;
 }
+
+// The Ask tab and popup see the same sample conversation, even after closing either.
+const ASK_FIXTURE = [];
+let ASK_FIXTURE_STARTED = false;
+function askFixtureInfo(fresh = false) {
+  if (fresh) ASK_FIXTURE.length = 0;
+  if (!ASK_FIXTURE_STARTED && !fresh) {
+    askFixtureSend("Could we group retries by cause?", "Group by the first failing check. Keep the newest run open and fold earlier attempts underneath.");
+    askFixtureSend("What’s waiting on #412?", "Check the browser run in App runner before retrying it.");
+    askFixtureSend("Could the queue stop jumping while I’m reading it?",
+      "Remember the first visible pull request and its distance from the top. After a refresh, put that card back at the same offset.\n\nChecks and reviews can still update immediately. If the card disappears, use the next visible one.");
+  }
+  ASK_FIXTURE_STARTED = true;
+  return { session: sessionNames().ask, view: "agent", agent: "claude", message: "Fresh chat started" };
+}
+
+function askFixtureSend(text, answer = "This is a sample answer. Try turning it into an editable work prompt.") {
+  const turn = String(ASK_FIXTURE.length + 1);
+  const batch = [
+    { type: "turn.start" },
+    { type: "message", role: "user", item: turn + "-q", text },
+    { type: "message", role: "assistant", item: turn + "-a", text: answer },
+    { type: "turn.end", status: "completed" },
+  ].map((ev, i) => ({ ...ev, turn, seq: ASK_FIXTURE.length + i + 1, at: now() }));
+  ASK_FIXTURE.push(...batch);
+  if (AGENT_VIEW?.askPane) agentEvents(batch);
+  if (QUICK_ASK) QUICK_ASK.update(agentFold(ASK_FIXTURE));
+}

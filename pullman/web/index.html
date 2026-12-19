@@ -56,7 +56,7 @@
       <button role="tab" data-board-tab="coord" id="coordbtn" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5a3 3 0 11-6 0 3 3 0 016 0M5 8v8m3 3a3 3 0 11-6 0 3 3 0 016 0M21 5a3 3 0 11-6 0 3 3 0 016 0M18 8q0 5-5 5H9q-4 0-4 4"/></svg>
         Coordinator<span class="mono" id="coord-count"></span></button>
-      <button role="tab" data-board-tab="ask" id="askbtn" data-keytitle="ask Ask anything" title="Ask anything (⌘K)">
+      <button role="tab" data-board-tab="ask" id="askbtn" data-keytitle="ask Quick Ask" title="Quick Ask (⌘K)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a5 5 0 01-5 5H9l-6 4V8a5 5 0 015-5h8a5 5 0 015 5zM9.5 8a2.5 2.5 0 114 2c-1 .8-1.5 1-1.5 2m0 2.5v.1"/></svg>
         Ask</button>
     </nav>
@@ -180,8 +180,11 @@
     </div>
   </div>
 
-  <!-- One pull request and its session, full-cover. -->
+  <dialog id="ask-popup" class="askpane" aria-label="Quick Ask"></dialog>
+
+  <!-- A pull request or a session, including the Ask log. -->
   <div class="runner" id="prview" hidden>
+    <section class="askpane" id="ask-log" aria-label="Ask" hidden></section>
     <!-- One bar names the pull request or session and holds its links. What it
          says about the view is filled in by `renderPRView`. -->
     <div class="runnerbar pvbar">
@@ -190,6 +193,7 @@
         <div class="pvmeta" id="pv-meta"></div>
       </div>
       <div class="pvextra" id="pv-extra"></div>
+      <button class="rbtn" id="ask-return" data-ask-log hidden>Question log</button>
       <button class="rbtn" id="pv-editor" data-pv-editor hidden></button>
       <span class="pvviews" role="group" aria-label="Session view"><span id="pv-current"></span><button id="pv-switch" data-pv-switch hidden></button></span>
       <a class="rbtn" id="pv-gh" href="#" target="_blank" rel="noreferrer">GitHub&nbsp;↗</a>
@@ -479,6 +483,7 @@
 <script src="js/promptfield.js"></script>
 <script src="js/pictures.js"></script>
 <script src="js/agent.js"></script>
+<script src="js/ask.js"></script>
 <script src="js/agentflow.js"></script>
 <script src="js/upnext.js"></script>
 <script src="js/palette.js"></script>

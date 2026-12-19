@@ -322,6 +322,7 @@ document.addEventListener("click", ev => {
     el("mq-why").setAttribute("aria-expanded", String(open));
     return;
   }
+  if (ev.target.closest("[data-ask-log]")) { showAskSession(false); return; }
   if (ev.target.closest("#askbtn")) { openAsk(false); return; }
   if (ev.target.closest("#coordbtn")) { openCoordinator(false); return; }
   if (ev.target.closest("#pv-fresh")) {

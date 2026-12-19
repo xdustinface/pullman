@@ -468,11 +468,14 @@ def refuse_rejoining(match, drivers) -> None:
         raise ActionError("the session is restarting, try again shortly", 409)
 
 
-def opens_in_driver(name: str, replacing: bool, engine: object, drivers) -> bool:
+def opens_in_driver(
+    name: str, replacing: bool, engine: object, drivers, *, question_log: bool = False
+) -> bool:
     """Whether a session action on `name` goes to a driver rather than a terminal.
 
     A running session stays in the view it runs in, and a new one starts in the view
-    Settings chose. Refuses a session the board has yet to rejoin.
+    Settings chose unless Ask needs a driver for the question log. Refuses a session the
+    board has yet to rejoin.
     """
     if drivers is None:
         return False
@@ -482,7 +485,7 @@ def opens_in_driver(name: str, replacing: bool, engine: object, drivers) -> bool
         return True
     if not replacing and engine.exists(name):
         return False
-    return settings.session_view() == "agent"
+    return question_log or settings.session_view() == "agent"
 
 
 def _open_in_driver(

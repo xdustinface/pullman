@@ -802,6 +802,7 @@ async function openPRView(number, kind = "") {
   // Opened from its hash, as another repo's Needs you row does, it attaches the session that asks.
   const pull = !kind && prByNumber(number);
   kind = kind || (pull && (prNeed(pull) || {}).session) || "";
+  if (AGENT_VIEW?.askPane) closeAgentView();
   enterView(`pr=${number}`);
   // A linked PR replaces the session host. Detach before waiting for its session list,
   // so the view switch cannot act on the conversation we just left.

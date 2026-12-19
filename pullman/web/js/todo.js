@@ -330,6 +330,19 @@ function openCoordinator(fresh, hash = "") {
   return openBoardSession(`${API}coordinator`, "coordinator", fresh, hash);
 }
 
+// Quick Ask needs the same session without navigating away from the current view.
+async function requestBoardSession(route, fresh) {
+  if (FIXTURE && route === `${API}ask`) return askFixtureInfo(fresh);
+  const res = await fetch(route, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fresh: !!fresh, question_log: route === `${API}ask` || undefined }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.session) throw new Error(body.error || `the board refused this (${res.status})`);
+  return body;
+}
+
 /* `hash` is the view-hash a reload or a closed view is going back to. The answer then counts
    only while the page still waits on that hash, and a failure goes on to the view under it. */
 async function openBoardSession(route, what, fresh, hash = "") {
@@ -340,15 +353,10 @@ async function openBoardSession(route, what, fresh, hash = "") {
     if (hash && waiting()) leaveView(hash);
   };
   try {
-    const res = await fetch(route, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fresh: !!fresh }),
-    });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || !body.session) {
-      failed(body.error || `the board refused this (${res.status})`);
-      return;
+    const body = await requestBoardSession(route, fresh);
+    if (fresh && body.session === sessionNames().ask) {
+      ASK_REPLY = ASK_FOCUS = null;
+      if (AGENT_VIEW?.askPane) closeAgentView();
     }
     if (fresh) toast(body.message);
     noteSessionView(body.session, body);
