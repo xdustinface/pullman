@@ -108,7 +108,7 @@ function previewBody(f) {
     return `<div class="pvpair">${sides.map(v => `<figure><figcaption class="t-${v.side === "before" ? "bad" : "ok"}">${v.side === "before" ? "Before" : "After"}</figcaption>
       <div class="pvstage">${previewMedia(v)}</div></figure>`).join("")}</div>`;
   }
-  return `<div class="pvstage">${sides.map(v => `<div class="pvside${one || v.side === shownSide(f.path) ? " on" : ""}" data-side="${v.side}">${previewMedia(v)}</div>`).join("")}</div>`;
+  return `<div class="pvstage">${sides.map(v => `<div class="pvlayer${one || v.side === shownSide(f.path) ? " on" : ""}" data-side="${v.side}">${previewMedia(v)}</div>`).join("")}</div>`;
 }
 
 /* Why `f` has no diff and is not shown either. */
@@ -171,7 +171,7 @@ function keepPreviews(pane, redraw) {
 /* Shows the other side of `path` where it lies, without a redraw. */
 function flipPreview(card, path, side) {
   FILES_UI.side.set(path, side);
-  for (const n of card.querySelectorAll(".pvside")) {
+  for (const n of card.querySelectorAll(".pvlayer")) {
     n.classList.toggle("on", n.dataset.side === side);
     const video = side !== n.dataset.side && n.querySelector("video");
     if (video) video.pause();

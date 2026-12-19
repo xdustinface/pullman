@@ -471,9 +471,9 @@ console.log("in tree", fileTreeHTML([shown("a.png", 5, 7).f]).includes(">changed
 {
   const side = name => Object.assign(document.createElement("div"), { dataset: { side: name }, querySelector: () => null });
   const layers = [side("before"), side("after")], buttons = ["before", "after"].map(to => Object.assign(document.createElement("button"), { dataset: { to } }));
-  flipPreview({ querySelectorAll: sel => (sel === ".pvside" ? layers : buttons) }, "a.png", "before");
+  flipPreview({ querySelectorAll: sel => (sel === ".pvlayer" ? layers : buttons) }, "a.png", "before");
   console.log("flipped", layers.map(n => n.className === "on").join(), buttons.map(b => b.getAttribute("aria-pressed")).join(),
-    /class=\x22pvside on\x22 data-side=\x22before\x22/.test(shown("a.png", 5, 7).html));
+    /class=\x22pvlayer on\x22 data-side=\x22before\x22/.test(shown("a.png", 5, 7).html));
   // A picture that loads in a card above what the reader looks at grows that card.
   const diffs = { offsetTop: 100, scrollTop: 900 }, cardNode = { offsetTop: 300, dataset: { file: "a.png" }, querySelector: () => ({}) };
   const media = Object.assign(document.createElement("div"), { dataset: { blob: "b9" }, closest: sel => (sel === ".pvdiffs" ? diffs : sel === ".pvfile" ? cardNode : media) });
@@ -789,6 +789,15 @@ if [ -z "$STRAY" ]; then
     pass "no unscoped rule restyles the diff's rows or cells"
 else
     fail "unscoped rules on the diff's classes: $(echo "$STRAY" | head -4 | cut -c1-60 | tr '\n' ' ')"
+fi
+
+# Its rule hides the version behind the one shown, so another element with the class vanishes.
+LAYER=$(sed -nE 's/.*<div class="([a-z]+)\$\{one .*/\1/p' "$PKG/web/js/previews.js")
+USERS=$(grep -lwE -- "${LAYER:-none}" "$PKG"/web/index.html "$PKG"/web/js/*.js | xargs -n1 basename | tr '\n' ' ')
+if [ -n "$LAYER" ] && [ "$USERS" = "previews.js " ]; then
+    pass "only the previews use the class that stacks a file's versions"
+else
+    fail "the class '$LAYER' that hides a file's other version is also used in: $USERS"
 fi
 
 finish
