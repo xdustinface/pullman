@@ -271,12 +271,13 @@ function reviewStep(pr) {
   const settled = cv.stop && !cv.running && cv.verdict && !cv.stale;
   if (cv.running || (flow.converge_session === "running" && !settled) || flow.review === "running")
     return step("run", cv.running && cv.cycle ? `cycle ${cv.cycle}/${cv.budget || "?"}` : "running");
+  const ready = (said === "READY" && !cv.stale) || (flow.review === "ready" && !flow.review_stale);
+  // A review of an older tree is owed again, so it outranks what GitHub says.
+  if (!ready && (flow.review_stale || (cv.stale && cv.stop && cv.verdict))) return step("warn", "stale");
   if (pr.approvals_error && pr.review !== "CHANGES_REQUESTED") return { ...step("warn", "unknown"), detail: pr.approvals_error };
   if (pr.missing_approvers && pr.missing_approvers.length && pr.review !== "CHANGES_REQUESTED")
     return { ...step("warn", "waiting"), detail: `Waiting for approval on this commit from ${pr.missing_approvers.join(", ")}` };
-  if ((said === "READY" && !cv.stale) || (flow.review === "ready" && !flow.review_stale)) return step("ok", "ready");
-  // A review of an older tree is owed again, so it outranks what GitHub says.
-  if (flow.review_stale || (cv.stale && cv.stop && cv.verdict)) return step("warn", "stale");
+  if (ready) return step("ok", "ready");
   if (pr.review === "APPROVED") return step("ok", "approved");
   if (pr.review === "CHANGES_REQUESTED") return step("bad", "changes");
   return step("idle", "not yet");
