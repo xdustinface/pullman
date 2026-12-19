@@ -92,14 +92,18 @@ class AntigravityDriver(Emitter):
         self.listener = listener
         self.argv = argv if argv is not None else ["agy", "acp"]
         self.env, self.timeout = env, timeout
+        self.log = EventLog(log_path(self.session))
         self._state = "starting"
         self._lock = threading.RLock()
         self._ids = itertools.count(1)
         self._proc = None
+        self._lines = None
         self._reader = None
+        self._cwd = ""
         self._sid = ""
         self._confirmed = False
         self._turn = ""
+        self._item = ""
         self._prompt = None
         self._pending: dict[str, tuple[int | str, dict]] = {}
         self._tools: dict[str, dict] = {}
@@ -192,7 +196,6 @@ class AntigravityDriver(Emitter):
             raise AgentError("No Google account configured for Antigravity")
         if self._proc or not cwd.is_dir():
             raise AgentError("Antigravity needs a new driver and an existing checkout")
-        self.log = EventLog(log_path(self.session))
         self._cwd = str(cwd.resolve())
         self._proc = start_child(self.argv, cwd, self.env)
         threading.Thread(target=drain, args=(self._proc, deque(maxlen=0)), daemon=True).start()

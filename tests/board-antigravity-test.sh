@@ -127,6 +127,7 @@ try:
     assert [e["text"] for e in d.history() if e["type"] == "message"] == ["test", "Hello there", "next"]
 finally:
     d.stop()
+assert AntigravityDriver("unopened").history() == []
 # A board with no explicitly configured Google account never starts the local CLI.
 pending = Drivers().launch("disabled", "antigravity", home)
 try:
