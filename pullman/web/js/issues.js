@@ -515,10 +515,10 @@ function hideIssue() {
   el("issueview").hidden = true;
 }
 
-/* Reads one issue when it was never read or the last read is a minute old. */
+/* Reads one issue when it was never read or the last read is a few seconds old. */
 async function readIssue(number) {
   const held = ISSUE_READS.get(number);
-  if (held && (held.busy || Date.now() - held.at < PR_CONV_EVERY_MS)) return;
+  if (held && (held.busy || !convOld(held))) return;
   const entry = { at: Date.now(), busy: true, data: held ? held.data : null, error: null };
   ISSUE_READS.set(number, entry);
   try {

@@ -11,6 +11,7 @@ import collections
 import datetime as dt
 import hashlib
 import json
+import math
 import re
 import threading
 from collections.abc import Callable
@@ -191,9 +192,17 @@ RESOLVE_MUTATIONS = {
 }
 # The events a review is submitted with, as GitHub names them.
 REVIEW_EVENTS = ("COMMENT", "APPROVE", "REQUEST_CHANGES")
-# A conversation is read again after this long even when the head has not moved,
-# since comments arrive without a push.
-CONVERSATION_TTL_SECONDS = 30
+# A conversation is read again after this long even when GitHub reports no change, since some
+# changes do not show there.
+CONVERSATION_TTL_SECONDS = 60
+# How often GitHub is asked whether a conversation that is still held changed.
+CONVERSATION_CHECK_SECONDS = 4
+# Short, since the page waits for a conversation's checks and its full read together.
+CONVERSATION_CHECK_TIMEOUT_SECONDS = 3
+# How far this machine's clock may be from GitHub's.
+CLOCK_SLACK_SECONDS = 5
+# GitHub's largest page of comments.
+COMMENTS_PAGE = 100
 # The diff lines shown above a review thread, ending at its line.
 EXCERPT_LINES = 4
 # Twice the page's largest avatar, for sharp screens.
@@ -407,6 +416,63 @@ def balance_search(issues: list[dict], pulls: list[dict]) -> list[dict]:
     return sorted(merged, key=lambda row: row.get("updated") or "", reverse=True)
 
 
+class ConversationWatch:
+    """Says whether the conversations read from `repo` still stand, without rate limit.
+
+    GitHub's "not modified" answer is free, so a conversation is read in full only once it
+    changed. A resolved thread and a reaction to a review do not show here. The full read every
+    CONVERSATION_TTL_SECONDS brings those.
+    """
+
+    def __init__(self, repo: str, pulls: bool = False) -> None:
+        self.repo = repo
+        # Whether the conversations are pull requests', which have comments on lines too.
+        self.pulls = pulls
+        # Each conversation's REST paths with their last ETag and body.
+        self._etags: dict[str, dict[str, tuple[str, object]]] = {}
+        self._asked: dict[str, float] = {}
+
+    def stands(self, number: str, read_at: float, now: float) -> bool:
+        """Whether what was read of `number` at `read_at` is still good to show at `now`.
+
+        It is while GitHub cannot be asked, until it is CONVERSATION_TTL_SECONDS old.
+        """
+        if now - read_at >= CONVERSATION_TTL_SECONDS:
+            return False
+        if now - max(read_at, self._asked.get(number, 0.0)) < CONVERSATION_CHECK_SECONDS:
+            return True
+        self._asked[number] = now
+        try:
+            return not self._changed(number, read_at)
+        except (RuntimeError, OSError, AttributeError, TypeError):
+            return True
+
+    def _changed(self, number: str, read_at: float) -> bool:
+        """Whether `number` changed since the last call, or since `read_at` on the first one."""
+        # Kept only once every path answered, so a failure does not lose a change.
+        etags = dict(self._etags.get(number, {}))
+        first = not etags
+        changed, issue = conditional(
+            etags, f"repos/{self.repo}/issues/{number}", CONVERSATION_CHECK_TIMEOUT_SECONDS
+        )
+        if first:
+            updated = parse_ts(issue.get("updated_at")) or 0.0
+            changed = updated > read_at - CLOCK_SLACK_SECONDS
+        # The oldest come first, so the newest are on the last page.
+        page = max(1, math.ceil((issue.get("comments") or 0) / COMMENTS_PAGE))
+        paths = [f"issues/{number}/comments?per_page={COMMENTS_PAGE}&page={page}"]
+        if self.pulls:
+            newest = f"sort=updated&direction=desc&per_page={COMMENTS_PAGE}"
+            paths.append(f"pulls/{number}/comments?{newest}")
+        for path in paths:
+            moved, _ = conditional(
+                etags, f"repos/{self.repo}/{path}", CONVERSATION_CHECK_TIMEOUT_SECONDS
+            )
+            changed = moved or changed
+        self._etags[number] = etags
+        return changed
+
+
 class GitHubPRProvider:
     """Lists open PRs for one repo."""
 
@@ -418,6 +484,7 @@ class GitHubPRProvider:
         self._lookups: dict[str, dict] = {}
         # Each pull request's conversation as (head, read at, conversation).
         self._conversations: dict[str, tuple[str, float, dict]] = {}
+        self._watch = ConversationWatch(cfg.repo, pulls=True)
         # When each pull request was last written to from the board, and one tick at a time.
         self._wrote: dict[str, float] = {}
         self._tick_lock = threading.Lock()
@@ -928,12 +995,12 @@ class GitHubPRProvider:
         # A failed probe keeps the old ETags, so the next probe sees the same change again.
         before = dict(self._etags)
         try:
-            changed, rows = self._conditional(open_path)
+            changed, rows = conditional(self._etags, open_path)
             mismatched = set()
             if isinstance(rows, list) and self._lists_differ(rows, pulls):
                 mismatched.add("open")
             for sha, rollup in watched.items():
-                moved, payload = self._conditional(self._checks_path(sha))
+                moved, payload = conditional(self._etags, self._checks_path(sha))
                 changed = changed or moved
                 runs = payload.get("check_runs") if isinstance(payload, dict) else None
                 if isinstance(runs, list) and checks_differ(runs, rollup):
@@ -964,36 +1031,6 @@ class GitHubPRProvider:
 
     def _checks_path(self, sha: str) -> str:
         return f"repos/{self.cfg.repo}/commits/{sha}/check-runs?per_page={PROBE_PAGE}"
-
-    def _conditional(self, path: str) -> tuple[bool, object]:
-        """Returns whether `path` changed since it was last read, and its body.
-
-        The first read of a path is not a change, since there is nothing to compare.
-        """
-        held = self._etags.get(path)
-        header = ["-H", f"If-None-Match: {held[0]}"] if held else []
-        # `gh` exits 1 on a 304, so the answer is read from its status line.
-        raw = run(["gh", "api", "-i", *header, path], timeout=30, check=False)
-        parts = HEADER_END.split(raw, maxsplit=1)
-        lines = parts[0].splitlines()
-        status = lines[0].split()[1] if lines and len(lines[0].split()) > 1 else ""
-        if held and status == "304":
-            return False, held[1]
-        if status != "200":
-            raise RuntimeError(f"GitHub answered {path} with {status or 'nothing'}")
-        try:
-            body = json.loads(parts[1]) if len(parts) > 1 else None
-        except ValueError as exc:
-            raise RuntimeError(f"GitHub answered {path} with something not JSON") from exc
-        etag = next(
-            (line.split(":", 1)[1].strip() for line in lines if line.lower().startswith("etag:")),
-            "",
-        )
-        if etag:
-            self._etags[path] = (etag, body)
-        else:
-            self._etags.pop(path, None)
-        return held is not None and held[1] != body, body
 
     def _lists_differ(self, rows: list, pulls: list[dict]) -> bool:
         """Whether the REST open list holds other pull requests than `pulls`.
@@ -1114,13 +1151,17 @@ class GitHubPRProvider:
     def conversation(self, number: str, head: str = "") -> dict | None:
         """Returns what `opening` reads and the timeline, or None on failure.
 
-        Cached per pull request and `head`, and for CONVERSATION_TTL_SECONDS at most.
+        Cached per pull request and `head`, for as long as `ConversationWatch` says it stands.
         A failure caches nothing, so the next read retries.
         """
         now = dt.datetime.now(dt.UTC).timestamp()
         hit = self._conversations.get(number)
-        if hit is not None and hit[0] == head and now - hit[1] < CONVERSATION_TTL_SECONDS:
+        if hit is not None and hit[0] == head and self._watch.stands(number, hit[1], now):
             return hit[2]
+        # Kept for `opening`, but due: the change is reported only once and the read below may fail.
+        # A write may have dropped it since, or another read replaced it.
+        if hit is not None and self._conversations.get(number) is hit:
+            self._conversations[number] = (hit[0], 0.0, hit[2])
         queries = (TIMELINE_QUERY, THREADS_QUERY)
         try:
             with ThreadPoolExecutor(
@@ -1538,6 +1579,40 @@ def reactions(node: dict) -> list[dict]:
             mine = bool(group.get("viewerHasReacted"))
             out.append({"content": group["content"], "count": count, "mine": mine})
     return out
+
+
+def conditional(
+    etags: dict[str, tuple[str, object]], path: str, timeout: float = 30
+) -> tuple[bool, object]:
+    """Returns whether REST `path` changed since it was last read, and its body.
+
+    `etags` holds each path's last ETag and body. GitHub's "not modified" answer is free. The
+    first read of a path is not a change, since there is nothing to compare.
+    """
+    held = etags.get(path)
+    header = ["-H", f"If-None-Match: {held[0]}"] if held else []
+    # `gh` exits 1 on a 304, so the answer is read from its status line.
+    raw = run(["gh", "api", "-i", *header, path], timeout=timeout, check=False)
+    parts = HEADER_END.split(raw, maxsplit=1)
+    lines = parts[0].splitlines()
+    status = lines[0].split()[1] if lines and len(lines[0].split()) > 1 else ""
+    if held and status == "304":
+        return False, held[1]
+    if status != "200":
+        raise RuntimeError(f"GitHub answered {path} with {status or 'nothing'}")
+    try:
+        body = json.loads(parts[1]) if len(parts) > 1 else None
+    except ValueError as exc:
+        raise RuntimeError(f"GitHub answered {path} with something not JSON") from exc
+    etag = next(
+        (line.split(":", 1)[1].strip() for line in lines if line.lower().startswith("etag:")),
+        "",
+    )
+    if etag:
+        etags[path] = (etag, body)
+    else:
+        etags.pop(path, None)
+    return held is not None and held[1] != body, body
 
 
 def written(node: dict, page: str) -> dict:

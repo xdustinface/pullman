@@ -215,6 +215,28 @@ check("the description is cleaned", "script" not in issue["description"]["html"]
 count = len(calls)
 p.issue("1")
 check("an issue just read comes from the cache", len(calls) == count)
+checked, tag = [], "a"
+
+
+def rest_or_graphql(argv, timeout=None, stdin=None, check=True):
+    if argv[2] != "-i":
+        return fake(argv, timeout, stdin)
+    checked.append(argv[-1])
+    if f'If-None-Match: {tag}' in argv:
+        return "HTTP/2.0 304 Not Modified\n\n"
+    return f'HTTP/2.0 200 OK\nETag: {tag}\n\n{json.dumps({"comments": 1, "tag": tag})}'
+
+
+gh.run = rest_or_graphql
+for tag, reads in (("a", 0), ("b", 1)):
+    p._issues["1"] = (time.time() - gh.CONVERSATION_CHECK_SECONDS, issue)
+    p._watch._asked.clear()
+    checked.clear()
+    count = len(calls)
+    p.issue("1")
+    check(f"a held issue is read in full {reads} times after GitHub's free check", len(calls) == count + reads
+          and checked == ["repos/o/r/issues/1", "repos/o/r/issues/1/comments?per_page=100&page=1"], (checked, len(calls) - count))
+gh.run = fake
 
 pages[:] = [connection([node(1), node(2)])]
 read(p, fresh=True)
