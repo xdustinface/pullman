@@ -69,7 +69,7 @@ def claude_cmd(mode: dict | None = None) -> str:
 
 
 def _allow_never_asking(mode: dict | None) -> list[str]:
-    """Returns the flag that lets a session kept in `mode` go back to never asking.
+    """Returns the flag that lets a terminal session kept in `mode` go back to never asking.
 
     Claude refuses a later switch to `bypassPermissions` unless it was allowed at the start. The
     flag is needed only with prompts off and a session that starts in another mode.
@@ -373,11 +373,10 @@ def _claude_launch(
     )
 
 
-def claude_argv(kind: str, brief: Path | None, session: str, mode: dict | None = None) -> list[str]:
+def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
     """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
-    The model, the permission mode and the conversation are the driver's to add. `mode` is the
-    mode it will open in, or None for the board's prompts setting.
+    The model, the permission mode and the conversation are the driver's to add.
     """
     env = [*CLAUDE_ENV_SET, *board_env_pairs(session), *_session_env(kind)]
     return [
@@ -386,7 +385,6 @@ def claude_argv(kind: str, brief: Path | None, session: str, mode: dict | None =
         *(f"{name}={value}" for name, value in env),
         *account_words(),
         *shlex.split(_CLAUDE.command),
-        *_allow_never_asking(mode),
         *_claude_args(kind, brief),
     ]
 
@@ -700,7 +698,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
             args["instructions"] = _read_brief(launch.brief)
     else:
         model = _claude_model(launch.model)
-        args = {"claude": claude_argv(launch.kind, launch.brief, name, launch.mode)}
+        args = {"claude": claude_argv(launch.kind, launch.brief, name)}
 
     def started(driver: AgentDriver, cid: str) -> None:
         record = launch.record

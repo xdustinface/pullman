@@ -71,6 +71,8 @@ STREAM_FLAGS = (
     "--permission-prompt-tool",
     "stdio",
 )
+# Permits a later switch to `bypassPermissions` without turning it on.
+ALLOW_NEVER_ASKING = "--allow-dangerously-skip-permissions"
 REQUEST_TIMEOUT = 30.0
 # Claude answers `initialize` only once its MCP servers have started.
 START_TIMEOUT = 60.0
@@ -387,6 +389,9 @@ class ClaudeSession(Emitter):
             argv += ["--model", self.model]
         if self.mode.get("permission_mode"):
             argv += ["--permission-mode", self.mode["permission_mode"]]
+        # Claude refuses to start as root with the flag.
+        if self.mode.get("permission_mode") != "bypassPermissions" and os.geteuid() != 0:
+            argv.append(ALLOW_NEVER_ASKING)
         self.info = self._start(argv, Path(cwd))
         self.conversation, self.cwd = cid, Path(cwd)
         if resume:

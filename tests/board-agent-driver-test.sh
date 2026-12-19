@@ -1322,6 +1322,20 @@ for seen in (True, False):
 held.set()
 print("ok")'
 
+probe "Claude starts able to switch to never asking later, except as root or where it never asks already" '
+from pullman.claude_driver import ClaudeSession
+allow = "--allow-dangerously-skip-permissions"
+for uid, modes, want in ((501, (None, "default", "plan"), True), (501, ("bypassPermissions",), False), (0, (None, "default", "plan"), False)):
+    os.geteuid = lambda: uid
+    for mode in modes:
+        session = ClaudeSession("rocket-cl-allow", **fake("turn"))
+        session.open(WORK, mode={"permission_mode": mode})
+        session.stop()
+        args = argv()
+        if (allow in args) != want or flag(args, "--permission-mode") != mode:
+            raise SystemExit(f"as {uid} in {mode}, started claude with " + repr(args))
+print("ok")'
+
 probe "a launch returns while Claude starts, reads starting, holds commands until the start ends, and logs why a start failed, also after the agent ran, and steers a message sent meanwhile into the turn the start began" '
 import threading
 from pullman import sessions
@@ -2310,6 +2324,9 @@ if "they mean #7." not in pathlib.Path(flag(first["argv"], "--append-system-prom
 want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_SESSION": "rocket-pr-7", "CLAUDE_CODE_CHILD_SESSION": None}
 if first["env"] != want or agent_driver.load_meta("rocket-pr-7")["cwd"] != str(WORK):
     raise SystemExit("Claude ran with " + repr(first["env"]) + " in " + agent_driver.load_meta("rocket-pr-7")["cwd"])
+main.set_mode({"permission_mode": "bypassPermissions"})
+if agent_driver.load_meta("rocket-pr-7")["mode"] != {"permission_mode": "bypassPermissions"}:
+    raise SystemExit("the switch to never asking left " + repr(agent_driver.load_meta("rocket-pr-7")))
 press("rebase", board=board)
 if said(1) != ["/rebase dev"] or len(started()) != 1:
     raise SystemExit("the rebase sent " + repr(said()) + " to " + str(len(started())) + " processes")
@@ -2504,7 +2521,7 @@ pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board)
 if len(started()) != before + 1:
     raise SystemExit("a session already in the agent view was started again")
 host = back.host_pid()
-# The fake Claude takes no such command, so this is what picking both on the page leaves.
+# The fake Claude takes no such switch, so this is what picking both on the page leaves.
 agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "mode": {"permission_mode": "plan"}, "model": "claude-haiku-5-5", "model_picked": True})
 settings.set_prompts("on")
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
@@ -2516,8 +2533,8 @@ if flag(started()[-1]["argv"], "--resume") != cid or term.order[-1][0] != "ended
 if flag(started()[-1]["argv"], "--permission-mode") != "plan" or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
     raise SystemExit("the restart dropped the picked mode or model: " + repr(started()[-1]["argv"]))
 allow = "--allow-dangerously-skip-permissions"
-if allow in started()[-1]["argv"]:
-    raise SystemExit("with prompts on, the restart allowed never asking: " + repr(started()[-1]["argv"]))
+if allow not in started()[-1]["argv"]:
+    raise SystemExit("with prompts on, the restart cannot switch to never asking: " + repr(started()[-1]["argv"]))
 settings.set_prompts("off")
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
 back = board.running("rocket-pr-7")

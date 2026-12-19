@@ -112,6 +112,8 @@ By default a session starts with Claude's normal prompting: it asks before it ru
 - **Off** starts later sessions with `bypassPermissions`. Claude then runs commands and changes files without asking. Codex starts without its approvals and its sandbox.
 - **On** drops a configured `bypassPermissions`, so sessions ask again.
 
+The switch sets how sessions start. The permission picker under a session in the agent view changes that one session, and it can pick **Never ask** with prompts on too. Claude allows the change because Pullman starts it with `--allow-dangerously-skip-permissions`, which turns nothing off by itself. It also lets a `PermissionRequest` hook of your own switch a session to that mode. Set `permissions.disableBypassPermissionsMode` to `"disable"` in Claude's settings to rule the mode out.
+
 The choice applies to sessions started after the switch. A running session keeps the mode it is in, also when it restarts or moves between the agent view and a terminal. A session that ended in the agent view and resumes there keeps its mode too, such as Plan only. The exception is a mode that never asks: such a session follows the switch as it is when it resumes, so after On it asks again.
 
 Prompts off is what makes sessions run unattended, which the coordinator and the trunk lead are built for. It also means a session acts on whatever it reads, including text in a pull request someone else wrote. Turn prompts off only on a machine and a repo where you accept that a session can do anything your account can.
