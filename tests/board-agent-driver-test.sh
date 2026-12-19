@@ -298,6 +298,24 @@ for want in ("high", "low", "low"):
 driver.stop()
 print("ok")'
 
+probe "a thread still opens, at its last level, when the default one cannot be read" '
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+opened = next(i for i, line in enumerate(lines) if json.loads(line)["msg"].get("method") == "thread/resume")
+refusal = [{"dir": "out", "msg": {"id": 50, "method": "config/read", "params": {}}},
+           {"dir": "in", "msg": {"id": 50, "error": {"code": -32600, "message": "bad config"}}}]
+script = home / "no-own-effort.ndjson"
+script.write_text("\n".join([*lines[:opened], *map(json.dumps, refusal), *lines[opened:]]) + "\n")
+left_by_a_board("rocket-ef-2")
+driver = CodexDriver("rocket-ef-2", **argvs(script))
+if driver.open(pathlib.Path("/work/rocket"), "codex:" + TH, effort="") != "codex:" + TH:
+    raise SystemExit("opened " + repr(driver.thread))
+if request("thread/resume")["params"]["config"] != UNLOADS or driver.effort is not None:
+    raise SystemExit("resumed with " + repr(request("thread/resume")))
+if not any("bad config" in e["text"] and "keeps its last one" in e["text"] for e in of(driver, "notice")):
+    raise SystemExit("the kept level went unexplained: " + repr(of(driver, "notice")))
+driver.stop()
+print("ok")'
+
 probe "a handover returns once the shared daemon let go of the conversation, and a plain stop does not wait" '
 codex_driver.UNLOAD_POLL = 0.01
 lines = (SCRIPTS / "turn.ndjson").read_text().splitlines()

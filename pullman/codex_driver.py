@@ -583,7 +583,16 @@ class CodexDriver(Emitter):
             self.set_mode(mode)
         self._connect(Path(cwd))
         if effort == "":
-            self.effort = self._own_effort(cwd)
+            try:
+                self.effort = self._own_effort(cwd)
+            except AgentError as exc:
+                self.effort = None
+                self._emit(
+                    "notice",
+                    level="warning",
+                    text=f"Codex's default effort level could not be read ({exc}), so this "
+                    "conversation keeps its last one.",
+                )
         # Set before the thread opens, since a subagent it reports live saves the meta.
         self._picked = bool(held.get("model_picked")) and held.get("model") == self.model
         self._effort_picked = bool(held.get("effort_picked")) and held.get("effort") == self.effort
