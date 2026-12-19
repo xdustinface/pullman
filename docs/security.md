@@ -91,7 +91,7 @@ The config names commands the board runs as you: `[gate] run`, `[review] command
 
 Read the main checkout's `.pullman.toml` and the commands it calls before starting the board. Pullman can run review and provider commands when it refreshes, without a button press. A personal file in `~/.config/pullman/` [overrides individual settings](configuration.md#where-the-file-lives). Commands you leave in the project file still apply unless you override them.
 
-Values that reach a shell are checked against an allow-list rather than quoted and hoped for: the model, the permission mode, session names, button ids and device ids. A command is one line, and its template names only `{pr}`, `{base}` and `{branch}`.
+Values that reach a shell are checked against an allow-list rather than quoted and hoped for: the model, the effort level, the permission mode, session names, button ids and device ids. A command is one line, and its template names only `{pr}`, `{base}` and `{branch}`.
 
 ## Reviewing outside contributions
 

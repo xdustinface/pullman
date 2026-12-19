@@ -114,8 +114,9 @@ def load() -> list[dict]:
                     "title": _clean_title(entry.get("title")),
                     "auto_title": _clean_title(entry.get("auto_title")),
                     "plain": bool(entry.get("plain")),
-                    # `None` follows the board's default model at start time.
-                    "model": _clean_model(entry.get("model")),
+                    # `None` follows the board's default at start time, for the effort too.
+                    "model": _clean_pick(entry.get("model")),
+                    "effort": _clean_pick(entry.get("effort")),
                     "pinned": bool(entry.get("pinned")),
                     # One of `settings.categories`, by id. One since removed stays on the card,
                     # so putting the category back puts its cards back.
@@ -135,11 +136,11 @@ def save(items: list[dict]) -> None:
     write_json(_path(), items, pretty=True)
 
 
-def _clean_model(value: object) -> str | None:
-    """Normalises a model alias's shape, or returns `None`.
+def _clean_pick(value: object) -> str | None:
+    """Normalises the shape of a model alias or an effort level, or returns `None`.
 
     Shape only: the launcher checks its allow-list at each start, so a retired
-    alias falls back to the default instead of making the card unstartable.
+    one falls back to the default instead of making the card unstartable.
     """
     text = "".join(str(value or "").strip().lower().split())[:MAX_MODEL]
     return text or None
@@ -158,6 +159,7 @@ def add(
     issues: object = None,
     auto_title: object = None,
     category: str | None = None,
+    effort: object = None,
 ) -> dict:
     items = load()
     item = {
@@ -166,7 +168,8 @@ def add(
         # A plain card is typed in verbatim. Stored as the opt-out, so a card
         # without the field runs as a /pr prompt.
         "plain": bool(plain),
-        "model": _clean_model(model),
+        "model": _clean_pick(model),
+        "effort": _clean_pick(effort),
         "title": None,
         # Haiku's name for the card, or its issue's title, shown until the person types a `title`.
         "auto_title": _clean_title(auto_title),
@@ -220,8 +223,10 @@ def set_auto_title(item_id: str, prompt: str, title: str) -> None:
 
 
 @_locked
-def edit(item_id: str, prompt: str, plain: bool, model: object) -> dict | None:
-    """Rewrites a card's prompt, plain flag and model, or returns `None` for an unknown id.
+def edit(
+    item_id: str, prompt: str, plain: bool, model: object, effort: object = None
+) -> dict | None:
+    """Rewrites a card's prompt, plain flag, model and effort, or returns `None` for an unknown id.
 
     The caller validates the content. `started_at` and `session` are left alone: a
     running session keeps the prompt it was given, and only a later start uses
@@ -235,7 +240,8 @@ def edit(item_id: str, prompt: str, plain: bool, model: object) -> dict | None:
                 item["auto_title"] = None
             item["prompt"] = text
             item["plain"] = bool(plain)
-            item["model"] = _clean_model(model)
+            item["model"] = _clean_pick(model)
+            item["effort"] = _clean_pick(effort)
             save(items)
             return item
     return None
@@ -271,7 +277,8 @@ def recently_removed() -> list[dict]:
                 "title": _clean_title(entry.get("title")),
                 "auto_title": _clean_title(entry.get("auto_title")),
                 "plain": bool(entry.get("plain")),
-                "model": _clean_model(entry.get("model")),
+                "model": _clean_pick(entry.get("model")),
+                "effort": _clean_pick(entry.get("effort")),
                 "removed_at": entry.get("removed_at"),
                 # Tells the page whether restoring also reconnects the session.
                 "session": entry.get("session"),

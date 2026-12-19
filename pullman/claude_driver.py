@@ -24,7 +24,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import agents, config, conversations, restart, settings, todos
+from . import agents, config, conversations, efforts, restart, settings, todos
 from .agent_driver import (
     DECISIONS,
     LIMIT_WINDOWS,
@@ -190,7 +190,32 @@ def _models(info: dict) -> list[dict]:
         label = agents.claude_label(
             value, str(model.get("displayName") or ""), str(model.get("resolvedModel") or "")
         )
-        found.append({"id": value, "label": label, "default": is_default})
+        found.append(
+            {
+                "id": value,
+                "label": label,
+                "default": is_default,
+                "efforts": efforts.levels(model.get("supportedEffortLevels")),
+            }
+        )
+    return found
+
+
+def efforts_of(info: dict) -> dict[str, list[str]]:
+    """Returns the effort levels of each model in Claude's `initialize` answer.
+
+    Each model is listed by its alias and by the id a transcript names it with. The empty name
+    is Claude's default model.
+    """
+    found = {}
+    for model in info.get("models") or ():
+        if not isinstance(model, dict):
+            continue
+        value = model.get("value")
+        listed = efforts.levels(model.get("supportedEffortLevels"))
+        for name in ("" if value == "default" else value, model.get("resolvedModel")):
+            if isinstance(name, str):
+                found.setdefault(name, listed)
     return found
 
 
@@ -309,6 +334,10 @@ class ClaudeSession(Emitter):
         # name it, and whether the running turn started after the pick.
         self._picked = False
         self._pick_runs = False
+        # The effort level, and the same two for it.
+        self.effort: str | None = None
+        self._effort_picked = False
+        self._effort_runs = False
         self.mode: dict = {}
         self.info: dict = {}
         # Set once the child is gone, whether stopped or not.
@@ -364,6 +393,7 @@ class ClaudeSession(Emitter):
         conversation: str | None = None,
         model: str | None = None,
         mode: dict | None = None,
+        effort: str | None = None,
     ) -> str:
         """Starts Claude in `cwd` on `conversation`, or on a new one, and returns its id.
 
@@ -379,16 +409,20 @@ class ClaudeSession(Emitter):
             raise AgentError(f"{cwd} is not a directory")
         self.mode = check_mode(mode or {})
         self.model = model or None
+        self.effort = effort or None
         resume = bool(conversation) and conversations.has_transcript(conversation)
         # Read before Claude starts, since it writes to the transcript as it resumes.
         records = conversations.claude_records(conversation) if resume else []
         self._cost = _saved_cost(records)
         cid = conversation or str(uuid.uuid4())
         # Set before Claude starts, since a turn it opens by itself can end the pick.
-        self._picked = resume and self._still_picked(cid)
+        self._picked = resume and self._still_picked(cid, "model", self.model)
+        self._effort_picked = resume and self._still_picked(cid, "effort", self.effort)
         argv = [*self.claude, *STREAM_FLAGS, "--resume" if resume else "--session-id", cid]
         if self.model:
             argv += ["--model", self.model]
+        if self.effort:
+            argv += ["--effort", self.effort]
         if self.mode.get("permission_mode"):
             argv += ["--permission-mode", self.mode["permission_mode"]]
         # Claude refuses to start as root with the flag.
@@ -489,6 +523,19 @@ class ClaudeSession(Emitter):
         # A reply already under way can still come from the model before.
         self._pick_runs = False
         self._picked = True
+        self._save()
+
+    def set_effort(self, effort: str | None) -> None:
+        # Claude answers success for a level it does not know and keeps the one before.
+        known = {level for listed in efforts_of(self.info).values() for level in listed}
+        if effort and effort not in known:
+            raise AgentError(f"Claude has no effort level {effort!r}")
+        if self._alive():
+            flags = {"effortLevel": effort or None}
+            self._control({"subtype": "apply_flag_settings", "settings": flags})
+        self.effort = effort or None
+        self._effort_runs = False
+        self._effort_picked = True
         self._save()
 
     def set_mode(self, mode: dict) -> None:
@@ -616,14 +663,15 @@ class ClaudeSession(Emitter):
             self._set_state("exited")
         self.exited.set()
 
-    def _still_picked(self, conversation: str) -> bool:
-        """Whether the last host of `conversation` saved `model` as picked, with no reply since."""
+    def _still_picked(self, conversation: str, key: str, value: str | None) -> bool:
+        """Whether the last host of `conversation` saved `value` as the picked `key`, with no
+        reply since."""
         try:
             meta = load_meta(self.session)
         except AgentError:
             return False
-        same = meta.get("conversation") == conversation and meta.get("model") == self.model
-        return same and bool(meta.get("model_picked"))
+        same = meta.get("conversation") == conversation and meta.get(key) == value
+        return same and bool(meta.get(f"{key}_picked"))
 
     def _save(self) -> None:
         if self.conversation is None:
@@ -635,8 +683,10 @@ class ClaudeSession(Emitter):
                 "conversation": self.conversation,
                 "cwd": str(self.cwd),
                 "model": self.model,
+                "effort": self.effort,
                 "mode": self.mode,
                 **({"model_picked": True} if self._picked else {}),
+                **({"effort_picked": True} if self._effort_picked else {}),
             },
         )
 
@@ -846,6 +896,7 @@ class ClaudeSession(Emitter):
             self._interrupted = False
             self._begun = False
             self._pick_runs = self._picked
+            self._effort_runs = self._effort_picked
             self._emit("turn.start", turn=self.turn)
             self._settle()
 
@@ -1017,8 +1068,11 @@ class ClaudeSession(Emitter):
     def _on_assistant(self, message: dict, parent: str | None = None) -> None:
         msg = message.get("id") or ""
         # Claude's own stand-in replies, such as a usage limit, come from no model.
-        if self._pick_runs and not parent and message.get("model") not in (None, "<synthetic>"):
-            self._picked = self._pick_runs = False
+        answered = not parent and message.get("model") not in (None, "<synthetic>")
+        if answered and (self._pick_runs or self._effort_runs):
+            self._picked = self._picked and not self._pick_runs
+            self._effort_picked = self._effort_picked and not self._effort_runs
+            self._pick_runs = self._effort_runs = False
             self._save()
         # Claude sends a message's blocks one line each, all with the usage of the request, which
         # is how full the context is. A subagent's requests fill a context of its own.
@@ -1341,7 +1395,17 @@ def _answer(request: dict, decision: str, answers: dict | None) -> dict:
 
 
 def list_models(claude: list[str], timeout: float = START_TIMEOUT) -> list[dict]:
-    """Starts Claude only to ask it for its models, saving no conversation."""
+    """Returns the models Claude offers, asked without a conversation."""
+    return _models(_ask_info(claude, timeout))
+
+
+def list_efforts(claude: list[str], timeout: float = START_TIMEOUT) -> dict[str, list[str]]:
+    """Returns the effort levels of each model Claude offers, asked without a conversation."""
+    return efforts_of(_ask_info(claude, timeout))
+
+
+def _ask_info(claude: list[str], timeout: float) -> dict:
+    """Starts Claude only for its answer to `initialize`, saving no conversation."""
     proc = start_child([*claude, *STREAM_FLAGS, "--no-session-persistence"], None)
     stderr: collections.deque[str] = collections.deque(maxlen=20)
     threading.Thread(target=drain, args=(proc, stderr), daemon=True).start()
@@ -1368,7 +1432,7 @@ def list_models(claude: list[str], timeout: float = START_TIMEOUT) -> list[dict]
         end_child(proc)
     if reply.get("subtype") != "success":
         raise AgentError(f"Claude refused to list its models: {reply.get('error')}")
-    return _models(reply.get("response") or {})
+    return reply.get("response") or {}
 
 
 def _host_command() -> list[str]:
@@ -1436,7 +1500,8 @@ class ClaudeDriver:
         if meta.get("agent") != agents.CLAUDE or not meta.get("conversation"):
             raise AgentError(f"{session} holds no Claude conversation to reattach to")
         driver = cls(session, **kwargs)
-        driver.open(Path(meta["cwd"]), meta["conversation"], meta.get("model"), meta.get("mode"))
+        picks = (meta.get("model"), meta.get("mode"), meta.get("effort"))
+        driver.open(Path(meta["cwd"]), meta["conversation"], *picks)
         return driver
 
     # -- the contract ---------------------------------------------------------
@@ -1447,6 +1512,7 @@ class ClaudeDriver:
         conversation: str | None = None,
         model: str | None = None,
         mode: dict | None = None,
+        effort: str | None = None,
     ) -> str:
         check_conversation(conversation)
         check_model(model)
@@ -1458,8 +1524,10 @@ class ClaudeDriver:
                 self.set_model(model)
             if wanted and wanted != self._info.get("mode"):
                 self.set_mode(wanted)
+            if effort and effort != self._info.get("effort"):
+                self.set_effort(effort)
             return self.conversation or ""
-        self._start_host(Path(cwd), conversation, model, mode)
+        self._start_host(Path(cwd), conversation, model, mode, effort)
         if not self._attach():
             raise AgentError("the Claude host started but cannot be reached")
         return self.conversation or ""
@@ -1491,6 +1559,9 @@ class ClaudeDriver:
     def set_model(self, model: str | None) -> None:
         check_model(model)
         self._call("set_model", model=model)
+
+    def set_effort(self, effort: str | None) -> None:
+        self._call("set_effort", effort=effort)
 
     def set_mode(self, mode: dict) -> None:
         check_mode(mode)
@@ -1580,7 +1651,12 @@ class ClaudeDriver:
             raise AgentError(f"the Claude host's code fails to load: {said[-1]}")
 
     def _start_host(
-        self, cwd: Path, conversation: str | None, model: str | None, mode: dict | None
+        self,
+        cwd: Path,
+        conversation: str | None,
+        model: str | None,
+        mode: dict | None,
+        effort: str | None,
     ) -> None:
         """Starts the session's host and waits until it runs Claude or says why it cannot."""
         sock_path = socket_path(self.session)
@@ -1595,6 +1671,8 @@ class ClaudeDriver:
             argv += ["--conversation", conversation]
         if model:
             argv += ["--model", model]
+        if effort:
+            argv += ["--effort", effort]
         if mode:
             argv += ["--mode", json.dumps(mode)]
         with open(sock_path.with_suffix(".host.log"), "ab") as errors:

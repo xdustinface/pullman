@@ -203,6 +203,7 @@ X-Board-Token: <the t parameter of the URL>
 | `cid` | none | A conversation id this session replaced earlier, to bring that conversation back |
 | `text` | none | For `open`, `reopen-review` and `reopen-converge`: the first message to start the session on. A running session gets it as a message |
 | `model` | none | For the same actions: the model to start on, as the model pickers name it. The board's default, or the one the conversation last ran on, otherwise. A running session keeps its own |
+| `effort` | none | For the same actions: the effort level to start at, one the model takes, or an empty one for the default. The default, or the one the conversation last ran at, otherwise. A level the model lacks is dropped |
 | `mode` | none | For the same actions: the permission mode to start in, `{"permission_mode": "plan"}` for Claude, or `{"approval_policy": "on-request", "sandbox": "read-only"}` for Codex. Settings decides otherwise |
 | `new` | `false` | For `open`: start a new conversation instead of resuming the last one. The old one is kept, and `cid` brings it back |
 | `from` | none | For `converge`: the session asking, by name. When it is one of the pull request's sessions holding the worktree, the board parks it to make way instead of refusing the request |
@@ -221,7 +222,7 @@ A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry"
 
 | Status | Why |
 |--------|-----|
-| `400` | `pr` is not a number, `action` is unknown, the body is not a JSON object, `text`, `model`, `mode` or `new` is sent with an action that types its own command, `new` is sent with anything but `open`, `model` is not one the board knows, or `mode` is not an object of strings or not a mode the agent has |
+| `400` | `pr` is not a number, `action` is unknown, the body is not a JSON object, `text`, `model`, `effort`, `mode` or `new` is sent with an action that types its own command, `new` is sent with anything but `open`, `model` or `effort` is not one the board knows, or `mode` is not an object of strings or not a mode the agent has |
 | `401` | The token is missing or wrong |
 | `403` | The `Host`, `Content-Type` or `Origin` is not acceptable |
 | `404` | The config gives the action no command |

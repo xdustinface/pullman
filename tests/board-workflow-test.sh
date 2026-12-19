@@ -1652,7 +1652,7 @@ c, busy = m.agent_under(rows, 10); print('busy', c['pid'], busy)
 c, busy = m.agent_under(rows, 20); print('none', c, busy)
 c, busy = m.agent_under(rows, 30); print('helpers', c['pid'], busy)
 c, busy = m.agent_under(rows, 40); print('shell', c['pid'], busy)
-print('model', m.model_of(rows[1]['command']), m.model_of('claude --model=sonnet'), m.model_of('claude'))
+print('model', *(m.flag_of(c, '--model') for c in (rows[1]['command'], 'claude --model=sonnet', 'claude')), m.flag_of('claude --effort max', '--effort'))
 ")
 expect "empty False" "an empty input box is not a draft"
 expect "typed True" "and text left in it is"
@@ -1662,7 +1662,7 @@ expect "busy 11 True" "a Claude with a build running under it is not, and is fou
 expect "none None False" "a shell with no Claude in it is recognised as such"
 expect "helpers 31 False" "a language server, an MCP server, caffeinate or Claude's own git watcher under a Claude is not work, or the session would never move"
 expect "shell 41 True" "a background shell beside an MCP server and the git watcher is work, even one that names the watcher"
-expect "model opus sonnet None" "the model a running Claude was launched with is carried over"
+expect "model opus sonnet None max" "the model and effort a running Claude was launched with are carried over"
 
 out=$(py "
 import time
@@ -2774,17 +2774,18 @@ out=$(HOME="$WORK/h4" py "
 import json, pathlib
 import pullman.actions.accounts
 import pullman.actions.claude
-from pullman import actions, account_moves as m, sessions, settings, state, workflow
+from pullman import actions, account_moves as m, efforts, sessions, settings, state, workflow
 state.adopt(pathlib.Path('$WORK/h4/state'))
+efforts.remember_claude([], {'claude-opus-5': ['low', 'high'], 'claude-fable-5-1': ['low', 'high']})
 tree = pathlib.Path('$WORK/h4/tree'); tree.mkdir(parents=True, exist_ok=True)
 line = lambda e: json.dumps(e) + chr(10)
-answer = lambda model: {'type': 'assistant', 'message': {'model': model, 'stop_reason': 'end_turn'}}
+answer = lambda model, **more: {'type': 'assistant', 'message': {'model': model, 'stop_reason': 'end_turn'}, **more}
 synthetic = {'type': 'assistant', 'message': {'model': '<synthetic>', 'stop_reason': 'stop_sequence'}}
 sub = dict(answer('claude-haiku-4-5-20251001'), isSidechain=True)
 
 cid = 'model-kept-cid'
 path = actions.claude._conversation_path(tree, cid); path.parent.mkdir(parents=True, exist_ok=True)
-path.write_text(line(answer('claude-fable-5-1')) + line(answer('claude-opus-5')) + line(synthetic) + line(sub))
+path.write_text(line(answer('claude-fable-5-1')) + line(answer('claude-opus-5', effort='high')) + line(synthetic) + line(sub))
 print('read', m.conversation_model(path), m.conversation_model(tree / 'none.jsonl'))
 
 # Exact ids pass the allow-list, and nothing that could leave the shell word does.
@@ -2795,7 +2796,7 @@ print('ids', settings.clean_model('claude-opus-5-5'), settings.clean_model('clau
 # Bringing a session back: the card asks for sonnet, the conversation is on opus 5.
 workflow.set_claude_id('91', 'converge', cid)
 cmd, _ = actions.claude._claude_command('91', 'converge', tree, False, tree, model='sonnet')
-print('resume', '--model claude-opus-5 ' in cmd, 'sonnet' in cmd)
+print('resume', '--model claude-opus-5 --effort high ' in cmd, 'sonnet' in cmd)
 # A conversation with no answer yet takes the card's model.
 workflow.set_claude_id('92', 'converge', 'model-new-cid')
 bare = actions.claude._conversation_path(tree, 'model-new-cid'); bare.write_text(line({'type': 'user', 'message': {'content': 'go'}}))
@@ -2803,19 +2804,19 @@ cmd, _ = actions.claude._claude_command('92', 'converge', tree, False, tree, mod
 print('unanswered', '--model sonnet ' in cmd)
 
 # A move: launched with --model opus, since switched with /model to fable 5.1.
-path.write_text(line(answer('claude-opus-5-5')) + line(answer('claude-fable-5-1')))
+path.write_text(line(answer('claude-opus-5-5')) + line(answer('claude-fable-5-1', effort='low')))
 class Engine:
     def relaunch(self, name, where, command): self.command = command
 e = Engine()
 sess = sessions.Session(name='rocket-pr-91-converge', pr='91', kind='converge', touched=0.0)
-actions.accounts.move_session(e, sess, tree, tree, 'claude --permission-mode bypassPermissions --model opus --resume ' + cid)
-print('move', '--model claude-fable-5-1 ' in e.command, '--model opus ' in e.command)
+actions.accounts.move_session(e, sess, tree, tree, 'claude --permission-mode bypassPermissions --model opus --effort high --resume ' + cid)
+print('move', '--model claude-fable-5-1 --effort low ' in e.command, '--model opus ' in e.command)
 ")
-expect "read claude-opus-5 None" "the model is the last real answer's, never Claude's own stand-in or a subagent's"
+expect "read ('claude-opus-5', 'high') (None, None)" "the model is the last real answer's, never Claude's own stand-in or a subagent's"
 expect "ids claude-opus-5-5 claude-haiku-4-5-20251001 None None None" "an exact model id passes the allow-list, and nothing that could leave the shell word does"
-expect "resume True False" "bringing a session back keeps its conversation's model over the card's"
+expect "resume True False" "bringing a session back keeps its conversation's model and effort over the card's"
 expect "unanswered True" "a conversation that has not answered yet takes the card's model as before"
-expect "move True False" "a move keeps a model switched with /model, not the one on the old command line"
+expect "move True False" "a move keeps a model and effort switched since, not those on the old command line"
 
 echo "== a conversation Claude already holds is never launched as a new one =="
 # A relaunch resumes, since Claude refuses a `--session-id` it already holds.

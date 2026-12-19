@@ -68,12 +68,20 @@ class Starting:
     """A session's driver while its agent starts. It reads `starting`, and anything else waits for
     the start to end and goes to the driver."""
 
-    def __init__(self, driver: AgentDriver, cwd: Path, model: str | None, mode: dict | None):
+    def __init__(
+        self,
+        driver: AgentDriver,
+        cwd: Path,
+        model: str | None,
+        mode: dict | None,
+        effort: str | None = None,
+    ):
         self.driver = driver
         self.agent = driver.agent
         self.cwd = Path(cwd)
         self.model = model
         self.mode = mode or {}
+        self.effort = effort
         self.error: str | None = None
         self._done = threading.Event()
 
@@ -275,6 +283,7 @@ class Drivers:
         mode: dict | None = None,
         then=None,
         prompt: str | None = None,
+        effort: str | None = None,
         **args,
     ) -> Starting:
         """Starts `conversation`, or a new one, for `session` through a new driver of `agent`.
@@ -293,24 +302,25 @@ class Drivers:
         driver = DRIVERS[agent](
             session, listener=functools.partial(self._heard, session), **options
         )
-        pending = Starting(driver, cwd, model, mode)
+        pending = Starting(driver, cwd, model, mode, effort)
         with self._changed:
             self._drivers[session] = pending
         threading.Thread(
             target=self._start,
-            args=(session, pending, cwd, conversation, model, mode, then),
+            args=(session, pending, conversation, then),
             daemon=True,
         ).start()
         return pending
 
-    def _start(self, session, pending: Starting, cwd, conversation, model, mode, then) -> None:
+    def _start(self, session, pending: Starting, conversation, then) -> None:
         """Opens the conversation of `pending`, runs `then`, and puts the driver in its place.
 
         `then` runs first, so a command that waited on the start reaches the agent after it.
         """
         driver = pending.driver
         try:
-            cid = driver.open(cwd, conversation, model, mode)
+            picks = (pending.model, pending.mode, pending.effort)
+            cid = driver.open(pending.cwd, conversation, *picks)
         except Exception as exc:  # noqa: BLE001 - an uncaught error would leave every waiter blocked
             # Nobody holds this driver, so a connection it made would outlive the launch.
             try:
@@ -382,14 +392,19 @@ class Drivers:
         return sorted(found, key=lambda s: s.touched, reverse=True)
 
     def describe(self, session: str) -> dict:
-        """Returns the view `session` shows in, and for a running driver its agent, model and
-        mode, as the page reads them. `outdated` marks a Claude host on older code, and
+        """Returns the view `session` shows in, and for a running driver its agent, model,
+        effort and mode, as the page reads them. `outdated` marks a Claude host on older code, and
         `commands` names the page's commands a Claude host takes."""
         driver = self.running(session)
         if driver is None:
             return {"view": "terminal"}
         if isinstance(driver, Starting):
-            meta = {"agent": driver.agent, "model": driver.model, "mode": driver.mode}
+            meta = {
+                "agent": driver.agent,
+                "model": driver.model,
+                "effort": driver.effort,
+                "mode": driver.mode,
+            }
             return {"view": "agent", **meta}
         try:
             meta = load_meta(session)
@@ -399,6 +414,7 @@ class Drivers:
             "view": "agent",
             "agent": meta.get("agent"),
             "model": meta.get("model"),
+            "effort": meta.get("effort"),
             "mode": meta.get("mode") or {},
         }
         if isinstance(driver, ClaudeDriver):

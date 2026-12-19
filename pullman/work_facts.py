@@ -13,8 +13,9 @@ from .providers import UnreadableState
 # A card shows two lines of the reply.
 SAID_MAX = 300
 
-# Each conversation's last words, context and model, with the transcript size they were read at.
-_READ: dict[str, tuple[int, str, int | None, str | None]] = {}
+# Each conversation's last words, context, model and effort, with the transcript size they were
+# read at.
+_READ: dict[str, tuple[int, str, int | None, str | None, str | None]] = {}
 
 
 def read(cards: list[dict]) -> dict[str, dict]:
@@ -22,7 +23,8 @@ def read(cards: list[dict]) -> dict[str, dict]:
 
     `said` is the first paragraph of the agent's last reply, `at` when the session last wrote,
     to the minute, and `context` the tokens its conversation holds. `model` is the model that
-    last answered, or None before the first reply, and `agent` the agent it runs on.
+    last answered and `effort` its level, or None before the first reply, and `agent` the agent it
+    runs on.
     `subagents`, `turns` and `files` are counts, and `answered_at` is when the person last
     answered it. A conversation with no transcript on this machine is only `gone`. One that
     Antigravity no longer has is `gone` beside its other facts.
@@ -62,12 +64,13 @@ def read(cards: list[dict]) -> dict[str, dict]:
         if not files or not files[0].is_file():
             out[card_id] = {"gone": True}
             continue
-        said, context, model = _last_reply(cid, files[0])
+        said, context, model, effort = _last_reply(cid, files[0])
         out[card_id] = {
             "said": said,
             "context": context,
             "agent": agents.of_conversation(cid),
             "model": model,
+            "effort": effort,
             # The page draws everything again when a fact changes, so not for every second.
             "at": (conversations.last_written(cid) or 0) // 60 * 60,
             # A background workflow keeps its `journal.jsonl` beside its subagents' transcripts.
@@ -77,21 +80,21 @@ def read(cards: list[dict]) -> dict[str, dict]:
     return out
 
 
-def _last_reply(cid: str, path: Path) -> tuple[str, int | None, str | None]:
+def _last_reply(cid: str, path: Path) -> tuple[str, int | None, str | None, str | None]:
     try:
         size = path.stat().st_size
     except OSError:
-        return "", None, None
+        return "", None, None, None
     held = _READ.get(cid)
     if held is None or held[0] != size:
         held = (
             size,
             headline(conversations.last_reply(cid)),
             conversations.context_tokens(cid),
-            conversations.last_model(cid),
+            *conversations.last_answered(cid),
         )
         _READ[cid] = held
-    return held[1], held[2], held[3]
+    return held[1:]
 
 
 def headline(reply: str) -> str:

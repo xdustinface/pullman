@@ -1,11 +1,12 @@
-"""Preferences set on the page: the session model, prompts, session view, build lanes, editor,
-look, shortcuts, and what each tab shows."""
+"""Preferences set on the page: the session model and effort, prompts, session view, build lanes,
+editor, look, shortcuts, and what each tab shows."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from .. import hosting, lanes, settings
+from .. import efforts, hosting, lanes, settings
+from .claude import _chosen_model
 from .common import ActionError, ActionResult
 
 
@@ -14,7 +15,7 @@ def settings_action(
 ) -> ActionResult:
     """Changes one preference, named by the payload's key. Every repo shares some of them.
 
-    A model or prompt mode reaches only sessions started afterwards. A lower
+    A model, effort or prompt mode reaches only sessions started afterwards. A lower
     lane count stops only the builds the request names by lane. Any other busy
     lane is taken once its build finishes.
     """
@@ -42,6 +43,8 @@ def settings_action(
         return _filing_action(payload)
     if "coordinator_merge" in payload:
         return _coordinator_merge_action(payload)
+    if "effort" in payload:
+        return _effort_action(payload)
     if "model" not in payload:
         raise ActionError("nothing to set")
     wanted = payload.get("model")
@@ -50,7 +53,23 @@ def settings_action(
         raise ActionError(f"{wanted!r} is not a model the board can launch")
     chosen = settings.set_model(wanted)
     label = settings.model_label(chosen, labels) if chosen else f"your {settings.default_label()}"
-    return ActionResult(True, 0, f"new sessions will run on {label}", [])
+    said = f"new sessions will run on {label}"
+    level = settings.effort()
+    if level and not efforts.clean(level, _chosen_model(None)):
+        settings.set_effort(None)
+        said += f", which has no {level} effort, so the level is back on the default"
+    return ActionResult(True, 0, said, [])
+
+
+def _effort_action(payload: dict) -> ActionResult:
+    """Picks the effort level sessions start at, of those the default model takes."""
+    wanted = payload.get("effort")
+    chosen = efforts.clean(wanted, _chosen_model(None))
+    if wanted and not chosen:
+        raise ActionError(f"the default model has no effort level {wanted!r}")
+    settings.set_effort(chosen)
+    said = f"at {chosen} effort" if chosen else "at their agent's own effort"
+    return ActionResult(True, 0, f"new sessions will run {said}", [])
 
 
 def _prompts_action(payload: dict) -> ActionResult:

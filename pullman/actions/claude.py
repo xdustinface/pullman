@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
+from .. import account_moves, accounts, agents, efforts, sessions, settings, todos, workflow
 from ..agent_driver import AgentDriver, AgentError, board_env_pairs
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
@@ -278,6 +278,30 @@ def _claude_model(model: object) -> str | None:
     return chosen if agents.of_model(chosen) == agents.CLAUDE else _CLAUDE.model
 
 
+def _chosen_effort(effort: object, model: str | None) -> str | None:
+    """Returns the level a session on `model` runs at, or None for the agent's own.
+
+    The card wins, then the board default. Only a level the model takes is used, since the value
+    reaches a shell and neither agent refuses another one.
+    """
+    return efforts.clean(effort, model) or efforts.clean(settings.effort(), model)
+
+
+def _codex_picks(model: object, effort: object, resumed: bool) -> tuple[str | None, str | None]:
+    """Returns the model and effort level Codex runs on.
+
+    A resumed thread keeps its own in place of a None. An empty level asks for the one Codex
+    would start a thread at.
+    """
+    if not resumed:
+        chosen = _chosen_model(model)
+        return chosen, _chosen_effort(effort, chosen)
+    chosen = settings.clean_model(model)
+    if effort is None:
+        return chosen, None
+    return chosen, _chosen_effort(effort, chosen or agents.CODEX) or ""
+
+
 def session_agent(pr: str, kind: str) -> str:
     """Returns the agent this kind's session runs, from its last launch or its conversation."""
     try:
@@ -326,15 +350,16 @@ def _codex_launch(
     mode: dict | None = None,
     brief: Path | None = None,
     before: str = "",
+    effort: object = None,
 ) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
     `mode` is the mode the session keeps or was picked for it, or None for the board's prompts
     setting. Prompts off skips Codex's approvals and sandbox, as it skips Claude's permission
-    prompts. Otherwise Codex's own config decides. A resumed thread keeps its model unless
-    `model` names another. Codex runs inline, as Claude does, because the page shows the saved
-    conversation only above a normal screen. A `brief` becomes the new thread's developer
-    instructions, read from its file to keep the line short. `before` runs first, once
+    prompts. Otherwise Codex's own config decides. A resumed thread keeps its model and effort
+    unless `model` or `effort` names another. Codex runs inline, as Claude does, because the page
+    shows the saved conversation only above a normal screen. A `brief` becomes the new thread's
+    developer instructions, read from its file to keep the line short. `before` runs first, once
     `board_env` has exported the board's environment.
     """
     home = _account_home(agents.CODEX)
@@ -347,9 +372,12 @@ def _codex_launch(
     # Codex stops on a menu before the session starts.
     words.append("--no-daemon")
     words += _codex_mode_flags(mode)
-    chosen = agents.codex_model(settings.clean_model(model) if resume else _chosen_model(model))
+    model, level = _codex_picks(model, effort, bool(resume))
+    chosen = agents.codex_model(model)
     if chosen:
         words += ["-m", chosen]
+    if level:
+        words += ["-c", f"model_reasoning_effort={level}"]
     if brief:
         words.append(f'-c "developer_instructions=$(cat {_state_word(brief)})"')
     if resume:
@@ -363,6 +391,7 @@ def _claude_launch(
     brief: Path | None = None,
     mode: dict | None = None,
     before: str = "",
+    effort: object = None,
 ) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
 
@@ -377,8 +406,10 @@ def _claude_launch(
         extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
     env += "".join(f" {shlex.quote(word)}" for word in account_words())
+    level = _chosen_effort(effort, _claude_model(model))
+    flags = _model_flag(model) + (f" --effort {level}" if level else "")
     return (
-        f"{board_env()} {before}{CLAUDE_ENV_GUARD}{env} {claude_cmd(mode)}{_model_flag(model)}"
+        f"{board_env()} {before}{CLAUDE_ENV_GUARD}{env} {claude_cmd(mode)}{flags}"
         f"{' ' + extra if extra else ''}"
     )
 
@@ -391,7 +422,7 @@ def chat_directory(session: str) -> Path:
 def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
     """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
-    The model, the permission mode and the conversation are the driver's to add.
+    The model, the effort, the permission mode and the conversation are the driver's to add.
     """
     env = [*CLAUDE_ENV_SET, *board_env_pairs(session), *_session_env(kind)]
     return [
@@ -564,6 +595,7 @@ def _launch_command(
     cid: str | None = None,
     brief: Path | None = None,
     prompt: str | None = None,
+    effort: object = None,
 ) -> tuple[str, Path, Callable[[], None] | None]:
     """Returns `_claude_command`'s command and directory, and what to record once it runs.
 
@@ -571,7 +603,7 @@ def _launch_command(
     `record_launch` only when the command starts. A line that never ran must not
     decide which agent or conversation the session holds.
     """
-    launch = plan_launch(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+    launch = plan_launch(pr, kind, cwd, fresh, home, model, cid, brief, prompt, effort)
     return _terminal_line(launch), launch.cwd, launch.record
 
 
@@ -581,8 +613,10 @@ class Launch:
 
     `conversation` is the id resumed, or the id a new Claude conversation starts under. A new
     Codex conversation has none until Codex names it. `model` is the card's model, or the one
-    a resumed Claude conversation already ran on. `mode` is the permission mode it opens in, kept
-    or picked, or None for the board's prompts setting. `record` is what to record once it runs.
+    a resumed conversation already ran on, and `effort` goes with it. An empty `effort` asks for
+    the default level instead of the one a resumed conversation ran at. `mode` is the permission
+    mode it opens in, kept or picked, or None for the board's prompts setting. `record` is what to
+    record once it runs.
     """
 
     pr: str
@@ -592,6 +626,7 @@ class Launch:
     conversation: str | None = None
     resume: bool = False
     model: object = None
+    effort: object = None
     brief: Path | None = None
     prompt: str | None = None
     record: Callable[[], None] | None = None
@@ -608,6 +643,7 @@ def plan_launch(
     cid: str | None = None,
     brief: Path | None = None,
     prompt: str | None = None,
+    effort: object = None,
 ) -> Launch:
     """Decides which agent and conversation a launch of this kind starts, and where.
 
@@ -615,7 +651,7 @@ def plan_launch(
     agent can start on, since callers end the running session before they start the launch.
     """
     try:
-        launch = _plan_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt)
+        launch = _plan_conversation(pr, kind, cwd, fresh, home, model, cid, brief, prompt, effort)
         _account_home(launch.agent)
         return launch
     except UnreadableState as exc:
@@ -629,7 +665,7 @@ def saved_conversation(pr: str, kind: str, cwd: Path, home: Path | None = None) 
     """
     try:
         launch = _plan_conversation(
-            pr, kind, cwd, False, home, None, None, None, None, read_only=True
+            pr, kind, cwd, False, home, None, None, None, None, None, read_only=True
         )
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
@@ -698,6 +734,7 @@ def _plan_conversation(
     cid: str | None,
     brief: Path | None,
     prompt: str | None,
+    effort: object,
     read_only: bool = False,
 ) -> Launch:
     if not read_only:
@@ -716,7 +753,7 @@ def _plan_conversation(
                 workflow.set_claude_id(pr, kind, found)
         elif _agent_for(kind, model) == agents.CODEX:
             # Codex never wrote it, so it starts again under the same launch record.
-            return plan(agents.CODEX, cwd, model=model)
+            return plan(agents.CODEX, cwd, model=model, effort=effort)
         else:
             # Claude is picked now. The id recorded before that launch is older than the
             # launch, so a new Claude conversation starts instead of resuming it.
@@ -731,13 +768,17 @@ def _plan_conversation(
     if agents.codex_id(cid):
         found = conversation_cwd(cid)
         if found is not None:
-            return plan(agents.CODEX, found, cid, resume=True, record=forget_launch)
+            rollout = agents.codex_rollout(cid)
+            kept, level = account_moves.conversation_model(rollout) if rollout else (None, None)
+            kept = agents.CODEX_PREFIX + kept if kept else None
+            return plan(agents.CODEX, found, cid, True, kept, level, record=forget_launch)
     elif cid:
         found = conversation_home(cid, cwd, home)
         if found is not None:
-            # A resumed conversation keeps its model. The card and default only start one.
-            kept = account_moves.conversation_model(_conversation_path(found, cid))
-            return plan(agents.CLAUDE, found, cid, True, kept or model, record=forget_launch)
+            # A resumed conversation keeps its model and effort. The card's only start one.
+            kept, level = account_moves.conversation_model(_conversation_path(found, cid))
+            chosen = (kept or model, level or effort)
+            return plan(agents.CLAUDE, found, cid, True, *chosen, record=forget_launch)
     if _agent_for(kind, model) == agents.ANTIGRAVITY:
         return plan(agents.ANTIGRAVITY, cwd, model=agents.NEON)
     if _agent_for(kind, model) == agents.CODEX:
@@ -745,7 +786,7 @@ def _plan_conversation(
         # `conversations.follow` to find the id. The prompt's opening tells two launches apart.
         probe = " ".join((prompt or "").split())[: agents.PROMPT_PROBE]
         record = partial(workflow.set_codex_launch, pr, kind, time.time(), cwd, probe)
-        return plan(agents.CODEX, cwd, model=model, record=record)
+        return plan(agents.CODEX, cwd, model=model, effort=effort, record=record)
     record = forget_launch
     # Claude refuses `--session-id` for an id it already holds, so such an id is
     # replaced. The old id stays recorded as superseded. A Codex id is never reused.
@@ -753,7 +794,7 @@ def _plan_conversation(
         cid = str(uuid.uuid4())
         # Recording the new id also forgets a Codex launch it replaces.
         record = partial(workflow.set_claude_id, pr, kind, cid)
-    return plan(agents.CLAUDE, cwd, cid, model=model, record=record)
+    return plan(agents.CLAUDE, cwd, cid, model=model, effort=effort, record=record)
 
 
 def driver_mode(agent: str) -> dict:
@@ -781,18 +822,18 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     """Starts `launch` through a driver of the board's `drivers`, and returns while it starts.
 
     The driver gets what the terminal line carries: the board's environment, Claude's brief,
-    the model and the prompts setting. Once the agent runs, the launch is recorded, the driver
-    is sent its prompt, and `after(driver)` runs. Refusals raise `ActionError`, and a start that
-    fails later is logged in the session's events.
+    the model, the effort and the prompts setting. Once the agent runs, the launch is recorded,
+    the driver is sent its prompt, and `after(driver)` runs. Refusals raise `ActionError`, and a
+    start that fails later is logged in the session's events.
     """
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.kind == sessions.QUESTION_KIND and launch.agent != agents.CLAUDE:
         raise ActionError("That provider does not support restricted questions", 409)
     args: dict
     if launch.agent == agents.ANTIGRAVITY:
-        model, args = agents.NEON, {}
+        model, effort, args = agents.NEON, None, {}
     elif launch.agent == agents.CODEX:
-        model = launch.model if launch.conversation else _chosen_model(launch.model)
+        model, effort = _codex_picks(launch.model, launch.effort, bool(launch.conversation))
         home = _account_home(agents.CODEX)
         args = {"env": dict(board_env_pairs(name)), "home": str(home)}
         # A resumed thread already holds its developer instructions.
@@ -800,6 +841,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
             args["instructions"] = _read_brief(launch.brief)
     else:
         model = _claude_model(launch.model)
+        effort = _chosen_effort(launch.effort, model)
         args = {"claude": claude_argv(launch.kind, launch.brief, name)}
 
     def started(driver: AgentDriver, cid: str) -> None:
@@ -823,6 +865,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
             opening_mode(launch),
             then=started,
             prompt=launch.prompt,
+            effort=effort,
             **args,
         )
     except AgentError as exc:
@@ -841,8 +884,9 @@ def _terminal_line(launch: Launch) -> str:
             # A resumed thread already holds its developer instructions.
             brief = None if cid else launch.brief
             thread = agents.codex_id(cid)
-            return f"{_codex_launch(launch.model, thread, launch.mode, brief, before)}{args}"
-        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before)
+            line = _codex_launch(launch.model, thread, launch.mode, brief, before, launch.effort)
+            return f"{line}{args}"
+        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
         return f"{cmd} --resume {cid}{args}"
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
@@ -852,7 +896,8 @@ def _terminal_line(launch: Launch) -> str:
     before = (
         f"if [ -e {path} ]; then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
     )
-    return f'{_claude_launch(kind, launch.model, launch.brief, launch.mode, before)} "$@"'
+    cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
+    return f'{cmd} "$@"'
 
 
 # Upper bound only: wait_until_ready returns as soon as the prompt appears.

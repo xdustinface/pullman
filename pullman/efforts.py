@@ -1,0 +1,59 @@
+"""The effort levels each model takes, as its agent lists them.
+
+Neither agent refuses a level it does not know: Claude ignores it and Codex passes it on. So a
+pick is checked here before it reaches one. Codex lists its levels in its catalog on disk. Claude
+only tells them when asked, so `actions/claude_levels.py` asks it and its answer is kept here.
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import agents, todos
+from .providers import UnreadableState, read_state, write_json
+
+# Matched in full because a level reaches `bash -lc`.
+LEVEL_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+CLAUDE_FILE = "claude-efforts.json"
+
+
+def levels(value: object) -> list[str]:
+    """Returns the levels in an agent's list, in its order, without any the board cannot pass on."""
+    found = value if isinstance(value, list) else []
+    return [x for x in found if isinstance(x, str) and LEVEL_RE.fullmatch(x)]
+
+
+def offered() -> dict[str, list[str]]:
+    """Returns the levels of every model that has some, by the board's name for the model.
+
+    The empty name is Claude's own default model, and `codex` is Codex's. Claude's models are
+    missing until it has answered once on this board.
+    """
+    found = dict(_claude().get("efforts", {}))
+    if agents.CODEX in agents.installed():
+        found |= agents.codex_efforts()
+    return {name: kept for name, value in found.items() if (kept := levels(value))}
+
+
+def clean(value: object, model: str | None) -> str | None:
+    """Returns the level `value` when `model`, or Claude's default model for None, takes it."""
+    text = str(value or "").strip().lower()
+    return text if text in offered().get(model or "", ()) else None
+
+
+def claude_source() -> list | None:
+    """Returns which installed Claude the kept levels came from, as `remember_claude` was told."""
+    return _claude().get("source")
+
+
+def remember_claude(source: list, efforts: dict[str, list[str]]) -> None:
+    """Keeps what the Claude `source` answered, until another one is installed."""
+    write_json(todos.state_dir() / CLAUDE_FILE, {"source": source, "efforts": efforts})
+
+
+def _claude() -> dict:
+    try:
+        held = read_state(todos.state_dir() / CLAUDE_FILE, dict)
+    except UnreadableState:
+        return {}
+    return held if isinstance(held.get("efforts"), dict) else {}

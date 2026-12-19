@@ -62,7 +62,7 @@ from . import (
     workflow_poll,
 )
 from .account_mover import REASK_PROMPT
-from .actions import claude, titles, whats_left
+from .actions import claude, claude_levels, titles, whats_left
 from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
@@ -1454,7 +1454,7 @@ in <code>{path}</code>.</p></main>
             found |= {"session": name, "events": events}
             # What a message without a pick brings it back on.
             kept = keep_settings(launch, self.server.drivers)
-            found |= {"model": kept.model, "mode": opening_mode(kept)}
+            found |= {"model": kept.model, "effort": kept.effort, "mode": opening_mode(kept)}
         self._json(HTTPStatus.OK, found)
 
     def _gate(self, payload: dict) -> None:
@@ -2525,6 +2525,9 @@ def serve(
             target=_keep_coordinator, args=(httpd,), name="board-coordinator", daemon=True
         ).start()
     titles.backfill()
+    threading.Thread(
+        target=claude_levels.watch, args=(httpd.closed,), name="board-claude-levels", daemon=True
+    ).start()
     return httpd
 
 

@@ -180,7 +180,11 @@ def running_agent(sess: sessions.Session, drivers=None) -> str | None:
 
 
 def move_command(
-    sess: sessions.Session, launched_in: Path, repo_root: Path, model: str | None
+    sess: sessions.Session,
+    launched_in: Path,
+    repo_root: Path,
+    model: str | None,
+    effort: str | None = None,
 ) -> tuple[str, Path] | None:
     """Returns the command and folder that resume a session's conversation, or None.
 
@@ -193,7 +197,7 @@ def move_command(
     cid, where = found
     if agents.of_conversation(cid) == agents.CODEX:
         return _codex_launch(resume=agents.codex_id(cid)), where
-    launch = _claude_launch(sess.kind, model, _brief(sess.kind, sess.pr))
+    launch = _claude_launch(sess.kind, model, _brief(sess.kind, sess.pr), effort=effort)
     return f"{launch} --resume {cid}", where
 
 
@@ -228,14 +232,14 @@ def move_session(
 ) -> None:
     """Restarts a session on its conversation, so it starts on the account in use.
 
-    Claude's model comes from the transcript first, since the launch command misses a
-    later `/model` switch. A resumed Codex conversation keeps its own.
+    Claude's model and effort come from the transcript first, since the launch command misses
+    a later `/model` or `/effort`. A resumed Codex conversation keeps its own.
     """
     transcript = conversation_file(sess, launched_in, repo_root)
-    model = (transcript and account_moves.conversation_model(transcript)) or account_moves.model_of(
-        agent_command
-    )
-    command = move_command(sess, launched_in, repo_root, model)
+    model, effort = account_moves.conversation_model(transcript) if transcript else (None, None)
+    model = model or account_moves.flag_of(agent_command, "--model")
+    effort = effort or account_moves.flag_of(agent_command, "--effort")
+    command = move_command(sess, launched_in, repo_root, model, effort)
     if command is None:
         raise ActionError("it has no saved conversation to resume", 409)
     line, where = command

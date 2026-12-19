@@ -300,7 +300,7 @@ How the board launches Claude.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `command` | `"claude"` | The command that starts Claude, for a session and for the short calls that title a new task card, file it into your categories and read what a session left unfinished |
+| `command` | `"claude"` | The command that starts Claude, for a session and for the short calls that title a new task card, file it into your categories and read what a session left unfinished. The board also starts it once per installed version to ask which effort levels its models take |
 | `permission_mode` | none | Passed as `--permission-mode`: `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` or `bypassPermissions`. Unset, Claude prompts as it normally does |
 | `model` | Claude's own default | The model a session gets when neither its card nor the default model in Settings names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
 | `brief_dir` | none | A directory with your own `ask.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs |
@@ -313,7 +313,7 @@ Permission prompts in Settings overrides `permission_mode` for this board, and n
 |-----|---------|---------|
 | `command` | `"codex"` | The command that starts Codex |
 
-With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat, the coordinator and the trunk lead always run Claude. Chat offers Claude models only and requires Claude Code 2.1.248 or later for restricted mode. That mode ignores a login set through `apiKeyHelper` or `env` in Claude's settings files, as [Chat permissions](security.md#chat) explains. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
+With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat, the coordinator and the trunk lead always run Claude. Chat offers Claude models only and requires Claude Code 2.1.248 or later for restricted mode. That mode ignores a login set through `apiKeyHelper` or `env` in Claude's settings files, as [Chat permissions](security.md#chat) explains. The default effort in Settings applies to every model that has that level. A session on any other model starts at its agent's own. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
 
 ## `[[pools]]`
 
@@ -510,7 +510,7 @@ What you change in Settings is kept by Pullman, never in a config file. Some of 
 
 | Setting | Belongs to |
 |---------|------------|
-| Mode (system, day or night), shortcuts, editor, default model, session view | The machine. One value for every repo |
+| Mode (system, day or night), shortcuts, editor, default model, default effort, session view | The machine. One value for every repo |
 | Theme, permission prompts, Task columns and categories, whether Claude files new cards, whether the coordinator merges, what the cards show | The repo, kept with its board |
 
 The theme stays with the repo so you can tell repos apart by it. Permission prompts stay with it because turning them off is a decision about one repo's code and who may send it pull requests.
