@@ -70,7 +70,7 @@ def clean_model(value: object) -> str | None:
 
 
 def work_model(value: object) -> str | None:
-    """Accept Neon only on Work cards, never as a default for automated jobs."""
+    """Accept Neon only on task cards, never as a default for automated jobs."""
     return agents.NEON if value == agents.NEON else clean_model(value)
 
 

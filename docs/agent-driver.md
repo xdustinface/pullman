@@ -8,7 +8,7 @@ The code is `pullman/agent_driver.py` (the `AgentDriver` protocol, the names bel
 
 ## Google Antigravity driver
 
-[Link the machine’s Google Antigravity subscription](configuration.md#google-antigravity) to choose Gemini 4 Neon on Work cards. New and resumed sessions check the linked email before launching. Google runs in Agent view regardless of the preferred session view.
+[Link the machine’s Google Antigravity subscription](configuration.md#google-antigravity) to choose Gemini 4 Neon on task cards. New and resumed sessions check the linked email before launching. Google runs in Agent view regardless of the preferred session view.
 
 `pullman/antigravity_driver.py` runs one `agy acp` process per conversation. It finds Gemini Neon in the [session model options](https://antigravity.google/docs/ide/extensions/acp/), selects the value Google returned and checks the result before accepting a prompt. A model change away from Neon blocks the next prompt. The board records `antigravity:<sessionId>` and resumes the same conversation without replaying prompts. If Antigravity answers that the conversation no longer exists, the card shows it as not found, and opening the card again asks before it sends the original prompt to a new conversation. It never copies the process environment to the event log or session metadata.
 

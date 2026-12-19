@@ -392,7 +392,7 @@ services = ["XCBBuildService", "SWBBuildService"]
 
 1. Install [Antigravity CLI](https://antigravity.google/docs/cli/) and make sure Pullman can find `agy` on your PATH. Check `agy acp --help` and `agy login --status`.
 2. Choose **Settings → Accounts → Google Antigravity → Add account**. You can also use `pullman accounts add antigravity`. This links the Google login already used by Antigravity on this machine. If signed out, choose your personal Google subscription in the browser and paste the authorization code into Pullman. The CLI keeps your login.
-3. Create a Work card and choose **Gemini 4 Neon**. Work starts in Agent view in the main checkout, without the board's work prefix. Ask for a worktree in your prompt if needed. The agent must confirm Neon before receiving the prompt. If unavailable, check `agy models` for access. The setting for default models and the agents that handle PRs stay unchanged.
+3. Create a task card and choose **Gemini 4 Neon**. Work starts in Agent view in the main checkout, without the board's work prefix. Ask for a worktree in your prompt if needed. The agent must confirm Neon before receiving the prompt. If unavailable, check `agy models` for access. The setting for default models and the agents that handle PRs stay unchanged.
 
 The status bar shows the Gemini five-hour and weekly limits when `agy usage --json` reports them. **Sign in again** reconnects the same email. Google [shares its login across local apps](https://antigravity.google/docs/install/?tab=cli), so Pullman links one Google login at a time. If you change Google accounts, end open Google sessions, remove the old link and add the new one. Removing the link leaves Antigravity signed in.
 

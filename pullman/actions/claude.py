@@ -668,7 +668,7 @@ def _plan_conversation(
     # A conversation resumes in the agent that holds it, whatever is picked now.
     if agents.of_conversation(cid) == agents.ANTIGRAVITY:
         if kind != sessions.WORK_KIND:
-            raise ActionError("Google Antigravity is available on Work cards only", 409)
+            raise ActionError("Google Antigravity is available on task cards only", 409)
         return plan(agents.ANTIGRAVITY, cwd, cid, resume=True, model=agents.NEON)
     if agents.codex_id(cid):
         found = conversation_cwd(cid)

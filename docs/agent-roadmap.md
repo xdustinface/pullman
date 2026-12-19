@@ -1,6 +1,6 @@
 # More coding agents in Pullman
 
-The first milestone is a Work card that runs Gemini 4 Neon. You can see the model before sending work, read the reply as it arrives, decide whether to allow a tool, stop a turn and return to the same conversation. The other agents below are proposals. This roadmap tracks work across PRs, not installed features.
+The first milestone is a task card that runs Gemini 4 Neon. You can see the model before sending work, read the reply as it arrives, decide whether to allow a tool, stop a turn and return to the same conversation. The other agents below are proposals. This roadmap tracks work across PRs, not installed features.
 
 ## Order of work
 
@@ -18,7 +18,7 @@ In the [2026 Stack Overflow Developer Survey](https://survey.stackoverflow.co/20
 
 1. **Establish the account boundary.** Check [Google's authentication behavior](https://antigravity.google/docs/install/?tab=cli) on both platforms. The CLI can reuse the system keychain. A separate settings directory alone proves nothing about credentials. Start from a clean profile, verify that a signed-out session stays signed out and ensure an unrelated login is never used silently. Keep login data out of board state, logs and the browser.
 2. **Drive one conversation.** Use the [Agent Client Protocol](https://agentclientprotocol.com/get-started/introduction) over the child's standard input and output. Negotiate capabilities, open in the card's checkout, verify Neon, then send the first prompt exactly once. Translate messages, tools, permission requests, cancellation and completion into the [existing driver events](agent-driver.md). Only offer decisions with the same scope as the agent's options. Cancel unknown requests.
-3. **Connect the Work card.** Route explicit Google selections to Agent view. Keep old Claude and Codex model values and conversation IDs readable. Preserve the selected agent on resume, even after the default changes. Hide unsupported controls. An unavailable model, missing CLI or expired login must explain how to recover before any prompt leaves the board.
+3. **Connect the task card.** Route explicit Google selections to Agent view. Keep old Claude and Codex model values and conversation IDs readable. Preserve the selected agent on resume, even after the default changes. Hide unsupported controls. An unavailable model, missing CLI or expired login must explain how to recover before any prompt leaves the board.
 4. **Prove recovery.** Restart the board between turns, then while a tool awaits approval. Reopen the saved session in the same checkout without duplicating history, replaying a prompt or granting a stale request. Surface a missing conversation. Starting over needs an explicit choice.
 5. **Expand only after that path works.** Evaluate terminal sessions, managed account switching, usage limits, PR sessions and unattended workflows independently. Each needs evidence that the CLI supports the required behavior. Keep existing defaults and fixed-agent jobs unchanged.
 

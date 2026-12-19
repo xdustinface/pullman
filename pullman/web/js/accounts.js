@@ -111,7 +111,7 @@ function signInFold(flow, vendor, again) {
   }
   const retry = `<span class="sp"></span>${button("cancel", "Close")}${button(flow.account ? "sign_in" : "add", "Try again", "go")}`;
   if (flow.step === "done" && flow.provider === "antigravity") {
-    return fold(`Linked ${esc(flow.email || vendor)}`, "Choose Gemini 4 Neon on a new Work card.",
+    return fold(`Linked ${esc(flow.email || vendor)}`, "Choose Gemini 4 Neon on a new task card.",
       `<span class="sp"></span>${button("cancel", "Done", "go")}`);
   }
   if (flow.step === "done") {

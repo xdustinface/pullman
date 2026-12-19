@@ -75,7 +75,7 @@ A **Task** card links your original prompt to the conversation and the pull requ
 
 For [agent sessions](docs/getting-started.md#sessions), install the Claude Code or Codex CLI and add an account in setup or **Settings → Accounts**. Pullman uses accounts you add there. The status bar shows the active account and its usage limits. Only the embedded terminal requires [zmx](https://github.com/neurosnap/zmx).
 
-For **Gemini 4 Neon**, install [Antigravity CLI](https://antigravity.google/docs/cli/), link your Google subscription in **Settings → Accounts**, then choose **Gemini 4 Neon** when you create a Work card. [Google setup and limits](docs/configuration.md#google-antigravity)
+For **Gemini 4 Neon**, install [Antigravity CLI](https://antigravity.google/docs/cli/), link your Google subscription in **Settings → Accounts**, then choose **Gemini 4 Neon** when you create a task card. [Google setup and limits](docs/configuration.md#google-antigravity)
 
 ## The merge queue
 

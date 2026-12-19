@@ -312,7 +312,7 @@ accounts.remove(account)
 assert (home/"agy-login").exists() and not (home/"unexpected-agy").exists()
 assert not accounts.listed(key)
 PY
-then pass "link Google, check quotas, launch and resume a Work card, refuse identity changes and unlink"
+then pass "link Google, check quotas, launch and resume a task card, refuse identity changes and unlink"
 else fail "Google subscription"
 fi
 
@@ -329,7 +329,7 @@ checkGoogle(removeFold({name:"Google",provider:google.id}).includes("stay signed
 const neon = {id:"antigravity:neon", label:"Gemini 4 Neon", agent:google.id, work_only:true};
 boardModels = () => [neon];
 checkGoogle(!modelOptions("", "Default").includes("Neon"), "Neon leaked to automated jobs");
-checkGoogle(modelOptions("", "Default", [neon]).includes("Neon"), "no Neon on Work cards");
+checkGoogle(modelOptions("", "Default", [neon]).includes("Neon"), "no Neon on task cards");
 checkGoogle(agentModels(google.id,neon.id)[0][1] === neon.label, "wrong model");
 boardModels = () => [];
 renderModels(neon.id);
@@ -345,7 +345,7 @@ for (const [agent, offered] of [["claude", true], [google.id, false]]) {
   checkGoogle(canAskWhatsLeft(idle) === offered, `What's left? on an idle ${agent} card`);
 }
 JS
-then pass "Accounts explains the shared login and only Work offers Neon"
+then pass "Accounts explains the shared login and only Tasks offers Neon"
 else fail "Google page controls"
 fi
 finish
