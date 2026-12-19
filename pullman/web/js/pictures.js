@@ -1,9 +1,13 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// An attached picture over the whole window
+// A picture over the whole window: one attached to a prompt, or one a pull request changes
 // ---------------------------------------------------------------------------
-const PICTURE = { path: "", list: [], size: null, zoomed: false, drag: null, dragged: false };
+// Where the viewer reads the files attached to prompts. Another source also has the `list` to
+// step through, and `both` for a picture with a version before and after a change. Its other
+// functions are handed the side to read.
+const ATTACHED_FILES = { url: path => dropUrl(path), name: path => fileLabel(path), look: path => fileLook(path), both: () => false, reveal: true };
+const PICTURE = { path: "", list: [], source: ATTACHED_FILES, side: "after", size: null, zoomed: false, drag: null, dragged: false };
 
 const picSvg = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const PIC_ICONS = {
@@ -24,20 +28,22 @@ function picturesNear(node) {
   return [...new Set(chips.map(n => n.dataset.file).filter(showsImage))];
 }
 
-function pictureFrame(list) {
+function pictureFrame(list, source) {
+  const name = p => esc(source.name(p));
   const several = list.length > 1;
   return `<div class="picstage"></div>
-    <div class="pictools">${picButton("zoom", "Zoom in or out")}${desktopCan("reveal") ? picButton("reveal", "Show the file in its folder") : ""}${picButton("close", "Close")}</div>
+    <div class="pictools">${picButton("zoom", "Zoom in or out")}${source.reveal && desktopCan("reveal") ? picButton("reveal", "Show the file in its folder") : ""}${picButton("close", "Close")}</div>
     ${several ? picButton("prev", "Previous picture", " side") + picButton("next", "Next picture", " side") : ""}
     <div class="picdock"><div class="piccap" aria-live="polite"></div>${several ? `<div class="picthumbs">${list.map(p =>
-      `<button type="button" data-pic="pick" data-path="${esc(p)}" title="${esc(fileLabel(p))}" aria-label="${esc(fileLabel(p))}"><img src="${esc(dropUrl(p))}" alt=""></button>`).join("")}</div>` : ""}</div>`;
+      `<button type="button" data-pic="pick" data-path="${esc(p)}" title="${name(p)}" aria-label="${name(p)}"><img src="${esc(source.url(p, "after"))}" alt="" loading="lazy"></button>`).join("")}</div>` : ""}
+      <span class="pvseg picsides" hidden>${SIDES.map(([to, label]) => `<button type="button" class="rbtn tiny" data-pic="${to}">${label}</button>`).join("")}</span></div>`;
 }
 
-function openPicture(path, node = null) {
+function openPicture(path, node = null, source = ATTACHED_FILES, side = "after") {
   hidePeek();
-  const near = picturesNear(node), box = el("picview");
-  PICTURE.list = near.includes(path) ? near : [path];
-  box.innerHTML = pictureFrame(PICTURE.list);
+  const near = source.list || picturesNear(node), box = el("picview");
+  Object.assign(PICTURE, { source, side, list: near.includes(path) ? near : [path] });
+  box.innerHTML = pictureFrame(PICTURE.list, source);
   if (!box.open) box.showModal();
   // Else the first button takes the focus, and shows it.
   box.focus();
@@ -45,20 +51,50 @@ function openPicture(path, node = null) {
 }
 
 async function showPicture(path) {
-  const box = el("picview");
+  const box = el("picview"), { source, side } = PICTURE;
   Object.assign(PICTURE, { path, size: null, zoomed: false });
   for (const b of box.querySelectorAll("[data-pic=pick]")) {
     b.setAttribute("aria-current", String(b.dataset.path === path));
     if (b.dataset.path === path) b.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
-  const [look, size] = await Promise.all([fileLook(path), loadPicture(path)]);
-  if (PICTURE.path !== path || !box.open) return;
+  const [look, size] = await Promise.all([source.look(path, side), loadPicture(source.url(path, side))]);
+  if (PICTURE.path !== path || PICTURE.side !== side || !box.open) return;
   PICTURE.size = size;
-  box.querySelector(".piccap").innerHTML = `<b>${esc(fileLabel(path))}</b><span>${fileFacts(look, size)}</span>`;
+  pictureCaption(look);
   box.querySelector(".picstage").innerHTML = size
-    ? `<img src="${esc(dropUrl(path))}" alt="${esc(fileLabel(path))}" draggable="false">`
+    ? `<img src="${esc(source.url(path, side))}" alt="${esc(source.name(path))}" draggable="false">`
     : `<p>${look && look.gone ? FILE_GONE : PICTURE_UNSHOWN}</p>`;
   layPicture();
+}
+
+function pictureCaption(look) {
+  const box = el("picview"), { path, source, side, size } = PICTURE;
+  box.querySelector(".piccap").innerHTML = `<b>${esc(source.name(path))}</b><span>${fileFacts(look, size)}</span>`;
+  const sides = box.querySelector(".picsides");
+  if (!sides) return;
+  sides.hidden = !source.both(path);
+  for (const b of sides.children) b.setAttribute("aria-pressed", String(b.dataset.pic === side));
+}
+
+/* Shows the version on `side` in place of the other, at the same spot and zoom. */
+async function flipPicture(side) {
+  const { path, source, size: was } = PICTURE, box = el("picview");
+  if (!source.both(path) || side === PICTURE.side) return;
+  PICTURE.side = side;
+  const url = source.url(path, side);
+  const [look, size] = await Promise.all([source.look(path, side), loadPicture(url)]);
+  if (PICTURE.path !== path || PICTURE.side !== side || !box.open) return;
+  const stage = box.querySelector(".picstage"), img = stage.querySelector("img");
+  if (!img || !was || !size) {
+    await showPicture(path);
+    return;
+  }
+  const at = { x: (stage.scrollLeft + stage.clientWidth / 2 - img.offsetLeft) / img.offsetWidth,
+    y: (stage.scrollTop + stage.clientHeight / 2 - img.offsetTop) / img.offsetHeight };
+  PICTURE.size = size;
+  img.src = url;
+  pictureCaption(look);
+  layPicture(at);
 }
 
 /* Sizes the picture. Zoomed, it is at its own size, or twice the fitted one where that is
@@ -101,6 +137,7 @@ el("picview").addEventListener("click", ev => {
   if (act === "close") closePicture();
   else if (act === "zoom") zoomPicture();
   else if (act === "prev" || act === "next") stepPicture(act === "next" ? 1 : -1);
+  else if (act === "before" || act === "after") flipPicture(act);
   else if (act === "pick") showPicture(b.dataset.path);
   else if (act === "reveal") {
     // A toast that says it failed would sit under the viewer.
@@ -134,6 +171,7 @@ document.addEventListener("keydown", ev => {
   const step = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
   if (ev.key === "Escape" || shortcutIs("close", ev)) closePicture();
   else if (step && !PICTURE.zoomed) stepPicture(step);
+  else if (ev.key === " " && PICTURE.source.both(PICTURE.path)) flipPicture(PICTURE.side === "after" ? "before" : "after");
   else return;
   ev.preventDefault();
 }, true);

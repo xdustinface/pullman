@@ -659,13 +659,13 @@ const FILE_GONE = "The board keeps a dropped file for a week, so this one is gon
 const PICTURE_UNSHOWN = "This browser cannot show this picture.";
 const PEEK_EXPAND_SVG = chipSvg(`<path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/>`);
 
-/* The size in pixels of the picture at `path`, or null when the browser cannot show it. */
-function loadPicture(path) {
+/* The size in pixels of the picture at `url`, or null when the browser cannot show it. */
+function loadPicture(url) {
   return new Promise(done => {
     const img = new Image();
     img.onload = () => done({ w: img.naturalWidth, h: img.naturalHeight });
     img.onerror = () => done(null);
-    img.src = dropUrl(path);
+    img.src = url;
   });
 }
 
@@ -707,7 +707,7 @@ const PEEK_MIN_W = 340;
 
 async function showPeek(node) {
   const path = node.dataset.file;
-  const [look, pic] = await Promise.all([fileLook(path), showsImage(path) ? loadPicture(path) : null]);
+  const [look, pic] = await Promise.all([fileLook(path), showsImage(path) ? loadPicture(dropUrl(path)) : null]);
   if (PEEK.node !== node || !node.isConnected) return;
   const box = el("filepeek"), at = node.getBoundingClientRect();
   box.innerHTML = peekHTML(path, look, isChip(node), pic);

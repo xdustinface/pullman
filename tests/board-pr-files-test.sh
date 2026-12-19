@@ -21,7 +21,7 @@ GONE = False
 HEAD = "abc"
 BASE = "old"
 PUSHED = None
-def fake(argv, timeout=None):
+def fake(argv, timeout=None, stdin=None):
     global HEAD
     calls.append(argv)
     if FAIL:
@@ -34,6 +34,10 @@ def fake(argv, timeout=None):
             {"filename": "logo.png", "previous_filename": "old.png", "status": "renamed",
              "additions": 0, "deletions": 0},
         ]) + "\n"
+    if ".merge_base_commit.sha" in argv:
+        return "fork\n"
+    if stdin:
+        return json.dumps({"data": {"repository": {"f0": None, "f1": None}}})
     query = next(a for a in argv if a.startswith("query="))
     if "mutation" in query:
         return json.dumps({"data": {}})
@@ -54,7 +58,7 @@ got = g.files("7", "abc")
 print("files", [(f["path"], f["status"], f["additions"], f["deletions"], f["viewed"], f["previous"]) for f in got["files"]])
 print("patch", "\u0085" in got["files"][0]["patch"], got["files"][1]["patch"])
 print("head", got["head"], got["id"])
-asks = [c for c in calls if "graphql" in c]
+asks = [c for c in calls if "graphql" in c and "--input" not in c]
 print("paged", len(asks), "after=CUR" in asks[-1], "number=7" in asks[-1])
 asked = len(calls)
 g.files("7", "abc")
@@ -159,7 +163,11 @@ GIVEN = {"filename": "given.rs", "status": "modified", "additions": 1, "deletion
 asks = []
 down = True
 large = True
-def fake(argv, timeout=None, exact=False):
+def fake(argv, timeout=None, exact=False, stdin=None):
+    if ".merge_base_commit.sha" in argv:
+        return "b1"
+    if stdin:
+        return json.dumps({"data": {"repository": {f: None for f in json.loads(stdin)["variables"] if f[0] == "f"}}})
     if "--paginate" in argv:
         asks.append("files")
         rows = [{"filename": p, "status": "modified", "additions": a, "deletions": d} for p, a, d in ROWS] if large else []
@@ -207,6 +215,168 @@ expect 'patch latin.c "@@ -1 +1 @@\n-a\n+caf�\rx\r"' "bytes that are not UTF-8
 expect "patch short.rs null" "a patch that does not match GitHub's line counts is not shown"
 expect "patch huge.json null" "a patch too long for the page stays on GitHub"
 expect "patch logo.png null" "a binary file has none"
+
+section "the versions of a picture"
+
+# The branch and main both change logo.png after the branch leaves, so the two bases differ.
+P="$PULLMAN_TEST_HOME/pictures"
+OLD='it'"'"'s "old" é.png'
+git init -q -b main "$P"
+printf 'logo 1' >"$P/logo.png"
+printf 'shot\377\r\n\0 1' >"$P/$OLD"
+printf 'gone' >"$P/gone.gif"
+printf '<svg/>' >"$P/icon.svg"
+printf 'same' >"$P/same.png"
+git -C "$P" add -A
+git -C "$P" commit -qm fork
+git -C "$P" switch -qc branch
+printf 'logo 22' >"$P/logo.png"
+git -C "$P" mv "$OLD" new.png
+printf 'shot\377\r\n\0 22' >"$P/new.png"
+git -C "$P" rm -q gone.gif
+printf '<svg></svg>' >"$P/icon.svg"
+printf '0123456789' >"$P/clip.mp4"
+printf '%%PDF' >"$P/doc.pdf"
+printf '<script>' >"$P/page.html"
+git -C "$P" add -A
+git -C "$P" commit -qm branch
+git -C "$P" switch -q main
+printf 'logo of main' >"$P/logo.png"
+git -C "$P" commit -qam main
+OUT=$(PYTHONPATH="$BOARD" REPO="$P" OLD="$OLD" python3 - <<'PYSRC' 2>&1
+import http.client, json, os, threading, types
+from urllib.parse import urlencode
+from pullman import features, server
+from pullman.providers import blobs, github as gh, run
+
+git = lambda *args: run(["git", "-C", os.environ["REPO"], *args]).strip()
+BASE, HEAD = git("rev-parse", "main"), git("rev-parse", "branch")
+ROWS = [("logo.png", "modified", None), ("new.png", "renamed", os.environ["OLD"]), ("gone.gif", "removed", None),
+        ("clip.mp4", "added", None), ("doc.pdf", "added", None), ("page.html", "added", None), ("icon.svg", "modified", None),
+        ("a.rs", "modified", None)]
+lookups, downloads, lists = [], [], []
+down = False
+def fake(argv, timeout=None, stdin=None):
+    if ".merge_base_commit.sha" in argv:
+        if down:
+            raise RuntimeError("gh is down")
+        return git("merge-base", *argv[-1].rpartition("/")[2].split("...")) + "\n"
+    if stdin:
+        asked = {k: v for k, v in json.loads(stdin)["variables"].items() if k[0] == "f"}
+        lookups.append(len(asked))
+        return json.dumps({"data": {"repository": {
+            k: {"oid": git("rev-parse", v), "byteSize": int(git("cat-file", "-s", v))} for k, v in asked.items()}}})
+    if "--paginate" in argv:
+        lists.append(1)
+        return "\n".join(json.dumps({"filename": p, "status": s, "previous_filename": was, "additions": int(p[-1] in "gs" and p[0] in "ia"),
+            "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x" if p in ("icon.svg", "a.rs") else None}) for p, s, was in ROWS)
+    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD, "baseRefOid": BASE,
+        "files": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}})
+def fake_bytes(argv, timeout=None):
+    downloads.append(argv[-1])
+    if down:
+        raise RuntimeError("gh is down")
+    return gh_bytes(["git", "-C", os.environ["REPO"], "cat-file", "blob", argv[-1].rpartition("/")[2]])
+gh_bytes, gh.run, gh.run_bytes, gh.VERSIONS_PAGE = gh.run_bytes, fake, fake_bytes, 4
+
+provider = lambda: gh.GitHubPRProvider(types.SimpleNamespace(repo="o/r"))
+g = provider()
+down = True
+got = g.files("7", HEAD)
+print("unread", len(got["files"]), got["filled"], any("after" in f for f in got["files"]))
+down = False
+files = {f["path"]: f for f in g.files("7", HEAD, fresh=True)["files"]}
+size = lambda v: v and v["size"]
+for path, f in files.items():
+    print("versions", path, *((size(f["before"]), size(f["after"])) if "after" in f else ("none",)))
+print("before rename", files["new.png"]["before"]["path"] == os.environ["OLD"], "pages", lookups)
+g.files("7", HEAD, fresh=True)
+print("kept", len(lookups))
+
+ALL_ON = {name: True for name in features.ROUTE_FEATURES.values()}
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="files"), features=ALL_ON, github=g, forget_snapshot=lambda: None)
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+def get(path, blob, number="7", span=None):
+    conn = http.client.HTTPConnection("127.0.0.1", httpd.server_address[1], timeout=10)
+    conn.request("GET", "/api/pr-file?" + urlencode({"number": number, "path": path, "blob": blob}),
+                 headers={"X-Board-Token": "tok", **({"Range": span} if span else {})})
+    answer = conn.getresponse()
+    return answer, answer.read()
+for path, side in (("new.png", "before"), ("icon.svg", "after"), ("clip.mp4", "after"), ("doc.pdf", "after")):
+    v = files[path][side]
+    answer, body = get(v["path"], v["blob"])
+    print("sent", path, answer.status, answer.headers["Content-Type"], len(body) == v["size"], "sandbox" in answer.headers["Content-Security-Policy"],
+          answer.headers["X-Content-Type-Options"], "immutable" in answer.headers["Cache-Control"], answer.headers["Cross-Origin-Resource-Policy"])
+print("exact", get(os.environ["OLD"], files["new.png"]["before"]["blob"])[1] == b"shot\xff\r\n\0 1")
+asked = len(downloads)
+clip, logo = files["clip.mp4"]["after"]["blob"], files["logo.png"]["after"]["blob"]
+for span in ("bytes=0-1", "bytes=4-", "bytes=-3", "bytes=8-99", "bytes=10-", "bytes=0-1,4-5", "bytes=5-2", "bytes=-", "lines=1-2"):
+    answer, body = get("clip.mp4", clip, span=span)
+    print("range", span, answer.status, answer.headers["Content-Range"], body.decode() if answer.status < 400 else "")
+print("html", get("page.html", files["page.html"]["after"]["blob"])[0].status, "other path", get("logo.png", clip)[0].status,
+      "unlisted", get("logo.png", git("rev-parse", "main:logo.png"))[0].status, "asked", len(downloads) - asked)
+gh.BLOB_MAX_BYTES = 6
+print("large", get("logo.png", logo)[0].status, len(downloads) - asked)
+gh.BLOB_MAX_BYTES = 100
+down = True
+answer, body = get("logo.png", logo)
+print("down", answer.status, answer.headers["Cache-Control"], json.loads(body)["error"])
+down = False
+print("up", get("logo.png", logo)[0].status)
+# A page drawn before a push, then one drawn before the board restarted.
+ROWS[:] = ROWS[1:]
+HEAD = git("rev-parse", "main")
+ROWS[:] = [("logo.png", "modified", None)]
+g.files("7", HEAD)
+print("pushed", get("logo.png", logo)[0].status)
+HEAD = git("rev-parse", "branch")
+board.github = provider()
+lists.clear()
+print("restarted", get("logo.png", logo)[0].status, get("logo.png", "0" * 40)[0].status, len(lists))
+httpd.shutdown()
+
+held, gate, reads = blobs.BlobCache(5), threading.Event(), []
+def slow():
+    reads.append(1)
+    gate.wait(5)
+    return b"abc"
+out = []
+threads = [threading.Thread(target=lambda: out.append(held.get("a", slow))) for _ in range(4)]
+[t.start() for t in threads]
+gate.set()
+[t.join() for t in threads]
+held.get("b", lambda: b"def")
+again = held.get("a", lambda: b"new")
+print("cache", len(reads), out == [b"abc"] * 4, again)
+PYSRC
+)
+expect "unread 8 False False" "a failed lookup of the versions still lists every file, and is tried again"
+expect "versions logo.png 6 7" "the old version of a picture is the one the branch left, not main's later one"
+expect "versions new.png 10 11" "a renamed one is found by its old name, quotes and all"
+expect "versions gone.gif 4 None" "a deleted file has only its old version"
+expect "versions clip.mp4 None 10" "and a new one only its new"
+expect "versions icon.svg 6 11" "an SVG has both beside its text diff"
+expect "versions a.rs none" "a text file is not looked up"
+expect "before rename True pages [4, 4, 2]" "the versions are asked for a page at a time"
+expect "kept 3" "and not again once they are known"
+for sent in "new.png 200 image/png True True" "icon.svg 200 image/svg+xml True True" "clip.mp4 200 video/mp4 True True" "doc.pdf 200 application/pdf True False"; do
+    expect "sent $sent nosniff True same-origin" "${sent%% *} is served whole as its own type, and only a PDF without a sandbox"
+done
+expect "exact True" "a file's bytes are sent as they are"
+expect "range bytes=0-1 206 bytes 0-1/10 01" "a video player gets the range it asks for"
+expect "range bytes=4- 206 bytes 4-9/10 456789" "an open range runs to the end"
+expect "range bytes=-3 206 bytes 7-9/10 789" "one from the end too"
+expect "range bytes=8-99 206 bytes 8-9/10 89" "and one past the end is cut there"
+expect "range bytes=10- 416 bytes */10 " "a range outside the file is refused"
+for whole in "bytes=0-1,4-5" "bytes=5-2" "bytes=-" "lines=1-2"; do expect "range $whole 200 None 0123456789" "$whole gets the whole file"; done
+expect "html 404 other path 404 unlisted 404 asked 0" "a page, another file's contents and a version the pull request does not list are refused without asking GitHub"
+expect "large 404 0" "so is a file over the limit"
+expect "down 502 no-store GitHub did not send the file: gh is down" "a download GitHub refuses is an error the browser does not keep"
+expect "up 200" "and the next one works"
+expect "pushed 200" "a page drawn before a push still gets its pictures"
+expect "restarted 200 404 1" "one drawn before the board restarted does too, after one read of the files"
+expect "cache 1 True b'new'" "requests at once share a download, and the oldest contents make room"
 
 section "the tab"
 
@@ -260,6 +430,65 @@ resetFilesUI("1");
 console.log("reopened", FILES_UI.closed.size);
 PR_FILES = { number: "1" };
 FILES_UI.mode = "unified";
+const version = (path, blob, size) => ({ path, blob, size });
+const shown = (path, before, after, more) => {
+  const f = { path, status: !before ? "added" : !after ? "removed" : "modified", additions: 0, deletions: 0, patch: null, rows: null,
+    before: before === null ? null : version(path, "b1", before), after: after === null ? null : version(path, "b2", after), ...more };
+  const html = fileCard(f);
+  return { f, html, sides: [...html.matchAll(/data-media=\x22(\w+) /g)].map(m => m[1]).join(), tools: [...html.matchAll(/data-to=\x22(\w+)\x22/g)].map(m => m[1]).join(),
+    head: /<\/span>\s*<span class=\x22pvfword[^>]*>([^<]*)<\/span><span class=\x22pvfsize\x22>([^<]*)/.exec(html)?.slice(1).join(" "), text: html.replace(/<header[^]*<\/header>/, "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim() };
+};
+const tell = (name, c) => console.log(name, [c.head, c.sides, c.tools, c.text].join(" | "));
+tell("changed", shown("a.png", 200000, 158000));
+console.log("address", /src=\x22([^\x22]*)\x22/.exec(shown("a/\x22<b>&é.png", 0, 5).html)[1]);
+PREVIEW_SIZES.set("b1", { w: 100, h: 50 }).set("b2", { w: 2000, h: 1120 });
+const sized = shown("a.png", 200000, 158000);
+console.log("sized", sized.head, /style=\x22([^\x22]*)\x22[^>]*><img src=\x22[^\x22]*blob=b2\x22/.exec(sized.html)[1], sized.html.includes("waiting"));
+PREVIEW_SIZES.clear();
+tell("added", shown("a.png", null, 5));
+tell("deleted", shown("a.png", 5, null));
+tell("mode", shown("a.png", 5, 5, { after: version("a.png", "b1", 5) }));
+tell("moved", shown("b.png", 5, 5, { status: "renamed", before: version("a.png", "b1", 5), after: version("b.png", "b1", 5) }));
+tell("font", shown("a.woff2", 108204, 111268));
+tell("empty", shown("a.png", null, 0));
+tell("huge", shown("a.mp4", null, 52000000));
+tell("long", shown("a.json", 5, 7, { additions: 9 }));
+tell("unknown", shown("a.png", null, null, { status: "modified" }));
+const svgPatch = "@@ -1 +1 @@\n-<svg/>\n+<svg></svg>", svg = { patch: svgPatch, rows: parsePatch(svgPatch), additions: 1, deletions: 1 };
+tell("svg", shown("a.svg", 6, 11, svg));
+FILES_UI.code.add("a.svg");
+const code = shown("a.svg", 6, 11, svg);
+console.log("code", code.sides, code.tools, code.html.includes("pvdiff"), code.html.includes('class="add">+1'));
+const pointer = "@@ -1 +1 @@\n version https://git-lfs.github.com/spec/v1\n-oid a\n+oid b";
+console.log("lfs", shown("a.svg", 5, 5, { patch: pointer, rows: parsePatch(pointer) }).tools === "");
+FILES_UI.fold.add("f.png");
+console.log("folded picture", shown("f.png", 5, 7).sides === "", shown("f.png", 5, 7).tools === "");
+FILES_UI.fold.clear();
+FILES_UI.mode = "split";
+tell("pair", shown("a.png", 5, 7));
+FILES_UI.mode = "unified";
+console.log("in tree", fileTreeHTML([shown("a.png", 5, 7).f]).includes(">changed</span>"), fileTreeHTML([shown("a.svg", 6, 11, svg).f]).includes('class="add">+1'));
+{
+  const side = name => Object.assign(document.createElement("div"), { dataset: { side: name }, querySelector: () => null });
+  const layers = [side("before"), side("after")], buttons = ["before", "after"].map(to => Object.assign(document.createElement("button"), { dataset: { to } }));
+  flipPreview({ querySelectorAll: sel => (sel === ".pvside" ? layers : buttons) }, "a.png", "before");
+  console.log("flipped", layers.map(n => n.className === "on").join(), buttons.map(b => b.getAttribute("aria-pressed")).join(),
+    /class=\x22pvside on\x22 data-side=\x22before\x22/.test(shown("a.png", 5, 7).html));
+  // A picture that loads in a card above what the reader looks at grows that card.
+  const diffs = { offsetTop: 100, scrollTop: 900 }, cardNode = { offsetTop: 300, dataset: { file: "a.png" }, querySelector: () => ({}) };
+  const media = Object.assign(document.createElement("div"), { dataset: { blob: "b9" }, closest: sel => (sel === ".pvdiffs" ? diffs : sel === ".pvfile" ? cardNode : media) });
+  media.classList.add("waiting");
+  Object.defineProperty(cardNode, "offsetHeight", { get: () => (media.classList.contains("waiting") ? 240 : 560) });
+  const load = () => previewLoaded({ target: { closest: () => media, naturalWidth: 800, naturalHeight: 600 } });
+  load();
+  const grown = diffs.scrollTop;
+  load();
+  console.log("loaded", grown, diffs.scrollTop, JSON.stringify(PREVIEW_SIZES.get("b9")), media.style.cssText);
+}
+resetFilesUI("2");
+console.log("reset", FILES_UI.side.size, FILES_UI.code.size);
+resetFilesUI("1");
+PR_FILES = { number: "1" };
 const card = (path, text) => fileCard({ path, status: "modified", additions: 1, deletions: 0, patch: text, rows: parsePatch(text) })
   .replace(/<header[^]*<\/header>/, "").replace(/<[^>]*>/g, "").trim();
 console.log("big", card("a.rs", `@@ -0,0 +1,401 @@\n${"+x\n".repeat(401)}`), "|", card("a.json", `@@ -0,0 +1 @@\n+${"x".repeat(100001)}`), "|",
@@ -495,6 +724,27 @@ JS
 	expect "closedfiltered 0:docs/a 1:x.md" "a filter opens the closed folders, so no match is hidden"
 	expect "reopened 0" "another pull request opens with every folder open"
 	expect "big A large diff of 402 lines. Show it | A large diff. Show it | false" "a diff with many lines or very long ones waits for a click"
+	expect 'changed Changed 200 KB → 158 KB | before,after | before,after | ' "a changed picture shows both versions one on the other, with a switch and the sizes"
+	expect "address /api/pr-file?number=1&amp;path=a%2F%22%3Cb%3E%26%C3%A9.png&amp;blob=b2" "a file's name is escaped in its address"
+	expect "sized Changed 100 × 50 → 2000 × 1120 · 200 KB → 158 KB width:min(100%, 1000px);aspect-ratio:2000/1120 false" "once loaded, a redraw keeps its room and says its size in pixels"
+	expect "added New 5 B | after |  | " "a new picture shows alone"
+	expect "deleted Deleted 5 B | before |  | " "so does a deleted one"
+	expect "mode Mode changed 5 B | after |  | " "one whose contents did not change shows once"
+	expect "moved Renamed 5 B | after |  | " "a renamed one too"
+	expect "font Changed 108 KB → 111 KB |  |  | This file is binary, so it has no diff to show. Open it on GitHub ↗" "any other binary file gives its sizes and the link"
+	expect "empty New 0 B |  |  | This file is empty. Open it on GitHub ↗" "an empty one says so"
+	expect "huge New 52 MB |  |  | 52 MB is too large to show here. Open it on GitHub ↗" "one over the limit is not asked for"
+	expect "long Changed 5 B → 7 B |  |  | This diff is too large to show here. Open it on GitHub ↗" "a text diff GitHub left out says why"
+	expect "unknown  |  |  | GitHub shows no diff for this file. It is binary or too large. Open it on GitHub ↗" "a file whose versions are unknown keeps the plain note"
+	expect "svg Changed 6 B → 11 B | before,after | look,code,before,after | " "an SVG opens as a picture"
+	expect "code  look,code true true" "and switches to its code and line counts"
+	expect "lfs true" "a Git LFS pointer stays a text diff"
+	expect "folded picture true true" "a folded card loads no picture"
+	expect "pair Changed 5 B → 7 B | before,after |  | Before After" "the split view puts them next to each other"
+	expect "in tree true true" "the tree says changed, and keeps an SVG's line counts"
+	expect "flipped true,false true,false true" "the switch shows the other version without a redraw, and a redraw keeps it"
+	expect 'loaded 1220 1220 {"w":800,"h":600} width:min(100%, 747px);aspect-ratio:800/600' "a picture that loads above the reader leaves their place alone"
+	expect "reset 0 0" "another pull request starts with every new version"
 	expect "tips a a/&lt;b&gt;/&quot;c&quot; a/d" "a folder row's tooltip is its full path, escaped"
 	expect "read docs/a.md src/x.rs img.png docs/a.md 3" "a viewed file opens folded, and the tab counts the files"
 	expect "drawn true true 1" "the tab shows the viewed count, folds the viewed file and says when GitHub has no diff"

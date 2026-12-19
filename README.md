@@ -89,7 +89,7 @@ The **Pull requests** tab lets you search open, merged, and closed pull requests
 | --- | --- |
 | **Conversation** | Use `n` and `p` to move between open threads. Follow a comment to the line it refers to, reply, or resolve it. |
 | **Checks** | Inspect individual jobs, open their logs, and rerun a failed GitHub Actions job. |
-| **Files changed** | Compare changes side by side or in one column. For a large diff, choose **Show it** to reveal the patch. |
+| **Files changed** | Compare changes side by side or in one column, pictures, videos and PDFs included. For a large diff, choose **Show it** to reveal the patch. |
 
 Reviews and replies use the GitHub account signed in to `gh`.
 
