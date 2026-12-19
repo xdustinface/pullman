@@ -20,6 +20,7 @@ let answer = { ok: true, status: 200, body: { ok: true, result: null } };
 fetch = async (url, opts) => {
   posts.push([url, JSON.parse(opts.body)]);
   const given = answer;
+  if (given instanceof Error) throw given;
   return { ok: given.ok, status: given.status, json: async () => given.body };
 };
 const toasts = [];
@@ -468,6 +469,10 @@ agentEvents = list => { draws++; drawEvents(list); };
   await quick.send();
   check("a refused send leaves the question ready to retry", quick.field.value === "One more"
     && quick.notice.textContent === "Refused", quick.notice.textContent);
+  answer = new TypeError("Failed to fetch");
+  await quick.send();
+  check("a send that never arrives says the session could not be reached", quick.field.value === "One more"
+    && quick.notice.textContent === "the board could not reach the session: TypeError: Failed to fetch", quick.notice.textContent);
   answer = { ok: true, status: 200, body: { ok: true } };
   await quick.send();
   check("the retry sends only to Ask", posts.at(-1)[1].session === ask && posts.at(-1)[1].text === "One more"

@@ -2088,7 +2088,7 @@ async function postAgentCommand(session, command) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ session, ...command }),
-  });
+  }).catch(err => { throw new Error(`the board could not reach the session: ${err}`); });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body.ok) throw new Error(body.error || `the session refused ${command.command} (${res.status})`);
 }
