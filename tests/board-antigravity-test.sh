@@ -228,7 +228,7 @@ read = usage_of({"status": "SUCCESS", "command": {"data": {"groups": mixed}}}, 7
 assert [(x.id, x.used_percentage) for x in read.limits] == [("seven_day", 50)], read
 assert read.updated_at == 7
 for code, expected, error in [
-    ("1", accounts.SIGNED_OUT, "Link your Google account again in Settings."),
+    ("1", accounts.SIGNED_OUT, "Sign in again to the linked Google account in Settings, Accounts."),
     ("3", accounts.UNKNOWN, "agy login --status failed with exit status 3. "
         "Check your Antigravity CLI installation."),
 ]:

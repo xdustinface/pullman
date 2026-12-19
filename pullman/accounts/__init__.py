@@ -50,6 +50,7 @@ UNKNOWN = "unknown"
 EXPIRING_SECONDS = 3 * 86400.0
 SIGN_OUT_SECONDS = 30.0
 PS_SECONDS = 15.0
+GOOGLE_SIGNED_OUT = "Sign in again to the linked Google account in Settings, Accounts."
 
 
 @dataclass(frozen=True)
@@ -107,8 +108,7 @@ def check(account: Account, now: float | None = None, limits: bool = True) -> Re
     except ProviderError as exc:
         return Report(account, UNKNOWN, error=str(exc))
     if account.provider == agents.ANTIGRAVITY and login.identity != account.identity:
-        again = "Link your Google account again in Settings."
-        error = google_switched(account) if login.signed_in else again
+        error = google_switched(account) if login.signed_in else GOOGLE_SIGNED_OUT
         return Report(account, SIGNED_OUT, error=error)
     if not login.signed_in:
         return Report(account, SIGNED_OUT)
@@ -158,7 +158,7 @@ def google_env(account: Account) -> dict[str, str]:
     vendor = PROVIDERS[agents.ANTIGRAVITY]
     login = vendor.login(account.home)
     if not login.signed_in:
-        raise ProviderError("Sign in to the linked Google account in Settings, Accounts.")
+        raise ProviderError(GOOGLE_SIGNED_OUT)
     if not login.identity or login.identity != account.identity:
         raise ProviderError(google_switched(account))
     return vendor.env(account.home)

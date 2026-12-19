@@ -361,7 +361,7 @@ impl Accounts {
             let error = if login.signed_in {
                 google_switched(&account)
             } else {
-                "Link your Google account again in Settings.".to_string()
+                "Sign in again to the linked Google account in Settings, Accounts.".to_string()
             };
             return Report::plain(account, SIGNED_OUT, None, error);
         }
@@ -629,7 +629,7 @@ esac
             (
                 "1",
                 SIGNED_OUT,
-                "Link your Google account again in Settings.",
+                "Sign in again to the linked Google account in Settings, Accounts.",
             ),
             (
                 "3",
