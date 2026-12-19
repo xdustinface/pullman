@@ -390,7 +390,7 @@ class ClaudeSession(Emitter):
         if self.mode.get("permission_mode"):
             argv += ["--permission-mode", self.mode["permission_mode"]]
         # Claude refuses to start as root with the flag.
-        if self.mode.get("permission_mode") != "bypassPermissions" and os.geteuid() != 0:
+        if self.mode.get("permission_mode") != config.PROMPTS_OFF_MODE and os.geteuid() != 0:
             argv.append(ALLOW_NEVER_ASKING)
         self.info = self._start(argv, Path(cwd))
         self.conversation, self.cwd = cid, Path(cwd)

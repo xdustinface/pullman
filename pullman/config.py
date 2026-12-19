@@ -545,9 +545,11 @@ class ConvergeConfig:
     push: str = "each-fix"
 
 
+PROMPTS_OFF_MODE = "bypassPermissions"
+
 # The `--permission-mode` values Claude takes. An allow-list, because the value
 # reaches the shell line a session is launched with.
-PERMISSION_MODES = ("default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions")
+PERMISSION_MODES = ("default", "acceptEdits", "plan", "auto", "dontAsk", PROMPTS_OFF_MODE)
 
 
 @dataclass(frozen=True)

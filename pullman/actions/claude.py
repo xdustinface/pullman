@@ -18,7 +18,8 @@ from pathlib import Path
 
 from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
 from ..agent_driver import AgentDriver, AgentError
-from ..config import ClaudeConfig, CodexConfig
+from ..claude_driver import ALLOW_NEVER_ASKING
+from ..config import PROMPTS_OFF_MODE, ClaudeConfig, CodexConfig
 from ..drivers import Starting
 from ..providers import UnreadableState
 from .common import ActionError
@@ -27,8 +28,6 @@ _CLAUDE = ClaudeConfig()
 _CODEX = CodexConfig()
 # `[trunk_red] session_env` as `(NAME, value)` pairs.
 _LEAD_ENV: tuple[tuple[str, str], ...] = ()
-
-PROMPTS_OFF_MODE = "bypassPermissions"
 
 
 def adopt(
@@ -76,7 +75,7 @@ def _allow_never_asking(mode: dict | None) -> list[str]:
     """
     off = permission_mode() == PROMPTS_OFF_MODE
     allow = off and mode is not None and mode.get("permission_mode") != PROMPTS_OFF_MODE
-    return ["--allow-dangerously-skip-permissions"] if allow else []
+    return [ALLOW_NEVER_ASKING] if allow else []
 
 
 def never_asks(mode: dict) -> bool:
