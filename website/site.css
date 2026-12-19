@@ -175,7 +175,7 @@ s { color: var(--red); text-decoration: none; }
 dl { display: flex; border: 1px solid var(--line); margin-top: 19px; border-radius: 11px; }
 dl div { flex: 1; padding: 11px 12px; }
 dl div + div { border-left: 1px solid var(--line); }
-dt, .label, small { font: 530 11px/1.45 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
+dt, .label, .sample small, .mini small { font: 530 11px/1.45 var(--mono); text-transform: uppercase; letter-spacing: .06em; }
 dd { display: flex; align-items: center; gap: 4px; font-weight: 570; font-size: 14px; margin-top: 3px; color: var(--green); }
 dd svg { width: 15px; stroke-width: 2.3; }
 .pending { color: var(--amber); }
@@ -188,18 +188,28 @@ dd svg { width: 15px; stroke-width: 2.3; }
 .label { display: flex; align-items: center; gap: 12px; font-size: 12px; letter-spacing: .1em; color: var(--green); margin-bottom: 20px; }
 .label::before { content: ""; width: 22px; height: 2px; background: currentColor; }
 .tour { border-top: 1px solid var(--line); padding-top: 80px; }
-.player { background: #0b2822; border-radius: 24px; overflow: hidden; box-shadow: var(--shadow); }
-video { width: 100%; height: auto; max-height: 80svh; display: block; }
-video:focus-visible { outline-offset: -5px; }
-.chapters { display: flex; gap: 15px; margin-top: 30px; }
-.chapters button {
-  flex: 1;
-  border-top: 2px solid var(--line);
-  justify-content: flex-start;
-  font-size: 15px;
-  padding: 15px 0;
-  font-weight: 560;
+/* Keep a 4:3 frame below the sticky header when jumping straight to the demo. */
+.screening {
+  display: grid;
+  gap: 3%;
+  grid-template-columns: min(78%, (100svh - 114px) * 4 / 3) 1fr;
+  align-items: center;
 }
+.player { background: #0b2822; border-radius: 24px; overflow: hidden; box-shadow: var(--shadow); }
+video { width: 100%; height: auto; display: block; }
+video:focus-visible { outline-offset: -5px; }
+.chapters { display: grid; align-self: stretch; grid-template-rows: repeat(6, 1fr); }
+.chapters button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  text-align: left;
+  border-top: 2px solid var(--line);
+  font-size: 17px;
+  gap: 2px 12px;
+  align-content: center;
+  font-weight: 600;
+}
+.chapters small { grid-column: 2; font-size: 14px; color: var(--muted); font-weight: 400; }
 .chapters button[aria-current], .chapters button:hover { color: var(--green); border-color: var(--green); }
 .chapters span { font: 12px var(--mono); color: var(--muted); }
 .transcript { font-size: 14px; max-width: 760px; margin-top: 8px; }
@@ -310,10 +320,17 @@ footer a:hover { color: #92efbd; }
   .section-head p { max-width: 40%; font-size: 16px; }
   .walk summary { font-size: 19px; }
   .tools { grid-template-columns: 1fr 1fr; }
-  .chapters { gap: 9px; }
-  .chapters button { gap: 6px; }
+  .chapters button { font-size: 15px; gap: 2px 8px; }
+  .chapters small { grid-column: 1 / -1; font-size: 13px; }
   #install, #faq { grid-template-columns: 38% 58%; }
   footer .wrap { grid-template-columns: 1.6fr repeat(3, 1fr); }
+}
+@media (max-width: 850px), (max-height: 660px) {
+  .screening { display: block; }
+  .player { width: min(100%, max(420px, (100svh - 114px) * 4 / 3)); margin-inline: auto; }
+  .chapters { grid-template-columns: repeat(6, 1fr); grid-template-rows: auto; gap: 9px; margin-top: 24px; }
+  .chapters button { display: flex; flex-direction: column; align-items: start; font-size: 14px; padding: 12px 0; }
+  .chapters small { display: none; }
 }
 @media (max-width: 850px) {
   .bar { min-height: 70px; gap: 12px; }
@@ -337,7 +354,6 @@ footer a:hover { color: #92efbd; }
   .pitch p { max-width: 520px; }
   .walk { min-height: 425px; }
   .mini { padding: 17px; }
-  .chapters button { flex-direction: column; align-items: start; font-size: 14px; }
   #install, #faq { grid-template-columns: 1fr; gap: 35px; }
   #install h2 br { display: none; }
   footer .wrap { grid-template-columns: repeat(3, 1fr); row-gap: 34px; }
@@ -370,8 +386,8 @@ footer a:hover { color: #92efbd; }
   .section-head { display: block; margin-bottom: 28px; }
   .section-head p { max-width: 100%; margin-top: 16px; }
   .player { border-radius: 12px; }
-  .chapters { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 18px; gap: 7px; }
-  .chapters button { font-size: 14px; padding: 9px 0; }
+  .chapters { grid-template-columns: repeat(3, 1fr); margin-top: 18px; gap: 7px; }
+  .chapters button { padding: 9px 0; }
   .chapters span { font-size: 10px; }
   .walk { display: block; margin-top: 32px; }
   .walk details { width: 100%; scroll-margin-top: 76px; }
