@@ -125,6 +125,7 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         (&Method::POST, "/host/api/accounts") => account_action_route(req, host).await,
         (&Method::POST, "/host/api/start") => start_route(req, host).await,
         (&Method::POST, "/host/api/hidden") => hidden_route(req, host).await,
+        (&Method::POST, "/host/api/order") => order_route(req, host).await,
         (&Method::POST, "/host/api/lanes") => lanes_route(req, host).await,
         (&Method::POST, "/host/api/reprioritize") => reprioritize_route(req, host).await,
         _ => match path.strip_prefix("/b/").map(|rest| rest.split_once('/')) {
@@ -398,6 +399,23 @@ async fn hidden_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
                 &json!({ "ok": true, "hidden": hidden, "message": message }),
             )
         }
+        Err(why) => error(StatusCode::CONFLICT, &why),
+    }
+}
+
+#[derive(Deserialize)]
+struct OrderRequest {
+    order: Vec<String>,
+}
+
+/// Keeps the order the page's tabs were dragged into.
+async fn order_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let OrderRequest { order } = match json_body(req, "{\"order\": [\"<board>\"]}").await {
+        Ok(body) => body,
+        Err(res) => return res,
+    };
+    match boards::set_order(&host.state_root, order) {
+        Ok(()) => json_response(StatusCode::OK, &json!({ "ok": true })),
         Err(why) => error(StatusCode::CONFLICT, &why),
     }
 }

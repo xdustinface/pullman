@@ -194,6 +194,13 @@ for name in ("older", "stopped"):
 print("hidden page", call("GET", "/b/rocket/api/state")[0])
 print("show", hide("rocket", False, headers={"Origin": base}), call("GET", "/")[1].get("Location"))
 
+order = lambda names, **kw: call("POST", "/host/api/order", json.dumps({"order": names}).encode(), **kw)[0]
+names = lambda: [b["name"] for b in body("/host/api/boards")[1]["boards"]]
+print("order refused", order(["rocket"], headers={"Origin": "http://evil.example"}),
+      call("POST", "/host/api/order", b"order=rocket", {"Content-Type": "application/x-www-form-urlencoded"})[0])
+print("order", order(["stopped", "rocket"], headers={"Origin": base}), names())
+print("order file", json.loads((state.state_root() / ".host" / "order.json").read_text()))
+
 # With `[desktop] only`, the pages open only where the app's key became a cookie.
 machine = pathlib.Path(os.environ["HOME"], ".config", "pullman", "machine.toml")
 machine.parent.mkdir(parents=True, exist_ok=True)
@@ -269,6 +276,9 @@ expect "hidden home 302 /b/stopped/" "with no running repo on the bar, the host 
 expect "all hidden 200 True True True" "with every repo hidden it links them all"
 expect "hidden page 200" "a hidden repo still answers at its own address"
 expect "show 200 /b/rocket/" "showing it again puts it back"
+expect "order refused 403 415" "the bar's order is set only by a JSON POST from the host's page"
+expect "order 200 ['stopped', 'rocket', 'asleep', 'older']" "the repos come in the order kept for the bar, any other after them by name"
+expect "order file {'order': ['stopped', 'rocket']}" "which the host keeps in a file of its own"
 expect "desktop only 403 True True True" "with [desktop] only, a browser gets a host page saying the page opens only in the app"
 expect "desktop only home 403" "and so does the host's home"
 expect "desktop only api 200 200" "while a board's API and the host's own still answer the token"

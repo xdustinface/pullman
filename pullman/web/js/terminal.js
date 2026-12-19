@@ -610,7 +610,7 @@ async function copySelection(text, name) {
 // Controls keep their clicks, and the strip above a bar counts, but not the gaps
 // below it.
 const WINDOW_DRAG_BARS = ".sysbar, .band, .runnerbar";
-const WINDOW_DRAG_KEEPS = "button, select, input, textarea, a, label, summary, .link, .rtabs";
+const WINDOW_DRAG_KEEPS = ".seg, button, select, input, textarea, a, label, summary, .link, .rtabs";
 const WINDOW_DRAG_SURFACES = ".deck, .runner";
 
 function startsWindowDrag(ev) {
@@ -975,7 +975,7 @@ function pathLinks(row) {
 
 /* Hands a path to one of the board's desktop actions and toasts its answer.
    `failed` opens the toast when the board gives no reason of its own. */
-async function postJson(route, payload, failed) {
+async function postJson(route, payload, failed, quiet) {
   try {
     const res = await fetch(route, {
       method: "POST",
@@ -983,7 +983,7 @@ async function postJson(route, payload, failed) {
       body: JSON.stringify(payload),
     });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok) toast(body.message || "done");
+    if (res.ok && body.ok) { if (!quiet) toast(body.message || "done"); }
     else toast(body.error || `${failed} (${res.status})`, null, true);
   } catch (err) {
     toast(`${failed}: ${err}`, null, true);

@@ -17,6 +17,8 @@ const PINNED = Boolean(HOSTED) && qs("window") === "pinned";
 const POPPED_KEY = "pullman-popped";
 // What a page leaves for the repo it opens next in the same window, read once.
 const HANDOFF_KEY = "pullman-handoff";
+// What each repo had open when its page was left in this window, read once by that repo's next page.
+const VIEWS_KEY = "pullman-views";
 const HOST_POLL_MS = 10000;
 const START_POLL_MS = 1000;
 const START_WAIT_MS = 90000;
@@ -111,8 +113,15 @@ function startSysbar() {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
     if (pop) popOut(pop.dataset.pop);
     else if (seg) { dismissTabCard(seg.dataset.repo); openRepo(seg.dataset.repo); }
+    else if (ev.target.closest("[aria-current]")) showBoard();
+  });
+  el("repo-segs").addEventListener("keydown", ev => {
+    if (!["Enter", " "].includes(ev.key) || !ev.target.matches("[aria-current]")) return;
+    ev.preventDefault();
+    showBoard();
   });
   watchTabCard();
+  mountTabOrder();
   el("repos-btn").addEventListener("click", () => (el("repo-menu").hidden ? openRepoMenu() : closeRepoMenu()));
   el("repo-menu").addEventListener("click", ev => {
     const row = ev.target.closest("[data-repo-shown]");
@@ -120,13 +129,15 @@ function startSysbar() {
   });
   document.addEventListener("click", ev => { if (!ev.target.closest("#repos-btn, #repo-menu")) closeRepoMenu(); });
   document.addEventListener("keydown", ev => { if (ev.key === "Escape") closeRepoMenu(); });
-  // ⌘1 to ⌘9 show the repos in the bar's order, from any view.
+  // ⌘1 to ⌘9 do what a click on the tab does, in the bar's order and from any view.
   document.addEventListener("keydown", ev => {
     const at = REPO_KEYS.findIndex(id => shortcutIs(id, ev));
     const board = barOrder()[at];
     if (at < 0 || !board) return;
     ev.preventDefault();
-    if (board.name !== HOSTED.name) openRepo(board.name);
+    // Over the New work card they pick its tabs, which carry the same keys.
+    if (!el("compose").hidden) { if (composeTabs().some(t => t.board === board)) todoAction("repo", board.name); return; }
+    if (board.name === HOSTED.name) showBoard(); else openRepo(board.name);
   });
   if (shellWindows()) window.addEventListener("focus", () => readShellPopped().then(drawSysbar));
   el("needs-scope").hidden = false;
@@ -396,19 +407,57 @@ function barOrder() {
   return PINNED ? [...boards.filter(b => b.name === HOSTED.name), ...boards.filter(b => b.name !== HOSTED.name)] : boards;
 }
 
-function drawSysbar() {
+/* The repos on the bar as tabs, each with the shortcut that shows it. Two boards of one repo get
+   their board's name too (`clash`), so the two can be told apart. */
+function repoTabs() {
   const ordered = barOrder();
-  const hidden = knownRepos().length - ordered.length;
+  const texts = ordered.map(b => repoSlug(b) || b.name);
+  return ordered.map((board, i) => ({ board, key: REPO_KEYS[i], clash: texts.filter(t => t === texts[i]).length > 1 }));
+}
+
+/* Puts repo `name`'s tab right before or after `beside`'s, in every window. */
+async function moveTab(name, beside, after) {
+  const order = knownRepos().map(b => b.name).filter(n => n !== name);
+  order.splice(order.indexOf(beside) + (after ? 1 : 0), 0, name);
+  HOST_BOARDS.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+  drawSysbar();
+  if (!FIXTURE) await postJson(`${HOSTED.root}host/api/order`, { order }, "the tabs could not be moved", true);
+  await readBoards();
+}
+
+/* Lets the tabs be dragged into another order, or moved with ⌥← and ⌥→ while one has the
+   focus. A pinned window's own tab stays first, so it takes no part. */
+function mountTabOrder() {
+  const segs = el("repo-segs"), movable = ".seg[draggable]";
+  mountSort(segs, movable, seg => seg.dataset.tab, moveTab, true);
+  segs.addEventListener("dragstart", hideTabCard);
+  segs.addEventListener("dragend", drawSysbar);
+  segs.addEventListener("keydown", ev => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+    if (!step || !ev.altKey || !ev.target.matches(movable)) return;
+    ev.preventDefault();
+    const name = ev.target.dataset.tab, tabs = [...segs.children].filter(t => t.matches(movable));
+    const beside = tabs[tabs.indexOf(ev.target) + step];
+    if (!beside) return;
+    dismissTabCard(name);
+    moveTab(name, beside.dataset.tab, step > 0);
+    const moved = [...segs.children].find(t => t.dataset.tab === name);
+    if (moved) moved.focus();
+  });
+}
+
+function drawSysbar() {
+  // A redraw would take the tab away from under the pointer that drags it.
+  if (SORTING && SORTING.box === el("repo-segs")) return;
+  const tabs = repoTabs();
+  const hidden = knownRepos().length - tabs.length;
   el("repos-hidden").textContent = hidden ? `+${hidden}` : "";
   el("repos-hidden").hidden = !hidden;
   el("repos-btn").title = `Choose the repos on this bar${hidden ? ` (${hidden} hidden)` : ""}`;
   if (!el("repo-menu").hidden) el("repo-menu").innerHTML = repoMenuHTML();
   drawNeedsScope();
   const popped = poppedRepos();
-  // Two boards of one repo get their board's name too, so the two can be told apart.
-  const texts = ordered.map(b => repoSlug(b) || b.name);
-  const clash = new Set(texts.filter((t, i) => texts.indexOf(t) !== i));
-  const html = ordered.map((b, i) => segment(b, popped, REPO_KEYS[i], clash.has(texts[i]))).join("");
+  const html = tabs.map(tab => segment(tab, popped)).join("");
   // Drawn on every poll, so a button under the pointer is only replaced when it changed.
   if (html !== SEGS_DRAWN) el("repo-segs").innerHTML = SEGS_DRAWN = html;
   drawTabCard();
@@ -442,29 +491,35 @@ function repoLabel(name) {
 const OWN_WINDOW_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect
   x="1.5" y="4.5" width="10" height="10" rx="1.5"/><path d="M5 2.5V2.2c0-.4.3-.7.7-.7h8.1c.4 0 .7.3.7.7v8.1c0 .4-.3.7-.7.7h-.3"/></svg>`;
 
+/* What a tab says about its repo wherever it is drawn: its `org/repo`, and the key that shows it. */
+const tabName = ({ board, clash }) => `<span class="id">${repoIdent(board)}</span>${clash ? `<span class="sw">${esc(board.name)}</span>` : ""}`;
+function tabKey({ key }) {
+  const cap = key ? keyLabel(bindingOf(key)) : "";
+  return cap ? `<span class="kcap" aria-hidden="true">${esc(cap)}</span>` : "";
+}
+
 /* One repo's tab on one line: a dot while a session works in it, its `org/repo`, how much waits
-   for you in it, its state in a word where it has one, and the key that shows it. `clash` adds the
-   board's name, where another tab shows the same repo. The open tab also holds the button for a
-   window of its own. */
-function segment(board, popped, key, clash) {
+   for you in it, its state in a word where it has one, and the key that shows it. The open tab goes back to the
+   board, and also holds the button for a window of its own. */
+function segment(tab, popped) {
+  const { board } = tab;
   const name = esc(board.name);
   const here = board.name === HOSTED.name;
   const starting = STARTING.has(board.name);
   const { n, stopped: asks, working } = needCount(board.name);
   const dot = working ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
   const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
-  const cap = key ? keyLabel(bindingOf(key)) : "";
-  const label = `${dot}<span class="id">${repoIdent(board)}</span>${clash ? `<span class="sw">${name}</span>` : ""}`;
-  const kbd = cap ? `<span class="kcap" aria-hidden="true">${esc(cap)}</span>` : "";
+  const label = dot + tabName(tab), kbd = tabKey(tab);
+  const drag = here && PINNED ? "" : ` draggable="true" data-tab="${name}"`;
   if (here) {
-    return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" aria-selected="true" aria-current="page">`
+    return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" tabindex="0" aria-selected="true" aria-current="page"${drag}>`
       + `${label}${count}${PINNED ? `<span class="this">this window</span>` : ""}${kbd}`
       + `${PINNED ? "" : `<button class="pop" data-pop="${name}" aria-label="Open in its own window"`
         + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
   return `<button class="seg${PINNED ? " other" : ""}${board.running ? "" : " stopped"}" role="tab" aria-selected="false"`
-    + ` data-repo="${name}" aria-controls="tabcard"${starting ? ` aria-busy="true"` : ""}>`
+    + ` data-repo="${name}" aria-controls="tabcard"${drag}${starting ? ` aria-busy="true"` : ""}>`
     + `${label}${count}${starting ? `<span class="sw">starting…</span>` : !board.running ? `<span class="sw">stopped</span>` : ""}`
     + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}</button>`;
 }
@@ -656,7 +711,34 @@ function openRepo(name, hash = "") {
     return;
   }
   handOff(name);
+  keepView();
   location.href = url;
+}
+
+function keptViews() {
+  try { return JSON.parse(sessionStorage.getItem(VIEWS_KEY)) || {}; } catch { return {}; }
+}
+
+/* Remembers what this repo has open, for coming back to its tab. The desktop app needs none of
+   it, since it keeps each repo's page loaded. */
+function keepView() {
+  try {
+    const view = { hash: location.hash.slice(1), deck: sessionStorage.getItem(DECK_KEY) };
+    sessionStorage.setItem(VIEWS_KEY, JSON.stringify({ ...keptViews(), [HOSTED.name]: view }));
+  } catch { /* storage full or blocked: the repo opens on its board */ }
+}
+
+/* The view-hash this repo was left on, or "". It is forgotten once read, so a reload never brings
+   back a view closed since. */
+function takeKeptView() {
+  if (!HOSTED) return "";
+  const { [HOSTED.name]: view, ...rest } = keptViews();
+  if (!view) return "";
+  try {
+    sessionStorage.setItem(VIEWS_KEY, JSON.stringify(rest));
+    if (view.deck) sessionStorage.setItem(DECK_KEY, view.deck); else sessionStorage.removeItem(DECK_KEY);
+  } catch { return ""; }
+  return sessionEnded(view.hash) ? "" : view.hash;
 }
 
 /* Leaves the last answers read of repo `name` for its page, which draws them before the

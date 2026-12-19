@@ -197,6 +197,10 @@ It serves every board that has run on this machine at `http://127.0.0.1:8699/`, 
 
 The bar shows every repo whose board has run on this machine, found from the `board.lock` each board keeps under the state root. To take one off the bar, untick it in the menu beside the repos, and tick it there to bring it back. A hidden repo also leaves Needs you and the counts, and still opens at `/b/<name>/`. The host keeps the hidden names in `.host/hidden.json` under the state root (`~/.local/state/pullman/` by default), as `{"hidden": ["name"]}`, which you can also edit by hand.
 
+Drag a tab to put the repos in your own order, or press ⌥← and ⌥→ while a tab has the focus. ⌘1 to ⌘9 follow the order, and so do the tabs of the New work prompt, where the same keys pick a repo. Every window shows the same order, except that a window of one repo keeps that repo first. The host keeps it in `.host/order.json` under the state root, as `{"order": ["name"]}`. A repo the list does not name comes after the others, by name.
+
+The tabs stay in sight above an open pull request, session, issue, the App runner and Settings. Each repo keeps what it has open while you look at another one. Clicking the open repo's tab, or pressing its key, goes back to its board.
+
 The host is a small Rust program in `pullman/host/`. `pullman host` compiles it the first time, and again after it changes, so it needs Rust and a clone of Pullman. A board started on its own with `pullman` works as before.
 
 The host reads the machine itself, once for every repo, when `~/.config/pullman/machine.toml` lists its lane pools and process rules. The machine on the status bar and the machine drawer then show that reading in every repo. Without the file each repo shows its own board's, as before. See [the machine's file](configuration.md#the-machines-file-machinetoml).

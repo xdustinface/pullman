@@ -39,6 +39,47 @@ function extLink(url, attrs, inner, otherwise = `<span ${attrs}>${inner}</span>`
   return href ? `<a ${attrs} href="${esc(href)}" target="_blank" rel="noreferrer">${inner}</a>` : otherwise;
 }
 
+// The row being dragged in a list `mountSort` sorts, as `{ box, id }`, or null.
+let SORTING = null;
+
+/* Lets the rows of `box` that match `rows` be dragged into another order. `idOf` names a row, and
+   `move(id, beside, after)` puts one right before or after another. `across` is for rows that
+   run sideways. */
+function mountSort(box, rows, idOf, move, across) {
+  const rowOf = ev => (ev.target.closest ? ev.target.closest(rows) : null);
+  const unmark = marks => marks.forEach(mark => box.querySelectorAll(`.${mark}`).forEach(r => r.classList.remove(mark)));
+  box.addEventListener("dragstart", ev => {
+    const row = rowOf(ev);
+    if (!row) return;
+    SORTING = { box, id: idOf(row) };
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("application/x-pullman-row", SORTING.id);
+    requestAnimationFrame(() => row.classList.add("drag"));
+  });
+  box.addEventListener("dragover", ev => {
+    const row = rowOf(ev);
+    if (!SORTING || SORTING.box !== box || !row) return;
+    ev.preventDefault();
+    unmark(["dropb", "dropa"]);
+    if (idOf(row) === SORTING.id) return;
+    const r = row.getBoundingClientRect();
+    const before = across ? ev.clientX < r.left + r.width / 2 : ev.clientY < r.top + r.height / 2;
+    row.classList.add(before ? "dropb" : "dropa");
+  });
+  const end = () => { SORTING = null; unmark(["dropb", "dropa", "drag"]); };
+  box.addEventListener("drop", ev => {
+    const row = rowOf(ev), from = SORTING;
+    if (!from || from.box !== box || !row) return;
+    ev.preventDefault();
+    const beside = idOf(row), after = row.classList.contains("dropa");
+    end();
+    if (beside !== from.id) move(from.id, beside, after);
+  });
+  box.addEventListener("dragend", end);
+  // A drag whose end never arrived would hold the list still.
+  box.addEventListener("pointerdown", end);
+}
+
 /* Makes `box` hold `html` and keeps every node that already matches. A selection, caret or
    inner scroll in an unchanged part survives, where setting `innerHTML` would drop it. */
 function patchHTML(box, html) {

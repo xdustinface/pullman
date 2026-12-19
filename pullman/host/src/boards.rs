@@ -1,5 +1,5 @@
 //! The boards on this machine, read from the `board.lock` each one keeps in its state directory,
-//! and the ones the user hid from the repo bar.
+//! with the order of the repo bar and the ones the user hid from it.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::HOST_DIR;
@@ -17,6 +18,10 @@ use crate::HOST_DIR;
 pub(crate) const LOCK_FILE: &str = "board.lock";
 /// The names hidden from the repo bar, in the host's directory, as `{"hidden": ["name"]}`.
 const HIDDEN_FILE: &str = "hidden.json";
+/// The repo bar's order, in the host's directory, as `{"order": ["name"]}`.
+const ORDER_FILE: &str = "order.json";
+/// Held while one of the host's lists is read and written.
+static WRITING: Mutex<()> = Mutex::new(());
 
 /// A board that has run on this machine.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -52,6 +57,12 @@ struct HiddenList {
     hidden: BTreeSet<String>,
 }
 
+#[derive(Deserialize, Serialize, Default)]
+struct OrderList {
+    #[serde(default)]
+    order: Vec<String>,
+}
+
 #[derive(Deserialize, Default)]
 struct Holder {
     name: Option<String>,
@@ -62,7 +73,8 @@ struct Holder {
     started_at: Option<f64>,
 }
 
-/// Returns every board under `state_root`, by name.
+/// Returns every board under `state_root` in the bar's order. One the order does not name comes
+/// after the others, by name.
 ///
 /// A directory whose name starts with a dot belongs to Pullman itself, never to a board.
 pub(crate) fn scan(state_root: &Path) -> Vec<Board> {
@@ -74,9 +86,11 @@ pub(crate) fn scan(state_root: &Path) -> Vec<Board> {
         .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
         .filter_map(|e| read(&e.path()))
         .collect();
-    boards.sort_by(|a, b| a.name.cmp(&b.name));
-    // A list the user broke by hand hides nothing, so no repo goes missing over a typo.
-    let hidden = read_hidden(&hidden_path(state_root)).unwrap_or_default();
+    // A list the user broke by hand counts as empty, so no repo goes missing over a typo.
+    let OrderList { order } = read_list(&host_file(state_root, ORDER_FILE)).unwrap_or_default();
+    let place = |name: &str| order.iter().position(|n| n == name).unwrap_or(order.len());
+    boards.sort_by(|a, b| (place(&a.name), &a.name).cmp(&(place(&b.name), &b.name)));
+    let HiddenList { hidden } = read_list(&host_file(state_root, HIDDEN_FILE)).unwrap_or_default();
     for board in &mut boards {
         board.hidden = hidden.contains(&board.name);
     }
@@ -86,20 +100,45 @@ pub(crate) fn scan(state_root: &Path) -> Vec<Board> {
 /// Hides board `name` from the repo bar, or shows it again.
 /// A list the user broke by hand is refused rather than overwritten.
 pub(crate) fn set_hidden(state_root: &Path, name: &str, hide: bool) -> Result<(), String> {
-    static WRITING: Mutex<()> = Mutex::new(());
     let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
-    let path = hidden_path(state_root);
-    let mut hidden = read_hidden(&path)?;
+    let path = host_file(state_root, HIDDEN_FILE);
+    let mut list: HiddenList = read_list(&path)?;
     let changed = if hide {
-        hidden.insert(name.to_string())
+        list.hidden.insert(name.to_string())
     } else {
-        hidden.remove(name)
+        list.hidden.remove(name)
     };
     if !changed {
         return Ok(());
     }
-    let mut body =
-        serde_json::to_string_pretty(&HiddenList { hidden }).map_err(|e| e.to_string())?;
+    write_list(&path, &list)
+}
+
+/// Keeps `order` as the order of the repo bar.
+/// A list the user broke by hand is refused rather than overwritten.
+pub(crate) fn set_order(state_root: &Path, order: Vec<String>) -> Result<(), String> {
+    let _writing = WRITING.lock().unwrap_or_else(PoisonError::into_inner);
+    let path = host_file(state_root, ORDER_FILE);
+    read_list::<OrderList>(&path)?;
+    write_list(&path, &OrderList { order })
+}
+
+fn host_file(state_root: &Path, name: &str) -> PathBuf {
+    state_root.join(HOST_DIR).join(name)
+}
+
+/// Reads the list at `path`. A missing file is an empty list.
+fn read_list<T: DeserializeOwned + Default>(path: &Path) -> Result<T, String> {
+    let raw = match fs::read_to_string(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(T::default()),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    serde_json::from_str(&raw).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn write_list<T: Serialize>(path: &Path, list: &T) -> Result<(), String> {
+    let mut body = serde_json::to_string_pretty(list).map_err(|e| e.to_string())?;
     body.push('\n');
     let fail = |e: io::Error| format!("{}: {e}", path.display());
     if let Some(dir) = path.parent() {
@@ -108,23 +147,7 @@ pub(crate) fn set_hidden(state_root: &Path, name: &str, hide: bool) -> Result<()
     // Written beside it and moved over it, so a reader never sees half a list.
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, body).map_err(fail)?;
-    fs::rename(&tmp, &path).map_err(fail)
-}
-
-fn hidden_path(state_root: &Path) -> PathBuf {
-    state_root.join(HOST_DIR).join(HIDDEN_FILE)
-}
-
-/// Reads the hidden names at `path`. A missing file hides none.
-fn read_hidden(path: &Path) -> Result<BTreeSet<String>, String> {
-    let raw = match fs::read_to_string(path) {
-        Ok(raw) => raw,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(BTreeSet::new()),
-        Err(e) => return Err(format!("{}: {e}", path.display())),
-    };
-    serde_json::from_str::<HiddenList>(&raw)
-        .map(|list| list.hidden)
-        .map_err(|e| format!("{}: {e}", path.display()))
+    fs::rename(&tmp, path).map_err(fail)
 }
 
 /// Returns the board whose state directory is `dir`, or None when it has never run there.
@@ -352,6 +375,35 @@ mod tests {
             fs::read_to_string(&file).unwrap(),
             "{\"hidden\": [\"manki\"",
             "and is never overwritten"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_boards_follow_the_order_kept_for_the_bar() {
+        let root = temp("order");
+        for name in ["cursors", "manki", "rocket", "web"] {
+            fs::create_dir_all(root.join(name)).unwrap();
+            fs::write(root.join(name).join(LOCK_FILE), "{}").unwrap();
+        }
+        let names = || -> Vec<String> { scan(&root).into_iter().map(|b| b.name).collect() };
+        assert_eq!(names(), ["cursors", "manki", "rocket", "web"]);
+
+        set_order(&root, vec!["web".into(), "gone".into(), "manki".into()]).unwrap();
+        assert_eq!(
+            names(),
+            ["web", "manki", "cursors", "rocket"],
+            "a board the order does not name comes after the others, by name"
+        );
+
+        let file = root.join(HOST_DIR).join(ORDER_FILE);
+        fs::write(&file, "{\"order\": [").unwrap();
+        assert_eq!(names(), ["cursors", "manki", "rocket", "web"]);
+        assert!(
+            set_order(&root, vec!["web".into()])
+                .unwrap_err()
+                .contains(ORDER_FILE),
+            "a broken list is never overwritten"
         );
         let _ = fs::remove_dir_all(&root);
     }

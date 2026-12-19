@@ -16,8 +16,6 @@ let UPNEXT_TICK = null;
 let UPNEXT_LOADING = false;
 // Whether a read was asked for while one ran, so it runs once that one finishes.
 let UPNEXT_AGAIN = false;
-// The row being dragged, by id.
-let UPNEXT_DRAG = null;
 
 /* Whether the mounted agent view is the session the open PR view's backlog sends into, as
    `backlog_session` names it, so the stack stands in for the drawer. A PR view's converge or
@@ -358,38 +356,13 @@ function mountUpnext(v) {
   // Why the last read of the backlog failed, or "".
   v.upWhy = "";
   box.addEventListener("input", ev => { if (ev.target.matches("[data-upedit]")) upnextFit(ev.target); });
-  const clear = () => box.querySelectorAll(".dropb, .dropa, .drag").forEach(r => r.classList.remove("dropb", "dropa", "drag"));
-  box.addEventListener("dragstart", ev => {
-    const row = ev.target.closest && ev.target.closest(".upr.q[data-up]");
-    if (!row) return;
-    UPNEXT_DRAG = row.dataset.up;
-    ev.dataTransfer.effectAllowed = "move";
-    ev.dataTransfer.setData("text/plain", UPNEXT_DRAG);
-    requestAnimationFrame(() => row.classList.add("drag"));
-  });
-  box.addEventListener("dragover", ev => {
-    const row = ev.target.closest(".upr.q[data-up]");
-    if (!UPNEXT_DRAG || !row) return;
-    ev.preventDefault();
-    box.querySelectorAll(".dropb, .dropa").forEach(r => r.classList.remove("dropb", "dropa"));
-    if (row.dataset.up === UPNEXT_DRAG) return;
-    const r = row.getBoundingClientRect();
-    row.classList.add(ev.clientY < r.top + r.height / 2 ? "dropb" : "dropa");
-  });
-  box.addEventListener("drop", ev => {
-    const row = ev.target.closest(".upr.q[data-up]");
-    const data = upnextData();
-    const id = UPNEXT_DRAG;
-    UPNEXT_DRAG = null;
-    if (!id || !row || !data || row.dataset.up === id) { clear(); return; }
-    ev.preventDefault();
-    const from = data.items.findIndex(i => i.id === id);
-    let to = data.items.findIndex(i => i.id === row.dataset.up) + (row.classList.contains("dropa") ? 1 : 0);
+  mountSort(box, ".upr.q[data-up]", row => row.dataset.up, (id, beside, after) => {
+    const { items } = upnextData() || { items: [] };
+    const from = items.findIndex(i => i.id === id);
+    let to = items.findIndex(i => i.id === beside) + (after ? 1 : 0);
     if (to > from) to -= 1;
-    clear();
     if (from >= 0 && to !== from) backlogPost({ action: "move", id, delta: to - from });
   });
-  box.addEventListener("dragend", () => { UPNEXT_DRAG = null; clear(); });
   upnextLoad();
   labelBacklogToggle();
 }

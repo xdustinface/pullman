@@ -36,6 +36,7 @@ const REPO_KEYS = KEYMAP.filter(s => /^repo\d$/.test(s.id)).map(s => s.id);
 const FIXED_KEYS = [
   { keys: "Esc", label: "Close a dialog, the palette, the runner or Settings", where: "Anywhere", chords: ["escape"] },
   { keys: "Esc", label: "Clear the merge queue search", where: "Search box" },
+  { keys: "⌥ ← →", label: "Move the repo tab that has the focus. Dragging it does the same", where: "Repo tabs" },
   { keys: "↑ ↓ ↩", label: "Move and pick", where: "Palette, accounts list" },
   { keys: "j  k  ↩", label: "Move and open", where: "Issues" },
   { keys: "x", label: "Select for the actions above the list", where: "Issues" },

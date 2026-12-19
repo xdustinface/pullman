@@ -699,6 +699,17 @@ function leaveView(hash) {
   setViewHash(shownHash() || back || "", under);
 }
 
+/* Closes every open view and the machine drawer at once, so the main panel shows. */
+function showBoard() {
+  showMachine(false);
+  if (!shownHash()) return;
+  hideSettings();
+  el("runner").hidden = true;
+  hideIssue();
+  hidePRView();
+  setViewHash("", []);
+}
+
 /* Whether a view-hash names a session the board does not know to be running. Attaching to
    an ended one would start an empty shell in its place. */
 function sessionEnded(hash) {
@@ -752,7 +763,8 @@ function openViewForHash(h, back = true) {
 /* A view open over the main panel hides which panel tab was under it, so that tab
    comes back first. A hash naming a panel tab, or none, decides it alone. */
 function restoreView() {
-  const h = location.hash.replace(/^#/, "");
+  const kept = takeKeptView();
+  const h = location.hash.replace(/^#/, "") || kept;
   let deck = null;
   try {
     // Without a hash the panel opens on the merge queue, so an older tab must not come back later.
