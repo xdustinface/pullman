@@ -261,6 +261,20 @@ if run(line) != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(
     raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
 print("ok")'
 
+probe "reading back a Codex conversation whose launch still waits for its id records nothing" '
+settings.set_model("codex")
+actions.claude._claude_command("16", "main", tree, False)
+waiting = workflow.codex_launch("16", "main")
+brief = home / "state" / actions.claude.BRIEFS_SUBDIR / "16.txt"
+brief.unlink()
+cid = rollout(tree, "look at the diff")
+saved = actions.claude.saved_conversation("16", "main", tree)
+if saved is None or (saved.agent, saved.conversation) != (agents.CODEX, cid):
+    raise SystemExit("read back " + repr(saved))
+if waiting is None or workflow.codex_launch("16", "main") != waiting or workflow.claude_id("16", "main") or brief.exists():
+    raise SystemExit("reading it wrote " + repr((workflow.codex_launch("16", "main"), workflow.claude_id("16", "main"), brief.exists())))
+print("ok")'
+
 probe "a work start resumes a Codex conversation the poll has not claimed yet, without its prompt" '
 import pullman.actions.work
 from pullman import todos

@@ -557,9 +557,14 @@ def plan_launch(
 
 
 def saved_conversation(pr: str, kind: str, cwd: Path, home: Path | None = None) -> Launch | None:
-    """Returns the launch that would resume this kind's conversation, or None without one."""
+    """Returns the launch that would resume this kind's conversation, or None without one.
+
+    Records nothing, and leaves the launch without a brief, which would be written to a file.
+    """
     try:
-        launch = _plan_conversation(pr, kind, cwd, False, home, None, None, None, None)
+        launch = _plan_conversation(
+            pr, kind, cwd, False, home, None, None, None, None, read_only=True
+        )
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
     return launch if launch.resume else None
@@ -627,8 +632,11 @@ def _plan_conversation(
     cid: str | None,
     brief: Path | None,
     prompt: str | None,
+    read_only: bool = False,
 ) -> Launch:
-    plan = partial(Launch, pr, kind, brief=brief or _brief(kind, pr), prompt=prompt)
+    if not read_only:
+        brief = brief or _brief(kind, pr)
+    plan = partial(Launch, pr, kind, brief=brief, prompt=prompt)
     # A caller's `cid` reaches a shell, so only an id the board recorded as superseded is used.
     if cid and cid not in workflow.superseded_ids(pr, kind):
         cid = None
@@ -637,7 +645,9 @@ def _plan_conversation(
     if launch is not None:
         found = _launched_conversation(pr, kind, launch)
         if found is not None:
-            workflow.set_claude_id(pr, kind, found)
+            cid = found
+            if not read_only:
+                workflow.set_claude_id(pr, kind, found)
         elif _agent_for(kind, model) == agents.CODEX:
             # Codex never wrote it, so it starts again under the same launch record.
             return plan(agents.CODEX, cwd, model=model)
