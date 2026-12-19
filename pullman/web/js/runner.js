@@ -294,7 +294,7 @@ function renderRunner(force) {
     <button class="rtab" aria-selected="${r.platform === run.platform}"
             data-runner-dev="${esc(r.platform)}">
       <span class="dot ${runTone(r)}"></span>${esc(laneTabLabel(r.platform).label)}${laneTabLabel(r.platform).tag ? ` <span class="rtag">${esc(laneTabLabel(r.platform).tag)}</span>` : ""}
-      ${r.pr ? `<span class="mono" style="opacity:.7">#${esc(r.pr)}</span>` : ""}
+      ${r.pr ? `<span class="mono">#${esc(r.pr)}</span>` : ""}
     </button>`).join("");
 
   // Read the old log's position before the rebuild replaces it. Kept as a distance

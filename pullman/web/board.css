@@ -553,24 +553,24 @@
   --surf:        #fbf5eb;
   --surf2:       #fff8ed;
   --surf3:       #f3e6cf;
-  --ink:         #1b1509;
-  --ink2:        #2c2413;
-  --mut:         #443b2a;
-  --faint:       #4c4332;
+  --ink:         #140f05;
+  --ink2:        #241d0e;
+  --mut:         #413827;
+  --faint:       #483f2e;
   --line:        #e0d1b6;
   --line2:       #c2b49a;
   --accent:      #693517;
   --accent-ink:  #ffffff;
-  --run:         #1f4fa6;
-  --ok:          #01652c;
-  --warn:        #854602;
+  --run:         #1b4692;
+  --ok:          #005524;
+  --warn:        #743c00;
   --warn-ink:    #ffffff;
-  --bad:         #a5092f;
+  --bad:         #8d0627;
   --bad-ink:     #ffffff;
-  --merged:      #6e39b0;
-  --idle:        #443b2a;
+  --merged:      #5c2c99;
+  --idle:        #413827;
   --term-bg:     #fff8ed;
-  --term-fg:     #1b1509;
+  --term-fg:     #140f05;
   --term-sel:    #f8d2bf;
   --ok-wash:     color-mix(in srgb, #c1eecb 85%, transparent);
   --warn-wash:   color-mix(in srgb, #ffd9bf 85%, transparent);
@@ -584,24 +584,24 @@
   --surf:        #2e1e14;
   --surf2:       #35241a;
   --surf3:       #3e2c22;
-  --ink:         #fdf6e8;
-  --ink2:        #f2e8d5;
-  --mut:         #cfc1a9;
-  --faint:       #bfb198;
+  --ink:         #fffaf0;
+  --ink2:        #f6eddc;
+  --mut:         #d3c6af;
+  --faint:       #c8bba3;
   --line:        #432f22;
   --line2:       #584235;
   --accent:      #ebc578;
   --accent-ink:  #1e0e05;
-  --run:         #8fb9f6;
-  --ok:          #6ccd83;
-  --warn:        #ff9646;
+  --run:         #9fc4f9;
+  --ok:          #7fdb95;
+  --warn:        #ffab5e;
   --warn-ink:    #1e0e05;
-  --bad:         #ff8d92;
+  --bad:         #ff9da1;
   --bad-ink:     #1e0e05;
-  --merged:      #c9a7fa;
-  --idle:        #cfc1a9;
+  --merged:      #d0b2fb;
+  --idle:        #d3c6af;
   --term-bg:     #2a1a10;
-  --term-fg:     #f2e8d5;
+  --term-fg:     #f6eddc;
   --term-sel:    #514223;
   --ok-wash:     color-mix(in srgb, #193d24 85%, transparent);
   --warn-wash:   color-mix(in srgb, #50301a 85%, transparent);
@@ -695,6 +695,7 @@
 }
 
 * { box-sizing: border-box; }
+::placeholder { color: var(--faint); opacity: 1; }
 /* Every region scrolls itself and the document never does: an overflow is a
    layout fault, and letting the page scroll only hides it. */
 html, body { height: 100%; overflow: hidden; }
@@ -1228,7 +1229,7 @@ prompt-field [data-caret="before"]::after { left: -3px; }
 .runnerbar > b { font-family: var(--disp); font-size: 23px; font-weight: 700; }
 .rtabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .rtab { flex-shrink: 0; white-space: nowrap; }
-.rtab .rtag { opacity: .62; font-weight: 400; }
+.rtab .rtag { font-weight: 400; }
 .rtab { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line2); background: var(--surf2); color: var(--mut); border-radius: 999px; padding: 5px 14px; font-family: inherit; font-size: 13px; cursor: pointer; }
 .rtab[aria-selected="true"] { background: var(--accent-wash); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 38%, transparent); font-weight: 600; }
 .rbtn { border: 1px solid var(--line2); background: var(--surf2); color: var(--ink2); border-radius: var(--r-sm); padding: 6px 12px; font-family: inherit; font-size: 12.5px; cursor: pointer; }
@@ -2430,7 +2431,6 @@ div.agworkh:hover { background: none; }
 .fsearch input { width: 100%; height: 32px; padding: 0 10px 0 33px; border: 1px solid var(--line2); border-radius: var(--r-sm);
   background: var(--surf); color: var(--ink); font: 13px var(--ui); }
 .fsearch input:focus { outline: none; border-color: var(--accent); }
-.fsearch input::placeholder { color: var(--faint); opacity: 1; }
 .fsum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--mut); }
 .fsum .pvlink { margin-left: 8px; }
 .fbtns { display: flex; gap: 4px; }
@@ -3173,8 +3173,8 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .gh .gh-js-suggested-changes-blob td.gh-blob-num { width: 1%; }
 .gh .gh-blob-code-marker-addition::before { content: "+ "; color: var(--mut); }
 .gh .gh-blob-code-marker-deletion::before { content: "- "; color: var(--mut); }
-.gh .gh-blob-code-addition .gh-x, .pvdiff td.add .pvword { background: color-mix(in srgb, var(--ok) 24%, transparent); }
-.gh .gh-blob-code-deletion .gh-x, .pvdiff td.del .pvword { background: color-mix(in srgb, var(--bad) 24%, transparent); }
+.gh .gh-blob-code-addition .gh-x, .pvdiff td.add .pvword { background: color-mix(in srgb, var(--ok) 13%, transparent); }
+.gh .gh-blob-code-deletion .gh-x, .pvdiff td.del .pvword { background: color-mix(in srgb, var(--bad) 13%, transparent); }
 /* GitHub's highlighting in the colours of the Files changed tab. */
 .gh .gh-pl-c { color: var(--faint); font-style: italic; }
 .gh .gh-pl-k { color: var(--bad); }
@@ -3884,7 +3884,6 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 .askbox:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
 .askbox textarea { display: block; width: 100%; resize: vertical; min-height: 30px; max-height: 35vh; outline: none; border: 0;
   background: transparent; color: var(--ink); font: 400 15px/1.55 var(--ui); padding: 2px; margin: 0 0 8px; }
-.askbox textarea::placeholder { color: var(--faint); }
 .askactions .btn { min-height: 32px; font-size: 13px; border-radius: 8px; }
 .askrepo { margin-right: auto; color: var(--accent); font-weight: 550; }
 .askbox .btn { padding: 0 8px; }
