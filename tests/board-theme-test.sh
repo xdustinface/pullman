@@ -139,8 +139,12 @@ def closest(colours):
 AA = 4.5
 # What the high contrast palette holds on a panel and its cards.
 AAA = 7.0
+# What Umber's small text holds on every ground. Brown on brown reads poorly at plain AA.
+SMALL = 6.9
 # The least two statuses may differ in every palette.
 STATUS_APART = 8.0
+# The least a warning may differ from the accent, where only the colour tells two states apart.
+WARN_APART = 6.0
 # The least any two tones may differ in the colour-blind safe palette, for every reader.
 BLIND_APART = 5.0
 # The least two status cards may differ, in a palette that sets its own washes.
@@ -213,6 +217,10 @@ ok = tick is not None and tick[1] == "var(--accent-ink)"
 print(("ok   " if ok else "FAIL ") + f"a checkbox's tick is in the ink for its accent fill: {tick and tick[1]}")
 ok = ".machinesum.bad { background: var(--bad-wash); color: var(--ink2); }\n.machinesum.bad :is(.wait, .cpu .k) { color: inherit; }" in css
 print(("ok   " if ok else "FAIL ") + "the status bar's quiet words take the stronger ink on its red wash")
+ok = "\n::placeholder { color: var(--faint); opacity: 1; }\n" in css
+print(("ok   " if ok else "FAIL ") + "every field's hint is in the theme's own small text, not the browser's grey")
+words = dict(re.findall(r"\.pvword \{ background: color-mix\(in srgb, var\(--(ok|bad)\) (\d+)%, transparent\)", css))
+print(("ok   " if set(words) == {"ok", "bad"} else "FAIL ") + f"a changed word in a diff is marked in its line's colour: {words}")
 print(("ok   " if set(CARD) == {"ok", "warn", "bad", "merged"} else "FAIL ") + f"every pull request card takes its palette's own tint: {CARD}")
 themes = {"day": {}, "night": {}}
 for name in PALETTES:
@@ -272,11 +280,23 @@ for name in PALETTES:
         print(("ok   " if shown >= SELECTION else "FAIL ") + f"{name} {theme}: a terminal selection shows, {shown:.2f}:1")
         gap = apart(c["run"], c["ok"])
         print(("ok   " if gap >= RUN else "FAIL ") + f"{name} {theme}: an agent at work does not look ready, {gap:.1f} apart")
+        gap = apart(c["warn"], c["accent"])
+        print(("ok   " if gap >= WARN_APART else "FAIL ") + f"{name} {theme}: a warning does not look like the accent, {gap:.1f} apart")
         near, pair = closest({tone: c[tone] for tone in STATUSES})
         print(("ok   " if near >= STATUS_APART else "FAIL ") + f"{name} {theme}: statuses look different, the closest {pair} at {near:.1f}")
         if name == "contrast":
             low, what = min((ratio(c[fg], c[ground]), f"{fg} on {ground}") for fg in TEXT for ground in ("surf", "surf2"))
             print(("ok   " if low >= AAA else "FAIL ") + f"{name} {theme}: every text colour holds {AAA}:1 on a panel, the lowest {what} at {low:.2f}")
+        if name == "umber":
+            low, what = min((ratio(c[fg], c[ground]), f"{fg} on {ground}") for fg in ("mut", "faint", "idle") for ground in GROUNDS)
+            print(("ok   " if low >= SMALL else "FAIL ") + f"{name} {theme}: small text holds {SMALL}:1, the lowest {what} at {low:.2f}")
+            code = []
+            for tone, share in words.items():
+                tint, line = washes[theme][tone]
+                marked = over(c[tone], over(rgb(tint), c["surf"], line / 100), int(share) / 100)
+                code += [(ratio(c[fg], marked), f"{fg} on a word the {tone} line marks") for fg in ("ink2", "faint", "accent", "warn", "bad")]
+            low, what = min(code)
+            print(("ok   " if low >= AA else "FAIL ") + f"{name} {theme}: code on a changed word holds {AA}:1, the lowest {what} at {low:.2f}")
         if name == "cvd":
             for kind, matrix in BLINDNESS.items():
                 near, pair = closest({tone: seen(c[tone], matrix) for tone in (*STATUSES, "accent", "idle")})
