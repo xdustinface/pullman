@@ -180,7 +180,8 @@ from pathlib import Path
 from unittest.mock import patch
 from pullman import accounts, agents, sessions, settings, state, todos, workflow, work_facts
 from pullman.accounts import sign_ins
-from pullman.actions import work
+from pullman.actions import whats_left, work
+from pullman.actions.common import ActionError
 from pullman.agent_driver import AgentError
 from pullman.drivers import Drivers
 
@@ -236,6 +237,11 @@ with patch.object(todos, "main_checkout", return_value=home):
     assert workflow.claude_id(item["id"], "work") == "antigravity:conv-17"
     facts = work_facts.read([item])[item["id"]]
     assert facts["agent"] == key and facts["said"] == "Hello there"
+    try:
+        whats_left.check_card(item["id"])
+        raise AssertionError("read a Google conversation as Claude's")
+    except ActionError as exc:
+        assert exc.status == 409 and "cannot read Google Antigravity" in str(exc), exc
     assert settings.clean_model("antigravity:neon") is None
     board.end(name)
     os.environ["AGY_CASE"] = "resume"
@@ -287,6 +293,11 @@ renderModels();
 checkGoogle(composeAgent() === google.id && el("todo-model").innerHTML.includes("Neon"), "poll lost model");
 TODO_CMD = "/pr";
 checkGoogle(composePrompt("Hello").prompt === "Hello", "extra prefix");
+const idle = {id:"1", session:"work-1"};
+for (const [agent, offered] of [["claude", true], [google.id, false]]) {
+  WORK_CARDS = {1:{facts:{agent}}};
+  checkGoogle(canAskWhatsLeft(idle) === offered, `What's left? on an idle ${agent} card`);
+}
 JS
 then pass "Accounts explains the shared login and only Work offers Neon"
 else fail "Google page controls"
