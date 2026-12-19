@@ -273,7 +273,11 @@ class AntigravityDriver(Emitter):
             and params.get("sessionId") == self._sid
             and msg["method"] == "session/update"
         ):
-            self._update(params["update"])
+            try:
+                self._update(params["update"])
+            except (KeyError, TypeError, AttributeError, ValueError):
+                text = "Pullman could not read an Antigravity update."
+                self._emit("notice", level="error", text=text)
 
     def _update(self, update: dict) -> None:
         if update.get("sessionUpdate") == "config_option_update":

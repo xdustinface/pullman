@@ -92,6 +92,8 @@ for line in sys.stdin:
         tool = {"toolCallId": "a", "kind": "execute", "title": "ls"}
         update("tool_call", **tool, status="pending")
         if case == "output":
+            malformed = [{"type": "content", "content": {"type": "text"}}]
+            update("tool_call_update", toolCallId="a", content=malformed)
             for item, text, status in [
                 ("a", "one", "in_progress"),
                 ("a", "one two", "in_progress"),

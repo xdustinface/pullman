@@ -111,6 +111,10 @@ try:
         events = [e for e in d.history() if e.get("item") == item]
         assert [e["text"] for e in events if e["type"] == "tool.output"] == printed, events
         assert [e["output"] for e in events if e["type"] == "tool.end"] == [output], events
+    assert [e["text"] for e in d.history() if e["type"] == "notice"] == [
+        "Pullman could not read an Antigravity update."
+    ]
+    assert [e["status"] for e in d.history() if e["type"] == "turn.end"] == ["completed"]
 finally:
     d.stop()
 
