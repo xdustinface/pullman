@@ -2033,7 +2033,7 @@ keepWorkView({ by: "time" });
 const row = id => el("work").innerHTML.split(/<div class="(?:wc |wrow")/).find(r => r.includes(`data-id="${id}"`)) || "";
 const prs = id => [...row(id).matchAll(/class="wpr2?"[^>]*data-mention="(\d+)"/g)].map(m => m[1]).join(",") || "none";
 console.log("stages", ["1a2b3c4d5e6f", "2b3c4d5e6f70", "6f708192a3b4", "5e6f708192a3"].map(id =>
-  (row(id).match(/class="wrs">([^<]*)</) || [, "none"])[1]).join("|"));
+  (row(id).match(/class="wrl"><div class="ws">([^]*?)<\/div>/) || [, "none"])[1].replace(/<[^>]*>/g, "").trim()).join("|"));
 console.log("state", ["1a2b3c4d5e6f", "2b3c4d5e6f70"].map(id => (row(id).match(/class="sdot (\w+)"[^>]*><i><\/i>([^<]*)/) || []).slice(1).join(":").trim()).join("|"));
 // Pinned, so it stays a full card with its pull requests rather than a quiet row.
 STATE.todos.find(t => t.id === "6f708192a3b4").pinned = true;
@@ -2120,7 +2120,7 @@ JS
 	expect "work 2 true false" "a task card waiting on the reader is marked in Tasks too, which shows in the merge queue's place"
 	expect "search slow queries true false" "a search that finds only a task card waiting on the reader points at Needs you"
 	expect "search changelog into the docs false true" "and one that finds a card only the Tasks tab draws asks GitHub"
-	expect "stages none|none|At rest|Not started" "a task card draws no stage, and a quiet one's row says its state, since its merged count says Merged"
+	expect "stages none|none|2 pull requests merged Its conversation was not found on this machine.|" "a task card draws no stage, and a quiet one's row says how far it got"
 	expect "state warn:Plan waits for you|idle:Idle" "and its state line says what its session is doing before the stage"
 	expect "folded none true" "its finished pull requests are one line of counts"
 	expect "unfolded 366,362,355 true" "which opens into a line each, linking to GitHub"
@@ -2160,12 +2160,31 @@ showDeck("work");
 console.log("stage", cols());
 console.log("bar", html().includes('class="stg'));
 const rows = () => [...html().matchAll(/class="wrow"[^>]*data-id=.(\w)/g)].map(m => m[1]).join("") || "none";
-console.log("quiet", rows(), /data-work-quiet="Merged" aria-expanded="true">At rest · 1 ▾/.test(html()), !/class=.wc [^>]*data-id=.6/.test(html()),
+const groups = () => [...html().matchAll(/data-work-group=.([^>]*?). data-open=.(\w+)[^>]*>[^]*?class=.n.>(\d+)</g)].map(m => m.slice(1).join(":")).join("|") || "none";
+console.log("quiet", rows(), groups(), !/class=.wc [^>]*data-id=.6/.test(html()),
   /class="wrow"[^>]*data-todo="opensession" data-id="6f708192a3b4"/.test(html()));
-press("quiet", { workQuiet: "Merged" });
-console.log("quiet folded", rows(), html().includes('data-work-quiet="Merged" aria-expanded="false">At rest · 1 ▸'));
-press("quiet", { workQuiet: "Merged" });
+press("group", { workGroup: "Merged/done", open: "true" });
+console.log("quiet folded", rows(), groups());
+press("group", { workGroup: "Merged/done", open: "false" });
 console.log("quiet shown", rows());
+// Each kind of quiet card in one column, beside the cards that need something.
+const four = STATE.todos.find(t => t.id[0] === "4"), gate = WORK_WAITS[four.id], keptCategories = STATE.todos.map(t => t.category);
+delete WORK_WAITS[four.id];
+STATE.todos.forEach(t => { t.category = "b2c3d4"; });
+keepWorkView({ by: "category" });
+const quietRow = id => html().split('<div class="wrow"').slice(1).find(r => r.split("data-id=")[1].slice(1).startsWith(id)) || "";
+console.log("groups", groups().replaceAll(/[^|]*\//g, ""), rows());
+console.log("partway", /<b>While building<\/b> Two queries have no index/.test(quietRow("4")), /data-todo="opensession" data-id="4d5e6f708192">Resume</.test(quietRow("4")),
+  quietRow("5").includes('data-todo="start" data-id="5e6f708192a3">Start<'), quietRow("4").startsWith(' draggable="true"'));
+el("wq").value = "changelog"; renderWork();
+console.log("found", rows(), / disabled>/.test(html()));
+el("wq").value = ""; renderWork();
+WORK_CARDS[four.id].facts.gone = true; renderWork();
+console.log("gone", quietRow("4").includes("was not found on this machine"), quietRow("4").includes("Resume"));
+delete WORK_CARDS[four.id].facts.gone;
+WORK_WAITS[four.id] = gate;
+STATE.todos.forEach((t, i) => { t.category = keptCategories[i]; });
+keepWorkView({ by: "stage" });
 const told = { workflow: WFLOW, busy: [...WF_BUSY], pins: [...PINS], work_attention: WORK_ATTENTION, work_errors: WORK_ERRORS, work_folded: WORK_FOLDED,
   work_waits: WORK_WAITS, work_cards: WORK_CARDS, work_choosing: WORK_CHOOSING, work_background: [...WORK_BACKGROUND] };
 applyWorkflow(told, null);
@@ -2323,9 +2342,13 @@ JS
 	expect "stage Planning:1|Building:24|In review:3|Merged:6|Not started:5" "a column per stage, without the empty ones"
 	expect "bar false" "where no card repeats its stage"
 	expect "lost 5 true true" "a card whose session the board could not reconnect to shows in full and says why"
-	expect "quiet 65 true true true" "a card with nothing running, asked or open is a row under an At rest line, which opens its session"
-	expect "quiet folded 5 true" "the line folds that column's rows away"
+	expect "quiet 65 Merged/done:true:1|Not started/saved:true:1 true true" "a card with nothing running, asked or open is a row in a group for what is left to do, which opens its session"
+	expect "quiet folded 5 Merged/done:false:1|Not started/saved:true:1" "the heading folds that group's rows away"
 	expect "quiet shown 65" "and shows them again"
+	expect "groups part:true:1|saved:true:1|done:false:1 45" "what is unfinished comes first, and Finished starts folded beside other cards"
+	expect "partway true true true true" "a row says where it stopped and what its session said last, with the button that goes on"
+	expect "found 6 true" "a search opens every group, so a match in Finished shows"
+	expect "gone true false" "a session whose conversation is gone says so and offers no Resume"
 	expect "says true true false true" "a card says what it asks, what a busy session does, and a failed gate, and an idle one is not called busy"
 	expect "answer true false" "what a session asks sits in a box with the button that answers it"
 	expect "facts true false true false" "it names its branch until a pull request is open, and a lost conversation, and no size until asked to"
@@ -2347,8 +2370,8 @@ JS
 	expect "clear true true 5" "can be cleared"
 	expect "open In review:3" "the cards with an open pull request can be shown alone"
 	expect "all 5" "and all of them again"
-	expect "time Now:123|Yesterday:4|This week:56" "by when they were last opened, running ones under Now, and yesterday from its midnight"
-	expect "reopened Now:123|Today:4|This week:56" "a parked card opened today is in Today, however old its last message"
+	expect "time Now:123|Yesterday:4|This week:5" "by when they were last opened, running ones under Now, and yesterday from its midnight"
+	expect "reopened Now:123|Today:4|This week:5" "a parked card opened today is in Today, however old its last message"
 	expect "menu false 6" "a menu lists what cards show"
 	expect "parts true false false false false false" "and each part can be turned on and off"
 	expect "queue menu false true true true" "the merge queue's own menu opens with its parts on"

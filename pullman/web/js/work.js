@@ -29,14 +29,13 @@ function workStage(t) {
   return WORK_STAGES[stage] ? stage : t.session ? "talk" : "saved";
 }
 
-/* The card's session state as a tone and words, which may hold a live age. A finished
-   conversation is at rest. */
+/* The card's session state as a tone and words, which may hold a live age. */
 function workState(t) {
   const ask = workAsk(t);
   if (ask) return { tone: "warn", word: ask.kind === "plan" ? "Plan waits for you" : "Asks you", why: "" };
   if (!t.session) return { tone: "ended", word: "Not started", why: "" };
   const state = foldedState(t);
-  return state.tone === "ended" ? { ...state, word: "At rest" } : state;
+  return state.tone === "ended" ? { ...state, word: "Not running" } : state;
 }
 
 /* The session's state, with the model it last answered with at the right. */
@@ -259,29 +258,55 @@ function workCard(t) {
 }
 
 /* Whether a card needs nothing now: nothing runs, asks or waits on it, the board did not lose its
-   session, and no pull request of it is open. Such a card folds to a row at the foot of its
-   column. A pinned one never does. */
+   session, and no pull request of it is open. Such a card is a row at the foot of its column. A
+   pinned one never is. */
 const workQuiet = t => !t.pinned && !t.running && !t.session_unknown && !workAsk(t) && !WORK_WAITS[t.id] && !WORK_LOST[t.id] && !workOpenPRs(t).length;
-// The columns, by name, whose quiet cards are folded away.
-const WORK_QUIET_HIDDEN = new Set();
 
-/* A quiet card as one row: its state, name, merged count, stage or state, and age. Its merged count
-   says what a "Merged" stage would. */
-function workRow(t) {
-  const id = esc(t.id), { tone, word } = workState(t), merged = ((WORK_CARDS[t.id] || {}).prs || []).filter(p => p.state === "merged").length;
-  const stage = workStage(t), at = stage === "plan" || stage === "build";
-  return `<div class="wrow"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${workOpener(t)}" data-id="${id}" title="${esc(t.prompt)}">`
-    + `<span class="sdot ${tone}"><i></i></span><button class="wname" data-todo="${workOpener(t)}" data-id="${id}">${esc(cardName(t))}</button>`
-    + `${merged ? `<span class="wrm" title="${merged} merged">${refIcon("merged")}${merged}</span>` : ""}`
-    + `<span class="wrs">${at ? WORK_STAGES[stage] : word}</span>${workAge(t)}${workMore(id)}</div>`;
+// The groups of quiet rows, by key and in order.
+const WORK_GROUPS = { part: "Stopped partway", saved: "Not started", done: "Finished" };
+// The stages whose quiet cards are Stopped partway, and what their rows say.
+const WORK_HALTED = { plan: "At planning", build: "While building" };
+// Whether the reader opened or folded a group, by `column/group`.
+const WORK_GROUPS_OPEN = new Map();
+
+const workGroup = t => (WORK_HALTED[workStage(t)] ? "part" : t.session ? "done" : "saved");
+
+/* How far a quiet card got, in the words its group's heading leaves open. */
+function workGot(t) {
+  const group = workGroup(t), prs = (WORK_CARDS[t.id] || {}).prs || [];
+  if (group === "saved") return "";
+  if (group === "part") return `<b>${WORK_HALTED[workStage(t)]}</b>`;
+  if (!prs.length) return "<b>Answered</b>";
+  const state = prs.some(p => p.state === "merged") ? "merged" : "closed", those = prs.filter(p => p.state === state);
+  return `<b class="s-${state}">${refIcon(state)}${those.length === 1 ? `#${those[0].number}` : `${those.length} pull requests`} ${state}</b>`;
 }
 
-/* A column's cards: the ones that need something in full, then the quiet ones as rows. */
+/* A quiet card as a row: its name and age, then how far it got and what its session said last, or
+   the prompt of one not started. One that is not finished has the button that goes on with it. */
+function workRow(t) {
+  const id = esc(t.id), open = workOpener(t), gone = t.session && workFacts(t).gone;
+  const says = gone && workShows("gone") ? "Its conversation was not found on this machine."
+    : t.session ? workSays(t) : workShows("prompt") ? esc(promptBesideTitle(t)) : "";
+  const act = !t.session ? ["start", "Start"] : workGroup(t) === "part" && !gone ? ["opensession", "Resume"] : null;
+  return `<div class="wrow"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}" title="${esc(t.prompt)}">`
+    + `<div class="wt"><button class="wname" data-todo="${open}" data-id="${id}">${esc(cardName(t))}</button>${workAge(t)}${workMore(id)}</div>`
+    + `<div class="wrl"><div class="ws">${[workGot(t), says].filter(Boolean).join(" ")}</div>`
+    + `${act ? `<button class="rbtn tiny" data-todo="${act[0]}" data-id="${id}">${act[1]}</button>` : ""}</div></div>`;
+}
+
+/* A column's cards: the ones that need something in full, then the quiet ones as rows in a group
+   each for what is left to do. Finished starts folded, unless the column holds nothing else. A
+   search opens every group, so no match is hidden. */
 function workColumnList(name, cards) {
-  const quiet = cards.filter(workQuiet), shown = !WORK_QUIET_HIDDEN.has(name);
-  return cards.filter(t => !workQuiet(t)).map(workCard).join("") + (quiet.length
-    ? `<button class="wquiet" data-work-quiet="${esc(name)}" aria-expanded="${shown}">At rest · ${quiet.length} ${shown ? "▾" : "▸"}</button>`
-      + (shown ? `<div class="wrows">${quiet.map(workRow).join("")}</div>` : "") : "");
+  const full = cards.filter(t => !workQuiet(t)), quiet = cards.filter(workQuiet), searching = !!(el("wq").value || "").trim();
+  return full.map(workCard).join("") + Object.entries(WORK_GROUPS).map(([group, title]) => {
+    const rows = quiet.filter(t => workGroup(t) === group), key = `${name}/${group}`;
+    if (!rows.length) return "";
+    const open = searching || (WORK_GROUPS_OPEN.get(key) ?? (group !== "done" || rows.length === cards.length));
+    return `<button class="wgroup" data-work-group="${esc(key)}" data-open="${open}" aria-expanded="${open}"${searching ? " disabled" : ""}>`
+      + `${CHEVRON_ICON}${title}<span class="n">${rows.length}</span></button>`
+      + (open ? `<div class="wrows ${group}">${rows.map(workRow).join("")}</div>` : "");
+  }).join("");
 }
 
 /* --- the columns --------------------------------------------------------- */
@@ -681,7 +706,7 @@ function workClick(ev) {
   else if (place) placeWork(place.dataset.id, place.dataset.workPlace);
   else if (by) keepWorkView({ by: by.dataset.workBy });
   else if (hit("open")) { WORK_OPEN_ONLY = !WORK_OPEN_ONLY; renderWork(); }
-  else if (hit("quiet")) toggleWorkFold(WORK_QUIET_HIDDEN, hit("quiet").dataset.workQuiet);
+  else if (hit("group")) { WORK_GROUPS_OPEN.set(hit("group").dataset.workGroup, hit("group").dataset.open !== "true"); renderWork(); }
   else if (hit("clear")) { WORK_OPEN_ONLY = false; el("wq").value = ""; renderWork(); }
   else return false;
   return true;
