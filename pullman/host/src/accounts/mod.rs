@@ -306,6 +306,7 @@ impl Accounts {
         let account = report.account;
         let called = name(&account);
         match report.state {
+            SIGNED_OUT if report.error == google_switched(&account) => return Err(report.error),
             SIGNED_OUT => {
                 return Err(format!(
                     "{called} is signed out. Run `pullman accounts login {}` first",
@@ -357,12 +358,12 @@ impl Accounts {
             Err(why) => return Report::plain(account, UNKNOWN, None, why),
         };
         if provider == Provider::Antigravity && login.identity != account.identity {
-            return Report::plain(
-                account,
-                SIGNED_OUT,
-                None,
-                "Link your Google account again in Settings.".to_string(),
-            );
+            let error = if login.signed_in {
+                google_switched(&account)
+            } else {
+                "Link your Google account again in Settings.".to_string()
+            };
+            return Report::plain(account, SIGNED_OUT, None, error);
         }
         if !login.signed_in {
             return Report::plain(account, SIGNED_OUT, None, String::new());
@@ -449,6 +450,15 @@ fn name(account: &Account) -> String {
     } else {
         account.email.clone()
     }
+}
+
+/// Returns what to do once Google's shared login is another account than the linked one.
+fn google_switched(account: &Account) -> String {
+    format!(
+        "Google switched accounts. Sign in to {} in Antigravity again, or remove this link and \
+         add the new account.",
+        name(account)
+    )
 }
 
 /// Whether Python would take `value` as true.
@@ -632,10 +642,16 @@ esac
         }
         fs::remove_file(&exit).unwrap();
         fs::write(&email, "other@example.com").unwrap();
+        let switched = "Google switched accounts. Sign in to demo@example.com in Antigravity again, \
+                        or remove this link and add the new account.";
+        let report = accounts.check(added.clone(), epoch(), false);
         assert_eq!(
-            accounts.check(added.clone(), epoch(), false).state,
-            SIGNED_OUT
+            (report.state, report.error.as_str()),
+            (SIGNED_OUT, switched)
         );
+        assert!(accounts.act("sign_in", provider, &added.id, "").is_ok());
+        assert!(until(|| accounts.sign_in_shown()["step"] == "failed"));
+        assert_eq!(accounts.sign_in_shown()["error"], switched);
         assert!(accounts.act("remove", provider, &added.id, "").is_ok());
         accounts.close();
         assert!(accounts.store.in_use(provider).unwrap().is_none());

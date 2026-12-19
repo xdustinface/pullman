@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use crate::accounts::cli::{self, Call, Running, TimedOut};
 use crate::accounts::provider::Provider;
 use crate::accounts::store::Account;
-use crate::accounts::{Accounts, antigravity, claude, codex, files, name};
+use crate::accounts::{Accounts, antigravity, claude, codex, files, google_switched, name};
 use crate::machine::{Refusal, epoch};
 
 // Where a sign-in stands.
@@ -467,11 +467,7 @@ impl Accounts {
         self.sign_in(vendor, account, browser)?;
         let signed = self.signed_in(account)?;
         if vendor == Provider::Antigravity && signed.identity != account.identity {
-            return Err(
-                "Google switched accounts. Remove this link and add the new account."
-                    .to_string()
-                    .into(),
-            );
+            return Err(google_switched(account).into());
         }
         Ok(self
             .store

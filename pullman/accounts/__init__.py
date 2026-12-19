@@ -107,7 +107,9 @@ def check(account: Account, now: float | None = None, limits: bool = True) -> Re
     except ProviderError as exc:
         return Report(account, UNKNOWN, error=str(exc))
     if account.provider == agents.ANTIGRAVITY and login.identity != account.identity:
-        return Report(account, SIGNED_OUT, error="Link your Google account again in Settings.")
+        again = "Link your Google account again in Settings."
+        error = google_switched(account) if login.signed_in else again
+        return Report(account, SIGNED_OUT, error=error)
     if not login.signed_in:
         return Report(account, SIGNED_OUT)
     error = ""
@@ -140,12 +142,22 @@ def check_all(accounts: list[Account]) -> list[Report]:
         return list(pool.map(check, accounts))
 
 
+def google_switched(account: Account) -> str:
+    """Returns what to do once Google's shared login is another account than the linked one."""
+    return (
+        f"Google switched accounts. Sign in to {name(account)} in Antigravity again,"
+        " or remove this link and add the new account."
+    )
+
+
 def google_env(account: Account) -> dict[str, str]:
     """Verify the linked Google identity each time a new agy process will run."""
     vendor = PROVIDERS[agents.ANTIGRAVITY]
     login = vendor.login(account.home)
-    if not login.signed_in or not login.identity or login.identity != account.identity:
+    if not login.signed_in:
         raise ProviderError("Sign in to the linked Google account in Settings, Accounts.")
+    if not login.identity or login.identity != account.identity:
+        raise ProviderError(google_switched(account))
     return vendor.env(account.home)
 
 
@@ -170,6 +182,8 @@ def use(account: Account) -> Account:
     report = check(account, limits=False)
     account = report.account
     if report.state == SIGNED_OUT:
+        if report.error == google_switched(account):
+            raise ProviderError(report.error)
         raise ProviderError(
             f"{name(account)} is signed out. Run `pullman accounts login {account.id}` first"
         )
@@ -221,7 +235,7 @@ def sign_in_again(account: Account, sign_in: Callable[[Provider, Account], None]
     sign_in(PROVIDERS[account.provider], account)
     signed = _signed_in(account)
     if account.provider == agents.ANTIGRAVITY and account.identity != signed.identity:
-        raise ProviderError("Google switched accounts. Remove this link and add the new account.")
+        raise ProviderError(google_switched(account))
     return store.note(account, signed.email, signed.identity, signed.plan)
 
 

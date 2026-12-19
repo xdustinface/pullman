@@ -54,6 +54,9 @@ function accountCard(v, keys, t, flow) {
   const check = `<button class="linkbtn" data-acct="refresh">Check now</button>`;
   const lines = [`<span class="st"><span class="${tone}">${tone ? `<i class="dot ${tone}"></i>` : ""}${esc(words)}</span>`
     + `${v.renews && usable ? ` · renews ${v.renews}` : ""}</span>`];
+  if (v.state === "signed_out" && v.provider === "antigravity" && v.error) {
+    lines.push(`<span class="st">${esc(v.error)}</span>`);
+  }
   if (v.credits) {
     lines.push(`<span class="st">${v.credits} unused limit reset${v.credits === 1 ? "" : "s"}`
       + `${v.creditsEnd ? `, ${v.credits === 1 ? "expires" : "the first expires"} ${accountDate(v.creditsEnd)}` : ""}</span>`);

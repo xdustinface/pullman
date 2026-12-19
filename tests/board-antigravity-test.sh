@@ -296,12 +296,17 @@ with patch.object(todos, "main_checkout", return_value=home):
                 until(lambda: board.get(name).state() == "idle")
             board.end(name)
 (home/"agy-login").write_text("other@example.com")
-assert accounts.check(account).state == accounts.SIGNED_OUT
-try:
-    accounts.sign_in_again(account, lambda *_: None)
-    raise AssertionError("replaced a linked email")
-except accounts.ProviderError:
-    pass
+switched = ("Google switched accounts. Sign in to demo@example.com in Antigravity again, "
+    "or remove this link and add the new account.")
+report = accounts.check(account)
+assert (report.state, report.error) == (accounts.SIGNED_OUT, switched), report
+for refused in (lambda: accounts.sign_in_again(account, lambda *_: None),
+        lambda: accounts.use(account), lambda: accounts.google_env(account)):
+    try:
+        refused()
+        raise AssertionError("took another Google account for the linked one")
+    except accounts.ProviderError as exc:
+        assert str(exc) == switched, exc
 assert accounts.current(key).email == "demo@example.com"
 try:
     board.launch("changed", key, home).started()
@@ -325,6 +330,8 @@ google.in_use = "antigravity-123";
 google.accounts.push({id:google.in_use, email:"demo@example.com", state:"ok"});
 const pane = accountsPane();
 checkGoogle(pane.includes('data-acct="remove"') && !pane.includes('data-acct="add"'), "link actions");
+google.accounts[0] = {...google.accounts[0], state:"signed_out", error:"Google <switched> accounts."};
+checkGoogle(accountsPane().includes("Google &lt;switched&gt; accounts."), "no way back from a switched login");
 checkGoogle(removeFold({name:"Google",provider:google.id}).includes("stay signed in"), "unlink");
 const neon = {id:"antigravity:neon", label:"Gemini 4 Neon", agent:google.id, work_only:true};
 boardModels = () => [neon];
