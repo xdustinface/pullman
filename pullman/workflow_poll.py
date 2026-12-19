@@ -479,13 +479,14 @@ def work_waits(
     """Returns what each work card's worktree waits on, by todo id.
 
     The worktree is the one of the branch the card's session works on, and only one with no
-    open pull request counts, since that pull request's card shows it. `plan` is a plan waiting
-    for approval, which the session can also have stamped before it had a worktree. `verdict`
-    and `detail` are a gate that failed in it. `facts` are those of `work_facts.read`.
+    open pull request counts, since that pull request's card shows it. A fork's pull request
+    does not count as one. `plan` is a plan waiting for approval, which the session can also
+    have stamped before it had a worktree. `verdict` and `detail` are a gate that failed in it.
+    `facts` are those of `work_facts.read`.
     `working` holds the cards whose session has not stopped. Their plan is not listed yet, since
     a session can stamp it and then go on preparing what it asks.
     """
-    taken = {str(p.get("branch") or "") for p in by_pr.values()}
+    taken = {str(p.get("branch") or "") for p in by_pr.values() if not p.get("fork")}
     trees = {w["branch"]: w for w in worktrees if w.get("branch")}
     out: dict[str, dict] = {}
     for card in cards:

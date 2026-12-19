@@ -5646,6 +5646,9 @@ if waits(cards, worktree("verified"), {}):
     raise SystemExit("a worktree waiting on nothing must say nothing")
 if waits(cards, worktree("failed"), {"9": {"number": 9, "branch": "feat/plan"}}):
     raise SystemExit("a worktree with an open pull request leaves it to that card")
+forked = {"9": {"number": 9, "branch": "feat/plan", "fork": True}}
+if waits(cards, worktree("failed"), forked) != failed:
+    raise SystemExit("a fork's pull request on a branch of the same name must not hide a failed gate")
 (labels.LABELS_DIR / "conv-work").write_text("activity=pr\nbranch=feat/other\ntopic=t\n")
 if waits(cards, worktree("failed"), {}):
     raise SystemExit("another branch's worktree is not the card's")
@@ -5668,6 +5671,8 @@ if waits(cards, [], {}, 400) != {work.pr: {"plan": True}} or waits(cards, [], {}
 says(phase="awaiting-approval", branch="feat/plan")
 if waits(cards, [], {}) != {work.pr: {"plan": True}} or waits(cards, [], {"9": {"number": 9, "branch": "feat/plan"}}):
     raise SystemExit("a stamped plan must wait until its branch has an open pull request, and no longer")
+if waits(cards, [], forked) != {work.pr: {"plan": True}}:
+    raise SystemExit("a fork's pull request on a branch of the same name must not hide a stamped plan")
 for over in ({"owner_pid": 2 ** 22 + 1}, {"stop": "needs-input"}):
     says(phase="awaiting-approval", **over)
     if waits(cards, [], {}):
