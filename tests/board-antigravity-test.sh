@@ -92,6 +92,17 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid"):
     finally:
         d.stop()
 
+d = make("quit")
+try:
+    d.open(home)
+    d.send("test")
+    wait(d, "waiting_approval")
+finally:
+    d.stop()
+assert d.state() == "exited", d.history()
+end = next(e for e in d.history() if e["type"] == "turn.end")
+assert end["status"] == "interrupted" and "error" not in end, end
+
 for case, reason in [
     ("expired", "Please sign in to Antigravity and try again."),
     ("broken", "Antigravity refused the prompt. Check your CLI and account."),

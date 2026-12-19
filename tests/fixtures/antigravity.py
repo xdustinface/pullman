@@ -142,6 +142,8 @@ for line in sys.stdin:
         )
     elif method == "session/cancel":
         assert params["sessionId"] == sid
+        if case == "quit":
+            sys.exit(0)
         send(id=turn, result={"stopReason": "cancelled"})
     else:
         outcome = msg["result"]["outcome"]
@@ -151,7 +153,7 @@ for line in sys.stdin:
                 send(id=turn, result={"stopReason": "end_turn"})
             continue
         assert msg["id"] == 7
-        if case == "cancel":
+        if case in ("cancel", "quit"):
             assert outcome == {"outcome": "cancelled"}
             continue
         approved = case == "allow"

@@ -274,7 +274,9 @@ class AntigravityDriver(Emitter):
                         self._finish(*prompt_outcome(msg))
         except (AgentError, OSError, ValueError, KeyError, TypeError, AttributeError):
             with self._lock:
-                if self._turn:
+                if self._turn and self._cancelling:
+                    self._finish("interrupted", exited=True)
+                elif self._turn:
                     self._finish("failed", DISCONNECTED, exited=True)
                 else:
                     self._set_state("exited")
