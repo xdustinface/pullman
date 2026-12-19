@@ -7034,7 +7034,7 @@ cut = [(f["path"], f["additions"], f["deletions"], f["patch"] is not None) for f
 commits.COMMIT_MAX_CHARS = total
 if cut != [("README.md", 1, 0, True), ("crates/rocket-api/src/lib.rs", 2, 1, False), ("docs/guide/start.md", 1, 0, False)]:
     bad.append(f"a commit past the total read {cut}")
-# Past the limit on files or on changed lines a commit lists its first files without patches.
+# Past the limit on files, changed lines or bytes read a commit lists its first files without patches.
 # `second` renames a file and adds two, and `odd` removes one too.
 for sha, name, most, listed, patched in (
     (first["sha"], "COMMIT_FILES_MAX", 3, 3, True),
@@ -7044,6 +7044,10 @@ for sha, name, most, listed, patched in (
     (second, "COMMIT_FILES_MAX", 2, 2, False),
     (second, "COMMIT_LINES_MAX", 0, 3, False),
     (odd, "COMMIT_LINES_MAX", 0, 3, False),
+    (first["sha"], "COMMIT_READ_MAX", 10_000, 3, True),
+    (first["sha"], "COMMIT_READ_MAX", 10, 3, False),
+    (second, "COMMIT_READ_MAX", 10, 3, False),
+    (odd, "COMMIT_READ_MAX", 10, 3, False),
 ):
     whole = commit_files(repo, odd_pull, sha) or []
     wanted = [f if patched else {**f, "patch": None} for f in whole[:listed]]

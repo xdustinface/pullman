@@ -5,6 +5,8 @@ from __future__ import annotations
 import collections
 import re
 import secrets
+import subprocess
+import threading
 from pathlib import Path
 
 from .providers import run
@@ -19,6 +21,8 @@ COMMIT_MAX_CHARS = 5 * PATCH_MAX_CHARS
 COMMIT_FILES_MAX = 3000
 # The changed lines up to which a commit's patches are read at all.
 COMMIT_LINES_MAX = 100_000
+# The bytes of a commit's patches held in memory, since a few lines can be huge.
+COMMIT_READ_MAX = 4 * COMMIT_MAX_CHARS
 SHA = re.compile(r"[0-9a-f]{40}")
 
 # A commit message can hold any byte except NUL, so the separators cannot be guessable.
@@ -259,10 +263,9 @@ def _file(section: str) -> dict:
     }
 
 
-def _show(root, sha: str, *options: str) -> str | None:
-    """Returns what `git show` printed of commit `sha`, or None when it failed."""
-    return _git(
-        root,
+def _show_args(sha: str, *options: str) -> list[str]:
+    """Returns the git arguments that show commit `sha` without its message."""
+    return [
         "-c",
         "core.quotePath=false",
         "show",
@@ -273,8 +276,47 @@ def _show(root, sha: str, *options: str) -> str | None:
         "--end-of-options",
         sha,
         "--",
-        timeout=30,
+    ]
+
+
+def _show(root, sha: str, *options: str) -> str | None:
+    """Returns what `git show` printed of commit `sha`, or None when it failed."""
+    return _git(root, *_show_args(sha, *options), timeout=30)
+
+
+def _read_patches(root, sha: str) -> bytes | None:
+    """Returns the patches of commit `sha`, or None when git failed.
+
+    Reading stops one byte past `COMMIT_READ_MAX`, so a longer answer means they are too large.
+    """
+    args = _show_args(
+        sha,
+        "--patch",
+        "--no-color",
+        "--submodule=short",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        # Not in `_PLAIN`: `-U3` makes `git log --numstat` print the patches too.
+        "-U3",
+        "--inter-hunk-context=0",
     )
+    try:
+        proc = subprocess.Popen(  # noqa: S603 - an argv list, never a shell
+            ["git", "-C", str(root), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        )
+    except OSError:
+        return None
+    with proc:
+        timer = threading.Timer(30, proc.kill)
+        timer.start()
+        try:
+            out = proc.stdout.read(COMMIT_READ_MAX + 1)
+            if len(out) > COMMIT_READ_MAX:
+                proc.kill()
+                return out
+            return out if proc.wait() == 0 else None
+        finally:
+            timer.cancel()
 
 
 def _kinds(block: str) -> dict[str, tuple[str, str | None]]:
@@ -291,13 +333,38 @@ def _kinds(block: str) -> dict[str, tuple[str, str | None]]:
     return kinds
 
 
+def _files_without_patches(
+    root, sha: str, changes: list[tuple[str, int, int]]
+) -> list[dict] | None:
+    """Returns the first files of commit `sha` from its `changes`, or None when git failed."""
+    named = _show(root, sha, "-z", "--name-status")
+    if named is None:
+        return None
+    kinds = _kinds(named)
+    files = []
+    for path, added, removed in changes[:COMMIT_FILES_MAX]:
+        status, previous = kinds.get(path, ("modified", None))
+        files.append(
+            {
+                "path": path,
+                "previous": previous,
+                "status": status,
+                "additions": added,
+                "deletions": removed,
+                "patch": None,
+            }
+        )
+    return files
+
+
 def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dict] | None:
     """Returns the files commit `sha` changed with their patches, or None when it cannot be read.
 
     Only a commit `branch_history` lists for `pull` is read, so no other object in the
     repository can be asked for. A merge has no files of its own. A file without a patch is
     binary, only renamed, too large, or past `COMMIT_MAX_CHARS` for the whole commit. A commit
-    past `COMMIT_FILES_MAX` or `COMMIT_LINES_MAX` lists its first files, all without patches.
+    past `COMMIT_FILES_MAX`, `COMMIT_LINES_MAX` or `COMMIT_READ_MAX` lists its first files, all
+    without patches.
     """
     tip, base = _ends(pull, remote)
     if not tip or not SHA.fullmatch(sha):
@@ -311,38 +378,13 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
     changes = _changes(counts)
     changed_lines = sum(added + removed for _, added, removed in changes)
     if len(changes) > COMMIT_FILES_MAX or changed_lines > COMMIT_LINES_MAX:
-        named = _show(root, sha, "-z", "--name-status")
-        if named is None:
-            return None
-        kinds = _kinds(named)
-        files = []
-        for path, added, removed in changes[:COMMIT_FILES_MAX]:
-            status, previous = kinds.get(path, ("modified", None))
-            files.append(
-                {
-                    "path": path,
-                    "previous": previous,
-                    "status": status,
-                    "additions": added,
-                    "deletions": removed,
-                    "patch": None,
-                }
-            )
-        return files
-    diff = _show(
-        root,
-        sha,
-        "--patch",
-        "--no-color",
-        "--submodule=short",
-        "--src-prefix=a/",
-        "--dst-prefix=b/",
-        # Not in `_PLAIN`: `-U3` makes `git log --numstat` print the patches too.
-        "-U3",
-        "--inter-hunk-context=0",
-    )
-    if diff is None:
+        return _files_without_patches(root, sha, changes)
+    raw = _read_patches(root, sha)
+    if raw is None:
         return None
+    if len(raw) > COMMIT_READ_MAX:
+        return _files_without_patches(root, sha, changes)
+    diff = raw.decode("utf-8", "replace")
     files = [_file(section) for section in ("\n" + diff).split("\ndiff --git ")[1:]]
     left = COMMIT_MAX_CHARS
     for file in files:
