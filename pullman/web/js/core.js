@@ -237,6 +237,7 @@ function fmtClock(ts) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 const sameDay = (a, b) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
+const recentDay = ts => (sameDay(ts, now()) ? "Today" : sameDay(ts, now() - 86400) ? "Yesterday" : "");
 const fmtDay = ts => new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 // An age element re-renders from the clock every second without a full redraw.
 const ageSpan = (since, cls, short) =>

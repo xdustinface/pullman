@@ -82,7 +82,7 @@ function askDelete(session) {
 function askList(questions, session, quick) {
   let group = "";
   return questions.map(q => {
-    const day = sameDay(q.at, now()) ? "Today" : sameDay(q.at, now() - 86400) ? "Yesterday" : "Earlier";
+    const day = recentDay(q.at) || "Earlier";
     const heading = group === day ? "" : `<h3>${day}</h3>`;
     group = day;
     const active = q.session === session;
