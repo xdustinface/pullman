@@ -366,11 +366,18 @@ class AntigravityDriver(Emitter):
             key, options = self._pending.get(request, (None, {}))
             if key is None or answers or (decision != "cancel" and decision not in options):
                 raise AgentError("Antigravity has no such pending choice")
-            self._answer(key, options.get(decision))
-            del self._pending[request]
-            self._emit("approval.resolved", request=request, decision=decision)
-            if not self._pending:
-                self._set_state("working")
+            if decision == "cancel":
+                self.interrupt()
+            else:
+                self._resolve(request, decision)
+
+    def _resolve(self, request: str, decision: str) -> None:
+        key, options = self._pending[request]
+        self._answer(key, options.get(decision))
+        del self._pending[request]
+        self._emit("approval.resolved", request=request, decision=decision)
+        if not self._pending:
+            self._set_state("working")
 
     def send(self, text: str, skill=None) -> None:
         with self._lock:
@@ -400,7 +407,7 @@ class AntigravityDriver(Emitter):
             if self._turn and not self._cancelling:
                 self._cancelling = True
                 for request in list(self._pending):
-                    self.approve(request, "cancel")
+                    self._resolve(request, "cancel")
                 self._write(method="session/cancel", params={"sessionId": self._sid})
 
     def _finish(self, status: str, error: str | None = None, exited: bool = False) -> None:

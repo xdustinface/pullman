@@ -40,8 +40,9 @@ for case, reason in [("missing", "Neon"), ("refused", "Neon"), ("auth", "sign in
     finally:
         d.stop()
 
-for case in ("allow", "deny", "cancel", "exit", "invalid"):
-    d = make(case)
+for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid"):
+    case = "cancel" if name == "interrupt" else name
+    d = make(case, name)
     try:
         cid = d.open(home)
         assert cid == "antigravity:conv-17"
@@ -59,10 +60,11 @@ for case in ("allow", "deny", "cancel", "exit", "invalid"):
             raise AssertionError("permanent grants cannot mean allow for this session")
         except AgentError:
             pass
-        if case == "cancel":
+        if name == "interrupt":
             d.interrupt()
         else:
-            d.approve(ask["request"], "accept" if case == "allow" else "decline")
+            choice = {"allow": "accept", "deny": "decline", "cancel": "cancel"}[case]
+            d.approve(ask["request"], choice)
         wait(d, "idle")
         events = d.history()
         assert [e["text"] for e in events if e["type"] == "message"] == ["test", "Hello there"]
