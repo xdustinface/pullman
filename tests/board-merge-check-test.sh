@@ -83,6 +83,7 @@ for status in ["UNSTABLE", "HAS_HOOKS"]:
     write(dict(pr, mergeStateStatus=status, statusCheckRollup=[ok, tests, optional]), [[bot]])
     assert not blocked()
     assert merge_check.blockers(replace(settings.github, required_checks=()), "42", sha)
+    assert hold() is None
     write(dict(pr, mergeStateStatus=status, statusCheckRollup=[ok]), [[bot]])
     assert blocked()
 for changed in [dict(headRefOid="b"*40), dict(state="CLOSED"), dict(isDraft=True),
@@ -94,13 +95,18 @@ for changed in [dict(headRefOid="b"*40), dict(state="CLOSED"), dict(isDraft=True
 for state in ["FAILURE", "SKIPPED", "NEUTRAL", "CANCELLED", "PENDING", None]:
     write(dict(pr, statusCheckRollup=[dict(ok, conclusion=state), tests]), [[bot]])
     assert blocked(), state
-    assert github.to_pull_request(json.loads((root/"pr").read_text()), settings.github).checks != "passed"
+    assert hold()
+    if state in ("SKIPPED", "NEUTRAL"):
+        card = review_card()
+        assert card.checks == "passed" and card.check_list[0]["state"] == ("skipped" if state == "SKIPPED" else "passed")
+        assert "build: " + state in hold()
 fast = dict(ok, conclusion="FAILURE", startedAt="2026-01-01T00:00:00Z", completedAt="2026-01-01T00:00:01Z")
-assert github.summarise_checks([fast, tests], 5, settings.github.required_checks)[0] == "failed"
+write(dict(pr, statusCheckRollup=[fast, tests]), [[bot]])
+assert "build: FAILURE" in hold() and blocked()
 # Configuring only reviewers keeps all jobs in scope, even short failures.
 only = replace(settings.github, required_checks=())
 for change, ready in [
-    ({}, True), (dict(mergeStateStatus="UNSTABLE"), False),
+    ({}, True), (dict(mergeStateStatus="HAS_HOOKS"), True), (dict(mergeStateStatus="UNSTABLE"), False),
     (dict(mergeStateStatus="BLOCKED"), False),
     (dict(statusCheckRollup=[dict(ok, conclusion="SKIPPED"), tests]), True),
     (dict(statusCheckRollup=[dict(ok, conclusion="NEUTRAL"), tests]), False),
@@ -111,8 +117,7 @@ for change, ready in [
     card = github.to_pull_request(dict(data, approvedHeads={"reviewer[bot]":sha}), only)
     assert (not merge_check.blockers(only, "42", sha)) == ready, change
     assert snapshot.is_ready(replace(card, bucket="green"), replace(settings, github=only)) == ready, change
-    if "statusCheckRollup" in change:
-        assert (card.checks == "passed") == ready, change
+    assert bool(card.merge_blockers) != ready, change
 
 for last in ["DISMISSED", "COMMENTED", "CHANGES_REQUESTED"]:
     write(pr, [[bot], [dict(bot, state=last)]])

@@ -2134,7 +2134,7 @@ def merge_blockers(pr: dict, cfg: GitHubConfig) -> list[str]:
         reasons.append("pull request must be open and ready for review")
     # Optional jobs can leave the aggregate unstable. GitHub still enforces
     # its own required checks via BLOCKED, even with a shorter local list.
-    allowed = ("CLEAN", "UNSTABLE", "HAS_HOOKS") if cfg.required_checks else ("CLEAN",)
+    allowed = ("CLEAN", "UNSTABLE", "HAS_HOOKS") if cfg.required_checks else ("CLEAN", "HAS_HOOKS")
     if pr.get("mergeable") != "MERGEABLE" or pr.get("mergeStateStatus") not in allowed:
         reasons.append(f"GitHub merge status: {pr.get('mergeStateStatus') or 'unknown'}")
     if "reviewDecision" not in pr or pr["reviewDecision"] not in (None, "", "APPROVED"):
@@ -2149,31 +2149,8 @@ def is_noise(check: dict, noise_seconds: float) -> bool:
     return started is not None and completed is not None and (completed - started) < noise_seconds
 
 
-def board_check_state(
-    check: dict, required: tuple[str, ...], noise_seconds: float, strict_all: bool
-) -> str | None:
-    """Named jobs need actual success, even for a short run or neutral result."""
-    state = run_state(check)
-    if strict_all or check_name(check) in required:
-        if strict_all and state == "skipped" and check.get("status") in (None, "COMPLETED"):
-            return "skipped"
-        if state in ("running", "queued", "pending"):
-            return state
-        result = check.get("conclusion") or check.get("state")
-        if check.get("status") in (None, "COMPLETED") and result == "SUCCESS":
-            return "passed"
-        return "failed"
-    if state == "failed" and is_noise(check, noise_seconds):
-        return None
-    return state
-
-
 def list_checks(
-    rollup: object,
-    noise_seconds: float,
-    required: tuple[str, ...] = (),
-    *,
-    strict_all: bool = False,
+    rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
 ) -> tuple[dict, ...]:
     """Returns every check for the page's check list: its name, state, times and log link.
 
@@ -2184,8 +2161,8 @@ def list_checks(
     checks = [c for c in rollup if isinstance(c, dict)] if isinstance(rollup, list) else []
     out = []
     for check in checks:
-        state = board_check_state(check, required, noise_seconds, strict_all)
-        if state is None:
+        state = run_state(check)
+        if state is None or (state == "failed" and is_noise(check, noise_seconds)):
             continue
         workflow_run, job = actions_job(check) or (None, None)
         again = state == "failed" and check.get("conclusion") in RERUN_CONCLUSIONS
@@ -2220,11 +2197,7 @@ def list_checks(
 
 
 def summarise_checks(
-    rollup: object,
-    noise_seconds: float,
-    required: tuple[str, ...] = (),
-    *,
-    strict_all: bool = False,
+    rollup: object, noise_seconds: float, required: tuple[str, ...] = ()
 ) -> tuple[str, str | None, tuple[str, ...]]:
     """Reduces a check rollup to a word, a note on dropped noise, and the failed check names.
 
@@ -2239,16 +2212,14 @@ def summarise_checks(
     passed = 0
     dropped = 0
     for check in checks:
-        state = VERDICT_STATE.get(
-            board_check_state(check, required, noise_seconds, strict_all) or ""
-        )
-        if state is None and check_state(check) == "failed":
-            dropped += 1
-            continue
+        state = check_state(check)
         if state == "running":
             running += 1
             continue
         if state == "failed":
+            if is_noise(check, noise_seconds):
+                dropped += 1
+                continue
             failed.append(check_name(check) or "unnamed")
             continue
         if state == "passed":
@@ -2307,9 +2278,8 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     labels = raw.get("labels")
     latest = latest_checks(raw.get("statusCheckRollup"))
     rollup, unreviewed = without_self_review(latest, cfg.self_review)
-    strict_all = bool(cfg.required_approvers and not cfg.required_checks)
     checks, checks_detail, failing = summarise_checks(
-        rollup, cfg.check_noise_seconds, cfg.required_checks, strict_all=strict_all
+        rollup, cfg.check_noise_seconds, cfg.required_checks
     )
     names = tuple(
         str(item.get("name"))
@@ -2355,9 +2325,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks=checks,
         checks_detail=checks_detail,
         checks_failing=failing,
-        check_list=list_checks(
-            rollup, cfg.check_noise_seconds, cfg.required_checks, strict_all=strict_all
-        ),
+        check_list=list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks),
         merge_blockers=tuple(merge_blockers(raw, cfg))
         if cfg.required_checks or cfg.required_approvers
         else (),

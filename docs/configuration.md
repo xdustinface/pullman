@@ -99,7 +99,7 @@ Open pull requests, read with `gh`, and the merge queue. Leave it out for a repo
 | `stale_days` | `30` | A pull request that has not moved in this many days is stale |
 | `behind_warn` | `25` | A gate that passed this many commits behind trunk needs a fresh run |
 | `limit` | `100` | How many open pull requests to ask for |
-| `check_noise_seconds` | `5.0` | Ignore failures faster than this unless the job is listed in `required_checks` |
+| `check_noise_seconds` | `5.0` | Hide faster failures from the checks display. Merge requirements still inspect every in-scope result. |
 
 The verdict decides which column a pull request sits in:
 
@@ -128,7 +128,7 @@ pullman merge-check --repo acme/rocket --pr 42 --head "$sha" --json
 
 Exit 0 means GitHub reports an open, mergeable, non-draft PR, the head still matches and all requirements passed. Exit 1 means blocked or unreadable. Exit 2 means a configuration or usage error. The command never merges. A caller must still pin the checked SHA with `gh pr merge --match-head-commit`.
 
-Each named check needs a successful result. With an explicit list, optional jobs can be pending or failing if GitHub still allows the merge. Skipped, neutral, missing or pending results do not qualify. Without a list the command checks all reported jobs, allowing skipped jobs. Use exact GitHub logins, including `[bot]` for apps. Each listed reviewer's latest submitted review must approve that commit. A later comment, dismissal or request for changes holds the merge.
+The checks display keeps GitHub’s usual treatment of skipped and neutral jobs. Merge eligibility is stricter. Each named check needs a successful result. With an explicit list, optional jobs can be pending or failing if GitHub still allows the merge. Skipped, neutral, missing or pending results do not qualify. Without a list the command checks all reported jobs, allowing skipped jobs. Use exact GitHub logins, including `[bot]` for apps. Each listed reviewer's latest submitted review must approve that commit. A later comment, dismissal or request for changes holds the merge.
 
 Keep branch protections on GitHub too. They apply to everyone, including people using a different client. Pullman's lists can add requirements but cannot override a GitHub block. Configure a bot under `[github.review_bot]` separately if you also want Converge to ask it for reviews.
 

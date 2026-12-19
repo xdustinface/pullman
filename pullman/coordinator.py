@@ -102,7 +102,8 @@ def merging(cfg: object) -> bool:
 # The full reason for a hold is on the card. GitHub can change it on every
 # refresh, so keep it out of the wake-up line until the PR can merge.
 HELD = " converge READY but held"
-PASSIVE = (" converging", ": the board restarts it once fixed", HELD)
+WAITING = " converge READY but waiting"
+PASSIVE = (" converging", ": the board restarts it once fixed", WAITING)
 MERGE_READY = " merge-ready"
 
 
@@ -208,6 +209,14 @@ def classify(
     # ready even while the card still carries the stop it was blocked on.
     if ready and pull.get("bucket") == "green" and pushed:
         if pull.get("hold"):
+            waiting = (
+                pull.get("approvals_error")
+                or pull.get("missing_approvers")
+                or pull.get("mergeable") == "UNKNOWN"
+                or pull.get("merge_state") == "UNKNOWN"
+            )
+            if waiting and pull.get("review") != "CHANGES_REQUESTED":
+                return f"{tag}{WAITING}"
             return f"{tag}{HELD}"
         return f"{tag}{MERGE_READY}"
     if stop == "base-broken":

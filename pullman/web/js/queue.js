@@ -314,6 +314,8 @@ function mergeStep(pr) {
   if (pr.mergeable === "CONFLICTING") return step("bad", "rebase", `Conflicts with ${base}. Rebase it, or merge ${base} in.`);
   if (pr.mergeable === "UNKNOWN") return step("run", "computing", "GitHub has its merge state computing, so whether it merges is not known yet");
   if (pr.base && !isTrunk(pr.base)) return step("warn", "stacked", `Targets ${base}, so merging it does not land on the trunk`);
+  if (pr.merge_blockers && pr.merge_blockers.length)
+    return step("warn", "held", pr.merge_blockers.join(", "));
   if (passTooOld(pr))
     return step("warn", `${behind} behind`, `The gate passed ${behind} commits behind ${base}, too far to say how the merged result behaves.`);
   if (behind) return step("ok", `${behind} behind`, `${behind} commits behind ${base}`);

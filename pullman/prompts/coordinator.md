@@ -58,6 +58,7 @@ Each line names what its pull request needs. Do that once per head, and record i
 - **converge READY with unpushed commits**: message its converge session to push them.
 - **converge READY, gate** and a verdict: reviewed but not verified. Report it with what the gate says, never as merge-ready.
 - **converge stopped** for another reason: read the stop. Act when a line above covers it, otherwise put it in `needs_you`.
+- **converge READY but waiting** means a named review or GitHub update is pending. Leave the PR out of the merge order until it clears.
 - **converge READY but held** means the board still has a merge requirement to meet. Report the reason from `.hold`. Wait for the hold to clear before adding it to `merge_ready` or asking to merge.
 - **merge-ready**: check that the pull request's head equals its worktree's `HEAD` before you report it, then work out the merge order that leaves the fewest conflicts.
 - **left scope**: delete it from `state.json`, and do nothing more to it. The operator may have taken it back, or it may now be stacked on another branch. A stacked one comes back by itself once it targets the trunk.
