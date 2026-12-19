@@ -33,7 +33,33 @@
   </div>
   <div class="band">
     <div class="ident"><b id="proj">—</b><span id="ident-meta"></span></div>
-    <button class="runnerbtn" id="runnerbtn" hidden data-runner="open">App runner</button>
+    <nav class="mtabs" role="tablist" aria-label="Board">
+      <button role="tab" data-board-tab="queue" data-deck="queue">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v5a4 4 0 004 4h8m4-9v5a4 4 0 01-4 4h-4v9m-4-4 4 4 4-4"/></svg>
+        Merge queue<span class="mono" data-queue-count></span></button>
+      <button role="tab" data-board-tab="review" data-deck="review" title="Other people’s pull requests waiting for review">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l6 6L21 6"/></svg>
+        To review<span class="mono" data-review-count></span></button>
+      <button role="tab" data-board-tab="pulls" data-deck="pulls" title="Open, merged and closed pull requests">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8v8M8 5a3 3 0 11-6 0 3 3 0 016 0M8 19a3 3 0 11-6 0 3 3 0 016 0M22 19a3 3 0 11-6 0 3 3 0 016 0M19 16V9q0-4-4-4h-3m3 3-3-3 3-3"/></svg>
+        Pull requests<span class="mono" data-pull-count></span></button>
+      <button role="tab" data-board-tab="issues" data-deck="issues">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12a10 10 0 11-20 0 10 10 0 0120 0M14 12a2 2 0 11-4 0 2 2 0 014 0"/></svg>
+        Issues<span class="mono" data-issue-count></span></button>
+      <button role="tab" data-board-tab="work" data-deck="work">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zM9 4v16m6-16v16"/></svg>
+        Work<span class="mono" data-work-count></span></button>
+      <span class="tabdivider" aria-hidden="true"></span>
+      <button role="tab" data-board-tab="runner" id="runnerbtn" hidden data-runner="open">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M10 8l6 4-6 4z"/></svg>
+        App runner<span class="mono" id="runner-count"></span></button>
+      <button role="tab" data-board-tab="coord" id="coordbtn" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5a3 3 0 11-6 0 3 3 0 016 0M5 8v8m3 3a3 3 0 11-6 0 3 3 0 016 0M21 5a3 3 0 11-6 0 3 3 0 016 0M18 8q0 5-5 5H9q-4 0-4 4"/></svg>
+        Coordinator<span class="mono" id="coord-count"></span></button>
+      <button role="tab" data-board-tab="ask" id="askbtn" data-keytitle="ask Ask anything" title="Ask anything (⌘K)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13a5 5 0 01-5 5H9l-6 4V8a5 5 0 015-5h8a5 5 0 015 5zM9.5 8a2.5 2.5 0 114 2c-1 .8-1.5 1-1.5 2m0 2.5v.1"/></svg>
+        Ask</button>
+    </nav>
     <button class="runnerbtn trunkred" id="trunkred" hidden></button>
     <button class="runnerbtn trunkred waiting" id="cleanupbtn" hidden
       title="Older cards lose their conversation. Click to see how to keep them."></button>
@@ -44,11 +70,8 @@
       7.01V8.99L13.14 9.28L12.54 10.73L13.67 12.27L12.27 13.67L10.73 12.54L9.28 13.14L8.99 15.03H7.01L6.72
       13.14L5.27 12.54L3.73 13.67L2.33 12.27L3.46 10.73L2.86 9.28L.97 8.99V7.01L2.86 6.72L3.46 5.27L2.33
       3.73L3.73 2.33L5.27 3.46Z"/><circle cx="8" cy="8" r="2.3"/></svg></button>
-    <button class="runnerbtn coord" id="coordbtn" hidden>Coordinator</button>
-    <button class="runnerbtn" id="askbtn" data-keytitle="ask Ask anything, in one session kept open for it"
-      title="Ask anything, in one session kept open for it (⌘K)">Ask</button>
-    <button class="runnerbtn" id="todobtn" data-todo="open" data-keytitle="new Write a new work prompt"
-      title="Write a new work prompt (⌘N)">New</button>
+    <button class="btn primary" id="todobtn" data-todo="open" data-keytitle="new Write a new work prompt"
+      title="Write a new work prompt (⌘N)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>New work</button>
     <div class="link" id="link"></div>
   </div>
 
@@ -248,9 +271,6 @@
     </section>
 
     <section class="mq" id="panel-mq">
-      <header>
-        <div class="mtabs" role="tablist" data-at="queue"></div>
-      </header>
       <div class="itop">
         <div class="ibar">
           <input class="logfilter" id="mqq" placeholder="Search the queue…" title="Search by number, title or branch"
@@ -282,9 +302,6 @@
 
     <!-- Other people's pull requests that wait on the reader's review, as `[review] command` names them. -->
     <section class="mq review" id="panel-review" hidden>
-      <header>
-        <div class="mtabs" role="tablist" data-at="review"></div>
-      </header>
       <div class="itop">
         <div class="ibar">
           <input class="logfilter" id="rq" placeholder="Search to review…" title="Search by number, title or branch" autocomplete="off">
@@ -296,9 +313,6 @@
 
     <!-- Every author's pull requests, a numbered page at a time from GitHub's search. -->
     <section class="mq pulls" id="panel-pulls" hidden>
-      <header>
-        <div class="mtabs" role="tablist" data-at="pulls"></div>
-      </header>
       <div class="fwrap">
         <aside class="fside" id="pull-side" aria-label="Filters"></aside>
         <div class="fmain">
@@ -319,12 +333,6 @@
 
     <!-- The repo's issues, in the merge queue's place. -->
     <section class="mq issues" id="panel-issues" hidden>
-      <header>
-        <div class="mtabs" role="tablist" data-at="issues"></div>
-        <span class="sp"></span>
-        <a class="rbtn tiny" id="issue-new" target="_blank" rel="noreferrer">New issue&nbsp;↗</a>
-        <button class="rbtn tiny" data-issues="refresh" title="Read every issue from GitHub again">Refresh</button>
-      </header>
       <div class="fwrap">
         <aside class="fside" id="issue-side" aria-label="Filters"></aside>
         <div class="fmain">
@@ -337,6 +345,8 @@
               <span class="fsum"><span id="issue-sum"></span> <button class="pvlink" id="issue-clear" data-issues="clear" hidden>Clear filters</button></span>
               <span class="sp"></span>
               <span class="fbtns" id="issue-order"></span>
+              <a class="rbtn tiny" id="issue-new" target="_blank" rel="noreferrer">New issue&nbsp;↗</a>
+              <button class="rbtn tiny" data-issues="refresh" title="Read every issue from GitHub again">Refresh</button>
             </div>
           </div>
           <div class="ilist" id="issue-list"></div>
@@ -346,15 +356,6 @@
 
     <!-- Every work prompt and the session it started, in columns. -->
     <section class="mq work" id="panel-work" hidden>
-      <header>
-        <div class="mtabs" role="tablist" data-at="work"></div>
-        <span class="sp"></span>
-        <!-- Undo without the toast's deadline. -->
-        <button class="rbtn tiny" data-todo="trash" id="trashbtn" hidden
-          title="Put back a card that was removed">Deleted</button>
-        <button class="rbtn tiny go" data-todo="open" data-keytitle="new Write a new work prompt"
-          title="Write a new work prompt (⌘N)">New…</button>
-      </header>
       <div class="itop">
         <div class="ibar">
           <span class="wlab">Columns by</span><span class="iseg" id="work-by"></span>
@@ -362,6 +363,9 @@
           <span class="ibtns" id="work-open"></span>
           <span class="sp"></span>
           <span class="ibtns" id="work-cats"></span>
+          <!-- Undo without the toast's deadline. -->
+          <button class="rbtn tiny" data-todo="trash" id="trashbtn" hidden
+            title="Put back a card that was removed">Deleted</button>
           <button class="rbtn tiny" data-work-menu="show">Cards show ▾</button>
         </div>
       </div>

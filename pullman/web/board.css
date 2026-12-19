@@ -805,16 +805,30 @@ button { font: inherit; color: inherit; }
 
 .band {
   /* Wraps rather than forcing a minimum width, which would cut off the right-hand column. */
-  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 22px; min-width: 0;
-  padding: 11px 16px 12px;
-  border: 1px solid var(--line); border-radius: var(--r-lg);
-  background: var(--surf); box-shadow: var(--shadow);
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--line2); border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: var(--surf); margin-bottom: -10px;
 }
 .ident { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 0 1 168px; }
 .ident b { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; }
 .ident span { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
 /* Under a host the bar already names the repo on screen. */
-.deck.hosted .ident #proj { display: none; }
+.deck.hosted .ident { display: none; }
+.sysbar #ident-meta { flex: none; color: var(--mut); font-size: 12px; max-width: 12vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sysbar .link { border: none; padding-inline: 8px; }
+.sysbar .repotabs { flex-shrink: 1; overflow-x: auto; scrollbar-width: thin; }
+.band .trunkred { order: 1; max-width: 100%; white-space: normal; margin: 6px 0; }
+#todobtn { margin-left: auto; height: 32px; font-size: 13px; border-radius: 8px; white-space: nowrap; }
+.band :is(.mtabs, #todobtn) svg { width: 16px; height: 16px; fill: none; stroke: currentColor;
+  stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.mtabs [aria-selected="true"] svg { color: var(--accent); }
+.mtabs #runner-count { color: var(--ok); background: var(--ok-wash); }
+.mtabs #coord-count { color: var(--warn); background: var(--warn-wash); }
+.tabdivider { height: 22px; border-left: 1px solid var(--line2); align-self: center; margin: 0 9px; }
+@media (max-width: 1260px) {
+  .band .mtabs svg, .tabdivider { display: none; }
+}
 
 /* --- The system bar: one host's repos as tabs, above every repo's band ---
    A tab is one line: the repo as `org/repo` with the org quiet, how much waits for you in it and
@@ -1179,8 +1193,6 @@ prompt-field[data-empty]::before { content: attr(placeholder); float: left; heig
 .runnerbtn.trunkred.waiting { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
   background: var(--warn-wash); color: var(--warn); }
 .runnerbtn.trunkred.absent { border-color: var(--line2); background: var(--surf2); color: var(--mut); }
-.runnerbtn.coord.needs { border-color: color-mix(in srgb, var(--warn) 45%, transparent);
-  background: var(--warn-wash); color: var(--warn); }
 
 /* The header's way into Settings: a gear the height of the buttons beside it. */
 .runnerbtn.gear { display: inline-grid; place-items: center; padding: 7px 8px; }
@@ -2151,6 +2163,13 @@ div.agworkh:hover { background: none; }
 .main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr);
   gap: 10px; min-height: 0; min-width: 0; }
 
+/* Board tools share the last grid cell with the panel they cover. The other views
+   still reach the repo bar. The tool leaves the panel mounted for a return to it. */
+#deckmain, #runner, #prview.boardtool { grid-area: -2 / 1 / -1 / 2; }
+#runner, #prview.boardtool { position: relative; inset: auto; z-index: 1; min-height: 0; min-width: 0;
+  padding-top: 0; overflow: hidden; border: 1px solid var(--line2); border-top: 0; border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.deck:has(> :is(#runner, .boardtool):not([hidden])) .mq { visibility: hidden; }
+
 /* --- the machine drawer ------------------------------------------------
    The status bar's machine unit opens the full panel as a drawer, so nothing under it moves. */
 .machinesum .meter { display: inline-flex; gap: 2px; flex: none; }
@@ -2306,28 +2325,19 @@ div.agworkh:hover { background: none; }
 
 /* ---- merge queue ---- */
 .mq {
-  display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 0;
-  border: 1px solid var(--line2); border-radius: var(--r-lg);
+  display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0;
+  border: 1px solid var(--line2); border-top: none; border-radius: 0 0 var(--r-lg) var(--r-lg);
   background: var(--surf); box-shadow: var(--shadow); overflow: hidden;
 }
-.mq > header {
-  display: flex; align-items: stretch; flex-wrap: wrap; gap: 0 10px; padding: 0 16px 0 6px;
-  border-bottom: 1px solid var(--line2); background: var(--surf);
-}
-.mq > header > :not(.mtabs) { align-self: center; }
-/* The main panel's views, as tabs with the open one underlined. */
-.mtabs { display: flex; align-items: stretch; gap: 2px; }
-.mtabs button { display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 12px; margin-bottom: -1px;
-  border: 0; border-bottom: 2px solid transparent; background: none; font: 600 14.5px var(--ui); color: var(--mut); cursor: pointer; }
+.mtabs { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0 3px; min-width: 0; }
+.mtabs button { display: inline-flex; align-items: center; gap: 8px; height: 50px; padding: 0 11px; margin-bottom: -1px;
+  border: 0; border-bottom: 2px solid transparent; background: none; font: 600 14px var(--ui); color: var(--mut); cursor: pointer; }
 .mtabs button:hover { color: var(--ink); border-bottom-color: var(--line2); }
 .mtabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); cursor: default; }
 .mtabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 4px; }
 .mtabs .mono { min-width: 20px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 10%, transparent);
   color: var(--ink2); font: 600 11.5px/19px var(--ui); text-align: center; }
 .mtabs .mono:empty { display: none; }
-.mq > header h2 { display: flex; margin: 0; font: inherit; line-height: inherit; white-space: nowrap; }
-.mq > header .sum { font-size: 12.5px; color: var(--mut); min-width: 0; }
-.mq > header .sp { flex: 1; }
 .mq .caveat { padding: 7px 16px 9px; border-top: 1px solid var(--line); font-size: 12px; color: var(--mut); }
 #mqq, #rq { width: 230px; padding: 5px 10px; font-family: var(--ui); font-size: 12.5px; }
 /* A toggle drawn as a checkbox, ticked while what it names shows. */
@@ -2366,7 +2376,7 @@ div.agworkh:hover { background: none; }
 .buckets.coordinated .bucket.ready .card h5 { font-size: 12.5px; }
 .dropto > .list { outline: 2px dashed var(--accent); outline-offset: -5px; border-radius: var(--r-sm); }
 /* The Pull requests and Issues tabs: a sidebar of filters beside the list. */
-.mq.pulls, .mq.issues { grid-template-rows: auto minmax(0, 1fr); }
+.mq.pulls, .mq.issues { grid-template-rows: minmax(0, 1fr); }
 .fwrap { position: relative; display: grid; grid-template-columns: 244px minmax(0, 1fr); min-height: 0; }
 .fside { min-height: 0; overflow: auto; padding: 12px 10px 24px; border-right: 1px solid var(--line); background: var(--surf2); }
 .fmain { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }

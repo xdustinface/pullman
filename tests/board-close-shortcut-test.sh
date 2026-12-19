@@ -69,6 +69,14 @@ JS
     console.log(`FAIL ${name}: got ${got}, want ${want}`);
   };
   FRONT_VIEWS.forEach(([, id]) => { el(id).hidden = true; });
+  const tabs = ["work", "queue", "ask", "runner", "coord"].map(name => {
+    const b = el("tab-" + name);
+    b.dataset.boardTab = name;
+    return b;
+  });
+  const query = document.querySelectorAll;
+  document.querySelectorAll = s => s === "[data-board-tab]" ? tabs : query(s);
+  const selected = () => tabs.filter(b => b.getAttribute("aria-selected") === "true").map(b => b.dataset.boardTab).join();
   const mounted = [], posted = [];
   let asking = null, refused = false;
   STATE = { project: { repo: "acme/rocket", sessions: { pr_prefix: "rocket-pr-", ask: "rocket-ask", coordinator: "rocket-coordinator" } },
@@ -100,6 +108,11 @@ JS
   };
 
   showDeck("work");
+  check("board selection follows Work", selected(), "work");
+  openRunner();
+  check("the runner replaces Work on the shared row", selected(), "runner");
+  closeRunner();
+  check("closing returns to Work", selected(), "work");
   openPRView(1); showPRTab("files"); mention(2); openWorkSession("rocket-work-w"); mention(3);
   check("a pull request closes to the session that mentioned it", close(), at("work=rocket-work-w"));
   check("then to the pull request before", close(), at("pr=2"));
@@ -178,6 +191,11 @@ JS
   refused = true; close(); await settle();
   check("or to the main panel when there is none", now(), " #worktab");
   refused = false;
+  asking = new Promise(r => { answer = r; });
+  const late = openAsk(false);
+  showDeck("work");
+  answer(); await late;
+  check("returning to Work while Ask starts keeps Work in front", now(), " #worktab");
   await settle(); mounted.length = 0;
   openPRView(2); openPRView(3); await settle();
   check("a late answer for a view already left does nothing", mounted.join(), "none for 3");

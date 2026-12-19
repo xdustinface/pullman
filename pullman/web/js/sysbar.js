@@ -97,7 +97,7 @@ function startSysbar() {
   el("deck").classList.add("hosted");
   el("sysbar").hidden = false;
   // Settings are the machine's, so the gear sits at the end of the repo tabs, above every repo.
-  el("sysbar").append(el("settingsbtn"));
+  el("sysbar").append(el("ident-meta"), el("link"), el("settingsbtn"));
   if (PINNED) {
     window.name = windowName(HOSTED.name);
     notePopped(HOSTED.name, true);

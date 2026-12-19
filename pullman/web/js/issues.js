@@ -376,27 +376,20 @@ function refreshIssues() {
 // while a view such as a pull request is open over the panel.
 const DECK_KEY = "board.deck";
 
-// The main panel's tabs: the deck each shows, its name, the attribute its count is
-// written into, and what it holds when the name does not say.
-const DECK_TABS = [
-  ["queue", "Merge queue", "data-queue-count", ""],
-  ["review", "To review", "data-review-count", "Other people's pull requests that wait on your review"],
-  ["pulls", "Pull requests", "data-pull-count", "Every author's pull requests, open, merged or closed"],
-  ["issues", "Issues", "data-issue-count", ""],
-  ["work", "Work", "data-work-count", ""],
-];
-
-/* Draws the tab row into every panel's header, each marking its own panel's tab. */
-function drawDeckTabs() {
-  document.querySelectorAll(".mtabs[data-at]").forEach(row => {
-    row.innerHTML = DECK_TABS.map(([deck, name, count, title]) => `<h2><button role="tab"`
-      + ` aria-selected="${deck === row.dataset.at}" data-deck="${deck}"${title ? ` title="${esc(title)}"` : ""}>`
-      + `${name}<span class="mono" ${count}></span></button></h2>`).join("");
+// Tool views keep the panel underneath, including its filters and scroll position.
+function selectBoardTab(hash = "") {
+  const { ask, coordinator } = sessionNames();
+  const tab = RUNNER_HASH.test(hash) ? "runner" : hash === `work=${coordinator}` ? "coord"
+    : hash === `work=${ask}` ? "ask" : workShown() ? "work"
+    : REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : "queue";
+  document.querySelectorAll("[data-board-tab]").forEach(b => {
+    b.setAttribute("aria-selected", String(b.dataset.boardTab === tab));
   });
 }
 
 /* Shows one of the main panel's tabs: "queue", "review", "pulls", "issues" or "work". */
 function showDeck(tab) {
+  BOARD_OPEN++;
   REVIEW_ON = tab === "review" && feature("to_review");
   PULLS_ON = tab === "pulls" && feature("github");
   ISSUES_ON = tab === "issues";

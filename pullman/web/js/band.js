@@ -7,9 +7,9 @@ function renderBand() {
   const project = STATE.project || {};
   el("proj").textContent = project.name || "board";
   const bits = [];
-  if (project.repo) bits.push(project.repo);
+  if (!HOSTED && project.repo) bits.push(project.repo);
   if (project.trunk) bits.push(project.trunk);
-  bits.push(fmtClock(now()));
+  if (!HOSTED) bits.push(fmtClock(now()));
   el("ident-meta").textContent = bits.join(" · ");
 
   applyThemeTokens(project);
@@ -140,9 +140,10 @@ function renderCoordinator() {
   const line = coordLine(STATE && STATE.coordinator, now());
   node.hidden = !line;
   if (!line) return;
-  node.className = `runnerbtn coord ${line.tone}`;
-  node.textContent = line.text;
-  node.title = line.title;
+  const count = (STATE.coordinator.report?.needs_you || []).length;
+  el("coord-count").textContent = count || (line.tone ? "!" : "");
+  node.title = line.text + "\n" + line.title;
+  node.setAttribute("aria-label", line.text);
 }
 
 /* Shown while Claude Code deletes unused conversations by its default. */

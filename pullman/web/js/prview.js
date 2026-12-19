@@ -655,6 +655,7 @@ function prByNumber(number) {
 /* The open view lives in the URL hash so a refresh returns to it. `replaceState`
    keeps it out of the back button's history. `under` goes into the page's state. */
 function setViewHash(hash, under = viewsUnder()) {
+  selectBoardTab(hash);
   const url = new URL(location.href);
   url.hash = hash || (REVIEW_ON ? "review" : PULLS_ON ? "pulls" : ISSUES_ON ? "issues" : WORK_ON ? "worktab" : "");
   history.replaceState({ under: under.filter(h => viewId(h) !== viewId(hash)) }, "", url);
@@ -686,6 +687,7 @@ function shownHash() {
    returns to that one. Settings opens over any view and an issue over a pull request. Any
    other view is hidden. */
 function enterView(hash) {
+  BOARD_OPEN++;
   const from = shownHash(), id = viewId(hash);
   // A reload opens the view its hash already names, with nothing shown yet.
   setViewHash(hash, from ? [...viewsUnder(), from] : viewId(location.hash.slice(1)) === id ? viewsUnder() : []);
@@ -796,6 +798,7 @@ async function openPRView(number, kind = "") {
   kind = kind || (pull && (prNeed(pull) || {}).session) || "";
   enterView(`pr=${number}`);
   PRVIEW = String(number);
+  el("prview").classList.remove("boardtool");
   el("prview").hidden = false;
   renderPRView();
   // `?agent=claude` or `?agent=codex` opens the fixture's agent view, for screenshots.

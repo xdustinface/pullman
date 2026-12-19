@@ -24,6 +24,9 @@ function render(force) {
   renderMergeQueue();
   const noRuns = appRuns().length === 0;
   el("runnerbtn").hidden = noRuns;
+  const running = appRuns().filter(run => run.live).length;
+  el("runner-count").textContent = running || "";
+  el("runnerbtn").title = running ? `App runner · ${running} active` : "App runner";
   if (el("pv-runner")) el("pv-runner").hidden = noRuns;
   renderRunner();
   renderPRView();
