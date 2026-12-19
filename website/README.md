@@ -2,7 +2,7 @@
 
 ![Parallel agents. One clear queue.](media/preview.png)
 
-[Watch the 1 min 40 sec demo](media/tour.mp4)
+[Watch the 36-second demo](media/tour.mp4)
 
 In a local checkout, open [index.html](index.html) directly or serve this directory as a static site. The site has no build step. To try it over HTTP from the repository root, run `python3 -m http.server 8080 --bind 127.0.0.1 --directory website`.
 
@@ -12,9 +12,11 @@ For chapter navigation, enable byte-range requests on the server. On hosts witho
 
 ## Updating the tour
 
-The demo follows two tasks through review and merge. Codex paginates search in Rocket (#398 and #412). Claude adds a Load more button in acme-web (#213). Start with the [offline fixture](../pullman/web/index.html) and append `?fixture=1&hosted=1&pin=night` to the local URL. The recording simulates the second repository, agent replies, checks and merges. The standalone fixture includes only Rocket.
+The demo follows two tasks through review and merge. One agent paginates search in Rocket (#398 and #412). Another adds a Load more button in acme-web (#213). The screens come from the [offline fixture](../pullman/web/index.html) with `?fixture=1&hosted=1&pin=night` on the local URL, captured at three times their size so close-ups stay sharp. The second repository, agent replies, checks and merges are simulated. The standalone fixture includes only Rocket.
 
-Use the Pullman palette in night mode. The 4:3 frame keeps the full board at a fixed scale with room for the session and the diff. The instrumental score uses GarageBand sounds at 100 BPM. All instructions appear on screen. Keep the transcript, chapter buttons and duration in `index.html` in sync with the MP4 chapters. Export H.264 with AAC audio and fast start, and use the first task prompt for `media/poster.webp`. Check playback and seeking on desktop and mobile.
+Cut on the beat. The film runs at 120 BPM, so a bar lasts two seconds and every shot starts on one. Aim each camera move at the control or text the title talks about. Render at 60 frames per second in a 4:3 frame and blur only the fast moves. The score mixes GarageBand loops with generated sound effects.
+
+Keep the transcript, chapter buttons and duration in `index.html` in sync with the MP4 chapters. Export H.264 with AAC audio and fast start, and take `media/poster.webp` from the film. Check playback and seeking on desktop and mobile.
 
 ## Artwork
 
