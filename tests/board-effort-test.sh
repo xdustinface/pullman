@@ -114,6 +114,15 @@ same("reasoning_effort" in launching._codex_launch(resume="x"), False, "a resume
 picks = lambda *args: launching._codex_picks(*args, True)
 same([picks("codex:gpt-6-luna", level) for level in (None, "low", "high", "")], [("codex:gpt-6-luna", level) for level in (None, "low", "", "")],
     "a resumed thread takes a level its model has, and goes back to the default for another")
+same([picks("codex:gpt-6-sol", level)[1] for level in (None, "max", "", "x; rm")], [None, "max", "", ""],
+    "a resumed thread on a model the catalog does not list keeps its level")
+line = launching._codex_launch("codex:gpt-6-sol", resume="x", effort="max")
+if "-m gpt-6-sol -c model_reasoning_effort=max" not in line:
+    raise SystemExit("a resumed thread lost its level: " + line)
+same([claude("claude-opus-4-8", level).partition("--effort ")[2] for level in ("max", None, "x; rm")], ["max", "", ""], "a Claude model that is not listed")
+(agents.CODEX_HOME / "models_cache.json").write_text("not json")
+agents.forget()
+same([efforts.listed("codex"), picks("codex:gpt-6-luna", "max")[1]], [None, "max"], "an unreadable catalog")
 print("ok")'
 
 section "the board default"

@@ -3236,7 +3236,7 @@ refused(400, model="x; rm -rf /")
 refused(400, mode={"permission_mode": "yolo"})
 refused(400, mode={"sandbox": "read-only"})
 refused(400, mode="plan")
-efforts.remember_claude([], {name: ["low", "high"] for name in ("opus", "claude-sonnet-5-5")})
+efforts.remember_claude([], {"opus": ["low", "high"], "claude-sonnet-5-5": ["low", "high"], "haiku": []})
 refused(400, effort="higher")
 refused(400, action="rebase", effort="")
 if started() or workflow.claude_id("21", "main"):

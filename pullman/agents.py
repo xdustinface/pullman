@@ -160,7 +160,7 @@ def codex_models() -> list[tuple[str, str]]:
 
 def codex_efforts() -> dict[str, list]:
     """Returns the effort levels the catalog lists, by model value, with Codex's default model's
-    under `codex`."""
+    under `codex`. Empty when the catalog names no model."""
     return _cached("codex_efforts", _read_codex_efforts)
 
 
@@ -172,9 +172,11 @@ def _read_codex_efforts() -> dict[str, list]:
         found[CODEX_PREFIX + model["slug"]] = [
             level.get("effort") for level in listed if isinstance(level, dict)
         ]
+    if not found:
+        return {}
     # The user's own pick in Codex, else the model Codex puts first.
     own = CODEX_PREFIX + str(_codex_config().get("model") or "")
-    return {CODEX: found.get(own, next(iter(found.values()), [])), **found}
+    return {CODEX: found.get(own, next(iter(found.values()))), **found}
 
 
 def _catalog() -> list[dict]:

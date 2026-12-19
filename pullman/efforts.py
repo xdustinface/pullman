@@ -29,16 +29,23 @@ def offered() -> dict[str, list[str]]:
     The empty name is Claude's own default model, and `codex` is Codex's. Claude's models are
     missing until it has answered once on this board.
     """
-    found = dict(_claude().get("efforts", {}))
-    if agents.CODEX in agents.installed():
-        found |= agents.codex_efforts()
-    return {name: kept for name, value in found.items() if (kept := levels(value))}
+    return {name: kept for name, value in _answers().items() if (kept := levels(value))}
+
+
+def listed(model: str | None) -> list[str] | None:
+    """Returns the levels of `model`, or of Claude's default model for None.
+
+    None when the agent has not listed the model, so nothing is known about its levels. An empty
+    list when it listed the model without any.
+    """
+    found, name = _answers(), model or ""
+    return levels(found[name]) if name in found else None
 
 
 def clean(value: object, model: str | None) -> str | None:
     """Returns the level `value` when `model`, or Claude's default model for None, takes it."""
     text = str(value or "").strip().lower()
-    return text if text in offered().get(model or "", ()) else None
+    return text if text in (listed(model) or ()) else None
 
 
 def claude_source() -> list | None:
@@ -49,6 +56,14 @@ def claude_source() -> list | None:
 def remember_claude(source: list, efforts: dict[str, list[str]]) -> None:
     """Keeps what the Claude `source` answered, until another one is installed."""
     write_json(todos.state_dir() / CLAUDE_FILE, {"source": source, "efforts": efforts})
+
+
+def _answers() -> dict[str, object]:
+    """Returns what both agents listed, by the board's name for the model."""
+    found = dict(_claude().get("efforts", {}))
+    if agents.CODEX in agents.installed():
+        found |= agents.codex_efforts()
+    return found
 
 
 def _claude() -> dict:
