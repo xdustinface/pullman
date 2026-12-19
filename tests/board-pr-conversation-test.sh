@@ -805,14 +805,15 @@ renderPRView();
     return el("pv-labels").innerHTML.replace(/<[^>]+>/g, "");
   };
   const commits = [];
-  Object.defineProperty(el("pv-history"), "innerHTML", { get: () => commits.at(-1) || "", set: html => commits.push(html) });
-  PR_HISTORY_HEAD = null;
+  Object.defineProperty(el("pv-commits"), "innerHTML", { get: () => commits.at(-1) || "", set: html => commits.push(html) });
+  resetCommits();
+  PR_TAB = "commits";
   el("pv-conv").innerHTML = "a comment being typed";
   const unread = { ts: null, error: null, data: { ...gh.data, loading: true } };
   console.log("labels", [labels(unread, []), labels({ ...unread, error: "gh is down" }, []),
     labels({}, pulls.map(p => ({ ...p, labels: ["perf"] })))].join(" | "));
   console.log("pane kept", el("pv-conv").innerHTML === "a comment being typed");
-  console.log("commits", commits.slice(0, 3).map(html => /class="ghwait"/.test(html) ? "wait" : html === NO_PULL ? "none" : "list").join(" "));
+  console.log("commits", commits.slice(0, 3).map(html => /class="ghwait"/.test(html) ? "wait" : html.includes(NO_PULL) ? "none" : "list").join(" "));
 })();
 JS
     }

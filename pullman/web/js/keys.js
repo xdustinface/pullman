@@ -44,6 +44,8 @@ const FIXED_KEYS = [
   { keys: "/", label: "Search the pull requests", where: "Pull requests" },
   { keys: "/", label: "Find a work card", where: "Work" },
   { keys: "n  p", label: "Next and previous open thread", where: "Conversation tab" },
+  { keys: "↑ ↓  j  k", label: "Step through the commits", where: "Commits tab" },
+  { keys: "/", label: "Filter the commits", where: "Commits tab" },
   { keys: "1 – 9", label: "Pick an answer to the coordinator's question", where: "Coordinator briefing" },
   { keys: "o", label: "Answer the coordinator's question in your own words", where: "Coordinator briefing" },
   { keys: "← →", label: "Move between the coordinator's questions", where: "Coordinator briefing" },

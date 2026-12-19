@@ -1244,6 +1244,7 @@ function showPRTab(tab) {
     renderPRFiles(true);
     refreshPRFiles(prByNumber(PRVIEW), true);
   }
+  if (tab === "commits") drawCommits();
 }
 
 /* The tab row's selection and counts, redrawn on every poll. */
@@ -1404,7 +1405,7 @@ async function refreshConversation(number, pr, force = false) {
     held.again = held.again || force;
     return;
   }
-  const old = held && ["conversation", "files"].includes(PR_TAB) && !document.hidden && convOld(held);
+  const old = held && ["conversation", "commits", "files"].includes(PR_TAB) && !document.hidden && convOld(held);
   if (held && held.head === head && !old && !force) return;
   const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, opening: held ? held.opening : null, error: null,
     stale: !!held && Date.now() - held.at >= PR_CONV_STALE_MS };
@@ -1441,6 +1442,7 @@ async function refreshConversation(number, pr, force = false) {
     if (wait) wait.innerHTML = "";
     renderPRTabs(prByNumber(number));
     renderPRFiles();
+    drawCommits();
   }
   if (entry.again) refreshConversation(number, prByNumber(number), true);
   showLinkedThread(number);
@@ -2259,17 +2261,18 @@ function renderPRView() {
           <div id="pv-term" class="pvterm"></div>
         </div>
         <div class="pvpane" id="pv-conv" data-pv-pane="conversation" hidden></div>
-        <div class="pvpane" data-pv-pane="commits" hidden><div class="pvnarrow" id="pv-history"></div></div>
+        <div class="pvpane pvcommitspane" id="pv-commits" data-pv-pane="commits" hidden></div>
         <div class="pvpane" id="pv-checks-list" data-pv-pane="checks" hidden></div>
         <div class="pvpane pvfilespane" id="pv-files" data-pv-pane="files" hidden></div>
       </div>`;
     PRVIEW_BUILT = PRVIEW;
+    resetCommits();
     // Wired here because this runs once per pull request.
-    PR_HISTORY_HEAD = null;
     // The strip and the commit chip open their tabs.
     el("pv-checks").onclick = ev => { ev.stopPropagation(); showPRTab("checks"); };
     el("pv-heads").onclick = () => showPRTab("commits");
     wireFilesPane(el("pv-files"));
+    wireCommitsPane(el("pv-commits"));
     wireBacklog();
     const pastToggle = el("pv-past-toggle");
     const past = el("pv-past");
@@ -2297,7 +2300,7 @@ function renderPRView() {
   renderPastSessions();
   renderVitals();
   renderHeads(pr);
-  refreshHistory(pr);
+  refreshCommits(pr);
   refreshConversation(String(PRVIEW), pr);
   refreshPRFiles(pr);
   renderPRFiles();

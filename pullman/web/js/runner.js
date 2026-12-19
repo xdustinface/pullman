@@ -487,7 +487,7 @@ document.addEventListener("keydown", ev => {
     renderMergeQueue();
     return;
   }
-  if (workKey(ev) || textKey(ev) || issueKey(ev) || pullsKey(ev) || threadKey(ev)) {
+  if (workKey(ev) || textKey(ev) || issueKey(ev) || pullsKey(ev) || threadKey(ev) || commitsKey(ev)) {
     ev.preventDefault();
     return;
   }

@@ -6915,41 +6915,212 @@ fi
 git -C "$HREPO" config user.email board@test
 git -C "$HREPO" config user.name board
 git -C "$HREPO" config core.hooksPath "$WORK/nohooks"
-git -C "$HREPO" commit -q --allow-empty -m "trunk"
+# `crates` holds only folders, `docs` holds a file too.
+mkdir -p "$HREPO/crates/rocket-api/src" "$HREPO/crates/rocket_cli" "$HREPO/docs/guide"
+printf 'one\ntwo\n' > "$HREPO/crates/rocket-api/src/lib.rs"
+echo cli > "$HREPO/crates/rocket_cli/main.rs"
+echo index > "$HREPO/docs/index.md"
+echo start > "$HREPO/docs/guide/start.md"
+echo readme > "$HREPO/README.md"
+git -C "$HREPO" add -A
+git -C "$HREPO" commit -q -m "trunk"
 git -C "$HREPO" update-ref refs/remotes/origin/dev HEAD
 git -C "$HREPO" checkout -q -b feat
-git -C "$HREPO" commit -q --allow-empty -m "first"
-git -C "$HREPO" commit -q --allow-empty -m "second"
+printf 'one\n2\nthree\n' > "$HREPO/crates/rocket-api/src/lib.rs"
+echo more >> "$HREPO/docs/guide/start.md"
+echo more >> "$HREPO/README.md"
+git -C "$HREPO" add -A
+git -C "$HREPO" commit -q --author "Ada Lovelace <ada@example.com>" -m "first" \
+    -m "Why it changed, with a	tab." -m "Co-authored-by: Bob <bob@example.com>"
+git -C "$HREPO" mv docs/index.md docs/home.md
+printf '\000\001\377' > "$HREPO/crates/rocket_cli/icon.bin"
+printf 'caf\351\n' > "$HREPO/latin1.txt"
+git -C "$HREPO" add -A
+git -C "$HREPO" commit -q -m "second"
+H_SECOND=$(git -C "$HREPO" rev-parse HEAD)
+# The trunk moves on and is merged in, as GitHub's Update branch does.
+git -C "$HREPO" checkout -q dev
+echo trunk >> "$HREPO/crates/rocket_cli/main.rs"
+git -C "$HREPO" commit -q -am "trunk moves"
+H_TRUNK=$(git -C "$HREPO" rev-parse HEAD)
+git -C "$HREPO" update-ref refs/remotes/origin/dev HEAD
+git -C "$HREPO" checkout -q feat
+git -C "$HREPO" merge -q --no-ff -m "merge the trunk" dev
 H_PUSHED=$(git -C "$HREPO" rev-parse HEAD)
 git -C "$HREPO" commit -q --allow-empty -m "third, not pushed"
 H_LOCAL=$(git -C "$HREPO" rev-parse HEAD)
-if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" <<'PY' 2>&1
+# Paths git quotes, and a message with control bytes that imitates a second commit of the log
+# and a long run of `@` that never closes as an address.
+git -C "$HREPO" checkout -q -b odd
+printf '\000\001' > "$HREPO/q\"b é.bin"
+git -C "$HREPO" mv docs/home.md 'docs/r"1.md'
+git -C "$HREPO" rm -q latin1.txt
+git -C "$HREPO" add -A
+git -C "$HREPO" commit -q -m "odd" \
+    -m "$(printf 'why\036x" onclick="y\037\0371\037Eve\037forged\037\037end')" -m "<$(printf '%030000d' 0 | tr 0 @)"
+H_ODD=$(git -C "$HREPO" rev-parse HEAD)
+if OUT=$(PYTHONPATH="$BOARD" python3 - "$HREPO" "$H_LOCAL" "$H_PUSHED" "$H_SECOND" "$H_TRUNK" "$H_ODD" <<'PY' 2>&1
+import subprocess
 import sys
-from pullman.snapshot import branch_history
+import time
+import types
+from pathlib import Path
 
-repo, local, pushed = sys.argv[1:4]
+from pullman import commits, config, server
+from pullman.commits import area_of, branch_history, commit_files
+
+repo, local, pushed, second, trunk, odd = sys.argv[1:7]
 bad = []
 pull = {"base": "dev", "local_head": {"sha": local}, "remote_head": {"sha": pushed}}
-got = branch_history(repo, pull)
+got = branch_history(repo, pull, project="rocket")
 subjects = [c["subject"] for c in got or []]
-if subjects != ["third, not pushed", "second", "first"]:
-    bad.append(f"listed {subjects}, wanted the branch's own three, newest first, without the trunk")
+if subjects != ["third, not pushed", "merge the trunk", "second", "first"]:
+    bad.append(f"listed {subjects}, wanted the branch's own four, newest first, without the trunk's")
 flags = [c["unpushed"] for c in got or []]
-if flags != [True, False, False]:
+if flags != [True, False, False, False]:
     bad.append(f"unpushed flags were {flags}")
+empty, merge, moved, first = got or [{}] * 4
+if (first.get("author"), first.get("body")) != ("Ada Lovelace", "Why it changed, with a\ttab.\n\nCo-authored-by: Bob"):
+    bad.append(f"the first commit's author and message read {first.get('author')!r} {first.get('body')!r}")
+if "@" in repr(got):
+    bad.append("an email address reached the answer")
+if (first.get("files"), first.get("additions"), first.get("deletions")) != (3, 4, 1):
+    bad.append(f"the first commit counted {first.get('files')} files +{first.get('additions')} -{first.get('deletions')}")
+# `crates` holds only folders, so its folders are the parts, without the repo's name. The
+# part with the most changed lines leads, and a file at the top level has none.
+if first.get("areas") != ["api", "", "docs"]:
+    bad.append(f"the first commit's parts of the code were {first.get('areas')}")
+if sorted(moved.get("paths") or []) != ["crates/rocket_cli/icon.bin", "docs/home.md", "latin1.txt"]:
+    bad.append(f"a rename and a binary file listed {moved.get('paths')}")
+if (moved.get("additions"), moved.get("areas")) != (1, ["", "cli", "docs"]):
+    bad.append(f"a binary file and a rename counted {moved.get('additions')} lines in {moved.get('areas')}")
+if (merge.get("merge"), merge.get("brought"), merge.get("from_base"), merge.get("files")) != (True, 1, True, 0):
+    bad.append(f"the merge read {merge}")
+if (empty.get("merge"), empty.get("files"), empty.get("areas"), empty.get("body")) != (False, 0, [], ""):
+    bad.append(f"an empty commit read {empty}")
+if [area_of(p, {"crates"}, "rocket") for p in ("crates/x.rs", "crates/rocket-/a.rs", "apps/ios/a.swift")] != ["crates", "rocket-", "apps"]:
+    bad.append("a part of the code is named wrongly beside a folder that holds only folders")
 # No worktree: the remote head alone, and nothing can be unpushed.
 remote_only = branch_history(repo, {"base": "dev", "remote_head": {"sha": pushed}})
-if [c["unpushed"] for c in remote_only or []] != [False, False]:
-    bad.append("a remote-only pull request did not list its two pushed commits")
+if [c["unpushed"] for c in remote_only or []] != [False, False, False]:
+    bad.append("a remote-only pull request did not list its three pushed commits")
 # A head this machine never fetched is unreadable, not an empty branch.
 if branch_history(repo, {"base": "dev", "remote_head": {"sha": "f" * 40}}) is not None:
     bad.append("an unknown head read as an empty history")
+# A message cannot pass for another commit.
+odd_pull = {"base": "dev", "local_head": {"sha": odd}}
+began = time.process_time()
+listed = [(c["sha"], c["subject"], c["body"]) for c in branch_history(repo, odd_pull) or []]
+spent = time.process_time() - began
+if len(listed) != 5 or listed[0] != (odd, "odd", 'why\x1ex" onclick="y\x1f\x1f1\x1fEve\x1fforged\x1f\x1fend\n\n<' + "@" * 30000):
+    bad.append(f"a message holding control bytes listed {[(sha, subject, body[:80]) for sha, subject, body in listed]}")
+if spent > 2:
+    bad.append(f"a message with a long run of @ took {spent:.1f} s to read")
+# Nor does a path keep the quotes git puts around it.
+quoted = [(f["path"], f["previous"], f["status"]) for f in commit_files(repo, odd_pull, odd) or []]
+if quoted != [('docs/r"1.md', "docs/home.md", "renamed"), ("latin1.txt", None, "removed"), ('q"b é.bin', None, "added")]:
+    bad.append(f"paths with a double quote read {quoted}")
+
+files = {f["path"]: f for f in commit_files(repo, pull, first["sha"]) or []}
+lib = files.get("crates/rocket-api/src/lib.rs") or {}
+if sorted(files) != ["README.md", "crates/rocket-api/src/lib.rs", "docs/guide/start.md"]:
+    bad.append(f"one commit's files were {sorted(files)}")
+if (lib.get("status"), lib.get("additions"), lib.get("deletions")) != ("modified", 2, 1) or not str(lib.get("patch")).startswith("@@ -1,2 +1,3 @@"):
+    bad.append(f"a changed file read {lib}")
+# Past the commit's total a file keeps its counts and loses its patch.
+total = commits.COMMIT_MAX_CHARS
+commits.COMMIT_MAX_CHARS = len(files["README.md"]["patch"])
+cut = [(f["path"], f["additions"], f["deletions"], f["patch"] is not None) for f in commit_files(repo, pull, first["sha"])]
+commits.COMMIT_MAX_CHARS = total
+if cut != [("README.md", 1, 0, True), ("crates/rocket-api/src/lib.rs", 2, 1, False), ("docs/guide/start.md", 1, 0, False)]:
+    bad.append(f"a commit past the total read {cut}")
+# Past the limit on files, changed lines or bytes read a commit lists its first files without patches.
+# `second` renames a file and adds two, and `odd` removes one too.
+for sha, name, most, listed, patched in (
+    (first["sha"], "COMMIT_FILES_MAX", 3, 3, True),
+    (first["sha"], "COMMIT_FILES_MAX", 2, 2, False),
+    (first["sha"], "COMMIT_LINES_MAX", 5, 3, True),
+    (first["sha"], "COMMIT_LINES_MAX", 4, 3, False),
+    (second, "COMMIT_FILES_MAX", 2, 2, False),
+    (second, "COMMIT_LINES_MAX", 0, 3, False),
+    (odd, "COMMIT_LINES_MAX", 0, 3, False),
+    (first["sha"], "COMMIT_READ_MAX", 10_000, 3, True),
+    (first["sha"], "COMMIT_READ_MAX", 10, 3, False),
+    (second, "COMMIT_READ_MAX", 10, 3, False),
+    (odd, "COMMIT_READ_MAX", 10, 3, False),
+):
+    whole = commit_files(repo, odd_pull, sha) or []
+    wanted = [f if patched else {**f, "patch": None} for f in whole[:listed]]
+    limit = getattr(commits, name)
+    setattr(commits, name, most)
+    cut = commit_files(repo, odd_pull, sha)
+    setattr(commits, name, limit)
+    if len(whole) != 3 or cut != wanted:
+        bad.append(f"commit {sha[:7]} with {name} at {most} read {cut}, wanted {wanted}")
+# The user's git config changes neither the diffs nor the order of the files.
+plain = commit_files(repo, pull, first["sha"]), branch_history(repo, pull, project="rocket")
+order = Path(repo, ".git", "order")
+order.write_text("docs/*\n")
+settings = {"diff.context": "0", "diff.orderFile": str(order)}
+for key, value in settings.items():
+    subprocess.run(["git", "-C", repo, "config", key, value], check=True)
+if (commit_files(repo, pull, first["sha"]), branch_history(repo, pull, project="rocket")) != plain:
+    bad.append("the user's git config changed a commit's diffs or the order of its files")
+for key in settings:
+    subprocess.run(["git", "-C", repo, "config", "--unset", key], check=True)
+files = {f["path"]: f for f in commit_files(repo, pull, second) or []}
+home, icon, text = (files.get(p) or {} for p in ("docs/home.md", "crates/rocket_cli/icon.bin", "latin1.txt"))
+if (home.get("status"), home.get("previous"), home.get("patch")) != ("renamed", "docs/index.md", None):
+    bad.append(f"a renamed file read {home}")
+if (icon.get("status"), icon.get("patch"), icon.get("additions")) != ("added", None, 0):
+    bad.append(f"a binary file read {icon}")
+if text.get("status") != "added" or "caf" not in str(text.get("patch")):
+    bad.append(f"a file that is not UTF-8 read {text}")
+if commit_files(repo, pull, merge["sha"]) != []:
+    bad.append("a merge listed files of its own")
+
+# Only the pull request's own commits are read, and nothing but a full hash reaches git.
+ran = []
+real = commits.run
+commits.run = lambda argv, **kw: ran.append(argv) or real(argv, **kw)
+for refused in (trunk, "f" * 40):
+    if commit_files(repo, pull, refused) is not None:
+        bad.append(f"read {refused[:7]}, which is not one of the pull request's commits")
+if any("show" in argv for argv in ran):
+    bad.append("a commit outside the pull request reached `git show`")
+ran.clear()
+
+def ask(query, known=True, route=server.BoardHandler._pr_commit, toml=b""):
+    answers = []
+    board = types.SimpleNamespace(cfg=config.parse(toml, None, Path(repo)), pull=lambda n: pull if known else None)
+    h = types.SimpleNamespace(server=types.SimpleNamespace(board=board))
+    h._json = lambda status, body: answers.append((int(status), body))
+    h._error = lambda status, msg: answers.append((int(status), msg))
+    route(h, query)
+    return answers[0]
+
+for sha in ("-n1", "--output=x", "HEAD", local[:39], local.upper(), local + ";rm", ""):
+    if ask({"number": ["5"], "sha": [sha]})[0] != 400:
+        bad.append(f"the route took {sha!r} for a hash")
+if ran:
+    bad.append("a malformed hash reached git")
+status, body = ask({"number": ["5"], "sha": [first["sha"]]})
+if status != 200 or [f["path"] for f in body["files"]] != ["README.md", "crates/rocket-api/src/lib.rs", "docs/guide/start.md"]:
+    bad.append(f"the route answered {status} {body}")
+if ask({"number": ["5"], "sha": [trunk]})[0] != 404 or ask({"number": ["9"], "sha": [local]}, known=False)[0] != 404:
+    bad.append("the route read a commit of the trunk, or one of a pull request the board does not hold")
+# The repo's name comes from `[github]`, or else from its folder, here `history`.
+for toml, areas in ((b'[github]\nrepo = "acme/rocket"', ["api", "", "docs"]), (b"", ["rocket-api", "", "docs"])):
+    status, body = ask({"number": ["5"]}, route=server.BoardHandler._pr_commits, toml=toml)
+    if status != 200 or body["limit"] != 100 or [c["sha"] for c in body["commits"]] != [c["sha"] for c in got] or body["commits"][-1]["areas"] != areas:
+        bad.append(f"the list's route answered {status} {body} with the config {toml}")
 if bad:
     sys.exit("; ".join(bad))
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
-    pass "a pull request's history lists its own commits, flags the unpushed one, and says when it cannot read"
+    pass "a pull request's history lists its own commits with who, why and what, and flags the unpushed one"
+    pass "one commit's files are read only for a commit of that pull request"
 else
     fail "branch history: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi

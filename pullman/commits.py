@@ -1,0 +1,401 @@
+"""Reads a pull request's own commits from the local repository."""
+
+from __future__ import annotations
+
+import collections
+import re
+import secrets
+import subprocess
+import threading
+from pathlib import Path
+
+from .providers import run
+from .providers.github import PATCH_MAX_CHARS, diff_path, unquote_path
+
+HISTORY_LIMIT = 100
+# The changed paths listed with one commit, for the page's filter.
+PATHS_MAX = 200
+# The patches sent with one commit, so a vendored dependency tree cannot stall the page.
+COMMIT_MAX_CHARS = 5 * PATCH_MAX_CHARS
+# The files listed with one commit, as many as GitHub lists for a pull request.
+COMMIT_FILES_MAX = 3000
+# The changed lines up to which a commit's patches are read at all.
+COMMIT_LINES_MAX = 100_000
+# The bytes of a commit's patches held in memory, since a few lines can be huge.
+COMMIT_READ_MAX = 4 * COMMIT_MAX_CHARS
+SHA = re.compile(r"[0-9a-f]{40}")
+
+# A commit message can hold any byte except NUL, so the separators cannot be guessable.
+_MARK = secrets.token_hex(8)
+_RECORD, _FIELD = f"\x1e{_MARK}", f"\x1f{_MARK}"
+# The author's name only, never an email address.
+_LOG_FORMAT = f"--format={_RECORD}%H{_FIELD}%P{_FIELD}%ct{_FIELD}%aN{_FIELD}%s{_FIELD}%b{_FIELD}"
+# The user's git config must not change what a diff looks like.
+_PLAIN = [
+    "--no-show-signature",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--diff-algorithm=myers",
+    "--indent-heuristic",
+    "-O/dev/null",
+    "-M",
+]
+_ADDRESS = re.compile(r" ?<[^<>\s@]+@[^<>\s]+>")
+
+
+def _git(root, *args: str, timeout: float = 15.0) -> str | None:
+    """Returns what `git` printed in `root`, or None when it failed."""
+    try:
+        return run(["git", "-C", str(root), *args], timeout=timeout, exact=True)
+    except (RuntimeError, OSError):
+        return None
+
+
+def _ends(pull: dict, remote: str) -> tuple[str | None, str | None]:
+    """Returns the head a pull request's commits are walked from and the base ref they stop at."""
+    tip = (pull.get("local_head") or {}).get("sha") or (pull.get("remote_head") or {}).get("sha")
+    return tip, f"refs/remotes/{remote}/{pull['base']}" if pull.get("base") else None
+
+
+def _own(tip: str, base: str | None) -> list[str]:
+    """Returns the arguments naming the commits from `tip` that are not on `base`."""
+    return ["--end-of-options", tip, *([f"^{base}"] if base else []), "--"]
+
+
+def _log(root, revisions: list[str]) -> str | None:
+    """Returns the log of `revisions` with each commit's changed files, or None when unreadable.
+
+    A merge lists the files settled by hand in it. Git before 2.36 cannot work those out, so
+    there a merge lists none.
+    """
+    for merges in ("remerge", "off"):
+        out = _git(
+            root,
+            "-c",
+            "core.quotePath=false",
+            "log",
+            "-z",
+            f"-n{HISTORY_LIMIT}",
+            "--first-parent",
+            f"--diff-merges={merges}",
+            "--numstat",
+            "--no-notes",
+            "--encoding=UTF-8",
+            *_PLAIN,
+            _LOG_FORMAT,
+            *revisions,
+            timeout=30,
+        )
+        if out is not None:
+            return out
+    return None
+
+
+def _changes(block: str) -> list[tuple[str, int, int]]:
+    """Returns `(path, added, removed)` for each entry of a `--numstat -z` block."""
+    tokens = block.lstrip("\x00\n").split("\x00")
+    changes = []
+    at = 0
+    while at < len(tokens):
+        added, _, rest = tokens[at].partition("\t")
+        removed, tab, path = rest.partition("\t")
+        at += 1
+        if not tab:
+            continue
+        if not path:
+            # A rename names its old and its new path in the two entries after it.
+            path = tokens[at + 1] if at + 1 < len(tokens) else ""
+            at += 2
+        # A binary file counts no lines.
+        changes.append(
+            (path, int(added) if added.isdigit() else 0, int(removed) if removed.isdigit() else 0)
+        )
+    return changes
+
+
+def _folders_only(root, tip: str, tops: set[str]) -> set[str]:
+    """Returns the top-level folders in `tops` that hold nothing but folders at `tip`."""
+    if not tops:
+        return set()
+    listed = _git(
+        root, "ls-tree", "-z", "--end-of-options", tip, "--", *sorted(f"{top}/" for top in tops)
+    )
+    kinds: dict[str, set[str]] = collections.defaultdict(set)
+    for entry in (listed or "").split("\x00"):
+        meta, tab, path = entry.partition("\t")
+        if tab and "/" in path:
+            kinds[path.split("/", 1)[0]].add(meta.split(" ")[1])
+    return {top for top, found in kinds.items() if found == {"tree"}}
+
+
+def area_of(path: str, folders_only: set[str], project: str) -> str:
+    """Returns the part of the code `path` belongs to, or "" for a file at the top level.
+
+    That is the top-level folder, or the folder below it when the top-level one holds only
+    folders. A leading project name is dropped, so `crates/rocket-api` reads `api`.
+    """
+    parts = path.split("/")
+    if len(parts) < 2:
+        return ""
+    name = parts[1] if parts[0] in folders_only and len(parts) > 2 else parts[0]
+    for prefix in (f"{project}-", f"{project}_"):
+        if project and name.startswith(prefix) and len(name) > len(prefix):
+            return name[len(prefix) :]
+    return name
+
+
+def _merged_in(root, parents: list[str], base: str | None) -> tuple[int, bool]:
+    """Returns how many commits a merge brought in, and whether all of them are on `base`."""
+    others = parents[1:]
+    count = _git(root, "rev-list", "--count", "--end-of-options", *others, f"^{parents[0]}", "--")
+    brought = int(count) if count and count.strip().isdigit() else 0
+    if not base or not brought:
+        return brought, False
+    off = _git(
+        root, "rev-list", "--count", "--end-of-options", *others, f"^{parents[0]}", f"^{base}", "--"
+    )
+    return brought, bool(off) and off.strip() == "0"
+
+
+def branch_history(
+    root, pull: dict, remote: str = "origin", project: str = ""
+) -> list[dict] | None:
+    """Returns a pull request's own commits, newest first, or None when the head is unknown.
+
+    Walks the first parents from the local head when there is one, so unpushed commits are
+    listed and flagged, and stops at the base branch's remote ref. A commit merged in from
+    another branch is counted on its merge, not listed. `project` is the repo's name, which
+    `area_of` drops from the parts of the code.
+    """
+    tip, base = _ends(pull, remote)
+    log = _log(root, _own(tip, base)) if tip else None
+    if log is None:
+        return None
+    local = (pull.get("local_head") or {}).get("sha")
+    pushed = (pull.get("remote_head") or {}).get("sha")
+    unpushed: set[str] = set()
+    if local and pushed and local != pushed:
+        # An unfetched remote head yields nothing here rather than flagging every
+        # commit as unpushed.
+        ahead = _git(root, "rev-list", f"^{pushed}", *_own(local, base))
+        unpushed = set((ahead or "").split())
+    read = []
+    for record in log.split(_RECORD)[1:]:
+        fields = record.split(_FIELD)
+        if len(fields) < 7:
+            continue
+        sha, parents, stamp, author, subject = fields[:5]
+        read.append(
+            (
+                sha,
+                parents.split(),
+                stamp,
+                author,
+                subject,
+                _FIELD.join(fields[5:-1]),
+                _changes(fields[-1]),
+            )
+        )
+    tops = {path.split("/", 1)[0] for entry in read for path, _, _ in entry[6] if "/" in path}
+    folders_only = _folders_only(root, tip, tops)
+    commits = []
+    for sha, parents, stamp, author, subject, body, changes in read:
+        merge = len(parents) > 1
+        brought, from_base = _merged_in(root, parents, base) if merge else (0, False)
+        size: collections.Counter[str] = collections.Counter()
+        for path, added, removed in changes:
+            size[area_of(path, folders_only, project)] += added + removed + 1
+        commits.append(
+            {
+                "sha": sha,
+                "subject": subject,
+                "body": _ADDRESS.sub("", body).strip(),
+                "author": author,
+                "ts": float(stamp) if stamp.isdigit() else None,
+                "unpushed": sha in unpushed,
+                "merge": merge,
+                "brought": brought,
+                "from_base": from_base,
+                "files": len(changes),
+                "additions": sum(added for _, added, _ in changes),
+                "deletions": sum(removed for _, _, removed in changes),
+                # The part with the most changed lines first.
+                "areas": [name for name, _ in sorted(size.items(), key=lambda kv: (-kv[1], kv[0]))],
+                "paths": [path for path, _, _ in changes[:PATHS_MAX]],
+            }
+        )
+    return commits
+
+
+def _after(lines: list[str], mark: str) -> str | None:
+    """Returns what follows `mark` on the first line that starts with it."""
+    return next((line[len(mark) :] for line in lines if line.startswith(mark)), None)
+
+
+def _file(section: str) -> dict:
+    """Returns one file of a commit from its section of a raw git diff."""
+    header, found, hunks = section.partition("\n@@ ")
+    lines = header.split("\n")
+    old, new = _after(lines, "--- "), _after(lines, "+++ ")
+    previous, moved = _after(lines, "rename from "), _after(lines, "rename to ")
+    if new is not None:
+        path = diff_path(old if new == "/dev/null" and old else new)
+    elif moved is not None:
+        path = unquote_path(moved)
+    else:
+        # Without hunks only the first line names the file, as `a/<path> b/<path>`.
+        path = diff_path(lines[0][: (len(lines[0]) - 1) // 2])
+    if _after(lines, "new file mode") is not None:
+        status = "added"
+    elif _after(lines, "deleted file mode") is not None:
+        status = "removed"
+    else:
+        status = "renamed" if previous else "modified"
+    patch = "@@ " + hunks.removesuffix("\n") if found else None
+    marks = collections.Counter(line[:1] for line in (patch or "").split("\n"))
+    return {
+        "path": path,
+        "previous": unquote_path(previous) if previous is not None else None,
+        "status": status,
+        "additions": marks["+"],
+        "deletions": marks["-"],
+        "patch": patch if patch is None or len(patch) <= PATCH_MAX_CHARS else None,
+    }
+
+
+def _show_args(sha: str, *options: str) -> list[str]:
+    """Returns the git arguments that show commit `sha` without its message."""
+    return [
+        "-c",
+        "core.quotePath=false",
+        "show",
+        "--format=",
+        *options,
+        "--diff-merges=off",
+        *_PLAIN,
+        "--end-of-options",
+        sha,
+        "--",
+    ]
+
+
+def _show(root, sha: str, *options: str) -> str | None:
+    """Returns what `git show` printed of commit `sha`, or None when it failed."""
+    return _git(root, *_show_args(sha, *options), timeout=30)
+
+
+def _read_patches(root, sha: str) -> bytes | None:
+    """Returns the patches of commit `sha`, or None when git failed.
+
+    Reading stops one byte past `COMMIT_READ_MAX`, so a longer answer means they are too large.
+    """
+    args = _show_args(
+        sha,
+        "--patch",
+        "--no-color",
+        "--submodule=short",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        # Not in `_PLAIN`: `-U3` makes `git log --numstat` print the patches too.
+        "-U3",
+        "--inter-hunk-context=0",
+    )
+    try:
+        proc = subprocess.Popen(  # noqa: S603 - an argv list, never a shell
+            ["git", "-C", str(root), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        )
+    except OSError:
+        return None
+    with proc:
+        timer = threading.Timer(30, proc.kill)
+        timer.start()
+        try:
+            out = proc.stdout.read(COMMIT_READ_MAX + 1)
+            if len(out) > COMMIT_READ_MAX:
+                proc.kill()
+                return out
+            return out if proc.wait() == 0 else None
+        finally:
+            timer.cancel()
+
+
+def _kinds(block: str) -> dict[str, tuple[str, str | None]]:
+    """Returns each path's status and old path from a `--name-status -z` block."""
+    kinds: dict[str, tuple[str, str | None]] = {}
+    tokens = iter(block.lstrip("\x00\n").split("\x00")[:-1])
+    for letter in tokens:
+        path, previous = next(tokens, ""), None
+        if letter.startswith("R"):
+            # A rename names its old path first.
+            path, previous = next(tokens, ""), path
+        status = {"A": "added", "D": "removed", "R": "renamed"}.get(letter[:1], "modified")
+        kinds[path] = status, previous
+    return kinds
+
+
+def _files_without_patches(
+    root, sha: str, changes: list[tuple[str, int, int]]
+) -> list[dict] | None:
+    """Returns the first files of commit `sha` from its `changes`, or None when git failed."""
+    named = _show(root, sha, "-z", "--name-status")
+    if named is None:
+        return None
+    kinds = _kinds(named)
+    files = []
+    for path, added, removed in changes[:COMMIT_FILES_MAX]:
+        status, previous = kinds.get(path, ("modified", None))
+        files.append(
+            {
+                "path": path,
+                "previous": previous,
+                "status": status,
+                "additions": added,
+                "deletions": removed,
+                "patch": None,
+            }
+        )
+    return files
+
+
+def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dict] | None:
+    """Returns the files commit `sha` changed with their patches, or None when it cannot be read.
+
+    Only a commit `branch_history` lists for `pull` is read, so no other object in the
+    repository can be asked for. A merge has no files of its own. A file without a patch is
+    binary, only renamed, too large, or past `COMMIT_MAX_CHARS` for the whole commit. A commit
+    past `COMMIT_FILES_MAX`, `COMMIT_LINES_MAX` or `COMMIT_READ_MAX` lists its first files, all
+    without patches.
+    """
+    tip, base = _ends(pull, remote)
+    if not tip or not SHA.fullmatch(sha):
+        return None
+    own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, base))
+    if own is None or sha not in own.split():
+        return None
+    counts = _show(root, sha, "-z", "--numstat")
+    if counts is None:
+        return None
+    changes = _changes(counts)
+    changed_lines = sum(added + removed for _, added, removed in changes)
+    if len(changes) > COMMIT_FILES_MAX or changed_lines > COMMIT_LINES_MAX:
+        return _files_without_patches(root, sha, changes)
+    raw = _read_patches(root, sha)
+    if raw is None:
+        return None
+    if len(raw) > COMMIT_READ_MAX:
+        return _files_without_patches(root, sha, changes)
+    diff = raw.decode("utf-8", "replace")
+    files = [_file(section) for section in ("\n" + diff).split("\ndiff --git ")[1:]]
+    left = COMMIT_MAX_CHARS
+    for file in files:
+        size = len(file["patch"] or "")
+        if size > left:
+            file["patch"] = None
+        else:
+            left -= size
+    return files
+
+
+def project_name(repo: str | None, root) -> str:
+    """Returns the repo's own name, from `owner/name` or else from its folder."""
+    return (repo or "").rpartition("/")[2] or Path(root).name

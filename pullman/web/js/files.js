@@ -263,24 +263,29 @@ function diffAnchor(rows, line, side) {
   return rows.findIndex(r => r.type !== "hunk" && (left ? r.type !== "add" && r.old === line : r.type !== "del" && r.new === line));
 }
 
-/* One file's diff, with its review threads and the open comment box under their lines. */
-function diffTable(f) {
-  const split = FILES_UI.mode === "split";
-  const span = split ? 4 : 3;
+/* What sits under the rows of file `f`'s diff: its review threads and the open comment box,
+   by the row each belongs to. What has no row in this diff is under null. */
+function fileNotes(f, split) {
   const number = PR_FILES.number;
-  // What sits under each row. What has no row in this diff goes at its end, under null.
   const under = new Map();
   const put = (at, html) => {
     const r = at.old ? null : f.rows[diffAnchor(f.rows, at.line, at.side)] || null;
-    under.set(r, `${under.get(r) || ""}<tr class="pvtrow"><td colspan="${span}">${html}</td></tr>`);
+    under.set(r, `${under.get(r) || ""}<tr class="pvtrow"><td colspan="${split ? 4 : 3}">${html}</td></tr>`);
   };
   for (const t of fileThreads(number, f.path)) put(t, pvThread(t, true));
   const box = openLineBox(number, f.path);
   if (box) put(box, reviewLineBox(box));
-  const after = (...rows) => [...new Set(rows.filter(Boolean))].map(r => under.get(r) || "").join("");
+  return under;
+}
+
+/* One file's diff, side by side with `split`. `notes` is what `fileNotes` gave, drawn under its
+   rows and at the diff's end, with a `+` on each line to comment there. Without it the diff is
+   only read. */
+function diffTable(f, split, notes = null) {
+  const after = (...rows) => (notes ? [...new Set(rows.filter(Boolean))].map(r => notes.get(r) || "").join("") : "");
   const mark = { add: "+", del: "-", ctx: "" };
-  const plus = (r, side) => `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
-    data-side="${side}" title="Comment on this line">+</button>`;
+  const plus = (r, side) => (notes ? `<button class="pvplus" data-pvr="compose" data-path="${esc(f.path)}" data-line="${side === "LEFT" ? r.old : r.new}"
+    data-side="${side}" title="Comment on this line">+</button>` : "");
   const code = (r, side, cls = "") => `<td class="pvc ${r.type}${cls}">${plus(r, side)}<span class="pvmk">${mark[r.type]}</span>${highlightLine(r.text, f.path, r.marks) || " "}</td>`;
   const hunk = (r, span) => `<tr class="pvhunk"><td class="pvn"></td><td class="pvc" colspan="${span}">`
     + `<span class="pvhh">${esc(r.text.replace(/ @@ .*$/, " @@"))}</span> ${esc(r.context || "")}</td></tr>`;
@@ -298,7 +303,7 @@ function diffTable(f) {
         : `<tr class="pvline"><td class="pvn ${r.type}">${r.old ?? ""}</td><td class="pvn ${r.type}">${r.new ?? ""}</td>${code(r, r.type === "del" ? "LEFT" : "RIGHT")}</tr>${after(r)}`;
     }
   }
-  body += under.get(null) || "";
+  body += (notes && notes.get(null)) || "";
   const cols = split ? `<col class="n"><col><col class="n"><col>` : `<col class="n"><col class="n"><col>`;
   return `<table class="pvdiff ${split ? "split" : "unified"}"><colgroup>${cols}</colgroup><tbody>${body}</tbody></table>`;
 }
@@ -310,24 +315,30 @@ function fileTalk(f, cls = "") {
 }
 const fileMatches = f => !FILES_UI.filter.trim() || f.path.toLowerCase().includes(FILES_UI.filter.trim().toLowerCase());
 
+/* A file's path with its folders dimmed, and the path it was renamed from. */
+function filePath(f) {
+  const dir = f.path.slice(0, f.path.lastIndexOf("/") + 1);
+  return `<span class="pvfpath" title="${esc(f.path)}"><span>${esc(dir)}</span>${esc(f.path.slice(dir.length))}</span>`
+    + (f.previous ? `<span class="t-faint" title="Renamed from ${esc(f.previous)}">← ${esc(f.previous)}</span>` : "");
+}
+
 function fileCard(f) {
   const folded = FILES_UI.fold.has(f.path);
-  const dir = f.path.includes("/") ? f.path.slice(0, f.path.lastIndexOf("/") + 1) : "";
-  const moved = f.previous ? `<span class="t-faint" title="Renamed from ${esc(f.previous)}">← ${esc(f.previous)}</span>` : "";
   const pr = prByNumber(PRVIEW);
   const page = pr && safeHref(pr.url) ? `${pr.url}/files` : "";
   let body = "";
   if (!folded) {
+    const split = FILES_UI.mode === "split";
     body = !f.rows
       ? `<div class="pvfnote">${f.status === "renamed" && !f.additions && !f.deletions ? "Renamed without changes."
         : `GitHub shows no diff for this file. It is binary or too large.`} ${extLink(page, "", "Open it on GitHub ↗")}</div>${loneComments(PR_FILES.number, f.path)}`
       : bigDiff(f) && !FILES_UI.shown.has(f.path)
         ? `<div class="pvfnote">A large diff${f.rows.length > FILES_BIG ? ` of ${f.rows.length} lines` : ""}. <button class="rbtn tiny" data-pvf="show" data-path="${esc(f.path)}">Show it</button></div>`
-        : diffTable(f);
+        : diffTable(f, split, fileNotes(f, split));
   }
   return `<section class="pvfile${folded ? " folded" : ""}" data-file="${esc(f.path)}"${fileMatches(f) ? "" : " hidden"}>
     <header class="pvfh"><button class="pvfold" data-pvf="fold" data-path="${esc(f.path)}" title="${folded ? "Show" : "Hide"} the diff">${pvIcon(FILE_ICONS.chev)}</button>
-      <span class="pvfpath" title="${esc(f.path)}"><span>${esc(dir)}</span>${esc(f.path.slice(dir.length))}</span>${moved}
+      ${filePath(f)}
       ${diffStat(f)}${diffBlocks(f)}<span class="sp"></span>${fileTalk(f, "big")}
       <label class="pvviewed"><input type="checkbox" data-pvf="viewed" data-path="${esc(f.path)}"${f.viewed ? " checked" : ""}>Viewed</label></header>
     ${body}</section>`;
