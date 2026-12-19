@@ -39,6 +39,7 @@ from .providers import UnreadableState
 
 MODEL = agents.NEON
 NEON = re.compile(r"gemini[ -](?:4[ -])?neon", re.IGNORECASE)
+SESSION_ID = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 ONCE = {"allow_once": "accept", "reject_once": "decline"}
 SIGN_IN = "Please sign in to Antigravity and try again."
 DISCONNECTED = "Antigravity disconnected"
@@ -167,7 +168,7 @@ class AntigravityDriver(Emitter):
         args = {"cwd": str(cwd), "mcpServers": []}
         if conversation:
             caps = info.get("agentCapabilities", {}).get("sessionCapabilities", {})
-            if "resume" not in caps or not conversation.startswith(agents.ANTIGRAVITY_PREFIX):
+            if "resume" not in caps:
                 raise AgentError("Antigravity cannot resume this conversation")
             sid = conversation[len(agents.ANTIGRAVITY_PREFIX) :]
             result = self._setup("session/resume", sessionId=sid, **args)
@@ -176,8 +177,8 @@ class AntigravityDriver(Emitter):
         else:
             result = self._setup("session/new", **args)
             sid = result.get("sessionId")
-        if not isinstance(sid, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", sid):
-            raise AgentError("Invalid Antigravity conversation id")
+            if not isinstance(sid, str) or not SESSION_ID.fullmatch(sid):
+                raise AgentError("Invalid Antigravity conversation id")
         self._sid = sid
         field, value = neon_option(result)
         if field.get("currentValue") != value:
@@ -193,6 +194,11 @@ class AntigravityDriver(Emitter):
     def open(self, cwd: Path, conversation=None, model=None, mode=None) -> str:
         if model not in (None, MODEL) or mode:
             raise AgentError("Choose Gemini Neon with Antigravity's own permission settings")
+        if conversation and not (
+            conversation.startswith(agents.ANTIGRAVITY_PREFIX)
+            and SESSION_ID.fullmatch(conversation[len(agents.ANTIGRAVITY_PREFIX) :])
+        ):
+            raise AgentError("Invalid Antigravity conversation id")
         if self.env is None:
             try:
                 account = accounts.current(self.agent)

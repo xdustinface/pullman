@@ -40,6 +40,15 @@ for case, reason in [("missing", "Neon"), ("refused", "Neon"), ("auth", "sign in
     finally:
         d.stop()
 
+for conversation in ("conv-17", "antigravity:", "antigravity:conv 17"):
+    d = make("resume")
+    try:
+        d.open(home, conversation)
+        raise AssertionError("opened a bad conversation id")
+    except AgentError as exc:
+        assert str(exc) == "Invalid Antigravity conversation id", exc
+    assert d._proc is None
+
 for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid"):
     case = "cancel" if name == "interrupt" else name
     d = make(case, name)
