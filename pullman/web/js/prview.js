@@ -1239,8 +1239,8 @@ const PR_CONV_EVERY_MS = 5000;
 const PR_CONV_RETRY_MS = 60000;
 const PR_CONV_STALE_MS = 120000;
 const convOld = held => Date.now() - held.at >= (held.error ? PR_CONV_RETRY_MS : PR_CONV_EVERY_MS);
-// Longer than the server takes to be cut off by GitHub after 10 seconds and to give `gh` 30 more,
-// so its own error arrives first.
+// Longer than the server needs at worst, so its own error arrives first: three change checks of
+// 3 seconds each, a read GitHub cuts off after 10 seconds, and 30 more for `gh` to try again.
 const PR_CONV_TIMEOUT_MS = 50000;
 // What the reader unfolded: review rounds by their review's id, and threads by their own.
 const PR_CONV_OPEN = new Set();

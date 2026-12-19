@@ -197,6 +197,8 @@ REVIEW_EVENTS = ("COMMENT", "APPROVE", "REQUEST_CHANGES")
 CONVERSATION_TTL_SECONDS = 60
 # How often GitHub is asked whether a conversation that is still held changed.
 CONVERSATION_CHECK_SECONDS = 4
+# Short, since the page waits for a conversation's checks and its full read together.
+CONVERSATION_CHECK_TIMEOUT_SECONDS = 3
 # How far this machine's clock may be from GitHub's.
 CLOCK_SLACK_SECONDS = 5
 # GitHub's largest page of comments.
@@ -450,7 +452,9 @@ class ConversationWatch:
         # Kept only once every path answered, so a failure does not lose a change.
         etags = dict(self._etags.get(number, {}))
         first = not etags
-        changed, issue = conditional(etags, f"repos/{self.repo}/issues/{number}")
+        changed, issue = conditional(
+            etags, f"repos/{self.repo}/issues/{number}", CONVERSATION_CHECK_TIMEOUT_SECONDS
+        )
         if first:
             updated = parse_ts(issue.get("updated_at")) or 0.0
             changed = updated > read_at - CLOCK_SLACK_SECONDS
@@ -461,7 +465,10 @@ class ConversationWatch:
             newest = f"sort=updated&direction=desc&per_page={COMMENTS_PAGE}"
             paths.append(f"pulls/{number}/comments?{newest}")
         for path in paths:
-            changed = conditional(etags, f"repos/{self.repo}/{path}")[0] or changed
+            moved, _ = conditional(
+                etags, f"repos/{self.repo}/{path}", CONVERSATION_CHECK_TIMEOUT_SECONDS
+            )
+            changed = moved or changed
         self._etags[number] = etags
         return changed
 
@@ -1574,7 +1581,9 @@ def reactions(node: dict) -> list[dict]:
     return out
 
 
-def conditional(etags: dict[str, tuple[str, object]], path: str) -> tuple[bool, object]:
+def conditional(
+    etags: dict[str, tuple[str, object]], path: str, timeout: float = 30
+) -> tuple[bool, object]:
     """Returns whether REST `path` changed since it was last read, and its body.
 
     `etags` holds each path's last ETag and body. GitHub's "not modified" answer is free. The
@@ -1583,7 +1592,7 @@ def conditional(etags: dict[str, tuple[str, object]], path: str) -> tuple[bool, 
     held = etags.get(path)
     header = ["-H", f"If-None-Match: {held[0]}"] if held else []
     # `gh` exits 1 on a 304, so the answer is read from its status line.
-    raw = run(["gh", "api", "-i", *header, path], timeout=30, check=False)
+    raw = run(["gh", "api", "-i", *header, path], timeout=timeout, check=False)
     parts = HEADER_END.split(raw, maxsplit=1)
     lines = parts[0].splitlines()
     status = lines[0].split()[1] if lines and len(lines[0].split()) > 1 else ""

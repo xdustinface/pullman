@@ -138,11 +138,12 @@ g.conversation("7", "h2")
 print("aged", len(calls))
 
 # Once held a while, GitHub is asked for free whether it changed before it is read in full.
-rest, conditions = {}, []
+rest, conditions, limits = {}, [], set()
 def rest_or_graphql(argv, timeout=None, stdin=None, check=True):
     if argv[2] != "-i":
         return fake(argv)
     conditions.append(argv[-1])
+    limits.add(timeout)
     tag, body = rest[next(end for end in rest if argv[-1].split("?")[0].endswith(end))]
     if body is None:
         return "HTTP/2.0 500 Oops\n\n"
@@ -166,6 +167,7 @@ print("just read", *look(read_ago=1))
 print("just asked", *look(asked_ago=1))
 print("unchanged", *look(), conditions)
 print("unchanged again", *look())
+print("check limits", limits)
 for end, body in (("issues/7", {**quiet, "comments": 250}), ("issues/7/comments", [{"id": 1}]), ("pulls/7/comments", [{"id": 2}])):
     rest[end] = (f'"{end}"', body)
     print("changed", end, *look(), *look())
@@ -285,6 +287,7 @@ for want in "just read 0 0|one read moments ago stands without asking GitHub" \
     "just asked 0 0|and so does one just asked about" \
     "unchanged 0 3 ['repos/o/r/issues/7', 'repos/o/r/issues/7/comments?per_page=100&page=1', 'repos/o/r/pulls/7/comments?sort=updated&direction=desc&per_page=100']|a held one is checked with three free reads, and stands" \
     "unchanged again 0 3|for as long as nothing changes" \
+    "check limits {3}|each check gives up early enough for the full read to finish in time" \
     "changed issues/7 2 3 0 3|a change to the pull request has it read in full once" \
     "changed issues/7/comments 2 3 0 3|so does one to a comment, such as a reaction" \
     "changed pulls/7/comments 2 3 0 3|and one to a comment on a line" \
