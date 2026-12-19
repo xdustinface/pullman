@@ -455,7 +455,8 @@ agentEvents = list => { draws++; drawEvents(list); };
   const under = PRVIEW;
   answer = { ok: true, status: 200, body: { ok: true, view: "agent", session: ask, agent: "claude" } };
   await openQuickAsk();
-  const quick = QUICK_ASK, stream = streams.at(-1);
+  const quick = QUICK_ASK;
+  let stream = streams.at(-1);
   check("the popup opens the question log without navigating", dialog.open && PRVIEW === under
     && posts.at(-1)[1].question_log && stream.url.includes("session=" + ask), posts.at(-1));
   const q = E("message", { role: "user", item: "question", turn: "turn", text: "My question" });
@@ -463,6 +464,15 @@ agentEvents = list => { draws++; drawEvents(list); };
     E("turn.end", { turn: "turn", status: "completed" }));
   await later(60);
   check("overlapping history appears once in Quick Ask", quick.rows.length === 1 && quick.rows[0].answer === "My answer", quick.rows);
+  const held = quick.events.at(-1), count = streams.length;
+  pauseSessionStream();
+  check("a page out of sight closes the popup's stream", stream.readyState === 2 && dialog.open, stream.readyState);
+  resumeSessionStream();
+  stream = streams.at(-1);
+  deliver(stream, held);
+  await later(60);
+  check("the popup resumes from its last event without repeating a question", streams.length === count + 1
+    && stream.url === `/api/agent?session=${ask}&after=${held.seq}` && quick.rows.length === 1, [stream.url, quick.rows]);
   quick.field.value = "One more";
   quick.field.oninput();
   answer = { ok: false, status: 409, body: { error: "Refused" } };

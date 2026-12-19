@@ -282,34 +282,44 @@ async function openQuickAsk() {
       pane.update(agentFold(ASK_FIXTURE));
       return;
     }
-    const events = [];
-    const stream = pane.stream = new EventSource(`${API}agent?session=${encodeURIComponent(info.session)}`);
-    const draw = () => {
-      pane.batch = null;
-      if (QUICK_ASK === pane) pane.update(agentFold(events));
-    };
-    stream.onmessage = ev => {
-      if (QUICK_ASK !== pane) return;
-      let event;
-      try { event = JSON.parse(ev.data); } catch { return; }
-      if (event.seq > (events.at(-1)?.seq || 0)) events.push(event);
-      if (!pane.loading && !pane.batch) pane.batch = setTimeout(draw, 30);
-    };
-    stream.addEventListener("ready", () => {
-      if (QUICK_ASK !== pane) return;
-      pane.loading = false;
-      pane.error = "";
-      draw();
-    });
-    stream.onerror = () => {
-      if (QUICK_ASK !== pane) return;
-      pane.loading = true;
-      pane.error = stream.readyState === EventSource.CLOSED ? "Ask disconnected. Reopen to retry." : "Reconnecting…";
-      pane.update(pane.model);
-    };
+    pane.session = info.session;
+    pane.events = [];
+    followQuickAsk(pane);
   } catch (err) {
     if (QUICK_ASK !== pane) return;
     pane.unavailable = err.message;
     pane.update(pane.model);
   }
+}
+
+/* Follows Ask for the popup from the last event it holds, so a paused stream resumes where it stopped. */
+function followQuickAsk(pane) {
+  if (streamsPaused()) return;
+  const { events } = pane;
+  const stream = pane.stream = new EventSource(
+    `${API}agent?session=${encodeURIComponent(pane.session)}&after=${events.at(-1)?.seq || 0}`);
+  const current = () => QUICK_ASK === pane && pane.stream === stream;
+  const draw = () => {
+    pane.batch = null;
+    if (QUICK_ASK === pane) pane.update(agentFold(events));
+  };
+  stream.onmessage = ev => {
+    if (!current()) return;
+    let event;
+    try { event = JSON.parse(ev.data); } catch { return; }
+    if (event.seq > (events.at(-1)?.seq || 0)) events.push(event);
+    if (!pane.loading && !pane.batch) pane.batch = setTimeout(draw, 30);
+  };
+  stream.addEventListener("ready", () => {
+    if (!current()) return;
+    pane.loading = false;
+    pane.error = "";
+    draw();
+  });
+  stream.onerror = () => {
+    if (!current()) return;
+    pane.loading = true;
+    pane.error = stream.readyState === EventSource.CLOSED ? "Ask disconnected. Reopen to retry." : "Reconnecting…";
+    pane.update(pane.model);
+  };
 }
