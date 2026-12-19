@@ -143,6 +143,8 @@ AAA = 7.0
 SMALL = 6.9
 # The least two statuses may differ in every palette.
 STATUS_APART = 8.0
+# The least a warning may differ from the accent, where only the colour tells two states apart.
+WARN_APART = 6.0
 # The least any two tones may differ in the colour-blind safe palette, for every reader.
 BLIND_APART = 5.0
 # The least two status cards may differ, in a palette that sets its own washes.
@@ -278,6 +280,8 @@ for name in PALETTES:
         print(("ok   " if shown >= SELECTION else "FAIL ") + f"{name} {theme}: a terminal selection shows, {shown:.2f}:1")
         gap = apart(c["run"], c["ok"])
         print(("ok   " if gap >= RUN else "FAIL ") + f"{name} {theme}: an agent at work does not look ready, {gap:.1f} apart")
+        gap = apart(c["warn"], c["accent"])
+        print(("ok   " if gap >= WARN_APART else "FAIL ") + f"{name} {theme}: a warning does not look like the accent, {gap:.1f} apart")
         near, pair = closest({tone: c[tone] for tone in STATUSES})
         print(("ok   " if near >= STATUS_APART else "FAIL ") + f"{name} {theme}: statuses look different, the closest {pair} at {near:.1f}")
         if name == "contrast":
