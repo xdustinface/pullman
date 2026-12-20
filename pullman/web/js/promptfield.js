@@ -503,7 +503,7 @@ class PromptField extends HTMLElement {
   /* Takes the files of a drop or a paste. Each shows at once, at the caret, and then goes to
      the board. */
   async attach(dt, pasted) {
-    // A restricted chat can only read uploads. A local Finder path grants it no access.
+    // Chat attachments must be board uploads. A Finder path alone stays text.
     const uploads = this.hasAttribute("data-upload-only");
     const named = uriListPaths(dt);
     // Prefer the bytes for Chat. A drag with just a URL can still insert the path

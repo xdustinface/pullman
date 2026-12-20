@@ -50,7 +50,7 @@ def clipboard_files(*, store: bool = False, include_image: bool = True) -> list[
     if files:
         if not store:
             return files
-        # Chat can read only board uploads. Copy from the system pasteboard,
+        # Chat attachments must be board uploads. Copy from the system pasteboard,
         # never from a path supplied by the page.
         return _store_clipboard_files(files)
     if image is None:
