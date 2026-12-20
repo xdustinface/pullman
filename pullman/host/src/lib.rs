@@ -65,9 +65,18 @@ pub struct Started {
     host: Arc<Host>,
 }
 
+/// Whether the downloaded app can open the host or needs to run setup first.
+pub fn has_boards() -> Result<bool, String> {
+    Ok(!boards::scan(&state_root(&home()?)).is_empty())
+}
+
 /// Claims the host's lock and binds its port, or finds the host that already runs.
 /// `port` is the one asked for, else 8699, else any free one. `python` starts a stopped board.
-pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
+pub async fn claim(
+    port: Option<u16>,
+    python: String,
+    bundled: Option<PathBuf>,
+) -> Result<Claim, String> {
     let home = home()?;
     let state_root = state_root(&home);
     let dir = state_root.join(HOST_DIR);
@@ -89,6 +98,7 @@ pub async fn claim(port: Option<u16>, python: String) -> Result<Claim, String> {
         secrets,
         client: Client::builder(TokioExecutor::new()).build_http(),
         python,
+        bundled,
         logs: dir,
         started: Mutex::new(HashMap::new()),
     });

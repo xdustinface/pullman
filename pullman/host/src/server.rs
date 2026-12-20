@@ -40,6 +40,8 @@ pub(crate) struct Host {
     pub(crate) secrets: Secrets,
     pub(crate) client: Upstream,
     pub(crate) python: String,
+    /// Published apps start stopped boards on the installed version.
+    pub(crate) bundled: Option<PathBuf>,
     /// Where a started board's output goes.
     pub(crate) logs: PathBuf,
     /// When the host last started each board.
@@ -573,6 +575,7 @@ fn start(host: &Host, board: &Board) -> Result<(), String> {
     boards::start(
         board,
         &host.python,
+        host.bundled.as_deref(),
         &host.logs.join(format!("{}.log", board.name)),
     )?;
     started.insert(board.name.clone(), Instant::now());

@@ -5,9 +5,13 @@
 //! The server lives exactly as long as the app. A host build instead runs one
 //! host for every repo in-process, see `host`.
 
+#[cfg(feature = "distribution")]
+mod distribution;
 mod host;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(feature = "distribution")]
+mod updates;
 
 use std::env;
 use std::io::{self, Read, Write};
@@ -44,8 +48,10 @@ const LINK_SCHEMES: [&str; 4] = ["http", "https", "mailto", "file"];
 /// How much of the server's stderr is kept to explain its death once it is up.
 const TAIL: usize = 8 * 1024;
 
+#[cfg(not(feature = "distribution"))]
 const NOT_CONFIGURED: &str = "This build is missing its repo root, its Pullman clone or its Python \
     interpreter. Rebuild it with `pullman/shell/tauri/build.sh <repo>`.";
+#[cfg(not(feature = "distribution"))]
 const HOST_NOT_CONFIGURED: &str = "This build is missing its Python interpreter. Rebuild it with \
     `pullman app build --host`.";
 
@@ -56,6 +62,7 @@ const SYSBAR_BUTTONS: LogicalPosition = LogicalPosition { x: 16.0, y: 21.0 };
 /// What `build.sh` bakes in at compile time. A double-clicked app gets no
 /// arguments, no useful working directory and launchd's bare `PATH`, which hides
 /// a modern Python and the `zmx`, `gh` and `just` the board shells out to.
+#[cfg(not(feature = "distribution"))]
 struct Baked {
     repo_root: &'static str,
     home: &'static str,
@@ -63,6 +70,7 @@ struct Baked {
     path: Option<&'static str>,
 }
 
+#[cfg(not(feature = "distribution"))]
 fn baked() -> Option<Baked> {
     Some(Baked {
         repo_root: set(option_env!("PULLMAN_SHELL_REPO_ROOT"))?,
@@ -78,7 +86,7 @@ fn set(value: Option<&'static str>) -> Option<&'static str> {
 
 /// Whether this is the one app for every repo, which runs the host rather than one board.
 fn host_build() -> bool {
-    option_env!("PULLMAN_SHELL_HOST") == Some("1")
+    cfg!(feature = "distribution") || option_env!("PULLMAN_SHELL_HOST") == Some("1")
 }
 
 /// The board server child process, owned by this app.
@@ -96,23 +104,31 @@ impl Server {
     /// app dies in a way no quit path sees, such as `SIGKILL` or a crash, the
     /// kernel closes it, and `--exit-with-parent` makes the server stop on that
     /// end-of-file instead of keeping its port and state directory.
+    #[cfg(not(feature = "distribution"))]
     fn start(&self, app: &AppHandle) -> Result<(), String> {
         let baked = baked().ok_or(NOT_CONFIGURED)?;
         // The interpreter runs directly rather than through `env`, so the pid
         // held here is the server's own and a signal reaches it.
         let mut command = Command::new(baked.python);
-        command
-            .arg(baked.home)
-            .args(["--no-open", "--port", "0", "--exit-with-parent"])
-            .current_dir(baked.repo_root)
-            .stdin(Stdio::piped())
-            .stderr(Stdio::piped());
+        command.arg(baked.home).current_dir(baked.repo_root);
         if let Some(path) = baked.path {
             command.env("PATH", path);
         }
+        self.launch(app, command)
+    }
+
+    fn launch(&self, app: &AppHandle, mut command: Command) -> Result<(), String> {
         let mut child = command
+            .args(["--no-open", "--port", "0", "--exit-with-parent"])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
-            .map_err(|err| format!("{} could not be started: {err}", baked.python))?;
+            .map_err(|err| {
+                format!(
+                    "{} could not be started: {err}",
+                    command.get_program().to_string_lossy()
+                )
+            })?;
         let stderr = child.stderr.take().expect("stderr is piped");
         *self.child.lock().unwrap() = Some(child);
         let app = app.clone();
@@ -405,6 +421,8 @@ fn trap_termination_signals(app: AppHandle) -> io::Result<()> {
 }
 
 fn main() {
+    #[cfg(feature = "distribution")]
+    distribution::tool_path().expect("the desktop tool path");
     // Opt-in at build time: WebKitGTK's DMA-BUF renderer leaves the window blank
     // on some NVIDIA drivers.
     #[cfg(target_os = "linux")]
@@ -441,6 +459,8 @@ fn main() {
             host::show_repo,
             host::popped_repos
         ]);
+    #[cfg(feature = "distribution")]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     #[cfg(target_os = "macos")]
     let builder = builder
         .menu(macos::menu)
@@ -454,9 +474,14 @@ fn main() {
             macos::watch_quit(app.handle().clone());
             #[cfg(target_os = "macos")]
             macos::stay_awake();
+            #[cfg(feature = "distribution")]
+            if let Err(err) = distribution::start(app.handle()) {
+                fatal(app.handle(), "Pullman could not start", &err.to_string());
+            }
+            #[cfg(not(feature = "distribution"))]
             if host_build() {
                 match set(option_env!("PULLMAN_SHELL_PYTHON")) {
-                    Some(python) => host::start(app.handle(), python),
+                    Some(python) => host::start(app.handle(), python.into(), None),
                     None => fatal(app.handle(), "Pullman could not start", HOST_NOT_CONFIGURED),
                 }
             } else if let Err(err) = app.state::<Server>().start(app.handle()) {

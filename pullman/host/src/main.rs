@@ -59,7 +59,7 @@ fn open(url: &str) {
 async fn run() -> Result<(), String> {
     let args = parse_args(env::args().skip(1))?;
     let python = env::var("PULLMAN_PYTHON").unwrap_or_else(|_| "python3".to_string());
-    let started = match claim(args.port, python).await? {
+    let started = match claim(args.port, python, None).await? {
         Claim::Serving(started) => started,
         Claim::Elsewhere(url) => {
             eprintln!("pullman-host: already serving every board at {url}");

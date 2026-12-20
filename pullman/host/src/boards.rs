@@ -215,8 +215,16 @@ pub(crate) fn parse_url(url: &str) -> Option<Live> {
 
 /// Starts a stopped board from its checkout, with its output in `log`.
 /// It runs in a process group of its own, so it outlives the host.
-pub(crate) fn start(board: &Board, python: &str, log: &Path) -> Result<(), String> {
-    let (Some(root), Some(home)) = (&board.root, &board.home) else {
+pub(crate) fn start(
+    board: &Board,
+    python: &str,
+    bundled: Option<&Path>,
+    log: &Path,
+) -> Result<(), String> {
+    let (Some(root), Some(home)) = (
+        &board.root,
+        bundled.or_else(|| board.home.as_deref().map(Path::new)),
+    ) else {
         return Err(format!(
             "the {} board never said where its checkout and Pullman are",
             board.name
@@ -225,7 +233,7 @@ pub(crate) fn start(board: &Board, python: &str, log: &Path) -> Result<(), Strin
     let out = File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
     Command::new(python)
-        .arg(PathBuf::from(home))
+        .arg(home)
         .arg("--no-open")
         .current_dir(root)
         .stdin(Stdio::null())
@@ -429,7 +437,7 @@ mod tests {
         };
         let log = temp("start").join("rocket.log");
         assert!(
-            start(&board, "python3", &log)
+            start(&board, "python3", None, &log)
                 .unwrap_err()
                 .contains("never said")
         );

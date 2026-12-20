@@ -52,10 +52,10 @@ pub(crate) struct Pages {
 }
 
 /// Claims the host and serves it on the app's runtime, or shows the host that already runs.
-pub(crate) fn start(app: &AppHandle, python: &'static str) {
+pub(crate) fn start(app: &AppHandle, python: String, home: Option<std::path::PathBuf>) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let shown = match claim(None, python.to_string()).await {
+        let shown = match claim(None, python, home).await {
             Ok(Claim::Serving(started)) => match show(&app, &started.url) {
                 Ok(()) => {
                     app.state::<Closing>().hold(started.closer());
@@ -346,7 +346,7 @@ read -r code
                 format!("{}:/bin:/usr/bin", home.join("bin").display()),
             );
         }
-        let claimed = tauri::async_runtime::block_on(claim(Some(0), "python3".to_string()));
+        let claimed = tauri::async_runtime::block_on(claim(Some(0), "python3".to_string(), None));
         let Ok(Claim::Serving(started)) = claimed else {
             panic!("the host did not start");
         };
