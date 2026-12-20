@@ -851,8 +851,25 @@ heard = []
 driver.listener = heard.append
 driver.detach()
 heard.clear()
-driver = ClaudeDriver.reattach("rocket-cl-1", **fake("turn"))
 pid = driver._info["pid"]
+made = []
+class Kept(ClaudeDriver):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        made.append(self)
+meta = agent_driver.load_meta("rocket-cl-1")
+agent_driver.save_meta("rocket-cl-1", {**meta, "effort": "high"})
+try:
+    Kept.reattach("rocket-cl-1", **fake("turn"))
+except AgentError as exc:
+    if "no effort level" not in str(exc) or made[0]._info.get("pid") != pid or made[0]._sock is not None:
+        raise SystemExit("a refused reattach kept its connection: " + repr((str(exc), made[0]._info, made[0]._sock)))
+else:
+    raise SystemExit("reattached at a level the host refuses")
+agent_driver.save_meta("rocket-cl-1", meta)
+driver = ClaudeDriver.reattach("rocket-cl-1", **fake("turn"))
+if driver._info["pid"] != pid:
+    raise SystemExit("a refused reattach ended the host " + repr((pid, driver._info["pid"])))
 driver.stop()
 if driver.state() != "exited" or of(driver, "state")[-1]["state"] != "exited" or not gone("rocket-cl-1", pid):
     raise SystemExit("stop left " + driver.state() + " with the host " + str(pid))

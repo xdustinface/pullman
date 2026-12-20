@@ -1504,7 +1504,12 @@ class ClaudeDriver:
             raise AgentError(f"{session} holds no Claude conversation to reattach to")
         driver = cls(session, **kwargs)
         picks = (meta.get("model"), meta.get("mode"), meta.get("effort"))
-        driver.open(Path(meta["cwd"]), meta["conversation"], *picks)
+        try:
+            driver.open(Path(meta["cwd"]), meta["conversation"], *picks)
+        except AgentError:
+            # The caller never receives this driver, so its connection would outlive the board.
+            driver.detach()
+            raise
         return driver
 
     # -- the contract ---------------------------------------------------------
