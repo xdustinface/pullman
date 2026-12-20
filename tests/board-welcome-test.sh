@@ -210,6 +210,12 @@ data = {
     repo("acme/d", { sessions: 3 }), repo("acme/e", { here: true }), repo("acme/f"),
   ] },
 };
+assert(githubScreen().includes("beyond the repositories"), "existing CLI access needs explaining too");
+data.github = { state: "out" };
+assert(githubScreen().includes("private repositories"), "explain CLI permissions before login");
+data.github = { state: "waiting", code: "AB12-CD34", url: "https://github.com/login/device" };
+assert(githubScreen().includes("Existing access"), "identify the CLI's previous grants");
+data.github = { state: "ok", login: "sam" };
 const names = () => [...picked].map(short).sort().join("");
 prepick();
 assert.equal(names(), "", "picked before it looked for checkouts");
@@ -296,6 +302,8 @@ until_is 'd["github"]["state"]' out && pass "nobody is logged in yet"
 ask /api/welcome/github '{"op":"login"}' >/dev/null
 until_is 'd["github"].get("code")' AB12-CD34 && [ "$(field 'd["github"]["url"]')" = https://github.com/login/device ] &&
     pass "it shows the code and the page GitHub asks for it on" || fail "no code"
+grep -Fxq 'auth login --hostname github.com --git-protocol https --web' "$GH_STATE/asked" &&
+    pass "uses the standard HTTPS login with no extra scopes" || fail "unexpected GitHub login options"
 for tool in pbcopy wl-copy; do
     printf '#!/bin/sh\ncat >"$GH_STATE/copied"\n' >"$PULLMAN_TEST_HOME/bin/$tool" && chmod +x "$PULLMAN_TEST_HOME/bin/$tool"
 done
