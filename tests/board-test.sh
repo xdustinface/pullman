@@ -4475,45 +4475,70 @@ else
     fail "waiting for a new app page: $OUT"
 fi
 
-# Older pages wait for the host before sending an unnumbered show command.
+# Older pages call whenRunning with a continuation and restore on a failed first poll.
 OUT=$({
     cat "$PKG/shell/tauri/src/legacy-tabs.js"
     cat <<'JS'
 repoPageReady = undefined;
-let finish, ticket = 0;
+let finish, ticket = 0, release;
 const calls = [];
 window.__TAURI__ = { core: { invoke: async (command, args) => {
   if (command === "select_repo") return ++ticket;
   calls.push([command, args.name, args.hash, args.selection]);
+  if (args.hash === "issues") await new Promise(done => { release = done; });
 } } };
-whenRunning = async (name, then) => {
-  await new Promise(resolve => { finish = resolve; });
-  then();
-  return true;
-};
-returnToBoard = () => { OPENING_REPO = null; };
+HOST_BOARDS = [{ name: "slow", running: false }];
+const started = new Promise(done => { finish = done; });
+whenRunning = async (name, then) => { await started; then(); return true; };
+returnToBoard = () => { cancelRepoSwitch(); if (STATE) showBoard(); };
+const settle = () => new Promise(done => require("timers").setImmediate(done));
 document.listeners.DOMContentLoaded.forEach(fn => fn());
 (async () => {
-  OPENING_REPO = { name: "slow", hash: "issues" };
-  const slow = whenRunning("slow", () => console.log("late unnumbered switch"));
+  const slow = openRepo("slow", "issues");
+  await settle();
   await shellWindows().invoke("select_repo", { name: "fast" });
+  const again = openRepo("slow");
+  await settle();
+  HOST_BOARDS[0].running = true;
   finish();
-  await slow;
+  await settle();
+  await openRepo("slow", "pulls");
+  release();
+  await Promise.all([slow, again]);
   console.log("legacy", ticket, JSON.stringify(calls));
-  OPENING_REPO = { name: "slow", hash: "pulls" };
-  const back = whenRunning("slow", () => console.log("cancelled switch"));
+  restoreView();
   returnToBoard();
-  finish();
-  await back;
-  console.log("back", ticket, calls.length);
+  STATE = makeFixture(false);
+  render();
+  console.log("back", ticket, location.hash || "clear", ISSUES_ON);
 })();
 JS
-} | page_js - --search 'b/rocket/' 2>&1)
-if [ "$OUT" = 'legacy 2 [["show_repo","slow","issues",1]]
-back 4 1' ]; then
-    pass "a legacy page reserves its tab before startup and honours cancellation"
+} | page_js - --search 'b/rocket/#issues' 2>&1)
+if [ "$OUT" = 'legacy 4 [["show_repo","slow","issues",3],["show_repo","slow","pulls",4]]
+back 5 clear false' ]; then
+    pass "a legacy page numbers repeated picks during startup and loading, and cancels its startup view"
 else
     fail "legacy tab order: $OUT"
+fi
+
+OUT=$({
+    cat "$PKG/shell/tauri/src/legacy-tabs.js"
+    cat <<'JS'
+repoPageReady = undefined;
+window.__TAURI__ = { core: { invoke: async () => 1 } };
+document.listeners.DOMContentLoaded.forEach(fn => fn());
+restoreView();
+console.log("waiting", ISSUES_ON);
+STATE = makeFixture(false);
+render();
+console.log("retry", ISSUES_ON);
+JS
+} | page_js - --search 'b/rocket/#issues' 2>&1)
+if [ "$OUT" = 'waiting false
+retry true' ]; then
+    pass "a legacy page waits for a snapshot before applying a startup view"
+else
+    fail "legacy view retry: $OUT"
 fi
 
 # Run the real startup script after installing delayed host and board responses.

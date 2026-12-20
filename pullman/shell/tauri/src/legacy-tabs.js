@@ -1,27 +1,74 @@
-// Older hosted boards call whenRunning before telling the shell which tab
-// was picked. Reserve that choice now, as updated pages do in openRepo.
+// Older hosted pages only tell the shell about a choice after startup.
+// Number the click before the page can merge it with an earlier request.
 document.addEventListener("DOMContentLoaded", () => {
   if (typeof repoPageReady === "function" || typeof whenRunning !== "function"
-      || typeof returnToBoard !== "function" || typeof shellWindows !== "function") return;
+      || typeof returnToBoard !== "function" || typeof shellWindows !== "function"
+      || typeof openRepo !== "function" || typeof popOut !== "function") return;
   const shell = shellWindows();
   if (!shell) return;
 
-  const back = returnToBoard, start = whenRunning;
+  const back = returnToBoard, pop = popOut;
   returnToBoard = () => {
     shell.invoke("select_repo").catch(() => {});
+    if (!STATE || !shownHash()) navigate("", []);
     back();
   };
-  whenRunning = async (name, then) => {
-    const choice = typeof OPENING_REPO === "object" && OPENING_REPO;
-    // A pop-out has its own callback, independent of the main window.
-    if (!choice || choice.name !== name) return start(name, then);
-    const ticket = shell.invoke("select_repo", { name }).catch(() => null);
-    const ran = await start(name, () => {});
-    const selection = await ticket;
-    if (ran && selection !== null && OPENING_REPO === choice) {
-      const command = !PINNED && poppedRepos().has(name) ? "pop_out" : "show_repo";
-      await shell.invoke(command, { name, hash: choice.hash, selection }).catch(() => {});
+  popOut = (name, hash = "") => {
+    // Stop a matching switch in any window before the old page starts the repo.
+    shell.invoke("select_repo", { cancel: name }).catch(() => {});
+    return pop(name, hash);
+  };
+  openRepo = async (name, hash = "") => {
+    if (OPENING_REPO?.name === name) hash = hash || OPENING_REPO.hash;
+    cancelRepoSwitch();
+    if (!PINNED && POPPING.has(name)) {
+      shell.invoke("select_repo").catch(() => {});
+      popOut(name, hash);
+      return;
     }
-    return ran;
+    const choice = { name, hash };
+    OPENING_REPO = choice;
+    try {
+      const ticket = shell.invoke("select_repo", { name });
+      const board = HOST_BOARDS.find(b => b.name === name);
+      if (board && !board.running && !PINNED && !poppedRepos().has(name)) {
+        const box = el("switching");
+        drawLaunch(box, repoSlug(board) || name);
+        box.hidden = false;
+      }
+      const selection = await ticket;
+      if (OPENING_REPO !== choice) return;
+      if (board && !board.running && !await whenRunning(name, () => {})) return;
+      if (OPENING_REPO !== choice) return;
+      const command = !PINNED && poppedRepos().has(name) ? "pop_out" : "show_repo";
+      await shell.invoke(command, { name, hash: choice.hash, selection });
+    } catch (err) {
+      if (OPENING_REPO === choice) toast(`${name} could not be opened: ${err}`, null, true);
+    } finally {
+      if (OPENING_REPO === choice) cancelRepoSwitch();
+    }
+  };
+
+  // Old boot calls restoreView after the first poll, even if that poll failed.
+  // Wait for the first successful render as well, respecting later navigation.
+  const restore = restoreView, draw = render;
+  let restoreAt = BOARD_OPEN, waiting = false, restored = false;
+  window.requestRepoView = hash => {
+    if (restored) openViewForHash(hash);
+    else {
+      navigate(hash);
+      restoreAt = BOARD_OPEN;
+    }
+  };
+  restoreView = () => {
+    if (!STATE) { waiting = true; return; }
+    waiting = false;
+    restored = true;
+    if (BOARD_OPEN === restoreAt) restore();
+  };
+  render = (...args) => {
+    const drawn = draw(...args);
+    if (drawn && waiting) restoreView();
+    return drawn;
   };
 });
