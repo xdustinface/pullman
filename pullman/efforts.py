@@ -9,6 +9,7 @@ here. Antigravity has no levels to pick.
 from __future__ import annotations
 
 import re
+import time
 
 from . import agents, todos
 from .providers import UnreadableState, read_state, write_json
@@ -19,6 +20,8 @@ LEVEL_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 # `LEVEL_RE` never matches it, so it cannot reach an agent as a level.
 OWN = "<own>"
 CLAUDE_FILE = "claude-efforts.json"
+# A launcher such as `npx` can run an updated Claude while no file the board checks changes.
+ASK_AGAIN_SECONDS = 86400.0
 
 
 def levels(value: object) -> list[str]:
@@ -63,13 +66,19 @@ def kept(value: object, model: str | None) -> str | None:
 
 
 def claude_source() -> list | None:
-    """Returns which installed Claude the kept levels came from, as `remember_claude` was told."""
-    return _claude().get("source")
+    """Returns which installed Claude the kept levels came from, as `remember_claude` was told.
+
+    None when Claude's last answer is older than `ASK_AGAIN_SECONDS`, or when there is none.
+    """
+    held = _claude()
+    fresh = time.time() - held.get("asked", 0) < ASK_AGAIN_SECONDS
+    return held.get("source") if fresh else None
 
 
 def remember_claude(source: list, efforts: dict[str, list[str]]) -> None:
-    """Keeps what the Claude `source` answered, until another one is installed."""
-    write_json(todos.state_dir() / CLAUDE_FILE, {"source": source, "efforts": efforts})
+    """Keeps what the Claude `source` answered, and when, until a later answer replaces it."""
+    held = {"source": source, "asked": time.time(), "efforts": efforts}
+    write_json(todos.state_dir() / CLAUDE_FILE, held)
 
 
 def _answers() -> dict[str, object]:

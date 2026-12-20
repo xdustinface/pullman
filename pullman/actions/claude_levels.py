@@ -1,4 +1,4 @@
-"""Asks Claude which effort levels its models take, once for each version installed."""
+"""Asks Claude which effort levels its models take, once a day and after an update."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def watch(closed: threading.Event) -> None:
 
 
 def refresh() -> bool:
-    """Asks Claude when the kept levels are not the installed version's. False when that failed."""
+    """Asks Claude when it was updated or its last answer is too old. False when that failed."""
     command = shlex.split(agents.command(agents.CLAUDE))
     path = shutil.which(command[0])
     if path is None:

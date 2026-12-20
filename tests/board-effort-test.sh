@@ -68,7 +68,7 @@ agents.adopt("python3", "no-such-codex-here")
 same([name for name in efforts.offered() if name.startswith("codex")], [], "without Codex")
 print("ok")'
 
-probe "Claude is asked once for each installed version, and again after a try that failed" '
+probe "Claude is asked again after an update, after a try that failed and once its answer is a day old" '
 installed = home / "claude"
 installed.write_text("#!/bin/sh\n")
 installed.chmod(0o755)
@@ -99,8 +99,12 @@ agents.adopt(str(wrapper), "python3")
 same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 4], "a wrapper")
 os.utime(installed, (2, 2))
 same([claude_levels.refresh(), len(asked)], [True, 5], "an update behind a wrapper")
+answered = todos.state_dir() / efforts.CLAUDE_FILE
+held = json.loads(answered.read_text())
+answered.write_text(json.dumps({**held, "asked": held["asked"] - efforts.ASK_AGAIN_SECONDS}))
+same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 6], "an answer a day old")
 agents.adopt("no-such-claude-here", "python3")
-same([claude_levels.refresh(), len(asked)], [True, 5], "no Claude")
+same([claude_levels.refresh(), len(asked)], [True, 6], "no Claude")
 print("ok")'
 
 section "a launch"
