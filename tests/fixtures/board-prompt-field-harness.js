@@ -36,6 +36,7 @@ class Elem {
   remove() { this.parentNode.childNodes.splice(this.index, 1); }
   setAttribute(k, v) { this.attributes[k] = String(v); if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v); }
   getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; }
+  hasAttribute(k) { return k in this.attributes; }
   toggleAttribute(k, on) { if (on) this.attributes[k] = ""; else delete this.attributes[k]; }
   cloneNode() {
     const copy = new Elem(this.nodeName);
