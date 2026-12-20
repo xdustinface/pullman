@@ -131,6 +131,14 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   STATE.settings.keys = { repo1: "alt+1" };
   option(1);
   check("an existing repo shortcut keeps its keys", !clicked.length, clicked);
+  const boardRow = () => shortcutsPane().split("</tr>").find(row => row.includes('data-id="board1"'));
+  const blockedRow = boardRow();
+  check("Settings explains which command holds the board shortcut",
+    blockedRow.includes("⌥1 already runs “Show the repo in tab 1”.") && blockedRow.includes('class="kbd bad"'), blockedRow);
+  STATE.settings.keys.board1 = "alt+9";
+  const reboundRow = boardRow();
+  check("choosing free keys clears the warning even with the repo override",
+    !reboundRow.includes("already runs") && !reboundRow.includes('class="kbd bad"'), reboundRow);
   STATE.settings.keys = { board1: "alt+9" };
   option(1); option(9);
   check("board positions can be rebound and reserve their new keys",

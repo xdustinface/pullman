@@ -350,12 +350,14 @@ function shortcutsPane() {
     const binding = bindingOf(sc.id);
     const recording = SETTINGS_RECORDING === sc.id;
     const fold = SETTINGS_FOLD && SETTINGS_FOLD.kind === "key" && SETTINGS_FOLD.id === sc.id ? SETTINGS_FOLD : null;
+    const blocked = !recording && !fold && BOARD_KEYS.includes(sc.id) && keyConflict(sc.id, binding);
     const cap = recording ? `<span class="kbd rec">Press the new keys, Esc to cancel</span>`
-      : `<button class="kbd${fold ? " bad" : ""}" data-settings="record" data-id="${sc.id}"
+      : `<button class="kbd${fold || blocked ? " bad" : ""}" data-settings="record" data-id="${sc.id}"
           title="Click, then press the new keys">${esc(keyLabel(fold ? fold.keys : binding))}</button>`;
     const sharer = sc.shares && chordsOf(bindingOf(sc.shares)).some(c => chordsOf(binding).includes(c))
       ? `Shares ${keyLabel(binding)} with ${shortcut(sc.shares).label}. The ${sc.where.toLowerCase()} takes it while it is open.` : "";
-    const note = [sharer, sc.note].filter(Boolean).join(" ");
+    const warning = blocked ? `${blocked.text} Click the key cap to choose other keys.` : "";
+    const note = [warning, sharer, sc.note].filter(Boolean).join(" ");
     const reset = binding !== sc.keys && !recording && !fold
       ? `<button class="linkbtn" data-settings="keyreset" data-id="${sc.id}">Reset to ${esc(keyLabel(sc.keys))}</button>` : "";
     let html = `<tr${fold ? ` class="hasfold"` : ""}><td>${esc(sc.label)}${note ? `<div class="sub">${esc(note)}</div>` : ""}</td>`
