@@ -205,6 +205,15 @@ pub(crate) async fn show_repo(
             let n = state.added.fetch_add(1, Ordering::Relaxed);
             let page =
                 add_page(&window, &format!("{WINDOW}-{n}"), url).map_err(|e| e.to_string())?;
+            // The newly inserted child is above the current page, even offscreen.
+            // Keep WebKit's file drops on the visible board until commit.
+            #[cfg(target_os = "macos")]
+            if let Some(current) = shown_page(&window)
+                && let Err(err) = macos::raise(&current)
+            {
+                let _ = page.close();
+                return Err(err.to_string());
+            }
             let loading = page.clone();
             let result =
                 tauri::async_runtime::spawn_blocking(move || wait_for_board(loading, selection))
