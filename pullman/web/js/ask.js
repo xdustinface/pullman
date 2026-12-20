@@ -92,7 +92,7 @@ function askList(questions, session, quick) {
     return `${heading}<div class="askitem${active ? " selected" : ""}">
       <button data-ask="select" data-session="${esc(q.session)}" aria-current="${active}">
         <strong>${esc(promptWords(q.title))}</strong>
-        <span>${label ? `${esc(label)} · ` : ""}${state} · ${fmtShort(now() - q.at)}</span>
+        <span>${label ? `${esc(label)} · ` : ""}${state} · ${ageSpan(q.at, "", true)}</span>
       </button>${quick ? "" : askDelete(q.session)}</div>`;
   }).join("");
 }
