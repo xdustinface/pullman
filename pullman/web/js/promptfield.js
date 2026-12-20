@@ -524,10 +524,10 @@ class PromptField extends HTMLElement {
     if (!ids.length) { toast("that drop had no file in it", null, true); return; }
     const at = this.selectionStart, apart = at && !/\s/.test(this.value[at - 1]) ? " " : "";
     this.insertHTML(apart + ids.map(id => chipHTML("", "", id)).join(" ") + " ");
-    // A copied file reaches the page as its icon, so the board is asked what was copied.
+    // The board stores a screenshot as a drop, but returns Finder files where they lie.
+    // Chat cannot use those local paths and the browser may have only their icons.
     const copied = pasted ? await clipboardPaths() : [];
-    if (uploads && copied.length) {
-      // Finder sometimes sends just the icon. Never pass the icon off as the file.
+    if (uploads && copied.some(path => !DROP_PATH_RE.test(path))) {
       this.release();
       this.landCopied(ids, []);
       toast("Drop the file or use the paperclip to attach it to Chat", null, true);

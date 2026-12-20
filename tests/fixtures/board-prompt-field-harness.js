@@ -400,6 +400,25 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("and any other field draws both as chips",
     ways.every(put => chipsIn(false, put) === `true,${LOCAL},${LOG}`), ways.map(put => chipsIn(false, put)));
 
+  uploads = [];
+  const chat = newField();
+  chat.toggleAttribute("data-upload-only", true);
+  const pasteImage = async paths => {
+    copied = paths;
+    toasts = [];
+    chat.dispatchEvent({ type: "paste", clipboardData: { files: [file("image.png")], getData: () => "" },
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} });
+    await turn();
+  };
+  await pasteImage([SHOT]);
+  check("Chat attaches a screenshot the board already stored without uploading it again",
+    states(chat) === "landed" && chat.chips()[0].dataset.file === SHOT && chat.value.trim() === SHOT
+    && !uploads.length && !toasts.length, [chat.value, toasts]);
+  chat.value = "";
+  await pasteImage([LOCAL]);
+  check("Chat refuses a Finder path without uploading its icon",
+    !chat.chips().length && !chat.value.trim() && !uploads.length && toasts[0]?.includes("paperclip"), [chat.value, toasts]);
+
   // --- the popup ---
   check("the popup shows a log's last lines with its errors marked",
     peekHTML(LOG, { size: 2200000, lines: 3000, tail: ["ok", "E/drive: 401"] }, true).includes("3,000 lines · 2.2 MB")
