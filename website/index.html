@@ -38,7 +38,7 @@
         <a href="https://github.com/xdustinface/pullman"><img class="invert" src="media/github.svg" alt="" width="19" height="19">GitHub</a>
       </nav>
       <button id="theme" aria-label="Use dark theme"><svg><use href="#moon"/></svg></button>
-      <a class="btn" href="#install">Install <svg><use href="#arrow"/></svg></a>
+      <a class="btn" href="#install">Download <svg><use href="#arrow"/></svg></a>
       <button id="menu" aria-label="Menu" aria-expanded="false" aria-controls="links"><svg viewBox="0 0 24 24"><path d="M3 8h18M3 16h18"/></svg></button>
     </div>
   </header>
@@ -49,7 +49,7 @@
         <h1 id="headline">Parallel agents.<br><em>One clear queue.</em></h1>
         <p>Pullman brings your coding agents and GitHub pull requests together on one local board. See what’s running, what’s ready and what needs you.</p>
         <div class="actions">
-          <a class="btn" href="#install">Get started <svg><use href="#arrow"/></svg></a>
+          <a class="btn" href="#install">Download <svg><use href="#arrow"/></svg></a>
           <a class="btn outline" id="watch" href="#player"><svg><use href="#play"/></svg> Watch demo <span>0:45</span></a>
         </div>
         <p class="providers">Works with <b><img src="media/claude.svg" width="18" height="18" alt="">Claude Code</b> <b><img class="invert" src="media/codex.svg" width="18" height="18" alt="">Codex</b> <span>More to come</span></p>
@@ -232,10 +232,30 @@
       <div>
         <span class="label">Get started</span>
         <h2>Run Pullman <br><em>on your machine.</em></h2>
-        <p>Use macOS or Linux with Git and Python 3.11 or newer. The board runs straight from the clone using the Python standard library.</p>
+        <p>Desktop builds include Python. Install Git and the <a href="https://cli.github.com/">GitHub CLI</a>, then open Pullman to connect a trusted repository.</p>
+        <div class="downloads" aria-live="polite">
+          <div data-release="latest" hidden>
+            <h3>Stable</h3>
+            <div class="download-links">
+              <a class="btn" href="https://github.com/xdustinface/pullman/releases/latest/download/Pullman-macOS-arm64.dmg" aria-label="Download Pullman stable for macOS on Apple silicon">macOS · Apple silicon</a>
+              <a class="btn" href="https://github.com/xdustinface/pullman/releases/latest/download/Pullman-linux-x86_64.AppImage" aria-label="Download Pullman stable for Linux x86-64">Linux · x86-64</a>
+            </div>
+          </div>
+          <div data-release="tags/nightly" hidden>
+            <h3>Nightly <small>Experimental</small></h3>
+            <div class="download-links">
+              <a class="btn" href="https://github.com/xdustinface/pullman/releases/download/nightly/Pullman-macOS-arm64.dmg" aria-label="Download Pullman nightly for macOS on Apple silicon">macOS · Apple silicon</a>
+              <a class="btn" href="https://github.com/xdustinface/pullman/releases/download/nightly/Pullman-linux-x86_64.AppImage" aria-label="Download Pullman nightly for Linux x86-64">Linux · x86-64</a>
+            </div>
+          </div>
+          <p hidden>On macOS 13+, drag the app to Applications. On Linux, make the AppImage executable. Pullman checks your channel every 15 minutes and asks before updating.</p>
+        </div>
+        <p class="releases"><a href="https://github.com/xdustinface/pullman/releases">All releases on GitHub</a></p>
         <a class="more" href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md">Full setup guide <svg><use href="#arrow"/></svg></a>
       </div>
       <div class="setup">
+        <h3>Run from source</h3>
+        <p>Use macOS or Linux with Git and Python 3.11 or newer.</p>
         <div id="modes" class="switch" role="group" aria-label="Setup options">
           <button aria-pressed="true">Connect GitHub</button>
           <button aria-pressed="false" id="offline">Try offline</button>
@@ -267,7 +287,7 @@ python3 -m webbrowser "file://$HOME/pullman/pullman/web/index.html?fixture=1"</c
         <details><summary>Do I need an AI agent?</summary><p>No. You can browse issues, review a diff and manage the merge queue with GitHub alone. For agent sessions, install a supported agent’s CLI and add an account in Pullman. Only the embedded terminal needs <a href="https://github.com/neurosnap/zmx">zmx</a>.</p></details>
         <details><summary>Which agents can I use?</summary><p>Claude Code and Codex today, with more to come. Either can run a task, review or fix. Chat and the queue coordinator use Claude Code for now.</p></details>
         <details><summary>What stays on my machine?</summary><p>The board listens on localhost and has no telemetry. Pullman talks to GitHub through your own GitHub CLI. Agents and configured scripts can contact external services and run with your permissions. Keep the launch URL private and <a href="https://github.com/xdustinface/pullman/blob/main/docs/security.md">check what a project runs</a> before starting it.</p></details>
-        <details><summary>Can I work across repositories?</summary><p>Yes. Each repository has its own board. With Rust installed, run <code>python3 ~/pullman host</code> to try the <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md#every-repo-on-one-page">multi-repository preview</a>. Reorder tabs and check Needs you across repositories without losing your place in a diff.</p></details>
+        <details><summary>Can I work across repositories?</summary><p>Yes. The desktop app brings your boards together after setup. From source with Rust installed, run <code>python3 ~/pullman host</code> to try the <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md#every-repo-on-one-page">multi-repository preview</a>. Reorder tabs and check Needs you across repositories without losing your place in a diff.</p></details>
         <details><summary>Does Pullman merge automatically?</summary><p>Automatic merging is off by default. The optional coordinator can still launch sessions and request changes. Review the <a href="https://github.com/xdustinface/pullman/blob/main/docs/security.md#reviewing-outside-contributions">guidance for outside contributions</a> before running code from another author.</p></details>
         <details><summary>Can I use a desktop window?</summary><p>Yes. The board opens in your browser by default. The <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md#the-desktop-app">optional desktop app</a> wraps it in a native window on macOS or Linux. Building the app needs Rust, the Tauri CLI and your platform’s build tools.</p></details>
       </div>

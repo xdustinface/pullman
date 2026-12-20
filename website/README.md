@@ -10,6 +10,10 @@ The site uses local assets. The copy button selects the commands for manual copy
 
 For chapter navigation, enable byte-range requests on the server. On hosts without byte ranges the player can seek through an in-memory copy. If you set a Content Security Policy, allow same-origin requests and include `blob:` in `media-src` for that fallback.
 
+## Desktop downloads
+
+As the install section approaches the viewport, the site checks the latest release and the nightly prerelease on GitHub. Allow `https://api.github.com` in `connect-src` for those checks. A channel appears when both installers are uploaded. The links use fixed GitHub URLs. If the API is unavailable, the link to Releases and both source options still work. Keep the filenames in sync with the desktop release workflow.
+
 ## Updating the tour
 
 The demo opens on a pile of notices, then follows one question from Chat to a merged pull request in Rocket (#412). On the way it shows agents working in several repositories, the task board, the GitHub views and the coordinator. Titles speak of all your agents and repositories, never a fixed number. The screens come from the [offline fixture](../pullman/web/index.html) with `?fixture=1&hosted=1&pin=night` on the local URL, captured at three times their size so close-ups stay sharp. Other repositories, agent replies, checks and merges are simulated. The standalone fixture includes only Rocket.

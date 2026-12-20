@@ -295,6 +295,13 @@ video:focus-visible { outline-offset: -5px; }
 .more { color: var(--green); margin-top: 25px; font-weight: 600; }
 .more:hover { text-decoration: underline; text-underline-offset: 5px; }
 .setup { background: var(--panel); border-radius: 23px; padding: clamp(18px, 2.4vw, 36px); border: 1px solid var(--line); box-shadow: var(--shadow); min-width: 0; }
+#install > div:first-child { min-width: 0; }
+.setup > p, .downloads p, .releases { margin: 12px 0 18px; font-size: 15px; }
+.downloads h3 { margin: 22px 0 10px; font-size: 18px; }
+.downloads small { margin-left: 6px; letter-spacing: normal; font-size: 14px; font-weight: 500; color: var(--muted); }
+.download-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.download-links .btn { font-size: 14px; padding: 0 14px; min-height: 44px; }
+[data-release="tags/nightly"] .btn { background: var(--soft); color: var(--green); border: 1px solid var(--line); }
 .setup article { padding: 20px 0; font-size: 15px; }
 pre {
   background: #0d2924;
@@ -413,6 +420,7 @@ footer a:hover { color: #92efbd; }
   .tools h3 { margin: 0; font-size: 20px; }
   .tools p { grid-column: 2; font-size: 15px; }
   .setup { padding: 17px; }
+  .download-links .btn { flex: 1 0 auto; padding: 0 10px; font-size: 13px; }
   .switch button { font-size: 13px; gap: 6px; }
   pre { padding: 15px; font-size: 13px; }
   footer { padding: 44px 0; }

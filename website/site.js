@@ -36,6 +36,30 @@ document.addEventListener("keydown", event => {
   }
 });
 
+// Keep links local to the markup. GitHub only tells us whether each pair exists.
+async function showDownloads(row) {
+  try {
+    const endpoint = "https://api.github.com/repos/xdustinface/pullman/releases/";
+    const response = await fetch(endpoint + row.dataset.release, { credentials: "omit" });
+    if (!response.ok) return;
+    const { assets } = await response.json();
+    const ready = new Set(assets.filter(asset => asset.state === "uploaded" && asset.size > 0)
+      .map(asset => asset.name));
+    if (![...row.querySelectorAll("a")].every(link => ready.has(link.pathname.split("/").pop()))) return;
+    row.hidden = false;
+    document.querySelector(".downloads p").hidden = false;
+  } catch { /* Offline or rate limited. The releases page and source setup still work. */ }
+}
+
+if ("IntersectionObserver" in window) {
+  const releases = new IntersectionObserver(entries => {
+    if (!entries.some(entry => entry.isIntersecting)) return;
+    releases.disconnect();
+    document.querySelectorAll("[data-release]").forEach(showDownloads);
+  }, { rootMargin: "300px" });
+  releases.observe(document.querySelector("#install"));
+}
+
 function connectSwitch(selector, panels) {
   const buttons = document.querySelectorAll(selector + " button");
   const articles = document.querySelectorAll(panels);

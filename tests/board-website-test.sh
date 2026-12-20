@@ -20,6 +20,7 @@ site = Path(sys.argv[1])
 ids = set()
 targets = set()
 assets = set()
+downloads = set()
 
 
 class Page(HTMLParser):
@@ -37,6 +38,8 @@ class Page(HTMLParser):
             ref = urlsplit(attrs[key])
             if ref.scheme or ref.netloc:
                 assert tag == "a" and ref.scheme == "https", attrs[key]
+                if "/download/" in ref.path:
+                    downloads.add(attrs[key])
             elif ref.path:
                 assets.add(ref.path)
             elif ref.fragment:
@@ -44,6 +47,11 @@ class Page(HTMLParser):
 
 
 Page().feed((site / "index.html").read_text())
+assert downloads == {
+    f"https://github.com/xdustinface/pullman/releases/{channel}/{asset}"
+    for channel in ("latest/download", "download/nightly")
+    for asset in ("Pullman-macOS-arm64.dmg", "Pullman-linux-x86_64.AppImage")
+}, downloads
 assert not targets - ids, f"Missing destinations: {targets - ids}"
 for asset in assets:
     path = (site / asset).resolve()
