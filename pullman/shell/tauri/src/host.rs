@@ -262,8 +262,8 @@ impl Pages {
     }
 }
 
-/// Older pages make just the show call. Both paths share one cancellable first
-/// load, so a burst of choices never creates a webview per pending request.
+/// Claim the caller's selection or reserve one if none was supplied.
+/// Both paths share one cancellable first load.
 #[tauri::command]
 pub(crate) async fn show_repo(
     app: AppHandle,
