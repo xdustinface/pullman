@@ -1,0 +1,1 @@
+- 2026-12-20, no mockups, reported on a screenshot of New task. The fourth repo sat alone on a second row with room to spare on the first. Asked to let the dialog grow a little. The four tabs fit at about 724px, up from 680px. The dialog stops at the existing wide dialog size of 760px or the available space, whichever is smaller, then wraps the tabs.

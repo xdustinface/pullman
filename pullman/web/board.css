@@ -2602,6 +2602,10 @@ div.agworkh:hover { background: none; }
 .nyrepo .nygrp + .nygrp { margin-top: 12px; }
 .nyrepo .nygrp h4 { margin-bottom: 6px; font-size: 11.5px; font-weight: 500; color: var(--mut); }
 .nyrepo .nygrp h4 .pvicon { width: 13px; height: 13px; }
+/* Let the tabs widen New task as far as a wide dialog. Typing must leave its width alone. */
+#compose-card:has(> .composetabs:not([hidden])) {
+  width: max-content; min-width: min(680px, 100%); max-width: min(760px, 100%); }
+#compose-card > .composefield { contain: inline-size; }
 /* Under a host, the repo a new prompt goes to: the bar's tabs on a strip of their own. */
 .composetabs { flex-wrap: wrap; margin: 0 -18px; padding: 6px 10px; background: var(--surf2);
   border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
