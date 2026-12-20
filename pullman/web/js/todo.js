@@ -153,7 +153,7 @@ function refreshModelLabels(select) {
   let changed = false;
   for (const option of select?.options || []) {
     const label = option.value ? boardModels().find(m => m.id === option.value)?.label
-      : option.textContent.startsWith("Board default") ? boardDefaultLabel(boardSetting("model")) : "";
+      : option.textContent.startsWith(boardDefaultLabel()) ? boardDefaultLabel(boardSetting("model")) : "";
     if (label && option.textContent !== label) {
       option.textContent = label;
       changed = true;
@@ -163,7 +163,7 @@ function refreshModelLabels(select) {
 }
 
 function boardDefaultLabel(id, models = boardModels()) {
-  return id ? `Board default · ${modelName(id, models)}` : "Board default";
+  return id ? `Default · ${modelName(id, models)}` : "Default";
 }
 
 // Rebuilt only when the markup changes, so a poll never shuts the open list.
