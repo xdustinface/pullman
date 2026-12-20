@@ -132,7 +132,7 @@ The coordinator's brief guides its behavior. Claude enforces its permission mode
 
 ### Chat
 
-Chat runs Claude Code in [restricted mode](https://code.claude.com/docs/en/cli-reference) (2.1.248 or later) with `dontAsk`, even with permission prompts off. Its tools are `Read`, `Glob`, `Grep` and `WebSearch`. The launcher disables slash commands and excludes MCP servers. Chat has no tools to edit files, execute commands, start agents or change GitHub or board state. **Turn into a task** opens a draft for you to review.
+Chat runs Claude Code in [restricted mode](https://code.claude.com/docs/en/cli-reference) (2.1.248 or later) with `dontAsk`, even with permission prompts off. Restricted mode ignores a login set through `apiKeyHelper` or `env` in Claude's user, project or local settings files, so Chat needs another login, such as `claude auth login`. Chat's tools are `Read`, `Glob`, `Grep` and `WebSearch`. The launcher disables slash commands and excludes MCP servers. Chat has no tools to edit files, execute commands, start agents or change GitHub or board state. **Turn into a task** opens a draft for you to review.
 
 Claude can read the main checkout, its own files allowed by restricted mode and an additional directory for this conversation. Keep secrets outside the checkout. On each send Pullman refreshes a summary of the project, pull requests, checks, build lanes and available open issues there. Each attachment gets a hard link there so it remains readable after the original upload expires. Deleting a question removes that directory, its Pullman event log and its resume information. Original uploads follow the usual expiry policy and provider transcripts remain on disk.
 
