@@ -41,7 +41,7 @@ from .actions.accounts import running_agent
 from .actions.claude import session_agent
 from .actions.common import ActionError, reap_detached
 from .actions.pr_sessions import end_session
-from .actions.questions import park_idle_chats
+from .actions.questions import end_terminal_chat, park_idle_chats
 from .agent_driver import log_path, said_last_turn
 from .providers import UnreadableState, prruns
 
@@ -74,6 +74,7 @@ def maintain(server) -> None:
     engine = backends.current()
     killed = engine.reap(ttl=SESSION_TTL)
     killed += park_idle_chats(server.drivers, now)
+    killed += end_terminal_chat(engine)
     killed += _reap_driven(engine, server.drivers)
     gone = server.terminals.sweep()
     exited = reap_detached()

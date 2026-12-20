@@ -53,7 +53,10 @@ def questions(drivers, query: str = "") -> list[dict]:
     """List questions without starting a process, including the original shared Ask log."""
     rows = []
     term = query.strip().casefold()
-    for path in agent_driver.agents_dir().glob(f"{sessions.board()}-ask*.ndjson"):
+    logs = list(agent_driver.agents_dir().glob(f"{sessions.board()}-ask*.ndjson"))
+    for gone in set(_summaries) - set(logs):
+        _summaries.pop(gone, None)
+    for path in logs:
         name = path.stem
         parsed = sessions.parse_name(name)
         if not parsed or parsed[1] not in (sessions.QUESTION_KIND, sessions.ASK_KIND):
@@ -119,6 +122,19 @@ def park_idle_chats(drivers, now: float) -> list[str]:
     return ended
 
 
+def end_terminal_chat(engine) -> list[str]:
+    """Ends a shared Chat that an earlier version left in a terminal, which no view opens."""
+    name = sessions.fixed_name(sessions.ASK_KIND)
+    if not engine.exists(name):
+        return []
+    try:
+        engine.kill(name)
+    except sessions.SessionError as exc:
+        print(f"board: could not end {name}: {exc}", flush=True)
+        return []
+    return [name]
+
+
 def delete_question(name: str, drivers) -> None:
     """Remove only this board's history and resume pointer. Provider transcripts stay intact."""
     with _lock:
@@ -127,10 +143,11 @@ def delete_question(name: str, drivers) -> None:
             raise ActionError("The session is restarting. Try again shortly.", 409)
         try:
             drivers.end(name, hand_over=True)
+            # Before any file goes, since an unreadable record refuses the deletion.
+            workflow.forget_question(key, kind)
             if kind == sessions.QUESTION_KIND and chat_directory(name).exists():
                 shutil.rmtree(chat_directory(name))
             agent_driver.meta_path(name).unlink(missing_ok=True)
-            workflow.forget_question(key, kind)
             agent_driver.log_path(name).unlink(missing_ok=True)
             _summaries.pop(agent_driver.log_path(name), None)
         except (agent_driver.AgentError, OSError) as exc:

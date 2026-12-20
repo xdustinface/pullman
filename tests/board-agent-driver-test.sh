@@ -2841,7 +2841,7 @@ print("ok")'
 
 probe "questions start separate conversations, search their replies and delete only their own history" "$LAUNCH"'
 from pullman.actions import questions
-from pullman import server
+from pullman import providers, server
 # Add a model change after the recorded answer.
 change = (CLAUDE / "interrupt.ndjson").read_text().splitlines(keepends=True)[2:4]
 (home / "chat.ndjson").write_text((CLAUDE / "resume.ndjson").read_text() + "".join(change))
@@ -2931,6 +2931,17 @@ ask("send", session=first, text="After closing", model="sonnet")
 wait_for(board.running(first), "the reopened session", lambda e: e["type"]=="turn.end")
 if flag(started()[-1]["argv"], "--resume") != cid:
     raise SystemExit("reopened a different conversation")
+record = workflow._record_path(k1[0])
+kept = record.read_text()
+record.write_text("{")
+try:
+    ask("delete", session=first)
+    raise SystemExit("deleted a question whose record cannot be read")
+except providers.UnreadableState:
+    pass
+if not directory.exists() or not agent_driver.meta_path(first).exists() or not agent_driver.log_path(first).exists():
+    raise SystemExit("a refused deletion removed part of the conversation")
+record.write_text(kept)
 ask("delete", session=first)
 if directory.exists() or not upload.exists():
     raise SystemExit("deletion should remove only this chat link")
@@ -2960,6 +2971,10 @@ if read:
 write(logs[0], 2, "Later words")
 if [row["session"] for row in ask("list", query="later words")["questions"]] != [logs[0].stem] or read != [logs[0]]:
     raise SystemExit("a changed log was not read again on its own")
+logs[1].unlink()
+ask("list")
+if logs[1] in questions._summaries:
+    raise SystemExit("a log removed from disk left its summary behind")
 print("ok")'
 
 probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'

@@ -83,7 +83,7 @@ class Recorder(backends.PoolPolicy):
     def live(self):
         return self._live
     def exists(self, name):
-        return False
+        return any(s.name == name for s in self._live)
     def kill(self, name):
         self.killed.append(name)
 
@@ -113,8 +113,8 @@ def board(name):
 # `aaa1` is idle past the ttl and `ccc3` has no card, so a readable board ends
 # both. The pull request sessions are idle too, and their rule never reads a card.
 # The driver sessions follow the same rules: `ddd4` has no card either.
-def maintain():
-    pool = Recorder([work("aaa1", 1.0), work("bbb2", time.time()),
+def maintain(*extra):
+    pool = Recorder([*extra, work("aaa1", 1.0), work("bbb2", time.time()),
                      work("ccc3", time.time()),
                      sessions.Session(name="rocket-pr-99", pr="99", kind="main", touched=1.0)])
     drivers = Driven([work("ddd4", time.time()),
@@ -140,6 +140,11 @@ check(killed == sorted([name("aaa1"), name("ccc3"), name("ddd4"), *PRS])
       and kept == ["work-aaa1", "work-bbb2"],
       "a readable board still ends the idle and forgotten sessions, terminal or driven, "
       "and prunes the lost backlog")
+
+chat = sessions.Session(name="rocket-ask", pr="ask", kind="ask", touched=time.time())
+killed, _, log = maintain(chat)
+check(killed.count(chat.name) == 1 and chat.name in log,
+      "a Chat left in a terminal by an earlier version ends, since the page cannot open it", killed)
 
 for target in ("todos.json", "todos-removed.json"):
     for how in shapes():
