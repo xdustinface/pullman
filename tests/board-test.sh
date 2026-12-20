@@ -4354,6 +4354,14 @@ location = { href: "" };
   location.href = "kept";
   const win = { location: { href: "about:blank" }, focus() {} };
   open = () => win;
+  stopped = false;
+  await openRepo("fast");
+  popOut("rocket");
+  console.log("other pop", stopped);
+  popOut("fast");
+  console.log("same pop", stopped, win.location.href);
+  win.location.href = "about:blank";
+  location.href = "kept";
   const tab = openRepo("slow");
   const pop = popOut("slow");
   console.log("popping", el("switching").hidden);
@@ -4382,6 +4390,8 @@ end /b/fast/ true
 again /b/slow/#pr=3 false
 cancel true true
 running cancelled true true
+other pop false
+same pop true /b/fast/?window=pinned
 popping true
 popped kept /b/slow/?window=pinned
 tab after true

@@ -756,17 +756,20 @@ function waitForNavigation(choice) {
     cancelRepoSwitch();
     toast(`${choice.name} took too long to open`, null, true);
   }, POLL_TIMEOUT_MS);
-  REPO_NAVIGATION = () => {
-    window.navigation?.removeEventListener("navigateerror", failed);
-    clearTimeout(delay);
-    clearTimeout(timer);
-    cancel.remove();
+  REPO_NAVIGATION = {
+    name: choice.name,
+    cleanup() {
+      window.navigation?.removeEventListener("navigateerror", failed);
+      clearTimeout(delay);
+      clearTimeout(timer);
+      cancel.remove();
+    },
   };
 }
 
 function clearNavigation(stop) {
   if (!REPO_NAVIGATION) return;
-  REPO_NAVIGATION();
+  REPO_NAVIGATION.cleanup();
   REPO_NAVIGATION = null;
   el("switching").hidden = true;
   if (stop) window.stop?.();
@@ -921,7 +924,7 @@ function takeHandoff() {
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
 // A stopped one is started first, as openRepo does.
 function popOut(name, hash = "", selection) {
-  if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch();
+  if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch();
   const shell = shellWindows();
   // The window on its way takes the last view asked for.
   if (POPPING.has(name)) { if (hash) POPPING.set(name, hash); return; }
