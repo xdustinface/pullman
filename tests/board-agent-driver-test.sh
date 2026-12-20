@@ -2065,11 +2065,12 @@ if [c[0] for c in stub.calls] != [c["command"] for c in commands] or stub.calls[
 for body, want in (({"session": "rocket-pr-3", "command": "open", "cwd": "/"}, 409), ({"session": "rocket-pr-3", "command": "history"}, 409),
                    ({"session": "rocket-pr-9", "command": "stop"}, 409), ({"session": "../x", "command": "stop"}, 400),
                    ({"session": "rocket-pr-3", "command": "move", "view": "tui"}, 400),
+                   ({"session": "rocket-ask", "command": "send", "text": "go"}, 409),
                    ({"session": "rocket-ask", "command": "move", "view": "agent"}, 409)):
     status, answer = post(body)
     if status != want or "error" not in answer:
         raise SystemExit(repr(body) + " answered " + repr((status, answer)))
-# A restart goes the way of a move, which the chat session refuses, never to the driver.
+# The earlier shared Chat is read only, so it refuses a restart as it refuses a move.
 status, answer = post({"session": "rocket-ask", "command": "restart"})
 if status != 409 or answer.get("error") != post({"session": "rocket-ask", "command": "move", "view": "agent"})[1].get("error"):
     raise SystemExit("a restart answered " + repr((status, answer)))

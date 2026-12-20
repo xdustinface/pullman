@@ -1981,8 +1981,11 @@ in <code>{path}</code>.</p></main>
         view's session in a new host, on the same conversation.
         """
         name = self._wanted_session(payload.get("session", ""))
-        if sessions.parse_name(name)[1] == sessions.QUESTION_KIND:
+        kind = sessions.parse_name(name)[1]
+        if kind == sessions.QUESTION_KIND:
             raise ActionError("Use Chat to message this conversation", 409)
+        if kind == sessions.ASK_KIND:
+            raise ActionError("The earlier shared conversation is read only", 409)
         drivers, engine, board = self.server.drivers, backends.current(), self.server.board
         command = payload.get("command")
         if command in ("move", "restart"):

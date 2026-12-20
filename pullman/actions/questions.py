@@ -12,7 +12,7 @@ from .. import account_moves, agent_driver, agents, sessions, settings, state, t
 from ..providers import write_json
 from .claude import chat_directory, launch_driver, plan_launch
 from .common import ActionError
-from .pr_sessions import awaits_rejoin
+from .pr_sessions import awaits_rejoin, end_session
 
 # A resume and a deletion must not race each other on the same saved conversation.
 _lock = threading.Lock()
@@ -122,13 +122,18 @@ def park_idle_chats(drivers, now: float) -> list[str]:
     return ended
 
 
-def end_terminal_chat(engine) -> list[str]:
-    """Ends a shared Chat that an earlier version left in a terminal, which no view opens."""
+def end_shared_chat(engine, drivers) -> list[str]:
+    """Ends the shared Chat that an earlier version left running, and keeps its history.
+
+    The page shows that conversation read only, so nothing can use its process.
+    """
     name = sessions.fixed_name(sessions.ASK_KIND)
-    if not engine.exists(name):
+    if account_moves.is_moving(name):
+        return []
+    if not engine.exists(name) and all(s.name != name for s in drivers.live()):
         return []
     try:
-        engine.kill(name)
+        end_session(engine, name, drivers)
     except sessions.SessionError as exc:
         print(f"board: could not end {name}: {exc}", flush=True)
         return []
