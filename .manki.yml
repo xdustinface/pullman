@@ -8,14 +8,17 @@ exclude_paths:
 
 models:
   planner: gpt-6.2-sol
-  judge: gpt-6.3-astra
+  judge: gpt-6.2-sol
   dedup: gpt-6.2-sol
 
 review:
   groups:
     trivial: [gpt-6.2-sol]
     solo: [gpt-6.2-sol]
-    full: [gpt-6.2-sol, gpt-6.3-astra]
+    # Manki requires two distinct models for full and deeper reviews.
+    full: [gpt-6.2-sol, gpt-6.1-sol]
+  routing:
+    behavior: solo
 
 instructions: |
   Pullman is a local ops board for agent-driven work on a GitHub repo: a

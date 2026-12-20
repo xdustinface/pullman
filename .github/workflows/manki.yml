@@ -32,4 +32,4 @@ jobs:
       - name: Manki Review
         uses: manki-review/manki@e4c5ea4c7ece48fffc3cc02e807b9fcf0dfb3a32 # v7.10.1
         with:
-          openai_api_key: ${{ secrets.OPENAI_API_KEY }}
+          openai_oauth_token: ${{ secrets.MANKI_OPENAI_OAUTH_TOKEN }}
