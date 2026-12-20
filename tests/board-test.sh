@@ -4498,7 +4498,7 @@ OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/' 2>&1
 })();
 JS
 )
-if [ "$OUT" = 'retry false none
+if [ "$OUT" = 'retry false #issues
 tabs pending false #issues
 paint pending false true
 ready true
@@ -4513,17 +4513,18 @@ OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/' 2>&1
   pending.boards({ boards: [{name: "rocket", running: true}] });
   pending.state(makeFixture(false));
   await settle();
-  requestRepoView("issues");
-  console.log("workflow pending", repoPageReady(), location.hash || "none");
+  requestRepoView("pulls");
+  console.log("workflow pending", repoPageReady(), location.hash, PULLS_ON);
+  showDeck("issues");
   pending.workflow({});
   await settle();
-  console.log("restored", location.hash);
+  console.log("newer", location.hash, ISSUES_ON);
 })();
 JS
 )
-if [ "$OUT" = 'workflow pending false none
-restored #issues' ]; then
-    pass "a late workflow holds both readiness and the requested view"
+if [ "$OUT" = 'workflow pending false #pulls false
+newer #issues true' ]; then
+    pass "a late workflow cannot override navigation made after a desktop request"
 else
     fail "late workflow: $OUT"
 fi

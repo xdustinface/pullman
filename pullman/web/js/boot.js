@@ -4,11 +4,14 @@
 // Boot
 // ---------------------------------------------------------------------------
 // A desktop request can arrive before either startup read, or between retries.
-// Keep only the latest one until restoring the view is safe.
-let viewsRestored = false, pendingView = "";
+// Store it in the address immediately so later navigation supersedes it.
+let viewsRestored = false, restoreAt = BOARD_OPEN;
 function requestRepoView(hash) {
   if (viewsRestored) openViewForHash(hash);
-  else pendingView = hash;
+  else {
+    restoreAt = BOARD_OPEN;
+    setViewHash(hash);
+  }
 }
 
 // The view restore waits for the first snapshot, which the views render from, and for the
@@ -44,8 +47,7 @@ function bootViews() {
   if (!STATE) { FIRST_RENDER.then(bootViews); return; }
   viewsRestored = true;
   if (FIXTURE && feature("appruns")) DEVICES = FIXTURE_STATE.devices;
-  if (pendingView) setViewHash(pendingView);
-  restoreView();
+  if (BOARD_OPEN === restoreAt) restoreView();
   if (!FIXTURE && feature("appruns")) fetchDevices();
 }
 const DEVICE_REFRESH_MS = 10000;
