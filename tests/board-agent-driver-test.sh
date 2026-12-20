@@ -1148,6 +1148,7 @@ print("ok")'
 
 probe "the board learns versions from Claude without changing aliases or blocking a poll" '
 import shlex
+from functools import partial
 from unittest.mock import patch
 from pullman import accounts, claude_driver, settings
 from pullman.actions import claude
@@ -1169,7 +1170,7 @@ with patch.object(accounts, "current", return_value=account) as current, patch.o
         prepare.assert_called_once_with(account)
         assert account.id in lookup.call_args.args[0]
         prepare.side_effect = accounts.ProviderError("unavailable")
-        assert read() == {} and lookup.call_count == 1
+        assert read().labels == {} and lookup.call_count == 1
 with patch.object(accounts, "current", return_value=account), patch.object(accounts, "prepare"):
     assert claude.model_labels(cache) == {}
     for _ in range(100):
@@ -1184,8 +1185,24 @@ with patch.object(accounts, "current", return_value=account), patch.object(accou
     assert settings.model_label("claude-opus-4-8", labels) == "Opus 4.8"
     assert "--safe-mode" in argv() and "--no-session-persistence" in argv()
     assert len(controls("initialize")) == 1
-    with patch.object(accounts, "current", return_value=other):
-        assert claude.model_labels(cache) == {}
+    # Run refreshes synchronously so each assertion sees the result at that instant.
+    start = cache.peek(key).ts
+    replies = [AgentError("timeout"), [], [{"id": "opus", "label": "Opus 6"}]]
+    with (
+        patch.object(cache, "get", partial(cache.get, blocking=True)),
+        patch("pullman.cache.time") as clock,
+        patch.object(claude, "list_models", side_effect=replies) as lookup,
+    ):
+        clock.time.return_value = start + 3599
+        assert claude.model_labels(cache) == labels and lookup.call_count == 0
+        clock.time.return_value = start + 3600
+        assert claude.model_labels(cache) == labels and lookup.call_count == 1
+        clock.time.return_value = start + 4199
+        assert claude.model_labels(cache) == labels and lookup.call_count == 1
+        with patch.object(accounts, "current", return_value=other):
+            assert claude.model_labels(cache) == {}
+        clock.time.return_value = start + 4200
+        assert claude.model_labels(cache) == {"opus": "Opus 6"} and lookup.call_count == 3
 cache.close()
 models = claude_driver._models({"models": [
     {"value": "haiku", "displayName": "Haiku", "resolvedModel": "claude-haiku-4-5-20251001"},

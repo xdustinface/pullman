@@ -437,6 +437,12 @@ def _session_env(kind: str) -> tuple[tuple[str, str], ...]:
     return _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ()
 
 
+@dataclass(frozen=True)
+class _ModelLabels:
+    labels: dict[str, str]
+    ttl: int = 600
+
+
 def model_labels(cache: Cache) -> dict[str, str]:
     """Read the current account's model names without making a page poll wait for Claude."""
     try:
@@ -444,24 +450,29 @@ def model_labels(cache: Cache) -> dict[str, str]:
     except (accounts.ProviderError, UnreadableState):
         return {}
 
-    def read() -> dict[str, str]:
-        command = shlex.split(_CLAUDE.command)
-        if not command or not shutil.which(command[0]):
-            return {}
+    key = f"claude-models:{account.id}"
+    held = cache.peek(key)
+    previous = held.value if held and held.value else _ModelLabels({})
+
+    def read() -> _ModelLabels:
+        # Keep the last good names, but retry a failed lookup in ten minutes.
+        fallback = _ModelLabels(previous.labels)
         try:
+            command = shlex.split(_CLAUDE.command)
+            if not command or not shutil.which(command[0]):
+                return fallback
             # The selected account can change after we choose the cache key.
             words = account_words(account)
             unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
             models = list_models(["env", *unset, *words, *command, "--safe-mode"], timeout=10)
         except (ActionError, AgentError, OSError, ValueError):
-            return {}
-        return {m["id"]: m["label"] for m in models}
+            return fallback
+        if not models:
+            return fallback
+        return _ModelLabels({m["id"]: m["label"] for m in models}, ttl=3600)
 
-    # Retry an unavailable CLI in ten minutes, refresh a good answer hourly.
-    key = f"claude-models:{account.id}"
-    held = cache.peek(key)
-    ttl = 3600 if held and held.value else 600
-    return cache.get(key, ttl, read, background=True).value or {}
+    result = cache.get(key, previous.ttl, read, background=True).value
+    return result.labels if result else {}
 
 
 def account_words(account: accounts.Account | None = None) -> list[str]:
