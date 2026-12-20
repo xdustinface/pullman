@@ -15,7 +15,10 @@ review:
   groups:
     trivial: [gpt-6.2-sol]
     solo: [gpt-6.2-sol]
-    full: [gpt-6.2-sol]
+    # Manki requires two distinct models for full and deeper reviews.
+    full: [gpt-6.2-sol, gpt-6.1-sol]
+  routing:
+    behavior: solo
 
 instructions: |
   Pullman is a local ops board for agent-driven work on a GitHub repo: a
