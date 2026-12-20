@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import math
 import os
 import re
 import shutil
@@ -163,7 +164,7 @@ def codex_models() -> list[tuple[str, str]]:
 def codex_default_model() -> str | None:
     """Returns the name of the model Codex starts a thread on by itself, or None when unknown.
 
-    The user's own pick in Codex's config, else the model its catalog puts first.
+    The user's own pick in Codex's config, else the first model of `_catalog`.
     """
     own = _codex_config().get("model")
     if own:
@@ -233,7 +234,14 @@ def _read_catalog() -> list[dict]:
             continue
         if shipped is None or slug in shipped:
             found.append(entry)
-    return found
+    # Codex defaults to the listed model with the lowest priority, whatever the file's order.
+    return sorted(found, key=_priority)
+
+
+def _priority(entry: dict) -> float:
+    """Returns the catalog entry's priority, or infinity when it names no whole number."""
+    priority = entry.get("priority")
+    return priority if isinstance(priority, int) else math.inf
 
 
 def _slugs(text: str) -> frozenset[str] | None:

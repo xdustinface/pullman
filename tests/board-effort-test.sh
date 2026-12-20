@@ -68,6 +68,14 @@ same(efforts.offered()["codex"], ["low", "high"], "with a model of its own")
 agents.forget()
 settings.set_effort("low")
 same([efforts.listed("codex"), "model_reasoning_effort" in launching._codex_launch("codex")], [None, False], "with a model the catalog does not list")
+(agents.CODEX_HOME / "config.toml").unlink()
+(agents.CODEX_HOME / "models_cache.json").write_text(json.dumps({"models": [
+    {"slug": slug, "visibility": shown, "priority": priority, "supported_reasoning_levels": [{"effort": level}]}
+    for slug, shown, priority, level in (("gpt-6-odd", "list", "1", "max"), ("gpt-6-astra", "list", 6, "low"),
+        ("gpt-6.1-terra", "list", 4, "high"), ("gpt-reserve", "hide", 2, "ultra"))]}))
+agents.forget()
+same([agents.codex_default_model(), efforts.listed("codex"), [model for model, _ in agents.codex_models()]],
+    ["gpt-6.1-terra", ["high"], ["codex:gpt-6.1-terra", "codex:gpt-6-astra", "codex:gpt-6-odd"]], "the lowest priority comes first")
 agents.adopt("python3", "no-such-codex-here")
 same([name for name in efforts.offered() if name.startswith("codex")], [], "without Codex")
 print("ok")'
