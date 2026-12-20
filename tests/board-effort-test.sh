@@ -61,9 +61,13 @@ for value, model, want in ((" HIGH ", "opus", "high"), ("max", None, "max"), ("u
     same(efforts.clean(value, model), want, repr((value, model)))
 print("ok")'
 
-probe "the Codex default takes the levels of the model its own config names, and no Codex offers none" '
+probe "the Codex default takes the levels of the model its own config names, none when that is not listed, and no Codex offers none" '
 (agents.CODEX_HOME / "config.toml").write_text("model = \"gpt-6-terra\"\n")
 same(efforts.offered()["codex"], ["low", "high"], "with a model of its own")
+(agents.CODEX_HOME / "config.toml").write_text("model = \"openai/gpt-oss-120b\"\n")
+agents.forget()
+settings.set_effort("low")
+same([efforts.listed("codex"), "model_reasoning_effort" in launching._codex_launch("codex")], [None, False], "with a model the catalog does not list")
 agents.adopt("python3", "no-such-codex-here")
 same([name for name in efforts.offered() if name.startswith("codex")], [], "without Codex")
 print("ok")'

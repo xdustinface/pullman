@@ -177,8 +177,11 @@ def codex_default_effort() -> object:
 
 
 def codex_efforts() -> dict[str, list]:
-    """Returns the effort levels the catalog lists, by model value, with Codex's default model's
-    under `codex`. Empty when the catalog names no model."""
+    """Returns the effort levels the catalog lists, by model value.
+
+    `codex` holds those of Codex's default model, and is missing when the catalog does not list
+    that model.
+    """
     return _cached("codex_efforts", _read_codex_efforts)
 
 
@@ -190,10 +193,8 @@ def _read_codex_efforts() -> dict[str, list]:
         found[CODEX_PREFIX + model["slug"]] = [
             level.get("effort") for level in listed if isinstance(level, dict)
         ]
-    if not found:
-        return {}
     own = f"{CODEX_PREFIX}{codex_default_model()}"
-    return {CODEX: found.get(own, next(iter(found.values()))), **found}
+    return {CODEX: found[own], **found} if own in found else found
 
 
 def _catalog() -> list[dict]:
