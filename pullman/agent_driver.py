@@ -263,9 +263,9 @@ def checked_session(session: str) -> str:
     return session
 
 
-def check_level(effort: str) -> None:
+def check_level(effort: object) -> None:
     """Raises `AgentError` for an effort level that is not shaped like one."""
-    if not efforts.LEVEL_RE.fullmatch(effort):
+    if not isinstance(effort, str) or not efforts.LEVEL_RE.fullmatch(effort):
         raise AgentError(f"{effort!r} is not an effort level")
 
 

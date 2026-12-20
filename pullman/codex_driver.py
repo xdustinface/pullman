@@ -719,20 +719,27 @@ class CodexDriver(Emitter):
             self._save()
 
     def _own_effort(self, cwd: Path | None) -> str | None:
-        """Returns the level Codex's config names in `cwd`, else the model's default."""
+        """Returns the level Codex's config names in `cwd`, else the model's default.
+
+        Codex takes any text as a level. One the board cannot pass on is refused here, since a
+        reattach would refuse it once saved.
+        """
         params = {"cwd": str(cwd)} if cwd else {}
         config = self._request("config/read", params).get("config") or {}
-        if config.get("model_reasoning_effort"):
-            return config["model_reasoning_effort"]
-        slug = agents.codex_model(self.model) or config.get("model")
-        return next(
-            (
-                model.get("defaultReasoningEffort")
-                for model in self._listed_models()
-                if (model.get("model") == slug if slug else model.get("isDefault"))
-            ),
-            None,
-        )
+        level = config.get("model_reasoning_effort")
+        if not level:
+            slug = agents.codex_model(self.model) or config.get("model")
+            level = next(
+                (
+                    model.get("defaultReasoningEffort")
+                    for model in self._listed_models()
+                    if (model.get("model") == slug if slug else model.get("isDefault"))
+                ),
+                None,
+            )
+        if level:
+            check_level(level)
+        return level
 
     def set_mode(self, mode: dict) -> None:
         """Takes `approval_policy` and `sandbox`, applied from the next turn on."""

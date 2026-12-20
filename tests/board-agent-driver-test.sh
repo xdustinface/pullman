@@ -290,13 +290,19 @@ def script_of(*configs):
     path = home / "own-effort.ndjson"
     path.write_text("\n".join(json.dumps(s) for s in steps) + "\n")
     return path
-driver = CodexDriver("rocket-ef-1", **argvs(script_of({"model_reasoning_effort": "high"}, {"model": "gpt-6-terra"}, {})))
+driver = CodexDriver("rocket-ef-1", **argvs(script_of({"model_reasoning_effort": "high"}, {"model": "gpt-6-terra"}, {}, {"model_reasoning_effort": "High"})))
 driver._connect(None)
 for want in ("high", "low", "low"):
     driver.set_effort("max")
     driver.set_effort(None)
     if driver.effort != want or driver._settings(False).get("effort") != want:
         raise SystemExit("cleared to " + repr(driver.effort) + ", not " + want)
+try:
+    driver.set_effort(None)
+    raise SystemExit("took a level a reattach would refuse: " + repr(driver.effort))
+except AgentError as exc:
+    if "High" not in str(exc) or driver.effort != "low":
+        raise SystemExit("refused with " + str(exc) + " at " + repr(driver.effort))
 driver.stop()
 print("ok")'
 
@@ -560,7 +566,7 @@ agents.CODEX_HOME.mkdir()
     {"slug": "gpt-6-luna", "visibility": "list", "supported_reasoning_levels": [{"effort": "low"}, {"effort": "high"}]}]}))
 agents.forget()
 driver.set_effort("high")
-for bad in (lambda: driver.set_model("opus"), lambda: driver.set_effort("high; rm"), lambda: driver.set_effort("ultra"),
+for bad in (lambda: driver.set_model("opus"), lambda: driver.set_effort("high; rm"), lambda: driver.set_effort(3), lambda: driver.set_effort("ultra"),
             lambda: driver.open(pathlib.Path("/work/rocket"), effort="high; rm"), lambda: driver.set_mode({"sandbox": "everywhere"}),
             lambda: driver.set_mode({"permission_mode": "plan"}), lambda: driver.open(pathlib.Path("/work/rocket"), "codex:not-an-id")):
     try:
