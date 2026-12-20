@@ -6,7 +6,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 section "static website"
 site="$ROOT/website"
-if have node "the site script cannot be syntax-checked"; then
+if have node "the site scripts cannot be syntax-checked"; then
+    node --check "$site/theme.js"
     node --check "$site/site.js"
 fi
 python3 - "$site" <<'PY'

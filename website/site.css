@@ -1,6 +1,6 @@
 * { box-sizing: border-box; }
 :root {
-  /* Follows the system theme until site.js sets `data-theme`, or when scripts are off. */
+  /* Follows the system theme until theme.js or site.js sets `data-theme`, or when scripts are off. */
   color-scheme: light dark;
   --paper: light-dark(#fbfdfa, #0b1613);
   --ink: light-dark(#0e2b23, #e9f8ef);
