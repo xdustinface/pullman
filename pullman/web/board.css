@@ -2903,7 +2903,8 @@ div.agworkh:hover { background: none; }
 .boot strong { margin-top: 6px; color: var(--ink); font: 680 clamp(42px, 6vw, 60px)/1.1 var(--disp); letter-spacing: -.055em; }
 .boot.opening { top: var(--repo-bar-h); background: var(--bg); }
 .boot.opening .fan { font-size: 83px; }
-.boot.opening p { margin: 10px 0 0; font-size: 15px; color: var(--ink2); overflow-wrap: anywhere; }
+/* Reserve one line under the fan. Extra lines wrap below its fixed center. */
+.boot.opening p { flex: none; height: 1lh; margin: 10px 0 0; font-size: 15px; color: var(--ink2); overflow-wrap: anywhere; }
 #switching button { position: absolute; bottom: 10%; }
 .deck.starting > :not(.sysbar, .boot, #repo-menu), .deck.starting #settingsbtn { display: none; }
 
