@@ -4714,7 +4714,7 @@ fetchWithin = async url => {
   return answer({ accounts: panelOf("host@example.org"), sign_in: flowOf("https://host.example/sign-in") });
 };
 fetch = async (url, opts) => { calls.push(`POST ${url} ${opts.body}`); return answer({ ok: true, message: "m" }); };
-STATE = { settings: {}, panels: { accounts: panelOf("board@example.org") }, features: {}, worktrees: [], capabilities: { queues: [] },
+STATE = { now: 1, settings: {}, panels: { accounts: panelOf("board@example.org") }, features: {}, worktrees: [], capabilities: { queues: [] },
   account_sign_in: flowOf("https://board.example/sign-in") };
 const email = () => accountsPanel().data.providers[0].accounts[0].email;
 (async () => {
@@ -4733,6 +4733,27 @@ const email = () => accountsPanel().data.providers[0].accounts[0].email;
   for (const op of ["add", "sign_in", "remove", "cancel"]) await accountPost({ op, provider: "claude", account: "claude-a" });
   await accountPost({ op: "code", code: "right" });
   console.log("posts", calls.join("|"));
+  const toasts = [];
+  toast = message => toasts.push(message);
+  const settle = () => new Promise(resolve => require("timers").setImmediate(resolve));
+  const asked = () => calls.filter(c => c.startsWith("POST")).length;
+  const opened = async (age, checking, ok = true) => {
+    const { data } = accountsPanel();
+    data.checking = checking;
+    data.providers[0].accounts[0].checked_at = age === null ? null : now() - age;
+    const post = fetch;
+    if (!ok) fetch = async () => { calls.push("POST failed"); throw new Error("down"); };
+    calls.length = 0;
+    toggleAccounts(true);
+    await settle();
+    const onOpen = asked();
+    toggleAccounts(false);
+    await settle();
+    fetch = post;
+    return `${onOpen}/${asked()}`;
+  };
+  console.log("opened", await opened(61, false), await opened(null, false), await opened(30, false),
+    await opened(600, true), await opened(600, false, false), toasts.length);
 })();
 '
 expect_accounts() {
@@ -4746,12 +4767,15 @@ expect_accounts "fold host true true" "the sign-in fold shows the sign-in the ho
 H='POST /host/api/accounts'
 expect_accounts "posts $H {\"op\":\"refresh\"}|GET /host/api/accounts|$H {\"op\":\"use\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"add\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"sign_in\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"remove\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"cancel\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$H {\"op\":\"code\",\"code\":\"right\"}" \
     "every account action, a pasted code too, goes to the host, which does it for every board"
+expect_accounts "opened 1/1 1/1 0/0 0/0 1/1 0" \
+    "opening the accounts list checks limits over a minute old once, without a toast, unless a check runs"
 OUT=$(printf '%s' "$HOST_ACCOUNTS_JS" | page_js - 2>&1)
 expect_accounts "read board@example.org " "a board on its own reads its own accounts and never the host"
 expect_accounts "fold board true false" "and draws the sign-in its own server runs"
 B='POST /api/account'
 expect_accounts "posts $B {\"op\":\"refresh\"}|$B {\"op\":\"use\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"add\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"sign_in\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"remove\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"cancel\",\"provider\":\"claude\",\"account\":\"claude-a\"}|$B {\"op\":\"code\",\"code\":\"right\"}" \
     "and asks its own server for everything"
+expect_accounts "opened 1/1 1/1 0/0 0/0 1/1 0" "and opening the list checks old limits there too"
 
 section "in the desktop app the shell opens each repo's window"
 SHELL_JS='

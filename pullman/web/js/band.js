@@ -183,6 +183,8 @@ function renderTrunkRed() {
 // A switch reaches only an agent started after it, so the board restarts each
 // running session once it is at rest, and the status bar says how far that got.
 const ACCOUNT_STALE = 35 * 60;
+// How old a check may be, in seconds, before opening the accounts list asks for a new one.
+const ACCOUNT_RECHECK = 60;
 const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ACCOUNT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const REFRESH_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.7-3.97"/><path d="M13.6 2.6v3.3h-3.3"/></svg>`;
@@ -554,7 +556,17 @@ function toggleAccounts(open) {
   const next = open === undefined ? !ACCOUNT_OPEN : open;
   if (next === ACCOUNT_OPEN) return;
   ACCOUNT_OPEN = next;
-  if (STATE) renderAccounts();
+  if (!STATE) return;
+  renderAccounts();
+  if (ACCOUNT_OPEN && accountsCheckDue()) refreshAccounts(true);
+}
+
+// Whether an account's last check is too old for a list just opened, and none is running.
+function accountsCheckDue() {
+  const { data } = accountsPanel();
+  if (!data || data.checking) return false;
+  const t = now();
+  return data.providers.some(p => p.accounts.some(a => t - (a.checked_at || 0) > ACCOUNT_RECHECK));
 }
 
 // Focus returns to the provider's unit, so a keyboard dismiss does not lose the caret.
@@ -627,14 +639,15 @@ function rereadAccounts() {
   return poll();
 }
 
-async function refreshAccounts() {
+/* Checks every account's limits now. `quiet` shows no toast, for a check nobody asked for. */
+async function refreshAccounts(quiet = false) {
   let result;
   try {
     result = await accountPost({ op: "refresh" });
   } catch (err) {
     result = { ok: false, message: `the board could not reach the server: ${err}` };
   }
-  toast(result.message, null, !result.ok);
+  if (!quiet) toast(result.message, null, !result.ok);
   rereadAccounts();
 }
 
