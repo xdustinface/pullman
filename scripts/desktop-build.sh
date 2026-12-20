@@ -71,5 +71,5 @@ else
 fi
 # Exercise what the user downloads, including its relocated interpreter.
 cd "$RUNNER_TEMP"
-"$shipped/python/bin/python3.13" -IB "$shipped/board" setup --help
+"$shipped/python/bin/python3" -IB "$shipped/board" setup --help
 test -s "$shipped/board/pullman/web/index.html"

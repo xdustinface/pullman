@@ -44,7 +44,7 @@ From then on each release tag uploads the same files to PyPI that it attaches to
 
 ## Desktop releases
 
-The [desktop workflow](.github/workflows/desktop.yml) builds Apple silicon DMGs and Linux x86-64 AppImages. Both ship the board and a pinned [standalone Python](https://github.com/astral-sh/python-build-standalone). Update both SHA-256 digests in `scripts/desktop-build.sh` when changing Python. The stage script takes the application version from `pyproject.toml`. Local builds keep using the clone without an updater.
+The [desktop workflow](.github/workflows/desktop.yml) builds Apple silicon DMGs and Linux x86-64 AppImages. Both ship the board and a pinned [standalone Python](https://github.com/astral-sh/python-build-standalone). When changing Python, update the archive version and build date, the release date in the download URL and both SHA-256 digests in `scripts/desktop-build.sh`. The stage script takes the application version from `pyproject.toml`. Local builds keep using the clone without an updater.
 
 ### One-time setup
 

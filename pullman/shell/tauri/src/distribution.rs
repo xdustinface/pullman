@@ -63,7 +63,7 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let home = dir.join(format!("board-{}", app.package_info().version));
     materialize(&source.join("python"), &python)?;
     materialize(&source.join("board"), &home)?;
-    let python = python.join("bin/python3.13");
+    let python = python.join("bin/python3");
     if !python.is_file() || !home.join("__main__.py").is_file() {
         return Err("The bundled runtime is incomplete. Reinstall Pullman.".into());
     }
