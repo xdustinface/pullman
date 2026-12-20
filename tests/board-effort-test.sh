@@ -169,8 +169,10 @@ print("ok")'
 
 section "the board default"
 
-probe "Settings takes a level of the default model, and a model that lacks it puts it back to the default" '
-same(refused({"effort": "ultra"}), True, "a level the model lacks")
+probe "Settings takes a level any model has, and a default model that lacks it puts it back to the default" '
+same(refused({"effort": "huge"}), True, "a level no model has")
+settings_action({"effort": "ultra"})
+same(settings.effort(), "ultra", "a level only another model has")
 if "high" not in settings_action({"effort": "high"}).message or settings.effort() != "high":
     raise SystemExit("not stored")
 settings_action({"model": "opus"})

@@ -63,13 +63,15 @@ def settings_action(
 
 
 def _effort_action(payload: dict) -> ActionResult:
-    """Picks the effort level sessions start at, of those the default model takes."""
-    wanted = payload.get("effort")
-    chosen = efforts.clean(wanted, _chosen_model(None))
-    if wanted and not chosen:
-        raise ActionError(f"the default model has no effort level {wanted!r}")
-    settings.set_effort(chosen)
-    said = f"at {chosen} effort" if chosen else "at their agent's own effort"
+    """Picks the effort level sessions start at, of those any listed model takes.
+
+    Every launch checks the level against its own model, so one that lacks it starts without it.
+    """
+    wanted = payload.get("effort") or None
+    if wanted and not efforts.known(wanted):
+        raise ActionError(f"{wanted!r} is not an effort level the board knows")
+    settings.set_effort(wanted)
+    said = f"at {wanted} effort" if wanted else "at their agent's own effort"
     return ActionResult(True, 0, f"new sessions will run {said}", [])
 
 

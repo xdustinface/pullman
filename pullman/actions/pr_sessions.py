@@ -266,7 +266,7 @@ def start_picks(payload: dict, action: str) -> tuple[str, str | None, dict | Non
     model = settings.clean_model(asked)
     if asked and model is None:
         raise ActionError(f"{asked!r} is not a model the board knows", 400)
-    if effort and not any(effort in levels for levels in efforts.offered().values()):
+    if effort and not efforts.known(effort):
         raise ActionError(f"{effort!r} is not an effort level the board knows", 400)
     if mode and not (isinstance(mode, dict) and all(isinstance(v, str) for v in mode.values())):
         raise ActionError("mode must be an object of strings", 400)

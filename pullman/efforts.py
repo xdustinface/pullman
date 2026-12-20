@@ -49,6 +49,11 @@ def listed(model: str | None) -> list[str] | None:
     return levels(found[name]) if name in found else None
 
 
+def known(value: object) -> bool:
+    """Returns whether any model its agent lists takes the level `value`."""
+    return any(value in found for found in offered().values())
+
+
 def clean(value: object, model: str | None) -> str | None:
     """Returns the level `value` when `model`, or Claude's default model for None, takes it."""
     text = str(value or "").strip().lower()

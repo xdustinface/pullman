@@ -201,7 +201,7 @@ def effort() -> str | None:
 
 
 def set_effort(value: str | None) -> None:
-    """Stores a level `efforts.clean` returned, or none."""
+    """Stores a level that `efforts.known` accepts, or none."""
     store("effort", value)
 
 
