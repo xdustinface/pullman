@@ -15,6 +15,8 @@ def settings_action(
 ) -> ActionResult:
     """Changes one preference, named by the payload's key. Every repo shares some of them.
 
+    An effort sent along with a model is stored with it, so an Undo can restore both.
+
     A model, effort or prompt mode reaches only sessions started afterwards. A lower
     lane count stops only the builds the request names by lane. Any other busy
     lane is taken once its build finishes.
@@ -43,17 +45,21 @@ def settings_action(
         return _filing_action(payload)
     if "coordinator_merge" in payload:
         return _coordinator_merge_action(payload)
-    if "effort" in payload:
-        return _effort_action(payload)
     if "model" not in payload:
+        if "effort" in payload:
+            return _effort_action(payload)
         raise ActionError("nothing to set")
     wanted = payload.get("model")
     # Empty means "no preference". Any other unknown value is refused, not stored as empty.
     if wanted and not settings.clean_model(wanted):
         raise ActionError(f"{wanted!r} is not a model the board can launch")
+    picked = _picked_effort(payload)
     chosen = settings.set_model(wanted)
     label = settings.model_label(chosen, labels) if chosen else f"your {settings.default_label()}"
     said = f"new sessions will run on {label}"
+    if "effort" in payload:
+        settings.set_effort(picked)
+        return ActionResult(True, 0, said, [])
     level, known = settings.effort(), efforts.listed(_chosen_model(None))
     # A model not listed yet can still take the level, and every launch checks it again.
     if level and known is not None and level not in known:
@@ -62,14 +68,20 @@ def settings_action(
     return ActionResult(True, 0, said, [])
 
 
-def _effort_action(payload: dict) -> ActionResult:
-    """Picks the effort level sessions start at, of those any listed model takes.
+def _picked_effort(payload: dict) -> str | None:
+    """Returns the effort level `payload` names, one that any listed model takes, or None.
 
     Every launch checks the level against its own model, so one that lacks it starts without it.
     """
     wanted = payload.get("effort") or None
     if wanted and not efforts.known(wanted):
         raise ActionError(f"{wanted!r} is not an effort level the board knows")
+    return wanted
+
+
+def _effort_action(payload: dict) -> ActionResult:
+    """Picks the effort level sessions start at."""
+    wanted = _picked_effort(payload)
     settings.set_effort(wanted)
     said = f"at {wanted} effort" if wanted else "at their agent's own effort"
     return ActionResult(True, 0, f"new sessions will run {said}", [])

@@ -564,10 +564,21 @@ function pickCoordinatorMerge(key, value) {
     { undo: () => pickCoordinatorMerge(key, value === "on" ? "off" : "on") });
 }
 
+/* Saves the default model. The board clears a default effort the new model lacks, so Undo then
+   restores both. */
+function pickModel(value) {
+  const before = boardSetting("model") || "", effort = boardSetting("effort");
+  const clears = effort && modelLacksEffort(defaultModel({ ...STATE.settings, model: value }), effort);
+  return setBoardSetting("model", value, renderSettings, clears ? {
+    undo: () => setBoardSetting("model", before, renderSettings, { extra: { effort }, undo: () => pickModel(value) }),
+  } : {});
+}
+
 /* Saves `value` for the setting `key`, asking first where its setting asks. */
 function pickSetting(key, value) {
   const { name } = settingAt(key);
   if (name === "prompts") { if (value === "off") askPromptsOff(key); else setPrompts(key, value); }
+  else if (name === "model") pickModel(value);
   else if (name === "mode") pickMode(value);
   else if (name === "palette") pickPalette(key, value);
   else if (name === "work_view") pickWorkColumns(key, value);
@@ -657,7 +668,7 @@ document.addEventListener("click", ev => {
 document.addEventListener("change", ev => {
   const t = ev.target;
   if (!(t instanceof Element)) return;
-  if (t.matches("select[data-setting]")) setBoardSetting(t.dataset.setting, t.value, renderSettings);
+  if (t.matches("select[data-setting]")) pickSetting(t.dataset.setting, t.value);
   else if (t.matches("[data-settings-lane]") && SETTINGS_FOLD && SETTINGS_FOLD.kind === "lanes") {
     const lane = Number(t.dataset.settingsLane);
     if (t.checked) SETTINGS_FOLD.picks.add(lane); else SETTINGS_FOLD.picks.delete(lane);

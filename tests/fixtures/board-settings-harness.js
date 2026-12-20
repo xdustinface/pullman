@@ -220,6 +220,34 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   renderSettings();
   check("also when that model lists no levels", efforts() === "Default High"
     && !pane().includes("The default model lists no effort levels."), efforts());
+  const settle = () => new Promise(r => setTimeout(r, 0));
+  const last = () => JSON.stringify(posted.pop());
+  STATE.settings.efforts = { opus: ["low", "high"], haiku: ["low"], sonnet: ["high"] };
+  act("pick", { key: "model", value: "haiku" });
+  await settle();
+  const clearing = last();
+  // The board cleared the level with the model.
+  STATE.settings.effort = null;
+  undoFn();
+  await settle();
+  const restored = last();
+  check("undoing a model that lacks the default effort restores both",
+    clearing === '{"model":"haiku"}' && restored === '{"model":"opus","effort":"high"}', [clearing, restored]);
+  undoFn();
+  await settle();
+  const redone = last();
+  STATE.settings.effort = null;
+  undoFn();
+  await settle();
+  const again = last();
+  check("also after that undo is undone", redone === clearing && again === restored, [redone, again]);
+  act("pick", { key: "model", value: "sonnet" });
+  await settle();
+  posted.pop();
+  undoFn();
+  await settle();
+  const kept = last();
+  check("undoing a model that takes it leaves the effort alone", kept === '{"model":"opus"}', kept);
   STATE.settings.efforts = levels;
   STATE.settings.effort = storedEffort;
   renderSettings();

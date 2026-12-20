@@ -180,6 +180,12 @@ same(settings.effort(), "high", "a model that takes it")
 said = settings_action({"model": "haiku"}).message
 if settings.effort() is not None or "no high effort" not in said:
     raise SystemExit("kept " + repr(settings.effort()) + " and said " + said)
+same([refused({"model": "opus", "effort": "huge"}), settings.model()], [True, "haiku"], "a model with a level no model has")
+for model, level in (("opus", "high"), ("haiku", "max")):
+    settings_action({"model": model, "effort": level})
+    same([settings.model(), settings.effort()], [model, level], "a model and a level put back together")
+settings_action({"model": "opus", "effort": ""})
+same([settings.model(), settings.effort()], ["opus", None], "a model put back with no level")
 settings_action({"model": "codex:gpt-6-luna"})
 settings_action({"effort": "ultra"})
 settings_action({"effort": ""})
