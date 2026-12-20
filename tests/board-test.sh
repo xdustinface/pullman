@@ -4625,7 +4625,7 @@ OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/#issues' 2>&1
   const current = { closest: key => key === "[aria-current]", matches: () => true };
   const tabs = el("repo-segs");
   tabs.dispatchEvent({ type: "click", target: current });
-  console.log("before snapshot", location.hash || "clear");
+  console.log("before snapshot", location.hash || "clear", keptViews().rocket || "forgotten");
   pending.state(makeFixture(false));
   await settle();
   requestRepoView("pulls");
@@ -4637,7 +4637,7 @@ OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/#issues' 2>&1
 })();
 JS
 )
-if [ "$OUT" = 'before snapshot clear
+if [ "$OUT" = 'before snapshot clear forgotten
 after workflow clear false false
 reload clear clear' ]; then
     pass "clicking or activating the current tab clears a startup view before it opens"
@@ -4660,6 +4660,87 @@ main slow issues' ]; then
     pass "a pinned browser delegates even a stopped repo to its opener before startup"
 else
     fail "pinned browser navigation: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
+const { loadPage, runHarness } = require("./load-page.js");
+const main = loadPage({ search: "b/main/" });
+const other = loadPage({ search: "b/other/?window=pinned" });
+window.opener = other.opener = main;
+main.focus = () => {};
+main.location = { href: "here" };
+let stopped = 0, finish;
+main.stop = () => { stopped++; };
+main.fetchWithin = () => new Promise(resolve => { finish = resolve; });
+main.readBoards = async () => {};
+runHarness(main, 'HOST_BOARDS = [{name:"slow", running:false}, {name:"fast", running:true}]');
+(async () => {
+  const slow = openRepo("slow");
+  returnToBoard();
+  runHarness(main, "HOST_BOARDS[0].running = true");
+  finish({ ok: true });
+  await slow;
+  console.log("cancel start", main.location.href);
+  await openRepo("slow");
+  await other.openRepo("fast");
+  returnToBoard();
+  console.log("newer", stopped, main.location.href);
+  popOut("slow");
+  console.log("unrelated", stopped);
+  popOut("fast");
+  console.log("match", stopped);
+  await openRepo("slow");
+  returnToBoard();
+  console.log("cancel load", stopped);
+})();
+JS
+)
+if [ "$OUT" = 'cancel start here
+newer 1 /b/fast/
+unrelated 1
+match 2
+cancel load 3' ]; then
+    pass "pinned browsers cancel only their own pick or the matching pop-out in their opener"
+else
+    fail "browser cancellation: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+window.__pullmanPrepareRepo = true;
+let ticket = 0, finish;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (cmd, args) => {
+  if (cmd === "select_repo") return ++ticket;
+  if (cmd === "popped_repos") return ["slow"];
+  calls.push([cmd, args.name, args.selection]);
+} } };
+fetchWithin = () => new Promise(resolve => { finish = resolve; });
+readBoards = async () => {};
+HOST_BOARDS = [{ name: "slow", running: false }];
+(async () => {
+  await readShellPopped();
+  const slow = openRepo("slow");
+  await Promise.resolve();
+  returnToBoard();
+  HOST_BOARDS[0].running = true;
+  finish({ ok: true });
+  await slow;
+  console.log("cancel", ticket, calls.length);
+  HOST_BOARDS[0].running = false;
+  const again = openRepo("slow");
+  await Promise.resolve();
+  HOST_BOARDS[0].running = true;
+  finish({ ok: true });
+  await again;
+  console.log("pop", ticket, JSON.stringify(calls));
+})();
+JS
+)
+if [ "$OUT" = 'cancel 2 0
+pop 3 [["pop_out","slow",3]]' ]; then
+    pass "an existing pinned window keeps its tab selection through startup and can be cancelled"
+else
+    fail "stopped pinned board: $OUT"
 fi
 
 section "the system bar: one host's repos, then the machine"
@@ -5151,7 +5232,7 @@ const settle = () => new Promise(r => setTimeout(r, 0));
     console.log("went", JSON.stringify(location.href));
     console.log("started", calls.join(" | "));
     calls.length = 0;
-    openRepo("acme-web", "pr=7");
+    await openRepo("acme-web", "pr=7");
     popOut("rocket");
   }
   await settle();
@@ -5174,7 +5255,7 @@ expect_bar "away true true" "and marks those on the tab and on its card's button
 expect_bar 'went ""' "another repo never reloads the main window"
 expect_bar 'started select_repo {"name":"sandbox"} | popped_repos | show_repo {"name":"sandbox","hash":"","selection":1}' \
     "it asks the app to show that repo's page, once a stopped one runs"
-expect_bar 'calls select_repo | pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
+expect_bar 'calls select_repo {"name":"acme-web"} | pop_out {"name":"acme-web","hash":"pr=7","selection":1} | popped_repos | pop_out {"name":"rocket","hash":""} | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
 expect_bar 'popping select_repo {"cancel":"sandbox"} | select_repo | pop_out {"name":"sandbox","hash":"pr=5"}' \
     "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"

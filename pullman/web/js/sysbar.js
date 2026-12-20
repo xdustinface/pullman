@@ -91,7 +91,9 @@ function notePopped(name, open) {
 }
 
 function returnToBoard() {
+  if (PICK_IN_OPENER) cancelInOpener();
   cancelRepoSwitch(true);
+  takeKeptView(true);
   // A view can still be waiting for its first snapshot or workflow, with
   // nothing on screen for showBoard to close yet.
   if (!STATE || !shownHash()) navigate("", []);
@@ -734,6 +736,19 @@ async function startRepo(name) {
 // A later tab choice supersedes a slow start, even if that start finishes last.
 let OPENING_REPO = null;
 let REPO_NAVIGATION = null;
+let PICK_IN_OPENER = null;
+
+// A pinned browser can retract its own pick. Popping out a repo from any
+// window instead cancels whichever pick currently targets that repo.
+function cancelInOpener(name) {
+  try { window.opener?.cancelBrowserPick?.(PICK_IN_OPENER, name); } catch { /* opener left the host */ }
+  if (!name || PICK_IN_OPENER?.name === name) PICK_IN_OPENER = null;
+}
+
+function cancelBrowserPick(pick, name) {
+  const pending = OPENING_REPO || REPO_NAVIGATION;
+  if (pending && (name ? pending.name === name : pick && pending.pick === pick)) cancelRepoSwitch();
+}
 
 // Stop can leave this document alive without a pageshow. Browsers without
 // navigateerror still offer an explicit way back and a bounded wait.
@@ -757,7 +772,7 @@ function waitForNavigation(choice) {
     toast(`${choice.name} took too long to open`, null, true);
   }, POLL_TIMEOUT_MS);
   REPO_NAVIGATION = {
-    name: choice.name,
+    name: choice.name, pick: choice.pick,
     cleanup() {
       window.navigation?.removeEventListener("navigateerror", failed);
       clearTimeout(delay);
@@ -800,7 +815,7 @@ function drawRepoWait(name) {
 
 /* The shell numbers choices across all windows before any asynchronous start.
    A browser switch stays local to this page. */
-async function openRepo(name, hash = "") {
+async function openRepo(name, hash = "", pick = null) {
   const board = HOST_BOARDS.find(b => b.name === name);
   const shell = shellWindows();
   // Let a same-origin opener own the wait from the click, including any
@@ -811,21 +826,31 @@ async function openRepo(name, hash = "") {
     try { switchInMain = main.openRepo; } catch { /* The opener left this host. */ }
     if (typeof switchInMain === "function") {
       main.focus();
-      return switchInMain(name, hash);
+      PICK_IN_OPENER = { name };
+      return switchInMain(name, hash, PICK_IN_OPENER);
     }
+  }
+  if (pick && name === HOSTED.name) {
+    cancelRepoSwitch();
+    if (hash) requestRepoView(hash); else returnToBoard();
+    return;
   }
   const numbered = shell && window.__pullmanPrepareRepo;
   if (OPENING_REPO && OPENING_REPO.name === name) {
-    if (!numbered) { if (hash) OPENING_REPO.hash = hash; return; }
+    if (!numbered) {
+      OPENING_REPO.pick = pick;
+      if (hash) OPENING_REPO.hash = hash;
+      return;
+    }
     hash = hash || OPENING_REPO.hash;
   }
-  if (!PINNED && (POPPING.has(name) || (numbered && poppedRepos().has(name)))) {
+  if (!PINNED && POPPING.has(name)) {
     cancelRepoSwitch(true);
     popOut(name, hash);
     return;
   }
   cancelRepoSwitch();
-  const choice = { name, hash };
+  const choice = { name, hash, pick };
   OPENING_REPO = choice;
   let timer;
   try {
@@ -936,6 +961,7 @@ function takeHandoff() {
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
 // A stopped one is started first, as openRepo does.
 function popOut(name, hash = "", selection) {
+  if (PINNED && !shellWindows()) cancelInOpener(name);
   if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch();
   const shell = shellWindows();
   // The window on its way takes the last view asked for.
