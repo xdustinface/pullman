@@ -35,6 +35,7 @@ from .agent_driver import (
     Listener,
     Pipe,
     Replies,
+    check_level,
     checked_session,
     code_changed,
     counted_change,
@@ -404,6 +405,8 @@ class ClaudeSession(Emitter):
             raise AgentError("this session already runs Claude")
         check_conversation(conversation)
         check_model(model)
+        if effort:
+            check_level(effort)
         # Claude works in its process's cwd, so a missing one would start it in the host's.
         if not Path(cwd).is_dir():
             raise AgentError(f"{cwd} is not a directory")
@@ -1516,6 +1519,8 @@ class ClaudeDriver:
     ) -> str:
         check_conversation(conversation)
         check_model(model)
+        if effort:
+            check_level(effort)
         wanted = check_mode(mode or {})
         if self._attach():
             if conversation and conversation != self.conversation:

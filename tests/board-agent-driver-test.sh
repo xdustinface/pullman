@@ -1435,11 +1435,13 @@ else:
 if agent_driver.socket_path("rocket-cl-5").exists() or agent_driver.load_meta("rocket-cl-5") or driver.state() != "exited":
     raise SystemExit("a refused open left a host behind")
 for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.open(WORK, model="codex"),
-            lambda: driver.open(WORK, mode={"approval_policy": "never"}), lambda: driver.send("hi")):
+            lambda: driver.open(WORK, effort="high; rm"), lambda: driver.open(WORK, mode={"approval_policy": "never"}), lambda: driver.send("hi")):
     try:
         bad()
-    except AgentError:
-        continue
+    except AgentError as exc:
+        # The fake refuses every start, so its own words mean a bad setting reached it.
+        if "No conversation found" not in str(exc):
+            continue
     raise SystemExit("accepted a bad open")
 print("ok")'
 

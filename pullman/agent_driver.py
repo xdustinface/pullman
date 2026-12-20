@@ -24,7 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from . import sessions, todos
+from . import efforts, sessions, todos
 from .providers import UnreadableState, file_stamp, read_state, write_json
 
 STATES = ("starting", "working", "waiting_approval", "waiting_input", "idle", "exited", "error")
@@ -261,6 +261,12 @@ def checked_session(session: str) -> str:
     if not SESSION_RE.fullmatch(session or ""):
         raise AgentError(f"not a session name: {session!r}")
     return session
+
+
+def check_level(effort: str) -> None:
+    """Raises `AgentError` for an effort level that is not shaped like one."""
+    if not efforts.LEVEL_RE.fullmatch(effort):
+        raise AgentError(f"{effort!r} is not an effort level")
 
 
 def code_stamps() -> dict[str, str]:

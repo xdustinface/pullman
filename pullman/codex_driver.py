@@ -38,6 +38,7 @@ from .agent_driver import (
     Listener,
     Pipe,
     Replies,
+    check_level,
     checked_session,
     counted_change,
     drain,
@@ -452,12 +453,6 @@ def check_mode(mode: dict) -> dict:
     return {key: value for key, value in mode.items() if value is not None}
 
 
-def _check_level(effort: str) -> None:
-    """Raises `AgentError` for an effort level that is not shaped like one."""
-    if not efforts.LEVEL_RE.fullmatch(effort):
-        raise AgentError(f"{effort!r} is not an effort level")
-
-
 class CodexDriver(Emitter):
     """One Codex conversation driven through `codex app-server`, logged per session."""
 
@@ -577,7 +572,7 @@ class CodexDriver(Emitter):
             self.set_model(model)
         if effort:
             # A thread's own level must not stop it from opening once its model left the catalog.
-            _check_level(effort)
+            check_level(effort)
             self.effort = effort
         if mode is not None:
             self.set_mode(mode)
@@ -712,7 +707,7 @@ class CodexDriver(Emitter):
         a turn names another.
         """
         if effort:
-            _check_level(effort)
+            check_level(effort)
             listed = agents.codex_efforts().values()
             known = {level for found in listed for level in efforts.levels(found)}
             # Codex takes any level and keeps it. An unreadable catalog refuses none.
