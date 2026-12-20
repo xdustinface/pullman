@@ -474,6 +474,30 @@ function closeInnermostView(escape) {
   else if (escape && agentViewLive()) agentAct("interrupt");
 }
 
+// The row stays in reach over App runner, Coordinator and Chat. A sheet or a
+// full-window detail covers it. Option also types characters in a text field.
+function boardTabKey(ev) {
+  if (ev.defaultPrevented || ev.isComposing || ev.keyCode === 229 || isTyping(ev.target)
+      || ev.target?.tagName === "SELECT" || !el("pairdim").hidden || el("deck").hidden) return false;
+  const front = frontView();
+  if (front && front !== "runner" && !(front === "prview" && el("prview").classList.contains("boardtool"))) return false;
+  if (ev.key === "Alt" && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) {
+    showBoardKeys(true);
+    return false;
+  }
+  if (!ev.altKey && !ev.metaKey && !ev.ctrlKey && !/^F\d+$/.test(ev.key)) return false;
+  const hit = boardTabShortcuts().find(({ id }) => id && shortcutIs(id, ev));
+  if (!hit || !boardKeyAvailable(hit.id)) return false;
+  ev.preventDefault();
+  if (!ev.repeat) hit.tab.click();
+  return true;
+}
+
+document.addEventListener("keyup", ev => {
+  if (ev.key === "Alt") showBoardKeys(false);
+});
+window.addEventListener("blur", () => showBoardKeys(false));
+
 document.addEventListener("keydown", ev => {
   if (el("pv-preview").open) {
     // Later document listeners, such as the agent view's answer keys, must not act behind the modal.
@@ -533,6 +557,7 @@ document.addEventListener("keydown", ev => {
     openSettings();
     return;
   }
+  if (boardTabKey(ev)) return;
   // Undo takes back a removal, only on the deck and never while typing. Claimed even
   // with nothing to undo, or the app's Undo menu reaches a text box already left.
   if (shortcutIs("undo", ev, true)

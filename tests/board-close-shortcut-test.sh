@@ -258,10 +258,13 @@ const press = (mods, key) => onKey({ type: "keydown", key, code: "Key" + key.toU
   preventDefault() {}, ctrlKey: mods.includes("ctrl"), altKey: mods.includes("alt"),
   shiftKey: false, metaKey: mods.includes("meta") });
 console.log("default", press("meta", "w"), press("ctrl", "w"), press("alt", "w"));
+console.log("board", press("alt", "1"));
 boardSetting = key => key === "keys" ? { close: "alt+w" } : undefined;
 console.log("alt", press("alt", "w"), press("alt", "b"), press("ctrl", "w"));
 JS
 )
+  printf '%s\n' "$OUT" | contains -xF "board true" ||
+    fail "the terminal loses Alt+1 to a board tab behind it: $OUT"
   printf '%s\n' "$OUT" | contains -xF "default false true true" ||
     fail "the terminal does not hold ⌘W back for the board, or keeps Ctrl-W or an unbound Alt key from the session: $OUT"
   printf '%s\n' "$OUT" | contains -xF "alt false true true" ||

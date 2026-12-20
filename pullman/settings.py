@@ -395,6 +395,7 @@ SHORTCUTS = (
     "queue",
     "settings",
     *(f"repo{n}" for n in range(1, 10)),
+    *(f"board{n}" for n in range(1, 9)),
 )
 
 _MODIFIERS = ("mod", "meta", "ctrl", "alt", "shift")

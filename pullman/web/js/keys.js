@@ -28,9 +28,20 @@ const KEYMAP = [
   { id: "repo7", label: "Show the repo in tab 7", where: "Anywhere", keys: "mod+7" },
   { id: "repo8", label: "Show the repo in tab 8", where: "Anywhere", keys: "mod+8" },
   { id: "repo9", label: "Show the repo in tab 9", where: "Anywhere", keys: "mod+9" },
+  // Positions in the board's visible row, including its tools.
+  { id: "board1", label: "Open board tab 1", where: "Board tabs", keys: "alt+1",
+    note: "Hold Alt or Option to see the shortcuts. Only visible tabs count." },
+  { id: "board2", label: "Open board tab 2", where: "Board tabs", keys: "alt+2" },
+  { id: "board3", label: "Open board tab 3", where: "Board tabs", keys: "alt+3" },
+  { id: "board4", label: "Open board tab 4", where: "Board tabs", keys: "alt+4" },
+  { id: "board5", label: "Open board tab 5", where: "Board tabs", keys: "alt+5" },
+  { id: "board6", label: "Open board tab 6", where: "Board tabs", keys: "alt+6" },
+  { id: "board7", label: "Open board tab 7", where: "Board tabs", keys: "alt+7" },
+  { id: "board8", label: "Open board tab 8", where: "Board tabs", keys: "alt+8" },
 ];
-// The repo tabs' keys, the first tab's first.
+// Tab shortcuts, in display order.
 const REPO_KEYS = KEYMAP.filter(s => /^repo\d$/.test(s.id)).map(s => s.id);
+const BOARD_KEYS = KEYMAP.filter(s => /^board\d$/.test(s.id)).map(s => s.id);
 
 // Listed in Settings, never rebound. `keys` is shown as written, `chords` are refused to a rebind.
 const FIXED_KEYS = [
@@ -163,7 +174,9 @@ function shortcutLabel(id) {
   return keyLabel(bindingOf(id));
 }
 
-const KEY_OVERLAP = (a, b) => a === b || a === "Anywhere" || b === "Anywhere";
+const KEY_OVERLAP = (a, b) => a === b || a === "Anywhere" || b === "Anywhere"
+  || (a === "Board tabs" && (b === "Board" || b === "App runner"))
+  || (b === "Board tabs" && (a === "Board" || a === "App runner"));
 
 /* Why `binding` cannot go to `id`, as `{kind, text, other}`, or null when it is free.
    `kind` is `taken` by another command, `fixed` or `terminal`. Every other command is
@@ -211,4 +224,30 @@ function renderKeyHints() {
     const [id, ...words] = node.dataset.keytitle.split(" ");
     node.title = `${words.join(" ")} (${shortcutLabel(id)})`;
   });
+}
+
+// Match clicks and hints to the same visible positions. Leave a key already
+// assigned before board shortcuts existed with the command the user chose.
+function boardTabShortcuts() {
+  let at = 0;
+  return [...document.querySelectorAll("[data-board-tab]")].map(tab => {
+    const id = tab.hidden ? null : BOARD_KEYS[at++];
+    return { tab, id };
+  });
+}
+
+function boardKeyAvailable(id) {
+  return !keyConflict(id, bindingOf(id));
+}
+
+// An optional tab can appear or disappear during a poll while Option is held.
+let BOARD_KEYS_SHOWN = false;
+function showBoardKeys(show) {
+  if (!show && !BOARD_KEYS_SHOWN) return;
+  BOARD_KEYS_SHOWN = show;
+  for (const { tab, id } of boardTabShortcuts()) {
+    const key = show && id && /^alt\+([a-z0-9])$/.exec(bindingOf(id));
+    if (key && boardKeyAvailable(id)) tab.dataset.boardKey = key[1].toUpperCase();
+    else delete tab.dataset.boardKey;
+  }
 }

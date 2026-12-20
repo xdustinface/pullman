@@ -96,6 +96,49 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("the same keys in places that never meet are free", conflict("queue", "mod+n") === "taken"
     && conflict("start", "meta+j") === null && conflict("queue", "meta+enter") === null, conflict("queue", "meta+enter"));
 
+  // Board positions follow the rendered row. The optional tabs can change between polls.
+  const query = document.querySelectorAll;
+  const clicked = [];
+  const tabs = ["queue", "review", "pulls", "issues", "work", "runner", "coord", "ask"].map(name => {
+    const tab = document.createElement("button");
+    tab.dataset.boardTab = name;
+    tab.addEventListener("click", () => clicked.push(name));
+    return tab;
+  });
+  document.querySelectorAll = s => s === "[data-board-tab]" ? tabs : query(s);
+  el("pairdim").hidden = true;
+  const option = (n, more = {}) => keydown(press("¡", { code: "Digit" + n, altKey: true, ...more }));
+  tabs[1].hidden = true;
+  keydown(press("Alt", { altKey: true }));
+  check("Option shows the positions of visible tabs", tabs[4].dataset.boardKey === "4"
+    && tabs[7].dataset.boardKey === "7" && !tabs[1].dataset.boardKey, tabs.map(t => t.dataset.boardKey));
+  option(4); option(7); option(8);
+  tabs[1].hidden = false;
+  option(4); option(8);
+  check("Option and a digit click the tab now in that place, including full Chat",
+    clicked.join() === "work,ask,issues,ask", clicked);
+  for (const fn of document.listeners.keyup || []) fn({ key: "Alt" });
+  check("releasing Option restores the icons", tabs.every(t => !t.dataset.boardKey), null);
+  clicked.length = 0;
+  option(1, { target: document.createElement("input") });
+  option(1, { target: { isContentEditable: true } });
+  option(1, { isComposing: true });
+  option(1, { shiftKey: true });
+  el("compose").hidden = false; option(1); el("compose").hidden = true;
+  el("prview").hidden = false; option(1); el("prview").hidden = true;
+  keydown(press("1", { metaKey: true }));
+  check("editing, sheets, a PR and repo shortcuts leave the row alone", !clicked.length, clicked);
+  STATE.settings.keys = { repo1: "alt+1" };
+  option(1);
+  check("an existing repo shortcut keeps its keys", !clicked.length, clicked);
+  STATE.settings.keys = { board1: "alt+9" };
+  option(1); option(9);
+  check("board positions can be rebound and reserve their new keys",
+    clicked.join() === "queue" && conflict("new", "alt+9") === "taken"
+      && conflict("board1", "mod+1") === "taken" && conflict("runpr", "alt+9") === "taken", clicked);
+  STATE.settings.keys = {};
+  document.querySelectorAll = query;
+
   // -- the screen ------------------------------------------------------------
   openViewForHash("settings=shortcuts");
   check("the view hash opens Settings on its section",
