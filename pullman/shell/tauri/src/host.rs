@@ -341,7 +341,7 @@ pub(crate) async fn show_repo(
     let (tx, mut rx) = tauri::async_runtime::channel(1);
     let target = page.clone();
     let result = window.run_on_main_thread(move || {
-        let _ = tx.try_send(commit_switch(target, selection, &hash, all, fresh));
+        let _ = tx.try_send(commit_switch(target, selection, &hash, fresh));
     });
     let result = match result {
         Ok(()) => rx
@@ -365,19 +365,20 @@ fn discard(page: &Webview) {
 }
 
 /// Returns false when another window picked a repo while this one loaded.
-fn commit_switch(
-    page: Webview,
-    selection: usize,
-    hash: &str,
-    all: bool,
-    fresh: bool,
-) -> Result<bool, String> {
+fn commit_switch(page: Webview, selection: usize, hash: &str, fresh: bool) -> Result<bool, String> {
     let window = page.window();
     let state = page.state::<Pages>();
     if !state.current(selection) {
         return Ok(false);
     }
-    let previous = shown_page(&window).filter(|other| other.label() != page.label());
+    // The initial URL is only a hint. The visible board can change scope
+    // while a pinned window is waiting for its destination to load.
+    let current = shown_page(&window);
+    let all = current
+        .as_ref()
+        .and_then(|view| view.url().ok())
+        .is_some_and(|url| needs_all(&url));
+    let previous = current.filter(|other| other.label() != page.label());
     let scope = if all { "all" } else { "this" };
     page.eval(format!("setNeedsScope('{scope}')"))
         .map_err(|e| e.to_string())?;
