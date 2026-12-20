@@ -8,7 +8,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .. import agents, efforts
+from .. import accounts, agents, efforts
 from ..agent_driver import AgentError
 from ..claude_driver import list_efforts
 from ..providers import UnreadableState
@@ -38,6 +38,8 @@ def refresh() -> bool:
         found = [path, shutil.which("claude") or path]
         source = [[name, Path(name).resolve().stat().st_mtime_ns] for name in found]
         if efforts.claude_source() == source:
+            return True
+        if accounts.in_use(agents.CLAUDE) is None:
             return True
         unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
         # `--safe-mode` keeps the user's hooks and MCP servers from starting for this.

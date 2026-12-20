@@ -103,8 +103,17 @@ answered = todos.state_dir() / efforts.CLAUDE_FILE
 held = json.loads(answered.read_text())
 answered.write_text(json.dumps({**held, "asked": held["asked"] - efforts.ASK_AGAIN_SECONDS}))
 same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 6], "an answer a day old")
+os.utime(installed, (3, 3))
+listed = agents.accounts_root() / "accounts.json"
+added = listed.read_text()
+listed.write_text(json.dumps({"accounts": [], "in_use": {}}))
+with contextlib.redirect_stderr(io.StringIO()) as said:
+    same([claude_levels.refresh(), len(asked)], [True, 6], "no Claude account")
+same(said.getvalue(), "", "no Claude account said")
+listed.write_text(added)
+same([claude_levels.refresh(), len(asked)], [True, 7], "the first Claude account")
 agents.adopt("no-such-claude-here", "python3")
-same([claude_levels.refresh(), len(asked)], [True, 6], "no Claude")
+same([claude_levels.refresh(), len(asked)], [True, 7], "no Claude")
 print("ok")'
 
 section "a launch"
