@@ -153,7 +153,7 @@ const restModel = rest => rest.picks.model
   || defaultModel({ model: boardSetting("model"), config_model: boardSetting("config_model") });
 
 /* Fills the effort list `id` for a new session. */
-const restEffort = (id, rest) => drawEffort(id, modelEfforts(restModel(rest)), rest.picks.effort, boardSetting("effort"));
+const restEffort = (id, rest) => drawStartEffort(id, restModel(rest), rest.picks.effort, boardSetting("effort"));
 
 /* Takes a picked model, and drops a picked effort level it lacks. Returns whether another agent
    runs it, whose modes differ. */
@@ -162,7 +162,7 @@ function restPickModel(rest, id) {
   if (id) rest.picks.model = id; else delete rest.picks.model;
   rest.agent = modelAgent(id);
   const level = rest.picks.effort;
-  if (level && !modelEfforts(restModel(rest)).includes(level)) {
+  if (level && modelLacksEffort(restModel(rest), level)) {
     delete rest.picks.effort;
     toast(noEffortText(modelName(restModel(rest)), level));
   }

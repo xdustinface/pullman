@@ -3113,8 +3113,12 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   console.log("unknown", await picks());
   await todoAction("edit", "a"); await save("y");
   console.log("kept", posted[0].model, posted[0].effort);
-  await todoAction("edit", "a"); await picks("codex"); await save("y");
-  console.log("moved", posted[0].model, posted[0].effort);
+  await todoAction("edit", "a"); toasts.length = 0;
+  console.log("moved", await picks("codex"), toasts.length);
+  await save("y");
+  console.log("moved card", posted[0].model, posted[0].effort);
+  await todoAction("edit", "a"); await picks(undefined, ""); await save("y");
+  console.log("cleared", posted[0].model, posted[0].effort);
   STATE.project.work_prefix = null;
   await todoAction("open");
   console.log("no prefix", cmd(), el("todo-cmd-add").hidden, await save("ship it"));
@@ -3139,7 +3143,9 @@ JS
     expect 'reopened Default · High, Low, High = none' "and the next new prompt starts on the default again"
     expect 'unknown hidden = none' "a model with no known levels offers none"
     expect 'kept opus low' "an edit then keeps the card's own level"
-    expect 'moved codex null' "unless it moves the card to another model"
+    expect 'moved Default effort, Low = low 0' "and a switch to another model that is not listed keeps the level in sight and says nothing"
+    expect 'moved card codex low' "and saves it"
+    expect 'cleared opus null' "unless the level is cleared"
     grep -qF '#todo-model-logo { display: contents; }' "$PKG/web/board.css" \
         && pass "and the chip centres that logo itself, not a line of text around it" \
         || fail "the model chip's logo sits in a box of its own, which puts it above the chip's middle"

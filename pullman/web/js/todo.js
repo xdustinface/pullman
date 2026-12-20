@@ -36,9 +36,9 @@ function modelEfforts(id, state = STATE) {
 
 /* Whether model `id` is listed without the effort `level`. False for a model its agent has not
    listed, since nothing is known about its levels. */
-function modelLacksEffort(id, level) {
-  const efforts = (STATE && STATE.settings && STATE.settings.efforts) || {};
-  return (id || "") in efforts && !modelEfforts(id).includes(level);
+function modelLacksEffort(id, level, state = STATE) {
+  const efforts = (state && state.settings && state.settings.efforts) || {};
+  return (id || "") in efforts && !modelEfforts(id, state).includes(level);
 }
 
 function effortLabel(level) {
@@ -61,6 +61,15 @@ function drawEffort(id, levels, pick, standard = null) {
   if (sel.innerHTML !== wanted) sel.innerHTML = wanted;
   if (sel.value !== level) sel.value = level;
   el(`${id}-chip`).hidden = !levels.length;
+}
+
+/* Fills the effort list `id` for a session that would start on `model`. A `pick` stays in the list
+   while the model is not listed, so it can be seen and cleared. The board's default level never
+   applies to such a model. */
+function drawStartEffort(id, model, pick, standard, state = STATE) {
+  const levels = modelEfforts(model, state);
+  if (pick && !levels.length && !modelLacksEffort(model, pick, state)) drawEffort(id, [pick], pick);
+  else drawEffort(id, levels, pick, standard);
 }
 
 /* The options of an effort list. The first one, `emptyLabel`, leaves the level to the default. */
@@ -584,9 +593,9 @@ function renderComposeModel() {
   if (logo.innerHTML !== wanted) logo.innerHTML = wanted;
 }
 
-/* Offers the levels the sheet's model takes, with `pick` chosen when it is one of them. */
+/* Offers the levels the sheet's model takes, with `pick` chosen unless the model lacks it. */
 function renderComposeEffort(pick = el("todo-effort").value) {
-  drawEffort("todo-effort", modelEfforts(composeModel(), composeState()), pick, composeSetting("effort"));
+  drawStartEffort("todo-effort", composeModel(), pick, composeSetting("effort"), composeState());
 }
 
 /* Puts a prompt's own model and effort in the sheet, or the board's defaults for none. */
@@ -752,9 +761,9 @@ el("todo-prompt").addEventListener("input", () => {
   renderComposeSkills();
 });
 el("todo-model").addEventListener("change", () => {
-  const level = el("todo-effort").value;
+  const level = el("todo-effort").value, state = composeState();
   renderCompose();
-  if (level && !el("todo-effort").value) toast(noEffortText(modelName(composeModel(), boardModels(composeState())), level));
+  if (level && modelLacksEffort(composeModel(), level, state)) toast(noEffortText(modelName(composeModel(), boardModels(state)), level));
 });
 // A click anywhere else in the sheet shuts the full list.
 el("compose").addEventListener("click", ev => {
@@ -847,11 +856,8 @@ async function todoAction(kind, id, confirmed = null) {
     const { prompt, plain } = composePrompt(box.value || "");
     if (!prompt) { toast("write the prompt first", null, true); return; }
     const model = (el("todo-model") || { value: "" }).value || null;
-    let effort = el("todo-effort").value || null;
+    const effort = el("todo-effort").value || null;
     if (TODO_EDITING) {
-      const item = ((STATE && STATE.todos) || []).find(t => t.id === TODO_EDITING);
-      // With no levels known the list is hidden, so the card's own level stays.
-      if (item && (item.model || null) === model && !modelEfforts(composeModel()).length) effort = item.effort || null;
       payload = { action: "edit", id: TODO_EDITING, prompt, plain, model, effort };
     } else {
       payload = { action: "add", prompt, start: kind === "addstart",
