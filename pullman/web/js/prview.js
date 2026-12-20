@@ -1991,11 +1991,11 @@ function renderPRView() {
   if (el("prview").hidden || !PRVIEW) return;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
   const lead = work && work === (panel("trunk_red").data || {}).lead_session;
-  if (isAskSession(work)) return;
   const coord = !!work && work === sessionNames().coordinator;
   const own = lead || coord;
   const item = work && !own && STATE?.todos?.find(t => t.session === work);
   renderRelated(work, item);
+  if (isAskSession(work)) return;
   if (work) {
     el("pv-num").textContent = lead ? `${trunkRedName()} red` : "";
     el("pv-num").classList.remove("ref");
