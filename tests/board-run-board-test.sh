@@ -58,7 +58,7 @@ start_runner() {
     (cd "$REPO" && PULLMAN_RUN_DIR="$RUNS" PULLMAN_RUN_LANE=board PULLMAN_RUN_HOME="$SCRIPTS" \
         PULLMAN_RUN_PYTHON=python3 exec python3 -c \
         'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
-        bash "$SCRIPTS/run-board.sh" --platform board "$@" >>"$RUNS/run-board.log" 2>&1) &
+        env PYTHONHOME="$T/missing" bash "$SCRIPTS/run-board.sh" --platform board "$@" >>"$RUNS/run-board.log" 2>&1) &
     RUNNER=$!
 }
 await_phase() {

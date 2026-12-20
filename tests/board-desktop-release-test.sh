@@ -60,11 +60,15 @@ import subprocess
 import sys
 
 sys.path.insert(0, sys.argv[1])  # -I ignores PYTHONPATH
-from pullman import restart, welcome
+from pullman import claude_driver, restart, welcome
 
 for launch in (welcome.launcher(), restart.launcher(restart.home())):
     assert launch[1] == "-I", launch
     subprocess.run([*launch, "--help"], check=True, stdout=subprocess.DEVNULL)
+subprocess.run(
+    [*claude_driver.ClaudeDriver("rocket-cl-1").host_argv, "--help"],
+    env=claude_driver._host_env(), check=True, stdout=subprocess.DEVNULL,
+)
 PY
-pass "setup and worktree restarts keep bundled Python isolated from PYTHONHOME"
+pass "setup, worktree restarts and the agent host keep bundled Python isolated from PYTHONHOME"
 finish

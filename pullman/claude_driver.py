@@ -1369,6 +1369,18 @@ def list_models(claude: list[str], timeout: float = START_TIMEOUT) -> list[dict]
     return _models(reply.get("response") or {})
 
 
+def _host_command() -> list[str]:
+    module = f"{__package__}.agenthost"
+    if not sys.flags.isolated:
+        return [sys.executable, "-m", module]
+    # -I ignores PYTHONPATH. Give the host just this board's package root.
+    boot = (
+        "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
+        "runpy.run_module(sys.argv.pop(1), run_name='__main__', alter_sys=True)"
+    )
+    return [sys.executable, "-I", "-c", boot, str(restart.home()), module]
+
+
 def _host_env() -> dict[str, str]:
     """Returns the environment a host starts with, which finds this package wherever it runs."""
     env = dict(os.environ)
@@ -1394,7 +1406,7 @@ class ClaudeDriver:
     ):
         self.session = checked_session(session)
         self.claude = list(claude)
-        self.host_argv = list(host_argv or [sys.executable, "-m", f"{__package__}.agenthost"])
+        self.host_argv = list(host_argv or _host_command())
         self.listener = listener
         self.timeout = timeout
         self.conversation: str | None = None
