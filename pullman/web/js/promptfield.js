@@ -116,11 +116,14 @@ function chipPaths(html, open = false) {
 const chipHTML = (path, raw, id = "") =>
   `<span class="filechip" contenteditable="false" data-chip="${esc(id)}" data-file="${esc(path)}" data-raw="${esc(raw)}">${chipInner(fileLabel(path), path)}</span>`;
 
-function promptHTML(text) {
+/* `text` as a field shows it, with the files it names as chips. With `uploads` only the files
+   the board stored are chips, and any other path stays text. */
+function promptHTML(text, uploads = false) {
   // An element for each line break. WebKit puts no caret after one that is part of a text.
   const plain = part => esc(part).replace(/\n/g, "<br>");
   let at = 0, out = "";
   for (const { start, end, path } of attachedIn(text)) {
+    if (uploads && !DROP_PATH_RE.test(path)) continue;
     out += plain(text.slice(at, start)) + chipHTML(path, text.slice(start, end));
     at = end;
   }
@@ -304,7 +307,8 @@ class PromptField extends HTMLElement {
 
   /* Draws `text`, which can hold the marks of `contents(true)`. */
   show(text) {
-    this.innerHTML = text.split(CHIP_MARK_RE).map((part, i) => (i % 2 ? chipHTML("", "", part) : promptHTML(part))).join("")
+    const uploads = this.hasAttribute("data-upload-only");
+    this.innerHTML = text.split(CHIP_MARK_RE).map((part, i) => (i % 2 ? chipHTML("", "", part) : promptHTML(part, uploads))).join("")
       + (text.endsWith("\n") ? "<br>" : "");
     this.caret = null;
     this.now = null;
@@ -394,7 +398,7 @@ class PromptField extends HTMLElement {
   // -- editing ------------------------------------------------------------
 
   /* Types `text` over the selection, with the files it names as chips. */
-  insert(text) { this.insertHTML(promptHTML(text)); }
+  insert(text) { this.insertHTML(promptHTML(text, this.hasAttribute("data-upload-only"))); }
 
   /* Puts `html` in place of the selection. An undo puts the caret back at `caret`. */
   insertHTML(html, caret = this.selectionStart) {
