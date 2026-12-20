@@ -39,7 +39,7 @@ print(sessions.session_name('a26aeb60a56e', 'work'))
 print(sessions.parse_name('rocket-work-a26aeb60a56e'))
 crossed = []
 for name in ['rocket-pr-349', 'rocket-pr-349-review', 'rocket-work-a26aeb60a56e',
-             'rocket-ask', 'rocket-trunk-red-lead']:
+             'rocket-ask-0123456789ab', 'rocket-ask', 'rocket-trunk-red-lead']:
     pr, kind = sessions.parse_name(name)
     if sessions.session_name(pr, kind) != name:
         crossed.append(name)
@@ -84,6 +84,15 @@ for bad in ['not-a-number', '', '349; rm -rf /']:
 	pass "a PR number that is not a number is refused before it reaches zmx" ||
 	fail "bad PR accepted: $out"
 
+
+out=$(py "
+for name in ['rocket-pr-1-chat-question', 'rocket-ask-xyz', 'rocket-ask-0123456789ab-extra',
+             'other-ask-0123456789ab', 'rocket-ask-../work']:
+    assert sessions.parse_name(name) is None, name
+print(sessions.parse_name('rocket-ask-0123456789ab'))
+")
+[ "$out" = "('ask-0123456789ab', 'chat-question')" ] &&
+    pass "a question belongs to exactly one board and cannot name a PR" || fail "question name: $out"
 
 echo "== the board's name =="
 # Pins the exact layout of every session name under one board name.
@@ -150,6 +159,7 @@ def names(board):
     built = [sessions.session_name(n, k) for n in ('1', '5', '349')
              for k in ('main', 'review', 'converge', 'merge', 'fix')]
     built += [sessions.session_name(w, 'work') for w in ('abcd', 'a26aeb60a56e', 'main', 'review')]
+    built.append(sessions.session_name('ask-0123456789ab', sessions.QUESTION_KIND))
     return built + [sessions.fixed_name(k) for k in sessions.FIXED]
 
 def owned(board, candidates):

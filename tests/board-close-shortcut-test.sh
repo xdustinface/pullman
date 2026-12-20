@@ -89,12 +89,13 @@ JS
   drawIssue = () => {}; readIssue = () => {}; loadIssues = () => {}; fetchDevices = () => {}; render = () => {}; renderCompose = () => {};
   renderModels = () => {}; isIssue = () => true; appRuns = () => [{ platform: "mac" }, { platform: "ios" }]; poll = async () => {};
   mountTerminal = name => mounted.push(name);
+  mountAskTab = name => mounted.push(name);
   showNoSession = () => mounted.push(`none for ${PRVIEW}`);
   fetch = async url => {
     posted.push(url);
     if (url === "/api/ask" && asking) await asking;
     if (url === "/api/ask" && refused) return { ok: false, status: 409, json: async () => ({ error: "refused" }) };
-    return { ok: true, status: 200, json: async () => (url === "/api/ask" ? { session: "rocket-ask" } : { ok: true, sessions: [] }) };
+    return { ok: true, status: 200, json: async () => (url === "/api/ask" ? { ok: true, questions: [{session:"rocket-ask-0123456789ab"}] } : { ok: true, sessions: [] }) };
   };
   const settle = () => new Promise(r => setTimeout(r, 0));
   const now = () => `${shownHash()} ${location.hash}`;
@@ -182,7 +183,7 @@ JS
   let answer;
   asking = new Promise(r => { answer = r; });
   posted.length = 0; close(); answer(); await settle(); await settle();
-  check("the chat session comes back through the board", `${now()} ${posted.includes("/api/ask")}`, `${at("work=rocket-ask")} true`);
+  check("the chat session comes back through the board", `${now()} ${posted.includes("/api/ask")}`, `${at("work=rocket-ask-0123456789ab")} true`);
   check("with the way back still under it", close(), at("pr=1"));
   await openAsk(false); openPRView(2);
   asking = new Promise(r => { answer = r; });

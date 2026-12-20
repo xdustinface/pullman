@@ -36,6 +36,7 @@ class Elem {
   remove() { this.parentNode.childNodes.splice(this.index, 1); }
   setAttribute(k, v) { this.attributes[k] = String(v); if (k.startsWith("data-")) this.dataset[k.slice(5)] = String(v); }
   getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; }
+  hasAttribute(k) { return k in this.attributes; }
   toggleAttribute(k, on) { if (on) this.attributes[k] = ""; else delete this.attributes[k]; }
   cloneNode() {
     const copy = new Elem(this.nodeName);
@@ -384,6 +385,20 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   p.value = "see";
   await p.attach({ files: [], getData: type => (type === "text/uri-list" ? "file:///Users/me/notes%20one.txt" : "") }, false);
   check("so is a dropped file that comes with its path", p.value === "see '/Users/me/notes one.txt' " && p.chips().length === 1, p.value);
+
+  const LOCAL = "/Users/me/two.txt", both = `see ${LOCAL} and ${LOG}`;
+  noteAttached(LOCAL);
+  const chipsIn = (uploadOnly, put) => {
+    const field = newField();
+    field.toggleAttribute("data-upload-only", uploadOnly);
+    put(field);
+    return [field.value === both, ...field.chips().map(n => n.dataset.file)].join();
+  };
+  const ways = [field => { field.value = both; }, field => field.insert(both)];
+  check("a remembered local path stays text in a field that takes only uploads, and an upload is still a chip",
+    ways.every(put => chipsIn(true, put) === `true,${LOG}`), ways.map(put => chipsIn(true, put)));
+  check("and any other field draws both as chips",
+    ways.every(put => chipsIn(false, put) === `true,${LOCAL},${LOG}`), ways.map(put => chipsIn(false, put)));
 
   // --- the popup ---
   check("the popup shows a log's last lines with its errors marked",

@@ -15,9 +15,11 @@ from dataclasses import dataclass
 BOARD_NAME_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 _BOARD: str | None = None
 WORK_ID_RE = re.compile(r"[a-z0-9]{4,32}")
-# The one kind spelled as a prefix (`<board>-work-<id>`) rather than a suffix, so it can never
-# be a PR sub-kind.
+# Work and questions have their own prefixes. A question id includes ask- so its
+# workflow record can never collide with a PR number or a work card id.
 WORK_KIND = "work"
+QUESTION_KIND = "chat-question"
+QUESTION_ID_RE = re.compile(r"ask-[0-9a-f]{12}")
 # Sessions that belong to no card, each with one fixed name `<board>-<id>` outside both
 # namespaces, so no PR teardown or card reap can match it. Changing the trunk-red kind or id
 # would orphan a running lead, whose conversation is stored under them.
@@ -134,6 +136,10 @@ def session_name(pr: str | int, kind: str = "main") -> str:
         if pr != FIXED[kind]:
             raise SessionError(f"'{fixed_name(kind)}' is the only session of its kind")
         return fixed_name(kind)
+    if kind == QUESTION_KIND:
+        if not QUESTION_ID_RE.fullmatch(pr):
+            raise SessionError("a question needs a Chat id")
+        return f"{board()}-{pr}"
     if kind == WORK_KIND:
         if not _work_id(pr):
             raise SessionError("a task session needs a todo id")
@@ -174,6 +180,9 @@ def parse_name(name: str) -> tuple[str, str] | None:
     for kind in FIXED:
         if name == fixed_name(kind):
             return (FIXED[kind], kind)
+    if name.startswith(f"{board()}-ask-"):
+        key = name[len(board()) + 1 :]
+        return (key, QUESTION_KIND) if QUESTION_ID_RE.fullmatch(key) else None
     if name.startswith(work_prefix()):
         wid = name[len(work_prefix()) :]
         return (wid, WORK_KIND) if _work_id(wid) else None

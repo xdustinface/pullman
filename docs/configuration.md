@@ -27,7 +27,7 @@ Paths expand `$VAR` and `~`. A relative path resolves against `repo_root`, excep
 
 ## `name`
 
-The board's name, shown in the header. It names everything the board owns: its sessions (`<name>-pr-<n>`, `<name>-work-<id>`, `<name>-ask`, ...), its state directory, its cookie and its temp directory. Two boards on one machine must have different names.
+The board's name, shown in the header. It names everything the board owns: its sessions (`<name>-pr-<n>`, `<name>-work-<id>`, `<name>-ask-<id>`, ...), its state directory, its cookie and its temp directory. Two boards on one machine must have different names.
 
 1 to 32 lowercase letters, digits or hyphens, starting with a letter or digit. Default: the repo directory's name.
 
@@ -313,7 +313,7 @@ Permission prompts in Settings overrides `permission_mode` for this board, and n
 |-----|---------|---------|
 | `command` | `"codex"` | The command that starts Codex |
 
-With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat, the coordinator and the trunk lead always run Claude. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
+With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat, the coordinator and the trunk lead always run Claude. Chat offers Claude models only and requires Claude Code 2.1.248 or later for restricted mode. That mode ignores a login set through `apiKeyHelper` or `env` in Claude's settings files, as [Chat permissions](security.md#chat) explains. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
 
 ## `[[pools]]`
 

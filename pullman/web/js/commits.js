@@ -25,7 +25,7 @@ const COMMIT_ICONS = {
 
 const countWord = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const commitInline = text => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>");
-const commitDay = ts => (ts == null ? "" : sameDay(ts, now()) ? "Today" : sameDay(ts, now() - 86400) ? "Yesterday" : fmtDay(ts));
+const commitDay = ts => (ts == null ? "" : recentDay(ts) || fmtDay(ts));
 const commitKey = (sha, path) => `${sha} ${path}`;
 
 function resetCommits() {

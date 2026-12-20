@@ -391,7 +391,11 @@ class ClaudeSession(Emitter):
         if self.mode.get("permission_mode"):
             argv += ["--permission-mode", self.mode["permission_mode"]]
         # Claude refuses to start as root with the flag.
-        if self.mode.get("permission_mode") != config.PROMPTS_OFF_MODE and os.geteuid() != 0:
+        if (
+            "--restricted" not in argv
+            and self.mode.get("permission_mode") != config.PROMPTS_OFF_MODE
+            and os.geteuid() != 0
+        ):
             argv.append(ALLOW_NEVER_ASKING)
         self.info = self._start(argv, Path(cwd))
         self.conversation, self.cwd = cid, Path(cwd)
@@ -559,7 +563,9 @@ class ClaudeSession(Emitter):
 
     def _say(self, text: str, **fields) -> None:
         """Sends `text` as the person's message."""
-        message = {"role": "user", "content": agents.skill_call(text, agents.CLAUDE)}
+        if "--disable-slash-commands" not in self.claude:
+            text = agents.skill_call(text, agents.CLAUDE)
+        message = {"role": "user", "content": text}
         line = {"type": "user", "session_id": "", "message": message, "parent_tool_use_id": None}
         self._send({**line, **fields})
 
@@ -964,7 +970,9 @@ class ClaudeSession(Emitter):
                 run.settled = True
 
     def _list_skills(self) -> None:
-        self._set_skills(_offered(self._commands, self._kinds))
+        # A restricted Chat has no skills. Its empty list must not replace the task picker.
+        if "--disable-slash-commands" not in self.claude:
+            self._set_skills(_offered(self._commands, self._kinds))
 
     def _check_capabilities(self, init: dict) -> None:
         version = init.get("claude_code_version") or "this version"

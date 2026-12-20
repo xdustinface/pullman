@@ -116,11 +116,14 @@ function chipPaths(html, open = false) {
 const chipHTML = (path, raw, id = "") =>
   `<span class="filechip" contenteditable="false" data-chip="${esc(id)}" data-file="${esc(path)}" data-raw="${esc(raw)}">${chipInner(fileLabel(path), path)}</span>`;
 
-function promptHTML(text) {
+/* `text` as a field shows it, with the files it names as chips. With `uploads` only the files
+   the board stored are chips, and any other path stays text. */
+function promptHTML(text, uploads = false) {
   // An element for each line break. WebKit puts no caret after one that is part of a text.
   const plain = part => esc(part).replace(/\n/g, "<br>");
   let at = 0, out = "";
   for (const { start, end, path } of attachedIn(text)) {
+    if (uploads && !DROP_PATH_RE.test(path)) continue;
     out += plain(text.slice(at, start)) + chipHTML(path, text.slice(start, end));
     at = end;
   }
@@ -304,7 +307,8 @@ class PromptField extends HTMLElement {
 
   /* Draws `text`, which can hold the marks of `contents(true)`. */
   show(text) {
-    this.innerHTML = text.split(CHIP_MARK_RE).map((part, i) => (i % 2 ? chipHTML("", "", part) : promptHTML(part))).join("")
+    const uploads = this.hasAttribute("data-upload-only");
+    this.innerHTML = text.split(CHIP_MARK_RE).map((part, i) => (i % 2 ? chipHTML("", "", part) : promptHTML(part, uploads))).join("")
       + (text.endsWith("\n") ? "<br>" : "");
     this.caret = null;
     this.now = null;
@@ -394,7 +398,7 @@ class PromptField extends HTMLElement {
   // -- editing ------------------------------------------------------------
 
   /* Types `text` over the selection, with the files it names as chips. */
-  insert(text) { this.insertHTML(promptHTML(text)); }
+  insert(text) { this.insertHTML(promptHTML(text, this.hasAttribute("data-upload-only"))); }
 
   /* Puts `html` in place of the selection. An undo puts the caret back at `caret`. */
   insertHTML(html, caret = this.selectionStart) {
@@ -499,8 +503,14 @@ class PromptField extends HTMLElement {
   /* Takes the files of a drop or a paste. Each shows at once, at the caret, and then goes to
      the board. */
   async attach(dt, pasted) {
+    // A restricted chat can only read uploads. A local Finder path grants it no access.
+    const uploads = this.hasAttribute("data-upload-only");
     const named = uriListPaths(dt);
-    if (named.length) {
+    if (uploads && named.length && !dt.files?.length) {
+      toast("Use the paperclip to attach this file to Chat", null, true);
+      return;
+    }
+    if (!uploads && named.length) {
       named.forEach(noteAttached);
       insertAtCaret(this, named.map(shellQuote).join(" ") + " ");
       return;
@@ -516,6 +526,13 @@ class PromptField extends HTMLElement {
     this.insertHTML(apart + ids.map(id => chipHTML("", "", id)).join(" ") + " ");
     // A copied file reaches the page as its icon, so the board is asked what was copied.
     const copied = pasted ? await clipboardPaths() : [];
+    if (uploads && copied.length) {
+      // Finder sometimes sends just the icon. Never pass the icon off as the file.
+      this.release();
+      this.landCopied(ids, []);
+      toast("Drop the file or use the paperclip to attach it to Chat", null, true);
+      return;
+    }
     if (copied.length) { this.landCopied(ids, copied); return; }
     for (const id of ids) if (CHIPS.get(id).state === "sending") await sendChip(id);
   }

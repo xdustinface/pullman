@@ -69,7 +69,8 @@ Sessions are named after the board:
 | A pull request's main session | `<name>-pr-<n>` |
 | A pull request's review, converge or custom button session | `<name>-pr-<n>-<kind>` |
 | A task started from a prompt | `<name>-work-<id>` |
-| Chat | `<name>-ask` |
+| A Chat conversation | `<name>-ask-<12 hex digits>` |
+| Earlier shared Chat history | `<name>-ask` |
 | The coordinator | `<name>-coordinator` |
 | The trunk lead | `<name>-trunk-red-lead` |
 

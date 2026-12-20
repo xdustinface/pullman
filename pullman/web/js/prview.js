@@ -699,9 +699,9 @@ function viewId(hash) {
 
 /* The tab of the board tool a view-hash names: "runner", "ask" or "coord". "" for any other view. */
 function boardTool(hash) {
-  const { ask, coordinator } = sessionNames();
+  const { coordinator } = sessionNames();
   return RUNNER_HASH.test(hash) ? "runner" : hash === `work=${coordinator}` ? "coord"
-    : hash === `work=${ask}` ? "ask" : "";
+    : hash.startsWith("work=") && isAskSession(hash.slice(5)) ? "ask" : "";
 }
 
 /* The view-hash of the view in front, or "" when only the main panel shows. A sheet over
@@ -761,9 +761,9 @@ function showBoard() {
    an ended one would start an empty shell in its place. */
 function sessionEnded(hash) {
   const session = (hash.match(/^work=(.+)$/) || [])[1];
-  const { ask, coordinator } = sessionNames();
+  const { coordinator } = sessionNames();
   // The board starts these two again itself.
-  if (!session || !STATE || session === ask || session === coordinator) return false;
+  if (!session || !STATE || isAskSession(session) || session === coordinator) return false;
   if (session === (panel("trunk_red").data || {}).lead_session) return !trunkRedLead();
   const card = (STATE.todos || []).find(t => t.session === session);
   return !card || (!card.running && !card.session_unknown);
@@ -794,7 +794,7 @@ function openViewForHash(h, back = true) {
   const runner = h.match(RUNNER_HASH);
   const settings = h.match(/^settings(?:=([a-z]+(?:\/[A-Za-z0-9_.-]+)?))?$/);
   if (pr) { openPRView(pr[1]); if (pr[2]) showPRTab(pr[2]); }
-  else if (work && work[1] === sessionNames().ask) openAsk(false, back ? h : "");
+  else if (work && isAskSession(work[1])) openAsk(false, back ? h : "", work[1]);
   else if (work && work[1] === sessionNames().coordinator) openCoordinator(false, back ? h : "");
   else if (work) openWorkSession(work[1]);
   else if (runner) { if (runner[1]) RUNNER_DEV = runner[1]; openRunner(); }
@@ -830,7 +830,7 @@ async function openPRView(number, kind = "") {
   // Opened from its hash, as another repo's Needs you row does, it attaches the session that asks.
   const pull = !kind && prByNumber(number);
   kind = kind || (pull && (prNeed(pull) || {}).session) || "";
-  if (AGENT_VIEW?.askPane) closeAgentView();
+  closeAskTab();
   enterView(`pr=${number}`);
   // A linked PR replaces the session host. Detach before waiting for its session list,
   // so the view switch cannot act on the conversation we just left.
@@ -1019,7 +1019,7 @@ function openBoardLink(href) {
   const card = session && ((STATE && STATE.todos) || []).find(t => t.session === session);
   // Session names are unique to a board, so they hold when the app takes a new port at its next start.
   if (card) { todoAction("opensession", card.id); return true; }
-  if (session && [names.ask, names.coordinator, trunkRedLead()].includes(session)) { openViewForHash(hash, false); return true; }
+  if (session && (isAskSession(session) || [names.coordinator, trunkRedLead()].includes(session))) { openViewForHash(hash, false); return true; }
   if (!LOOPBACK.test(location.hostname) || url.port !== location.port) return false;
   // Attaching to a session that is not there would create an empty one under its name.
   if (session) { toast("That task is not on this board.", null, true); return true; }
@@ -1991,11 +1991,11 @@ function renderPRView() {
   if (el("prview").hidden || !PRVIEW) return;
   const work = String(PRVIEW).startsWith("work:") ? String(PRVIEW).slice(5) : null;
   const lead = work && work === (panel("trunk_red").data || {}).lead_session;
-  const ask = !!work && work === sessionNames().ask;
   const coord = !!work && work === sessionNames().coordinator;
-  const own = lead || ask || coord;
+  const own = lead || coord;
   const item = work && !own && STATE?.todos?.find(t => t.session === work);
   renderRelated(work, item);
+  if (isAskSession(work)) return;
   if (work) {
     el("pv-num").textContent = lead ? `${trunkRedName()} red` : "";
     el("pv-num").classList.remove("ref");
@@ -2006,7 +2006,7 @@ function renderPRView() {
     // card is resolved here. The view closes on confirmation.
     const rm = el("pv-remove");
     if (rm) {
-      // The trunk-red lead, the chat session and the coordinator have no card to remove.
+      // The trunk-red lead and the coordinator have no card to remove.
       rm.hidden = !item;
       if (!rm.firstChild) rm.innerHTML = BIN_GLYPH;
       rm.onclick = () => {
@@ -2044,7 +2044,7 @@ function renderPRView() {
       wireBacklog();
     }
     labelViewSwitch();
-    el("pv-fresh").hidden = !ask && !coord;
+    el("pv-fresh").hidden = !coord;
     // /resume is the terminal's own command, so the agent view never offers it.
     el("pv-fresh").title = AGENT_SESSIONS[work] ? "Start an empty conversation here."
       : "Start an empty conversation here. /resume in it brings back the last one.";
@@ -2056,12 +2056,6 @@ function renderPRView() {
       setPRState(`Steers ${sup.in_scope == null ? "your" : sup.in_scope} pull request${sup.in_scope === 1 ? "" : "s"} towards merge${alone ? `, ${alone} left alone` : ""}.`);
       el("pv-state").title = coordScopeLine(sup);
       renderCoordView();
-      return;
-    }
-    if (ask) {
-      el("pv-title").textContent = "Chat";
-      el("pv-backlog-toggle").hidden = true;
-      setPRState("one conversation kept open for questions. It reads, and changes nothing unless you ask it to.");
       return;
     }
     if (lead) {

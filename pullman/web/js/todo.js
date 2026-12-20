@@ -329,20 +329,17 @@ function renderTrash() {
 let BOARD_OPEN = 0;
 
 // Always opened through the server, which brings the session back when it is not running.
-function openAsk(fresh, hash = "") { return openBoardSession(`${API}ask`, "chat session", fresh, hash); }
 function openCoordinator(fresh, hash = "") {
   // The fixture has no server to start it, and its briefing needs none.
   if (FIXTURE) return openWorkSession(sessionNames().coordinator);
   return openBoardSession(`${API}coordinator`, "coordinator", fresh, hash);
 }
 
-// Quick chat needs the same session without navigating away from the current view.
 async function requestBoardSession(route, fresh) {
-  if (FIXTURE && route === `${API}ask`) return askFixtureInfo(fresh);
   const res = await fetch(route, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fresh: !!fresh, question_log: route === `${API}ask` || undefined }),
+    body: JSON.stringify({ fresh: !!fresh }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok || !body.session) throw new Error(body.error || `the board refused this (${res.status})`);
@@ -360,10 +357,6 @@ async function openBoardSession(route, what, fresh, hash = "") {
   };
   try {
     const body = await requestBoardSession(route, fresh);
-    if (fresh && body.session === sessionNames().ask) {
-      ASK_REPLY = ASK_FOCUS = null;
-      if (AGENT_VIEW?.askPane) closeAgentView();
-    }
     if (fresh) toast(body.message);
     noteSessionView(body.session, body);
     if (opening !== BOARD_OPEN || (hash && !waiting())) return;
@@ -373,7 +366,7 @@ async function openBoardSession(route, what, fresh, hash = "") {
   }
 }
 
-function openWorkSession(session) {
+function openWorkSession(session, questions) {
   el("compose").hidden = true;
   composeReset();
   enterView(`work=${session}`);
@@ -382,6 +375,11 @@ function openWorkSession(session) {
   el("prview").classList.toggle("boardtool", !!boardTool(`work=${session}`));
   if (isCoordSession(session)) COORD_LOG_KEY = null;
   el("prview").hidden = false;
+  if (isAskSession(session)) {
+    closeTerminal();
+    mountAskTab(session, questions);
+    return;
+  }
   renderPRView();
   // The coordinator shows its briefing, and its terminal only once asked for.
   if (isCoordSession(session) && !COORD_TERM) { closeTerminal(); return; }

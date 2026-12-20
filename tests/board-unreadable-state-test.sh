@@ -83,7 +83,7 @@ class Recorder(backends.PoolPolicy):
     def live(self):
         return self._live
     def exists(self, name):
-        return False
+        return any(s.name == name for s in self._live)
     def kill(self, name):
         self.killed.append(name)
 
@@ -93,6 +93,8 @@ class Driven:
     def live(self):
         return self._live
     def end(self, name):
+        if all(s.name != name for s in self._live):
+            return False
         self.ended.append(name)
         return True
 
@@ -113,11 +115,11 @@ def board(name):
 # `aaa1` is idle past the ttl and `ccc3` has no card, so a readable board ends
 # both. The pull request sessions are idle too, and their rule never reads a card.
 # The driver sessions follow the same rules: `ddd4` has no card either.
-def maintain():
-    pool = Recorder([work("aaa1", 1.0), work("bbb2", time.time()),
+def maintain(*extra, driven=()):
+    pool = Recorder([*extra, work("aaa1", 1.0), work("bbb2", time.time()),
                      work("ccc3", time.time()),
                      sessions.Session(name="rocket-pr-99", pr="99", kind="main", touched=1.0)])
-    drivers = Driven([work("ddd4", time.time()),
+    drivers = Driven([*driven, work("ddd4", time.time()),
                       sessions.Session(name="rocket-pr-98", pr="98", kind="main", touched=1.0)])
     backends.current = lambda: pool
     workflow_poll.SESSION_TTL = 60.0
@@ -140,6 +142,12 @@ check(killed == sorted([name("aaa1"), name("ccc3"), name("ddd4"), *PRS])
       and kept == ["work-aaa1", "work-bbb2"],
       "a readable board still ends the idle and forgotten sessions, terminal or driven, "
       "and prunes the lost backlog")
+
+chat = sessions.Session(name="rocket-ask", pr="ask", kind="ask", touched=time.time())
+for where, extra, driven in (("a terminal", [chat], []), ("a driver", [], [chat])):
+    killed, _, log = maintain(*extra, driven=driven)
+    check(killed.count(chat.name) == 1 and chat.name in log,
+          f"a shared Chat an earlier version left in {where} ends, since the page cannot use it", killed)
 
 for target in ("todos.json", "todos-removed.json"):
     for how in shapes():

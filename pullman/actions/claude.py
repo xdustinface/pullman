@@ -254,7 +254,7 @@ def _chosen_model(model: object) -> str | None:
 
 def _agent_for(kind: str, model: object) -> str:
     """Returns the agent a new conversation of this kind starts in."""
-    if kind in sessions.FIXED:
+    if kind in sessions.FIXED or kind == sessions.QUESTION_KIND:
         return agents.CLAUDE
     if kind == sessions.WORK_KIND and model == agents.NEON:
         return agents.ANTIGRAVITY
@@ -381,6 +381,11 @@ def _claude_launch(
     )
 
 
+def chat_directory(session: str) -> Path:
+    """The extra directory visible to one restricted chat, including on resume."""
+    return todos.state_dir() / "chat-files" / session
+
+
 def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
     """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
@@ -394,6 +399,7 @@ def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
         *account_words(),
         *shlex.split(_CLAUDE.command),
         *_claude_args(kind, brief),
+        *(["--add-dir", str(chat_directory(session))] if kind == sessions.QUESTION_KIND else []),
     ]
 
 
@@ -403,6 +409,22 @@ def _claude_args(kind: str, brief: Path | None) -> list[str]:
     A fixed `--name` lets other sessions message this one by the name its brief gives.
     """
     args = ["--append-system-prompt-file", str(brief)] if brief else []
+    if kind == sessions.QUESTION_KIND:
+        # Never inherit the operator's MCP servers, slash commands, hooks or broad task
+        # permissions. Only `WebSearch` is pre-approved. Reads in the working directories need
+        # no approval, and a bare `Read` rule would also approve reads outside them.
+        return [
+            *args,
+            "--restricted",
+            "--strict-mcp-config",
+            "--disable-slash-commands",
+            "--disallowedTools",
+            "mcp__*",
+            "--tools",
+            "Read,Glob,Grep,WebSearch",
+            "--allowedTools",
+            "WebSearch",
+        ]
     name = _fixed_name(kind)
     return args + ["--name", name] if name else args
 
@@ -701,6 +723,8 @@ def driver_mode(agent: str) -> dict:
 
 def opening_mode(launch: Launch) -> dict:
     """Returns the mode a driver opens `launch` in: its own, or else the prompts setting's."""
+    if launch.kind == sessions.QUESTION_KIND:
+        return {"permission_mode": "dontAsk"}
     return driver_mode(launch.agent) if launch.mode is None else launch.mode
 
 
@@ -713,6 +737,8 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     fails later is logged in the session's events.
     """
     name = sessions.session_name(launch.pr, launch.kind)
+    if launch.kind == sessions.QUESTION_KIND and launch.agent != agents.CLAUDE:
+        raise ActionError("That provider does not support restricted questions", 409)
     args: dict
     if launch.agent == agents.ANTIGRAVITY:
         model, args = agents.NEON, {}
@@ -833,6 +859,8 @@ def _brief(kind: str, pr: str = "") -> Path | None:
     "this PR" means that pull request. A system prompt survives compaction, unlike a
     first message.
     """
+    if kind == sessions.QUESTION_KIND:
+        return brief_file(ASK_BRIEF)
     name = {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
     if name:
         return brief_file(name)

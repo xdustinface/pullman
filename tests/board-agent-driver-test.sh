@@ -2065,11 +2065,12 @@ if [c[0] for c in stub.calls] != [c["command"] for c in commands] or stub.calls[
 for body, want in (({"session": "rocket-pr-3", "command": "open", "cwd": "/"}, 409), ({"session": "rocket-pr-3", "command": "history"}, 409),
                    ({"session": "rocket-pr-9", "command": "stop"}, 409), ({"session": "../x", "command": "stop"}, 400),
                    ({"session": "rocket-pr-3", "command": "move", "view": "tui"}, 400),
+                   ({"session": "rocket-ask", "command": "send", "text": "go"}, 409),
                    ({"session": "rocket-ask", "command": "move", "view": "agent"}, 409)):
     status, answer = post(body)
     if status != want or "error" not in answer:
         raise SystemExit(repr(body) + " answered " + repr((status, answer)))
-# A restart goes the way of a move, which the chat session refuses, never to the driver.
+# The earlier shared Chat is read only, so it refuses a restart as it refuses a move.
 status, answer = post({"session": "rocket-ask", "command": "restart"})
 if status != 409 or answer.get("error") != post({"session": "rocket-ask", "command": "move", "view": "agent"})[1].get("error"):
     raise SystemExit("a restart answered " + repr((status, answer)))
@@ -2839,56 +2840,151 @@ for ended, want in ((False, "bypassPermissions"), (True, None)):
 board.end(name)
 print("ok")'
 
-probe "the question log starts Chat in a driver even with Terminal chosen, keeps its brief, and respects a move to a terminal" "$LAUNCH$TERMINALS"'
-launching.adopt(config.ClaudeConfig(command=" ".join(fake("turn")["claude"])))
+probe "questions start separate conversations, search their replies and delete only their own history" "$LAUNCH"'
+from pullman.actions import questions
+from pullman import providers, server
+# Add a model change after the recorded answer.
+change = (CLAUDE / "interrupt.ndjson").read_text().splitlines(keepends=True)[2:4]
+(home / "chat.ndjson").write_text((CLAUDE / "resume.ndjson").read_text() + "".join(change))
+launching.adopt(config.ClaudeConfig(command=" ".join(fake(str(home / "chat"))["claude"])))
 board = Drivers({"claude": {"timeout": 5}})
-term = Term()
-settings.session_view = lambda: "terminal"
-first = working.start_ask(WORK, engine=term, drivers=board, question_log=True)
-settings.session_view = lambda: "agent"
-ask = board.running("rocket-ask")
-cid = workflow.claude_id("ask", "ask")
+class Context:
+    issues = None
+    def snapshot(self):
+        return {"project":{"name":"rocket","actions":"private"}, "pulls":[{"number":8,"checks":"failed","body":"private"}],
+                "panels":{"lanes":{"data":{"slots":[{"n":1,"occupied":True,"pid":"private"}]}}}}
+def ask(action, **kw):
+    return questions.ask_action(WORK, board, dict(action=action, **kw), Context())
+def refused(fn):
+    try:
+        fn()
+    except ActionError:
+        return
+    raise SystemExit("an invalid operation was accepted")
+
+settings.set_prompts("off")
+upload = state.store_drop("screen.png", [b"contents"])
+refused(lambda: ask("send", text=str(RECORD), files=[str(RECORD)]))
+refused(lambda: ask("send", text="no files", files=[str(upload)]))
+picker = agent_driver.skills_path("claude")
+picker.write_text("""[{"name":"existing"}]""")
+first = ask("send", text="Unique first question " + str(upload), model="sonnet", files=[str(upload)])["session"]
 args = started()[-1]["argv"]
-brief = str(launching.brief_file(launching.ASK_BRIEF))
-if first.message != "chat session started" or ask is None or term.lines or flag(args, "--session-id") != cid:
-    raise SystemExit("the ask started as " + first.message + " with " + repr(args))
-if flag(args, "--append-system-prompt-file") != brief or flag(args, "--name") != "rocket-ask" or board.describe("rocket-ask")["view"] != "agent":
-    raise SystemExit("the ask lost its brief or name: " + repr(args))
-before = len(started())
-if working.start_ask(WORK, engine=term, drivers=board).message != "chat session open" or board.running("rocket-ask") is not ask or len(started()) != before:
-    raise SystemExit("a second open started another ask")
-fresh = working.start_ask(WORK, fresh=True, engine=term, drivers=board)
-now = workflow.claude_id("ask", "ask")
-if fresh.message != "fresh chat started" or now == cid or cid not in workflow.superseded_ids("ask", "ask") or flag(started()[-1]["argv"], "--session-id") != now:
-    raise SystemExit("the fresh chat was " + fresh.message + " on " + repr(started()[-1]["argv"]))
-saved = launching._conversation_path(WORK, now)
+if not {"--restricted", "--disable-slash-commands", "--strict-mcp-config", "--tools"} <= set(args):
+    raise SystemExit("an unrestricted question " + repr(args))
+if flag(args, "--tools") != "Read,Glob,Grep,WebSearch":
+    raise SystemExit("unexpected chat tools")
+if flag(args, "--allowedTools") != "WebSearch":
+    raise SystemExit("unexpected pre-approved chat tools")
+directory = pathlib.Path(flag(args, "--add-dir"))
+relative = upload.relative_to(todos.state_dir())
+if directory.name != first or (directory / relative).read_bytes() != b"contents":
+    raise SystemExit("missing scoped attachment")
+context = json.loads((directory / "board.json").read_text())
+if "private" in str(context) or context["pulls"][0]["checks"] != "failed" or not context["lanes"][0]["occupied"]:
+    raise SystemExit("wrong board context")
+if flag(args, "--permission-mode") != "dontAsk" or "--allow-dangerously-skip-permissions" in args:
+    raise SystemExit("a question inherited the board permission mode")
+if flag(args, "--append-system-prompt-file") != str(launching.brief_file(launching.ASK_BRIEF)):
+    raise SystemExit("a question started without its brief")
+settings.set_prompts("on")
+one = board.running(first)
+wait_for(one, "the reply", lambda e: e["type"]=="turn.end")
+settled(one, "idle")
+second = ask("send", text="Unique second question", model="opus")["session"]
+if (pathlib.Path(flag(started()[-1]["argv"], "--add-dir")) / relative).exists():
+    raise SystemExit("another chat could see the attachment")
+two = board.running(second)
+wait_for(two, "the reply", lambda e: e["type"]=="turn.end")
+settled(two, "idle")
+k1, k2 = sessions.parse_name(first), sessions.parse_name(second)
+cid = workflow.claude_id(*k1)
+if first == second or not cid or cid == workflow.claude_id(*k2):
+    raise SystemExit("two questions shared a session or conversation")
+if {row["session"] for row in ask("list", query="unique FIRST")["questions"]} != {first}:
+    raise SystemExit("search included another session")
+if board.describe(first)["model"] != "sonnet" or board.describe(second)["model"] != "opus":
+    raise SystemExit("wrong model")
+for name in ("rocket-pr-7", "other-ask-abcdef012345", "rocket-work-abcd", "../rocket-ask"):
+    refused(lambda: ask("delete", session=name))
+    refused(lambda: ask("send", session=name, text="follow up"))
+refused(lambda: ask("send", session="rocket-ask", text="follow up"))
+refused(lambda: ask("send", text="wrong model", model="invalid;"))
+refused(lambda: pr_sessions.switch_view(WORK, first, "terminal", engine, board, force=True))
+handler = object.__new__(server.BoardHandler)
+for cmd in ("move", "set_mode", "send", "approve", "restart"):
+    refused(lambda: handler._agent_command({"session":first,"command":cmd}))
+if "existing" not in picker.read_text():
+    raise SystemExit("Chat replaced the task skill picker")
+ask("send", session=first, text="$example Follow up only here", model="haiku")
+if board.running(first) is not one or "$example Follow up only here" not in said(3) or board.describe(first)["model"] != "haiku":
+    raise SystemExit("a follow-up did not keep its session or set the model")
+if board.running(second) is not two or board.describe(second)["model"] != "opus":
+    raise SystemExit("a follow-up changed another session")
+settled(one, "idle")
+if questions.park_idle_chats(board, time.time()):
+    raise SystemExit("parked an active chat")
+board._last[first] = time.time() - questions.CHAT_IDLE_SECONDS - 1
+if questions.park_idle_chats(board, time.time()) != [first]:
+    raise SystemExit("idle Chat processes should be released")
+saved = launching._conversation_path(WORK, cid)
 saved.parent.mkdir(parents=True, exist_ok=True)
-saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
-settled(board.running("rocket-ask"), "idle")
-pr_sessions.switch_view(WORK, "rocket-ask", "terminal", term, board)
-line = term.lines[-1]
-if board.running("rocket-ask") or f"--resume {now}" not in line or f"--append-system-prompt-file {brief}" not in line or "--name rocket-ask" not in line:
-    raise SystemExit("the ask moved to a terminal as " + line)
-moved = len(started())
-working.start_ask(WORK, engine=term, drivers=board, question_log=True)
-if board.running("rocket-ask") or len(started()) != moved or term.lines[-1] != line:
-    raise SystemExit("an ask in the terminal was opened in the agent view")
+saved.write_text(json.dumps({"cwd":str(WORK)}) + "\n")
+ask("send", session=first, text="After closing", model="sonnet")
+wait_for(board.running(first), "the reopened session", lambda e: e["type"]=="turn.end")
+if flag(started()[-1]["argv"], "--resume") != cid:
+    raise SystemExit("reopened a different conversation")
+record = workflow._record_path(k1[0])
+kept = record.read_text()
+record.write_text("{")
 try:
-    pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board)
-    raise SystemExit("a busy ask was moved without a second press")
-except ActionError as exc:
-    if not exc.retry or not str(exc).startswith("the chat session is busy: "):
-        raise SystemExit("the busy ask was refused as " + str(exc))
-pr_sessions.switch_view(WORK, "rocket-ask", "agent", term, board, force=True)
-back = board.running("rocket-ask")
-if back is None or flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--append-system-prompt-file") != brief:
-    raise SystemExit("the ask came back to the agent view as " + repr(started()[-1]["argv"]))
-board.end("rocket-ask")
-agent_driver.save_meta("rocket-ask", {**agent_driver.load_meta("rocket-ask"), "mode": {"permission_mode": "plan"}})
-working.start_ask(WORK, engine=term, drivers=board)
-if flag(started()[-1]["argv"], "--resume") != now or flag(started()[-1]["argv"], "--permission-mode") != "plan":
-    raise SystemExit("the ended ask reopened with " + repr(started()[-1]["argv"]))
-board.end("rocket-ask")
+    ask("delete", session=first)
+    raise SystemExit("deleted a question whose record cannot be read")
+except providers.UnreadableState:
+    pass
+if not directory.exists() or not agent_driver.meta_path(first).exists() or not agent_driver.log_path(first).exists():
+    raise SystemExit("a refused deletion removed part of the conversation")
+record.write_text(kept)
+def failing(path):
+    raise OSError("disk fault")
+rmtree, questions.shutil.rmtree = questions.shutil.rmtree, failing
+refused(lambda: ask("delete", session=first))
+questions.shutil.rmtree = rmtree
+if workflow.claude_id(*k1) != cid or not agent_driver.log_path(first).exists():
+    raise SystemExit("a deletion that failed on a file lost the conversation id or the log")
+ask("delete", session=first)
+if directory.exists() or not upload.exists():
+    raise SystemExit("deletion should remove only this chat link")
+if board.running(first) or workflow.claude_id(*k1) or not saved.exists() or agent_driver.log_path(first).exists():
+    raise SystemExit("deletion must remove the session and leave the provider transcript")
+if not board.running(second) or not workflow.claude_id(*k2):
+    raise SystemExit("deleted a different question")
+refused(lambda: ask("send", session=first, text="gone"))
+ask("delete", session=second)
+if questions._summaries:
+    raise SystemExit("a deleted question left its summary behind")
+# Listing again reads only the logs that changed, however many questions there are.
+logs = [agent_driver.log_path(f"rocket-ask-{n:012x}") for n in range(300)]
+def write(log, seq, text):
+    with log.open("a") as out:
+        out.write(json.dumps({"seq": seq, "at": seq, "session": log.stem, "type": "message", "role": "user", "text": text}) + "\n")
+for log in logs:
+    write(log, 1, "Question " + log.stem)
+read, read_events = [], agent_driver.read_events
+agent_driver.read_events = lambda path, *args: read.append(path) or read_events(path, *args)
+if len(ask("list")["questions"]) != len(logs) or len(read) != len(logs):
+    raise SystemExit("the first list read " + str(len(read)) + " logs")
+read.clear()
+ask("list")
+if read:
+    raise SystemExit("an unchanged list read " + str(len(read)) + " logs again")
+write(logs[0], 2, "Later words")
+if [row["session"] for row in ask("list", query="later words")["questions"]] != [logs[0].stem] or read != [logs[0]]:
+    raise SystemExit("a changed log was not read again on its own")
+logs[1].unlink()
+ask("list")
+if logs[1] in questions._summaries:
+    raise SystemExit("a log removed from disk left its summary behind")
 print("ok")'
 
 probe "a Codex session moves both ways on its thread, with the board environment" "$LAUNCH$TERMINALS"'
@@ -2988,7 +3084,7 @@ earlier = sessions.session_name(begun["id"], "work")
 todos.mark_started(begun["id"], earlier)
 # Its transcript is gone, which must not be reported before the board has tried to rejoin it.
 workflow.set_claude_id(begun["id"], "work", "5e55a0d1-0003-4abc-8def-000000000003")
-names = ("rocket-pr-7", "rocket-pr-7-review", work, earlier, "rocket-ask")
+names = ("rocket-pr-7", "rocket-pr-7-review", work, earlier)
 for name in names:
     agent_driver.save_meta(name, {"agent": "claude", "conversation": SID, "cwd": str(WORK)})
 board = Drivers(options)
@@ -2999,8 +3095,6 @@ buttons = {
     "work card": lambda: working.todo_action(WORK, {"action": "start", "id": card["id"]}, drivers=board),
     "work card without a transcript": lambda: working.todo_action(WORK, {"action": "start", "id": begun["id"]}, drivers=board),
     "park card": lambda: working.todo_action(WORK, {"action": "park", "id": begun["id"]}, drivers=board),
-    "ask": lambda: working.start_ask(WORK, engine=engine, drivers=board),
-    "fresh ask": lambda: working.start_ask(WORK, fresh=True, engine=engine, drivers=board),
 }
 for view in settings.SESSION_VIEWS:
     settings.set_session_view(view)

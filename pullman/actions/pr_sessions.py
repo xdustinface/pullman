@@ -561,8 +561,8 @@ def opens_in_driver(
     """Whether a session action on `name` goes to a driver rather than a terminal.
 
     A running session stays in the view it runs in, and a new one starts in the view
-    Settings chose unless its agent or the question log needs a driver. Refuses a session the
-    board has yet to rejoin.
+    Settings chose unless its agent needs a driver. Refuses a session the board has yet to
+    rejoin.
     """
     if drivers is None:
         return False
@@ -666,6 +666,8 @@ def switch_view(
     if parsed is None or parsed[1] in TERMINAL_ONLY:
         raise ActionError(f"{name} runs only in a terminal", 409)
     pr, kind = parsed
+    if kind == sessions.QUESTION_KIND:
+        raise ActionError("Questions stay in Chat", 409)
     driver = drivers.running(name)
     in_terminal = driver is None and engine.exists(name)
     already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)

@@ -263,6 +263,20 @@ def clear_review(pr: str) -> None:
         _review_text_path(pr).unlink()
 
 
+def forget_question(key: str, kind: str) -> None:
+    """Forget the provider id of a deleted question. Other records can share the old Ask key."""
+    record = _load(key)
+    for cid in (record.get("superseded") or {}).get(kind) or []:
+        (record.get("superseded_at") or {}).pop(cid, None)
+    for field in ("claude", "superseded", "codex_launch"):
+        if field in record:
+            record[field].pop(kind, None)
+    if any(record.values()):
+        write_json(_record_path(key), record)
+    else:
+        _record_path(key).unlink(missing_ok=True)
+
+
 def claude_id(pr: str, kind: str) -> str | None:
     """The conversation id this PR's session of that kind speaks under."""
     return (_load(pr).get("claude") or {}).get(kind)

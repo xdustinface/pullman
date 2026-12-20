@@ -249,7 +249,8 @@ zmx lists every board's sessions, so each name starts with the board's name:
 | A pull request's main session | `<name>-pr-<n>` |
 | Another session of a pull request | `<name>-pr-<n>-<kind>` |
 | A task started from a prompt | `<name>-work-<id>` |
-| Chat | `<name>-ask` |
+| A Chat conversation | `<name>-ask-<12 hex digits>` |
+| Earlier shared Chat history | `<name>-ask` |
 | The coordinator | `<name>-coordinator` |
 | The trunk lead | `<name>-trunk-red-lead` |
 

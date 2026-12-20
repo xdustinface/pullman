@@ -449,7 +449,7 @@ function focusSession() {
   if (isTyping(active) || (active && active.tagName === "SELECT")) return;
   // Focusing a text box drops the page's selection, which the reader may be about to copy.
   if (String(window.getSelection() || "")) return;
-  if (AGENT_VIEW?.askPane && !AGENT_VIEW.askPane.host.hidden) { AGENT_VIEW.askPane.field.focus(); return; }
+  if (ASK_TAB) { ASK_TAB.field.focus(); return; }
   if (agentViewLive()) { focusComposer(); return; }
   // `focusTerminal` refuses while a button holds the focus.
   if (TERM && active) active.blur();

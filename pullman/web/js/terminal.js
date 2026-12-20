@@ -551,14 +551,14 @@ function pauseSessionStream() {
   agentRelease();
   agentDrain();
   agentUnfollow();
-  if (QUICK_ASK?.stream) { QUICK_ASK.stream.close(); QUICK_ASK.stream = null; }
+  for (const pane of [ASK_TAB, QUICK_ASK]) pane?.pause();
 }
 
 /* Opens the shown session's stream again, from where the closed one stopped. */
 function resumeSessionStream() {
   if (TERM && TERM_SESSION && !TERM_STREAM) attachTermStream(TERM_SESSION, el("pv-term"));
   if (AGENT_VIEW && !AGENT_STREAM) agentFollow(AGENT_VIEW);
-  if (QUICK_ASK?.session && !QUICK_ASK.stream) followQuickAsk(QUICK_ASK);
+  for (const pane of [ASK_TAB, QUICK_ASK]) pane?.resume();
 }
 
 // Keystrokes need order and delivery, so they go one request at a time, in order,
@@ -1064,6 +1064,7 @@ function revealPath(path) {
 }
 
 function closeTerminal() {
+  closeAskTab();
   // The session box shows a terminal or the agent view, never both.
   closeAgentView();
   // Held before teardown, since `TERM_SESSION` is cleared below and the loss

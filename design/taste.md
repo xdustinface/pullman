@@ -27,6 +27,8 @@ Follow the design-variations rule for running a round. In Pullman, record the re
 
 ## What loses
 
+- A stripe on the left edge of a selected row. Use a soft fill for selection. A rail connecting events in a timeline serves a different purpose.
+
 - Olive, yellow-leaning greens on the surfaces and the accent: "just not my green". Fern's muted grey-green with a clean green accent replaced them.
 - Status tints that go muddy on a coloured page, and small text that only just passes contrast: "contrast / colour recognition issues in the PR cards".
 - Saving height by shrinking the everyday buttons and the padding around them: the compacted PR view header felt "so squashy" and harder to use. Win height by moving things, not by squeezing them.

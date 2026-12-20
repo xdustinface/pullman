@@ -95,11 +95,12 @@ from .actions.pr_sessions import (
     switch_view,
 )
 from .actions.preferences import settings_action
+from .actions.questions import ask_action
 from .actions.queue import reprioritize
 from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
-from .actions.work import BacklogAutosend, backlog_action, backlog_subject, start_ask, todo_action
+from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
 from .agent_driver import AgentError, LogTail, log_path
 from .commits import HISTORY_LIMIT, SHA, branch_history, commit_files, project_name
 from .ghbody import IMAGE_HOSTS
@@ -885,17 +886,11 @@ in <code>{path}</code>.</p></main>
         self._reply(result, {"session": name, **drivers.describe(name)})
 
     def _ask(self, payload: dict) -> None:
-        """Opens the chat session, starting it or a fresh chat in it as asked."""
-        drivers = self.server.drivers
-        result = start_ask(
-            self.server.board.cfg.repo_root,
-            fresh=bool(payload.get("fresh")),
-            drivers=drivers,
-            question_log=payload.get("question_log") is True,
-        )
-        self.server.board.forget_sessions()
-        name = result.command[0]
-        self._reply(result, {"session": name, **drivers.describe(name)})
+        board = self.server.board
+        result = ask_action(board.cfg.repo_root, self.server.drivers, payload, board)
+        if payload.get("action") != "list":
+            board.forget_sessions()
+        self._json(HTTPStatus.OK, result)
 
     def _coordinator(self, payload: dict) -> None:
         """Opens the coordinator, starting it or a fresh conversation in it as asked.
@@ -1986,6 +1981,11 @@ in <code>{path}</code>.</p></main>
         view's session in a new host, on the same conversation.
         """
         name = self._wanted_session(payload.get("session", ""))
+        kind = sessions.parse_name(name)[1]
+        if kind == sessions.QUESTION_KIND:
+            raise ActionError("Use Chat to message this conversation", 409)
+        if kind == sessions.ASK_KIND:
+            raise ActionError("The earlier shared conversation is read only", 409)
         drivers, engine, board = self.server.drivers, backends.current(), self.server.board
         command = payload.get("command")
         if command in ("move", "restart"):
