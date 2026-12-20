@@ -2904,6 +2904,7 @@ div.agworkh:hover { background: none; }
 .boot.opening { top: var(--repo-bar-h); background: var(--bg); }
 .boot.opening .fan { font-size: 83px; }
 .boot.opening p { margin: 10px 0 0; font-size: 15px; color: var(--ink2); overflow-wrap: anywhere; }
+#switching button { position: absolute; bottom: 10%; }
 .deck.starting > :not(.sysbar, .boot, #repo-menu), .deck.starting #settingsbtn { display: none; }
 
 /* Anchored to the visual viewport, because a magnified view scrolls the band, and

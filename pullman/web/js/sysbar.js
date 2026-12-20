@@ -121,7 +121,7 @@ function startSysbar() {
     el("deck").hidden = false;
   }
   // A browser can restore the page just as it was when navigation began.
-  window.addEventListener("pageshow", ev => { if (ev.persisted) cancelRepoSwitch(); });
+  window.addEventListener("pageshow", ev => { if (ev.persisted) { clearNavigation(false); cancelRepoSwitch(); } });
   // Settings are the machine's, so the gear sits at the end of the repo tabs, above every repo.
   el("sysbar").append(el("ident-meta"), el("link"), el("settingsbtn"));
   if (PINNED) {
@@ -730,7 +730,38 @@ async function startRepo(name) {
 
 // A later tab choice supersedes a slow start, even if that start finishes last.
 let OPENING_REPO = null;
+let REPO_NAVIGATION = null;
+
+// Stop can leave this document alive without a pageshow. Browsers without
+// navigateerror still offer an explicit way back and a bounded wait.
+function waitForNavigation() {
+  const box = el("switching");
+  if (box.hidden) return;
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel";
+  cancel.addEventListener("click", cancelRepoSwitch);
+  box.append(cancel);
+  const failed = () => clearNavigation(false);
+  window.navigation?.addEventListener("navigateerror", failed);
+  const timer = setTimeout(cancelRepoSwitch, POLL_TIMEOUT_MS);
+  REPO_NAVIGATION = () => {
+    window.navigation?.removeEventListener("navigateerror", failed);
+    clearTimeout(timer);
+    cancel.remove();
+  };
+}
+
+function clearNavigation(stop) {
+  if (!REPO_NAVIGATION) return;
+  REPO_NAVIGATION();
+  REPO_NAVIGATION = null;
+  el("switching").hidden = true;
+  if (stop) window.stop?.();
+}
+
 function cancelRepoSwitch() {
+  clearNavigation(true);
   OPENING_REPO = null;
   el("switching").hidden = true;
 }
@@ -779,6 +810,7 @@ async function openRepo(name, hash = "") {
     }
     handOff(name);
     keepView();
+    waitForNavigation();
     location.href = url(NEEDS_SCOPE);
     // Keep the cover through navigation, without leaving a pending choice.
     OPENING_REPO = null;

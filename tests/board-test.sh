@@ -4340,6 +4340,10 @@ location = { href: "" };
   finish({ ok: true });
   await Promise.all([first, again]);
   console.log("again", location.href, el("switching").hidden);
+  let stopped = false;
+  window.stop = () => { stopped = true; };
+  el("switching").children.at(-1).dispatchEvent(new Event("click"));
+  console.log("cancel", stopped, el("switching").hidden);
   HOST_BOARDS[1].running = false;
   location.href = "kept";
   const win = { location: { href: "about:blank" }, focus() {} };
@@ -4370,6 +4374,7 @@ if [ "$OUT" = "tab Opening rocket false false
 start false Opening acme/slow
 end /b/fast/ true
 again /b/slow/#pr=3 false
+cancel true true
 popping true
 popped kept /b/slow/?window=pinned
 tab after true
