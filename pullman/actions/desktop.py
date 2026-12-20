@@ -41,11 +41,10 @@ def store_upload(name: str, source: BinaryIO, length: int) -> Path:
 
 
 def clipboard_files(*, store: bool = False) -> list[str]:
-    """Returns the file paths on the clipboard, or an empty list when it holds none.
+    """Return original Finder paths, or paths to board copies when store is true.
 
-    Asked of the system, because for a copied file the browser hands the page
-    the file's icon instead of its contents. On an empty answer the caller uses
-    the bytes the page holds.
+    A clipboard image always becomes a board upload. With neither files nor
+    an image, return an empty list so the caller can use the browser's bytes.
     """
     files, image = platforms.read_clipboard()
     if files:
