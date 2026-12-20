@@ -2258,10 +2258,10 @@ in <code>{path}</code>.</p></main>
             board.forget_snapshot()
         self._reply(result)
 
-    def _clipboard_files(self, query: dict) -> None:
+    def _clipboard_files(self, _params: dict) -> None:
         # A browser is handed a copied file's icon, not the file, so the paths come
         # from the system pasteboard. Empty for a text clipboard.
-        paths = clipboard_files(store=query.get("store") == ["1"])
+        paths = clipboard_files(store=self.command == "POST")
         self._json(HTTPStatus.OK, {"ok": True, "paths": paths})
 
     def _clipboard(self, payload: dict) -> None:
@@ -2428,6 +2428,7 @@ in <code>{path}</code>.</p></main>
         "/api/refresh": _refresh,
         "/api/restart": _restart,
         "/api/clipboard": _clipboard,
+        "/api/clipboard/files": _clipboard_files,
         "/api/reveal": _reveal,
         "/api/pr/open-editor": _open_editor,
     }

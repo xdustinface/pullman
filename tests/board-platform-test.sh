@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 from pullman import config
-from pullman import platforms, state
+from pullman import platforms, server, state
 from pullman.actions import desktop
 from pullman.actions.common import ActionError
 
@@ -223,11 +223,31 @@ other = WORK / "notes one.txt"
 other.write_bytes(b"second")
 originals = [str(shot), str(other)]
 answer.write_text(json.dumps({"files": originals}))
-check("ordinary prompts get the original Finder paths", desktop.clipboard_files() == originals)
-stored = [state.stored_drop(path) for path in desktop.clipboard_files(store=True)]
+
+def clipboard_request(method, params):
+    handler = object.__new__(server.BoardHandler)
+    handler.command = method
+    reply = {}
+    handler._json = lambda status, body: reply.update(body)
+    handler._clipboard_files(params)
+    return reply["paths"]
+
+
+check("GET and HEAD cannot request stored Finder copies",
+      all(clipboard_request(method, {"store": ["1"]}) == originals for method in ("GET", "HEAD"))
+      and not state.DROPS_DIR.exists())
+stored = [state.stored_drop(path) for path in clipboard_request("POST", {})]
 shot.write_bytes(b"edited")
 check("Chat gets independent copies of every Finder file in order",
       [p.read_bytes() for p in stored] == [b"a file", b"second"])
+answer.write_text(json.dumps({"files": [str(other)] * (desktop.MAX_CLIPBOARD_FILES + 1)}))
+check("Chat limits the number of files per paste",
+      "at most" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
+answer.write_text(json.dumps({"files": originals}))
+with other.open("wb") as large:
+    large.truncate(desktop.MAX_DROP_BYTES)
+check("Finder copies share one upload budget per paste",
+      "more than" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
 with other.open("wb") as large:
     large.truncate(desktop.MAX_DROP_BYTES + 1)
 answer.write_text(json.dumps({"files": [str(other)]}))

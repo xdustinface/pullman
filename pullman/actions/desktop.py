@@ -14,6 +14,7 @@ from .common import ActionError, ActionResult
 
 # Uploads stream to disk and are swept after `state.DROP_TTL_SECONDS`.
 MAX_DROP_BYTES = 1024 * 1024 * 1024
+MAX_CLIPBOARD_FILES = 32
 DROP_CHUNK_BYTES = 1024 * 1024
 
 
@@ -52,12 +53,19 @@ def clipboard_files(*, store: bool = False) -> list[str]:
             return files
         # Chat can read only board uploads. Copy from the system pasteboard,
         # never from a path supplied by the page.
+        if len(files) > MAX_CLIPBOARD_FILES:
+            raise ActionError(f"Paste at most {MAX_CLIPBOARD_FILES} files at a time")
+        remaining = MAX_DROP_BYTES
         stored = []
         for name in files:
             path = Path(name)
             try:
                 with path.open("rb") as source:
-                    copy = store_upload(path.name, source, os.fstat(source.fileno()).st_size)
+                    size = os.fstat(source.fileno()).st_size
+                    if size > remaining:
+                        raise ActionError("That paste is more than 1 GiB. Paste fewer files.")
+                    copy = store_upload(path.name, source, size)
+                    remaining -= size
             except OSError as exc:
                 raise ActionError(f"Could not attach {path.name}: {exc}", 409) from exc
             stored.append(str(copy))

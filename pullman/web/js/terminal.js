@@ -927,7 +927,9 @@ async function storeFile(file) {
    icon, so only fall back to them when the board found nothing on the pasteboard. */
 async function clipboardPaths(store = false) {
   try {
-    const res = await fetch(`${API}clipboard/files${store ? "?store=1" : ""}`);
+    const res = await fetch(`${API}clipboard/files`, store ? {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+    } : undefined);
     const body = await res.json();
     if (!res.ok || !Array.isArray(body.paths)) throw new Error(body.error || "Could not read the clipboard");
     return body.paths;
