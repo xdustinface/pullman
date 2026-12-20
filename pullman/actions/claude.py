@@ -410,9 +410,9 @@ def _claude_args(kind: str, brief: Path | None) -> list[str]:
     """
     args = ["--append-system-prompt-file", str(brief)] if brief else []
     if kind == sessions.QUESTION_KIND:
-        # Offer only these tools and grant them without prompting. Never inherit the
-        # operator's MCP servers, slash commands, hooks or broad task permissions.
-        tools = "Read,Glob,Grep,WebSearch"
+        # Never inherit the operator's MCP servers, slash commands, hooks or broad task
+        # permissions. Only `WebSearch` is pre-approved. Reads in the working directories need
+        # no approval, and a bare `Read` rule would also approve reads outside them.
         return [
             *args,
             "--restricted",
@@ -421,9 +421,9 @@ def _claude_args(kind: str, brief: Path | None) -> list[str]:
             "--disallowedTools",
             "mcp__*",
             "--tools",
-            tools,
+            "Read,Glob,Grep,WebSearch",
             "--allowedTools",
-            tools,
+            "WebSearch",
         ]
     name = _fixed_name(kind)
     return args + ["--name", name] if name else args

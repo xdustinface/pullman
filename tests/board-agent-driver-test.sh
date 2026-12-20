@@ -2872,8 +2872,10 @@ first = ask("send", text="Unique first question " + str(upload), model="sonnet",
 args = started()[-1]["argv"]
 if not {"--restricted", "--disable-slash-commands", "--strict-mcp-config", "--tools"} <= set(args):
     raise SystemExit("an unrestricted question " + repr(args))
-if any(flag(args, key) != "Read,Glob,Grep,WebSearch" for key in ("--tools", "--allowedTools")):
+if flag(args, "--tools") != "Read,Glob,Grep,WebSearch":
     raise SystemExit("unexpected chat tools")
+if flag(args, "--allowedTools") != "WebSearch":
+    raise SystemExit("unexpected pre-approved chat tools")
 directory = pathlib.Path(flag(args, "--add-dir"))
 relative = upload.relative_to(todos.state_dir())
 if directory.name != first or (directory / relative).read_bytes() != b"contents":
