@@ -4429,18 +4429,6 @@ const tick = () => timers.splice(0).forEach(fn => fn());
   await openRepo("slow");
   tick();
   console.log("after", box.hidden);
-  el("boot").hidden = true;
-  console.log("workflow pending", repoPageReady());
-  firstWorkflowDone();
-  await Promise.resolve();
-  const frames = [];
-  requestAnimationFrame = fn => frames.push(fn);
-  console.log("paint pending", repoPageReady());
-  frames.shift()();
-  frames.shift()();
-  console.log("ready", repoPageReady());
-  HOST_BOARDS = [];
-  console.log("tabs pending", repoPageReady());
 })();
 JS
 )
@@ -4451,14 +4439,82 @@ back true 1
 last show_repo slow pr=2
 older show_repo fast work=t
 failure true
-after true
-workflow pending false
-paint pending false
-ready true
-tabs pending false' ]; then
-    pass "a new app page waits offscreen, only the last pick shows, and a quick switch or failure leaves no splash"
+after true' ]; then
+    pass "only the last tab pick reaches the shell, and a quick switch or failure leaves no splash"
 else
     fail "waiting for a new app page: $OUT"
+fi
+
+# Run the real startup script after installing delayed host and board responses.
+startup_page() {
+    cat <<'JS'
+document.hidden = true;
+window.__pullmanPrepareRepo = true;
+setInterval = () => 0;
+const pending = {}, frames = [];
+const settle = () => new Promise(done => require("timers").setImmediate(done));
+requestAnimationFrame = fn => frames.push(fn);
+fetchWithin = url => new Promise(resolve => {
+  const key = url.split("?")[0].split("/").pop();
+  pending[key] = (data, status = 200) => resolve({
+    ok: status === 200, status, headers: { get: () => null }, json: async () => data,
+  });
+});
+JS
+    cat "$PKG/web/js/boot.js"
+    cat
+}
+OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/' 2>&1
+(async () => {
+  pending.state(null, 503);
+  pending.workflow({});
+  await settle();
+  requestRepoView("pulls");
+  requestRepoView("issues");
+  console.log("retry", repoPageReady(), location.hash || "none");
+  const retry = poll();
+  pending.state(makeFixture(false));
+  await retry;
+  await settle();
+  console.log("tabs pending", repoPageReady(), location.hash);
+  pending.boards({ boards: [{name: "rocket", running: true}, {name: "slow", running: true}] });
+  await settle();
+  console.log("paint pending", repoPageReady(), el("repo-segs").innerHTML.includes("slow"));
+  for (let i = 0; i < 2; i++) frames.splice(0).forEach(fn => fn());
+  console.log("ready", repoPageReady());
+  requestRepoView("pulls");
+  console.log("live", location.hash);
+})();
+JS
+)
+if [ "$OUT" = 'retry false none
+tabs pending false #issues
+paint pending false true
+ready true
+live #pulls' ]; then
+    pass "a hidden page loads tabs, restores the latest view after a snapshot retry and waits for paint"
+else
+    fail "hidden page startup: $OUT"
+fi
+
+OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/' 2>&1
+(async () => {
+  pending.boards({ boards: [{name: "rocket", running: true}] });
+  pending.state(makeFixture(false));
+  await settle();
+  requestRepoView("issues");
+  console.log("workflow pending", repoPageReady(), location.hash || "none");
+  pending.workflow({});
+  await settle();
+  console.log("restored", location.hash);
+})();
+JS
+)
+if [ "$OUT" = 'workflow pending false none
+restored #issues' ]; then
+    pass "a late workflow holds both readiness and the requested view"
+else
+    fail "late workflow: $OUT"
 fi
 
 section "the system bar: one host's repos, then the machine"
