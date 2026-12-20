@@ -279,14 +279,19 @@ print("ok")'
 probe "a level cleared on Codex becomes the one its config or else the model starts at, sent like any other" '
 lines = (SCRIPTS / "models.ndjson").read_text().splitlines()
 hello = next(i for i, line in enumerate(lines) if json.loads(line)["msg"].get("method") == "model/list")
-listed = lambda: [json.loads(line) for line in lines[hello : hello + 4]]
+def listed():
+    """Returns the steps that list the models, with two malformed entries ahead of the real ones."""
+    steps = [json.loads(line) for line in lines[hello : hello + 4]]
+    steps[1]["msg"]["result"]["data"][:0] = ["gpt-6-luna", {"model": 6}]
+    return steps
 def script_of(*configs):
-    """Writes a script that answers config/read with each of `configs`, and lists the models after an empty one."""
+    """Writes a script that answers config/read with each of `configs`. It lists the models after an empty one and at the end."""
     steps = [json.loads(line) for line in lines[:hello]]
     for n, config in enumerate(configs):
         steps += [{"dir": "out", "msg": {"id": 50 + n, "method": "config/read", "params": {}}},
                   {"dir": "in", "msg": {"id": 50 + n, "result": {"config": config, "origins": {}}}}]
         steps += [] if config.get("model_reasoning_effort") else listed()
+    steps += listed()
     path = home / "own-effort.ndjson"
     path.write_text("\n".join(json.dumps(s) for s in steps) + "\n")
     return path
@@ -303,6 +308,9 @@ try:
 except AgentError as exc:
     if "High" not in str(exc) or driver.effort != "low":
         raise SystemExit("refused with " + str(exc) + " at " + repr(driver.effort))
+found = [model["id"] for model in driver.models()]
+if found != ["codex:gpt-6-luna", "codex:gpt-6-terra"]:
+    raise SystemExit("listed " + repr(found) + " beside malformed entries")
 driver.stop()
 print("ok")'
 

@@ -752,7 +752,9 @@ class CodexDriver(Emitter):
         found = []
         for model in self._listed_models():
             slug = model.get("model") or model.get("id")
-            if model.get("hidden") or not slug or not agents.CODEX_MODEL_RE.fullmatch(slug):
+            if model.get("hidden") or not isinstance(slug, str):
+                continue
+            if not agents.CODEX_MODEL_RE.fullmatch(slug):
                 continue
             found.append(
                 {
@@ -775,7 +777,7 @@ class CodexDriver(Emitter):
         found, cursor = [], None
         for _ in range(50):
             result = self._request("model/list", {"cursor": cursor} if cursor else {})
-            found += result.get("data") or ()
+            found += [model for model in result.get("data") or () if isinstance(model, dict)]
             cursor = result.get("nextCursor")
             if not cursor:
                 break
