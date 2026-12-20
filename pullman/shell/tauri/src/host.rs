@@ -286,10 +286,13 @@ fn open_view(page: &Webview, hash: &str) -> Result<(), String> {
         return Ok(());
     }
     // `repo_url` already checked `hash`, which holds no quote or backslash.
-    // A slow first snapshot may still be outstanding. Let boot restore that
-    // view from the address once the data it needs arrives.
-    page.eval(format!("if (document.getElementById('boot')?.hidden) openViewForHash('{hash}'); else location.hash = '{hash}'"))
-        .map_err(|e| e.to_string())
+    // Older pages restore from the address during boot.
+    page.eval(format!(
+        "if (typeof requestRepoView === 'function') requestRepoView('{hash}');
+         else if (document.getElementById('boot')?.hidden) openViewForHash('{hash}');
+         else location.hash = '{hash}'"
+    ))
+    .map_err(|e| e.to_string())
 }
 
 fn bring_forward(window: &Window) -> Result<(), String> {

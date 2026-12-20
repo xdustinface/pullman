@@ -11,6 +11,10 @@ function selectionLive(within = "#deck") {
   return !!(host && host.closest && host.closest(within));
 }
 
+// A failed first poll finishes without a snapshot. A later poll can supply it.
+let firstRenderDone;
+const FIRST_RENDER = new Promise(done => { firstRenderDone = done; });
+
 /* Draws the whole board, and returns whether it did. */
 function render(force) {
   if (!STATE) return false;
@@ -32,6 +36,7 @@ function render(force) {
   if (BOARD_KEYS_SHOWN) showBoardKeys(true);
   renderRunner();
   renderPRView();
+  firstRenderDone();
   return true;
 }
 
