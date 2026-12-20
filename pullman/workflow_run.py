@@ -13,6 +13,8 @@ import json
 import re
 from pathlib import Path
 
+from .agents import claude_label
+
 # The outcome of a run stopped from the page. Every other one is the script's own word.
 STOPPED_BY_USER = "user"
 CONVERGE = "converge"
@@ -26,7 +28,6 @@ HELPERS = ("triage", "classify")
 
 # An agent in one of these states has not answered yet.
 WORKING = ("start", "progress")
-MODELS = ("opus", "sonnet", "haiku", "fable", "mythos")
 # The argument that best says what a tool call is about, in order of preference.
 SUBJECTS = ("command", "file_path", "notebook_path", "pattern", "path", "url", "query", "skill")
 # The tool an agent answers with, which is no step of its work.
@@ -68,12 +69,6 @@ def _count(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one if n == 1 else many or one}"
 
 
-def _model(name) -> str:
-    """Returns a model's family, such as `Opus` for `claude-opus-5-5`, or its id."""
-    said = str(name or "")
-    return next((m.capitalize() for m in MODELS if m in said.lower()), said)
-
-
 def _unique(values) -> list[str]:
     return list(dict.fromkeys(v for v in values if v))
 
@@ -88,7 +83,16 @@ def read_json(path: Path) -> dict:
 class WorkflowRun:
     """One background workflow, from its launch to its end."""
 
-    def __init__(self, item: str, turn: str | None, launched: dict, args, at: float):
+    def __init__(
+        self,
+        item: str,
+        turn: str | None,
+        launched: dict,
+        args,
+        at: float,
+        labels: dict[str, str] | None = None,
+    ):
+        self.labels = labels or {}
         self.item = item
         self.turn = turn
         self.task = str(launched.get("taskId") or "")
@@ -236,10 +240,15 @@ class WorkflowRun:
         return answers
 
     def _plain(self) -> list[dict]:
+        def model_name(agent: dict) -> str:
+            value = str(agent.get("model") or "")
+            return claude_label(value, self.labels.get(value, ""))
+
         return [
             {
                 **agent,
                 "label": str(agent.get("label") or ""),
+                "model": model_name(agent),
                 "phase": str(agent.get("phaseTitle") or ""),
                 "cycle": 1,
                 "answer": _dict(self._answers.get(agent.get("agentId"))),
@@ -290,7 +299,7 @@ class WorkflowRun:
                 {
                     "cycle": cycle,
                     "phase": phase,
-                    "models": _unique(_model(a.get("model")) for a in readers),
+                    "models": _unique(a["model"] for a in readers),
                     "agents": len(readers),
                     "state": state,
                     "seconds": self._seconds(mine),
@@ -420,7 +429,7 @@ class Converge:
                 entry = bucket.setdefault(
                     _finding_key(finding), {"finding": dict(finding), "by": [], "from": []}
                 )
-                entry["by"].append(_model(scan.get("model")))
+                entry["by"].append(scan["model"])
                 entry["from"].append(scan["label"])
         critical_only = all(a["label"] == "scan:critical" for a in scans)
         words = _count(len(merged), "to check") if merged else ""

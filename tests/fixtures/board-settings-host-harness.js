@@ -50,7 +50,7 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   check("a machine page names no repo's setting",
     !pane().includes("Permission prompts") && pane().includes("applies next session, in every repo"), null);
   check("a value the host took from one repo says so, with what the others had",
-    pane().includes("taken from acme/rocket, acme-web had Haiku"), pane());
+    pane().includes("taken from acme/rocket, acme-web had Haiku 5.5"), pane());
   openSettings("appearance");
   check("Appearance holds the mode alone, and says why it follows the system",
     pane().includes('data-key="mode"') && !pane().includes('class="swatch"')

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import shutil
 import time
 import uuid
 from collections.abc import Callable
@@ -19,7 +20,8 @@ from pathlib import Path
 from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
 from ..agent_driver import AgentDriver, AgentError, board_env_pairs
 from ..antigravity_driver import conversation_missing
-from ..claude_driver import ALLOW_NEVER_ASKING
+from ..cache import Cache
+from ..claude_driver import ALLOW_NEVER_ASKING, list_models
 from ..config import PROMPTS_OFF_MODE, ClaudeConfig, CodexConfig
 from ..drivers import Starting
 from ..providers import UnreadableState
@@ -435,21 +437,68 @@ def _session_env(kind: str) -> tuple[tuple[str, str], ...]:
     return _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ()
 
 
-def account_words() -> list[str]:
-    """Returns the words between `env` and `claude` that start it on the account in use.
+MODEL_LABELS_TTL = 3600
+MODEL_LABELS_RETRY_SECONDS = 600
+MODEL_LABELS_TIMEOUT = 10
+
+
+@dataclass(frozen=True)
+class _ModelLabels:
+    labels: dict[str, str]
+    ttl: int = MODEL_LABELS_RETRY_SECONDS
+
+
+def model_labels(cache: Cache) -> dict[str, str]:
+    """Read the current account's model names without making a page poll wait for Claude."""
+    try:
+        account = accounts.current(agents.CLAUDE)
+    except (accounts.ProviderError, UnreadableState):
+        return {}
+
+    key = f"claude-models:{account.id}"
+    held = cache.peek(key)
+    previous = held.value if held and held.value else _ModelLabels({})
+
+    def read() -> _ModelLabels:
+        # Keep the last good names while retrying a failed lookup.
+        fallback = _ModelLabels(previous.labels)
+        try:
+            command = shlex.split(_CLAUDE.command)
+            if not command or not shutil.which(command[0]):
+                return fallback
+            # The selected account can change after we choose the cache key.
+            words = account_words(account)
+            unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
+            models = list_models(
+                ["env", *unset, *words, *command, "--safe-mode"], timeout=MODEL_LABELS_TIMEOUT
+            )
+        except (ActionError, AgentError, OSError, ValueError):
+            return fallback
+        if not models:
+            return fallback
+        return _ModelLabels({m["id"]: m["label"] for m in models}, ttl=MODEL_LABELS_TTL)
+
+    result = cache.get(key, previous.ttl, read, background=True).value
+    return result.labels if result else {}
+
+
+def account_words(account: accounts.Account | None = None) -> list[str]:
+    """Returns the words that launch Claude on `account`, defaulting to the account in use.
 
     Raises `ActionError`.
     """
-    return accounts.PROVIDERS[agents.CLAUDE].launch_words(_account_home(agents.CLAUDE))
+    home = _account_home(agents.CLAUDE, account)
+    return accounts.PROVIDERS[agents.CLAUDE].launch_words(home)
 
 
-def _account_home(agent: str) -> Path:
-    """Returns the folder of the account in use, ready for a launch.
+def _account_home(agent: str, account: accounts.Account | None = None) -> Path:
+    """Prepares and returns the folder of the given account or the one in use.
 
     Raises `ActionError`, also when the agent has no account.
     """
     try:
-        account = accounts.current(agent)
+        if account is None:
+            account = accounts.current(agent)
         accounts.prepare(account)
     except (accounts.ProviderError, UnreadableState) as exc:
         raise ActionError(str(exc), 409) from exc

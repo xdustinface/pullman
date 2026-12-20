@@ -187,9 +187,10 @@ def _models(info: dict) -> list[dict]:
             continue
         is_default = not marked and default is not None and model.get("resolvedModel") == default
         marked = marked or is_default
-        found.append(
-            {"id": value, "label": model.get("displayName") or value, "default": is_default}
+        label = agents.claude_label(
+            value, str(model.get("displayName") or ""), str(model.get("resolvedModel") or "")
         )
+        found.append({"id": value, "label": label, "default": is_default})
     return found
 
 
@@ -928,7 +929,8 @@ class ClaudeSession(Emitter):
         """Follows the workflow the tool call `item` started, when its `result` says it did."""
         if not isinstance(result, dict) or result.get("taskType") != WORKFLOW_TASK:
             return
-        run = WorkflowRun(item, self.turn, result, args, time.time())
+        labels = {m["id"]: m["label"] for m in self.models()}
+        run = WorkflowRun(item, self.turn, result, args, time.time(), labels)
         # A resumed run keeps its id, and its card moves to the call that resumed it.
         before = [old for old in self._runs.values() if old.key == run.key]
         run.resumes(before[-1] if before else None)

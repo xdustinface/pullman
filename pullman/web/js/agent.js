@@ -2060,7 +2060,7 @@ function agentModels(agent, model) {
   if (agent === "antigravity") return [["antigravity:neon", "Gemini 4 Neon"]];
   const own = agent === "codex" ? "codex" : "claude";
   const listed = boardModels().filter(c => c.agent === own && c.id !== own).map(c => [c.id, c.label]);
-  if (model && model !== own && !listed.some(([id]) => id === model)) listed.push([model, model]);
+  if (model && model !== own && !listed.some(([id]) => id === model)) listed.push([model, modelName(model)]);
   return [["", `${(AGENT_SPECS[agent] || AGENT_SPECS.claude).name} default`], ...listed];
 }
 

@@ -2208,7 +2208,7 @@ console.log("facts", card("2").includes("feat/health-check"), card("3").includes
   card("6").includes("conversation not found"), html().includes("k tokens"));
 console.log("model", /class="wst">[^]*?class="plogo claude[^]*?<\/svg><\/span><span class="mn">Opus 5\.5<\/span>/.test(card("1")),
   /class="plogo codex[^]*?<\/svg><\/span><span class="mn">gpt-6-luna</.test(card("2")), card("3").includes("Sonnet 5.5"),
-  card("5").includes(">Opus</span>"), card("6").includes("plogo"), sessionModelName("claude", "claude-haiku-4-5-20251001"));
+  card("5").includes(">Opus 5.5</span>"), card("6").includes("plogo"), sessionModelName("claude", "claude-haiku-4-5-20251001"));
 console.log("answer", /class="ws ask"><div class="tx">[^]*?data-todo="opensession" data-id="1a2b3c4d5e6f">Review plan</.test(card("1")),
   card("3").includes("ws ask"));
 console.log("act", card("1").includes('data-todo="park"'), card("5").includes('data-todo="start"'), card("5").startsWith('" data-todo="edit"'));

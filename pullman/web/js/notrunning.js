@@ -146,8 +146,7 @@ function restWhere(rest) {
   return p.worktree && p.branch ? `in <code>${esc(p.branch)}</code>'s worktree` : "in the main checkout";
 }
 
-const restModels = rest => modelOptions(rest.picks.model, `Board default${
-  boardSetting("model") ? ` · ${modelName(boardSetting("model"))}` : ""}`);
+const restModels = rest => modelOptions(rest.picks.model, boardDefaultLabel(boardSetting("model")));
 
 /* Takes a picked model. Returns whether another agent runs it, whose modes differ. */
 function restPickModel(rest, id) {

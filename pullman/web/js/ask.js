@@ -197,7 +197,7 @@ class AskPane {
     const current = questions.find(q => q.session === key);
     const selected = saved?.model ?? current?.model ?? "";
     const choices = boardModels().filter(m => m.agent === "claude");
-    if (selected && !choices.some(m => m.id === selected)) choices.push({ id: selected, label: selected, agent: "claude" });
+    if (selected && !choices.some(m => m.id === selected)) choices.push({ id: selected, label: modelName(selected), agent: "claude" });
     this.select.innerHTML = modelOptions(selected, "Claude default", choices);
     this.field.release();
     this.field.value = saved?.text || "";

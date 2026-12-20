@@ -9,7 +9,9 @@ from .. import hosting, lanes, settings
 from .common import ActionError, ActionResult
 
 
-def settings_action(payload: dict, pool: object = None) -> ActionResult:
+def settings_action(
+    payload: dict, pool: object = None, *, labels: dict[str, str] | None = None
+) -> ActionResult:
     """Changes one preference, named by the payload's key. Every repo shares some of them.
 
     A model or prompt mode reaches only sessions started afterwards. A lower
@@ -47,7 +49,7 @@ def settings_action(payload: dict, pool: object = None) -> ActionResult:
     if wanted and not settings.clean_model(wanted):
         raise ActionError(f"{wanted!r} is not a model the board can launch")
     chosen = settings.set_model(wanted)
-    label = settings.model_label(chosen) if chosen else f"your {settings.default_label()}"
+    label = settings.model_label(chosen, labels) if chosen else f"your {settings.default_label()}"
     return ActionResult(True, 0, f"new sessions will run on {label}", [])
 
 

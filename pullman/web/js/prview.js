@@ -612,7 +612,7 @@ function foldedLines(t) {
 function foldedModel(t) {
   const facts = workFacts(t), asked = boardModels().find(m => m.id === t.model);
   const agent = facts.agent || (asked && asked.agent);
-  const name = facts.model ? sessionModelName(facts.agent, facts.model) : asked ? asked.label : "";
+  const name = facts.model ? sessionModelName(facts.agent, facts.model) : modelName(t.model);
   return { mark: agent ? providerLogo(agent, agent) : SESSION_ICON,
     name: queueShows("model") && name ? `<span class="fwmodel">${esc(name)}</span>` : "" };
 }
