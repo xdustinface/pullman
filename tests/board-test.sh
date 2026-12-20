@@ -3663,7 +3663,7 @@ grep -q '"withGlobalTauri": true' "$PKG/shell/tauri/tauri.conf.json" \
     && pass "the Tauri shell exposes its window API to the page and lets it start a drag" \
     || fail "the Tauri page cannot reach startDragging, or is not allowed to call it"
 # WebKit hands a dragged file to the topmost page even while that page is hidden.
-sed -n '/fn show_repo(/,/^}/p' "$PKG/shell/tauri/src/host.rs" | grep -qF 'macos::raise(&page)' \
+sed -n '/fn commit_switch(/,/^}/p' "$PKG/shell/tauri/src/host.rs" | grep -qF 'macos::raise(&page)' \
     && sed -n '/fn raise(/,/^}/p' "$PKG/shell/tauri/src/macos.rs" | grep -qF 'NSWindowOrderingMode::Above, None)' \
     && pass "the Tauri shell raises the repo it shows, so a dropped file lands on it" \
     || fail "a file dropped on the shown repo goes to a hidden one above it"

@@ -222,30 +222,71 @@ pub(crate) async fn show_repo(
             page
         }
     };
-    if !state.current(selection) {
-        if fresh {
-            let _ = page.close();
-        }
-        return Ok(());
+    // Run the selection check, visibility changes and bookkeeping in one UI
+    // turn. Keep the switch lock until that turn has actually finished.
+    let (tx, mut rx) = tauri::async_runtime::channel(1);
+    let target = page.clone();
+    let result = window.run_on_main_thread(move || {
+        let _ = tx.try_send(commit_switch(target, selection, &hash, all, fresh));
+    });
+    let result = match result {
+        Ok(()) => rx
+            .recv()
+            .await
+            .unwrap_or_else(|| Err("the window closed".into())),
+        Err(e) => Err(e.to_string()),
+    };
+    if fresh && !matches!(result, Ok(true)) {
+        let _ = page.close();
     }
-    let previous = shown_page(&window);
+    result.map(|_| ())
+}
+
+/// Returns false when another window picked a repo while this one loaded.
+fn commit_switch(
+    page: Webview,
+    selection: usize,
+    hash: &str,
+    all: bool,
+    fresh: bool,
+) -> Result<bool, String> {
+    let window = page.window();
+    let state = page.state::<Pages>();
+    if !state.current(selection) {
+        return Ok(false);
+    }
+    let previous = shown_page(&window).filter(|other| other.label() != page.label());
     let scope = if all { "all" } else { "this" };
     page.eval(format!("setNeedsScope('{scope}')"))
         .map_err(|e| e.to_string())?;
-    open_view(&page, &hash)?;
-    #[cfg(target_os = "macos")]
-    macos::raise(&page).map_err(|e| e.to_string())?;
-    if fresh {
-        page.set_position(tauri::PhysicalPosition::new(0, 0))
-            .map_err(|e| e.to_string())?;
-    }
-    page.show().map_err(|e| e.to_string())?;
-    if let Some(other) = previous.filter(|other| other.label() != page.label()) {
-        other.hide().map_err(|e| e.to_string())?;
+    open_view(&page, hash)?;
+    let present = || -> tauri::Result<()> {
+        #[cfg(target_os = "macos")]
+        macos::raise(&page)?;
+        if fresh {
+            page.set_position(tauri::PhysicalPosition::new(0, 0))?;
+        }
+        // Show first so the window never displays an empty frame.
+        page.show()?;
+        if let Some(other) = &previous {
+            other.hide()?;
+        }
+        page.set_focus()?;
+        let _ = window.unminimize();
+        window.set_focus()
+    };
+    if let Err(err) = present() {
+        if let Some(other) = previous {
+            let _ = other.show();
+            #[cfg(target_os = "macos")]
+            let _ = macos::raise(&other);
+            let _ = page.hide();
+            let _ = other.set_focus();
+        }
+        return Err(err.to_string());
     }
     *state.shown.lock().unwrap() = Some(page.label().to_string());
-    page.set_focus().map_err(|e| e.to_string())?;
-    bring_forward(&window)
+    Ok(true)
 }
 
 /// The page `window` shows: in the main window the repo the bar last chose, else its own.
