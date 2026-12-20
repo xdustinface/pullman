@@ -241,6 +241,12 @@ stored = [state.stored_drop(path) for path in clipboard_request("POST", {"store"
 shot.write_bytes(b"edited")
 check("Chat gets independent copies of every Finder file in order",
       [p.read_bytes() for p in stored] == [b"a file", b"second"])
+empty = WORK / "empty.log"
+empty.touch()
+answer.write_text(json.dumps({"files": [str(shot), str(empty), str(other)]}))
+mixed = [state.stored_drop(path) for path in clipboard_request("POST", {"store": True})]
+check("an empty Finder file keeps its name and position in a mixed paste",
+      mixed[1].name == empty.name and [p.read_bytes() for p in mixed] == [b"edited", b"", b"second"])
 answer.write_text(json.dumps({"files": [str(other)] * (desktop.MAX_CLIPBOARD_FILES + 1)}))
 check("Chat limits the number of files per paste",
       "at most" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))

@@ -76,7 +76,11 @@ def _store_clipboard_files(files: list[str]) -> list[str]:
                     size = os.fstat(source.fileno()).st_size
                     if size > remaining:
                         raise ActionError("That paste is more than 1 GiB. Paste fewer files.")
-                    copy = store_upload(path.name, source, size)
+                    # An empty Finder file has a name and is still an attachment.
+                    if size == 0:
+                        copy = state.store_drop(path.name, [])
+                    else:
+                        copy = store_upload(path.name, source, size)
                     rollback.callback(shutil.rmtree, copy.parent, ignore_errors=True)
                     remaining -= size
             except OSError as exc:
