@@ -30,6 +30,6 @@ jobs:
         with:
           node-version: '24'
       - name: Manki Review
-        uses: manki-review/manki@e4c5ea4c7ece48fffc3cc02e807b9fcf0dfb3a32 # v7.10.1
+        uses: manki-review/manki@7f5a50f8038b0336b21aa94e7a2d0764833914c7 # v7.10.2
         with:
           openai_oauth_token: ${{ secrets.MANKI_OPENAI_OAUTH_TOKEN }}
