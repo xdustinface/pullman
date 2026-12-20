@@ -449,11 +449,11 @@ def model_labels(cache: Cache) -> dict[str, str]:
         if not command or not shutil.which(command[0]):
             return {}
         try:
-            accounts.prepare(account)
-            words = accounts.PROVIDERS[agents.CLAUDE].launch_words(account.home)
+            # The selected account can change after we choose the cache key.
+            words = account_words(account)
             unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
             models = list_models(["env", *unset, *words, *command, "--safe-mode"], timeout=10)
-        except (accounts.ProviderError, AgentError, OSError, ValueError):
+        except (ActionError, AgentError, OSError, ValueError):
             return {}
         return {m["id"]: m["label"] for m in models}
 
@@ -464,21 +464,23 @@ def model_labels(cache: Cache) -> dict[str, str]:
     return cache.get(key, ttl, read, background=True).value or {}
 
 
-def account_words() -> list[str]:
-    """Returns the words between `env` and `claude` that start it on the account in use.
+def account_words(account: accounts.Account | None = None) -> list[str]:
+    """Returns the words that launch Claude on `account`, defaulting to the account in use.
 
     Raises `ActionError`.
     """
-    return accounts.PROVIDERS[agents.CLAUDE].launch_words(_account_home(agents.CLAUDE))
+    home = _account_home(agents.CLAUDE, account)
+    return accounts.PROVIDERS[agents.CLAUDE].launch_words(home)
 
 
-def _account_home(agent: str) -> Path:
-    """Returns the folder of the account in use, ready for a launch.
+def _account_home(agent: str, account: accounts.Account | None = None) -> Path:
+    """Prepares and returns the folder of the given account or the one in use.
 
     Raises `ActionError`, also when the agent has no account.
     """
     try:
-        account = accounts.current(agent)
+        if account is None:
+            account = accounts.current(agent)
         accounts.prepare(account)
     except (accounts.ProviderError, UnreadableState) as exc:
         raise ActionError(str(exc), 409) from exc

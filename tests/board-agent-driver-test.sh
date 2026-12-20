@@ -1157,6 +1157,19 @@ from pullman.config import ClaudeConfig
 claude.adopt(ClaudeConfig(command=shlex.join(fake("wake")["claude"])))
 cache = Cache()
 account = accounts.Account("claude", "a")
+other = accounts.Account("claude", "b")
+# Switch accounts between choosing the cache key and running its background lookup.
+with patch.object(accounts, "current", return_value=account) as current, patch.object(cache, "get") as get:
+    claude.model_labels(cache)
+    key, _, read = get.call_args.args
+    assert key == "claude-models:a"
+    current.return_value = other
+    with patch.object(accounts, "prepare") as prepare, patch.object(claude, "list_models", return_value=[]) as lookup:
+        read()
+        prepare.assert_called_once_with(account)
+        assert account.id in lookup.call_args.args[0]
+        prepare.side_effect = accounts.ProviderError("unavailable")
+        assert read() == {} and lookup.call_count == 1
 with patch.object(accounts, "current", return_value=account), patch.object(accounts, "prepare"):
     assert claude.model_labels(cache) == {}
     for _ in range(100):
@@ -1171,7 +1184,7 @@ with patch.object(accounts, "current", return_value=account), patch.object(accou
     assert settings.model_label("claude-opus-4-8", labels) == "Opus 4.8"
     assert "--safe-mode" in argv() and "--no-session-persistence" in argv()
     assert len(controls("initialize")) == 1
-    with patch.object(accounts, "current", return_value=accounts.Account("claude", "b")):
+    with patch.object(accounts, "current", return_value=other):
         assert claude.model_labels(cache) == {}
 cache.close()
 models = claude_driver._models({"models": [
