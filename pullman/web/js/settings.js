@@ -167,15 +167,21 @@ function modelRow(s, now) {
 }
 
 function effortRow(s, now) {
-  const levels = modelEfforts(defaultModel({ ...s, model: now.model }));
+  const model = defaultModel({ ...s, model: now.model });
+  const levels = modelEfforts(model);
+  // A stored level stays in the list, since it still applies to every model that takes it.
+  const shown = now.effort && !levels.includes(now.effort) ? [...levels, now.effort] : levels;
+  const lacks = now.effort && modelLacksEffort(model, now.effort);
   const label = v => (v ? effortLabel(v) : "Default");
   return settingRow({
     id: "effort", label: "Default effort",
     help: "How long the model thinks before it answers. Used when a task names no level.",
-    control: `<select class="rbtn tiny" data-setting="effort">${effortOptions(levels, now.effort, "Default")}</select>`,
-    meta: [...sharedMeta("effort", "next session", label), "with nothing set: the agent's own default"],
+    control: `<select class="rbtn tiny" data-setting="effort">${effortOptions(shown, now.effort, "Default")}</select>`,
+    meta: [...sharedMeta("effort", "next session", label),
+      ...(lacks ? ["the default model does not take this level and runs at its agent's own"] : []),
+      "with nothing set: the agent's own default"],
     reset: resetTo("effort", label),
-    off: levels.length ? null : { why: "The default model lists no effort levels." },
+    off: shown.length ? null : { why: "The default model lists no effort levels." },
   });
 }
 
