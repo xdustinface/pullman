@@ -2152,7 +2152,7 @@ pasted.tiff image/tiff
 scan.tif image/tiff
 PICTURES
     [ "$(code -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$STORED" "$URL/api/drop")" = "404" ] \
-        && [ "$(code -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=/etc/hosts" "$URL/api/drop/look")" = "404" ] \
+        && [ "$(body -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=/etc/hosts" "$URL/api/drop/look")" = '{"gone":true}' ] \
         && pass "no other kind of file is served, and none the board did not store" \
         || fail "the board served a file it should refuse"
     body -H "X-Board-Token: $TOKEN" -G --data-urlencode "path=$STORED" "$URL/api/drop/look" | contains -F '"the log line that matters"' \

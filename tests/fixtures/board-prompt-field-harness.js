@@ -517,6 +517,19 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
     peekHTML(LOG, { size: 5 }, true).includes("Remove") && !peekHTML(LOG, { size: 5 }, false).includes("Remove"));
   check("and says when the board no longer has it", peekHTML(SHOT, { gone: true }, false).includes("this one is gone")
     && !peekHTML(SHOT, { gone: true }, false).includes("<img"));
+  const answer = (status, body) => ({ ok: status < 400, status, json: async () => JSON.parse(body) });
+  const answers = [
+    () => { throw new Error("no board"); }, () => answer(404, `{"error":"no such endpoint"}`), () => answer(401, "{}"),
+    () => answer(500, "{}"), () => answer(200, "<html>"), () => answer(200, `{"size":5}`),
+  ];
+  const fetched = globalThis.fetch, looks = [];
+  globalThis.fetch = async () => answers.shift()();
+  while (answers.length) looks.push(await fileLook(LOG));
+  looks.push(await fileLook(LOG));
+  globalThis.fetch = fetched;
+  check("only the board's own word says a file is gone, and a failed answer is asked again",
+    JSON.stringify(looks) === JSON.stringify([null, null, null, null, null, { size: 5 }, { size: 5 }]), looks);
+  check("a picture the board said nothing about shows its path", peekHTML(PHOTO, null, false).includes(`<p class="mono">`));
   const SIZE = { w: 3024, h: 1890 };
   check("it shows a stored picture with its measures, and opens it", PICTURES.every(p => {
     const html = peekHTML(p, { size: 5000 }, false, SIZE);

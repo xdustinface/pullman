@@ -729,15 +729,17 @@ document.addEventListener("error", ev => {
 const PEEK_OPEN_MS = 350;
 const PEEK_CLOSE_MS = 150;
 const PEEK = { node: null, timer: 0 };
-// What the board said of each file, by path. Such a file never changes.
+// What the board said of each file, by path. Such a file never changes. `gone` is the board's own
+// word, so a failed answer is not kept and says nothing about the file.
 const FILE_LOOKS = new Map();
 
 async function fileLook(path) {
   if (FIXTURE || !DROP_PATH_RE.test(path)) return null;
   if (!FILE_LOOKS.has(path)) {
     const res = await fetch(dropUrl(path, "drop/look")).catch(() => null);
-    if (!res) return null;
-    FILE_LOOKS.set(path, res.ok ? await res.json() : { gone: true });
+    const look = res && res.ok ? await res.json().catch(() => null) : null;
+    if (!look) return null;
+    FILE_LOOKS.set(path, look);
   }
   return FILE_LOOKS.get(path);
 }
@@ -782,7 +784,7 @@ function peekHTML(path, look, inField, pic = null) {
       title="Open the picture" aria-label="Open the picture">${PEEK_EXPAND_SVG}</button></div>`;
   }
   const body = look && look.gone ? `<p>${FILE_GONE}</p>`
-    : showsImage(path) ? `<p>${PICTURE_UNSHOWN}</p>`
+    : look && showsImage(path) ? `<p>${PICTURE_UNSHOWN}</p>`
     : look && look.tail ? `<pre>${look.tail.map(lookLine).join("\n")}</pre>`
     : look ? "" : `<p class="mono">${esc(path)}</p>`;
   return `<div class="top">${name}</div>${body}`;

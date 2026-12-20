@@ -2597,7 +2597,9 @@ in <code>{path}</code>.</p></main>
         self._send(HTTPStatus.OK, path.read_bytes(), content_type, cache)
 
     def _drop_look(self, query: dict) -> None:
-        self._json(HTTPStatus.OK, state.look_at_drop(self._stored_drop(query)))
+        path = state.stored_drop((query.get("path") or [""])[0])
+        # Said outright, since a 404 can also mean that the board lacks this route.
+        self._json(HTTPStatus.OK, state.look_at_drop(path) if path else {"gone": True})
 
     def _reveal(self, payload: dict) -> None:
         self._reply(reveal_path(payload))
