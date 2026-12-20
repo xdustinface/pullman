@@ -2,15 +2,18 @@
 
 const root = document.documentElement;
 const theme = document.querySelector("#theme");
-function applyTheme(dark) {
-  root.dataset.theme = dark ? "night" : "day";
+const system = matchMedia("(prefers-color-scheme: dark)");
+const isDark = () => root.dataset.theme ? root.dataset.theme === "night" : system.matches;
+function labelTheme() {
+  const dark = isDark();
   theme.setAttribute("aria-label", dark ? "Use light theme" : "Use dark theme");
   theme.querySelector("use").setAttribute("href", dark ? "#sun" : "#moon");
 }
-
-applyTheme(root.dataset.theme ? root.dataset.theme === "night" : matchMedia("(prefers-color-scheme: dark)").matches);
+labelTheme();
+system.addEventListener("change", labelTheme);
 theme.addEventListener("click", () => {
-  applyTheme(root.dataset.theme !== "night");
+  root.dataset.theme = isDark() ? "day" : "night";
+  labelTheme();
   try {
     localStorage.setItem("pullman.site.theme", root.dataset.theme);
   } catch { /* Keep the selection for this page. */ }
