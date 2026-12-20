@@ -141,6 +141,11 @@ same([picks("codex:gpt-6-luna", level) for level in (None, "low", "high", "")], 
     "a resumed thread takes a level its model has, and goes back to the default for another")
 same([picks("codex:gpt-6-sol", level)[1] for level in (None, "max", "", "x; rm")], [None, "max", "", ""],
     "a resumed thread on a model the catalog does not list keeps its level")
+same([picks("codex:openai/gpt-oss-120b", level) for level in ("low", "high", "")], [(None, None)] * 3,
+    "a resumed thread on a model the board cannot name keeps its own model and level")
+line = launching._codex_launch("codex:openai/gpt-oss-120b", resume="x", effort="high")
+if " -m " in line or "model_reasoning_effort" in line:
+    raise SystemExit("a resumed thread was moved off a model the board cannot name: " + line)
 line = launching._codex_launch("codex:gpt-6-sol", resume="x", effort="max")
 if "-m gpt-6-sol -c model_reasoning_effort=max" not in line:
     raise SystemExit("a resumed thread lost its level: " + line)

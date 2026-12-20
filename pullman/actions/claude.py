@@ -295,13 +295,14 @@ def _codex_picks(model: object, effort: object, resumed: bool) -> tuple[str | No
     """Returns the model and effort level Codex runs on.
 
     A resumed thread keeps its own in place of a None. An empty level asks for the one Codex
-    would start a thread at.
+    would start a thread at. A thread on a model the board cannot name keeps both its own.
     """
     if not resumed:
         chosen = _chosen_model(model)
         return chosen, _chosen_effort(effort, chosen)
     chosen = settings.clean_model(model)
-    if effort is None:
+    # Codex restores the saved model only when the launch names no level either.
+    if effort is None or (model and chosen is None):
         return chosen, None
     return chosen, _chosen_effort(effort, chosen or agents.CODEX) or ""
 
