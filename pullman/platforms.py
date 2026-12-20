@@ -371,7 +371,9 @@ def _osascript(
     return out.strip() if out is not None else None
 
 
-def read_clipboard(*, include_image: bool = True) -> tuple[list[str], tuple[bytes, str] | None]:
+def read_clipboard(
+    *, include_image: bool = True, max_image_bytes: int | None = None
+) -> tuple[list[str], tuple[bytes, str] | None]:
     """The files copied to the macOS pasteboard, else an image on it with its file suffix.
 
     Omit the image destination for a paths-only lookup so the script never writes an image.
@@ -401,6 +403,8 @@ def read_clipboard(*, include_image: bool = True) -> tuple[list[str], tuple[byte
         image = next((f for f in Path(tmp).iterdir() if f.stat().st_size), None)
         if image is None:
             return [], None
+        if max_image_bytes is not None and image.stat().st_size > max_image_bytes:
+            raise PlatformError("The clipboard image exceeds the upload size limit")
         return [], (image.read_bytes(), image.suffix.lstrip("."))
 
 

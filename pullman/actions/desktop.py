@@ -46,7 +46,12 @@ def clipboard_files(*, store: bool = False, include_image: bool = True) -> list[
     When requested, a clipboard image becomes a board upload. With neither files nor
     an image, return an empty list so the caller can use the browser's bytes.
     """
-    files, image = platforms.read_clipboard(include_image=include_image)
+    try:
+        files, image = platforms.read_clipboard(
+            include_image=include_image, max_image_bytes=MAX_DROP_BYTES
+        )
+    except platforms.PlatformError as exc:
+        raise ActionError(str(exc)) from exc
     if files:
         if not store:
             return files
@@ -56,8 +61,6 @@ def clipboard_files(*, store: bool = False, include_image: bool = True) -> list[
     if image is None:
         return []
     data, suffix = image
-    if len(data) > MAX_DROP_BYTES:
-        raise ActionError("That image is more than 1 GiB.")
     stamp = time.strftime("%Y-%m-%d-%H%M%S")
     return [str(state.store_drop(f"pasted-{stamp}.{suffix}", [data]))]
 

@@ -22,6 +22,7 @@ import os
 import stat
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 from pullman import config
 from pullman import platforms, server, state
@@ -268,6 +269,10 @@ before = set(state.DROPS_DIR.iterdir())
 check("GET and HEAD leave no clipboard image in the drops directory",
       all(clipboard_request(method, {}) == [] for method in ("GET", "HEAD"))
       and set(state.DROPS_DIR.iterdir()) == before)
+with patch.object(desktop, "MAX_DROP_BYTES", 8), patch.object(Path, "read_bytes") as read:
+    check("the board rejects oversized images before reading their bytes",
+          "size limit" in (raises(lambda: clipboard_request("POST", {"store": True}), ActionError) or "")
+          and not read.called)
 for store in (False, True):
     image, = clipboard_request("POST", {"store": store})
     check(f"paste stores the clipboard image with store={store}", state.stored_drop(image).read_bytes() == b"png bytes")
