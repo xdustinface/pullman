@@ -302,7 +302,9 @@ def _codex_picks(model: object, effort: object, resumed: bool) -> tuple[str | No
         return chosen, _chosen_effort(effort, chosen)
     chosen = settings.clean_model(model)
     # Codex restores the saved model only when the launch names no level either.
-    if effort is None or (model and chosen is None):
+    if model and chosen != model:
+        return None, None
+    if effort is None:
         return chosen, None
     return chosen, _chosen_effort(effort, chosen or agents.CODEX) or ""
 
