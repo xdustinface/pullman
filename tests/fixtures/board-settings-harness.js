@@ -114,11 +114,18 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     && tabs[7].dataset.boardKey === "7" && !tabs[1].dataset.boardKey, tabs.map(t => t.dataset.boardKey));
   option(4); option(7); option(8);
   tabs[1].hidden = false;
+  render(true);
+  check("a redraw renumbers the hints while Option is held",
+    tabs.every((tab, i) => tab.dataset.boardKey === String(i + 1)), tabs.map(t => t.dataset.boardKey));
   option(4); option(8);
   check("Option and a digit click the tab now in that place, including full Chat",
     clicked.join() === "work,ask,issues,ask", clicked);
   for (const fn of document.listeners.keyup || []) fn({ key: "Alt" });
   check("releasing Option restores the icons", tabs.every(t => !t.dataset.boardKey), null);
+  keydown(press("Alt", { altKey: true }));
+  const hintsShown = tabs[0].dataset.boardKey === "1";
+  for (const fn of windowListeners.blur || []) fn({ type: "blur" });
+  check("leaving the window restores the icons without a keyup", hintsShown && tabs.every(t => !t.dataset.boardKey), null);
   clicked.length = 0;
   option(1, { target: document.createElement("input") });
   option(1, { target: { isContentEditable: true } });
