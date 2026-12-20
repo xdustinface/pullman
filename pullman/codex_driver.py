@@ -681,7 +681,7 @@ class CodexDriver(Emitter):
                 found.append(
                     {
                         "id": agents.CODEX_PREFIX + slug,
-                        "label": model.get("displayName") or slug,
+                        "label": agents.codex_label(slug, model.get("displayName") or ""),
                         "default": bool(model.get("isDefault")),
                         "efforts": [
                             effort.get("reasoningEffort")

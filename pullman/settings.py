@@ -32,13 +32,6 @@ MODELS = ("fable", "opus", "sonnet", "haiku")
 # Matched in full against a closed alphabet because the value reaches `bash -lc`.
 _MODEL_ID = re.compile(r"claude-(?:fable|opus|sonnet|haiku)(?:-[0-9]+)+")
 
-MODEL_LABELS = {
-    "fable": "Fable",
-    "opus": "Opus",
-    "sonnet": "Sonnet",
-    "haiku": "Haiku",
-}
-
 
 SETTINGS_FILE = "settings.json"
 # The host's `settings.rs` names the same keys, file and lock.
@@ -74,13 +67,16 @@ def work_model(value: object) -> str | None:
     return agents.NEON if value == agents.NEON else clean_model(value)
 
 
-def model_choices() -> list[dict]:
+def model_choices(labels: dict[str, str] | None = None) -> list[dict]:
     """Returns the models the pickers offer: Claude's always, and Codex's when it is installed.
 
     Each names its agent, which the pickers group by. Claude is never dropped, because the
     board's PATH can miss a `claude` the login shell finds.
     """
-    choices = [{"id": m, "label": MODEL_LABELS[m], "agent": agents.CLAUDE} for m in MODELS]
+    labels = labels or {}
+    choices = [
+        {"id": m, "label": labels.get(m, m.capitalize()), "agent": agents.CLAUDE} for m in MODELS
+    ]
     if agents.CODEX in agents.installed():
         codex = [(agents.CODEX, "Codex default"), *agents.codex_models()]
         choices += [{"id": m, "label": label, "agent": agents.CODEX} for m, label in codex]
@@ -101,10 +97,12 @@ def model_choices() -> list[dict]:
     return choices
 
 
-def model_label(model: str | None) -> str:
+def model_label(model: str | None, labels: dict[str, str] | None = None) -> str:
     """Returns the name the pickers show for `model`, or the default's name for none."""
     if not model:
         return default_label()
+    if agents.of_model(model) == agents.CLAUDE:
+        return agents.claude_label(model, (labels or {}).get(model, ""))
     return next((c["label"] for c in model_choices() if c["id"] == model), model)
 
 

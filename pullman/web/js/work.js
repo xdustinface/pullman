@@ -587,8 +587,8 @@ function renderWorkCategories(all) {
   // Claude never files a card the reader placed, even when its category was removed since.
   const loose = all.filter(t => !workCategory(t) && !t.placed).length, on = boardSetting("filing") !== "off";
   issueWrite(el("work-cats"), workBy() !== "category" ? "" : `<button class="rbtn tiny" data-cat="add">Add column</button>`
-    + (!workCategories().length ? "" : (loose ? `<button class="rbtn tiny" data-cat="file" title="Claude Haiku puts each unsorted card into the category that fits and leaves the rest">File ${loose} unsorted</button>` : "")
-      + `<button class="rbtn tiny${on ? " on" : ""}" data-cat="filing" aria-pressed="${on}" title="Claude Haiku puts each new card into one of your categories. It never adds a category and never moves a card you placed.">Claude files new cards</button>`));
+    + (!workCategories().length ? "" : (loose ? `<button class="rbtn tiny" data-cat="file" title="Claude ${esc(modelName("haiku"))} puts each unsorted card into the category that fits and leaves the rest">File ${loose} unsorted</button>` : "")
+      + `<button class="rbtn tiny${on ? " on" : ""}" data-cat="filing" aria-pressed="${on}" title="Claude ${esc(modelName("haiku"))} puts each new card into one of your categories. It never adds a category and never moves a card you placed.">Claude files new cards</button>`));
 }
 
 function workNoCategories() {

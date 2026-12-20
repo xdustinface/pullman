@@ -62,7 +62,7 @@ from . import (
     workflow_poll,
 )
 from .account_mover import REASK_PROMPT
-from .actions import titles, whats_left
+from .actions import claude, titles, whats_left
 from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
@@ -2269,7 +2269,8 @@ in <code>{path}</code>.</p></main>
     def _settings(self, payload: dict) -> None:
         board = self.server.board
         try:
-            result = settings_action(payload, board.lane_pool())
+            labels = claude.model_labels(board.cache) if "model" in payload else None
+            result = settings_action(payload, board.lane_pool(), labels=labels)
         finally:
             # Before the reply, because the page polls as soon as it has one. Also after a
             # failure, because the lane count is stored before the lanes are changed.

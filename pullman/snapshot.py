@@ -99,7 +99,7 @@ CONVERSATION_FOLLOW_SECONDS = 10.0
 
 # At least one thread per background key that can refresh at once. A key with no
 # free thread serves its stale value until one frees up.
-BACKGROUND_WORKERS = 9
+BACKGROUND_WORKERS = 10
 
 
 class Board:
@@ -575,7 +575,7 @@ class Board:
                 # the page never offers an option that would be ignored.
                 "settings": {
                     "model": settings.model(),
-                    "models": settings.model_choices(),
+                    "models": settings.model_choices(claude.model_labels(self.cache)),
                     "default_model_label": settings.default_label(),
                     **self._prompt_settings(),
                     "session_view": settings.session_view(),

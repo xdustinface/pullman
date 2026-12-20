@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import shlex
+import shutil
 import time
 import uuid
 from collections.abc import Callable
@@ -19,7 +20,8 @@ from pathlib import Path
 from .. import account_moves, accounts, agents, sessions, settings, todos, workflow
 from ..agent_driver import AgentDriver, AgentError, board_env_pairs
 from ..antigravity_driver import conversation_missing
-from ..claude_driver import ALLOW_NEVER_ASKING
+from ..cache import Cache
+from ..claude_driver import ALLOW_NEVER_ASKING, list_models
 from ..config import PROMPTS_OFF_MODE, ClaudeConfig, CodexConfig
 from ..drivers import Starting
 from ..providers import UnreadableState
@@ -433,6 +435,33 @@ def _session_env(kind: str) -> tuple[tuple[str, str], ...]:
     """Returns the extra environment a session of this kind runs in."""
     # Applied to every launch line, so an account-switch relaunch keeps it too.
     return _LEAD_ENV if kind == sessions.TRUNK_RED_KIND else ()
+
+
+def model_labels(cache: Cache) -> dict[str, str]:
+    """Read the current account's model names without making a page poll wait for Claude."""
+    try:
+        account = accounts.current(agents.CLAUDE)
+    except (accounts.ProviderError, UnreadableState):
+        return {}
+
+    def read() -> dict[str, str]:
+        command = shlex.split(_CLAUDE.command)
+        if not command or not shutil.which(command[0]):
+            return {}
+        try:
+            accounts.prepare(account)
+            words = accounts.PROVIDERS[agents.CLAUDE].launch_words(account.home)
+            unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
+            models = list_models(["env", *unset, *words, *command, "--safe-mode"], timeout=10)
+        except (accounts.ProviderError, AgentError, OSError, ValueError):
+            return {}
+        return {m["id"]: m["label"] for m in models}
+
+    # Retry an unavailable CLI in ten minutes, refresh a good answer hourly.
+    key = f"claude-models:{account.id}"
+    held = cache.peek(key)
+    ttl = 3600 if held and held.value else 600
+    return cache.get(key, ttl, read, background=True).value or {}
 
 
 def account_words() -> list[str]:

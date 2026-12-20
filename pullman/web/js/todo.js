@@ -16,17 +16,16 @@ function boardModels(state = STATE) {
 
 function modelName(id, models = boardModels()) {
   const found = models.find(m => m.id === id);
-  return found ? found.label : id;
-}
-
-/* The words for a model as a session's transcript names it: the pickers' label for it, else
-   `Opus 5.5` for `claude-opus-5-5`, else the id itself. */
-function sessionModelName(agent, id) {
-  const found = boardModels().find(m => m.id === (agent === "codex" ? `codex:${id}` : id));
   if (found) return found.label;
   // A release date can follow the version, as in `claude-haiku-4-5-20251001`.
   const claude = /^claude-([a-z]+)((?:-\d{1,2})+)(?:-\d{8})?$/.exec(id);
   return claude ? `${claude[1][0].toUpperCase()}${claude[1].slice(1)} ${claude[2].slice(1).replace(/-/g, ".")}` : id;
+}
+
+// Codex transcripts omit the prefix the board uses to distinguish its models.
+function sessionModelName(agent, id) {
+  if (agent === "codex") return boardModels().find(m => m.id === `codex:${id}`)?.label || id;
+  return modelName(id);
 }
 
 // The empty value means the installed agent's default on the board and "the board's default"
@@ -81,19 +80,43 @@ function settingSaving(key) {
   return BOARD_SETTING_HELD.has(key) && BOARD_SETTING_HELD.get(key).after === null;
 }
 
+// Claude can answer after a session or Ask has opened. Update those options in place
+// so a new label never changes the selection or drops a draft.
+function refreshModelLabels(select) {
+  let changed = false;
+  for (const option of select?.options || []) {
+    const label = option.value ? boardModels().find(m => m.id === option.value)?.label
+      : option.textContent.startsWith("Board default") ? boardDefaultLabel(boardSetting("model")) : "";
+    if (label && option.textContent !== label) {
+      option.textContent = label;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function boardDefaultLabel(id, models = boardModels()) {
+  return id ? `Board default · ${modelName(id, models)}` : "Board default";
+}
+
 // Rebuilt only when the markup changes, so a poll never shuts the open list.
 function renderModels(editModel = null) {
   renderComposeRepos();
   renderTodoCategory();
+  refreshModelLabels(el("agv-model"));
+  refreshModelLabels(el("start-model"));
+  for (const pane of [ASK_TAB, QUICK_ASK]) {
+    if (pane && refreshModelLabels(pane.select)) pane.drawList(pane.visibleQuestions);
+  }
   const cardSel = el("todo-model");
   if (cardSel) {
     // Built around the current pick, so a poll mid-edit keeps it.
     const board = composeSetting("model"), models = boardModels(composeState());
     const selected = editModel ?? cardSel.value;
-    let wanted = modelOptions(selected, board ? `Board default · ${modelName(board, models)}` : "Board default", models);
+    let wanted = modelOptions(selected, boardDefaultLabel(board, models), models);
     // A model the board no longer lists must never turn a saved prompt into a board-default prompt.
     if (selected && !models.some(m => m.id === selected)) {
-      const label = selected === "antigravity:neon" ? "Gemini 4 Neon · check Google in Accounts" : `${esc(selected)} · not available`;
+      const label = selected === "antigravity:neon" ? "Gemini 4 Neon · check Google in Accounts" : `${esc(modelName(selected, models))} · not available`;
       wanted += `<option value="${esc(selected)}" selected disabled>${label}</option>`;
     }
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;

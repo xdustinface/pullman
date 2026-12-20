@@ -150,7 +150,8 @@ function makeFixture(calm) {
     },
     settings: {
       model: "opus", default_model_label: "Claude default", config_model: "sonnet",
-      models: ["Fable", "Opus", "Sonnet", "Haiku"].map(label => ({ id: label.toLowerCase(), label, agent: "claude" })),
+      models: ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"].map(label =>
+        ({ id: label.split(" ")[0].toLowerCase(), label, agent: "claude" })),
       prompts: "off", permission_mode: "bypassPermissions", config_permission_mode: null,
       editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
       ...(features.lanes ? { lanes: 4, lanes_max: 6, lanes_min: 2, lanes_agents: 3 } : {}),
@@ -1278,25 +1279,25 @@ function makeFlowFixture(turn, item, started, at, done, run = "wf_431") {
   const find = (id, cycle, state, title, file, line, by, why, ruled, commit = null) =>
     ({ id, cycle, state, title, file, line, by, why, ruled, commit, severity: state === "later" ? "suggestion" : "warning" });
   const steps = [
-    step(1, "Review", ["Opus", "Sonnet"], 103, "2 to check, 2 notes"), step(1, "Verify", ["Opus"], 21, "2 confirmed"),
-    step(1, "Fix", ["Opus"], 660, "2 fixed"),
-    step(2, "Review", ["Opus", "Sonnet"], 98, "2 to check"), step(2, "Verify", ["Opus"], 16, "1 confirmed, 1 rejected"),
-  ].concat(done ? [step(2, "Fix", ["Opus"], 240, "1 fixed"), step(3, "Review", ["Sonnet"], 9, "Nothing critical"),
-    step(3, "Verdict", ["Opus"], 86, "Ready"), step(3, "Gate", ["Haiku", "Sonnet"], 190, "Passed")]
-    : [step(2, "Fix", ["Opus"], null, "", { state: "running" })]);
+    step(1, "Review", ["Opus 5.5", "Sonnet 5.5"], 103, "2 to check, 2 notes"), step(1, "Verify", ["Opus 5.5"], 21, "2 confirmed"),
+    step(1, "Fix", ["Opus 5.5"], 660, "2 fixed"),
+    step(2, "Review", ["Opus 5.5", "Sonnet 5.5"], 98, "2 to check"), step(2, "Verify", ["Opus 5.5"], 16, "1 confirmed, 1 rejected"),
+  ].concat(done ? [step(2, "Fix", ["Opus 5.5"], 240, "1 fixed"), step(3, "Review", ["Sonnet 5.5"], 9, "Nothing critical"),
+    step(3, "Verdict", ["Opus 5.5"], 86, "Ready"), step(3, "Gate", ["Haiku 5.5", "Sonnet 5.5"], 190, "Passed")]
+    : [step(2, "Fix", ["Opus 5.5"], null, "", { state: "running" })]);
   return {
     turn, item, run, name: "converge", status: done ? "completed" : "running", started, ended: done ? at - 30 : null, earlier: 0,
     outcome: done ? "ready" : null, phases: ["Review", "Verify", "Fix", "Verdict", "Gate"], bot: false, budget: 5, steps,
     findings: [
-      find("1.1", 1, "fixed", "A peer that answers late is dropped for good", headers, 212, ["Opus", "Sonnet"],
+      find("1.1", 1, "fixed", "A peer that answers late is dropped for good", headers, 212, ["Opus 5.5", "Sonnet 5.5"],
         "`mark_stalled` removes the peer, so one slow reply costs a connection that still works.", "Confirmed. Nothing adds the peer back.", "34da2da"),
-      find("1.2", 1, "fixed", "The retry count survives a finished sync", headers, 240, ["Opus"],
+      find("1.2", 1, "fixed", "The retry count survives a finished sync", headers, 240, ["Opus 5.5"],
         "`tries` is never reset, so the next stall starts at the limit and reports an error at once.", "Confirmed by tracing two syncs in a row.", "6aee7c6"),
-      find("1.3", 1, "later", "The backoff has no test of its own", tests, 88, ["Sonnet"], "The waits of 1s, 2s and 4s are only covered through a full sync.", ""),
-      find("1.4", 1, "later", "`STALL_TIMEOUT` could say its unit", headers, 18, ["Sonnet"], "Every other timeout here ends in `_SECS`.", ""),
-      find("2.5", 2, done ? "fixed" : "fixing", "Two stalled requests can go to the same peer", headers, 231, ["Opus"],
+      find("1.3", 1, "later", "The backoff has no test of its own", tests, 88, ["Sonnet 5.5"], "The waits of 1s, 2s and 4s are only covered through a full sync.", ""),
+      find("1.4", 1, "later", "`STALL_TIMEOUT` could say its unit", headers, 18, ["Sonnet 5.5"], "Every other timeout here ends in `_SECS`.", ""),
+      find("2.5", 2, done ? "fixed" : "fixing", "Two stalled requests can go to the same peer", headers, 231, ["Opus 5.5"],
         "Both pick the first idle peer before either marks it busy.", "Confirmed. The pick and the mark need one lock.", done ? "1947ae0" : null),
-      find("2.6", 2, "rejected", "The injected clock is never advanced in release builds", headers, 64, ["Sonnet"], "`Clock::now` looks like it returns a fixed value.",
+      find("2.6", 2, "rejected", "The injected clock is never advanced in release builds", headers, 64, ["Sonnet 5.5"], "`Clock::now` looks like it returns a fixed value.",
         "The fixed clock is behind `#[cfg(test)]`. Release builds use `Instant::now`."),
     ],
   };

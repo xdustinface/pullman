@@ -2981,7 +2981,7 @@ echo "== the new prompt dialog's model is a one-prompt override =="
 if command -v node >/dev/null 2>&1; then
     MENU=$(page_js - 2>&1 <<'JS'
 STATE = { settings: { models: [
-  { id: "opus", label: "Opus", agent: "claude" }, { id: "codex", label: "Codex default", agent: "codex" },
+  { id: "opus", label: "Opus 5.5", agent: "claude" }, { id: "codex", label: "Codex default", agent: "codex" },
   { id: "haiku", label: "Haiku", agent: "claude" }, { id: "codex:gpt-6-luna", label: "GPT-6-Luna", agent: "codex" }] } };
 console.log(modelOptions("codex:gpt-6-luna", "Board default"));
 console.log(JSON.stringify([agentModels("codex", "codex"), agentModels(undefined, "claude-opus-5-5")]));
@@ -2989,13 +2989,18 @@ agentFollow = () => {};
 AGENT_SESSIONS = { s: { agent: "codex", model: "codex" } };
 mountAgentSession("s");
 console.log(JSON.stringify(el("agv-model").value));
+const selected = { value: "opus", textContent: "Opus" }, empty = { value: "", textContent: "Board default · Opus" };
+STATE.settings.model = "opus";
+refreshModelLabels({ options: [empty, selected] });
+console.log(selected.value, selected.textContent, empty.textContent, modelName("claude-opus-4-8"));
 JS
 )
-    [ "$(echo "$MENU" | sed -n 1p)" = '<option value="">Board default</option><optgroup label="Claude"><option value="opus">Opus</option><option value="haiku">Haiku</option></optgroup><optgroup label="Codex"><option value="codex">Codex default</option><option value="codex:gpt-6-luna" selected>GPT-6-Luna</option></optgroup>' ] \
+    [ "$(echo "$MENU" | sed -n 1p)" = '<option value="">Board default</option><optgroup label="Claude"><option value="opus">Opus 5.5</option><option value="haiku">Haiku</option></optgroup><optgroup label="Codex"><option value="codex">Codex default</option><option value="codex:gpt-6-luna" selected>GPT-6-Luna</option></optgroup>' ] \
         && pass "a model menu opens on its default, then groups each agent's models under its name" \
         || fail "model menu groups (got: $MENU)"
-    [ "$(echo "$MENU" | sed -n 2p)" = '[[["","Codex default"],["codex:gpt-6-luna","GPT-6-Luna"]],[["","Claude default"],["opus","Opus"],["haiku","Haiku"],["claude-opus-5-5","claude-opus-5-5"]]]' ] \
+    [ "$(echo "$MENU" | sed -n 2p)" = '[[["","Codex default"],["codex:gpt-6-luna","GPT-6-Luna"]],[["","Claude default"],["opus","Opus 5.5"],["haiku","Haiku"],["claude-opus-5-5","Opus 5.5"]]]' ] \
         && [ "$(echo "$MENU" | sed -n 3p)" = '""' ] \
+        && [ "$(echo "$MENU" | sed -n 4p)" = 'opus Opus 5.5 Board default · Opus 5.5 Opus 4.8' ] \
         && pass "the agent view lists its own agent's models, names the agent's default once and opens a session on that default there" \
         || fail "agent view models (got: $MENU)"
 fi
@@ -3183,8 +3188,9 @@ page = pathlib.Path('$PAGE_SRC').read_text()
 # A model literal hard-coded into an option would be a second list.
 literals = set(re.findall(r'<option value=\"(fable|opus|sonnet|haiku)\"', page))
 print('hardcoded', sorted(literals) or 'none')
-print('offered', [m['id'] for m in [{'id': x} for x in settings.MODELS]])
-print('labelled', all(m in settings.MODEL_LABELS for m in settings.MODELS))
+offered = {m['id']: m['label'] for m in settings.model_choices() if m['agent'] == 'claude'}
+print('offered', list(offered))
+print('labelled', all(offered.get(m) == m.capitalize() for m in settings.MODELS))
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "hardcoded none" ] \
     && pass "the page hard-codes no model of its own, so it can offer only what the board sends" \
@@ -6381,7 +6387,15 @@ mode()
 if mode() != "day":
     bad.append("a build that a save overtook was kept as the next poll's answer")
 
-def stores_then_fails(payload, pool):
+# A model save should name the same version the page offered while keeping the alias.
+from unittest.mock import patch
+handler._reply = lambda result: replies.append(result.message)
+with patch.object(server.claude, "model_labels", return_value={"opus": "Opus 5.5"}):
+    server.BoardHandler._settings(handler, {"model": "opus"})
+    if replies[-1] != "new sessions will run on Opus 5.5" or settings.model() != "opus":
+        bad.append(f"the model save lost the version or the alias: {replies[-1]}")
+
+def stores_then_fails(payload, pool, **kwargs):
     settings.set_mode(payload["mode"])
     raise ActionError("the lanes could not be changed")
 server.settings_action = stores_then_fails

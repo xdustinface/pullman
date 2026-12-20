@@ -935,7 +935,7 @@ if (first["name"], first["status"], first["steps"], first["turn"]) != ("probe", 
 if {e["item"] for e in runs} != {first["item"]} or first["item"] != next(e["item"] for e in of(driver, "tool.start") if e["title"] == "Workflow"):
     raise SystemExit("items " + repr(runs))
 steps = [(s["phase"], s["state"], s["models"], s["agents"]) for s in last["steps"]]
-if steps != [("One", "done", ["Haiku"], 2), ("Two", "done", ["Haiku"], 1)] or last["phases"] != ["One", "Two"] or "findings" in last:
+if steps != [("One", "done", ["Haiku 5.5"], 2), ("Two", "done", ["Haiku 5.5"], 1)] or last["phases"] != ["One", "Two"] or "findings" in last:
     raise SystemExit("steps " + repr(last))
 if (last["status"], last["outcome"]) != ("completed", "ready") or last["ended"] is None or first["ended"] is not None:
     raise SystemExit("ended " + repr(last))
@@ -1144,6 +1144,40 @@ wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 if agent_driver.load_meta("rocket-cl-49")["mode"] != {"permission_mode": "acceptEdits"} or controls("set_permission_mode"):
     raise SystemExit("saved " + repr(agent_driver.load_meta("rocket-cl-49")) + " after " + repr(sent()))
 driver.stop()
+print("ok")'
+
+probe "the board learns versions from Claude without changing aliases or blocking a poll" '
+import shlex
+from unittest.mock import patch
+from pullman import accounts, claude_driver, settings
+from pullman.actions import claude
+from pullman.cache import Cache
+from pullman.config import ClaudeConfig
+
+claude.adopt(ClaudeConfig(command=shlex.join(fake("wake")["claude"])))
+cache = Cache()
+account = accounts.Account("claude", "a")
+with patch.object(accounts, "current", return_value=account), patch.object(accounts, "prepare"):
+    assert claude.model_labels(cache) == {}
+    for _ in range(100):
+        labels = claude.model_labels(cache)
+        if labels:
+            break
+        time.sleep(.05)
+    choices = [m for m in settings.model_choices(labels) if m["agent"] == "claude"]
+    assert [m["id"] for m in choices] == list(settings.MODELS)
+    assert [m["label"] for m in choices] == ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"], choices
+    assert settings.model_label("opus", labels) == "Opus 5.5"
+    assert settings.model_label("claude-opus-4-8", labels) == "Opus 4.8"
+    assert "--safe-mode" in argv() and "--no-session-persistence" in argv()
+    assert len(controls("initialize")) == 1
+    with patch.object(accounts, "current", return_value=accounts.Account("claude", "b")):
+        assert claude.model_labels(cache) == {}
+cache.close()
+models = claude_driver._models({"models": [
+    {"value": "haiku", "displayName": "Haiku", "resolvedModel": "claude-haiku-4-5-20251001"},
+    {"value": "sonnet"}, {"value": "claude-opus-5"}]})
+assert [m["label"] for m in models] == ["Haiku 4.5", "Sonnet", "Opus 5"], models
 print("ok")'
 
 probe "a resume passes --resume, the models come from Claude, and a Claude that dies reads as exited" '

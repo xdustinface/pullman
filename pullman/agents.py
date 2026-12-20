@@ -133,6 +133,23 @@ def clean_codex_model(text: str) -> str | None:
     return text if codex_model(text) else None
 
 
+def claude_label(value: str, display: str = "", resolved: str = "") -> str:
+    """Keeps the version Claude names, omitting a release date after it."""
+    if display and re.search(r"\d", display):
+        return display
+    match = re.fullmatch(r"claude-([a-z]+)((?:-\d{1,2})+)(?:-\d{8})?", resolved or value)
+    if match:
+        return f"{match[1].capitalize()} {match[2][1:].replace('-', '.')}"
+    return display or (value.capitalize() if value.isalpha() else value)
+
+
+def codex_label(slug: str, display: str) -> str:
+    """Keep the slug when the catalog name would hide its version."""
+    if re.search(r"\d", slug) and not re.search(r"\d", display):
+        return slug
+    return display or slug
+
+
 def codex_models() -> list[tuple[str, str]]:
     """Returns the Codex models its catalog lists, as model values and labels.
 
@@ -168,7 +185,9 @@ def _read_codex_models() -> list[tuple[str, str]]:
         if not isinstance(slug, str) or not CODEX_MODEL_RE.fullmatch(slug):
             continue
         if shipped is None or slug in shipped:
-            found.append((CODEX_PREFIX + slug, str(entry.get("display_name") or slug)))
+            found.append(
+                (CODEX_PREFIX + slug, codex_label(slug, str(entry.get("display_name") or "")))
+            )
     return found
 
 

@@ -147,6 +147,11 @@ function lanesFold(fold) {
 }
 
 function modelRow(s, now) {
+  const models = boardModels().filter(m => !m.work_only);
+  // A saved exact Claude version can be absent from the aliases the board offers.
+  if (now.model?.startsWith("claude-") && !models.some(m => m.id === now.model)) {
+    models.push({ id: now.model, label: modelName(now.model), agent: "claude" });
+  }
   const unset = HOSTED ? `with nothing set: each repo's <code class="cfg">[claude] model</code>, else the agent's own default`
     : s.config_model ? `with nothing set: ${esc(modelName(s.config_model))}, ${fromConfig("[claude] model")}`
     : "with nothing set: the agent's own default";
@@ -154,7 +159,7 @@ function modelRow(s, now) {
     id: "model", label: "Default model",
     help: "Used when a task prompt or a PR button names no model.",
     control: `<select class="rbtn tiny" data-setting="model">`
-      + `${modelOptions(now.model, s.default_model_label || "Claude default")}</select>`,
+      + `${modelOptions(now.model, s.default_model_label || "Claude default", models)}</select>`,
     meta: [...sharedMeta("model", "next session", modelName), unset],
     reset: resetTo("model", v => (v ? modelName(v) : s.default_model_label || "Claude default")),
   });
@@ -309,7 +314,7 @@ function workflowRows(repo, s, now) {
   if (names.length) {
     rows.push(settingRow({
       id: key("filing"), label: "Claude files new cards",
-      help: "Claude Haiku puts each new card into one of the categories. It never adds a category and never moves a card you placed.",
+      help: `Claude ${modelName("haiku", s.models)} puts each new card into one of the categories. It never adds a category and never moves a card you placed.`,
       control: segmented(key("filing"), now[key("filing")], onOff),
       meta: ["applies to the next card"],
       reset: resetTo(key("filing"), onOffLabel),

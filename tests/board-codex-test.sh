@@ -86,6 +86,8 @@ probe "the pickers always offer Claude, and Codex with its catalog only when ins
 def offered(claude, codex):
     agents.adopt(claude, codex)
     return [c["id"] for c in settings.model_choices()], settings.default_label()
+if agents.codex_label("gpt-6-luna", "Luna") != "gpt-6-luna":
+    raise SystemExit("lost the version behind a short Codex name")
 both = offered("python3", "python3")
 if both != (list(settings.MODELS) + ["codex", "codex:gpt-6-luna"], "Claude default"):
     raise SystemExit("with both installed: " + repr(both))
