@@ -734,19 +734,28 @@ let REPO_NAVIGATION = null;
 
 // Stop can leave this document alive without a pageshow. Browsers without
 // navigateerror still offer an explicit way back and a bounded wait.
-function waitForNavigation() {
+function waitForNavigation(choice) {
   const box = el("switching");
-  if (box.hidden) return;
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.textContent = "Cancel";
-  cancel.addEventListener("click", cancelRepoSwitch);
-  box.append(cancel);
+  cancel.addEventListener("click", () => cancelRepoSwitch());
+  const cover = () => {
+    if (box.hidden) drawRepoWait(choice.name);
+    box.append(cancel);
+  };
+  // A running board may also take time to deliver the next document.
+  const delay = box.hidden ? setTimeout(cover, 150) : null;
+  if (!box.hidden) cover();
   const failed = () => clearNavigation(false);
   window.navigation?.addEventListener("navigateerror", failed);
-  const timer = setTimeout(cancelRepoSwitch, POLL_TIMEOUT_MS);
+  const timer = setTimeout(() => {
+    cancelRepoSwitch();
+    toast(`${choice.name} took too long to open`, null, true);
+  }, POLL_TIMEOUT_MS);
   REPO_NAVIGATION = () => {
     window.navigation?.removeEventListener("navigateerror", failed);
+    clearTimeout(delay);
     clearTimeout(timer);
     cancel.remove();
   };
@@ -772,10 +781,14 @@ function cancelRepoSwitch(cancelMain = false) {
    page switches immediately, before the delayed fan can appear. */
 function showRepoWait(choice) {
   if (OPENING_REPO !== choice || PINNED || poppedRepos().has(choice.name)) return;
+  drawRepoWait(choice.name);
+}
+
+function drawRepoWait(name) {
   const box = el("switching");
   if (!box.hidden) return;
-  const board = HOST_BOARDS.find(b => b.name === choice.name);
-  drawLaunch(box, (board && repoSlug(board)) || choice.name);
+  const board = HOST_BOARDS.find(b => b.name === name);
+  drawLaunch(box, (board && repoSlug(board)) || name);
   box.hidden = false;
 }
 
@@ -821,7 +834,7 @@ async function openRepo(name, hash = "") {
     }
     handOff(name);
     keepView();
-    waitForNavigation();
+    waitForNavigation(choice);
     location.href = url(NEEDS_SCOPE);
     // Keep the cover through navigation, without leaving a pending choice.
     OPENING_REPO = null;

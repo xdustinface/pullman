@@ -4344,6 +4344,10 @@ location = { href: "" };
   window.stop = () => { stopped = true; };
   el("switching").children.at(-1).dispatchEvent(new Event("click"));
   console.log("cancel", stopped, el("switching").hidden);
+  stopped = false;
+  await openRepo("fast");
+  returnToBoard();
+  console.log("running cancelled", stopped, el("switching").hidden);
   HOST_BOARDS[1].running = false;
   location.href = "kept";
   const win = { location: { href: "about:blank" }, focus() {} };
@@ -4375,6 +4379,7 @@ start false Opening acme/slow
 end /b/fast/ true
 again /b/slow/#pr=3 false
 cancel true true
+running cancelled true true
 popping true
 popped kept /b/slow/?window=pinned
 tab after true
