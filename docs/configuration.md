@@ -223,7 +223,7 @@ Without `blocked_exit` and `superseded_exit`, every non-zero exit is a failure.
 
 What the pull request view's buttons type into the pull request's session. A button with no command is not drawn, so with no section the view offers only the plain session button.
 
-`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The skills are Claude Code's, so a Codex session cannot run them. For new tasks, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
+`preset = "pullman"` types `/pullman:check {pr}`, `/pullman:fix`, `/pullman:converge`, `/pullman:rebase {base}` and `/pullman:merge {pr}`. These are skills of the Claude Code plugin in the repo's `plugin/`, so [install it first](getting-started.md#pull-request-skills). `pullman init` sets this preset and the work prefix below when the plugin is installed, and `pullman doctor` reports the plugin as broken when the preset is set and the plugin is not installed. The built-in Converge action also runs on [Codex and Antigravity](getting-started.md#converge-with-codex-or-google-antigravity) through the board. Other plugin skills require Claude Code. For new tasks, `[work] prefix = "/pullman:pr "` types each prompt after the plugin's `pr` skill.
 
 | Key | Meaning |
 |-----|---------|
@@ -286,11 +286,14 @@ A task session starts in the main checkout, so a prefix that creates its own wor
 
 ## `[converge]`
 
-How converge runs on this repo. `pullman context` prints it for converge to read.
+How Converge runs on this repo. The board selects the model and `pullman context` reports the push policy.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
+| `model` | Board default | Model for new Converge sessions, including runs requested by the coordinator. Accepts a Claude model, `codex`, `codex:<model>` or `antigravity:neon`. A single `pullman request converge --model` overrides this pick |
 | `push` | `"each-fix"` | When converge pushes its fix commits. `"each-fix"` pushes after every fix, so the pull request always shows them. `"ready"` keeps them in the worktree and pushes once, after a `READY` verdict and a passing gate |
+
+The board hosts `/converge` and `/pullman:converge` (also spelled with `$`) for Codex and Antigravity. This requires Node.js. The selected model handles each role in a separate conversation. A paired review runs two independent reads on that model. Claude keeps its native workflow and model tiers. A custom command keeps its own behavior and cannot use Antigravity.
 
 Use `"ready"` when a push runs a slow hook, such as the whole test suite: the next fix usually replaces what was pushed, so each push before the last is spent for nothing. Until that one push, the fix commits exist only in the worktree, and the pull request view marks them as not pushed. A repo with `[github.review_bot]` still pushes after every fix, because the bot reviews only what is pushed.
 

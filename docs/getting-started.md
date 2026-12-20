@@ -200,6 +200,24 @@ Claude and Codex share one `[work] prefix`. Google task cards send plain prompts
 
 To use the skill in other repositories, link the clone's `.agents/skills/pr` directory at `~/.agents/skills/pr`. The skill needs the `pullman` command on your PATH.
 
+### Converge with Codex or Google Antigravity
+
+Link the provider in Settings → Accounts and put Node.js and Pullman on the board's PATH. Both built-in action presets include Converge. To enable just that button and select Google for this repo, use the following configuration.
+
+```toml
+[actions]
+converge = "/converge"
+
+[converge]
+model = "antigravity:neon"
+```
+
+In a Pullman checkout, `$converge 42` asks the board to run PR #42 in Codex. For other repositories, link `.agents/skills/converge` at `~/.agents/skills/converge`.
+
+Use `model = "codex"` for the default Codex model. To choose a provider for one run, use `pullman request converge --pr 42 --model codex` from the branch's worktree. The **Converge** button and CLI both open Agent view for these providers. Pullman supplies the loop and rubrics. No Claude installation or separate Codex skill is needed for that button.
+
+Follow the pinned card for findings, fixes and gate progress. Answer permission prompts or review questions in the same session. A READY review can still be waiting for the gate. Check the final outcome before merging.
+
 ## Several boards
 
 Run one board per repo. Each reads its own config, keeps its own state in `~/.local/state/pullman/<name>`, and names its sessions after itself, so two boards on one machine never touch each other's. Each also gets its own port from its name, so their URLs differ without any setup.

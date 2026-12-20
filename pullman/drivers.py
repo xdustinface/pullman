@@ -11,10 +11,11 @@ import contextlib
 import functools
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import agents, session_outputs, sessions, todos
+from . import agents, converge, session_outputs, sessions, todos
 from .agent_driver import (
     BUSY_STATES,
     PAGE_COMMANDS,
@@ -170,7 +171,8 @@ def _clipped(text: object) -> str:
 class Drivers:
     """The driver sessions the board holds, by session name."""
 
-    def __init__(self, options: dict[str, dict] | None = None):
+    def __init__(self, options: dict[str, dict] | None = None, *, cfg=None):
+        self.cfg = cfg
         # Extra arguments for each agent's driver, such as the command that runs the agent.
         self.options = options or {}
         self._changed = threading.Condition()
@@ -259,6 +261,9 @@ class Drivers:
         if driver.state() == "exited":
             return None
         self.add(session, driver, events[-1]["at"] if events else None)
+        if self.cfg and agent in (agents.CODEX, agents.ANTIGRAVITY):
+            meta = load_meta(session)
+            self._workflow(driver, Path(meta["cwd"]), meta.get("conversation"), False)
         return driver
 
     def lost(self, live: set[str]) -> dict[str, str]:
@@ -339,6 +344,26 @@ class Drivers:
         ).start()
         return pending
 
+    def _workflow(self, driver, cwd, cid, fresh):
+        """Bind only a built-in Converge session to the portable host."""
+        if not self.cfg or driver.agent not in (agents.CODEX, agents.ANTIGRAVITY):
+            return
+        parsed = sessions.parse_name(driver.session)
+        if not parsed or parsed[1] != "converge":
+            return
+        if fresh and self.cfg.actions.command("converge") not in converge.COMMANDS:
+            return
+
+        def worker(listener):
+            options = dict(self.options.get(driver.agent, {}))
+            if driver.agent == agents.CODEX:
+                options.update(home=driver.home, env=driver.env)
+            child = DRIVERS[driver.agent]("role-" + uuid.uuid4().hex, listener=listener, **options)
+            child.transient = True
+            return child
+
+        converge.Host(driver, cwd, parsed[0], worker, self.cfg).attach(cid, fresh)
+
     def _start(self, session, pending: Starting, conversation, then) -> None:
         """Opens the conversation of `pending`, runs `then`, and puts the driver in its place.
 
@@ -348,6 +373,7 @@ class Drivers:
         try:
             picks = (pending.model, pending.mode, pending.effort)
             cid = driver.open(pending.cwd, conversation, *picks)
+            self._workflow(driver, pending.cwd, cid, not conversation)
         except Exception as exc:  # noqa: BLE001 - an uncaught error would leave every waiter blocked
             # Nobody holds this driver, so a connection it made would outlive the launch.
             try:
@@ -386,6 +412,16 @@ class Drivers:
             pending.settle(reason)
             self._heard(session, {})
 
+    def stop_workflows(self) -> None:
+        """Release board-owned roles before shutdown. Provider sessions can reattach."""
+        with self._changed:
+            hosts = [host for d in self._drivers.values() if (host := converge.of(d))]
+        for host in hosts:
+            host.stop()
+        for host in hosts:
+            if host.thread:
+                host.thread.join()
+
     def end(self, session: str, hand_over: bool = False) -> bool:
         """Stops the conversation `session` runs and lets go of its driver. Whether one ran.
 
@@ -398,6 +434,11 @@ class Drivers:
                 driver = driver.started()
             except AgentError:
                 return False
+        host = converge.of(driver)
+        if host:
+            host.stop()
+            if host.thread:
+                host.thread.join()
         if driver is None or driver.state() == "exited":
             return False
         driver.stop(hand_over)
@@ -512,6 +553,12 @@ class Drivers:
                 command = {"command": "steer", "text": command.get("text")}
             elif command["command"] == "steer" and not running:
                 command = {"command": "send", "text": command.get("text")}
+        host = converge.of(driver)
+        if host and (
+            command["command"] == "stop_workflow"
+            or (command["command"] == "approve" and str(command.get("request")).startswith("flow-"))
+        ):
+            return host.command(command)
         return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:
@@ -528,6 +575,9 @@ class Drivers:
             state = driver.state()
             if state == "exited":
                 continue
+            host = converge.of(driver)
+            if host and host.proc and state == "idle":
+                state = "waiting_approval" if host.pending else "working"
             quiet = 0.0 if state == "working" else max(0.0, now - last.get(session, now))
             found[session] = (state, quiet)
         return found

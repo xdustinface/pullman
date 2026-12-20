@@ -97,7 +97,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     )
 
 
-def run(args: argparse.Namespace) -> int:
+def run(args: argparse.Namespace, *, result: dict | None = None) -> int:
     root = Path(args.root) if args.root else None
     if root and not root.is_dir():
         _say(f"no such worktree: {root}")
@@ -136,7 +136,9 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     record = _record(args, root, branch, digest, previous)
-    if args.result:
+    if result is not None:
+        _apply_result(record, result)
+    elif args.result:
         _merge_result(record, Path(args.result))
     try:
         target.parent.mkdir(exist_ok=True)
@@ -302,6 +304,10 @@ def _merge_result(record: dict, path: Path) -> None:
     if not isinstance(result, dict):
         record["result_error"] = "the workflow result is not a JSON object"
         return
+    _apply_result(record, result)
+
+
+def _apply_result(record: dict, result: dict) -> None:
     record.update(EMPTY_RESULT)
     record.pop("result_error", None)
     verdict = result.get("verdict") if isinstance(result.get("verdict"), dict) else {}

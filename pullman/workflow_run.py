@@ -196,7 +196,11 @@ class WorkflowRun:
 
     def event(self) -> dict:
         """Returns the fields of a `workflow` event: where the run stands now."""
-        self._answers = self._journal()
+        return self.snapshot(self._journal())
+
+    def snapshot(self, answers: dict) -> dict:
+        """Project provider answers into the shared workflow card."""
+        self._answers = answers
         converge = self.name == CONVERGE and set(CONVERGE_PHASES) <= set(self.phases)
         agents = self._numbered() if converge else self._plain()
         fields = {

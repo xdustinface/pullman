@@ -650,8 +650,9 @@ class CodexDriver(Emitter):
             self._save()
         if conversation:
             self._backfill()
-        self._ask_limits()
-        self._ask_skills()
+        if not self.transient:
+            self._ask_limits()
+            self._ask_skills()
         return agents.CODEX_PREFIX + self.thread
 
     def send(self, text: str, skill: str | None = None) -> None:
@@ -1024,7 +1025,7 @@ class CodexDriver(Emitter):
 
     def _save(self) -> None:
         """Records what a reattach needs. The caller holds `_meta_lock`."""
-        if self.thread is None:
+        if self.transient or self.thread is None:
             return
         save_meta(
             self.session,

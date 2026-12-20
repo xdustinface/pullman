@@ -12,6 +12,7 @@ from .. import (
     agents,
     attention,
     backends,
+    converge,
     efforts,
     sessions,
     settings,
@@ -32,6 +33,7 @@ from .claude import (
     launch_driver,
     mark_fresh,
     never_asks,
+    new_agent,
     plan_launch,
     record_launch,
     resumable_conversation,
@@ -166,6 +168,8 @@ def refuse_busy_replace(
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
         why = BUSY_STATES.get(driver.state())
+        if not why and converge.of(driver) and driver.converge.proc:
+            why = "Converge is running"
         ok = why is None
     elif engine.exists(name):
         ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
@@ -259,11 +263,12 @@ def start_picks(payload: dict, action: str) -> tuple[str, str | None, dict | Non
     text = str(payload.get("text") or "").strip()
     asked, mode, effort = payload.get("model"), payload.get("mode"), payload.get("effort")
     fresh = payload.get("new")
-    if (text or asked or mode or fresh or effort is not None) and action not in STARTS:
+    picked = text or (asked and action != "converge") or mode or fresh or effort is not None
+    if picked and action not in STARTS:
         raise ActionError(f"{action} starts with its own command, so it takes no picks", 400)
     if fresh and action != "open":
         raise ActionError("only open starts a new conversation", 400)
-    model = settings.clean_model(asked)
+    model = settings.work_model(asked) if action == "converge" else settings.clean_model(asked)
     if asked and model is None:
         raise ActionError(f"{asked!r} is not a model the board knows", 400)
     if effort and not efforts.known(effort):
@@ -326,6 +331,30 @@ def picked_launch(
         mode=mode or launch.mode,
         effort=launch.effort if effort is None else effort,
     )
+
+
+def converge_launch(pr, action, model, send, wanted_cid, drivers):
+    """Pick a converge model and require a driver for the built-in non-Claude loop."""
+    portable = False
+    if action == "converge":
+        cfg = getattr(drivers, "cfg", None)
+        model = model or (cfg.converge.model if cfg else None)
+        portable = send in converge.COMMANDS and new_agent("converge", model) != agents.CLAUDE
+        if model == agents.NEON and not portable:
+            raise ActionError("Antigravity needs the built-in Converge command", 409)
+        if portable:
+            if drivers is None:
+                raise ActionError("Converge needs the agent view for this provider", 409)
+            try:
+                converge.available()
+            except AgentError as exc:
+                raise ActionError(str(exc), 409) from exc
+    elif action == "reopen-converge":
+        portable = (
+            agents.of_conversation(wanted_cid or workflow.claude_id(pr, "converge"))
+            != agents.CLAUDE
+        )
+    return model, portable
 
 
 def session_action(
@@ -419,7 +448,8 @@ def session_action(
     name = sessions.session_name(pr, spec["kind"])
     refuse_restarting(name, drivers, bool(send or text), f"#{pr}'s session")
     replacing = spec["fresh"] or bool(wanted_cid)
-    driven = opens_in_driver(name, replacing, engine, drivers)
+    model, portable = converge_launch(pr, action, model, send, wanted_cid, drivers)
+    driven = opens_in_driver(name, replacing, engine, drivers, require_driver=portable)
     if not driven:
         refuse_without_terminals(engine)
     # A terminal session whose process ended does not count. `ensure` relaunches it on the picks.
@@ -614,7 +644,9 @@ def _open_in_driver(
     def started(driver) -> None:
         if wanted_cid:
             workflow.set_claude_id(launch.pr, launch.kind, wanted_cid)
-        if send:
+        if send in converge.COMMANDS and converge.of(driver):
+            driver.converge.launch()
+        elif send:
             send_to_driver(driver, send)
 
     # One view per session: a terminal it ran in before ends first.

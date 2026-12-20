@@ -3883,7 +3883,7 @@ if use_real codex "the fixtures cannot be checked against its schema"; then
         fail "the fixtures drifted from this Codex's schema: $out"
     fi
 
-    probe "Codex lists the shared pull request workflow as the checkout skill pr" '
+    probe "Codex lists the pr and converge checkout skills" '
 root = pathlib.Path(os.environ["BOARD"]).resolve()
 # An inline table, since `-c` splits a dotted key at every dot, also one inside quotes.
 trust = f"projects={{{json.dumps(str(root))}={{trust_level=\"trusted\"}}}}"
@@ -3891,9 +3891,10 @@ driver = CodexDriver("rocket-repo-skills", home=str(ACCOUNT), timeout=10)
 try:
     driver._spawn(["codex", "-c", trust, "app-server"], codex_driver.JsonLines, root)
     listed = driver._request("skills/list", {"cwds": [str(root)]})
-    skills = [s for entry in listed["data"] for s in entry["skills"] if s["name"] == "pr" and s["enabled"]]
-    if len(skills) != 1 or pathlib.Path(skills[0]["path"]) != root / ".agents/skills/pr/SKILL.md":
-        raise SystemExit("Codex did not list the checkout skill as pr")
+    for name in ("pr", "converge"):
+        skills = [s for entry in listed["data"] for s in entry["skills"] if s["name"] == name and s["enabled"]]
+        if len(skills) != 1 or pathlib.Path(skills[0]["path"]) != root / ".agents/skills" / name / "SKILL.md":
+            raise SystemExit(f"Codex did not list the checkout skill as {name}")
 finally:
     driver._close()
 print("ok")'

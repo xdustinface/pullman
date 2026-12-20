@@ -1,0 +1,19 @@
+---
+name: converge
+description: Start a pull request's review, fix and gate loop in its own Pullman board session using Codex.
+---
+
+Use the PR number after `$converge`, or get it with `gh pr view --json number --jq .number`.
+Find its head branch with `gh pr view <number> --json headRefName` and its checkout with
+`git worktree list`. Run the following command from that worktree.
+
+```sh
+pullman request converge --pr <number> --root "$PWD" --model codex
+```
+
+Use a different model only if the user named one. Pass `--force` only if requested.
+If this is already the PR's converge session, follow the board's launch or continuation
+instructions in the conversation. Never request a replacement from inside that session.
+
+Report the command's outcome, including a skip, refusal or missing board. Leave the review
+and gate to the board's session. Never merge.

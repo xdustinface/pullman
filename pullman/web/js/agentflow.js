@@ -212,7 +212,7 @@ function flowButtons(r, v) {
       : `<button class="rbtn tiny stop" data-agact="flowstop" ${id}>Stop</button>`;
   }
   return (r.status === "stopped" || r.status === "lost") && !flowReplaced(r, v.m)
-    ? `<button class="rbtn tiny" data-agact="flowagain" data-run="${esc(r.run)}" title="Asks Claude to resume this run where it stopped">Carry on</button>` : "";
+    ? `<button class="rbtn tiny" data-agact="flowagain" data-run="${esc(r.run)}" title="Resume this run where it stopped">Carry on</button>` : "";
 }
 
 /* A run's head: how it is going, how far it got and how long it took. `mid` follows the
@@ -324,7 +324,7 @@ function flowAct(act, data, v) {
     v.stopping = data.sure ? null : data.item;
   } else if (act === "flowkeep") v.stopping = null;
   else if (act === "flowagain") {
-    agentSubmit(`Resume the workflow run \`${data.run}\` from where it stopped, with the same script and arguments.`);
+    agentSubmit(v.agent !== "claude" ? "Resume the stopped Converge after checking for conflicts. End your turn with PULLMAN_CONVERGE {}." : `Resume the workflow run \`${data.run}\` from where it stopped, with the same script and arguments.`);
     return true;
   } else if (act === "flowpast") {
     for (const key of [FLOW_HISTORY, `${data.run}:run`]) {

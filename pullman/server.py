@@ -354,7 +354,8 @@ class BoardServer(LocalServer):
             {
                 agents.CODEX: {"codex": shlex.split(agents.command(agents.CODEX))},
                 agents.CLAUDE: {"claude": shlex.split(agents.command(agents.CLAUDE))},
-            }
+            },
+            cfg=board.cfg,
         )
         board.drivers = self.drivers
         # A prompt sent by itself restarts the session's wait clock, as a pressed one does.
@@ -388,6 +389,11 @@ class BoardServer(LocalServer):
         self.account_watch = account_watch.Watch()
         self.error_retry = error_retry.Watch()
         self.code_watch = code_restart.Watch()
+
+    def server_close(self) -> None:
+        super().server_close()
+        if hasattr(self, "drivers"):
+            self.drivers.stop_workflows()
 
     def forget_snapshot(self) -> None:
         self.board.forget_snapshot()

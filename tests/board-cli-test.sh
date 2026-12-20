@@ -816,6 +816,9 @@ req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" && printf '%s' "$out" | contains "converge started on #7" &&
     pass "from a linked worktree, the config's board gets the button's request with its token" ||
     fail "request exited $rc: $out, posts $(cat "$REQ_LOG" 2>&1)"
+req --model antigravity:neon
+[ "$rc" = 0 ] && grep -q 'antigravity:neon' "$REQ_LOG" &&
+    pass "Converge sends an explicit model to the board" || fail "request with model: $out"
 ZMX_SESSION=req-pr-7 req
 [ "$rc" = 0 ] && posted_to "$MAIN_PORT" req-pr-7 &&
     pass "the post names the asking session, so the board can park it" || fail "from a session: $rc $out"

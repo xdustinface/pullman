@@ -280,6 +280,12 @@ function agentFold(events, sent) {
    standing caution to the model, neither of which is the sender's words. */
 function agentSent(text) {
   const raw = String(text || "");
+  // The board sends the full workflow result back for the report. The pinned card
+  // already holds the details, and the JSON is not a message from the reader.
+  if (raw.startsWith("Pullman's Converge workflow returned. The board stamped the result.\n"))
+    return { text: "Converge returned its result for the report.", from: "Pullman", board: true };
+  const launch = /^(Run Pullman Converge for PR #\d+) in this worktree\.\nRead /.exec(raw);
+  if (launch) return { text: launch[1], from: "Pullman", board: true };
   if (AGENT_BOARD_LEAD.test(raw)) return { text: raw, from: "Pullman", board: true };
   if (!AGENT_PEER_LEAD.test(raw)) return { text: raw };
   const found = [...raw.matchAll(AGENT_PEER)];

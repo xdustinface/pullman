@@ -1,0 +1,278 @@
+"""Portable converge runs in the same test home as the driver tests."""
+
+import json
+from pathlib import Path
+
+from pullman import agents, converge, sessions, state
+from pullman.agent_driver import Emitter, EventLog, log_path
+
+root = Path.home()
+state.adopt(root / "state")
+sessions.adopt("rocket")
+
+
+class Parent(Emitter):
+    def __init__(self, agent):
+        self.agent = agent
+        self.session = "rocket-pr-41-converge"
+        self.log = EventLog(log_path(self.session))
+        self.listener = None
+        self.sent = []
+
+    def send(self, text):
+        self.sent.append(text)
+
+    def state(self):
+        return "idle"
+
+
+class Worker:
+    def __init__(self, listener, answer):
+        self.listener, self.answer = listener, answer
+        self.closed = False
+
+    def open(self, cwd, conversation, model, mode):
+        assert cwd == root and conversation is None and not mode
+        assert model in (agents.NEON, "codex:gpt-5")
+
+    def send(self, text):
+        assert "JSON" in text
+        self.listener({"type": "tool.start", "title": "git diff"})
+        self.listener({"type": "message", "role": "assistant", "text": json.dumps(self.answer)})
+        self.listener({"type": "turn.end", "status": "completed"})
+
+    def stop(self):
+        self.closed = True
+
+
+def exercise(provider, gate):
+    parent = Parent(provider)
+    answers = [
+        {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
+        {
+            "findings": [
+                {
+                    "title": "broken",
+                    "severity": "critical",
+                    "triage": "clear-bug",
+                    "category": "correctness",
+                    "file": "a.py",
+                    "rationale": "bad",
+                }
+            ]
+        },
+        {
+            "addressed": ["broken"],
+            "skipped": [],
+            "commits": ["abcdef12 fix: one"],
+            "needsInput": [],
+            "touchedFiles": ["a.py"],
+        },
+        {"findings": []},
+        {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+        gate,
+        *([gate] if gate.get("environment") else []),
+    ]
+    workers = []
+
+    def worker(listener):
+        w = Worker(listener, answers.pop(0))
+        workers.append(w)
+        return w
+
+    host = converge.Host(parent, root, "41", worker, None)
+    host.stamp = lambda *_args, **_kwargs: None
+    host.model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
+    host.saved = {"conversation": "test", "run": provider}
+    host.path.parent.mkdir(exist_ok=True)
+    host.run(
+        {
+            "cwd": str(root),
+            "base": "origin/main",
+            "gate": "make test",
+            "branchFiles": ["a.py"],
+            "cycleCap": 5,
+        },
+        "t1",
+    )
+    events = parent.log.read()
+    runs = [e for e in events if e["type"] == "workflow"]
+    assert runs and not answers and all(w.closed for w in workers), events[-3:]
+    assert any(e["type"] == "workflow.now" for e in events)
+    last = runs[-1]
+    assert last["budget"] == 5 and last["steps"][-1]["cycle"] == (
+        3 if gate.get("environment") else 2
+    ), last
+    assert last["findings"][0]["state"] == "fixed", last
+    assert [s["phase"] for s in last["steps"]] == ["Review", "Fix", "Review", "Verdict", "Gate"] + (
+        ["Gate"] if gate.get("environment") else []
+    )
+    if gate.get("environment"):
+        answers.append({"passed": True, "summary": "recovered"})
+        host.run(host.saved["args"], "resume")
+        assert host.flow.outcome == "ready" and not answers and len(workers) == 8
+    return last
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    assert exercise(provider, {"passed": True, "summary": "green"})["outcome"] == "ready"
+    assert (
+        exercise(provider, {"passed": False, "environment": True, "summary": "no device"})[
+            "outcome"
+        ]
+        == "gate-blocked"
+    )
+
+
+# Go through the PR button, real drivers, wire protocols and stamps, including
+# a permission request from a background worker with its own request ids.
+def integrated(provider):
+    import os
+    import subprocess
+    import sys
+    import time
+    from unittest.mock import Mock, patch
+
+    from pullman import config, drivers
+    from pullman.actions import pr_sessions
+    from pullman.providers import prruns
+
+    cwd = root / provider
+    cwd.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+    git("init", "-b", "topic")
+    git(
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "initial",
+    )
+    git("branch", "origin/main")
+    model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
+    cfg = config.parse(
+        f'name="rocket"\n[actions]\npreset="pullman"\n[converge]\nmodel="{model}"\n'.encode(),
+        None,
+        cwd,
+    )
+    argv = [sys.executable, str(Path(__file__).with_name("converge-provider.py")), provider]
+    options = (
+        {"argv": argv, "env": dict(os.environ)}
+        if provider == agents.ANTIGRAVITY
+        else {"proxy_argv": ["false"], "stdio_argv": argv, "timeout": 4}
+    )
+    board = drivers.Drivers({provider: options}, cfg=cfg)
+    engine = Mock()
+    engine.exists.return_value = False
+    engine.live.return_value = []
+    number = "45" if provider == agents.CODEX else "46"
+    name = f"rocket-pr-{number}-converge"
+    with (
+        patch("pullman.actions.claude._account_home", return_value=root),
+        patch("pullman.codex_driver.daemon_installed", return_value=False),
+    ):
+        try:
+            pr_sessions.session_action(
+                cwd,
+                {"pr": number, "action": "converge"},
+                cwd=cwd,
+                drivers=board,
+                engine=engine,
+                actions=cfg.actions,
+            )
+            parent = board.get(name)
+            if isinstance(parent, drivers.Starting):
+                parent = parent.started()
+            since = time.monotonic()
+            approved = False
+            while time.monotonic() - since < 20:
+                events = parent.history()
+                if not approved and board.asked(name):
+                    key = next(
+                        e["request"] for e in reversed(events) if e["type"] == "approval.request"
+                    )
+                    board.command(
+                        name, {"command": "approve", "request": key, "decision": "accept"}
+                    )
+                    approved = True
+                if any(e.get("text") == "Reported." for e in events):
+                    break
+                time.sleep(0.03)
+            else:
+                raise AssertionError(events[-4:])
+            assert approved == (provider == agents.ANTIGRAVITY)
+            assert parent.agent == provider
+            assert not board.runs_background(name)
+            assert prruns.load(str(cwd), "topic", None)["stop"] == "ready"
+            assert not list(log_path(name).parent.glob("role-*"))
+        finally:
+            board.end(name)
+
+
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    integrated(provider)
+
+
+def controls():
+    import threading
+    from unittest.mock import Mock, patch
+
+    from pullman.agent_driver import AgentError
+
+    parent = Parent(agents.CODEX)
+    entered = threading.Event()
+
+    class Hanging(Worker):
+        def send(self, text):
+            assert text
+            entered.set()
+
+    workers = []
+
+    def make(listener):
+        workers.append(Hanging(listener, None))
+        return workers[-1]
+
+    host = converge.Host(parent, root, "41", make, None)
+    host.model = "codex:gpt-5"
+    host.stamp = Mock()
+    args = {"cwd": str(root), "base": "origin/dev", "gate": "make check", "cycleCap": 5}
+    thread = threading.Thread(target=host.run, args=(args, "stop-me"))
+    thread.start()
+    assert entered.wait(10)
+    host.command({"command": "stop_workflow", "item": host.flow.item})
+    thread.join(10)
+    assert not thread.is_alive() and workers[0].closed and host.flow.status == "stopped"
+    host.cancel.clear()
+    host.worker = lambda listener: Worker(listener, {"findings": []})
+    host.run(args, "invalid")
+    assert host.flow.status == "failed" and not parent.sent
+    host.saved = {"args": args, "stop": "needs-approval", "tree": "same"}
+    with patch("pullman.converge.tree_hash", return_value="same"):
+        try:
+            host.arguments({})
+        except AgentError:
+            pass
+        else:
+            raise AssertionError("approved another cycle silently")
+        assert host.arguments({"approvedCycles": 2})["approvedCycles"] == 2
+        host.saved.update(stop="needs-input", questions=[{"title": "Keep this?"}])
+        assert (
+            host.arguments({"decisions": {"Keep this?": "yes"}})["escalations"]
+            == host.saved["questions"]
+        )
+    try:
+        host.arguments({"decisions": {"Keep this?": "yes"}})
+    except AgentError as error:
+        assert "tree changed" in str(error)
+    else:
+        raise AssertionError("reused a different tree")
+
+
+controls()

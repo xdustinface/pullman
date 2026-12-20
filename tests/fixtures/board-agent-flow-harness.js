@@ -243,3 +243,14 @@ location.search = "?fixture=1&flow=1";
 mountAgentView(el("pv-term"), makeAgentFixture("claude"));
 agentEvents(agentFixtureReply(AGENT_VIEW, { command: "stop_workflow", item: AGENT_VIEW.m.runs[0].item }));
 check("the sample run can be stopped", card(pin()).includes("Stopped by you"), card(pin()));
+
+// A board-hosted run uses the same pinned card on either provider.
+for (const agent of ["codex", "antigravity"]) {
+  const events = [...turn("a", "Converge"), run([step(4, "Gate", "running", "", { models: [agent] })], [])];
+  mountAgentView(el("pv-term"), { session: "s", agent, events, models: [["m1", "One"]] });
+  check(agent + " pins the gate and cycle count", card(pin()).includes("Running the gate") &&
+    card(pin()).includes("cycle 4 of 5") && pin().includes('data-agact="flowstop"'), card(pin()));
+  agentEvents([run([step(4, "Gate", "done", "Passed")], [], { ...ended, outcome: "ready" })]);
+  check(agent + " settles the same card", card(pin()).includes("Ready to merge") &&
+    !pin().includes('data-agact="flowstop"'), card(pin()));
+}

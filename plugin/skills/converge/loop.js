@@ -220,7 +220,8 @@ const stampCmd = (ph, cyc, scope, areas) =>
   } --scope '${scope}' --areas '${areas}'`
 
 // Prepended to an agent that was going to run anyway.
-const stampFirstCmd = (cmd) => `Call this first. Send independent reads as separate calls in the same turn:
+// A board-hosted run stamps directly at the agent boundary.
+const stampFirstCmd = (cmd) => A.hostStamps ? '' : `Call this first. Send independent reads as separate calls in the same turn:
 
 ${cmd}
 
@@ -230,7 +231,7 @@ and omit it from your result.
 `
 
 // Appended to an agent that was going to run anyway.
-const stampLastCmd = (cmd, when) => `
+const stampLastCmd = (cmd, when) => A.hostStamps ? '' : `
 
 Finally, ${when} run this one command:
 
@@ -983,7 +984,9 @@ const excluded = (classification && classification.areas ? classification.areas 
 // leave triage to answer the other, and reporting that run as fully forced would hide who chose.
 const autoNote = !needsTriage ? '' : triage ? ' (triaged)' : ' (triage unavailable)'
 
-const reviewScope = BOT
+const reviewScope = !BOT && A.hostModel
+  ? depth + autoNote + ' on ' + A.hostModel + (paired ? ' (paired)' : '')
+  : BOT
   ? 'review by ' + BOT.login + ' on GitHub' + (BOT.also.length ? ', also reading ' + BOT.also.join(', ') : '')
   : depth === 'quick'
     ? 'quick' + autoNote + ': 1 ' + strength + ' agent, all areas, self-refuting'
@@ -1863,6 +1866,8 @@ these cost almost nothing here and save a whole second review pass:
 // Now that the scope and areas are known, bind them into the stamp helpers declared at the top.
 const safeScope = String(reviewScope).replace(/[^\w ,.:()|/+-]/g, ' ').replace(/\s+/g, ' ').slice(0, 400)
 const safeAreas = BOT ? '' : AREAS.map((a) => a.key).join(',')
+
+if (typeof A.hostScope === 'function') A.hostScope(reviewScope, safeAreas)
 
 const phaseStamp = (ph, cyc) => stampCmd(ph, cyc, safeScope, safeAreas)
 const stampFirst = (ph, cyc) => stampFirstCmd(phaseStamp(ph, cyc))

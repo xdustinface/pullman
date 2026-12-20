@@ -14,11 +14,14 @@ dependencies = []
 [project.scripts]
 pullman = "pullman.cli:main"
 
-[tool.setuptools.packages.find]
-include = ["pullman", "pullman.*"]
+[tool.setuptools]
+packages = ["pullman", "pullman.accounts", "pullman.actions", "pullman.providers", "pullman.plugin"]
+package-dir = {"pullman.plugin" = "plugin"}
 
 [tool.setuptools.package-data]
+"pullman.plugin" = ["skills/converge/*", "skills/converge/rubrics/*", "scripts/converge-*"]
 pullman = [
+    "converge.mjs",
     "board.example.toml",
     "attach-session.sh",
     "prompts/*.md",

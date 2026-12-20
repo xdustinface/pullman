@@ -377,6 +377,8 @@ function heldTrunkRedClaims(named) {
 
 /* Converge stops that only a person can clear, and what that person does. */
 const CONVERGE_FAILED = {
+  failed: "converge failed, check its session",
+  stopped: "converge stopped, check the worktree",
   "base-conflict": "converge stopped: conflicts with its base, rebase it",
   "fix-failed": "converge stopped: fixer died, check the worktree",
   "gate-failed": "converge stopped: gate agent died, check the worktree",
