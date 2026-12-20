@@ -2,9 +2,8 @@
 //! a window per repo when the page asks for one. The main window keeps each repo's page it
 //! showed loaded, hidden while another one shows, so switching back is instant.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use pullman_host::{APP_PARAM, Claim, Closer, TOKEN_PARAM, claim};
 use tauri::ipc::CapabilityBuilder;
@@ -20,7 +19,7 @@ const REPO_WINDOW: &str = "repo-";
 /// The commands the host's pages may call, as `build.rs` declares them.
 const COMMANDS: [&str; 4] = [
     "allow-pop-out",
-    "allow-prepare-repo",
+    "allow-select-repo",
     "allow-show-repo",
     "allow-popped-repos",
 ];
@@ -53,8 +52,9 @@ impl Closing {
 pub(crate) struct Pages {
     /// How many were added, which numbers their labels.
     added: AtomicUsize,
-    /// Two requests for the same repo share a first load, even before it has a URL.
-    loading: Mutex<HashMap<String, Arc<tauri::async_runtime::Mutex<()>>>>,
+    /// All pages, including pinned windows, choose for the same main window.
+    selection: AtomicUsize,
+    switch: tauri::async_runtime::Mutex<()>,
     /// The label of the page the main window shows, or none for its own.
     shown: Mutex<Option<String>>,
 }
@@ -116,7 +116,7 @@ pub(crate) async fn pop_out(app: AppHandle, name: String, hash: String) -> Resul
 /// Wait for the board to draw, not just for the HTML to load. A page from an older
 /// board can still signal its first render by hiding the launch screen. Bound the
 /// wait so an error page or a slow board can show its own message and controls.
-fn wait_for_board(page: Webview) -> Result<(), String> {
+fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -126,13 +126,18 @@ fn wait_for_board(page: Webview) -> Result<(), String> {
     let until = Instant::now() + Duration::from_secs(5);
     let mut loaded = false;
     while Instant::now() < until {
+        if !page.state::<Pages>().current(selection) {
+            return Ok(());
+        }
         let (tx, rx) = mpsc::channel();
         page.eval_with_callback(READY, move |value| {
             let _ = tx.send(value);
         })
         .map_err(|e| e.to_string())?;
         match rx
-            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .recv_timeout(
+                Duration::from_millis(100).min(until.saturating_duration_since(Instant::now())),
+            )
             .as_deref()
         {
             Ok("true") => return Ok(()),
@@ -148,82 +153,97 @@ fn wait_for_board(page: Webview) -> Result<(), String> {
     }
 }
 
-/// Keep the current page interactive while a first visit loads. The caller decides
-/// whether the choice still stands before asking show_repo to bring it forward.
+/// Reserve the main window before any wait, even starting a stopped board.
+/// Selecting the current tab also advances the counter, cancelling a pending visit.
 #[tauri::command]
-pub(crate) async fn prepare_repo(app: AppHandle, name: String) -> Result<(), String> {
-    prepared_page(&app, &name).await.map(|_| ())
+pub(crate) fn select_repo(app: AppHandle) -> usize {
+    app.state::<Pages>().select()
 }
 
-async fn prepared_page(app: &AppHandle, name: &str) -> Result<Webview, String> {
-    let mut url = repo_url(host_url(app)?, name, "", false)?;
+impl Pages {
+    fn select(&self) -> usize {
+        self.selection.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn current(&self, selection: usize) -> bool {
+        self.selection.load(Ordering::SeqCst) == selection
+    }
+}
+
+/// Older pages make just the show call. Both paths share one cancellable first
+/// load, so a burst of choices never creates a webview per pending request.
+#[tauri::command]
+pub(crate) async fn show_repo(
+    app: AppHandle,
+    name: String,
+    hash: String,
+    selection: Option<usize>,
+) -> Result<(), String> {
     let state = app.state::<Pages>();
-    let loading = state
-        .loading
-        .lock()
-        .unwrap()
-        .entry(name.to_owned())
-        .or_default()
-        .clone();
-    let _guard = loading.lock().await;
-    let window = main_page(app)?.window();
-    if let Some(page) = window
+    let selection = selection.unwrap_or_else(|| state.select());
+    let mut url = repo_url(host_url(&app)?, &name, &hash, false)?;
+    url.set_fragment(None);
+    let _guard = state.switch.lock().await;
+    if !state.current(selection) {
+        return Ok(());
+    }
+    let window = main_page(&app)?.window();
+    let existing = window
         .webviews()
         .into_iter()
-        .find(|page| page.url().ok().as_ref().and_then(shown_repo) == Some(name))
-    {
-        return Ok(page);
-    }
-    if shown_page(&window)
-        .and_then(|page| page.url().ok())
-        .is_some_and(|url| needs_all(&url))
-    {
-        url.query_pairs_mut().append_pair("needs", "all");
-    }
-    let n = state.added.fetch_add(1, Ordering::Relaxed);
-    let page = add_page(&window, &format!("{WINDOW}-{n}"), url).map_err(|e| e.to_string())?;
-    let loading = page.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || wait_for_board(loading))
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|result| result);
-    // A superseded page stays available for next time, paused like any other tab.
-    let park = || {
-        page.hide().map_err(|e| e.to_string())?;
-        page.set_position(tauri::PhysicalPosition::new(0, 0))
-            .map_err(|e| e.to_string())
-    };
-    if let Err(err) = result.and_then(|_| park()) {
-        let _ = page.close();
-        return Err(err);
-    }
-    Ok(page)
-}
-
-/// Shows repo `name` on view `hash`, keeping the previous page's Needs you scope.
-/// Older boards ask to show a repo without first calling prepare_repo.
-#[tauri::command]
-pub(crate) async fn show_repo(app: AppHandle, name: String, hash: String) -> Result<(), String> {
-    repo_url(host_url(&app)?, &name, &hash, false)?;
-    let page = prepared_page(&app, &name).await?;
-    let window = page.window();
-    let previous = shown_page(&window);
-    let all = previous
-        .as_ref()
+        .find(|page| page.url().ok().as_ref().and_then(shown_repo) == Some(name.as_str()));
+    let all = shown_page(&window)
         .and_then(|page| page.url().ok())
         .is_some_and(|url| needs_all(&url));
+    let fresh = existing.is_none();
+    let page = match existing {
+        Some(page) => page,
+        None => {
+            if all {
+                url.query_pairs_mut().append_pair("needs", "all");
+            }
+            let n = state.added.fetch_add(1, Ordering::Relaxed);
+            let page =
+                add_page(&window, &format!("{WINDOW}-{n}"), url).map_err(|e| e.to_string())?;
+            let loading = page.clone();
+            let result =
+                tauri::async_runtime::spawn_blocking(move || wait_for_board(loading, selection))
+                    .await
+                    .map_err(|e| e.to_string())
+                    .and_then(|result| result);
+            if let Err(err) = result {
+                let _ = page.close();
+                return if state.current(selection) {
+                    Err(err)
+                } else {
+                    Ok(())
+                };
+            }
+            page
+        }
+    };
+    if !state.current(selection) {
+        if fresh {
+            let _ = page.close();
+        }
+        return Ok(());
+    }
+    let previous = shown_page(&window);
     let scope = if all { "all" } else { "this" };
     page.eval(format!("setNeedsScope('{scope}')"))
         .map_err(|e| e.to_string())?;
     open_view(&page, &hash)?;
     #[cfg(target_os = "macos")]
     macos::raise(&page).map_err(|e| e.to_string())?;
-    // Shown before the others hide, so the window never shows an empty frame.
+    if fresh {
+        page.set_position(tauri::PhysicalPosition::new(0, 0))
+            .map_err(|e| e.to_string())?;
+    }
     page.show().map_err(|e| e.to_string())?;
     if let Some(other) = previous.filter(|other| other.label() != page.label()) {
         other.hide().map_err(|e| e.to_string())?;
     }
-    *app.state::<Pages>().shown.lock().unwrap() = Some(page.label().to_string());
+    *state.shown.lock().unwrap() = Some(page.label().to_string());
     page.set_focus().map_err(|e| e.to_string())?;
     bring_forward(&window)
 }
@@ -468,6 +488,17 @@ read -r code
         assert_eq!(folders(&accounts), 0);
         closing.close();
         fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn only_the_last_selection_can_take_the_main_window() {
+        let pages = Pages::default();
+        let pinned = pages.select();
+        let main = pages.select();
+        assert!(!pages.current(pinned));
+        assert!(pages.current(main));
+        pages.select(); // Return to the current tab.
+        assert!(!pages.current(main));
     }
 
     fn host() -> Url {

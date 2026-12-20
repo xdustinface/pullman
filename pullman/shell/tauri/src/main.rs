@@ -461,7 +461,7 @@ fn main() {
         .manage(host::Pages::default())
         .invoke_handler(tauri::generate_handler![
             host::pop_out,
-            host::prepare_repo,
+            host::select_repo,
             host::show_repo,
             host::popped_repos
         ]);

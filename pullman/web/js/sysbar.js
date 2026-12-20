@@ -91,7 +91,7 @@ function notePopped(name, open) {
 }
 
 function returnToBoard() {
-  cancelRepoSwitch();
+  cancelRepoSwitch(true);
   if (STATE) showBoard();
 }
 
@@ -760,7 +760,9 @@ function clearNavigation(stop) {
   if (stop) window.stop?.();
 }
 
-function cancelRepoSwitch() {
+function cancelRepoSwitch(cancelMain = false) {
+  const shell = shellWindows();
+  if (cancelMain && shell && window.__pullmanPrepareRepo) shell.invoke("select_repo").catch(() => {});
   clearNavigation(true);
   OPENING_REPO = null;
   el("switching").hidden = true;
@@ -777,28 +779,37 @@ function showRepoWait(choice) {
   box.hidden = false;
 }
 
-/* The current page owns the choice until the destination is ready. A slow first
-   visit must not take the window back from a later click, including the current tab. */
+/* The shell numbers choices across all windows before any asynchronous start.
+   A browser switch stays local to this page. */
 async function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
-  if (OPENING_REPO && OPENING_REPO.name === name) { if (hash) OPENING_REPO.hash = hash; return; }
+  const shell = shellWindows();
+  const numbered = shell && window.__pullmanPrepareRepo;
+  if (OPENING_REPO && OPENING_REPO.name === name) {
+    if (!numbered) { if (hash) OPENING_REPO.hash = hash; return; }
+    hash = hash || OPENING_REPO.hash;
+  }
+  if (!PINNED && (POPPING.has(name) || (numbered && poppedRepos().has(name)))) {
+    cancelRepoSwitch(true);
+    popOut(name, hash);
+    return;
+  }
   cancelRepoSwitch();
-  if (!PINNED && POPPING.has(name)) { popOut(name, hash); return; }
   const choice = { name, hash };
   OPENING_REPO = choice;
   let timer;
   try {
-    if (!FIXTURE && board && !board.running) {
-      showRepoWait(choice);
+    const stopped = !FIXTURE && board && !board.running;
+    if (stopped) showRepoWait(choice);
+    const selection = numbered ? await shell.invoke("select_repo") : undefined;
+    if (OPENING_REPO !== choice) return;
+    if (stopped) {
       if (!await whenRunning(name) || OPENING_REPO !== choice) return;
     }
     if (!PINNED && poppedRepos().has(name)) { popOut(name, choice.hash); return; }
-    const shell = shellWindows();
     if (shell) {
       timer = setTimeout(() => showRepoWait(choice), 150);
-      // An older shell only knows show_repo and loads the page itself.
-      if (window.__pullmanPrepareRepo) await shell.invoke("prepare_repo", { name });
-      if (OPENING_REPO === choice) await shell.invoke("show_repo", { name, hash: choice.hash });
+      await shell.invoke("show_repo", { name, hash: choice.hash, selection });
       return;
     }
     const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${choice.hash && `#${choice.hash}`}`);
@@ -894,7 +905,7 @@ function takeHandoff() {
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
 // A stopped one is started first, as openRepo does.
 function popOut(name, hash = "") {
-  if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch();
+  if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch(true);
   // The window on its way takes the last view asked for.
   if (POPPING.has(name)) { if (hash) POPPING.set(name, hash); return; }
   const board = HOST_BOARDS.find(b => b.name === name);

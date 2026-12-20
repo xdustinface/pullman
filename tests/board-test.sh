@@ -4389,9 +4389,11 @@ OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 const ready = {}, calls = [], timers = [];
 window.__pullmanPrepareRepo = true;
 setTimeout = fn => { timers.push(fn); };
+let current = 0;
 window.__TAURI__ = { core: { invoke(cmd, args) {
-  if (cmd === "prepare_repo") return new Promise(resolve => { ready[args.name] = resolve; });
-  calls.push([cmd, args.name, args.hash]);
+  if (cmd === "select_repo") return Promise.resolve(++current);
+  calls.push([cmd, args.name, args.hash, args.selection]);
+  if (args.selection) return new Promise(resolve => { ready[args.name] = resolve; });
   return Promise.resolve();
 } } };
 HOST_BOARDS = [{ name: "slow", repo: "acme/slow", running: true }, { name: "fast", running: true }];
@@ -4399,30 +4401,34 @@ const box = el("switching");
 const tick = () => timers.splice(0).forEach(fn => fn());
 (async () => {
   const slow = openRepo("slow");
+  await Promise.resolve();
   console.log("before", box.hidden);
   tick();
   console.log("during", box.hidden, box.children[0].textContent);
   const fast = openRepo("fast");
+  await Promise.resolve();
   ready.fast();
   await fast;
   ready.slow();
   await slow;
   tick();
-  console.log("winner", box.hidden, JSON.stringify(calls));
+  console.log("choices", box.hidden, JSON.stringify(calls));
   const back = openRepo("slow");
+  await Promise.resolve();
   returnToBoard();
   ready.slow();
   await back;
   tick();
-  console.log("back", box.hidden, calls.length);
-  const last = openRepo("slow");
-  openRepo("slow", "pr=2");
+  console.log("back", box.hidden, calls.at(-1)[3], current);
+  const first = openRepo("slow");
+  const last = openRepo("slow", "pr=2");
+  await Promise.resolve();
   ready.slow();
-  await last;
+  await Promise.all([first, last]);
   console.log("last", calls.at(-1).join(" "));
   window.__pullmanPrepareRepo = false;
   await openRepo("fast", "work=t");
-  console.log("older", calls.at(-1).join(" "));
+  console.log("older", calls.at(-1).slice(0, 3).join(" "));
   window.__pullmanPrepareRepo = true;
   toast = msg => console.log("failure", msg.includes("broken"));
   window.__TAURI__.core.invoke = async () => { throw new Error("broken"); };
@@ -4434,13 +4440,13 @@ JS
 )
 if [ "$OUT" = 'before true
 during false Opening acme/slow
-winner true [["show_repo","fast",""]]
-back true 1
-last show_repo slow pr=2
+choices true [["show_repo","slow","",1],["show_repo","fast","",2]]
+back true 3 4
+last show_repo slow pr=2 6
 older show_repo fast work=t
 failure true
 after true' ]; then
-    pass "only the last tab pick reaches the shell, and a quick switch or failure leaves no splash"
+    pass "the shell receives numbered picks and cancellation, and a quick switch or failure leaves no splash"
 else
     fail "waiting for a new app page: $OUT"
 fi
@@ -4981,7 +4987,7 @@ window.__pullmanPrepareRepo = true;
 const calls = [];
 window.__TAURI__ = { core: { invoke: async (cmd, args) => {
   calls.push(args ? `${cmd} ${JSON.stringify(args)}` : cmd);
-  return cmd === "popped_repos" ? ["acme-web"] : null;
+  return cmd === "popped_repos" ? ["acme-web"] : cmd === "select_repo" ? 1 : null;
 } } };
 const listed = [{ name: "acme-web", running: true }, { name: "rocket", running: true }, { name: "sandbox", running: false }];
 fetchWithin = async url => {
@@ -5027,15 +5033,15 @@ OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "asked popped_repos" "the bar asks the app which repos have windows of their own"
 expect_bar "away true true" "and marks those on the tab and on its card's button, since the app's windows share no storage"
 expect_bar 'went ""' "another repo never reloads the main window"
-expect_bar 'started popped_repos | prepare_repo {"name":"sandbox"} | show_repo {"name":"sandbox","hash":""}' \
+expect_bar 'started select_repo | popped_repos | show_repo {"name":"sandbox","hash":"","selection":1}' \
     "it asks the app to show that repo's page, once a stopped one runs"
-expect_bar 'calls pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
+expect_bar 'calls select_repo | pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
-expect_bar 'popping pop_out {"name":"sandbox","hash":"pr=5"}' \
+expect_bar 'popping select_repo | pop_out {"name":"sandbox","hash":"pr=5"}' \
     "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"
 expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
-expect_bar 'calls popped_repos | prepare_repo {"name":"sandbox"} | show_repo {"name":"sandbox","hash":"pr=3"}' \
+expect_bar 'calls select_repo | popped_repos | show_repo {"name":"sandbox","hash":"pr=3","selection":1}' \
     "a repo's own window asks the app to show another repo in the main window, once a stopped one runs"
 expect_bar 'opened 0 ""' "without opening one itself"
 grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
