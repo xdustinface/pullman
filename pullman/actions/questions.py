@@ -141,13 +141,15 @@ def delete_question(name: str, drivers) -> None:
         key, kind = _existing(name)
         if account_moves.is_moving(name) or awaits_rejoin(name, drivers):
             raise ActionError("The session is restarting. Try again shortly.", 409)
+        # An unreadable record refuses the deletion before anything is removed.
+        workflow.claude_id(key, kind)
         try:
             drivers.end(name, hand_over=True)
-            # Before any file goes, since an unreadable record refuses the deletion.
-            workflow.forget_question(key, kind)
             if kind == sessions.QUESTION_KIND and chat_directory(name).exists():
                 shutil.rmtree(chat_directory(name))
             agent_driver.meta_path(name).unlink(missing_ok=True)
+            # The log goes last, since it lists the question and lets a failed deletion be retried.
+            workflow.forget_question(key, kind)
             agent_driver.log_path(name).unlink(missing_ok=True)
             _summaries.pop(agent_driver.log_path(name), None)
         except (agent_driver.AgentError, OSError) as exc:

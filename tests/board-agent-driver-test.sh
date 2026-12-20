@@ -2942,6 +2942,13 @@ except providers.UnreadableState:
 if not directory.exists() or not agent_driver.meta_path(first).exists() or not agent_driver.log_path(first).exists():
     raise SystemExit("a refused deletion removed part of the conversation")
 record.write_text(kept)
+def failing(path):
+    raise OSError("disk fault")
+rmtree, questions.shutil.rmtree = questions.shutil.rmtree, failing
+refused(lambda: ask("delete", session=first))
+questions.shutil.rmtree = rmtree
+if workflow.claude_id(*k1) != cid or not agent_driver.log_path(first).exists():
+    raise SystemExit("a deletion that failed on a file lost the conversation id or the log")
 ask("delete", session=first)
 if directory.exists() or not upload.exists():
     raise SystemExit("deletion should remove only this chat link")
