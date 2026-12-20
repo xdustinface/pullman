@@ -366,6 +366,7 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     label: &str,
     repo: &str,
     url: Url,
+    visible: bool,
 ) -> tauri::Result<WebviewWindow> {
     let name = &manager.package_info().name;
     let title = if repo.is_empty() {
@@ -375,6 +376,8 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     };
     let config = WindowConfig {
         title,
+        visible,
+        focus: visible,
         width: 1440.0,
         height: 900.0,
         ..page_config(label, url)
@@ -395,7 +398,9 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     )
     .build()?;
     // A page that is a child of its window takes keys only once it is the first responder.
-    let _ = window.as_ref().set_focus();
+    if visible {
+        let _ = window.as_ref().set_focus();
+    }
     Ok(window)
 }
 
@@ -446,7 +451,16 @@ fn main() {
     }
 
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin({
+            // Restoring visibility would reveal a replacement main window before
+            // its first page has drawn. The host controls when to show it.
+            use tauri_plugin_window_state::{Builder, StateFlags};
+            let mut flags = StateFlags::all();
+            if host_build() {
+                flags.remove(StateFlags::VISIBLE);
+            }
+            Builder::default().with_state_flags(flags).build()
+        })
         // The plugin's own link-click script calls `open_url` from the page, which
         // holds no grant for it. Links fall through to `on_new_window` instead.
         .plugin(
@@ -474,7 +488,7 @@ fn main() {
     builder
         .setup(|app| {
             let blank = Url::parse("about:blank").expect("a valid URL");
-            build_window(app, WINDOW, "", blank)?;
+            build_window(app, WINDOW, "", blank, true)?;
             trap_termination_signals(app.handle().clone())?;
             #[cfg(target_os = "macos")]
             macos::watch_quit(app.handle().clone());

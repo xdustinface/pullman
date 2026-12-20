@@ -107,7 +107,7 @@ pub(crate) async fn pop_out(app: AppHandle, name: String, hash: String) -> Resul
             open_view(window.as_ref(), &hash)?;
             bring_forward(&window.as_ref().window())
         }
-        None => build_window(&app, &label(&name), &name, url)
+        None => build_window(&app, &label(&name), &name, url, true)
             .map(|_| ())
             .map_err(|e| e.to_string()),
     }
@@ -187,18 +187,30 @@ pub(crate) async fn show_repo(
     if !state.current(selection) {
         return Ok(());
     }
-    let window = main_page(&app)?.window();
-    let existing = window
-        .webviews()
-        .into_iter()
-        .find(|page| page.url().ok().as_ref().and_then(shown_repo) == Some(name.as_str()));
-    let all = shown_page(&window)
+    let main = app.get_window(WINDOW);
+    let existing = main.as_ref().and_then(|window| {
+        window
+            .webviews()
+            .into_iter()
+            .find(|page| page.url().ok().as_ref().and_then(shown_repo) == Some(name.as_str()))
+    });
+    let all = main
+        .as_ref()
+        .and_then(shown_page)
         .and_then(|page| page.url().ok())
         .is_some_and(|url| needs_all(&url));
     let fresh = existing.is_none();
-    let page = match existing {
-        Some(page) => page,
-        None => {
+    let page = match (existing, main) {
+        (Some(page), _) => page,
+        (None, None) => {
+            // A pinned window outlived the main one. Load the real destination
+            // as its first page and reveal the window only on a successful switch.
+            *state.shown.lock().unwrap() = None;
+            build_window(&app, WINDOW, "", url, false)
+                .map(|window| window.as_ref().clone())
+                .map_err(|e| e.to_string())?
+        }
+        (None, Some(window)) => {
             if all {
                 url.query_pairs_mut().append_pair("needs", "all");
             }
@@ -214,23 +226,26 @@ pub(crate) async fn show_repo(
                 let _ = page.close();
                 return Err(err.to_string());
             }
-            let loading = page.clone();
-            let result =
-                tauri::async_runtime::spawn_blocking(move || wait_for_board(loading, selection))
-                    .await
-                    .map_err(|e| e.to_string())
-                    .and_then(|result| result);
-            if let Err(err) = result {
-                let _ = page.close();
-                return if state.current(selection) {
-                    Err(err)
-                } else {
-                    Ok(())
-                };
-            }
             page
         }
     };
+    if fresh {
+        let loading = page.clone();
+        let result =
+            tauri::async_runtime::spawn_blocking(move || wait_for_board(loading, selection))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|result| result);
+        if let Err(err) = result {
+            discard(&page);
+            return if state.current(selection) {
+                Err(err)
+            } else {
+                Ok(())
+            };
+        }
+    }
+    let window = page.window();
     // Run the selection check, visibility changes and bookkeeping in one UI
     // turn. Keep the switch lock until that turn has actually finished.
     let (tx, mut rx) = tauri::async_runtime::channel(1);
@@ -246,9 +261,17 @@ pub(crate) async fn show_repo(
         Err(e) => Err(e.to_string()),
     };
     if fresh && !matches!(result, Ok(true)) {
-        let _ = page.close();
+        discard(&page);
     }
     result.map(|_| ())
+}
+
+fn discard(page: &Webview) {
+    if page.label() == WINDOW {
+        let _ = page.window().destroy();
+    } else {
+        let _ = page.close();
+    }
 }
 
 /// Returns false when another window picked a repo while this one loaded.
@@ -272,13 +295,16 @@ fn commit_switch(
     let present = || -> tauri::Result<()> {
         #[cfg(target_os = "macos")]
         macos::raise(&page)?;
-        if fresh {
+        if fresh && page.label() != WINDOW {
             page.set_position(tauri::PhysicalPosition::new(0, 0))?;
         }
         // Show first so the window never displays an empty frame.
         page.show()?;
         if let Some(other) = &previous {
             other.hide()?;
+        }
+        if fresh && page.label() == WINDOW {
+            window.show()?;
         }
         page.set_focus()?;
         let _ = window.unminimize();
@@ -343,7 +369,7 @@ fn main_page(app: &AppHandle) -> Result<Webview, String> {
         Some(page) => Ok(page),
         None => {
             let blank = Url::parse("about:blank").expect("a valid URL");
-            build_window(app, WINDOW, "", blank)
+            build_window(app, WINDOW, "", blank, true)
                 .map(|window| window.as_ref().clone())
                 .map_err(|e| e.to_string())
         }
