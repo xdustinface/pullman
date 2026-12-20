@@ -170,7 +170,7 @@ let toasts = [], uploads = [], copied = [];
 toast = msg => { toasts.push(msg); };
 let clipboardRequest = "";
 fetch = async (url, options) => {
-  clipboardRequest = `${options?.method || "GET"} ${url}`;
+  clipboardRequest = `${options.method} ${url} store=${JSON.parse(options.body).store}`;
   return copied === null ? { ok: false, json: async () => ({ error: "too large" }) }
     : { ok: true, json: async () => ({ paths: copied }) };
 };
@@ -386,7 +386,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   copied = ["/Users/me/notes one.txt", "/Users/me/two.txt"];
   await p.attach({ files: [file("notes one.txt")], getData: () => "" }, true);
   check("files copied in the Finder are named where they lie, with no upload",
-    clipboardRequest === "GET /api/clipboard/files" && !uploads.length && p.value.trim() === "'/Users/me/notes one.txt' /Users/me/two.txt", p.value);
+    clipboardRequest === "POST /api/clipboard/files store=false" && !uploads.length && p.value.trim() === "'/Users/me/notes one.txt' /Users/me/two.txt", p.value);
   p.value = "see";
   await p.attach({ files: [], getData: type => (type === "text/uri-list" ? "file:///Users/me/notes%20one.txt" : "") }, false);
   check("so is a dropped file that comes with its path", p.value === "see '/Users/me/notes one.txt' " && p.chips().length === 1, p.value);
@@ -422,7 +422,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   chat.value = "";
   await pasteImage([LOG, PHOTO]);
   check("Chat asks for copies of Finder files and attaches each copy in place of the icon",
-    clipboardRequest === "POST /api/clipboard/files" && chat.value.trim() === `${LOG} ${PHOTO}`
+    clipboardRequest === "POST /api/clipboard/files store=true" && chat.value.trim() === `${LOG} ${PHOTO}`
     && chat.chips().length === 2 && !uploads.length && !toasts.length, [clipboardRequest, chat.value, toasts]);
   chat.value = "";
   await pasteImage(null);

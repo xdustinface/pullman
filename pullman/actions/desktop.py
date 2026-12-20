@@ -40,13 +40,13 @@ def store_upload(name: str, source: BinaryIO, length: int) -> Path:
     return state.store_drop(name, chunks())
 
 
-def clipboard_files(*, store: bool = False) -> list[str]:
+def clipboard_files(*, store: bool = False, include_image: bool = True) -> list[str]:
     """Return original Finder paths, or paths to board copies when store is true.
 
-    A clipboard image always becomes a board upload. With neither files nor
+    When requested, a clipboard image becomes a board upload. With neither files nor
     an image, return an empty list so the caller can use the browser's bytes.
     """
-    files, image = platforms.read_clipboard()
+    files, image = platforms.read_clipboard(include_image=include_image)
     if files:
         if not store:
             return files
@@ -56,6 +56,8 @@ def clipboard_files(*, store: bool = False) -> list[str]:
     if image is None:
         return []
     data, suffix = image
+    if len(data) > MAX_DROP_BYTES:
+        raise ActionError("That image is more than 1 GiB.")
     stamp = time.strftime("%Y-%m-%d-%H%M%S")
     return [str(state.store_drop(f"pasted-{stamp}.{suffix}", [data]))]
 

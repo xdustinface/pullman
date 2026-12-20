@@ -236,7 +236,8 @@ def clipboard_request(method, params):
 check("GET and HEAD cannot request stored Finder copies",
       all(clipboard_request(method, {"store": ["1"]}) == originals for method in ("GET", "HEAD"))
       and not state.DROPS_DIR.exists())
-stored = [state.stored_drop(path) for path in clipboard_request("POST", {})]
+check("ordinary pastes keep Finder paths", clipboard_request("POST", {"store": False}) == originals)
+stored = [state.stored_drop(path) for path in clipboard_request("POST", {"store": True})]
 shot.write_bytes(b"edited")
 check("Chat gets independent copies of every Finder file in order",
       [p.read_bytes() for p in stored] == [b"a file", b"second"])
@@ -256,7 +257,14 @@ with other.open("wb") as large:
 answer.write_text(json.dumps({"files": [str(other)]}))
 check("Finder copies obey the upload size limit",
       "more than" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
-tool("osascript", 'for out; do :; done; printf "png bytes" >"$out.png"; echo "{}"')
+tool("osascript", 'for out; do :; done; case "$out" in */clipboard) printf "png bytes" >"$out.png";; esac; echo "{}"')
+before = set(state.DROPS_DIR.iterdir())
+check("GET and HEAD leave no clipboard image in the drops directory",
+      all(clipboard_request(method, {}) == [] for method in ("GET", "HEAD"))
+      and set(state.DROPS_DIR.iterdir()) == before)
+for store in (False, True):
+    image, = clipboard_request("POST", {"store": store})
+    check(f"paste stores the clipboard image with store={store}", state.stored_drop(image).read_bytes() == b"png bytes")
 check("an image comes back as its bytes and suffix", platforms.read_clipboard() == ([], (b"png bytes", "png")))
 tool("osascript", 'for out; do :; done; : >"$out.png"; echo "{}"')
 check("an empty image is no image", platforms.read_clipboard() == ([], None))
