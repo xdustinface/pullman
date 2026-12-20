@@ -24,7 +24,9 @@ import time
 from pathlib import Path
 
 from pullman import config
-from pullman import platforms
+from pullman import platforms, state
+from pullman.actions import desktop
+from pullman.actions.common import ActionError
 
 WORK = Path(os.environ["WORK"])
 BIN = WORK / "bin"
@@ -216,6 +218,21 @@ check(
     "in one call that reads the pasteboard from JavaScript",
     (WORK / "copied.osa").read_text().startswith("-l JavaScript -e"),
 )
+state.adopt(WORK / "board")
+other = WORK / "notes one.txt"
+other.write_bytes(b"second")
+originals = [str(shot), str(other)]
+answer.write_text(json.dumps({"files": originals}))
+check("ordinary prompts get the original Finder paths", desktop.clipboard_files() == originals)
+stored = [state.stored_drop(path) for path in desktop.clipboard_files(store=True)]
+shot.write_bytes(b"edited")
+check("Chat gets independent copies of every Finder file in order",
+      [p.read_bytes() for p in stored] == [b"a file", b"second"])
+with other.open("wb") as large:
+    large.truncate(desktop.MAX_DROP_BYTES + 1)
+answer.write_text(json.dumps({"files": [str(other)]}))
+check("Finder copies obey the upload size limit",
+      "more than" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
 tool("osascript", 'for out; do :; done; printf "png bytes" >"$out.png"; echo "{}"')
 check("an image comes back as its bytes and suffix", platforms.read_clipboard() == ([], (b"png bytes", "png")))
 tool("osascript", 'for out; do :; done; : >"$out.png"; echo "{}"')

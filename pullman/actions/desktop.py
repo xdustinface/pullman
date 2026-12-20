@@ -3,15 +3,43 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 from .. import platforms, settings, state
 from .common import ActionError, ActionResult
 
+# Uploads stream to disk and are swept after `state.DROP_TTL_SECONDS`.
+MAX_DROP_BYTES = 1024 * 1024 * 1024
+DROP_CHUNK_BYTES = 1024 * 1024
 
-def clipboard_files() -> list[str]:
+
+def store_upload(name: str, source: BinaryIO, length: int) -> Path:
+    """Stream a dropped file or a Finder copy into the board's attachment store."""
+    if length <= 0:
+        raise ActionError("that drop had no file in it")
+    if length > MAX_DROP_BYTES:
+        raise ActionError(
+            f"that file is {length // (1024 * 1024)}MB, "
+            f"more than the {MAX_DROP_BYTES // (1024 * 1024 * 1024)}GB a drop carries"
+        )
+
+    def chunks():
+        left = length
+        while left:
+            chunk = source.read(min(left, DROP_CHUNK_BYTES))
+            if not chunk:
+                raise ActionError("the upload ended early")
+            left -= len(chunk)
+            yield chunk
+
+    return state.store_drop(name, chunks())
+
+
+def clipboard_files(*, store: bool = False) -> list[str]:
     """Returns the file paths on the clipboard, or an empty list when it holds none.
 
     Asked of the system, because for a copied file the browser hands the page
@@ -20,7 +48,20 @@ def clipboard_files() -> list[str]:
     """
     files, image = platforms.read_clipboard()
     if files:
-        return files
+        if not store:
+            return files
+        # Chat can read only board uploads. Copy from the system pasteboard,
+        # never from a path supplied by the page.
+        stored = []
+        for name in files:
+            path = Path(name)
+            try:
+                with path.open("rb") as source:
+                    copy = store_upload(path.name, source, os.fstat(source.fileno()).st_size)
+            except OSError as exc:
+                raise ActionError(f"Could not attach {path.name}: {exc}", 409) from exc
+            stored.append(str(copy))
+        return stored
     if image is None:
         return []
     data, suffix = image

@@ -82,6 +82,7 @@ from .actions.desktop import (
     open_in_editor,
     reveal_path,
     set_clipboard,
+    store_upload,
 )
 from .actions.gate import start_gate
 from .actions.pr_sessions import (
@@ -136,9 +137,6 @@ INPUT_ATTACH_WAIT = 1.0
 MAX_BODY_BYTES = 64 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
 MAX_PASTE_CHARS = 32 * 1024
-# Uploads stream to disk and are swept after `state.DROP_TTL_SECONDS`.
-MAX_DROP_BYTES = 1024 * 1024 * 1024
-DROP_CHUNK_BYTES = 1024 * 1024
 # How often an agent's event stream rereads its log without being woken, and how long it stays
 # silent before it writes a heartbeat, which is how it notices a closed tab.
 AGENT_POLL_SECONDS = 1.0
@@ -2156,24 +2154,7 @@ in <code>{path}</code>.</p></main>
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError as exc:
             raise ActionError("Content-Length is not a number") from exc
-        if length <= 0:
-            raise ActionError("that drop had no file in it")
-        if length > MAX_DROP_BYTES:
-            raise ActionError(
-                f"that file is {length // (1024 * 1024)}MB, "
-                f"more than the {MAX_DROP_BYTES // (1024 * 1024 * 1024)}GB a drop carries"
-            )
-
-        def chunks():
-            left = length
-            while left:
-                chunk = self.rfile.read(min(left, DROP_CHUNK_BYTES))
-                if not chunk:
-                    raise ActionError("the upload ended early")
-                left -= len(chunk)
-                yield chunk
-
-        path = state.store_drop(name, chunks())
+        path = store_upload(name, self.rfile, length)
         self._json(HTTPStatus.OK, {"ok": True, "path": str(path)})
 
     def _term_note(self, payload: dict) -> None:
@@ -2277,10 +2258,11 @@ in <code>{path}</code>.</p></main>
             board.forget_snapshot()
         self._reply(result)
 
-    def _clipboard_files(self, _query: dict) -> None:
+    def _clipboard_files(self, query: dict) -> None:
         # A browser is handed a copied file's icon, not the file, so the paths come
         # from the system pasteboard. Empty for a text clipboard.
-        self._json(HTTPStatus.OK, {"ok": True, "paths": clipboard_files()})
+        paths = clipboard_files(store=query.get("store") == ["1"])
+        self._json(HTTPStatus.OK, {"ok": True, "paths": paths})
 
     def _clipboard(self, payload: dict) -> None:
         self._reply(set_clipboard(payload))

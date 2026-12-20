@@ -923,14 +923,16 @@ async function storeFile(file) {
   }
 }
 
-/* What the system pasteboard says is being pasted, or nothing. Failures are
-   silent and the caller falls back to the bytes it was handed. */
-async function clipboardPaths() {
+/* Chat needs stored copies. If copying fails, the browser's bytes could be a Finder
+   icon, so only fall back to them when the board found nothing on the pasteboard. */
+async function clipboardPaths(store = false) {
   try {
-    const res = await fetch(`${API}clipboard/files`);
-    const body = await res.json().catch(() => ({}));
-    return res.ok && Array.isArray(body.paths) ? body.paths : [];
+    const res = await fetch(`${API}clipboard/files${store ? "?store=1" : ""}`);
+    const body = await res.json();
+    if (!res.ok || !Array.isArray(body.paths)) throw new Error(body.error || "Could not read the clipboard");
+    return body.paths;
   } catch (err) {
+    if (store) throw err;
     return [];
   }
 }
