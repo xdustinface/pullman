@@ -92,6 +92,9 @@ function notePopped(name, open) {
 
 function returnToBoard() {
   cancelRepoSwitch(true);
+  // A view can still be waiting for its first snapshot or workflow, with
+  // nothing on screen for showBoard to close yet.
+  if (!STATE || !shownHash()) navigate("", []);
   if (STATE) showBoard();
 }
 

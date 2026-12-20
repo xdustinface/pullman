@@ -4332,6 +4332,7 @@ location = { href: "" };
   console.log("end", location.href, el("switching").hidden);
   HOST_BOARDS[1].running = false;
   const first = openRepo("slow", "pr=1");
+  location.href = "http://localhost/b/rocket/";
   returnToBoard();
   const again = openRepo("slow", "pr=2");
   openRepo("slow", "pr=3");
@@ -4346,6 +4347,7 @@ location = { href: "" };
   console.log("cancel", stopped, el("switching").hidden);
   stopped = false;
   await openRepo("fast");
+  location.href = "http://localhost/b/rocket/";
   returnToBoard();
   console.log("running cancelled", stopped, el("switching").hidden);
   HOST_BOARDS[1].running = false;
@@ -4533,6 +4535,29 @@ newer #issues true' ]; then
     pass "a late workflow cannot override navigation made after a desktop request"
 else
     fail "late workflow: $OUT"
+fi
+
+OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/#issues' 2>&1
+(async () => {
+  const current = { closest: key => key === "[aria-current]", matches: () => true };
+  const tabs = el("repo-segs");
+  tabs.dispatchEvent({ type: "click", target: current });
+  console.log("before snapshot", location.hash || "clear");
+  pending.state(makeFixture(false));
+  await settle();
+  requestRepoView("pulls");
+  tabs.dispatchEvent({ type: "keydown", key: "Enter", target: current, preventDefault() {} });
+  pending.workflow({});
+  await settle();
+  console.log("after workflow", location.hash || "clear", ISSUES_ON, PULLS_ON);
+})();
+JS
+)
+if [ "$OUT" = 'before snapshot clear
+after workflow clear false false' ]; then
+    pass "clicking or activating the current tab clears a startup view before it opens"
+else
+    fail "return during startup: $OUT"
 fi
 
 section "the system bar: one host's repos, then the machine"
