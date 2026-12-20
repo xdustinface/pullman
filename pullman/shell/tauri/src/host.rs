@@ -104,7 +104,7 @@ pub(crate) async fn pop_out(app: AppHandle, name: String, hash: String) -> Resul
     match app.get_webview_window(&label(&name)) {
         Some(window) => {
             open_view(window.as_ref(), &hash)?;
-            bring_forward(&window.as_ref().window())
+            bring_forward(&window.as_ref().window()).map_err(|e| e.to_string())
         }
         None => build_window(&app, &label(&name), &name, url, true)
             .map(|_| ())
@@ -364,8 +364,7 @@ fn commit_switch(
             window.show()?;
         }
         page.set_focus()?;
-        let _ = window.unminimize();
-        window.set_focus()
+        bring_forward(&window)
     };
     if let Err(err) = present() {
         if let Some(other) = previous {
@@ -448,9 +447,9 @@ fn open_view(page: &Webview, hash: &str) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
-fn bring_forward(window: &Window) -> Result<(), String> {
+fn bring_forward(window: &Window) -> tauri::Result<()> {
     let _ = window.unminimize();
-    window.set_focus().map_err(|e| e.to_string())
+    window.set_focus()
 }
 
 fn label(name: &str) -> String {
