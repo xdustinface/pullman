@@ -759,10 +759,13 @@ class CodexDriver(Emitter):
                     "id": agents.CODEX_PREFIX + slug,
                     "label": agents.codex_label(slug, model.get("displayName") or ""),
                     "default": bool(model.get("isDefault")),
-                    "efforts": [
-                        effort.get("reasoningEffort")
-                        for effort in model.get("supportedReasoningEfforts") or ()
-                    ],
+                    "efforts": efforts.levels(
+                        [
+                            effort.get("reasoningEffort")
+                            for effort in model.get("supportedReasoningEfforts") or ()
+                            if isinstance(effort, dict)
+                        ]
+                    ),
                 }
             )
         return found
