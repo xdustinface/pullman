@@ -307,7 +307,7 @@ fn page_script() -> String {
     );
     #[cfg(target_os = "macos")]
     let script = script + macos::QUIT_HOLD_SCRIPT;
-    script
+    script + "\n" + include_str!("legacy-tabs.js")
 }
 
 /// The page shown in the window in front, which menu actions and the quit hold act on.

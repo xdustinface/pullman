@@ -4358,6 +4358,7 @@ location = { href: "" };
   await openRepo("fast");
   popOut("rocket");
   console.log("other pop", stopped);
+  win.location.href = "about:blank";
   popOut("fast");
   console.log("same pop", stopped, win.location.href);
   win.location.href = "about:blank";
@@ -4472,6 +4473,47 @@ after true' ]; then
     pass "the shell receives numbered picks and cancellation, and a quick switch or failure leaves no splash"
 else
     fail "waiting for a new app page: $OUT"
+fi
+
+# Older pages wait for the host before sending an unnumbered show command.
+OUT=$({
+    cat "$PKG/shell/tauri/src/legacy-tabs.js"
+    cat <<'JS'
+repoPageReady = undefined;
+let finish, ticket = 0;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (command, args) => {
+  if (command === "select_repo") return ++ticket;
+  calls.push([command, args.name, args.hash, args.selection]);
+} } };
+whenRunning = async (name, then) => {
+  await new Promise(resolve => { finish = resolve; });
+  then();
+  return true;
+};
+returnToBoard = () => { OPENING_REPO = null; };
+document.listeners.DOMContentLoaded.forEach(fn => fn());
+(async () => {
+  OPENING_REPO = { name: "slow", hash: "issues" };
+  const slow = whenRunning("slow", () => console.log("late unnumbered switch"));
+  await shellWindows().invoke("select_repo", { name: "fast" });
+  finish();
+  await slow;
+  console.log("legacy", ticket, JSON.stringify(calls));
+  OPENING_REPO = { name: "slow", hash: "pulls" };
+  const back = whenRunning("slow", () => console.log("cancelled switch"));
+  returnToBoard();
+  finish();
+  await back;
+  console.log("back", ticket, calls.length);
+})();
+JS
+} | page_js - --search 'b/rocket/' 2>&1)
+if [ "$OUT" = 'legacy 2 [["show_repo","slow","issues",1]]
+back 4 1' ]; then
+    pass "a legacy page reserves its tab before startup and honours cancellation"
+else
+    fail "legacy tab order: $OUT"
 fi
 
 # Run the real startup script after installing delayed host and board responses.
