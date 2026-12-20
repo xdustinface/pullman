@@ -29,6 +29,7 @@ function render(force) {
   el("runner-count").textContent = running || "";
   el("runnerbtn").title = running ? `App runner · ${running} active` : "App runner";
   if (el("pv-runner")) el("pv-runner").hidden = noRuns;
+  if (BOARD_KEYS_SHOWN) showBoardKeys(true);
   renderRunner();
   renderPRView();
   return true;
