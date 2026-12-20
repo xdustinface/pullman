@@ -299,7 +299,9 @@ def picked_launch(
 ) -> Launch:
     """Returns the launch of a pull request's session on the picks `start_picks` read.
 
-    With `drivers`, a resumed conversation takes what is not picked from `keep_settings`.
+    With `drivers`, a resumed conversation takes what is not picked from `keep_settings`. An empty
+    `effort` is the agent's own level there, as in a running session, and the board's default in a
+    new conversation.
     """
     plan = (pr, spec["kind"], where, spec["fresh"], home, model, cid)
     launch = plan_launch(*plan)
@@ -315,6 +317,8 @@ def picked_launch(
             raise ActionError(str(exc), 400) from exc
     if drivers is not None and not (spec["fresh"] or cid):
         launch = keep_settings(launch, drivers)
+    if effort == "" and launch.resume:
+        effort = efforts.OWN
     # A resumed conversation keeps its own model, mode and effort only while none is picked.
     return replace(
         launch,

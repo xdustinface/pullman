@@ -3331,9 +3331,11 @@ start(board, text="faster", model="haiku")
 if flag(started()[-1]["argv"], "--model") != "haiku" or "--effort" in started()[-1]["argv"]:
     raise SystemExit("a picked model did not win over the one it ran on, or kept a level it lacks: " + repr(started()[-1]["argv"]))
 board.end("rocket-pr-21")
-start(board, text="think less", effort="")
+settings.set_effort("high")
+start(board, text="think less", model="opus", effort="")
 if "--effort" in started()[-1]["argv"]:
-    raise SystemExit("a level put back to the default was kept: " + repr(started()[-1]["argv"]))
+    raise SystemExit("a level put back to the agent default was kept, or became the board default: " + repr(started()[-1]["argv"]))
+settings.set_effort(None)
 board.end("rocket-pr-21")
 def shown():
     saved = launching.saved_conversation("21", "main", WORK)
