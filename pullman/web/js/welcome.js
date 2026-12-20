@@ -93,7 +93,7 @@ function githubScreen() {
   if (g.state === "loading") return head + `<div class="waits">${BUSY}Looking for your login</div>`;
   if (g.state === "ok") {
     return head + `<div class="box"><div class="row">${DONE}<div class="two"><b>Connected as ${esc(g.login)}</b>`
-      + `<small>Through the GitHub CLI on this machine</small></div></div></div>`;
+      + `<small>The GitHub CLI may have access beyond the repositories you choose here.</small></div></div></div>`;
   }
   if (g.state === "missing") {
     return head + `<div class="mid"><p class="note">Pullman talks to GitHub through GitHub's own command line tool, <code>gh</code>.`
@@ -104,7 +104,7 @@ function githubScreen() {
     if (!g.code || !g.url) return head + `<div class="waits">${BUSY}Asking GitHub for a code</div>`;
     const code = [...g.code].map(c => (c === "-" ? `<i class="dash">-</i>` : `<i>${esc(c)}</i>`)).join("");
     return head + `<div class="mid"><div class="code" role="img" aria-label="Code ${esc(g.code)}">${code}</div>`
-      + `<p class="note">GitHub asks for this code, then whether the GitHub CLI may act for you.</p>`
+      + `<p class="note">Enter this code on GitHub. “Existing access” lists permissions you already granted the GitHub CLI. Pullman requests no extra permissions.</p>`
       + `<a class="btn primary big" data-act="copy" data-code="${esc(g.code)}" href="${esc(g.url)}" target="_blank" rel="noreferrer">Copy the code and open GitHub</a>`
       + `<div class="waits">${BUSY}Waiting for GitHub</div><button class="quiet" data-act="github" data-op="cancel">Cancel</button></div>`;
   }
@@ -113,7 +113,7 @@ function githubScreen() {
     return head + `<div class="mid">${failed}<button class="btn big" data-act="github" data-op="refresh">Try again</button></div>`;
   }
   return head + `<div class="mid"><button class="btn primary big" data-act="github" data-op="login">${GITHUB_ICON}Connect GitHub</button>${failed}`
-    + `<p class="note">You log in on github.com. The login stays with GitHub's own tool, and Pullman never sees it.</p></div>`;
+    + `<p class="note">You’ll sign in to the GitHub CLI. Its standard permissions include reading and writing private repositories, reading organization membership and creating gists. Choosing repositories here won’t limit that access.</p></div>`;
 }
 
 function repoRow(r) {
