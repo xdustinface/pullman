@@ -68,7 +68,7 @@ function run(argv) {
   const urls = board.readObjectsForClassesOptions($([$.NSURL]), only);
   const files = [];
   for (let i = 0; urls && i < urls.count; i++) files.push(urls.objectAtIndex(i).path.js);
-  if (files.length) return JSON.stringify({ files });
+  if (files.length || !argv.length) return JSON.stringify({ files });
   const images = [["png", "png"], ["jpeg", "jpg"], ["tiff", "tiff"]];
   for (const [type, suffix] of images) {
     const data = board.dataForType("public." + type);
@@ -371,9 +371,12 @@ def _osascript(
     return out.strip() if out is not None else None
 
 
-def read_clipboard() -> tuple[list[str], tuple[bytes, str] | None]:
+def read_clipboard(
+    *, include_image: bool = True, max_image_bytes: int | None = None
+) -> tuple[list[str], tuple[bytes, str] | None]:
     """The files copied to the macOS pasteboard, else an image on it with its file suffix.
 
+    Omit the image destination for a paths-only lookup so the script never writes an image.
     Answers `([], None)` when it holds neither, or off macOS.
     """
     if not is_darwin():
@@ -382,7 +385,7 @@ def read_clipboard() -> tuple[list[str], tuple[bytes, str] | None]:
         out = _osascript(
             _CLIPBOARD_SCRIPT,
             language="JavaScript",
-            args=[str(Path(tmp) / "clipboard")],
+            args=[str(Path(tmp) / "clipboard")] if include_image else [],
             timeout=_CLIPBOARD_TIMEOUT,
         )
         # A script that failed or timed out may have left half an image behind.
@@ -395,11 +398,13 @@ def read_clipboard() -> tuple[list[str], tuple[bytes, str] | None]:
         if not isinstance(found, dict):
             return [], None
         files = [str(f) for f in found.get("files") or [] if Path(str(f)).is_file()]
-        if files:
+        if files or not include_image:
             return files, None
         image = next((f for f in Path(tmp).iterdir() if f.stat().st_size), None)
         if image is None:
             return [], None
+        if max_image_bytes is not None and image.stat().st_size > max_image_bytes:
+            raise PlatformError("The clipboard image exceeds the upload size limit")
         return [], (image.read_bytes(), image.suffix.lstrip("."))
 
 

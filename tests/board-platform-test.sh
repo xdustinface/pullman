@@ -22,9 +22,12 @@ import os
 import stat
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 from pullman import config
-from pullman import platforms
+from pullman import platforms, server, state
+from pullman.actions import desktop
+from pullman.actions.common import ActionError
 
 WORK = Path(os.environ["WORK"])
 BIN = WORK / "bin"
@@ -216,7 +219,63 @@ check(
     "in one call that reads the pasteboard from JavaScript",
     (WORK / "copied.osa").read_text().startswith("-l JavaScript -e"),
 )
-tool("osascript", 'for out; do :; done; printf "png bytes" >"$out.png"; echo "{}"')
+state.adopt(WORK / "board")
+other = WORK / "notes one.txt"
+other.write_bytes(b"second")
+originals = [str(shot), str(other)]
+answer.write_text(json.dumps({"files": originals}))
+
+def clipboard_request(method, params):
+    handler = object.__new__(server.BoardHandler)
+    handler.command = method
+    reply = {}
+    handler._json = lambda status, body: reply.update(body)
+    handler._clipboard_files(params)
+    return reply["paths"]
+
+
+check("GET and HEAD cannot request stored Finder copies",
+      all(clipboard_request(method, {"store": ["1"]}) == originals for method in ("GET", "HEAD"))
+      and not state.DROPS_DIR.exists())
+check("ordinary pastes keep Finder paths", clipboard_request("POST", {"store": False}) == originals)
+stored = [state.stored_drop(path) for path in clipboard_request("POST", {"store": True})]
+shot.write_bytes(b"edited")
+check("Chat gets independent copies of every Finder file in order",
+      [p.read_bytes() for p in stored] == [b"a file", b"second"])
+empty = WORK / "empty.log"
+empty.touch()
+answer.write_text(json.dumps({"files": [str(shot), str(empty), str(other)]}))
+mixed = [state.stored_drop(path) for path in clipboard_request("POST", {"store": True})]
+check("an empty Finder file keeps its name and position in a mixed paste",
+      mixed[1].name == empty.name and [p.read_bytes() for p in mixed] == [b"edited", b"", b"second"])
+answer.write_text(json.dumps({"files": [str(other)] * (desktop.MAX_CLIPBOARD_FILES + 1)}))
+check("Chat limits the number of files per paste",
+      "at most" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
+answer.write_text(json.dumps({"files": originals}))
+before = set(state.DROPS_DIR.iterdir())
+with other.open("wb") as large:
+    large.truncate(desktop.MAX_DROP_BYTES)
+check("Finder copies share one upload budget per paste",
+      "more than" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
+check("a failed batch removes its earlier copies and leaves previous pastes alone",
+      set(state.DROPS_DIR.iterdir()) == before and all(p.is_file() for p in stored))
+with other.open("wb") as large:
+    large.truncate(desktop.MAX_DROP_BYTES + 1)
+answer.write_text(json.dumps({"files": [str(other)]}))
+check("Finder copies obey the upload size limit",
+      "more than" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
+tool("osascript", 'for out; do :; done; case "$out" in */clipboard) printf "png bytes" >"$out.png";; esac; echo "{}"')
+before = set(state.DROPS_DIR.iterdir())
+check("GET and HEAD leave no clipboard image in the drops directory",
+      all(clipboard_request(method, {}) == [] for method in ("GET", "HEAD"))
+      and set(state.DROPS_DIR.iterdir()) == before)
+with patch.object(desktop, "MAX_DROP_BYTES", 8), patch.object(Path, "read_bytes") as read:
+    check("the board rejects oversized images before reading their bytes",
+          "size limit" in (raises(lambda: clipboard_request("POST", {"store": True}), ActionError) or "")
+          and not read.called)
+for store in (False, True):
+    image, = clipboard_request("POST", {"store": store})
+    check(f"paste stores the clipboard image with store={store}", state.stored_drop(image).read_bytes() == b"png bytes")
 check("an image comes back as its bytes and suffix", platforms.read_clipboard() == ([], (b"png bytes", "png")))
 tool("osascript", 'for out; do :; done; : >"$out.png"; echo "{}"')
 check("an empty image is no image", platforms.read_clipboard() == ([], None))

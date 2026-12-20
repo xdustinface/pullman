@@ -3,29 +3,94 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 from .. import platforms, settings, state
 from .common import ActionError, ActionResult
 
+# Uploads stream to disk and are swept after `state.DROP_TTL_SECONDS`.
+MAX_DROP_BYTES = 1024 * 1024 * 1024
+MAX_CLIPBOARD_FILES = 32
+DROP_CHUNK_BYTES = 1024 * 1024
 
-def clipboard_files() -> list[str]:
-    """Returns the file paths on the clipboard, or an empty list when it holds none.
 
-    Asked of the system, because for a copied file the browser hands the page
-    the file's icon instead of its contents. On an empty answer the caller uses
-    the bytes the page holds.
+def store_upload(name: str, source: BinaryIO, length: int) -> Path:
+    """Stream a dropped file or a Finder copy into the board's attachment store."""
+    if length <= 0:
+        raise ActionError("that drop had no file in it")
+    if length > MAX_DROP_BYTES:
+        raise ActionError(
+            f"that file is {length // (1024 * 1024)}MB, "
+            f"more than the {MAX_DROP_BYTES // (1024 * 1024 * 1024)}GB a drop carries"
+        )
+
+    def chunks():
+        left = length
+        while left:
+            chunk = source.read(min(left, DROP_CHUNK_BYTES))
+            if not chunk:
+                raise ActionError("the upload ended early")
+            left -= len(chunk)
+            yield chunk
+
+    return state.store_drop(name, chunks())
+
+
+def clipboard_files(*, store: bool = False, include_image: bool = True) -> list[str]:
+    """Return original Finder paths, or paths to board copies when store is true.
+
+    When requested, a clipboard image becomes a board upload. With neither files nor
+    an image, return an empty list so the caller can use the browser's bytes.
     """
-    files, image = platforms.read_clipboard()
+    try:
+        files, image = platforms.read_clipboard(
+            include_image=include_image, max_image_bytes=MAX_DROP_BYTES
+        )
+    except platforms.PlatformError as exc:
+        raise ActionError(str(exc)) from exc
     if files:
-        return files
+        if not store:
+            return files
+        # Chat attachments must be board uploads. Copy from the system pasteboard,
+        # never from a path supplied by the page.
+        return _store_clipboard_files(files)
     if image is None:
         return []
     data, suffix = image
     stamp = time.strftime("%Y-%m-%d-%H%M%S")
     return [str(state.store_drop(f"pasted-{stamp}.{suffix}", [data]))]
+
+
+def _store_clipboard_files(files: list[str]) -> list[str]:
+    """Keep the batch only when every copy succeeds. Each drop has its own directory."""
+    if len(files) > MAX_CLIPBOARD_FILES:
+        raise ActionError(f"Paste at most {MAX_CLIPBOARD_FILES} files at a time")
+    remaining = MAX_DROP_BYTES
+    stored = []
+    with contextlib.ExitStack() as rollback:
+        for name in files:
+            path = Path(name)
+            try:
+                with path.open("rb") as source:
+                    size = os.fstat(source.fileno()).st_size
+                    if size > remaining:
+                        raise ActionError("That paste is more than 1 GiB. Paste fewer files.")
+                    # An empty Finder file has a name and is still an attachment.
+                    if size == 0:
+                        copy = state.store_drop(path.name, [])
+                    else:
+                        copy = store_upload(path.name, source, size)
+                    rollback.callback(shutil.rmtree, copy.parent, ignore_errors=True)
+                    remaining -= size
+            except OSError as exc:
+                raise ActionError(f"Could not attach {path.name}: {exc}", 409) from exc
+            stored.append(str(copy))
+        rollback.pop_all()
+    return stored
 
 
 def set_clipboard(payload: dict) -> ActionResult:

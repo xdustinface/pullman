@@ -168,7 +168,12 @@ const newField = () => { shown = null; const f = new PromptField(); f.connectedC
 // --- the board ----------------------------------------------------------------
 let toasts = [], uploads = [], copied = [];
 toast = msg => { toasts.push(msg); };
-clipboardPaths = async () => copied;
+let clipboardRequest = "";
+fetch = async (url, options) => {
+  clipboardRequest = `${options.method} ${url} store=${JSON.parse(options.body).store}`;
+  return copied === null ? { ok: false, json: async () => ({ error: "too large" }) }
+    : { ok: true, json: async () => ({ paths: copied }) };
+};
 XMLHttpRequest = class {
   constructor() { this.upload = {}; }
   open() {}
@@ -381,7 +386,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   copied = ["/Users/me/notes one.txt", "/Users/me/two.txt"];
   await p.attach({ files: [file("notes one.txt")], getData: () => "" }, true);
   check("files copied in the Finder are named where they lie, with no upload",
-    !uploads.length && p.value.trim() === "'/Users/me/notes one.txt' /Users/me/two.txt", p.value);
+    clipboardRequest === "POST /api/clipboard/files store=false" && !uploads.length && p.value.trim() === "'/Users/me/notes one.txt' /Users/me/two.txt", p.value);
   p.value = "see";
   await p.attach({ files: [], getData: type => (type === "text/uri-list" ? "file:///Users/me/notes%20one.txt" : "") }, false);
   check("so is a dropped file that comes with its path", p.value === "see '/Users/me/notes one.txt' " && p.chips().length === 1, p.value);
@@ -399,6 +404,44 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
     ways.every(put => chipsIn(true, put) === `true,${LOG}`), ways.map(put => chipsIn(true, put)));
   check("and any other field draws both as chips",
     ways.every(put => chipsIn(false, put) === `true,${LOCAL},${LOG}`), ways.map(put => chipsIn(false, put)));
+
+  uploads = [];
+  const chat = newField();
+  chat.toggleAttribute("data-upload-only", true);
+  const pasteImage = async paths => {
+    copied = paths;
+    toasts = [];
+    chat.dispatchEvent({ type: "paste", clipboardData: { files: [file("image.png")], getData: () => "" },
+      preventDefault() { this.defaultPrevented = true; }, stopPropagation() {} });
+    await turn();
+  };
+  await pasteImage([SHOT]);
+  check("Chat attaches a screenshot the board already stored without uploading it again",
+    states(chat) === "landed" && chat.chips()[0].dataset.file === SHOT && chat.value.trim() === SHOT
+    && !uploads.length && !toasts.length, [chat.value, toasts]);
+  chat.value = "";
+  await pasteImage([LOG, PHOTO]);
+  check("Chat asks for copies of Finder files and attaches each copy in place of the icon",
+    clipboardRequest === "POST /api/clipboard/files store=true" && chat.value.trim() === `${LOG} ${PHOTO}`
+    && chat.chips().length === 2 && !uploads.length && !toasts.length, [clipboardRequest, chat.value, toasts]);
+  chat.value = "";
+  await pasteImage(null);
+  check("a failed copy reports the error without uploading the icon",
+    !chat.chips().length && !uploads.length && toasts[0] === "too large", [chat.value, toasts]);
+
+  chat.value = "";
+  const namedDrop = { getData: type => type === "text/uri-list" ? "file:///Users/me/drive.log" : "" };
+  const dragged = file("drive.log");
+  const pending = chat.attach({ ...namedDrop, files: [dragged] }, false);
+  check("Chat uploads the dragged file even when its local path is also present",
+    uploads.length === 1 && uploads[0].file === dragged);
+  uploads[0]?.answer(200, { path: LOG });
+  await pending;
+  check("the dropped file lands as a Chat attachment", chat.chips()[0]?.dataset.file === LOG, chat.value);
+  chat.value = "";
+  await chat.attach(namedDrop, false);
+  check("a drag carrying only a file URL inserts its path as text",
+    chat.value.trim() === "/Users/me/drive.log" && !chat.chips().length, chat.value);
 
   // --- the popup ---
   check("the popup shows a log's last lines with its errors marked",

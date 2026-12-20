@@ -503,15 +503,13 @@ class PromptField extends HTMLElement {
   /* Takes the files of a drop or a paste. Each shows at once, at the caret, and then goes to
      the board. */
   async attach(dt, pasted) {
-    // A restricted chat can only read uploads. A local Finder path grants it no access.
+    // Chat attachments must be board uploads. A Finder path alone stays text.
     const uploads = this.hasAttribute("data-upload-only");
     const named = uriListPaths(dt);
-    if (uploads && named.length && !dt.files?.length) {
-      toast("Use the paperclip to attach this file to Chat", null, true);
-      return;
-    }
-    if (!uploads && named.length) {
-      named.forEach(noteAttached);
+    // Prefer the bytes for Chat. A drag with just a URL can still insert the path
+    // as text, without granting access to a local file.
+    if (named.length && (!uploads || !dt.files?.length)) {
+      if (!uploads) named.forEach(noteAttached);
       insertAtCaret(this, named.map(shellQuote).join(" ") + " ");
       return;
     }
@@ -524,16 +522,17 @@ class PromptField extends HTMLElement {
     if (!ids.length) { toast("that drop had no file in it", null, true); return; }
     const at = this.selectionStart, apart = at && !/\s/.test(this.value[at - 1]) ? " " : "";
     this.insertHTML(apart + ids.map(id => chipHTML("", "", id)).join(" ") + " ");
-    // A copied file reaches the page as its icon, so the board is asked what was copied.
-    const copied = pasted ? await clipboardPaths() : [];
-    if (uploads && copied.length) {
-      // Finder sometimes sends just the icon. Never pass the icon off as the file.
-      this.release();
-      this.landCopied(ids, []);
-      toast("Drop the file or use the paperclip to attach it to Chat", null, true);
-      return;
+    if (pasted) {
+      try {
+        const copied = await clipboardPaths(uploads);
+        if (copied.length) { this.landCopied(ids, copied); return; }
+      } catch (err) {
+        this.release();
+        this.landCopied(ids, []);
+        toast(err.message, null, true);
+        return;
+      }
     }
-    if (copied.length) { this.landCopied(ids, copied); return; }
     for (const id of ids) if (CHIPS.get(id).state === "sending") await sendChip(id);
   }
 
