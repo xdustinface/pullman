@@ -867,8 +867,7 @@ button { font: inherit; color: inherit; }
 .repotabs .seg.dropa::after { right: -2px; }
 .repotabs .seg:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .repotabs .seg .org { font-weight: 400; color: var(--faint); }
-/* Only the bar can bold the selected name without resizing New task. */
-.sysbar .repotabs .seg[aria-selected="true"] .nm { font-weight: 600; }
+.repotabs .seg[aria-selected="true"] .nm { font-weight: 600; }
 .repotabs .seg.stopped .nm { color: var(--faint); }
 .repotabs .seg .c { box-sizing: border-box; min-width: 18px; padding: 0 6px; text-align: center; border-radius: 999px;
   font: 600 11px/18px var(--ui); }
@@ -2610,6 +2609,9 @@ div.agworkh:hover { background: none; }
 /* Under a host, the repo a new prompt goes to: the bar's tabs on a strip of their own. */
 .composetabs { flex-wrap: wrap; margin: 0 -18px; padding: 6px 10px; background: var(--surf2);
   border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+/* Reserve each name's bold width so changing the selection cannot resize the dialog. */
+.composetabs .nm { display: inline-block; }
+.composetabs .nm::before { content: attr(data-name); display: block; height: 0; visibility: hidden; font-weight: 600; }
 .bucket .list { overflow: auto; min-height: 0; padding: 8px 11px 12px; }
 .bucket.stale { background: color-mix(in srgb, var(--canvas) 55%, transparent); }
 .card { padding: 9px 11px; margin-bottom: 7px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surf2); }
