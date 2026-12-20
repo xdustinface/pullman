@@ -228,6 +228,28 @@ The desktop app can run the host for you, in a window of its own. See [One app f
 
 ## The desktop app
 
+Open [Releases](https://github.com/xdustinface/pullman/releases) and choose the latest stable version or **Nightly** for experimental changes. The downloads bundle Python. Install Git and the [GitHub CLI](https://cli.github.com/) to connect a repository. Agent tools and zmx are separate installs.
+
+- **macOS 13+ on Apple silicon** — Open `Pullman-macOS-arm64.dmg`, drag the app to Applications, then launch it from there.
+- **Linux x86-64** — Save `Pullman-linux-x86_64.AppImage` in a writable folder, run `chmod +x Pullman-linux-x86_64.AppImage` there and open the file. AppImages need FUSE support.
+
+On a new machine the app opens guided setup. Choose trusted repositories and check their configuration before opening them. Reopen the app to see the multi-repo host. Existing installations open the host directly.
+
+Downloaded apps check GitHub for a newer version on the same channel at launch, about every 15 minutes and after a sleep gap. **Later** skips that version until you reopen the app. **Update and restart** downloads and verifies the signed update before restarting. Running host boards can outlive the app and keep their previous code until they restart. Stable and Nightly share board state. Quit one before opening the other.
+
+### Reclaim disk space after updates
+
+Pullman keeps a copy of the board for every version you run so older boards can keep working. Each channel shares one Python copy across builds until the bundled interpreter changes. These copies accumulate, especially if you update Nightly often.
+
+To reclaim the space, quit both apps and stop all running boards first. Then delete only the channel's `runtime` folder. Pullman recreates what it needs on the next launch.
+
+- **macOS** — `~/Library/Application Support/dev.pullman.host/runtime`
+- **Linux** — `$XDG_DATA_HOME/dev.pullman.host/runtime`, usually `~/.local/share/dev.pullman.host/runtime`
+
+For Nightly, replace `dev.pullman.host` with `dev.pullman.nightly`.
+
+### Build a local app from source
+
 On macOS and Linux, Pullman can wrap a board in a small native window, one app per project. It is built with Tauri, so it needs Rust and the Tauri CLI (`cargo install tauri-cli --version '^2' --locked`). On macOS it also needs the Xcode command line tools (`xcode-select --install`), and on Linux the WebKitGTK 4.1 development packages. `pullman doctor` says whether this machine can build it, and what is missing if not.
 
 Build it from inside the project's checkout:

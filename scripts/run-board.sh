@@ -39,7 +39,7 @@ fi
 
 LANE=${PULLMAN_RUN_LANE:-$PLATFORM}
 RUN_DIR=$PULLMAN_RUN_DIR
-PY=${PULLMAN_RUN_PYTHON:-python3}
+PY=("${PULLMAN_RUN_PYTHON:-python3}" -I)
 # The Pullman that asks the board to restart: the clone this runner belongs to.
 CODE=$(cd "${PULLMAN_RUN_HOME:-$(dirname "$0")}/.." && pwd)
 ROOT=$(cd "$(git rev-parse --show-toplevel)" && pwd -P) || exit 2
@@ -69,15 +69,15 @@ fail() {
 	# another commit. No run is live to put it back, so this one does.
 	if [ "$(board_home)" = "$TREE" ]; then
 		echo "run-board: putting the board back on its launch code"
-		"$PY" "$CODE" restart 2>&1
+		"${PY[@]}" "$CODE" restart 2>&1
 	fi
 	exit 1
 }
 
 # Prints the folder of the Pullman code the board runs. Fails while no board serves.
 board_home() {
-	"$PY" "$CODE" locate --json 2>/dev/null |
-		"$PY" -c 'import json, sys; print(json.load(sys.stdin).get("home", ""))' 2>/dev/null
+	"${PY[@]}" "$CODE" locate --json 2>/dev/null |
+		"${PY[@]}" -c 'import json, sys; print(json.load(sys.stdin).get("home", ""))' 2>/dev/null
 }
 
 # Prints the board's home, waiting out a restart that holds no lock for a moment.
@@ -111,7 +111,7 @@ stopped() {
 	home=$(await_home) || home=""
 	if [ "$home" = "$TREE" ]; then
 		echo "run-board: putting the board back on its launch code"
-		"$PY" "$CODE" restart 2>&1
+		"${PY[@]}" "$CODE" restart 2>&1
 	fi
 	status stopped "stopped from the board"
 	exit 0
@@ -148,7 +148,7 @@ fi
 status installing "restarting the board on ${SHA:0:12}"
 # A stop signals the whole group. The client ignores it, so `stopped` runs only
 # once the restart has landed and can put the board back.
-if ! said=$(trap '' TERM INT; "$PY" "$CODE" restart --from "$TREE" 2>&1); then
+if ! said=$(trap '' TERM INT; "${PY[@]}" "$CODE" restart --from "$TREE" 2>&1); then
 	echo "$said"
 	fail "$(printf '%s\n' "$said" | tail -n 1 | sed 's/^pullman: //')"
 fi
