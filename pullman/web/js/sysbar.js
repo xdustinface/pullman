@@ -95,6 +95,22 @@ function returnToBoard() {
   if (STATE) showBoard();
 }
 
+// The desktop shell prepares a first visit beside the visible page. Wait until
+// both the tabs and the board are drawn, including the first workflow answer.
+let FIRST_WORKFLOW_SETTLED = false;
+FIRST_WORKFLOW.then(() => { FIRST_WORKFLOW_SETTLED = true; });
+let REPO_PAINT_STARTED = null, REPO_PAINTED = false;
+function repoPageReady() {
+  if (!HOST_BOARDS.length || !el("boot").hidden || !FIRST_WORKFLOW_SETTLED) return false;
+  // Give WebKit a frame to paint the completed layout. An offscreen view can
+  // suspend animation frames, so don't hold it there waiting for one.
+  if (REPO_PAINT_STARTED === null) {
+    REPO_PAINT_STARTED = performance.now();
+    requestAnimationFrame(() => requestAnimationFrame(() => { REPO_PAINTED = true; }));
+  }
+  return REPO_PAINTED || performance.now() - REPO_PAINT_STARTED >= 120;
+}
+
 function startSysbar() {
   if (!FIXTURE) document.addEventListener("visibilitychange", pageShownOrHidden);
   if (!HOSTED) return;
@@ -104,6 +120,8 @@ function startSysbar() {
     el("deck").classList.add("starting");
     el("deck").hidden = false;
   }
+  // A browser can restore the page just as it was when navigation began.
+  window.addEventListener("pageshow", ev => { if (ev.persisted) cancelRepoSwitch(); });
   // Settings are the machine's, so the gear sits at the end of the repo tabs, above every repo.
   el("sysbar").append(el("ident-meta"), el("link"), el("settingsbtn"));
   if (PINNED) {
@@ -218,9 +236,9 @@ async function readAccounts() {
   renderSettings();
 }
 
-/* Reads the host's repos and the other repos' answers. Only a page on screen reads them. */
+/* Even an offscreen first visit needs its tabs. Only a visible page polls other boards. */
 async function readBoards() {
-  if (document.hidden) return;
+  if (document.hidden && (HOST_BOARDS.length || !window.__pullmanPrepareRepo)) return;
   if (FIXTURE) {
     HOST_BOARDS = FIXTURE_STATE ? FIXTURE_STATE.host_boards : [];
   } else {
@@ -231,13 +249,14 @@ async function readBoards() {
     } catch { return; }
   }
   // Let a first visit use the other tabs without waiting on every repo's snapshot.
+  if (el("boot").classList.contains("opening")) drawSysbar();
   if (!STATE && el("deck").classList.contains("starting")) {
-    drawSysbar();
     const here = HOST_BOARDS.find(b => b.name === HOSTED.name);
     const label = el("boot").querySelector("p");
     const slug = here && repoSlug(here);
     if (slug && label) label.textContent = `Opening ${slug}`;
   }
+  if (document.hidden) return;
   // A hidden repo is not read at all, so its asks leave Needs you and the counts with it.
   const others = HOST_BOARDS.filter(b => b.running && !b.hidden && b.name !== HOSTED.name).map(b => b.name);
   for (const name of REPO_READS.keys()) if (!others.includes(name)) REPO_READS.delete(name);
@@ -684,7 +703,7 @@ async function whenRunning(name, then) {
     drawSysbar();
   }
   if (!await STARTING.get(name)) return false;
-  then();
+  if (then) then();
   return true;
 }
 
@@ -716,41 +735,59 @@ function cancelRepoSwitch() {
   el("switching").hidden = true;
 }
 
-/* Shows repo `name`, on the view `hash` names when given. A stopped one is started first,
-   so the bar stays on screen until its board answers, in every window. */
-function openRepo(name, hash = "") {
+/* Keep one fan up from starting a stopped board through loading its page. A kept
+   page switches immediately, before the delayed fan can appear. */
+function showRepoWait(choice) {
+  if (OPENING_REPO !== choice || PINNED || poppedRepos().has(choice.name)) return;
+  const box = el("switching");
+  if (!box.hidden) return;
+  const board = HOST_BOARDS.find(b => b.name === choice.name);
+  drawLaunch(box, (board && repoSlug(board)) || choice.name);
+  box.hidden = false;
+}
+
+/* The current page owns the choice until the destination is ready. A slow first
+   visit must not take the window back from a later click, including the current tab. */
+async function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
-  // The start on its way takes the last view asked for.
   if (OPENING_REPO && OPENING_REPO.name === name) { if (hash) OPENING_REPO.hash = hash; return; }
   cancelRepoSwitch();
   if (!PINNED && POPPING.has(name)) { popOut(name, hash); return; }
-  if (!FIXTURE && board && !board.running) {
-    const choice = { name, hash };
-    OPENING_REPO = choice;
-    if (!PINNED && !poppedRepos().has(name)) {
-      const box = el("switching");
-      drawLaunch(box, repoSlug(board) || name);
-      box.hidden = false;
+  const choice = { name, hash };
+  OPENING_REPO = choice;
+  let timer;
+  try {
+    if (!FIXTURE && board && !board.running) {
+      showRepoWait(choice);
+      if (!await whenRunning(name) || OPENING_REPO !== choice) return;
     }
-    return whenRunning(name, () => {
-      if (OPENING_REPO !== choice) return;
-      cancelRepoSwitch();
-      openRepo(name, choice.hash);
-    }).finally(() => { if (OPENING_REPO === choice) cancelRepoSwitch(); });
+    if (!PINNED && poppedRepos().has(name)) { popOut(name, choice.hash); return; }
+    const shell = shellWindows();
+    if (shell) {
+      timer = setTimeout(() => showRepoWait(choice), 150);
+      // An older shell only knows show_repo and loads the page itself.
+      if (window.__pullmanPrepareRepo) await shell.invoke("prepare_repo", { name });
+      if (OPENING_REPO === choice) await shell.invoke("show_repo", { name, hash: choice.hash });
+      return;
+    }
+    const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${choice.hash && `#${choice.hash}`}`);
+    if (PINNED) {
+      // The main window shows it, so this one keeps its own repo.
+      const main = window.opener && !window.opener.closed ? window.opener : null;
+      if (main) { main.location.href = url(windowNeedsScope(main)); main.focus(); } else window.open(url("this"), "_blank");
+      return;
+    }
+    handOff(name);
+    keepView();
+    location.href = url(NEEDS_SCOPE);
+    // Keep the cover through navigation, without leaving a pending choice.
+    OPENING_REPO = null;
+  } catch (err) {
+    if (OPENING_REPO === choice) toast(`${name} could not be opened: ${err}`, null, true);
+  } finally {
+    clearTimeout(timer);
+    if (OPENING_REPO === choice) cancelRepoSwitch();
   }
-  const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${hash && `#${hash}`}`);
-  if (!PINNED && poppedRepos().has(name)) { popOut(name, hash); return; }
-  // The app keeps each repo's page loaded in the main window, and shows the one asked for.
-  if (shellWindows()) { shellWindows().invoke("show_repo", { name, hash }).catch(() => {}); return; }
-  if (PINNED) {
-    // The main window shows it, so this one keeps its own repo.
-    const main = window.opener && !window.opener.closed ? window.opener : null;
-    if (main) { main.location.href = url(windowNeedsScope(main)); main.focus(); } else window.open(url("this"), "_blank");
-    return;
-  }
-  handOff(name);
-  keepView();
-  location.href = url(NEEDS_SCOPE);
 }
 
 /* What Needs you lists in window `win`, or `this` when it left the host and cannot be read. */

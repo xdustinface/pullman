@@ -302,7 +302,9 @@ fn page_script() -> String {
     } else {
         format!("'{os}'")
     };
-    let script = format!("document.documentElement.classList.add({classes});\n");
+    let script = format!(
+        "document.documentElement.classList.add({classes});\nwindow.__pullmanPrepareRepo = true;\n"
+    );
     #[cfg(target_os = "macos")]
     let script = script + macos::QUIT_HOLD_SCRIPT;
     script
@@ -397,14 +399,17 @@ pub(crate) fn build_window<M: Manager<Wry>>(
     Ok(window)
 }
 
-/// Adds page `label` on `url` to `window`, in front, filling the window and following its size.
+/// Load beside the visible area at the final size. Hiding a new webview outright can
+/// suspend its first paint and the reads the board makes only while visible.
 pub(crate) fn add_page(window: &Window, label: &str, url: Url) -> tauri::Result<Webview> {
     let page = page_handlers!(
         WebviewBuilder::from_config(&page_config(label, url)),
         window.app_handle()
     )
+    .focused(false)
     .auto_resize();
-    window.add_child(page, PhysicalPosition::new(0, 0), window.inner_size()?)
+    let size = window.inner_size()?;
+    window.add_child(page, PhysicalPosition::new(size.width as i32, 0), size)
 }
 
 /// Routes `SIGTERM` and `SIGINT` through the normal quit, whose default action
@@ -456,6 +461,7 @@ fn main() {
         .manage(host::Pages::default())
         .invoke_handler(tauri::generate_handler![
             host::pop_out,
+            host::prepare_repo,
             host::show_repo,
             host::popped_repos
         ]);

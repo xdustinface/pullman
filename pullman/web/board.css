@@ -2901,10 +2901,9 @@ div.agworkh:hover { background: none; }
   --back: var(--logo-back); --glyph: var(--logo-glyph); }
 .boot .fan i { box-shadow: var(--logo-shadow); }
 .boot strong { margin-top: 6px; color: var(--ink); font: 680 clamp(42px, 6vw, 60px)/1.1 var(--disp); letter-spacing: -.055em; }
-.boot.opening { background: var(--bg); }
+.boot.opening { top: var(--repo-bar-h); background: var(--bg); }
 .boot.opening .fan { font-size: 83px; }
 .boot.opening p { margin: 10px 0 0; font-size: 15px; color: var(--ink2); overflow-wrap: anywhere; }
-.deck.hosted > .boot, body:has(.deck.hosted:not([hidden])) > .boot.opening { top: var(--repo-bar-h); }
 .deck.starting > :not(.sysbar, .boot, #repo-menu), .deck.starting #settingsbtn { display: none; }
 
 /* Anchored to the visual viewport, because a magnified view scrolls the band, and
