@@ -122,7 +122,7 @@ if "-m gpt-6-sol -c model_reasoning_effort=max" not in line:
 same([claude("claude-opus-4-8", level).partition("--effort ")[2] for level in ("max", None, "x; rm")], ["max", "", ""], "a Claude model that is not listed")
 settings.set_effort(None)
 flags = lambda text: [flag in " " + text for flag in (" -m ", "reasoning_effort")]
-unnamed = "model = \"openai/gpt-oss-120b\"\n"
+unnamed = "model = \"x; rm\"\n"
 for config, want in (("", "-m gpt-6-luna"), ("model = \"gpt-6-terra\"\n", "-m gpt-6-terra"),
         (unnamed + "model_reasoning_effort = \"high\"\n", "-c model_reasoning_effort=high"),
         (unnamed + "model_reasoning_effort = \"x; rm\"\n", ""), (unnamed, "")):
@@ -132,6 +132,7 @@ for config, want in (("", "-m gpt-6-luna"), ("model = \"gpt-6-terra\"\n", "-m gp
         raise SystemExit("the default level is not asked for with " + repr(config) + ": " + line)
 same(" -m " in launching._codex_launch(resume="x"), False, "a resumed thread keeps its own model")
 (agents.CODEX_HOME / "models_cache.json").write_text("not json")
+        ("model = \"openai/gpt-oss-120b\"\n", "-m openai/gpt-oss-120b"),
 agents.forget()
 same([efforts.listed("codex"), picks("codex:gpt-6-luna", "max")[1]], [None, "max"], "an unreadable catalog")
 print("ok")'

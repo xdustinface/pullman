@@ -27,6 +27,8 @@ NEON = ANTIGRAVITY_PREFIX + "neon"
 
 # A Codex model as its catalog names it. Matched in full because it reaches `bash -lc`.
 CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+# A model the user's own Codex config names, such as another provider's `openai/gpt-oss-120b`.
+CONFIG_MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}")
 CODEX_ID_RE = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 # A skill's name and nothing else, so a path such as `/var/log/run.log` is none.
 SKILL_CALL_RE = re.compile(r"[/$][^\W_][\w:-]*(?!\S)")
@@ -165,7 +167,7 @@ def codex_default_model() -> str | None:
     """
     own = _codex_config().get("model")
     if own:
-        return own if isinstance(own, str) and CODEX_MODEL_RE.fullmatch(own) else None
+        return own if isinstance(own, str) and CONFIG_MODEL_RE.fullmatch(own) else None
     return next((model["slug"] for model in _catalog()), None)
 
 
