@@ -31,12 +31,12 @@ def levels(value: object) -> list[str]:
 
 
 def offered() -> dict[str, list[str]]:
-    """Returns the levels of every model that has some, by the board's name for the model.
+    """Returns the levels of every model its agent lists, by the board's name for the model.
 
-    The empty name is Claude's own default model, and `codex` is Codex's. Claude's models are
-    missing until it has answered once on this board.
+    The list is empty for a model without levels. The empty name is Claude's own default model,
+    and `codex` is Codex's. Claude's models are missing until it has answered once on this board.
     """
-    return {name: kept for name, value in _answers().items() if (kept := levels(value))}
+    return {name: levels(value) for name, value in _answers().items()}
 
 
 def listed(model: str | None) -> list[str] | None:

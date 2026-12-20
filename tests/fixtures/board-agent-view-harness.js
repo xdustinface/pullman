@@ -2041,6 +2041,15 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await agentSwitchModel("m2");
   check("a model that takes the level keeps it", JSON.stringify(sent.splice(0)) === '[{"command":"set_model","model":"m2"}]'
     && el("agv-effort").value === "low", [sent, el("agv-effort").value]);
+  said.length = 0;
+  await agentSwitchModel("m3");
+  check("a model that is not listed keeps the level", JSON.stringify(sent.splice(0)) === '[{"command":"set_model","model":"m3"}]'
+    && AGENT_VIEW.effort === "low" && !said.length, [sent, AGENT_VIEW.effort, said]);
+  STATE.settings.efforts.m3 = [];
+  await agentSwitchModel("m3");
+  check("a model listed without levels drops it",
+    JSON.stringify(sent.splice(0)) === '[{"command":"set_model","model":"m3"},{"command":"set_effort","effort":null}]'
+      && AGENT_VIEW.effort === "" && said.length === 1, [sent, AGENT_VIEW.effort, said]);
   toast = realToast;
   STATE.settings = settings;
   const box = el("agv-in");
@@ -2340,6 +2349,12 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentAct("send");
   await settled();
   check("the newest kind is the one brought back, with no effort nobody picked", started.action === "reopen-converge" && !("effort" in started), started);
+  agentAct("model", { value: "fable" });
+  box.value = "go on";
+  agentAct("send");
+  await settled();
+  check("a model that is not listed keeps the effort it ran at", started.model === "fable" && !("effort" in started)
+    && AGENT_VIEW.effort === "high", [started, AGENT_VIEW.effort]);
   agentAct("model", { value: "haiku" });
   box.value = "go on";
   agentAct("send");

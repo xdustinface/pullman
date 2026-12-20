@@ -1678,9 +1678,17 @@ function agentHostTakes(v, command) {
   return !Array.isArray(commands) || commands.includes(command);
 }
 
+/* The session's model as the effort lists name it. */
+const agentModelKey = v => v.model || (v.agent === "claude" ? "" : v.agent);
+
 /* The effort levels the session's model takes, or none when its host cannot switch them. */
 function agentEfforts(v) {
-  return agentHostTakes(v, "set_effort") ? modelEfforts(v.model || (v.agent === "claude" ? "" : v.agent)) : [];
+  return agentHostTakes(v, "set_effort") ? modelEfforts(agentModelKey(v)) : [];
+}
+
+/* Whether the session has an effort level that its model lacks and its host can clear. */
+function agentLacksEffort(v) {
+  return !!v.effort && agentHostTakes(v, "set_effort") && modelLacksEffort(agentModelKey(v), v.effort);
 }
 
 /* Offers the levels of the session's model, or those a session not started yet could start at. */
@@ -2286,10 +2294,9 @@ async function agentSwitchModel(model) {
   const v = AGENT_VIEW;
   await agentSwitch("model", model, { command: "set_model", model });
   if (AGENT_VIEW !== v) return;
-  const level = v.effort, levels = agentEfforts(v);
   agentRenderEffort(v);
-  if (!level || levels.includes(level) || !agentHostTakes(v, "set_effort")) return;
-  toast(noEffortText((v.models.find(([id]) => id === (v.model || "")) || [])[1], level));
+  if (!agentLacksEffort(v)) return;
+  toast(noEffortText((v.models.find(([id]) => id === (v.model || "")) || [])[1], v.effort));
   await agentSwitch("effort", "", { command: "set_effort", effort: null });
 }
 

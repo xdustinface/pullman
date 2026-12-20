@@ -218,7 +218,7 @@ function restAct(act, data, v) {
   else if (act === "model" && rest.age != null) {
     v.model = data.value;
     if (data.value) rest.picks.model = data.value; else delete rest.picks.model;
-    if (v.effort && !agentEfforts(v).includes(v.effort)) {
+    if (agentLacksEffort(v)) {
       toast(noEffortText(modelName(data.value), v.effort));
       v.effort = rest.picks.effort = "";
     }

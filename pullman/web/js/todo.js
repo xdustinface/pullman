@@ -34,6 +34,13 @@ function modelEfforts(id, state = STATE) {
   return ((state && state.settings && state.settings.efforts) || {})[id || ""] || [];
 }
 
+/* Whether model `id` is listed without the effort `level`. False for a model its agent has not
+   listed, since nothing is known about its levels. */
+function modelLacksEffort(id, level) {
+  const efforts = (STATE && STATE.settings && STATE.settings.efforts) || {};
+  return (id || "") in efforts && !modelEfforts(id).includes(level);
+}
+
 function effortLabel(level) {
   return level === "xhigh" ? "Extra high" : level[0].toUpperCase() + level.slice(1);
 }

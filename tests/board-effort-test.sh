@@ -54,8 +54,8 @@ def refused(payload):
 section "the levels a model takes"
 
 probe "each model has the levels its agent lists, and one the shell could not carry is left out" '
-same(efforts.offered(), {"": CLAUDE[""], "opus": CLAUDE["opus"], "claude-opus-5-5": CLAUDE["opus"], "codex": ["low", "ultra"],
-    "codex:gpt-6-luna": ["low", "ultra"], "codex:gpt-6-terra": ["low", "high"]}, "offered")
+same(efforts.offered(), {"": CLAUDE[""], "opus": CLAUDE["opus"], "claude-opus-5-5": CLAUDE["opus"], "haiku": [], agents.NEON: [],
+    "codex": ["low", "ultra"], "codex:gpt-6-luna": ["low", "ultra"], "codex:gpt-6-terra": ["low", "high"], "codex:gpt-6-plain": []}, "offered")
 for value, model, want in ((" HIGH ", "opus", "high"), ("max", None, "max"), ("ultra", "opus", None), ("high", "haiku", None),
         ("ultra", "codex", "ultra"), ("high", "codex:gpt-6-luna", None), ("low; rm", "opus", None), (None, "opus", None)):
     same(efforts.clean(value, model), want, repr((value, model)))
