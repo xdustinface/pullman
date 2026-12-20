@@ -527,7 +527,7 @@ function renderComposeRepos() {
   }
   row.hidden = tabs.length < 2;
   const html = row.hidden ? "" : tabs.map(tab => `<button class="seg" role="tab" data-todo="repo" data-id="${esc(tab.board.name)}"`
-    + ` aria-selected="${tab.board.name === (COMPOSE_REPO || HOSTED.name)}">${tabName(tab)}${tabKey(tab)}</button>`).join("");
+    + ` aria-selected="${tab.board.name === (COMPOSE_REPO || HOSTED.name)}">${tabName(tab, { reserveBold: true })}${tabKey(tab)}</button>`).join("");
   if (row.innerHTML !== html) row.innerHTML = html;
   // Painted on every draw, so a change of theme reaches it too.
   if (HOSTED) paintAsRepo(el("compose-card"), COMPOSE_REPO);

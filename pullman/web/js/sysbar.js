@@ -485,9 +485,11 @@ function repoSlug(board) {
 }
 
 /* A repo's name as `org/repo` with the org quiet, or its board's name while it has no repo. */
-function repoIdent(board) {
+function repoIdent(board, { reserveBold = false } = {}) {
   const [org, repo] = repoSlug(board) ? repoSlug(board).split("/") : ["", board.name];
-  return `${org ? `<span class="org">${esc(org)}/</span>` : ""}<span class="nm">${esc(repo)}</span>`;
+  const name = esc(repo);
+  const measure = reserveBold ? ` data-name="${name}"` : "";
+  return `${org ? `<span class="org">${esc(org)}/</span>` : ""}<span class="nm"${measure}>${name}</span>`;
 }
 
 /* A repo's short name: the repo half of its `org/repo`, else its board's name. */
@@ -504,7 +506,7 @@ const OWN_WINDOW_SVG = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColo
   x="1.5" y="4.5" width="10" height="10" rx="1.5"/><path d="M5 2.5V2.2c0-.4.3-.7.7-.7h8.1c.4 0 .7.3.7.7v8.1c0 .4-.3.7-.7.7h-.3"/></svg>`;
 
 /* What a tab says about its repo wherever it is drawn: its `org/repo`, and the key that shows it. */
-const tabName = ({ board, clash }) => `<span class="id">${repoIdent(board)}</span>${clash ? `<span class="sw">${esc(board.name)}</span>` : ""}`;
+const tabName = ({ board, clash }, options) => `<span class="id">${repoIdent(board, options)}</span>${clash ? `<span class="sw">${esc(board.name)}</span>` : ""}`;
 function tabKey({ key }) {
   const cap = key ? keyLabel(bindingOf(key)) : "";
   return cap ? `<span class="kcap" aria-hidden="true">${esc(cap)}</span>` : "";

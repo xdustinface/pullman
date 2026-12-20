@@ -5211,6 +5211,7 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
   if (HOSTED) await readBoards();
   await todoAction("open");
   console.log("tabs", tabs(), look());
+  console.log("reserved", [...el("compose-repos").innerHTML.matchAll(/data-name="([^"]+)"/g)].map(m => m[1]).join(" "));
   console.log("names", el("compose-repos").innerHTML.replace(/<button/g, " <").replace(/<[^>]*>/g, "").trim());
   if (HOSTED) {
     const pick = digit => {
@@ -5279,6 +5280,7 @@ expect_bar "tabs acme-web cursors [rocket] rocket-lumen own false /pr" \
 expect_bar "acme [acme-web] cursors rocket rocket-lumen umber false /pr File it for me,Checkout false" "picking a repo paints the sheet in its palette and takes its categories"
 expect_bar "pressed [acme-web] cursors rocket rocket-lumen codex" "and pressing the open tab again keeps the picked model"
 expect_bar "names acme/acme-web⌘1 upstream/cursors⌘2 acme/rocket⌘3 lumen-labs/rocket⌘5" "each named as on the bar, in its order and with its key there, so a stopped repo's key is skipped"
+expect_bar "reserved acme-web cursors rocket rocket" "every tab reserves the bold width of just the repo name"
 expect_bar "keyed acme-web acme-web cursors - view=" "the tabs' keys pick them while the prompt is open, a stopped repo's does nothing, and no view changes under it"
 expect_bar "cursors nord true /create true" "with its own accent and command"
 expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
@@ -5299,6 +5301,15 @@ expect_bar "drops /b/cursors/api/drop?${P}cursors$Q /api/drop?${P}rocket$Q /api/
 expect_bar "edit hidden own false /pr" "editing a card has no tabs, since the card stays where it is"
 OUT=$(printf '%s' "${COMPOSE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "tabs hidden own false /pr" "a board on its own has no tabs"
+TASK_SIZE=$(grep -A 1 -F '#compose-card:has(> .composetabs:not([hidden])) {' "$PKG/web/board.css")
+[[ "$TASK_SIZE" == *"width: max-content;"* && "$TASK_SIZE" == *"max-width: min(760px, 100%);"* ]] &&
+    grep -qF '.composetabs { flex-wrap: wrap;' "$PKG/web/board.css" &&
+    pass "the dialog grows to fit the repo tabs up to the wide dialog limit, then wraps them" ||
+    fail "the dialog cannot fit a slightly wider row of repo tabs"
+grep -qF '#compose-card > :is(.composefield, .composeprops) { contain: inline-size; }' "$PKG/web/board.css" &&
+    grep -qF '.composetabs .nm::before { content: attr(data-name); display: block; height: 0; visibility: hidden; font-weight: 600; }' "$PKG/web/board.css" &&
+    pass "typing and switching repo tabs leave the dialog width alone" ||
+    fail "the prompt, repo controls or selected tab can resize New task"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
 grep -qF '.runner { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h) - var(--tabs-h));' "$PKG/web/board.css" &&
