@@ -52,10 +52,21 @@ def clipboard_files(*, store: bool = False) -> list[str]:
             return files
         # Chat can read only board uploads. Copy from the system pasteboard,
         # never from a path supplied by the page.
-        if len(files) > MAX_CLIPBOARD_FILES:
-            raise ActionError(f"Paste at most {MAX_CLIPBOARD_FILES} files at a time")
-        remaining = MAX_DROP_BYTES
-        stored = []
+        return _store_clipboard_files(files)
+    if image is None:
+        return []
+    data, suffix = image
+    stamp = time.strftime("%Y-%m-%d-%H%M%S")
+    return [str(state.store_drop(f"pasted-{stamp}.{suffix}", [data]))]
+
+
+def _store_clipboard_files(files: list[str]) -> list[str]:
+    """Keep the batch only when every copy succeeds. Each drop has its own directory."""
+    if len(files) > MAX_CLIPBOARD_FILES:
+        raise ActionError(f"Paste at most {MAX_CLIPBOARD_FILES} files at a time")
+    remaining = MAX_DROP_BYTES
+    stored = []
+    with contextlib.ExitStack() as rollback:
         for name in files:
             path = Path(name)
             try:
@@ -64,16 +75,13 @@ def clipboard_files(*, store: bool = False) -> list[str]:
                     if size > remaining:
                         raise ActionError("That paste is more than 1 GiB. Paste fewer files.")
                     copy = store_upload(path.name, source, size)
+                    rollback.callback(shutil.rmtree, copy.parent, ignore_errors=True)
                     remaining -= size
             except OSError as exc:
                 raise ActionError(f"Could not attach {path.name}: {exc}", 409) from exc
             stored.append(str(copy))
-        return stored
-    if image is None:
-        return []
-    data, suffix = image
-    stamp = time.strftime("%Y-%m-%d-%H%M%S")
-    return [str(state.store_drop(f"pasted-{stamp}.{suffix}", [data]))]
+        rollback.pop_all()
+    return stored
 
 
 def set_clipboard(payload: dict) -> ActionResult:

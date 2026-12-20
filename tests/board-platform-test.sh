@@ -244,10 +244,13 @@ answer.write_text(json.dumps({"files": [str(other)] * (desktop.MAX_CLIPBOARD_FIL
 check("Chat limits the number of files per paste",
       "at most" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
 answer.write_text(json.dumps({"files": originals}))
+before = set(state.DROPS_DIR.iterdir())
 with other.open("wb") as large:
     large.truncate(desktop.MAX_DROP_BYTES)
 check("Finder copies share one upload budget per paste",
       "more than" in (raises(lambda: desktop.clipboard_files(store=True), ActionError) or ""))
+check("a failed batch removes its earlier copies and leaves previous pastes alone",
+      set(state.DROPS_DIR.iterdir()) == before and all(p.is_file() for p in stored))
 with other.open("wb") as large:
     large.truncate(desktop.MAX_DROP_BYTES + 1)
 answer.write_text(json.dumps({"files": [str(other)]}))
