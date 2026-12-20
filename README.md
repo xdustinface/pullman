@@ -33,6 +33,12 @@ Each repository gets its own board. If you work across several, **Needs you** ca
 
 ## Quick start
 
+**[Desktop downloads](https://github.com/xdustinface/pullman/releases)** · [Installation and updates](docs/getting-started.md#the-desktop-app)
+
+Choose the latest stable release or the experimental **Nightly** prerelease. Desktop builds include Python. Look for the Apple silicon DMG or Linux x86-64 AppImage under **Assets**. If no desktop build is published yet, use the source instructions below.
+
+### Run from source
+
 On **macOS or Linux**, you need **Python 3.11+** and **Git**. The board runs from the clone with the Python standard library.
 
 ```bash
