@@ -4596,6 +4596,7 @@ fi
 
 OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/#issues' 2>&1
 (async () => {
+  sessionStorage.setItem(VIEWS_KEY, JSON.stringify({ rocket: { hash: "issues", deck: "issues" } }));
   const current = { closest: key => key === "[aria-current]", matches: () => true };
   const tabs = el("repo-segs");
   tabs.dispatchEvent({ type: "click", target: current });
@@ -4607,11 +4608,13 @@ OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/#issues' 2>&1
   pending.workflow({});
   await settle();
   console.log("after workflow", location.hash || "clear", ISSUES_ON, PULLS_ON);
+  console.log("reload", takeKeptView() || "clear", sessionStorage.getItem(DECK_KEY) || "clear");
 })();
 JS
 )
 if [ "$OUT" = 'before snapshot clear
-after workflow clear false false' ]; then
+after workflow clear false false
+reload clear clear' ]; then
     pass "clicking or activating the current tab clears a startup view before it opens"
 else
     fail "return during startup: $OUT"

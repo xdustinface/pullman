@@ -48,6 +48,7 @@ function bootViews() {
   viewsRestored = true;
   if (FIXTURE && feature("appruns")) DEVICES = FIXTURE_STATE.devices;
   if (BOARD_OPEN === restoreAt) restoreView();
+  else takeKeptView(true);
   if (!FIXTURE && feature("appruns")) fetchDevices();
 }
 const DEVICE_REFRESH_MS = 10000;

@@ -872,12 +872,13 @@ function keepView() {
 
 /* The view-hash this repo was left on, or "". It is forgotten once read, so a reload never brings
    back a view closed since. */
-function takeKeptView() {
+function takeKeptView(discard = false) {
   if (!HOSTED) return "";
   const { [HOSTED.name]: view, ...rest } = keptViews();
   if (!view) return "";
   try {
     sessionStorage.setItem(VIEWS_KEY, JSON.stringify(rest));
+    if (discard) return "";
     if (view.deck) sessionStorage.setItem(DECK_KEY, view.deck); else sessionStorage.removeItem(DECK_KEY);
   } catch { return ""; }
   return sessionEnded(view.hash) ? "" : view.hash;
