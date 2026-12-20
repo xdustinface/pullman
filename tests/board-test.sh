@@ -5038,7 +5038,7 @@ OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "asked popped_repos" "the bar asks the app which repos have windows of their own"
 expect_bar "away true true" "and marks those on the tab and on its card's button, since the app's windows share no storage"
 expect_bar 'went ""' "another repo never reloads the main window"
-expect_bar 'started select_repo | popped_repos | show_repo {"name":"sandbox","hash":"","selection":1}' \
+expect_bar 'started select_repo {"name":"sandbox"} | popped_repos | show_repo {"name":"sandbox","hash":"","selection":1}' \
     "it asks the app to show that repo's page, once a stopped one runs"
 expect_bar 'calls select_repo | pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
@@ -5046,7 +5046,7 @@ expect_bar 'popping select_repo | pop_out {"name":"sandbox","hash":"pr=5"}' \
     "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"
 expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
-expect_bar 'calls select_repo | popped_repos | show_repo {"name":"sandbox","hash":"pr=3","selection":1}' \
+expect_bar 'calls select_repo {"name":"sandbox"} | popped_repos | show_repo {"name":"sandbox","hash":"pr=3","selection":1}' \
     "a repo's own window asks the app to show another repo in the main window, once a stopped one runs"
 expect_bar 'opened 0 ""' "without opening one itself"
 grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&

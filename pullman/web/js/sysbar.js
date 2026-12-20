@@ -814,7 +814,7 @@ async function openRepo(name, hash = "") {
   try {
     const stopped = !FIXTURE && board && !board.running;
     if (stopped) showRepoWait(choice);
-    const selection = numbered ? await shell.invoke("select_repo") : undefined;
+    const selection = numbered ? await shell.invoke("select_repo", { name }) : undefined;
     if (OPENING_REPO !== choice) return;
     if (stopped) {
       if (!await whenRunning(name) || OPENING_REPO !== choice) return;

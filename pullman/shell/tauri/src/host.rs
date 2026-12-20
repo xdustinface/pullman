@@ -53,8 +53,7 @@ pub(crate) struct Pages {
     /// How many were added, which numbers their labels.
     added: AtomicUsize,
     /// All pages, including pinned windows, choose for the same main window.
-    selection: AtomicUsize,
-    switch: tauri::async_runtime::Mutex<()>,
+    switches: Mutex<Switches>,
     /// The label of the page the main window shows, or none for its own.
     shown: Mutex<Option<String>>,
 }
@@ -156,17 +155,77 @@ fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
 /// Reserve the main window before any wait, even starting a stopped board.
 /// Selecting the current tab also advances the counter, cancelling a pending visit.
 #[tauri::command]
-pub(crate) fn select_repo(app: AppHandle) -> usize {
-    app.state::<Pages>().select()
+pub(crate) fn select_repo(app: AppHandle, name: Option<String>) -> Result<usize, String> {
+    if name.as_deref().is_some_and(|name| !board_name(name)) {
+        return Err("invalid board name".into());
+    }
+    Ok(app.state::<Pages>().switches.lock().unwrap().select(name))
+}
+
+/// There is room for one load and just its latest successor. Dropping the
+/// previous sender releases a superseded IPC call without waiting for the load.
+#[derive(Default)]
+struct Switches {
+    selection: usize,
+    target: Option<String>,
+    claimed: bool,
+    active: bool,
+    next: Option<tauri::async_runtime::Sender<()>>,
+}
+
+impl Switches {
+    fn select(&mut self, name: Option<String>) -> usize {
+        self.next = None;
+        self.selection += 1;
+        self.target = name;
+        self.claimed = false;
+        self.selection
+    }
+
+    fn claim(&mut self, selection: usize, name: &str) -> bool {
+        if self.claimed || self.selection != selection || self.target.as_deref() != Some(name) {
+            return false;
+        }
+        self.claimed = true;
+        true
+    }
+}
+
+struct Switch<'a>(&'a Pages);
+
+impl Drop for Switch<'_> {
+    fn drop(&mut self) {
+        let mut switches = self.0.switches.lock().unwrap();
+        switches.active = switches
+            .next
+            .take()
+            .is_some_and(|tx| tx.try_send(()).is_ok());
+    }
 }
 
 impl Pages {
-    fn select(&self) -> usize {
-        self.selection.fetch_add(1, Ordering::SeqCst) + 1
+    fn current(&self, selection: usize) -> bool {
+        self.switches.lock().unwrap().selection == selection
     }
 
-    fn current(&self, selection: usize) -> bool {
-        self.selection.load(Ordering::SeqCst) == selection
+    async fn admit(&self, name: &str, selection: Option<usize>) -> Option<(Switch<'_>, usize)> {
+        let (mut wait, selection) = {
+            let mut switches = self.switches.lock().unwrap();
+            let selection = selection.unwrap_or_else(|| switches.select(Some(name.to_string())));
+            if !switches.claim(selection, name) {
+                return None;
+            }
+            if !switches.active {
+                switches.active = true;
+                return Some((Switch(self), selection));
+            }
+            let (tx, rx) = tauri::async_runtime::channel(1);
+            switches.next = Some(tx);
+            (rx, selection)
+        };
+        wait.recv().await?;
+        let guard = Switch(self);
+        self.current(selection).then_some((guard, selection))
     }
 }
 
@@ -180,13 +239,11 @@ pub(crate) async fn show_repo(
     selection: Option<usize>,
 ) -> Result<(), String> {
     let state = app.state::<Pages>();
-    let selection = selection.unwrap_or_else(|| state.select());
-    let mut url = repo_url(host_url(&app)?, &name, &hash, false)?;
-    url.set_fragment(None);
-    let _guard = state.switch.lock().await;
-    if !state.current(selection) {
+    validate_view(&name, &hash)?;
+    let Some((_guard, selection)) = state.admit(&name, selection).await else {
         return Ok(());
-    }
+    };
+    let mut url = repo_url(host_url(&app)?, &name, "", false)?;
     let main = app.get_window(WINDOW);
     let existing = main.as_ref().and_then(|window| {
         window
@@ -247,7 +304,7 @@ pub(crate) async fn show_repo(
     }
     let window = page.window();
     // Run the selection check, visibility changes and bookkeeping in one UI
-    // turn. Keep the switch lock until that turn has actually finished.
+    // turn. Keep the switch permit until that turn has actually finished.
     let (tx, mut rx) = tauri::async_runtime::channel(1);
     let target = page.clone();
     let result = window.run_on_main_thread(move || {
@@ -404,15 +461,7 @@ fn label(name: &str) -> String {
 /// a window with a cookie store of its own is let in. Only a board's name and a view's hash are
 /// taken, so the URL never leaves the host.
 fn repo_url(host: &Url, name: &str, hash: &str, pinned: bool) -> Result<Url, String> {
-    if !board_name(name) {
-        return Err(format!("{name:?} is not a board's name"));
-    }
-    if !hash
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "_.=/-".contains(c))
-    {
-        return Err(format!("{hash:?} is not a view of the board"));
-    }
+    validate_view(name, hash)?;
     let mut url = host.clone();
     url.set_path(&format!("/b/{name}/"));
     url.query_pairs_mut().clear();
@@ -426,6 +475,21 @@ fn repo_url(host: &Url, name: &str, hash: &str, pinned: bool) -> Result<Url, Str
     }
     url.set_fragment(Some(hash).filter(|h| !h.is_empty()));
     Ok(url)
+}
+
+fn validate_view(name: &str, hash: &str) -> Result<(), String> {
+    if !board_name(name) {
+        return Err("invalid board name".into());
+    }
+    // Leave room for a long session label while bounding each pending request.
+    if hash.len() > 1024
+        || !hash
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_.=/-".contains(c))
+    {
+        return Err("invalid view of the board".into());
+    }
+    Ok(())
 }
 
 /// Whether `name` is a board's name as a board's config allows it, which is also a valid label.
@@ -568,13 +632,35 @@ read -r code
 
     #[test]
     fn only_the_last_selection_can_take_the_main_window() {
+        let mut switches = Switches::default();
+        let pinned = switches.select(Some("a".into()));
+        let main = switches.select(Some("b".into()));
+        assert!(!switches.claim(pinned, "a"));
+        assert!(!switches.claim(main, "wrong"));
+        assert!(switches.claim(main, "b"));
+        assert!(!switches.claim(main, "b"));
+        switches.select(None);
+        assert!(!switches.claim(main, "b"));
+        assert!(validate_view("a", &"x".repeat(1025)).is_err());
+    }
+
+    #[test]
+    fn a_later_pick_replaces_the_only_waiter() {
+        use std::task::{Context, Poll, Waker};
         let pages = Pages::default();
-        let pinned = pages.select();
-        let main = pages.select();
-        assert!(!pages.current(pinned));
-        assert!(pages.current(main));
-        pages.select(); // Return to the current tab.
-        assert!(!pages.current(main));
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut first = std::pin::pin!(pages.admit("a", None));
+        let Poll::Ready(Some((guard, _))) = first.as_mut().poll(&mut cx) else {
+            panic!("first choice should start immediately");
+        };
+        let mut second = std::pin::pin!(pages.admit("b", None));
+        let mut third = std::pin::pin!(pages.admit("c", None));
+        assert!(second.as_mut().poll(&mut cx).is_pending());
+        assert!(third.as_mut().poll(&mut cx).is_pending());
+        assert!(matches!(second.as_mut().poll(&mut cx), Poll::Ready(None)));
+        drop(guard);
+        assert!(matches!(third.as_mut().poll(&mut cx), Poll::Ready(Some(_))));
+        assert!(!pages.switches.lock().unwrap().active);
     }
 
     fn host() -> Url {
