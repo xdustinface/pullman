@@ -113,7 +113,6 @@ By default a session starts with Claude's normal prompting: it asks before it ru
 
 **Permission prompts** in Settings, under Agents or on the repo's own page under a host, switches prompts off or on for this board, over the config. No other repo's sessions follow it:
 
-- **GitHub CLI permissions** apply across repositories. Selecting a board only chooses what Pullman displays. The [standard CLI login](https://cli.github.com/manual/gh_auth_refresh) requests `repo` (including read and write access to private repositories), `read:org` and `gist`. Pullman adds no scopes. GitHub’s **Existing access** lists earlier grants to the CLI, which may include managing SSH public keys, editing Projects or changing workflow files. Pullman can act through the CLI with the permissions its active credential has. Review the CLI in [Authorized OAuth Apps](https://github.com/settings/applications) before continuing if those grants are unexpected. Revoking access affects other uses of the CLI too.
 - **Google Antigravity** uses its own permission rules in either setting. Pullman only offers one-time approvals and never sends a flag to skip permission prompts.
 - **Off** starts later sessions with `bypassPermissions`. Claude then runs commands and changes files without asking. Codex starts without its approvals and its sandbox.
 - **On** drops a configured `bypassPermissions`, so sessions ask again.
