@@ -4645,6 +4645,23 @@ else
     fail "return during startup: $OUT"
 fi
 
+OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
+HOST_BOARDS = [{ name: "slow", running: false }];
+window.opener = {
+  focus() { console.log("focus"); },
+  openRepo(name, hash) { console.log("main", name, hash); },
+};
+fetchWithin = () => { console.log("started in pinned window"); throw new Error("unexpected start"); };
+openRepo("slow", "issues");
+JS
+)
+if [ "$OUT" = 'focus
+main slow issues' ]; then
+    pass "a pinned browser delegates even a stopped repo to its opener before startup"
+else
+    fail "pinned browser navigation: $OUT"
+fi
+
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
@@ -5724,6 +5741,7 @@ const leave = (hash, deck) => {
   location = { hash, href: "" };
   if (deck) sessionStorage.setItem(DECK_KEY, deck); else sessionStorage.removeItem(DECK_KEY);
   openRepo("acme-web");
+  clearNavigation(false);
   sessionStorage.setItem(DECK_KEY, "work");
 };
 const back = () => `${takeKeptView() || "-"},${sessionStorage.getItem(DECK_KEY) || "-"}`;

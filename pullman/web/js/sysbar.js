@@ -803,6 +803,17 @@ function drawRepoWait(name) {
 async function openRepo(name, hash = "") {
   const board = HOST_BOARDS.find(b => b.name === name);
   const shell = shellWindows();
+  // Let a same-origin opener own the wait from the click, including any
+  // stopped-board start. Its current tab and pop-out controls can then stop it.
+  if (PINNED && !shell && window.opener && !window.opener.closed) {
+    const main = window.opener;
+    let switchInMain;
+    try { switchInMain = main.openRepo; } catch { /* The opener left this host. */ }
+    if (typeof switchInMain === "function") {
+      main.focus();
+      return switchInMain(name, hash);
+    }
+  }
   const numbered = shell && window.__pullmanPrepareRepo;
   if (OPENING_REPO && OPENING_REPO.name === name) {
     if (!numbered) { if (hash) OPENING_REPO.hash = hash; return; }
