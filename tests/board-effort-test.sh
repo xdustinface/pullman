@@ -91,8 +91,16 @@ with contextlib.redirect_stderr(io.StringIO()) as said:
 same(said.getvalue().count("levels are unknown"), 1, "a failed try said " + said.getvalue())
 fail.clear()
 same([claude_levels.refresh(), len(asked)], [True, 3], "the next try")
+wrapper = home / "wrapper"
+wrapper.write_text("#!/bin/sh\nexec claude\n")
+wrapper.chmod(0o755)
+os.environ["PATH"] = str(home) + ":" + os.environ["PATH"]
+agents.adopt(str(wrapper), "python3")
+same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 4], "a wrapper")
+os.utime(installed, (2, 2))
+same([claude_levels.refresh(), len(asked)], [True, 5], "an update behind a wrapper")
 agents.adopt("no-such-claude-here", "python3")
-same([claude_levels.refresh(), len(asked)], [True, 3], "no Claude")
+same([claude_levels.refresh(), len(asked)], [True, 5], "no Claude")
 print("ok")'
 
 section "a launch"
@@ -124,6 +132,7 @@ settings.set_effort(None)
 flags = lambda text: [flag in " " + text for flag in (" -m ", "reasoning_effort")]
 unnamed = "model = \"x; rm\"\n"
 for config, want in (("", "-m gpt-6-luna"), ("model = \"gpt-6-terra\"\n", "-m gpt-6-terra"),
+        ("model = \"openai/gpt-oss-120b\"\n", "-m openai/gpt-oss-120b"),
         (unnamed + "model_reasoning_effort = \"high\"\n", "-c model_reasoning_effort=high"),
         (unnamed + "model_reasoning_effort = \"x; rm\"\n", ""), (unnamed, "")):
     (agents.CODEX_HOME / "config.toml").write_text(config)
@@ -132,7 +141,6 @@ for config, want in (("", "-m gpt-6-luna"), ("model = \"gpt-6-terra\"\n", "-m gp
         raise SystemExit("the default level is not asked for with " + repr(config) + ": " + line)
 same(" -m " in launching._codex_launch(resume="x"), False, "a resumed thread keeps its own model")
 (agents.CODEX_HOME / "models_cache.json").write_text("not json")
-        ("model = \"openai/gpt-oss-120b\"\n", "-m openai/gpt-oss-120b"),
 agents.forget()
 same([efforts.listed("codex"), picks("codex:gpt-6-luna", "max")[1]], [None, "max"], "an unreadable catalog")
 print("ok")'

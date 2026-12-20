@@ -34,7 +34,9 @@ def refresh() -> bool:
     if path is None:
         return True
     try:
-        source = [path, Path(path).resolve().stat().st_mtime_ns]
+        # The command can be a wrapper, which stays the same when the `claude` it runs is updated.
+        found = [path, shutil.which("claude") or path]
+        source = [[name, Path(name).resolve().stat().st_mtime_ns] for name in found]
         if efforts.claude_source() == source:
             return True
         unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
