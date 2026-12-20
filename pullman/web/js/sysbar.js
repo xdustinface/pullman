@@ -819,7 +819,7 @@ async function openRepo(name, hash = "") {
     if (stopped) {
       if (!await whenRunning(name) || OPENING_REPO !== choice) return;
     }
-    if (!PINNED && poppedRepos().has(name)) { popOut(name, choice.hash); return; }
+    if (!PINNED && poppedRepos().has(name)) { popOut(name, choice.hash, selection); return; }
     if (shell) {
       timer = setTimeout(() => showRepoWait(choice), 150);
       await shell.invoke("show_repo", { name, hash: choice.hash, selection });
@@ -917,14 +917,17 @@ function takeHandoff() {
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
 // A stopped one is started first, as openRepo does.
-function popOut(name, hash = "") {
-  if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch(true);
+function popOut(name, hash = "", selection) {
+  if (OPENING_REPO && OPENING_REPO.name === name) cancelRepoSwitch();
+  const shell = shellWindows();
   // The window on its way takes the last view asked for.
   if (POPPING.has(name)) { if (hash) POPPING.set(name, hash); return; }
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!FIXTURE && board && !board.running) {
     // A browser opens a window only during the click, so it opens now and loads the board once it runs.
-    const win = shellWindows() ? null : window.open("", windowName(name), "popup");
+    // A pending tab in another window must stop before this board starts.
+    if (shell && window.__pullmanPrepareRepo) shell.invoke("select_repo", { cancel: name }).catch(() => {});
+    const win = shell ? null : window.open("", windowName(name), "popup");
     POPPING.set(name, hash);
     return whenRunning(name, () => {
       const view = POPPING.get(name);
@@ -938,9 +941,8 @@ function popOut(name, hash = "") {
       if (!ran && win && !win.closed) win.close();
     });
   }
-  const shell = shellWindows();
   if (shell) {
-    shell.invoke("pop_out", { name, hash }).then(readShellPopped, () => {}).then(drawSysbar);
+    shell.invoke("pop_out", { name, hash, selection }).then(readShellPopped, () => {}).then(drawSysbar);
     return;
   }
   const win = window.open("", windowName(name), "popup");

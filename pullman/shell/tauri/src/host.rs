@@ -99,8 +99,25 @@ fn show(app: &AppHandle, url: &str) -> Result<(), String> {
 
 /// Opens repo `name` in a window of its own, or brings that window forward on view `hash`.
 #[tauri::command]
-pub(crate) async fn pop_out(app: AppHandle, name: String, hash: String) -> Result<(), String> {
+pub(crate) fn pop_out(
+    app: AppHandle,
+    name: String,
+    hash: String,
+    selection: Option<usize>,
+) -> Result<(), String> {
     let url = repo_url(host_url(&app)?, &name, &hash, true)?;
+    // Run on the UI thread alongside commit_switch. A redirected tab click
+    // must still own its selection. A direct pop only replaces a matching tab.
+    {
+        let state = app.state::<Pages>();
+        let mut switches = state.switches.lock().unwrap();
+        if let Some(id) = selection
+            && !switches.claim(id, &name)
+        {
+            return Ok(());
+        }
+        switches.cancel_target(&name);
+    }
     match app.get_webview_window(&label(&name)) {
         Some(window) => {
             open_view(window.as_ref(), &hash)?;
@@ -155,11 +172,21 @@ fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
 /// Reserve the main window before any wait, even starting a stopped board.
 /// Selecting the current tab also advances the counter, cancelling a pending visit.
 #[tauri::command]
-pub(crate) fn select_repo(app: AppHandle, name: Option<String>) -> Result<usize, String> {
+pub(crate) fn select_repo(
+    app: AppHandle,
+    name: Option<String>,
+    cancel: Option<String>,
+) -> Result<usize, String> {
     if name.as_deref().is_some_and(|name| !board_name(name)) {
         return Err("invalid board name".into());
     }
-    Ok(app.state::<Pages>().switches.lock().unwrap().select(name))
+    let state = app.state::<Pages>();
+    let mut switches = state.switches.lock().unwrap();
+    if let Some(target) = cancel {
+        switches.cancel_target(&target);
+        return Ok(switches.selection);
+    }
+    Ok(switches.select(name))
 }
 
 /// There is room for one load and just its latest successor. Dropping the
@@ -180,6 +207,12 @@ impl Switches {
         self.target = name;
         self.claimed = false;
         self.selection
+    }
+
+    fn cancel_target(&mut self, name: &str) {
+        if self.target.as_deref() == Some(name) {
+            self.select(None);
+        }
     }
 
     fn claim(&mut self, selection: usize, name: &str) -> bool {
@@ -645,6 +678,19 @@ read -r code
         switches.select(None);
         assert!(!switches.claim(main, "b"));
         assert!(validate_view("a", &"x".repeat(1025)).is_err());
+    }
+
+    #[test]
+    fn a_pop_out_cancels_only_a_matching_tab() {
+        let mut switches = Switches::default();
+        let ticket = switches.select(Some("rocket".into()));
+        switches.cancel_target("other");
+        assert!(switches.claim(ticket, "rocket"));
+        switches.cancel_target("rocket");
+        assert_ne!(switches.selection, ticket);
+        let newer = switches.select(Some("newer".into()));
+        assert!(!switches.claim(ticket, "rocket"));
+        assert!(switches.claim(newer, "newer"));
     }
 
     #[test]

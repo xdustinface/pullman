@@ -4397,8 +4397,9 @@ setTimeout = fn => { timers.push(fn); };
 let current = 0;
 window.__TAURI__ = { core: { invoke(cmd, args) {
   if (cmd === "select_repo") return Promise.resolve(++current);
+  if (cmd === "popped_repos") return Promise.resolve(["slow"]);
   calls.push([cmd, args.name, args.hash, args.selection]);
-  if (args.selection) return new Promise(resolve => { ready[args.name] = resolve; });
+  if (cmd === "show_repo" && args.selection) return new Promise(resolve => { ready[args.name] = resolve; });
   return Promise.resolve();
 } } };
 HOST_BOARDS = [{ name: "slow", repo: "acme/slow", running: true }, { name: "fast", running: true }];
@@ -4431,13 +4432,17 @@ const tick = () => timers.splice(0).forEach(fn => fn());
   ready.slow();
   await Promise.all([first, last]);
   console.log("last", calls.at(-1).join(" "));
+  const redirected = openRepo("slow", "issues");
+  SHELL_POPPED.add("slow");
+  await redirected;
+  console.log("redirected", current, calls.at(-1).join(" "));
   window.__pullmanPrepareRepo = false;
   await openRepo("fast", "work=t");
   console.log("older", calls.at(-1).slice(0, 3).join(" "));
   window.__pullmanPrepareRepo = true;
   toast = msg => console.log("failure", msg.includes("broken"));
   window.__TAURI__.core.invoke = async () => { throw new Error("broken"); };
-  await openRepo("slow");
+  await openRepo("fast");
   tick();
   console.log("after", box.hidden);
 })();
@@ -4448,6 +4453,7 @@ during false Opening acme/slow
 choices true [["show_repo","slow","",1],["show_repo","fast","",2]]
 back true 3 4
 last show_repo slow pr=2 6
+redirected 7 pop_out slow issues 7
 older show_repo fast work=t
 failure true
 after true' ]; then
@@ -5043,7 +5049,7 @@ expect_bar 'started select_repo {"name":"sandbox"} | popped_repos | show_repo {"
     "it asks the app to show that repo's page, once a stopped one runs"
 expect_bar 'calls select_repo | pop_out {"name":"acme-web","hash":"pr=7"} | pop_out {"name":"rocket","hash":""} | popped_repos | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
-expect_bar 'popping select_repo | pop_out {"name":"sandbox","hash":"pr=5"}' \
+expect_bar 'popping select_repo {"cancel":"sandbox"} | select_repo | pop_out {"name":"sandbox","hash":"pr=5"}' \
     "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"
 expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
@@ -5102,6 +5108,7 @@ const wflow = WFLOW;
   console.log("shown again", otherRepoNeeds().map(i => i.repo).sort().join(" "));
   openRepo("cursors", "pr=88");
   console.log("went", location.href);
+  clearNavigation(false);
   const left = JSON.parse(sessionStorage.getItem("pullman-handoff"));
   console.log("left", left.repo, JSON.stringify(left.state) === JSON.stringify(REPO_READS.get("cursors").state),
     JSON.stringify(left.workflow) === JSON.stringify(REPO_READS.get("cursors").workflow));
@@ -5379,6 +5386,7 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   main.location = { search: "" };
   openRepo("cursors", "pr=88");
   console.log("all picked", location.href || main.location.href);
+  clearNavigation(false);
 })();
 '
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
