@@ -8,11 +8,7 @@ function applyTheme(dark) {
   theme.querySelector("use").setAttribute("href", dark ? "#sun" : "#moon");
 }
 
-let saved;
-try {
-  saved = localStorage.getItem("pullman.site.theme");
-} catch { /* Local files can have storage disabled. */ }
-applyTheme(saved ? saved === "night" : matchMedia("(prefers-color-scheme: dark)").matches);
+applyTheme(root.dataset.theme ? root.dataset.theme === "night" : matchMedia("(prefers-color-scheme: dark)").matches);
 theme.addEventListener("click", () => {
   applyTheme(root.dataset.theme !== "night");
   try {
