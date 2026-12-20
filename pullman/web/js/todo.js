@@ -48,9 +48,11 @@ function withEffort(name, level) {
    hides the list's chip. */
 function drawEffort(id, levels, pick, standard = null) {
   const sel = el(id), level = levels.includes(pick) ? pick : "";
-  const wanted = effortOptions(levels, level, levels.includes(standard) ? `Default · ${effortLabel(standard)}` : "Default effort");
+  // No option is marked `selected`, since a browser reads that back as `selected=""`. The markup
+  // would never match and each redraw would replace an open list.
+  const wanted = effortOptions(levels, null, levels.includes(standard) ? `Default · ${effortLabel(standard)}` : "Default effort");
   if (sel.innerHTML !== wanted) sel.innerHTML = wanted;
-  sel.value = level;
+  if (sel.value !== level) sel.value = level;
   el(`${id}-chip`).hidden = !levels.length;
 }
 

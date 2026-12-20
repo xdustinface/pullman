@@ -3094,6 +3094,12 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   Object.assign(STATE.settings, { effort: "high", efforts: { "": ["low", "high"], opus: ["low", "high", "xhigh"], codex: ["low", "ultra"] } });
   await todoAction("open");
   console.log("levels", await picks(), "|", await picks("codex"), "|", await picks("opus", "xhigh"));
+  // Reads the markup back as a browser does, which spells out an empty attribute.
+  const list = el("todo-effort");
+  let html = list.innerHTML, sets = 0;
+  Object.defineProperty(list, "innerHTML", { get: () => html.replace(/ selected(?!=)/g, ' selected=""'), set: v => { html = v; sets++; } });
+  renderComposeEffort(); renderComposeEffort();
+  console.log("redrawn", sets, html.includes("selected"), list.value);
   const before = toasts.length;
   console.log("dropped", await picks("codex"), toasts.slice(before).join());
   await picks("codex", "ultra"); await save("x");
@@ -3125,6 +3131,7 @@ JS
     expect 'default Board default' "and only Board default when the board sets no model"
     expect 'levels Default · High, Low, High = none | Default effort, Low, Ultra = none | Default · High, Low, High, Extra high = xhigh' \
         "the effort list holds the levels of the model picked, and names the board's default where the model takes it"
+    expect 'redrawn 0 false xhigh' "drawing the same effort list again leaves its options alone"
     expect 'dropped Default effort, Low, Ultra = none Codex default has no Extra high effort, so the level is back on the default' \
         "a model without the level picked puts it back to the default and says so"
     expect 'sent codex ultra' "a card is saved with its model and effort"
