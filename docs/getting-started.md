@@ -6,7 +6,7 @@ This guide takes you from nothing to a running board for one repo. The examples 
 
 - **Python 3.11 or newer.** Pullman uses only the standard library.
 - **git.**
-- **The [GitHub CLI](https://cli.github.com/)**. The setup logs it in for you, or run `gh auth login` yourself. The merge queue reads your pull requests through it.
+- **The [GitHub CLI](https://cli.github.com/)**. Both sign-in options use it to read pull requests. The setup can sign you in.
 - **macOS or Linux.**
 
 For coding agent sessions, install the agent you want to use.
@@ -36,7 +36,7 @@ The rest of this guide writes `pullman`. Read it as `python3 ~/pullman` if you d
 
 Run `pullman` in a terminal, in a folder that no config covers, and it opens the setup in your browser, one question at a time:
 
-1. **GitHub.** It uses the login the GitHub CLI has. Without one, it shows the code GitHub asks for and opens the page to enter it on.
+1. **GitHub.** If a [GitHub App](github-app.md) is configured, choose it to limit access to repositories selected on GitHub, or use your GitHub CLI login. Otherwise setup uses the CLI and offers to sign you in if needed.
 2. **Repos.** Pick the ones you work on. Those you had Claude or Codex sessions in lately are picked already.
 3. **Folders.** It looks for checkouts and fills in what it finds. A repo that is not on your machine is checked out into a folder you choose. A checkout that is there stays as it is.
 4. **Accounts.** Add a Claude or Codex account with a separate login, or explicitly link the Google login shared by your Antigravity apps.

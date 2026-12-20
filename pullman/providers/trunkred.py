@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..config import TrunkRedConfig
+from ..config import CI_RED_SCRIPT, TrunkRedConfig
 from . import run
 
 OPEN_STATUSES = ("suspected", "confirmed")
@@ -33,6 +33,7 @@ class TrunkRedProvider:
             ["python3", str(self.script), "--repo", str(self.checkout), "list", "--json"],
             cwd=self.checkout,
             timeout=30,
+            github_auth=str(self.script) == CI_RED_SCRIPT,
         )
         try:
             listed = json.loads(raw)

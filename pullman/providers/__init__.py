@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .. import github_app
+
 
 def pid_alive(pid: int | None) -> bool | None:
     """Whether `pid` names a live process, or None when there is no pid.
@@ -138,6 +140,7 @@ def run(
     stdin: str | None = None,
     env: dict[str, str] | None = None,
     exact: bool = False,
+    github_auth: bool = False,
 ) -> str:
     """Run a command and return stdout, raising a readable error on failure.
 
@@ -145,6 +148,7 @@ def run(
     more there than in its status. `stdin` is written to the command's input, and
     `env` is added to the environment. `exact` keeps the line endings of stdout and
     replaces bytes that are not UTF-8, for output that quotes file contents.
+    Only built-in commands which invoke gh indirectly should set github_auth.
     """
     proc = _execute(
         argv,
@@ -152,6 +156,7 @@ def run(
         cwd=str(cwd) if cwd else None,
         input=stdin.encode() if exact and stdin is not None else stdin,
         env={**os.environ, **env} if env else None,
+        github_auth=github_auth,
         text=not exact,
     )
     out, err = proc.stdout, proc.stderr
@@ -171,7 +176,11 @@ def run_bytes(argv: list[str], *, timeout: float = 30.0) -> bytes:
     return proc.stdout
 
 
-def _execute(argv: list[str], timeout: float, **options) -> subprocess.CompletedProcess:
+def _execute(
+    argv: list[str], timeout: float, *, github_auth: bool = False, **options
+) -> subprocess.CompletedProcess:
+    if argv[0] == "gh" or github_auth:
+        options["env"] = github_app.environment(options.get("env"))
     try:
         return subprocess.run(  # noqa: S603 - an argv list, never a shell
             argv, capture_output=True, timeout=timeout, check=False, **options

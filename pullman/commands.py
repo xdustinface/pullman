@@ -30,6 +30,7 @@ from . import (
     conversations,
     desktop,
     features,
+    github_app,
     hosting,
     merge_check,
     platforms,
@@ -246,10 +247,12 @@ def _output(argv: list[str], cwd: Path) -> str | None:
     # Every `gh` call here asks about the repo at `cwd`, which a caller's `GH_REPO` would override.
     env = {k: v for k, v in os.environ.items() if k != "GH_REPO"}
     try:
+        if argv[0] == "gh":
+            env = github_app.environment(env)
         proc = subprocess.run(  # noqa: S603 - a fixed argv
             argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=30, check=False
         )
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, RuntimeError, subprocess.SubprocessError):
         return None
     return proc.stdout.strip() if proc.returncode == 0 else None
 
@@ -686,8 +689,15 @@ def _problems(cfg: config.BoardConfig) -> dict[str, str]:
 
     if cfg.github is not None:
         problem = _program_problem("gh")
-        if problem is None and _output(["gh", "auth", "status"], root) is None:
-            problem = "gh is not logged in. Run `gh auth login`."
+        if problem is None:
+            try:
+                if github_app.active():
+                    if not _output(["gh", "api", "user", "--jq", ".login"], root):
+                        problem = github_app.RECONNECT
+                elif _output(["gh", "auth", "status"], root) is None:
+                    problem = "gh is not logged in. Run `gh auth login`."
+            except RuntimeError as exc:
+                problem = str(exc)
         note("github", problem)
     for pool in cfg.pools:
         if pool.control is not None:
