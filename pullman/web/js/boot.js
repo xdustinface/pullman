@@ -9,8 +9,8 @@ let viewsRestored = false, restoreAt = BOARD_OPEN;
 function requestRepoView(hash) {
   if (viewsRestored) openViewForHash(hash);
   else {
+    navigate(hash);
     restoreAt = BOARD_OPEN;
-    setViewHash(hash);
   }
 }
 

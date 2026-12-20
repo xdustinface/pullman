@@ -4531,7 +4531,12 @@ OUT=$(startup_page <<'JS' | page_js - --search 'b/rocket/' 2>&1
   pending.boards({ boards: [{name: "rocket", running: true}] });
   pending.state(makeFixture(false));
   await settle();
+  let answer;
+  askRequest = () => new Promise(resolve => { answer = resolve; });
+  const older = openAsk(false);
   requestRepoView("pulls");
+  answer({ questions: [] });
+  await older;
   console.log("workflow pending", repoPageReady(), location.hash, PULLS_ON);
   showDeck("issues");
   pending.workflow({});
