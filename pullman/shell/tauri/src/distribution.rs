@@ -73,6 +73,7 @@ pub(crate) fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let mut command = Command::new(&python);
         command
+            .arg("-I")
             .arg(home)
             .arg("setup")
             .current_dir(app.path().home_dir()?);

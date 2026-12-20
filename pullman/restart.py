@@ -129,7 +129,11 @@ def target(repo_root: Path, requested: object) -> Path | None:
 
 def launcher(home: Path | None) -> list[str]:
     """Returns the command that runs Pullman from `home`, or from the launch code for None."""
-    return launch_prefix() if home is None else [sys.executable, str(home)]
+    if home is None:
+        return launch_prefix()
+    # A new checkout changes the script, but bundled Python must stay isolated.
+    flags = ["-I"] if sys.flags.isolated else []
+    return [sys.executable, *flags, str(home)]
 
 
 def preflight(launch: list[str], cwd: Path | None = None) -> None:

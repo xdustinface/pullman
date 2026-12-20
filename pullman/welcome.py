@@ -489,7 +489,7 @@ def launcher() -> list[str]:
     """
     home = restart.home()
     if (home / "__main__.py").is_file():
-        return [sys.executable, str(home)]
+        return restart.launcher(home)
     return [sys.executable, "-P", "-m", "pullman"]
 
 

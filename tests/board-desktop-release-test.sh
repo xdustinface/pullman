@@ -55,4 +55,16 @@ PY
 pass "stable and nightly feeds require both platforms and matching signed versions"
 (cd "$TMPDIR" && python3 -I board --help >/dev/null && python3 -I board setup --help >/dev/null)
 pass "the staged board and setup start independently of the checkout"
+PYTHONHOME="$TMPDIR/missing" python3 -I - "$TMPDIR/board" <<'PY'
+import subprocess
+import sys
+
+sys.path.insert(0, sys.argv[1])  # -I ignores PYTHONPATH
+from pullman import restart, welcome
+
+for launch in (welcome.launcher(), restart.launcher(restart.home())):
+    assert launch[1] == "-I", launch
+    subprocess.run([*launch, "--help"], check=True, stdout=subprocess.DEVNULL)
+PY
+pass "setup and worktree restarts keep bundled Python isolated from PYTHONHOME"
 finish

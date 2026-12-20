@@ -232,7 +232,11 @@ pub(crate) fn start(
     };
     let out = File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
-    Command::new(python)
+    let mut command = Command::new(python);
+    if bundled.is_some() {
+        command.arg("-I");
+    }
+    command
         .arg(home)
         .arg("--no-open")
         .current_dir(root)
