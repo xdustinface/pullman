@@ -38,8 +38,19 @@ jobs:
           path: dist/
           if-no-files-found: error
 
-  github-release:
+  desktop:
     needs: build
+    if: vars.PUBLISH_DESKTOP == 'true'
+    uses: ./.github/workflows/desktop.yml
+    with:
+      channel: stable
+
+  github-release:
+    needs: [build, desktop]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.desktop.result == 'success' ||
+      (vars.PUBLISH_DESKTOP != 'true' && needs.desktop.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -50,10 +61,14 @@ jobs:
         with:
           name: dist
           path: dist/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.desktop.result == 'success'
+        with:
+          pattern: desktop-*
+          path: desktop/
+          merge-multiple: true
       # The notes are the version's CHANGELOG.md section, without its heading.
-      - name: Create the GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Extract notes
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '
@@ -64,14 +79,24 @@ jobs:
             echo "::error::CHANGELOG.md has no section for $version"
             exit 1
           fi
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --verify-tag --title "Pullman $version" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Verify the desktop release
+        if: needs.desktop.result == 'success'
+        env:
+          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
+        run: bash scripts/desktop-verify.sh stable "$RUNNER_TEMP/notes.md"
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          gh release create "$GITHUB_REF_NAME" dist/* desktop/* \
+            --verify-tag --title "Pullman ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
 
   # Off until the project is published: the repository variable PUBLISH_PYPI turns
   # it on. RELEASE.md says how. It waits for the GitHub release, because PyPI takes
   # each version once and a failed release is redone from a new commit.
   pypi:
-    if: vars.PUBLISH_PYPI == 'true'
+    if: "!cancelled() && needs.github-release.result == 'success' && vars.PUBLISH_PYPI == 'true'"
     needs: [build, github-release]
     runs-on: ubuntu-latest
     timeout-minutes: 10
