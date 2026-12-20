@@ -243,7 +243,7 @@ pub(crate) async fn show_repo(
     let Some((_guard, selection)) = state.admit(&name, selection).await else {
         return Ok(());
     };
-    let mut url = repo_url(host_url(&app)?, &name, "", false)?;
+    let mut url = repo_url(host_url(&app)?, &name, &hash, false)?;
     let main = app.get_window(WINDOW);
     let existing = main.as_ref().and_then(|window| {
         window
@@ -348,7 +348,11 @@ fn commit_switch(
     let scope = if all { "all" } else { "this" };
     page.eval(format!("setNeedsScope('{scope}')"))
         .map_err(|e| e.to_string())?;
-    open_view(&page, hash)?;
+    // Fresh pages restore from the initial URL, including older boards whose
+    // startup continuation can finish before the first successful snapshot.
+    if !fresh {
+        open_view(&page, hash)?;
+    }
     let present = || -> tauri::Result<()> {
         #[cfg(target_os = "macos")]
         macos::raise(&page)?;
