@@ -344,6 +344,7 @@ print("ok")'
 
 probe "a reply after merge resumes the saved agent in an isolated worktree until Remove" '
 from types import SimpleNamespace
+from unittest.mock import patch
 from pullman import server
 from pullman.actions import pr_sessions
 from pullman.actions.common import ActionError
@@ -432,6 +433,10 @@ for agent in ("codex", "claude"):
     (old / "notes").unlink()
     remove()
     assert not old.exists()
+with patch.object(pathlib.Path, "write_text", side_effect=OSError("marker failed")) as write:
+    refused()
+    write.assert_called_once_with(merged, "ascii")
+assert not old.exists()
 send()
 local = commit(old, "local")
 remove()

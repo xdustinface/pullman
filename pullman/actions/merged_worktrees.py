@@ -95,11 +95,32 @@ def for_reply(board, number: str, kind: str) -> Path | None:
             run([*git, "worktree", "add", "--quiet", "--detach", str(path), oid], timeout=60)
             # Keep ownership in Git's private directory for this worktree. Removing
             # and replacing the checkout at the same path loses the marker.
-            (_private_dir(path) / f"pullman-merged-{number}").write_text(oid, "ascii")
+            try:
+                (_private_dir(path) / f"pullman-merged-{number}").write_text(oid, "ascii")
+            except (OSError, RuntimeError):
+                # Leave the path available for a retry unless local work appeared.
+                _remove_unchanged(home, path, oid)
+                raise
             board.cache.expire("worktrees")
             return path
     except (OSError, RuntimeError) as exc:
         raise ActionError(f"Could not restore #{number}'s worktree at {path}. {exc}", 409) from exc
+
+
+def _remove_unchanged(home: Path, path: Path, oid: str, private: Path | None = None) -> bool:
+    tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), {})
+    git = ["git", "-C", str(path)]
+    if (
+        tree.get("head") != oid
+        or not tree.get("detached")
+        or tree.get("branch")
+        or tree.get("locked")
+        or (private is not None and _private_dir(path) != private)
+        or run([*git, "status", "--porcelain", "--ignored", "--untracked-files=all"])
+    ):
+        return False
+    run(["git", "-C", str(home), "worktree", "remove", str(path)], timeout=60)
+    return True
 
 
 def remove_clean(board, number: str) -> list[str]:
@@ -113,19 +134,9 @@ def remove_clean(board, number: str) -> list[str]:
                 path = Path((marker.parent / "gitdir").read_text().strip()).parent
                 if not _under_worktrees(home, path):
                     continue
-                tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), {})
-                git = ["git", "-C", str(path)]
-                if (
-                    tree.get("head") != oid
-                    or not tree.get("detached")
-                    or tree.get("branch")
-                    or tree.get("locked")
-                    or _private_dir(path) != marker.parent
-                    or run([*git, "status", "--porcelain", "--ignored", "--untracked-files=all"])
-                ):
+                if not _remove_unchanged(home, path, oid, marker.parent):
                     kept.append(str(path))
                     continue
-                run(["git", "-C", str(home), "worktree", "remove", str(path)], timeout=60)
                 board.cache.expire("worktrees")
             except (OSError, RuntimeError, ValueError):
                 kept.append(marker.parent.name)
