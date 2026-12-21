@@ -1523,10 +1523,18 @@ in <code>{path}</code>.</p></main>
             return
         self._json(HTTPStatus.OK, {**pairing.view(), "svg": pairing.svg})
 
+    def _read_detail(self, number: str) -> dict | None:
+        try:
+            return self.server.board.pull_detail(number)
+        except (RuntimeError, OSError) as exc:
+            raise ActionError(
+                f"GitHub could not return pull request #{number}: {exc}", HTTPStatus.BAD_GATEWAY
+            ) from exc
+
     def _pr_detail(self, query: dict) -> None:
         """Read one PR from GitHub independently of the board's author filter."""
         number = pr_number((query.get("number") or [""])[0])
-        pull = self.server.board.pull_detail(number)
+        pull = self._read_detail(number)
         if pull is None:
             self._error(HTTPStatus.BAD_GATEWAY, f"GitHub could not return pull request #{number}")
             return
@@ -1617,7 +1625,7 @@ in <code>{path}</code>.</p></main>
         """Returns a pull request's recent commits from local git, uncached."""
         number = pr_number((query.get("number") or [""])[0])
         board = self.server.board
-        pull = board.pull(number) or (board.pull_detail(number) if board.cfg.github else None)
+        pull = board.pull(number) or (self._read_detail(number) if board.cfg.github else None)
         if pull is None:
             self._error(
                 HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
@@ -1636,7 +1644,7 @@ in <code>{path}</code>.</p></main>
             self._error(HTTPStatus.BAD_REQUEST, "sha must be a commit's full hash")
             return
         board = self.server.board
-        pull = board.pull(number) or (board.pull_detail(number) if board.cfg.github else None)
+        pull = board.pull(number) or (self._read_detail(number) if board.cfg.github else None)
         files = commit_files(board.cfg.repo_root, pull, sha) if pull is not None else None
         if files is None:
             self._error(HTTPStatus.NOT_FOUND, "that commit is not one of this pull request's")

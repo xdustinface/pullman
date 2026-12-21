@@ -12,6 +12,7 @@ import functools
 import subprocess
 import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
 
 from . import (
@@ -34,7 +35,7 @@ from . import (
 )
 from .actions import claude
 from .agent_driver import offered_skills
-from .cache import Cache
+from .cache import Cache, Entry
 from .config import BoardConfig
 from .model import (
     LaneActivity,
@@ -47,6 +48,7 @@ from .providers import UnreadableState, prruns
 from .providers.accounts import TTL as ACCOUNTS_TTL
 from .providers.accounts import AccountsProvider
 from .providers.appruns import AppRunProvider
+from .providers.blobs import SharedReads
 from .providers.exec_provider import ExecProvider
 from .providers.github import GitHubPRProvider, to_pull_request
 from .providers.issues import IssueProvider
@@ -101,6 +103,10 @@ CONVERSATION_FOLLOW_SECONDS = 10.0
 # free thread serves its stale value until one frees up.
 BACKGROUND_WORKERS = 10
 
+# Unlike panel names, PR numbers are supplied by the caller.
+DETAIL_LIMIT = 64
+DETAIL_READERS = 4
+
 
 class Board:
     """Owns the providers and the cache, and produces snapshots."""
@@ -115,6 +121,10 @@ class Board:
         sessions.adopt(cfg.name)
         claude.adopt(cfg.claude, cfg.trunk_red.session_env if cfg.trunk_red else (), cfg.codex)
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
+        self._details: OrderedDict[str, Entry] = OrderedDict()
+        self._detail_lock = threading.Lock()
+        self._detail_reads = SharedReads()
+        self._detail_slots = threading.BoundedSemaphore(DETAIL_READERS)
         self._memo: tuple[float, int, dict] | None = None
         self._memo_lock = threading.Lock()
         # Held by the request that builds, so the others of one page poll share its answer.
@@ -332,8 +342,33 @@ class Board:
                 check["rerun"] = None
             return detail
 
-        entry = self.cache.get(f"pr-detail-{number}", min(30, self.cfg.github.cache_seconds), read)
-        return entry.value if entry.ok else None
+        def cached() -> Entry:
+            ttl = min(30, self.cfg.github.cache_seconds)
+            with self._detail_lock:
+                held = self._details.get(number)
+                if held and time.monotonic() - held.ts < ttl:
+                    self._details.move_to_end(number)
+                    return held
+
+            if not self._detail_slots.acquire(blocking=False):
+                raise RuntimeError("Too many pull request lookups in progress. Try again shortly.")
+            try:
+                entry = Entry(read(), time.monotonic())
+            except (RuntimeError, OSError, ValueError) as exc:
+                entry = Entry(None, time.monotonic(), error=str(exc))
+            finally:
+                self._detail_slots.release()
+            with self._detail_lock:
+                self._details[number] = entry
+                self._details.move_to_end(number)
+                if len(self._details) > DETAIL_LIMIT:
+                    self._details.popitem(last=False)
+            return entry
+
+        entry = self._detail_reads.get(number, cached)
+        if not entry.ok:
+            raise RuntimeError(entry.error)
+        return entry.value
 
     def snapshot(self, *, blocking: bool = False) -> dict:
         """Returns the whole board, assembled from the panel caches.
