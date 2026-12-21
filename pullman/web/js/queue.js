@@ -442,7 +442,8 @@ function isStacked(p) {
 // Include review requests without duplicating a card that also appears in the queue.
 function stackPulls(pull) {
   const cards = [...(STATE?.review_pulls || []), ...(STATE?.pulls || []), pull];
-  return [...new Map(cards.filter(p => p?.branch && !finishedPull(p)).map(p => [p.number, p])).values()];
+  const byNumber = new Map(cards.filter(Boolean).map(p => [String(p.number), p]));
+  return [...byNumber.values()].filter(p => p.branch && !finishedPull(p));
 }
 
 /* The whole stack a pull request belongs to, as a tree from the bottom. Rooted at
