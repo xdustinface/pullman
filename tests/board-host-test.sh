@@ -892,14 +892,18 @@ opened = home / "opened"
 
 def launches(count):
     # The page can appear before its opener runs. Wait for complete records only.
+    text = None
+
     def records():
-        text = opened.read_text() if opened.exists() else ""
-        if text.endswith("\n") and text.count("\n") >= count:
+        nonlocal text
+        text = opened.read_text() if opened.exists() else None
+        if text and text.endswith("\n") and text.count("\n") >= count:
             return [json.loads(line) for line in text.splitlines()]
 
     try:
         return until(records, f"browser launch {count}")
     except (SystemExit, OSError, ValueError):
+        print(f"browser launch {count} failed, last record file contents {text!r}")
         host.stop()
         raise
 
