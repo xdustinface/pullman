@@ -826,7 +826,7 @@ function sessionEnded(hash) {
 const RUNNER_HASH = /^runner(?:=([A-Za-z0-9_.-]+))?$/;
 
 // The PR view's tab follows a slash. Session, the tab it opens on, is left out.
-const PR_HASH = /^pr=(\d+)(?:\/([a-z]+))?$/;
+const PR_HASH = /^pr=(?=\d{1,9}(?:\/|$))0*([1-9]\d*)(?:\/([a-z]+))?$/;
 
 /* The hash for what the PR view shows. A task session shows there too, without tabs. */
 function prViewHash() {
