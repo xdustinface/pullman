@@ -697,10 +697,20 @@ function viewFieldsMissing() {
 }
 const viewMissing = () => viewDetail(PRVIEW)?.error ? `<div class="empty">${esc(PR_DETAIL.error)}</div>` : NO_PULL;
 
+async function readPRDetail(number) {
+  if (FIXTURE) return FIXTURE_STATE.pr_detail[number];
+  const res = await fetchWithin(`${API}pr-detail?number=${number}`, { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || String(body.pull?.number) !== String(number))
+    throw new Error(body.error || "GitHub could not read this pull request");
+  return body.pull;
+}
+
 async function refreshPRDetail() {
   const number = String(PRVIEW);
   const listed = prByNumber(number);
-  if ((listed && !finishedPull(listed)) || FIXTURE || !feature("github") || !/^\d+$/.test(number)) {
+  if ((listed && !finishedPull(listed)) || (FIXTURE && !FIXTURE_STATE?.pr_detail?.[number])
+    || !feature("github") || !/^\d+$/.test(number)) {
     PR_DETAIL = null;
     return;
   }
@@ -709,12 +719,10 @@ async function refreshPRDetail() {
   if (held?.busy || (held && Date.now() < held.next)) return;
   const entry = PR_DETAIL = { number, listedState: listed?.state, busy: true, pull: held?.pull };
   try {
-    const res = await fetchWithin(`${API}pr-detail?number=${number}`, { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || String(body.pull?.number) !== number) throw new Error(body.error || "GitHub could not read this pull request");
-    if (listed && body.pull.state !== listed.state)
+    const pull = await readPRDetail(number);
+    if (listed && pull.state !== listed.state)
       throw new Error("GitHub returned a different pull request state. Retrying shortly.");
-    entry.pull = body.pull;
+    entry.pull = pull;
   } catch (err) {
     entry.error = `Could not read pull request #${number}: ${err.message || err}`;
   }
