@@ -87,13 +87,14 @@ OTHER_REPOS = re.compile(r"(?:^|\s)(?:repo|org|user):", re.IGNORECASE)
 # The files of one pull request with the viewer's Viewed state. The patches come
 # from REST, since GraphQL has none.
 FILES_QUERY = """
-query($owner: String!, $name: String!, $number: Int!, $after: String) {
+query($owner: String!, $name: String!, $number: Int!, $after: String,
+      $revisionOnly: Boolean! = false) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       id
       headRefOid
       baseRefOid
-      files(first: 100, after: $after) {
+      files(first: 100, after: $after) @skip(if: $revisionOnly) {
         pageInfo { hasNextPage endCursor }
         nodes { path viewerViewedState }
       }
@@ -1250,7 +1251,9 @@ class GitHubPRProvider:
             ),
         )
 
-    def _viewed_state(self, number: str) -> tuple[str, str, str, dict[str, str]]:
+    def _viewed_state(
+        self, number: str, *, revision_only: bool = False
+    ) -> tuple[str, str, str, dict[str, str]]:
         """Returns the pull request's node id, head, base and each file's `viewerViewedState`."""
         owner, _, name = self.cfg.repo.partition("/")
         viewed: dict[str, str] = {}
@@ -1260,8 +1263,15 @@ class GitHubPRProvider:
             argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
             if after:
                 argv += ["-f", f"after={after}"]
+            if revision_only:
+                argv += ["-F", "revisionOnly=true"]
             pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
-            pull_id, oid, base = pull["id"], pull["headRefOid"], pull["baseRefOid"]
+            revision = pull["id"], pull["headRefOid"], pull["baseRefOid"]
+            if after and revision != (pull_id, oid, base):
+                raise RuntimeError("pull request changed while reading Viewed state")
+            pull_id, oid, base = revision
+            if revision_only:
+                break
             page = pull["files"]
             for node in page["nodes"]:
                 viewed[node["path"]] = node["viewerViewedState"]
@@ -1300,20 +1310,25 @@ class GitHubPRProvider:
                     cached["filled"] = self._fill(number, cached)
                 return cached
         try:
-            # Read before the patches: a push in between then leaves them under the old
-            # head, and the next poll reads again.
-            pull_id, oid, base, viewed = self._viewed_state(number)
-            lines = run(
-                [
-                    "gh",
-                    "api",
-                    "--paginate",
-                    f"repos/{self.cfg.repo}/pulls/{number}/files?per_page=100",
-                    "--jq",
-                    ".[] | {filename, previous_filename, status, additions, deletions, patch}",
-                ],
-                timeout=60,
-            )
+            # REST accepts a PR number only. Check both revisions around pagination,
+            # retrying once if a push or retarget could have mixed two diffs.
+            for _ in range(2):
+                pull_id, oid, base, viewed = self._viewed_state(number)
+                lines = run(
+                    [
+                        "gh",
+                        "api",
+                        "--paginate",
+                        f"repos/{self.cfg.repo}/pulls/{number}/files?per_page=100",
+                        "--jq",
+                        ".[] | {filename, previous_filename, status, additions, deletions, patch}",
+                    ],
+                    timeout=60,
+                )
+                if self._viewed_state(number, revision_only=True)[:3] == (pull_id, oid, base):
+                    break
+            else:
+                return None
             # `splitlines` would also split at U+0085, which `gh` writes unescaped in a patch.
             rows = [json.loads(line) for line in lines.split("\n") if line.strip()]
         except (RuntimeError, ValueError, OSError, KeyError, TypeError):
@@ -1489,7 +1504,7 @@ class GitHubPRProvider:
         else:
             # A page left open over a board restart ticks files this process never read.
             try:
-                pull_id = self._viewed_state(number)[0]
+                pull_id = self._viewed_state(number, revision_only=True)[0]
             except (ValueError, KeyError, TypeError) as exc:
                 raise RuntimeError(f"gh returned no pull request #{number}") from exc
         run(

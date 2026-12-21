@@ -21,13 +21,16 @@ GONE = False
 HEAD = "abc"
 BASE = "old"
 PUSHED = None
+RETARGET = False
 def fake(argv, timeout=None, stdin=None):
-    global HEAD
+    global HEAD, BASE
     calls.append(argv)
     if FAIL:
         raise RuntimeError("gh is down")
     if "--paginate" in argv:
         HEAD = PUSHED or HEAD
+        if RETARGET:
+            BASE += "x"
         return "\n".join(json.dumps(r, ensure_ascii=False) for r in [
             {"filename": "src/a.rs", "previous_filename": None, "status": "modified",
              "additions": 2, "deletions": 1, "patch": "@@ -1 +1,2 @@\n-a\n+b\u0085\n+c"},
@@ -58,7 +61,7 @@ got = g.files("7", "abc")
 print("files", [(f["path"], f["status"], f["additions"], f["deletions"], f["viewed"], f["previous"]) for f in got["files"]])
 print("patch", "\u0085" in got["files"][0]["patch"], got["files"][1]["patch"])
 print("head", got["head"], got["id"])
-asks = [c for c in calls if "graphql" in c and "--input" not in c]
+asks = [c for c in calls if "graphql" in c and "--input" not in c and "revisionOnly=true" not in c]
 print("paged", len(asks), "after=CUR" in asks[-1], "number=7" in asks[-1])
 asked = len(calls)
 g.files("7", "abc")
@@ -89,7 +92,12 @@ g = gh.GitHubPRProvider(Cfg())
 print("failed", g.files("7", "abc"), len(g._files))
 FAIL = False
 PUSHED = "new"
-print("pushed", g.files("7", "abc")["head"], g.files("7", "new")["head"])
+asked = paginated()
+print("pushed", g.files("7", "abc")["head"], g.files("7", "new")["head"], paginated() - asked)
+RETARGET = True
+asked = paginated()
+print("raced", g.files("8", "new"), "8" in g._files, paginated() - asked)
+RETARGET = False
 g = gh.GitHubPRProvider(Cfg())
 g.set_viewed("7", "src/a.rs", True)
 print("unread", "id=PR_1" in calls[-1], "path=src/a.rs" in calls[-1], len(g._files))
@@ -120,8 +128,10 @@ echo "$out" | contains "^stale True" \
     && pass "a fresh read GitHub does not answer keeps the cached ticks" || fail "stale: $out"
 echo "$out" | contains "^failed None 0" \
     && pass "a failed read answers None and caches nothing" || fail "failed: $out"
-echo "$out" | contains "^pushed abc new" \
-    && pass "a push during the read leaves the files under the old head" || fail "pushed: $out"
+echo "$out" | contains "^pushed new new 2" \
+    && pass "a push during the read retries and caches only the stable head" || fail "pushed: $out"
+echo "$out" | contains "^raced None False 2" \
+    && pass "a moving base stops the retry and caches nothing" || fail "raced: $out"
 echo "$out" | contains "^unread True True 0" \
     && pass "a Viewed tick after a board restart reads the pull request's id first" || fail "unread: $out"
 echo "$out" | contains "^gone gh returned no pull request #8" \
