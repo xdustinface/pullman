@@ -542,6 +542,12 @@ class CodexDriver(Emitter):
         # Held until a start is logged, so the reader thread cannot log that turn's end before it.
         self._begin_lock = threading.RLock()
         self._meta_lock = threading.Lock()
+        # Codex only reports background terminals on request. Check once at open and after
+        # each turn, then only while a turn or a previously listed command is running.
+        self._tasks_lock = threading.Lock()
+        self._tasks: list[dict] = []
+        self._tasks_due = True
+        self._next_task_poll = 0.0
 
     @classmethod
     def reattach(cls, session: str, **kwargs) -> CodexDriver:
@@ -614,11 +620,13 @@ class CodexDriver(Emitter):
         # the first live item of the turn or by `adopt_turn`.
         self.turn = None
         self._running = self._recorded(held)
+        self._tasks = []
+        self._tasks_due = True
         self._left_open = self._open_steps() if conversation else {}
         self._started, self._ended = self._known_turns() if conversation else (set(), set())
         self._begun = None
         if conversation:
-            self._end_left_requests()
+            self._restore_pending()
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         if self.folder:
             # Codex keeps these roots across mode changes, and a read-only sandbox ignores them.
@@ -798,7 +806,23 @@ class CodexDriver(Emitter):
         raise AgentError(f"Codex runs no background workflow {item}")
 
     def stop_task(self, item: str) -> None:
-        raise AgentError(f"Codex runs no background task {item}")
+        with self._tasks_lock:
+            # Resolve the tool call against this thread now. Never take a process id from
+            # the page, or reuse an old one after the command has ended.
+            commands = self._background_terminals()
+            target = next(
+                (c for c in commands if c.get("itemId") == item and c.get("processId")), None
+            )
+            if target is not None:
+                params = {"threadId": self._thread(), "processId": target["processId"]}
+                result = self._request("thread/backgroundTerminals/terminate", params)
+                if result.get("terminated"):
+                    commands.remove(target)
+                else:
+                    commands = self._background_terminals()
+                    if any(c.get("itemId") == item for c in commands):
+                        raise AgentError("Codex could not stop that background command")
+            self._list_tasks(commands)
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
@@ -944,8 +968,50 @@ class CodexDriver(Emitter):
 
         With `thread`, counts those of that thread, such as a subagent's.
         """
+        return len(self._background_terminals(thread=thread))
+
+    def _background_terminals(self, thread: str | None = None) -> list[dict]:
         params = {"threadId": thread or self._thread()}
-        return len(self._request("thread/backgroundTerminals/list", params).get("data") or ())
+        commands = []
+        for _ in range(50):
+            page = self._request("thread/backgroundTerminals/list", params)
+            commands.extend(page.get("data") or ())
+            if not page.get("nextCursor"):
+                return commands
+            params = {**params, "cursor": page["nextCursor"]}
+        raise AgentError("Codex did not finish listing its background commands")
+
+    def poll_tasks(self) -> None:
+        """Refreshes background commands off the board request path, once per poll interval."""
+        if not self._tasks_due and not self._tasks and self.state() == "idle":
+            return
+        if time.monotonic() < self._next_task_poll or not self._tasks_lock.acquire(blocking=False):
+            return
+        self._next_task_poll = time.monotonic() + 3
+        self._tasks_due = False
+
+        def refresh() -> None:
+            try:
+                self._list_tasks(self._background_terminals())
+            except AgentError:
+                # Older servers may lack this experimental request. Keep the last list.
+                self._tasks_due = True
+                self._next_task_poll = time.monotonic() + 30
+            finally:
+                self._tasks_lock.release()
+
+        threading.Thread(target=refresh, daemon=True).start()
+
+    def _list_tasks(self, commands: list[dict]) -> None:
+        """Logs changed commands only. Resource usage varies with every read."""
+        tasks = [
+            {"item": c["itemId"], "kind": "command", "title": c["command"], "started": None}
+            for c in commands
+            if c.get("itemId") and c.get("processId") and c.get("command")
+        ]
+        if tasks != self._tasks and self._channel is not None and self.state() != "exited":
+            self._tasks = tasks
+            self._emit("tasks", tasks=tasks)
 
     def history(self, after: int = 0) -> list[dict]:
         return self.log.read(after)
@@ -1312,6 +1378,7 @@ class CodexDriver(Emitter):
             fields = {"turn": done.get("id"), "status": TURN_ENDS.get(done.get("status"), "failed")}
             if done.get("error"):
                 fields["error"] = done["error"].get("message")
+            self._tasks_due = True
             self._emit("turn.end", **fields)
         elif method == "item/started":
             self._item_started(turn, params.get("item") or {})
@@ -1537,19 +1604,22 @@ class CodexDriver(Emitter):
             if e.get("type") == "tool.start" and e.get("parent") and e.get("item") not in ended
         }
 
-    def _end_left_requests(self) -> None:
-        """Resolves the requests the log holds open since its last `exited`.
+    def _restore_pending(self) -> None:
+        """Restores the last task list and resolves requests left open since the last exit.
 
         Their keys belong to a closed connection. Codex asks again for what it still waits on.
         """
         left: dict[str, None] = {}
         for event in self.log.read():
-            if event.get("type") == "approval.request":
+            if event.get("type") == "tasks":
+                self._tasks = event["tasks"]
+            elif event.get("type") == "approval.request":
                 left[event["request"]] = None
             elif event.get("type") == "approval.resolved":
                 left.pop(event["request"], None)
             elif event.get("type") == "state" and event.get("state") == "exited":
                 left.clear()
+                self._tasks = []
         for key in left:
             self._emit("approval.resolved", request=key, decision=None)
 

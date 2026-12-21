@@ -2119,10 +2119,12 @@ function agentDrawTasks(v) {
   }
   const stoppable = tasks.filter(task => task.item != null).length > 1 && agentHostTakes(v, "stop_task");
   const all = v.taskStop === "*";
+  const note = v.spec.backgrounds ? `${v.spec.name} reports on each one when it is back. A message reaches ${v.spec.name} meanwhile.`
+    : `You can keep messaging ${v.spec.name} while these commands run.`;
   patchHTML(box, `<div class="agtaskh">${agentTasksLine(v)}`
     + `${stoppable ? `<button class="rbtn tiny${all ? " stop" : ""}" data-agact="task-stop" data-item="*">${all ? "Stop all of them" : "Stop all"}</button>` : ""}</div>`
     + `<div class="agtaskl">${tasks.map(task => agentTaskRow(task, v)).join("")}</div>`
-    + `<div class="agtaskf">${esc(v.spec.name)} reports on each one when it is back. A message reaches ${esc(v.spec.name)} meanwhile.</div>`);
+    + `<div class="agtaskf">${esc(note)}</div>`);
 }
 
 /* Shows the notice of a host on older code, and Background when the host can take it. */

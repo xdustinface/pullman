@@ -337,6 +337,7 @@ from pullman import backlog, drivers, sessions
 from pullman.actions.work import BacklogAutosend
 import threading
 sessions.adopt("rocket")
+state.adopt(home / "later-state")
 name = "rocket-work-abc123"
 board = drivers.Drivers()
 sent_event = threading.Event()
@@ -358,6 +359,43 @@ if not sent_event.wait(3) or asked("turn/steer") or [p["input"][0]["text"] for p
 data = backlog.load("work-abc123")
 if data["items"] or [m["prompt"] for m in data["sent"]] != ["follow up"]:
     raise SystemExit("backlog " + repr(data))
+driver.detach()
+print("ok")'
+
+probe "Codex lists background commands across pages and stops only the selected item in this thread" '
+from pullman import drivers
+lines = (SCRIPTS / "turn.ndjson").read_text().splitlines()
+opened = next(i for i, line in enumerate(lines) if json.loads(line)["msg"].get("method") == "turn/start")
+steps = lines[:opened]
+def rpc(action, result):
+    key = len(steps)
+    steps.append(json.dumps({"dir": "out", "msg": {"id": key, "method": "thread/backgroundTerminals/" + action}}))
+    steps.append(json.dumps({"dir": "in", "msg": {"id": key, "result": result}}))
+first = {"processId": "7", "itemId": "build", "command": "make"}
+second = {"processId": "9", "itemId": "check", "command": "make check"}
+rpc("list", {"data": [first], "nextCursor": "more"})
+rpc("list", {"data": [second]})
+rpc("list", {"data": [first, second]})
+rpc("terminate", {"terminated": True})
+rpc("list", {"data": []})
+script = home / "commands.ndjson"
+script.write_text("\n".join(steps) + "\n")
+driver = CodexDriver("rocket-pr-321", **argvs(script))
+driver.open(WORK)
+board = drivers.Drivers()
+board.add(driver.session, driver)
+board.poll_tasks()
+tasks = wait_for(driver, "background commands", lambda e: e["type"] == "tasks")["tasks"]
+if [(t["item"], t["title"], t["kind"]) for t in tasks] != [("build", "make", "command"), ("check", "make check", "command")]:
+    raise SystemExit("listed " + repr(tasks))
+if asked("thread/backgroundTerminals/list")[1] != {"threadId": TH, "cursor": "more"}:
+    raise SystemExit("lost the next page")
+board.command(driver.session, {"command": "stop_task", "item": "check"})
+if asked("thread/backgroundTerminals/terminate") != [{"threadId": TH, "processId": "9"}]:
+    raise SystemExit("stopped the wrong command")
+driver.stop_task("check")
+if [[t["item"] for t in e["tasks"]] for e in of(driver, "tasks")] != [["build", "check"], ["build"], []]:
+    raise SystemExit("stale task list " + repr(of(driver, "tasks")))
 driver.detach()
 print("ok")'
 

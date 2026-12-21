@@ -665,6 +665,14 @@ class Drivers:
         driver = self.running(session)
         return isinstance(driver, CodexDriver) and driver.stop_commands(pending)
 
+    def poll_tasks(self) -> None:
+        """Asks providers without task notifications for changes, without waiting."""
+        with self._changed:
+            held = list(self._drivers.values())
+        for driver in held:
+            if isinstance(driver, CodexDriver) and driver.state() != "exited":
+                driver.poll_tasks()
+
     def runs_background(self, session: str) -> bool:
         """Whether a workflow, subagent or other background task still runs in `session`."""
         with self._changed:

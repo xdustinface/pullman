@@ -1960,6 +1960,13 @@ for (const [item, command] of [["bc", "cargo test --workspace"], ["bd", "npm tes
 }
 agentEvents([E("state", { state: "exited" })]);
 check("tasks end with the agent's process", el("agv-tasks").hidden, tasksBox());
+mount("codex", [...tasksTurn, E("tasks", { tasks: [listed[1]] })]);
+agentAct("tasks");
+check("Codex lists the background command and links it to its turn", text(tasksBox()).includes("Run the suite command · Turn 1")
+  && !text(tasksBox()).includes("reports on each one"), text(tasksBox()));
+agentAct("task-stop", { item: "bc" });
+agentAct("task-stop", { item: "bc" });
+check("Stop sends the Codex tool call id", JSON.stringify(sent) === '[{"command":"stop_task","item":"bc"}]', sent);
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
   agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]));
 
@@ -2135,7 +2142,8 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     await settled();
     check(`${agent} queues with ${later} even with skill suggestions open and a busy turn`,
       !el("agv-later").hidden && !sent.length && posted.pop()?.prompt === prompt && !box.value, [posted, box.value, sent]);
-    BACKLOG_DATA = { items: [], sent: [{ id: "previous", prompt, sent_at: 1000 }] };
+    const queuedPrompt = agent === "codex" ? "/check" : prompt;
+    BACKLOG_DATA = { items: [], sent: [{ id: "previous", prompt: queuedPrompt, sent_at: 1000 }] };
     upnextRefresh();
     check(`${agent} marks a sent prompt even when history arrived first`, all().includes("sent from Up next"), all());
   }

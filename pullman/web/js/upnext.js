@@ -78,7 +78,12 @@ function upnextLeft(data, v) {
 
 /* Whether turn `t` began after `item` was sent and has its prompt. */
 function upnextFits(t, item) {
-  return t.at >= (item.sent_at || 0) - 5 && !!t.prompt && String(t.prompt.text || "").trim() === String(item.prompt || "").trim();
+  if (!t.prompt || t.at < (item.sent_at || 0) - 5) return false;
+  const actual = String(t.prompt.text || "").trim(), queued = String(item.prompt || "").trim();
+  if (actual === queued) return true;
+  // A driver can translate the leading skill sigil before echoing it (agents.skill_call).
+  return AGENT_VIEW.agent !== "antigravity" && /^[/$][a-zA-Z0-9][\w:-]*(?=\s|$)/.test(queued)
+    && actual === AGENT_VIEW.spec.sigil + queued.slice(1);
 }
 
 /* The turn a sent prompt started: the first one after it was sent whose prompt it is. */
