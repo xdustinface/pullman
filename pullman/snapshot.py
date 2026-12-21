@@ -944,7 +944,7 @@ class Board:
             # Nothing points anywhere yet, so fall back to every worktree.
             wanted = [t["path"] for t in trees]
         else:
-            for card in self._work_cards():
+            for card in self.work_cards():
                 path = by_branch.get(labels.work_branch(card))
                 if path and path not in wanted:
                     wanted.append(path)
@@ -1202,7 +1202,7 @@ class Board:
         entry = self.cache.get(
             "work-facts",
             WORK_FACTS_TTL,
-            lambda: work_facts.read(self._work_cards()),
+            lambda: work_facts.read(self.work_cards()),
             background=True,
         )
         return entry.value or {}
@@ -1227,7 +1227,7 @@ class Board:
         )
         return {n: pull for n, pull in (entry.value or {}).items() if pull and n in wanted}
 
-    def _work_cards(self) -> list[dict]:
+    def work_cards(self) -> list[dict]:
         """Returns the saved prompts, or none when their file is unreadable."""
         # An unreadable card file draws as empty. The board log and any change to it say why.
         try:
@@ -1237,7 +1237,7 @@ class Board:
 
     def _todos_view(self) -> list[dict]:
         """Returns the saved prompts, each stamped with whether its session is live."""
-        items = self._work_cards()
+        items = self.work_cards()
         live = {s.name for s in self._sessions_live()}
         for item in items:
             item["running"] = bool(item.get("session")) and item["session"] in live

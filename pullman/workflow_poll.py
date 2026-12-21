@@ -231,7 +231,7 @@ def paused(server) -> dict:
         terminals = []
     live = sessions.not_driven(terminals, driven + joining) + driven + joining
     kinds = pr_sessions(live)
-    snap = server.last_state or {"todos": server.board._work_cards()}
+    snap = server.last_state or {"todos": server.board.work_cards()}
     by_pr = {str(p["number"]): p for p in snap.get("pulls") or []}
     # Session records can outlive the in-memory GitHub snapshot.
     pulls = [*by_pr.values(), *({"number": n} for n in kinds if n not in by_pr)]
