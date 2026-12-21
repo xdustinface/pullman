@@ -1136,7 +1136,8 @@ class GitHubPRProvider:
     def view(self, number: str) -> dict:
         """Returns one pull request by number, read now, or raises RuntimeError."""
         raw = run(
-            ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", FIELDS], timeout=30
+            ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", FIELDS + ",baseRefOid"],
+            timeout=30,
         )
         try:
             payload = json.loads(raw)
