@@ -430,9 +430,9 @@ def set_text(provider, number: str, payload: dict) -> dict:
     return text
 
 
-def pr_read_number(query: dict) -> str:
-    """Match the nine-digit references the page opens, leaving action limits alone."""
-    value = (query.get("number") or [""])[0].strip().removeprefix("#")
+def github_pr_number(raw: object) -> str:
+    """Match the nine-digit references the page opens for reading and review."""
+    value = str(raw or "").strip().removeprefix("#")
     if not re.fullmatch(r"[0-9]{1,9}", value) or not int(value):
         raise ActionError("pr must be a pull request number")
     return str(int(value))
@@ -1086,7 +1086,7 @@ in <code>{path}</code>.</p></main>
 
     def _pr_viewed(self, payload: dict) -> None:
         """Marks or unmarks one file of a pull request as viewed, on GitHub."""
-        number = pr_number(payload.get("pr"))
+        number = github_pr_number(payload.get("pr"))
         path = str(payload.get("path") or "")
         if not path:
             raise ActionError("no file was named", 400)
@@ -1103,7 +1103,7 @@ in <code>{path}</code>.</p></main>
 
     def _review_write(self, kind: str, payload: dict) -> None:
         """Makes one write of `kind` on a pull request, as `review_write` checks it."""
-        number = pr_number(payload.get("pr"))
+        number = github_pr_number(payload.get("pr"))
         board = self.server.board
         if board.github is None:
             raise ActionError("this board reads no GitHub repository", 409)
@@ -1135,12 +1135,12 @@ in <code>{path}</code>.</p></main>
 
     def _pr_task(self, payload: dict) -> None:
         """Ticks or clears one task box of a pull request's text on GitHub, and returns the text."""
-        text = tick_task(self.server.board.github, pr_number(payload.get("pr")), payload)
+        text = tick_task(self.server.board.github, github_pr_number(payload.get("pr")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _pr_text(self, payload: dict) -> None:
         """Changes one text of a pull request on GitHub, as `set_text`."""
-        text = set_text(self.server.board.github, pr_number(payload.get("pr")), payload)
+        text = set_text(self.server.board.github, github_pr_number(payload.get("pr")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _pr_rerun(self, payload: dict) -> None:
@@ -1543,7 +1543,7 @@ in <code>{path}</code>.</p></main>
 
     def _pr_detail(self, query: dict) -> None:
         """Read one PR from GitHub independently of the board's author filter."""
-        number = pr_read_number(query)
+        number = github_pr_number((query.get("number") or [""])[0])
         pull = self._read_detail(number)
         if pull is None:
             self._error(HTTPStatus.BAD_GATEWAY, f"GitHub could not return pull request #{number}")
@@ -1555,7 +1555,7 @@ in <code>{path}</code>.</p></main>
 
         With `held=1` it answers at once with the last conversation read, timeline included, if any.
         """
-        number = pr_read_number(query)
+        number = github_pr_number((query.get("number") or [""])[0])
         held = (query.get("held") or [""])[0] == "1"
         provider = self.server.board.github
         found = provider.opening(number, held) if provider is not None else None
@@ -1566,7 +1566,7 @@ in <code>{path}</code>.</p></main>
 
     def _pr_conversation(self, query: dict) -> None:
         """Returns a pull request's description, reviewers and timeline, read from GitHub."""
-        number = pr_read_number(query)
+        number = github_pr_number((query.get("number") or [""])[0])
         board = self.server.board
         provider = board.github
         if provider is None:
@@ -1583,7 +1583,7 @@ in <code>{path}</code>.</p></main>
     def _pr_files(self, query: dict) -> None:
         """Returns a pull request's changed files from GitHub, at its pushed head."""
         # Validated as a number because it reaches a `gh` argument.
-        number = pr_read_number(query)
+        number = github_pr_number((query.get("number") or [""])[0])
         board = self.server.board
         pull = board.pull(number) or {}
         fresh = (query.get("fresh") or [""])[0] == "1"
@@ -1598,7 +1598,7 @@ in <code>{path}</code>.</p></main>
 
     def _pr_file(self, query: dict) -> None:
         """Serves one version of a file a pull request changes, whole or the range asked for."""
-        number = pr_read_number(query)
+        number = github_pr_number((query.get("number") or [""])[0])
         path, blob = ((query.get(name) or [""])[0] for name in ("path", "blob"))
         content_type = PREVIEW_TYPES.get(Path(path).suffix.lower())
         github = self.server.board.github
@@ -1636,7 +1636,7 @@ in <code>{path}</code>.</p></main>
 
     def _pr_commits(self, query: dict) -> None:
         """Returns a pull request's recent commits from local git, uncached."""
-        number = pr_read_number(query)
+        number = github_pr_number((query.get("number") or [""])[0])
         board = self.server.board
         pull = board.pull(number) or (self._read_detail(number) if board.cfg.github else None)
         if pull is None:
@@ -1651,7 +1651,7 @@ in <code>{path}</code>.</p></main>
 
     def _pr_commit(self, query: dict) -> None:
         """Returns the files one of a pull request's commits changed, from local git, uncached."""
-        number = pr_read_number(query)
+        number = github_pr_number((query.get("number") or [""])[0])
         sha = (query.get("sha") or [""])[0]
         if not SHA.fullmatch(sha):
             self._error(HTTPStatus.BAD_REQUEST, "sha must be a commit's full hash")
