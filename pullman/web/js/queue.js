@@ -439,14 +439,20 @@ function isStacked(p) {
   return !!p.base && !isTrunk(p.base);
 }
 
+// Include review requests without duplicating a card that also appears in the queue.
+function stackPulls(pull) {
+  const cards = [...(STATE?.review_pulls || []), ...(STATE?.pulls || []), pull];
+  return [...new Map(cards.filter(p => p?.branch && !finishedPull(p)).map(p => [p.number, p])).values()];
+}
+
 /* The whole stack a pull request belongs to, as a tree from the bottom. Rooted at
    the pull that lands on the trunk, so siblings based on the same branch are shown:
    they decide merge order. Built from `base` and `branch` alone, so a base that is
    nobody's branch is the bottom whether it is the trunk or a merged branch. */
 function stackAround(pull) {
-  const pulls = ((STATE && STATE.pulls) || []).filter(p => p.branch);
+  if (finishedPull(pull)) return { root: pull, tree: { pull, children: [] }, depthOf: 0 };
+  const pulls = stackPulls(pull);
   // A fork can target a branch here, but its own branch belongs to a different repo.
-  if (pull.branch && !pulls.some(p => p.number === pull.number)) pulls.push(pull);
   const byBranch = new Map(pulls.filter(p => !p.fork).map(p => [p.branch, p]));
 
   // Guarded against a `base` cycle, which would otherwise hang.

@@ -305,6 +305,13 @@ const checks = () => el("pv-checks-list").innerHTML;
   renderPRView();
   showPRTab("conversation");
   console.log("review", details.length, el("pv-stack").innerHTML.includes("#1645"));
+  STATE.review_pulls.push({ ...pr, number: 1800, base: "topic", branch: "child" });
+  renderPRView();
+  const child = () => el("pv-stack").innerHTML.includes("#1800");
+  const appeared = child();
+  STATE.review_pulls[1].base = "main";
+  renderPRView();
+  console.log("child", appeared, child());
   STATE.review_pulls = [];
   showPRTab("checks");
   renderPRView();
@@ -358,6 +365,7 @@ const checks = () => el("pv-checks-list").innerHTML;
 JS
 )
 expect "review 0 true" "a PR awaiting review has a stack and needs no extra read"
+expect "child true false" "a review request joins and leaves the open stack as it retargets"
 expect "asking 1 true true" "leaving the review list starts one lookup without doubling the number or claiming zero checks"
 expect "found Updated true 1/1 true true true" "the header, checks and labels follow the lookup without enabling Merge or joining the queue"
 expect "failed true true true" "a failure is distinct from no checks and an earlier PR cannot overwrite it"

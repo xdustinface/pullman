@@ -40,6 +40,12 @@ check("a fork named like the trunk cannot be the parent of local branches",
   [{ ...p(1, "dev", "dev"), fork: true }, p(2, "topic", "dev")],
   1, { foot: "dev", tree: [1, []], depth: 0 });
 
+for (const state of ["CLOSED", "MERGED"]) {
+  const cards = [{ ...p(1, "a", "dev"), state }, p(2, "b", "a")];
+  check(state + " cannot acquire children", cards, 1, { foot: "dev", tree: [1, []], depth: 0 });
+  check(state + " cannot be a live parent", cards, 2, { foot: "a", tree: [2, []], depth: 0 });
+}
+
 // A sibling based on the same branch is drawn too.
 check("a sibling on the same base is shown, not hidden",
   [p(1, "a", "dev"), p(2, "b", "a"), p(3, "c", "a")],

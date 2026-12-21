@@ -1675,7 +1675,11 @@ function drawConversation(number) {
    and the stack beside it. The stack is drawn on every visit, since merging a
    parent re-points its child at the trunk. */
 // Draws the labels and the stack, which come from the board's read of the pull requests.
-const pullSideKey = pr => JSON.stringify([pr?.number, pr?.base, pr?.branch, pr?.labels, viewPending(), viewDetail(PRVIEW)?.error]);
+function pullSideKey(pr) {
+  const row = p => [p.number, p.branch, p.base, p.title, p.draft, p.fork, p.state];
+  return JSON.stringify([pr && row(pr), pr?.labels, viewPending(), viewFieldsMissing(), viewDetail(PRVIEW)?.error,
+    STATE?.project?.trunk, pr && !finishedPull(pr) && stackPulls(pr).map(row)]);
+}
 function drawPullSide(number) {
   const pr = viewPull(number);
   el("pv-conv").dataset.pulls = pullSideKey(pr);
