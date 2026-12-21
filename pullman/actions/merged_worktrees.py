@@ -30,6 +30,29 @@ def _private_dir(path: Path) -> Path:
     return Path(run(["git", "-C", str(path), "rev-parse", "--absolute-git-dir"]).strip())
 
 
+def _check_existing(board, number: str, path: Path, tree: dict) -> None:
+    """A removed card is absent from the snapshot when Restore checks its old folder."""
+    pull = board.pull(number)
+    if pull:
+        state, branch, fork = pull.get("state"), pull.get("branch"), pull.get("fork")
+    else:
+        raw = (board.github.lookup(number) if board.github else None) or {}
+        state, branch, fork = raw.get("state"), raw.get("headRefName"), raw.get("isCrossRepository")
+    if state in ("OPEN", "CLOSED"):
+        return
+    # Merged cards have no attached worktree. The original branch can still
+    # be here, including a fork's local pr-N branch.
+    if fork:
+        branch = f"pr-{number}"
+    if branch and tree.get("branch") == branch:
+        return
+    if (_private_dir(path) / f"pullman-merged-{number}").is_file():
+        return
+    if not state:
+        raise ActionError(f"Could not verify #{number}'s worktree at {path}", 409)
+    raise ActionError(f"Another worktree now occupies {path}", 409)
+
+
 def for_reply(board, number: str, kind: str) -> Path | None:
     """Returns the worktree for a saved reply, or None for normal launch planning.
 
@@ -55,16 +78,7 @@ def for_reply(board, number: str, kind: str) -> Path | None:
                 tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), None)
                 if not tree or not (path / ".git").is_file():
                     raise ActionError(f"{path} is no longer a worktree of this repo", 409)
-                pull = board.pull(number) or {}
-                if pull.get("state") == "MERGED":
-                    # Merged cards have no attached worktree. The original branch
-                    # can still be here, including a fork's local pr-N branch.
-                    branch = f"pr-{number}" if pull.get("fork") else pull.get("branch")
-                    if branch and tree.get("branch") == branch:
-                        return path
-                    private = _private_dir(path)
-                    if not (private / f"pullman-merged-{number}").is_file():
-                        raise ActionError(f"Another worktree now occupies {path}", 409)
+                _check_existing(board, number, path, tree)
                 return path
             pull = (board.github.lookup(number) if board.github else None) or {}
             oid = (pull.get("mergeCommit") or {}).get("oid") or ""

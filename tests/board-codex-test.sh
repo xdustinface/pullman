@@ -451,6 +451,14 @@ send()
 remove()
 assert old.is_dir()
 pull["fork"] = False
+board.pull = lambda n: None
+board.github.lookup = lambda n: {"state": "MERGED", "headRefName": "topic"}
+refused()
+git(old, "switch", "-q", "topic")
+send()
+board.github.lookup = lambda n: None
+refused()
+board.pull = board.github.lookup = lambda n: pull
 git(tree, "worktree", "remove", str(old))
 old.symlink_to(tree, target_is_directory=True)
 refused()
