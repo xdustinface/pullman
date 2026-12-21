@@ -672,37 +672,52 @@ function prByNumber(number) {
 // so looking at a PR never makes it a queue card or a target for board commands.
 let PR_DETAIL = null;
 const viewDetail = number => PR_DETAIL?.number === String(number) && String(PRVIEW) === String(number) ? PR_DETAIL : null;
+const finishedPull = pr => pr?.state === "MERGED" || pr?.state === "CLOSED";
 function viewPull(number) {
   const listed = prByNumber(number), detail = viewDetail(number)?.pull;
   // The merged list omits checks. Keep its local session and worktree information.
-  if (listed?.state === "MERGED" && detail?.state === "MERGED")
+  if (finishedPull(listed) && detail?.state === listed.state)
     return { ...listed, check_list: detail.check_list, labels: detail.labels };
   return listed || detail || null;
 }
-const viewPending = () => viewDetail(PRVIEW)?.busy ?? pullsPending();
+function viewPending() {
+  const detail = viewDetail(PRVIEW);
+  return detail ? detail.busy && !detail.pull : pullsPending();
+}
+// Finished cards can omit these fields or keep an old copy after closing.
+function viewFieldsMissing() {
+  const detail = viewDetail(PRVIEW);
+  if (detail) return !detail.pull || !!detail.error;
+  return !viewPull(PRVIEW);
+}
 const viewMissing = () => viewDetail(PRVIEW)?.error ? `<div class="empty">${esc(PR_DETAIL.error)}</div>` : NO_PULL;
 
 async function refreshPRDetail() {
   const number = String(PRVIEW);
   const listed = prByNumber(number);
-  if ((listed && listed.state !== "MERGED") || FIXTURE || !feature("github") || !/^\d+$/.test(number)) {
+  if ((listed && !finishedPull(listed)) || FIXTURE || !feature("github") || !/^\d+$/.test(number)) {
     PR_DETAIL = null;
     return;
   }
-  const held = viewDetail(number);
+  const previous = viewDetail(number);
+  const held = previous?.listedState === listed?.state ? previous : null;
   if (held?.busy || (held && Date.now() < held.next)) return;
-  const entry = PR_DETAIL = { number, busy: true, pull: held?.pull };
+  const entry = PR_DETAIL = { number, listedState: listed?.state, busy: true, pull: held?.pull };
   try {
     const res = await fetchWithin(`${API}pr-detail?number=${number}`, { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
     const body = await res.json().catch(() => ({}));
     if (!res.ok || String(body.pull?.number) !== number) throw new Error(body.error || "GitHub could not read this pull request");
+    if (listed && body.pull.state !== listed.state)
+      throw new Error("GitHub returned a different pull request state. Retrying shortly.");
     entry.pull = body.pull;
   } catch (err) {
-    entry.error = String(err.message || err);
+    entry.error = `Could not read pull request #${number}: ${err.message || err}`;
   }
   entry.busy = false;
   entry.next = Date.now() + 30000;
-  if (viewDetail(number) === entry) renderPRView();
+  if (viewDetail(number) !== entry) return;
+  if (held?.pull && !held.error && !entry.error && JSON.stringify(held.pull) === JSON.stringify(entry.pull)) return;
+  renderPRView();
 }
 
 /* The open view lives in the URL hash so a refresh returns to it. `replaceState`
@@ -1666,7 +1681,7 @@ function drawPullSide(number) {
   el("pv-conv").dataset.pulls = pullSideKey(pr);
   const labels = (pr && pr.labels) || [];
   el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
-    || (!pr && viewPending() ? waitLine("Reading") : `<div class="t-mut">None yet.</div>`);
+    || (viewPending() ? waitLine("Reading") : viewFieldsMissing() ? viewMissing() : `<div class="t-mut">None yet.</div>`);
   renderStack(number);
 }
 
@@ -1710,7 +1725,7 @@ function renderPRChecks(list) {
   const shown = PR_TAB === "checks";
   const busy = busyRuns(list);
   const pending = !list.length && viewPending();
-  const missing = !list.length && (!viewPull(PRVIEW) || viewDetail(PRVIEW)?.error) ? viewMissing() : "";
+  const missing = !list.length && viewFieldsMissing() ? viewMissing() : "";
   const sig = JSON.stringify([key, list, shown, pending, missing, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
   if (strip.dataset.sig === sig) return;
   strip.dataset.sig = sig;

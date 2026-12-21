@@ -331,12 +331,26 @@ const checks = () => el("pv-checks-list").innerHTML;
   STATE.pulls.push({ ...pr, number: 1648, title: "Listed" });
   renderPRView();
   console.log("listed", el("pv-title").textContent, checks().includes("lint"), details.length);
-  const merged = { ...pr, number: 1648, state: "MERGED", check_list: [] };
+  const merged = { ...pr, number: 1648, state: "MERGED", labels: [], check_list: [] };
   STATE.pulls = [merged];
+  renderPRView();
+  showPRTab("conversation");
+  const labels = () => el("pv-labels").innerHTML;
+  console.log("pending", labels().includes("Reading"));
+  showPRTab("checks");
+  details.shift()(json({ pull: { ...merged, state: "OPEN" } }));
+  await settle();
+  console.log("mismatch", !labels().includes("None yet"), checks().includes("different pull request state"));
+  PR_DETAIL.next = 0;
   renderPRView();
   details.shift()(json({ pull: { ...merged, check_list: pr.check_list } }));
   await settle();
   console.log("merged", checks().includes("lint"), el("pv-count-checks").textContent, merged.check_list.length);
+  STATE.pulls = [{ ...merged, state: "CLOSED" }];
+  renderPRView();
+  details.shift()(json({ pull: { ...merged, state: "CLOSED", check_list: pr.check_list } }));
+  await settle();
+  console.log("closed", checks().includes("lint"), labels().includes("None yet"));
   openPRView = n => console.log("mention", n);
   knowRef("acme/rocket#800", "open");
   openMention({ target: { closest: () => ({ dataset: { ref: "acme/rocket#800", mention: "800" } }) }, preventDefault() {} });
@@ -349,6 +363,9 @@ expect "found Updated true 1/1 true true true" "the header, checks and labels fo
 expect "failed true true true" "a failure is distinct from no checks and an earlier PR cannot overwrite it"
 expect "empty true true true" "an empty check list is real and a direct visit also loads commits and files"
 expect "listed Listed true 0" "the board takes precedence as soon as the PR is listed"
+expect "pending true" "a merged summary does not confirm empty labels"
+expect "mismatch true true" "an older open response cannot confirm empty merged checks or labels"
+expect "closed true true" "a retained closed card can gain checks after it closes"
 expect "merged true 1/1 0" "a merged card gets its checks only inside the view"
 expect "mention 800" "a reference GitHub identified as a PR opens in the board"
 
