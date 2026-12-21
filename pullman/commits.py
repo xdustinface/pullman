@@ -9,7 +9,6 @@ import subprocess
 import threading
 from pathlib import Path
 
-from .providers import run
 from .providers.github import PATCH_MAX_CHARS, diff_path, unquote_path
 
 HISTORY_LIMIT = 100
@@ -23,6 +22,8 @@ COMMIT_FILES_MAX = 3000
 COMMIT_LINES_MAX = 100_000
 # The bytes of a commit's patches held in memory, since a few lines can be huge.
 COMMIT_READ_MAX = 4 * COMMIT_MAX_CHARS
+# Cap the log, file names and statistics before splitting them into records.
+HISTORY_READ_MAX = 8 * 1024 * 1024
 SHA = re.compile(r"[0-9a-f]{40}")
 
 # A commit message can hold any byte except NUL, so the separators cannot be guessable.
@@ -43,12 +44,18 @@ _PLAIN = [
 _ADDRESS = re.compile(r" ?<[^<>\s@]+@[^<>\s]+>")
 
 
+class HistoryTooLarge(RuntimeError):
+    """The history metadata exceeded the per-command byte limit."""
+
+
 def _git(root, *args: str, timeout: float = 15.0) -> str | None:
-    """Returns what `git` printed in `root`, or None when it failed."""
-    try:
-        return run(["git", "-C", str(root), *args], timeout=timeout, exact=True)
-    except (RuntimeError, OSError):
+    """Returns bounded git metadata, or None when the command failed."""
+    raw = _read_git(root, args, HISTORY_READ_MAX, timeout)
+    if raw is None:
         return None
+    if len(raw) > HISTORY_READ_MAX:
+        raise HistoryTooLarge("This pull request has too much Git history to display.")
+    return raw.decode("utf-8", "replace")
 
 
 def _ends(pull: dict, remote: str) -> tuple[str | None, str | None]:
@@ -305,6 +312,11 @@ def _read_patches(root, sha: str) -> bytes | None:
         "-U3",
         "--inter-hunk-context=0",
     )
+    return _read_git(root, args, COMMIT_READ_MAX, 30)
+
+
+def _read_git(root, args, limit: int, timeout: float) -> bytes | None:
+    """Read at most one byte past the budget, so callers can distinguish overflow."""
     try:
         proc = subprocess.Popen(  # noqa: S603 - an argv list, never a shell
             ["git", "-C", str(root), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
@@ -312,11 +324,11 @@ def _read_patches(root, sha: str) -> bytes | None:
     except OSError:
         return None
     with proc:
-        timer = threading.Timer(30, proc.kill)
+        timer = threading.Timer(timeout, proc.kill)
         timer.start()
         try:
-            out = proc.stdout.read(COMMIT_READ_MAX + 1)
-            if len(out) > COMMIT_READ_MAX:
+            out = proc.stdout.read(limit + 1)
+            if len(out) > limit:
                 proc.kill()
                 return out
             return out if proc.wait() == 0 else None

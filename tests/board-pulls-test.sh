@@ -241,7 +241,7 @@ out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 import json, os, subprocess, tempfile, threading, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from pullman import config, server, snapshot, state
+from pullman import commits, config, server, snapshot, state
 
 root = Path(tempfile.mkdtemp())
 state.adopt(root / "state")
@@ -308,6 +308,10 @@ print("history", [c["sha"] for c in replies[1][1]["commits"]] == [head],
       [f["path"] for f in replies[2][1]["files"]], seen())
 git("update-ref", "-d", "refs/remotes/origin/dev")
 print("pruned", ask("commits", "42")[1]["commits"][0]["sha"] == head)
+limit = commits.HISTORY_READ_MAX
+commits.HISTORY_READ_MAX = 8
+print("limit", ask("commits", "42")[0], ask("commit", "42")[0])
+commits.HISTORY_READ_MAX = limit
 print("bad", ask("detail", "--help")[0], ask("detail", "1234567890")[0], seen())
 for route in ("detail", "commits", "commit"):
     status, body = ask(route, "123456789")
@@ -329,6 +333,7 @@ PYSRC
 )
 expect "detail 200 someone True None lint None" "a fork shows its self-review check without a queue card or matching local branch"
 expect "history True ['changed'] ['42']" "concurrent detail, history and diff requests share one lookup even after a merge"
+expect "limit 413 413" "history and single-commit metadata have a byte limit"
 expect "pruned True" "history survives pruning the target ref"
 expect "bad 400 400 ['42']" "invalid numbers stop before GitHub"
 for route in detail commits commit; do

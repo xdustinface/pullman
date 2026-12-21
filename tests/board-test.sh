@@ -7219,8 +7219,8 @@ if commit_files(repo, pull, merge["sha"]) != []:
 
 # Only the pull request's own commits are read, and nothing but a full hash reaches git.
 ran = []
-real = commits.run
-commits.run = lambda argv, **kw: ran.append(argv) or real(argv, **kw)
+real = commits._read_git
+commits._read_git = lambda root, argv, *args: ran.append(argv) or real(root, argv, *args)
 for refused in (trunk, "f" * 40):
     if commit_files(repo, pull, refused) is not None:
         bad.append(f"read {refused[:7]}, which is not one of the pull request's commits")

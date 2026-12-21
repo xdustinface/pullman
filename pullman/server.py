@@ -103,7 +103,7 @@ from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
 from .agent_driver import AgentError, LogTail, log_path
-from .commits import HISTORY_LIMIT, SHA, branch_history, commit_files, project_name
+from .commits import HISTORY_LIMIT, SHA, HistoryTooLarge, branch_history, commit_files, project_name
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
@@ -586,6 +586,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         try:
             self._get_route(route, query)
+        except HistoryTooLarge as exc:
+            self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc))
         except ActionError as exc:
             self._error(exc.status, str(exc), exc.retry)
         except (sessions.SessionError, UnreadableState) as exc:
