@@ -706,7 +706,7 @@ class CodexDriver(Emitter):
             self._ask_skills()
         return agents.CODEX_PREFIX + self.thread
 
-    def send(self, text: str, skill: str | None = None) -> dict | None:
+    def send(self, text: str, skill: str | None = None) -> dict:
         if skill:
             text = f"/{skill} {text}".rstrip()
         model, effort = self.model, self.effort
@@ -715,16 +715,24 @@ class CodexDriver(Emitter):
             "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
             **self._settings(thread=False),
         }
-        turn = (self._request("turn/start", params).get("turn") or {}).get("id")
-        if turn:
-            self.turn = turn
+
+        # Adopt on the reader before a fast completion can clear the turn.
+        def adopt(reply: dict) -> None:
+            result = reply.get("result")
+            turn = result.get("turn") if isinstance(result, dict) else None
+            if isinstance(turn, dict) and agents.receipt_id(turn.get("id")):
+                self.turn = turn["id"]
+
+        turn = self._request("turn/start", params, on_result=adopt).get("turn")
         with self._meta_lock:
             if self._picked or self._effort_picked:
                 # One picked while the turn started still waits for the next turn.
                 self._picked = self._picked and self.model != model
                 self._effort_picked = self._effort_picked and self.effort != effort
                 self._save()
-        return {"turn": turn} if turn else None
+        if not isinstance(turn, dict) or not agents.receipt_id(turn.get("id")):
+            raise AgentError("Codex did not confirm a turn ID")
+        return {"turn": turn["id"]}
 
     def steer(self, text: str) -> None:
         self.adopt_turn()

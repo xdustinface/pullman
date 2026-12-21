@@ -391,6 +391,8 @@ class ClaudeSession(Emitter):
         self._tasks: list[dict] | None = None
         # The messages sent while a turn ran, by uuid, and the uuids of those Claude has queued.
         self._steered: dict[str, str] = {}
+        self._turn_lock = threading.Lock()
+        self._starting_turn = False
         self._queued: list[str] = []
 
     # -- the contract ---------------------------------------------------------
@@ -455,8 +457,18 @@ class ClaudeSession(Emitter):
     def send(self, text: str, skill: str | None = None) -> dict | None:
         if skill:
             text = f"/{skill} {text}".rstrip()
+        # The host accepts concurrent clients. Reserve the turn until Claude starts it.
+        with self._turn_lock:
+            if self._starting_turn or self.turn is not None:
+                raise AgentError("Claude is already working on a turn")
+            self._starting_turn = True
         item = str(uuid.uuid4())
-        self._say(text, uuid=item)
+        try:
+            self._say(text, uuid=item)
+        except AgentError:
+            with self._turn_lock:
+                self._starting_turn = False
+            raise
         return {"message": item}
 
     def steer(self, text: str) -> None:
@@ -918,7 +930,9 @@ class ClaudeSession(Emitter):
 
     def _start_turn(self, turn: str | None) -> None:
         if self.turn is None:
-            self.turn = turn or str(uuid.uuid4())
+            with self._turn_lock:
+                self.turn = turn or str(uuid.uuid4())
+                self._starting_turn = False
             self._interrupted = False
             self._begun = False
             self._pick_runs = self._picked
@@ -1182,7 +1196,9 @@ class ClaudeSession(Emitter):
         if status == "failed":
             errors = message.get("errors") or []
             error = message.get("result") or (errors[0] if errors else message.get("subtype"))
-        turn, self.turn = self.turn, None
+        with self._turn_lock:
+            turn, self.turn = self.turn, None
+            self._starting_turn = False
         self._blocks.clear()
         # The state settles first, so a reader woken by `turn.end` already sees the session idle.
         self._settle()

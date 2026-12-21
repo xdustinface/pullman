@@ -77,11 +77,13 @@ print('left', [i['prompt'] for i in backlog.load(s)['items']])
 print('sent', [i['prompt'] for i in backlog.load(s)['sent']])
 print('stamped', isinstance(backlog.load(s)['sent'][0]['sent_at'], float))
 backlog.restore_sent(s, top['id'])
-assert 'message' not in backlog.load(s)['items'][0]
+import json
+assert 'message' not in json.loads(backlog._path(s).read_text())['items'][0]
 print('restored', [i['prompt'] for i in backlog.load(s)['items']])
 print('sent-now', [i['prompt'] for i in backlog.load(s)['sent']])
 items = backlog.load(s)['items']
-backlog.mark_sent(s, items[1]['id'])
+backlog.mark_sent(s, items[1]['id'], {'turn': 'z' * 257, 'message': [1]})
+assert not {'message', 'turn'}.intersection(backlog.load(s)['sent'][0])
 print('by-id', [i['prompt'] for i in backlog.load(s)['items']])
 backlog.mark_sent(s, items[0]['id'])
 print('gone', backlog.mark_sent(s, items[0]['id']), len(backlog.load(s)['sent']))
@@ -551,6 +553,13 @@ def fire_and_hold():
     return drivers.driver.entered.wait(5)
 
 print('sending', fire_and_hold())
+top = backlog.load(s)['items'][0]['id']
+for change in (lambda: backlog.edit(s, top, 'changed'), lambda: backlog.remove(s, top)):
+    try:
+        change()
+        raise AssertionError('reserved prompt changed')
+    except backlog.BacklogError:
+        pass
 try:
     work.backlog_action({'action': 'run', 'subject': s}, drivers, auto)
     print('by-hand ACCEPTED')

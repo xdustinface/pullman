@@ -455,6 +455,13 @@ driver = CodexDriver("rocket-pr-322", **argvs("turn"))
 driver.thread = TH
 driver._state = "idle"
 driver._channel = object()
+for reply in ({}, {"turn": True}, {"turn": {"id": ""}}, {"turn": {"id": "a" * 257}}):
+    driver._request = lambda *a, **kw: reply
+    try:
+        driver.send("hello")
+        raise SystemExit("accepted malformed turn")
+    except AgentError:
+        pass
 row = {"processId": "7", "itemId": "build", "command": "x" * 5000}
 for page in ({}, {"data": None}, {"data": 2}, {"data": ["bad"]}, {"data": [{}]},
              {"data": [row, row]}, {"data": [], "nextCursor": 1}, {"data": [row] * (codex_driver.TASK_LIMIT + 1)}):
@@ -1106,6 +1113,11 @@ if controls("initialize") != [{"subtype": "initialize", "hooks": None}] or drive
 receipt = driver.send("7", skill="check")
 ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
 assert receipt == {"message": next(m["uuid"] for m in sent() if m.get("type") == "user")}, receipt
+try:
+    driver.send("not a steer")
+    raise SystemExit("accepted a second send during a turn")
+except AgentError:
+    pass
 if (ask["kind"], ask["title"], ask["cwd"], ask["choices"]) != ("command", "touch made.txt", str(WORK), list(DECISIONS)):
     raise SystemExit("asked " + repr(ask))
 # The description Claude gives a command is not a reason, and the session-wide answer names the rule and the folder it adds.
