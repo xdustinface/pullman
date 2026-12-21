@@ -283,6 +283,7 @@ try:
          patch.object(httpd.drivers,"live",return_value=[session]), \
          patch.object(httpd.drivers,"describe",return_value={"view":"agent","agent":"claude"}):
         assert call("workflow")["agent_sessions"][name]["agent"] == "claude"
+        assert [s["name"] for s in call("sessions?pr=2")["sessions"]] == [name]
         httpd.last_workflow = {"pins":["2"]}
         assert call("workflow") == httpd.last_workflow
     assert not board.cache.get("network",0,lambda: 42).value

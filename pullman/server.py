@@ -526,6 +526,7 @@ PAUSE_READS = {
     "/api/healthz",
     "/api/state",
     "/api/workflow",
+    "/api/sessions",
     "/api/agent",
     "/api/term",  # A reader can stay attached for the session's entire lifetime.
     "/api/term/history",
