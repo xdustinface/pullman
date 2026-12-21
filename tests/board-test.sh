@@ -3789,6 +3789,15 @@ const check = (name, got, want) => {
   shownSession = () => "";
   el("pv-term").isConnected = true;
   mounted = null;
+  PRVIEW_REVIVED = null;
+  const running = STATE, showSavedPage = showSaved;
+  let saved = 0;
+  showSaved = async () => { saved++; return true; };
+  STATE = { ...running, pause: { phase: "paused" } };
+  await showNoSessionPage();
+  check("a paused board shows the saved conversation and can still revive it later", `${mounted} ${saved} ${PRVIEW_REVIVED}`, "null 1 null");
+  STATE = running;
+  showSaved = showSavedPage;
   await showNoSessionPage();
   await new Promise(r => setTimeout(r, 0));
   check("a session brought back by itself leaves the reader's tab", `${mounted} ${tabs}`, "rocket-pr-7-review ");
