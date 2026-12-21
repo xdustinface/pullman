@@ -368,7 +368,7 @@ old = tree / ".claude/worktrees/done"
 number = "42"
 name = sessions.session_name(number, "converge")
 payload = {"session": name, "command": "send", "text": "continue"}
-pull = {"number": 42, "state": "MERGED", "mergeCommit": {"oid": merged}}
+pull = {"number": 42, "state": "MERGED", "branch": "topic", "mergeCommit": {"oid": merged}}
 board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree), github=SimpleNamespace(lookup=lambda n: pull),
     pull=lambda n: pull, forget_sessions=lambda: None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
@@ -441,6 +441,16 @@ git(tree, "worktree", "add", "--detach", "--quiet", str(old), merged)
 refused()
 remove()
 assert old.is_dir(), "removed a worktree the user created"
+git(old, "switch", "-qc", "topic")
+send()
+assert launched[-1].cwd == old and git(old, "branch", "--show-current") == "topic"
+pull["fork"] = True
+refused()
+git(old, "switch", "-qc", "pr-42")
+send()
+remove()
+assert old.is_dir()
+pull["fork"] = False
 git(tree, "worktree", "remove", str(old))
 old.symlink_to(tree, target_is_directory=True)
 refused()

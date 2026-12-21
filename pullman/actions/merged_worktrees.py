@@ -56,8 +56,12 @@ def for_reply(board, number: str, kind: str) -> Path | None:
                 if not tree or not (path / ".git").is_file():
                     raise ActionError(f"{path} is no longer a worktree of this repo", 409)
                 pull = board.pull(number) or {}
-                if pull.get("state") == "MERGED" and pull.get("worktree") != str(path):
-                    # A different branch can have claimed the old folder since the merge.
+                if pull.get("state") == "MERGED":
+                    # Merged cards have no attached worktree. The original branch
+                    # can still be here, including a fork's local pr-N branch.
+                    branch = f"pr-{number}" if pull.get("fork") else pull.get("branch")
+                    if branch and tree.get("branch") == branch:
+                        return path
                     private = _private_dir(path)
                     if not (private / f"pullman-merged-{number}").is_file():
                         raise ActionError(f"Another worktree now occupies {path}", 409)
