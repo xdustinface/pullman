@@ -684,11 +684,14 @@ class Emitter:
                 self.listener(event)
             return event
         event = self.log.append(self.session, kind, fields)
+        self._notify(event)
+        return event
+
+    def _notify(self, event: dict) -> None:
         if self.listener is not None:
             # A listener's failure is its own and must not stop the log.
             with contextlib.suppress(Exception):
                 self.listener(event)
-        return event
 
     def _set_state(self, state: str) -> None:
         if state != self._state:

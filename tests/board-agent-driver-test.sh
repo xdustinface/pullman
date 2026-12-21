@@ -437,7 +437,14 @@ assert driver._tasks and driver._tasks_due and driver._tasks_supported
 refresh()
 assert not driver._tasks and not driver._tasks_supported
 assert of(driver, "tasks")[-1]["tasks"] == []
-driver._settle("exited")
+driver._remember_tasks(str(i) for i in range(2000))
+assert len(driver._known_tasks) <= codex_driver.TASK_LIMIT * 4 and "0" not in driver._known_tasks
+driver._child_states = {"a": "waiting_approval", "b": "waiting_input"}
+driver._settle("working")
+assert driver.state() == "waiting_input"
+driver.listener = lambda event: driver._settle("exited") if event["type"] == "tasks" else None
+driver._publish_tasks(channel, [task])
+driver._settle("idle")
 assert not driver._publish_tasks(channel, [task])
 assert driver.history()[-1]["state"] == "exited"
 driver.detach()
@@ -464,6 +471,7 @@ try:
     raise SystemExit("accepted unconfirmed termination")
 except AgentError as exc:
     assert "did not confirm" in str(exc), exc
+    assert driver._tasks[0]["stale"] and driver._tasks_due
 from pullman import drivers
 board = drivers.Drivers()
 board.add(driver.session, driver)

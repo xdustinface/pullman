@@ -110,7 +110,7 @@ AGENT_ENDS = ("completed", "interrupted")
 # The collab tools that message a subagent already started.
 AGENT_MESSAGES = ("sendInput", "sendMessage", "followupTask")
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
-WAITING = ("waiting_approval", "waiting_input")
+WAITING = ("waiting_input", "waiting_approval")
 # The `CollabAgentStatus` values of a subagent that has not stopped. Every other one in the
 # app-server schema means it has.
 AGENT_ALIVE = (None, "pendingInit", "running")
@@ -260,10 +260,10 @@ def _state_of(status: dict | None) -> str:
     kind = (status or {}).get("type")
     if kind == "active":
         flags = status.get("activeFlags") or []
-        if "waitingOnApproval" in flags:
-            return "waiting_approval"
         if "waitingOnUserInput" in flags:
             return "waiting_input"
+        if "waitingOnApproval" in flags:
+            return "waiting_approval"
         return "working"
     return "error" if kind == "systemError" else "idle"
 
@@ -565,7 +565,8 @@ class CodexDriver(Emitter):
         # the publication lock over that request.
         self._task_publication = threading.Lock()
         self._tasks_supported = True
-        self._known_tasks: set[str] = set()
+        self._known_tasks: collections.OrderedDict[str, None] = collections.OrderedDict()
+        self._publications: collections.deque[dict] = collections.deque()
         self._tasks: list[dict] = []
         self._tasks_due = True
         self._next_task_poll = 0.0
@@ -612,6 +613,8 @@ class CodexDriver(Emitter):
         thread_id = (conversation or "").removeprefix(agents.CODEX_PREFIX)
         if conversation and not agents.CODEX_ID_RE.fullmatch(thread_id):
             raise AgentError(f"not a Codex conversation id: {conversation!r}")
+        if self.thread is not None and self._channel is not None:
+            raise AgentError("A Codex conversation is already open")
         # Read before anything here writes the meta again.
         held = self._held(agents.CODEX_PREFIX + thread_id) if conversation else {}
         if model is not None:
@@ -623,6 +626,7 @@ class CodexDriver(Emitter):
         if mode is not None:
             self.set_mode(mode)
         self._connect(Path(cwd))
+        self._main_state = "starting"
         if effort == "":
             try:
                 self.effort = self._own_effort(cwd)
@@ -651,6 +655,18 @@ class CodexDriver(Emitter):
         self._begun = None
         if conversation:
             self._restore_pending()
+        elif self.log.seq:
+            # A new conversation inherits no commands, even after an unclean exit.
+            last = next(
+                (
+                    e
+                    for e in reversed(self.log.read())
+                    if e["type"] == "tasks" or e.get("state") == "exited"
+                ),
+                {},
+            )
+            if last.get("tasks"):
+                self._emit("tasks", tasks=[])
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         if self.folder:
             # Codex keeps these roots across mode changes, and a read-only sandbox ignores them.
@@ -860,9 +876,9 @@ class CodexDriver(Emitter):
         thread = self._thread()
         commands = self._background_terminals(deadline)
         live = {c["itemId"]: c for c in commands}
-        if wanted - live.keys() - self._known_tasks:
+        if wanted - live.keys() - self._known_tasks.keys():
             raise AgentError("That background command is not from this Codex thread")
-        self._known_tasks.update(live)
+        self._remember_tasks(live)
         try:
             for item in wanted:
                 if item not in live:
@@ -886,8 +902,12 @@ class CodexDriver(Emitter):
                 live = {c["itemId"]: c for c in self._background_terminals(deadline)}
                 if wanted.intersection(live):
                     raise AgentError("Codex could not stop that background command")
-        finally:
-            self._list_tasks(channel, list(live.values()))
+        except AgentError:
+            # A lost reply does not say whether Codex acted on the request.
+            self._retry_tasks()
+            self._list_tasks(channel, list(live.values()), stale=True)
+            raise
+        self._list_tasks(channel, list(live.values()))
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
@@ -1112,28 +1132,56 @@ class CodexDriver(Emitter):
         self._tasks_due = True
         self._next_task_poll = time.monotonic() + 30
 
-    def _list_tasks(self, channel, commands: list[dict]) -> None:
+    def _remember_tasks(self, items) -> None:
+        # Recent calls may finish between a page render and a Stop request.
+        for item in items:
+            self._known_tasks[item] = None
+            self._known_tasks.move_to_end(item)
+            if len(self._known_tasks) > TASK_LIMIT * 4:
+                self._known_tasks.popitem(last=False)
+
+    def _list_tasks(self, channel, commands: list[dict], *, stale: bool = False) -> None:
         """Logs changed commands only. Resource usage varies with every read."""
         tasks = [
             {"item": c["itemId"], "kind": "command", "title": c["command"], "started": None}
             for c in commands
         ]
+        if stale:
+            for task in tasks:
+                task["stale"] = True
         self._publish_tasks(channel, tasks)
 
     def _publish_tasks(self, channel, tasks: list[dict]) -> bool:
         with self._task_publication:
             if channel is None or channel is not self._channel or self.state() == "exited":
                 return False
-            self._known_tasks.update(task["item"] for task in tasks)
-            if tasks != self._tasks:
-                try:
-                    self._emit("tasks", tasks=tasks)
-                except OSError:
-                    # A successful Stop stays successful. Retry the snapshot later.
-                    self._retry_tasks()
-                    return False
-                self._tasks = tasks
-            return True
+            self._remember_tasks(task["item"] for task in tasks)
+            if tasks == self._tasks:
+                return True
+            try:
+                notify = self._publish("tasks", tasks=tasks)
+            except OSError:
+                # A successful Stop stays successful. Retry the snapshot later.
+                self._retry_tasks()
+                return False
+            self._tasks = tasks
+        if notify:
+            self._notify_publications()
+        return True
+
+    def _publish(self, kind: str, **fields) -> bool:
+        """Append under the publication lock. The first writer delivers in log order."""
+        self._publications.append(self.log.append(self.session, kind, fields))
+        return len(self._publications) == 1
+
+    def _notify_publications(self) -> None:
+        # A listener may close the session and enqueue an exit itself.
+        while True:
+            self._notify(self._publications[0])
+            with self._task_publication:
+                self._publications.popleft()
+                if not self._publications:
+                    return
 
     def history(self, after: int = 0) -> list[dict]:
         return self.log.read(after)
@@ -1579,13 +1627,19 @@ class CodexDriver(Emitter):
     def _settle(self, main: str | None = None) -> None:
         """Sets the state to the main thread's, or to a subagent's that waits on a person."""
         with self._task_publication:
+            if main != "exited" and (self._channel is None or self._main_state == "exited"):
+                return
             if main is not None:
                 self._main_state = main
-            waiting = [s for s in self._child_states.values() if s in WAITING]
-            if waiting and self._main_state == "working":
-                self._set_state(waiting[0])
-            else:
-                self._set_state(self._main_state)
+            state = self._main_state
+            if state == "working":
+                state = next((s for s in WAITING if s in self._child_states.values()), state)
+            if self._state == state:
+                return
+            self._state = state
+            notify = self._publish("state", state=state)
+        if notify:
+            self._notify_publications()
 
     def _adopt(self, turn: str | None, item: dict) -> list[str]:
         """Follows the subagent threads `item` starts, under its call. Returns the new ones."""
@@ -1759,7 +1813,7 @@ class CodexDriver(Emitter):
         for event in self.log.read():
             if event.get("type") == "tasks":
                 self._tasks = event["tasks"]
-                self._known_tasks.update(t["item"] for t in self._tasks if t.get("item"))
+                self._remember_tasks(t["item"] for t in self._tasks if t.get("item"))
             elif event.get("type") == "approval.request":
                 left[event["request"]] = None
             elif event.get("type") == "approval.resolved":
