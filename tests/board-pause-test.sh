@@ -177,6 +177,10 @@ try:
     from pullman.actions.common import _detach
     build = subprocess.Popen([sys.executable,"-c","import time;time.sleep(30)"],start_new_session=True)
     _detach(build)
+    from pullman import workflow
+    from pullman.actions.gate import start_gate
+    start_gate({"pr": 7}, root, config.GateConfig(run="sleep 30"))
+    gate = workflow._load("7")["gate"]
     call(data={"scope":"repo","paused":"yes"},code=400)
     with httpd.pause.activity() as admitted:
         assert admitted
@@ -185,6 +189,7 @@ try:
         call("todo",{"action":"add","prompt":"must never run"},409)
     wait("paused")
     assert build.poll() is not None
+    assert workflow._gate_state(gate) == "stopped"
     def stream(handler, query):
         handler._json(200, {"active":httpd.pause.active})
     with patch.dict(server.BoardHandler.GET_ROUTES, {"/api/term":stream}):

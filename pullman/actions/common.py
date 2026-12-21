@@ -9,38 +9,47 @@ import signal
 import subprocess
 import threading
 from dataclasses import dataclass
+from pathlib import Path
 
 # Detached children must be reaped, or a zombie keeps answering `kill(pid, 0)`
 # and reads as running for ever. Each is polled by pid, because a `waitpid(-1)`
 # would steal exit statuses from the board's `subprocess.run` calls.
-_detached: list[subprocess.Popen] = []
+_detached: dict[subprocess.Popen, Path | None] = {}
 
 
 _detached_lock = threading.Lock()
 
 
-def _detach(proc: subprocess.Popen) -> None:
+def _detach(proc: subprocess.Popen, *, gate_exit: Path | None = None) -> None:
     reap_detached()
     with _detached_lock:
-        _detached.append(proc)
+        _detached[proc] = gate_exit
 
 
 def stop_builds() -> bool:
     """Request termination of the app runners and gates this board launched in new sessions."""
     reap_detached()
     with _detached_lock:
-        for proc in _detached:
-            with contextlib.suppress(ProcessLookupError):
+        for proc, gate_exit in _detached.items():
+            try:
                 os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                continue
+            # The shell can die before even installing a signal handler. Preserve a
+            # real result if the gate finished just as the pause arrived.
+            if gate_exit is not None:
+                with contextlib.suppress(FileExistsError), gate_exit.open("x") as out:
+                    out.write("stopped\n")
         return bool(_detached)
 
 
 def reap_detached() -> list[int]:
     """Wait on every detached child that has exited. Returns their pids."""
     with _detached_lock:
-        gone = [proc.pid for proc in _detached if proc.poll() is not None]
-        _detached[:] = [proc for proc in _detached if proc.returncode is None]
-    return gone
+        gone = [proc for proc in _detached if proc.poll() is not None]
+        for proc in gone:
+            del _detached[proc]
+    return [proc.pid for proc in gone]
 
 
 class ActionError(Exception):

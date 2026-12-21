@@ -57,7 +57,7 @@ def start_gate(
     except OSError as exc:
         raise ActionError(f"the gate could not be started: {exc}", 409) from exc
 
-    _detach(proc)
+    _detach(proc, gate_exit=exit_file)
     workflow.record_gate(
         pr, proc.pid, sha, str(log), str(exit_file), gate.blocked_exit, gate.superseded_exit
     )

@@ -529,6 +529,8 @@ function wfDisplay(number) {
     return { tone: "warn", label: [...ticks, "gate running…"].join(" · "), ticks, rank: 3 };
   if (wf.review === "address" && !wf.review_stale)
     return { tone: "bad", label: "review: address findings first", ticks, rank: 2, claim: "Findings to address" };
+  if (wf.gate === "stopped" && !wf.gate_stale)
+    return { tone: "warn", label: [...ticks, "gate stopped by pause — re-run it"].join(" · "), ticks, rank: 4 };
   if (wf.gate === "failed" && !wf.gate_stale)
     return { tone: "bad", label: [...ticks, "gate failed — see its log"].join(" · "), ticks, rank: 2, fromGate: true };
   // The gate never got a device, so the branch was never judged. Re-run it once
