@@ -125,6 +125,7 @@ class Board:
         self._detail_lock = threading.Lock()
         self._detail_reads = SharedReads()
         self._detail_slots = threading.BoundedSemaphore(DETAIL_READERS)
+        self._detail_requests = threading.BoundedSemaphore(4 * DETAIL_READERS)
         self._memo: tuple[float, int, dict] | None = None
         self._memo_lock = threading.Lock()
         # Held by the request that builds, so the others of one page poll share its answer.
@@ -366,7 +367,13 @@ class Board:
                     self._details.popitem(last=False)
             return entry
 
-        entry = self._detail_reads.get(number, cached)
+        # Bound followers as well as producers before any HTTP thread can wait.
+        if not self._detail_requests.acquire(blocking=False):
+            raise RuntimeError("Too many readers waiting for GitHub. Try again shortly.")
+        try:
+            entry = self._detail_reads.get(number, cached)
+        finally:
+            self._detail_requests.release()
         if not entry.ok:
             raise RuntimeError(entry.error)
         return entry.value
