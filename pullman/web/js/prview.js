@@ -2174,7 +2174,7 @@ function renderPRView() {
       <span id="pv-stage" hidden></span>
       <button class="rbtn pvtrash" aria-label="Remove pull request from board" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
         title="Remove this pull request from the board and end its sessions">${BIN_GLYPH}</button>
-      <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}"
+      <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}" hidden
         title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>`;
     PR_TAB = "session";
     PR_COMMIT_COUNT = null;
@@ -2264,6 +2264,7 @@ function renderPRView() {
   renderPRFiles();
   // Withheld while a session still prints, like the card's own exit: Remove ends
   // every session, and a merge run keeps working after the merge.
+  if (el("pv-park")) el("pv-park").hidden = !listed;
   const pvDismiss = el("pv-dismiss");
   if (pvDismiss) pvDismiss.hidden = !listed || !gone || exitWithheld(PRVIEW);
   // A button with no configured command is not drawn. Converge also needs the

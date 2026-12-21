@@ -320,6 +320,7 @@ const checks = () => el("pv-checks-list").innerHTML;
   await settle();
   console.log("found", el("pv-title").textContent, checks().includes("lint"), el("pv-count-checks").textContent,
     el("pv-labels").innerHTML.includes("new"), el("pv-merge").hidden, !prByNumber("1645"));
+  console.log("card actions", el("pv-park").hidden, el("pv-editor").hidden, el("pv-dismiss").hidden);
   PRVIEW = "1646";
   renderPRView();
   PRVIEW = "1647";
@@ -368,6 +369,7 @@ expect "review 0 true" "a PR awaiting review has a stack and needs no extra read
 expect "child true false" "a review request joins and leaves the open stack as it retargets"
 expect "asking 1 true true" "leaving the review list starts one lookup without doubling the number or claiming zero checks"
 expect "found Updated true 1/1 true true true" "the header, checks and labels follow the lookup without enabling Merge or joining the queue"
+expect "card actions true true true" "Park, Open in editor and Remove require a listed PR"
 expect "failed true true true" "a failure is distinct from no checks and an earlier PR cannot overwrite it"
 expect "empty true true true" "an empty check list is real and a direct visit also loads commits and files"
 expect "listed Listed true 0" "the board takes precedence as soon as the PR is listed"
