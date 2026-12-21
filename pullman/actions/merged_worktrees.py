@@ -35,10 +35,16 @@ def _check_existing(board, number: str, path: Path, tree: dict) -> None:
     pull = board.pull(number)
     if pull:
         state, branch, fork = pull.get("state"), pull.get("branch"), pull.get("fork")
+        head = pull.get("head_sha")
     else:
         raw = (board.github.lookup(number) if board.github else None) or {}
         state, branch, fork = raw.get("state"), raw.get("headRefName"), raw.get("isCrossRepository")
+        head = raw.get("headRefOid")
     if state in ("OPEN", "CLOSED"):
+        return
+    # Match detached and manually named fork checkouts as the open card does.
+    # Shared ancestry alone would match unrelated branches after the merge.
+    if head and tree.get("head") == head:
         return
     # Merged cards have no attached worktree. The original branch can still
     # be here, including a fork's local pr-N branch.

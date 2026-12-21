@@ -450,13 +450,21 @@ git(old, "switch", "-qc", "topic")
 send()
 assert launched[-1].cwd == old and git(old, "branch", "--show-current") == "topic"
 pull["fork"] = True
+pull["head_sha"] = local
 refused()
+git(old, "switch", "-q", "--detach", local)
+send()
+git(old, "switch", "-qC", "topic", local)
+send()
+assert git(old, "rev-parse", "HEAD") == local
 git(old, "switch", "-qc", "pr-42")
 send()
 remove()
 assert old.is_dir()
 pull["fork"] = False
 board.pull = lambda n: None
+board.github.lookup = lambda n: {"state": "MERGED", "headRefOid": local, "isCrossRepository": True}
+send()
 board.github.lookup = lambda n: {"state": "MERGED", "headRefName": "topic"}
 refused()
 git(old, "switch", "-q", "topic")
