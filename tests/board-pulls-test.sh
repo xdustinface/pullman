@@ -272,7 +272,8 @@ esac
 """)
 gh.chmod(0o755)
 os.environ["PATH"] = f"{root}:" + os.environ["PATH"]
-cfg = b'''[github]
+cfg = b'''name = "detail-test"
+[github]
 repo = "o/r"
 author = "@me"
 [github.self_review]
@@ -281,7 +282,9 @@ comment = "/self-reviewed"
 waiting_label = "waiting"
 '''
 board = snapshot.Board(config.parse(cfg, None, root, root))
-board.snapshot = lambda: {"pulls": [], "review_pulls": []}
+board.github.read = lambda: {"repo": "o/r", "pulls": []}
+board.github.merged = lambda since: []
+board.snapshot(blocking=True)
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 def ask(route, n):
@@ -308,7 +311,14 @@ for route in ("detail", "commits", "commit"):
     status, body = ask(route, "123456789")
     print(route, status, "GitHub unavailable" in body["error"])
 print("shared failure", seen())
-board.features["github"] = False
+board.forget_snapshot()
+print("isolation", board.snapshot(blocking=True)["pulls"] == [], board.pull("42"))
+httpd.shutdown()
+httpd.server_close()
+board.close()
+board = snapshot.Board(config.parse(b'name = "no-github"', None, root, root))
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
 print("disabled", ask("detail", "42")[0])
 httpd.shutdown()
 httpd.server_close()
@@ -323,6 +333,7 @@ for route in detail commits commit; do
     expect "$route 502 True" "$route reports the GitHub failure for a nine-digit PR"
 done
 expect "shared failure ['42', '123456789']" "the routes reuse the failed lookup as well"
+expect "isolation True None" "the real queue stays empty after the detail lookup"
 expect "disabled 404" "the detail route requires GitHub"
 
 have node "the PR view cannot be driven" || finish
@@ -400,7 +411,8 @@ const checks = () => el("pv-checks-list").innerHTML;
   details.shift()(json({ pull: { ...merged, state: "OPEN" } }));
   await settle();
   console.log("mismatch", !labels().includes("None yet"), checks().includes("different pull request state"));
-  PR_DETAIL.next = 0;
+  const beforeRetry = Date.now();
+  Date.now = () => beforeRetry + 31000;
   renderPRView();
   details.shift()(json({ pull: { ...merged, check_list: pr.check_list } }));
   await settle();
