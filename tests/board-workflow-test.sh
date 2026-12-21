@@ -1550,12 +1550,9 @@ WORKING='────
   ⏵⏵ bypass permissions on
 ⏺ Running cargo build'
 MENU='Pick one
-  1. yes
-Enter to select · Esc to cancel
-────
-❯
-────
-  ⏵⏵ bypass permissions on'
+  ❯ 1. yes
+    2. no
+Enter to select · Esc to cancel'
 DRAFT='────
 ❯ fix the tile cache
 ────
@@ -1588,6 +1585,12 @@ print('midturn', v(turn_open=True))
 print('unread', v(turn_open=None))
 print('working', v(screen=os.environ['WORKING']))
 print('menu', v(screen=os.environ['MENU']))
+hints = 'enter to confirm · esc to cancel'
+draft = os.environ['DRAFT']
+print('quoted', v(cut_off=True, screen=draft.replace('fix the tile cache', hints)),
+      v(cut_off=True, screen=hints + chr(10) + draft),
+      v(cut_off=True, screen='esc to cancel' + chr(10) + draft.replace('fix the tile cache', 'enter to select')))
+print('old', v(screen=hints + chr(10) + os.environ['REST']))
 print('draft', v(screen=os.environ['DRAFT']))
 print('fresh', v(at_rest=False))
 # The reason for a session that can never move must not read like a wait.
@@ -1612,6 +1615,8 @@ expect "midturn wait" "one whose conversation is in the middle of a turn waits, 
 expect "unread wait" "and one whose conversation cannot be read waits too, since not knowing is not at rest"
 expect "working wait" "one mid-turn waits"
 expect "menu wait" "one sitting on a menu waits, since its question would be lost"
+expect "quoted wait wait wait" "hints in a draft, earlier output or unrelated rows cannot hide an unsent prompt"
+expect "old move" "an earlier menu footer above an idle prompt no longer holds the session"
 expect "draft wait" "one with a typed but unsent prompt waits"
 expect "fresh wait" "one that has only just finished waits until it has been at rest a while"
 expect "order leave" "a session that can never move says so, rather than promising a wait"

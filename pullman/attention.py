@@ -27,10 +27,11 @@ TASK_MARKERS = ("⏺", "◯")
 # ellipsis. A finished message starts with `⏺`, and Claude cuts a long one short with "… (".
 CARET = "❯"
 SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
-# A menu awaiting a choice: one of the confirm hints and the cancel hint, both required so merely
-# printing the words does not count. The usage-limit menu says "confirm" where most say "select".
-SELECT_HINTS = ("enter to select", "enter to confirm")
-CANCEL_HINT = "esc to cancel"
+# Claude puts the key hints together in the last nonblank row. The same words can
+# appear in earlier output or in a draft. Key capitalisation varies between versions.
+CLAUDE_MENU_FOOTER = re.compile(
+    r"enter to (?:select|confirm) · (?:↑/↓ to navigate · )?esc to cancel", re.IGNORECASE
+)
 # Codex at rest: a hint under the input row that it draws only for an empty input. The shortcut
 # hint on the alternate screen, the agents hint at the end of the status line without it.
 # It draws them while a turn runs too, so its status row above the input row is read as well:
@@ -82,14 +83,12 @@ def _reading(screen: str, agent: str) -> str | None:
     rows = [row for row in screen.splitlines() if row.strip()]
     if agent == agents.CODEX:
         return _codex_reading(rows)
-    return _claude_reading(screen, rows)
+    return _claude_reading(rows)
 
 
-def _claude_reading(screen: str, rows: list[str]) -> str | None:
+def _claude_reading(rows: list[str]) -> str | None:
     """Task markers count only below the status row, since earlier output on the pane has them."""
-    # Claude versions differ in how they capitalise the Enter and Esc key hints.
-    hints = screen.lower()
-    if CANCEL_HINT in hints and any(hint in hints for hint in SELECT_HINTS):
+    if rows and CLAUDE_MENU_FOOTER.fullmatch(rows[-1].strip()):
         return CHOOSING
     status = max((i for i, row in enumerate(rows) if STATUS_ROW in row), default=None)
     if status is None:
