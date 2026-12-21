@@ -1589,7 +1589,10 @@ in <code>{path}</code>.</p></main>
         if files is None:
             self._error(HTTPStatus.BAD_GATEWAY, f"GitHub did not list the files of #{number}")
             return
-        self._json(HTTPStatus.OK, {"ok": True, "head": files["head"], "files": files["files"]})
+        self._json(
+            HTTPStatus.OK,
+            {"ok": True, "head": files["head"], "base": files.get("base"), "files": files["files"]},
+        )
 
     def _pr_file(self, query: dict) -> None:
         """Serves one version of a file a pull request changes, whole or the range asked for."""

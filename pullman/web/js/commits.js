@@ -45,7 +45,7 @@ async function refreshCommits(pr) {
   const key = [number, (pr.local_head || {}).sha || "", (pr.remote_head || {}).sha || pr.head_sha || "", pr.base || "", pr.base_sha || ""].join(":");
   if (PR_COMMITS?.key === key && (PR_COMMITS.retryAt ?? Infinity) > Date.now()) return;
   // The list read before stays up while the next one is read.
-  PR_COMMITS = { ...(PR_COMMITS && PR_COMMITS.number === number ? PR_COMMITS : {}), key, number, retryAt: Infinity, error: null };
+  const request = PR_COMMITS = { ...(PR_COMMITS && PR_COMMITS.number === number ? PR_COMMITS : {}), key, number, retryAt: Infinity, error: null };
   drawCommits();
   let body;
   try {
@@ -57,12 +57,13 @@ async function refreshCommits(pr) {
     }
   } catch (err) {
     // A null key makes the next poll ask again.
-    if (PR_COMMITS && PR_COMMITS.key === key) PR_COMMITS = { ...PR_COMMITS, key: null, error: String(err.message || err) };
+    if (PR_COMMITS !== request) return;
+    PR_COMMITS = { ...PR_COMMITS, key: null, error: String(err.message || err) };
     drawCommits();
     return;
   }
   // The reader may have moved to another pull request, or a head may have moved, meanwhile.
-  if (!PR_COMMITS || PR_COMMITS.key !== key) return;
+  if (PR_COMMITS !== request) return;
   PR_COMMITS = { key, number, commits: body.commits, limit: body.limit, error: null };
   if (body.commits === null && !FIXTURE) PR_COMMITS.retryAt = Date.now() + 30000;
   if (String(PRVIEW) !== number) return;
@@ -76,7 +77,8 @@ async function refreshCommits(pr) {
 async function readCommitFiles(c) {
   if (c.merge || COMMIT_FILES.has(c.sha)) return;
   const number = PR_COMMITS.number;
-  COMMIT_FILES.set(c.sha, { loading: true });
+  const request = { loading: true };
+  COMMIT_FILES.set(c.sha, request);
   let entry;
   try {
     let body;
@@ -92,7 +94,7 @@ async function readCommitFiles(c) {
     entry = { error: String(err.message || err) };
   }
   // Another pull request may have opened meanwhile, which emptied the map.
-  if (!PR_COMMITS || PR_COMMITS.number !== number) return;
+  if (COMMIT_FILES.get(c.sha) !== request) return;
   COMMIT_FILES.set(c.sha, entry);
   if (COMMITS_UI.sel === c.sha) drawCommits();
 }
@@ -278,7 +280,7 @@ function drawCommits() {
   const list = held ? held.commits : undefined;
   const pr = viewPull(PRVIEW);
   let blank = "";
-  if (list === undefined && held && held.error) blank = `<div class="empty">${esc(held.error)}</div>`;
+  if (list == null && held?.error) blank = `<div class="empty">${esc(held.error)}</div>`;
   else if (list === undefined) blank = held || pr || viewPending() ? "wait" : viewMissing();
   else if (list === null) blank = `<div class="empty">This branch's commits are not in this repository yet.</div>`;
   else if (!list.length) blank = `<div class="empty">No commits on this branch beyond ${esc((pr && pr.base) || "its base")}.</div>`;

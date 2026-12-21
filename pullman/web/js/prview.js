@@ -2225,6 +2225,7 @@ function renderPRView() {
       </div>`;
     PRVIEW_BUILT = PRVIEW;
     resetCommits();
+    resetFilesUI(String(PRVIEW));
     // Wired here because this runs once per pull request.
     // The strip and the commit chip open their tabs.
     el("pv-checks").onclick = ev => { ev.stopPropagation(); showPRTab("checks"); };
