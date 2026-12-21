@@ -2710,6 +2710,8 @@ def serve(
     httpd.drivers.expect_saved()
     # Its own thread, since resuming each Codex thread takes a round trip to the daemon.
     threading.Thread(target=httpd.drivers.reattach_all, name="board-drivers", daemon=True).start()
+    if not httpd.pause.blocked():
+        titles.backfill()
     threading.Thread(target=httpd.pause.watch, name="board-pause", daemon=True).start()
     if board.trunk_red is not None and board.trunk_red.cfg.lead:
         threading.Thread(
@@ -2719,8 +2721,6 @@ def serve(
         threading.Thread(
             target=_keep_coordinator, args=(httpd,), name="board-coordinator", daemon=True
         ).start()
-    if not httpd.pause.blocked():
-        titles.backfill()
     threading.Thread(
         target=claude_levels.watch, args=(httpd.closed,), name="board-claude-levels", daemon=True
     ).start()

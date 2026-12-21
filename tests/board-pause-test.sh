@@ -92,7 +92,10 @@ with patch.object(pause.backends, "current") as engine:
     auto._fire("pr-7")
     one.saved["queues"] = ["pr-8"]
     a.turn, a.status, a.end = "b", "working", ""
-    one.tick()
+    with patch.object(pause.titles, "backfill") as backfill:
+        one.tick()
+        one.tick()
+        backfill.assert_called_once_with()
     assert sorted(c.args[0] for c in auto.arm.call_args_list) == ["pr-7","pr-8"]
     assert not auto.suspend()
     assert one.report()["phase"] == "running" and not one.blocked()
