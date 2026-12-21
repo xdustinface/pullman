@@ -277,7 +277,7 @@ os.environ["PATH"] = f"{root}:" + os.environ["PATH"]
 cfg = b'''name = "detail-test"
 [github]
 probe_seconds = 0
-required_checks = ["lint"]
+required_checks = ["unit"]
 repo = "o/r"
 author = "@me"
 [github.self_review]
@@ -368,7 +368,7 @@ expect "retries 3" "a later request can recover immediately after a failure"
 expect "missing [404, 404, 404]" "GitHub not finding the PR is distinct from a gateway outage"
 expect "isolation True None" "the real queue stays empty after the detail lookup"
 expect "retained MERGED True 200" "a retained card reads the same history and diff after pruning"
-expect "filtered pending ['passed']" "a required self-review job replaces the queue placeholder in the view"
+expect "filtered pending ['passed', 'pending']" "the view shows self-review once alongside a distinct missing required check"
 expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits"
 expect "disabled 404" "the detail route requires GitHub"
 
