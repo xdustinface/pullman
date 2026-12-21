@@ -677,7 +677,12 @@ function viewPull(number) {
   const listed = prByNumber(number), detail = viewDetail(number)?.pull;
   // The merged list omits checks. Keep its local session and worktree information.
   if (finishedPull(listed) && detail?.state === listed.state)
-    return { ...listed, check_list: detail.check_list, labels: detail.labels };
+    return { ...listed, title: detail.title, branch: detail.branch, base: detail.base,
+      base_sha: detail.base_sha, head_sha: detail.head_sha, remote_head: detail.remote_head,
+      additions: detail.additions, deletions: detail.deletions, author: detail.author,
+      check_list: detail.check_list, labels: detail.labels };
+  if (listed?.extra_checks?.length)
+    return { ...listed, check_list: [...listed.check_list, ...listed.extra_checks] };
   return listed || detail || null;
 }
 function viewPending() {
