@@ -328,7 +328,10 @@ class Board:
 
         def read() -> dict:
             raw = self.github.view(number)
-            pull = to_pull_request(raw, self.cfg.github)
+            # The queue holds out a pending self-review and ignores short failures.
+            # The detail view should show all reported jobs, including those two.
+            display = dataclasses.replace(self.cfg.github, self_review=None, check_noise_seconds=0)
+            pull = to_pull_request(raw, display)
             if pull is None or str(pull.number) != number:
                 raise RuntimeError(f"GitHub did not return pull request #{number}")
             # Only the pushed head is relevant. Even a matching branch may be unrelated.
