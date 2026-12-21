@@ -446,6 +446,8 @@ print("ok")'
 probe "Codex refuses incomplete listings and invalid stop confirmations" '
 driver = CodexDriver("rocket-pr-322", **argvs("turn"))
 driver.thread = TH
+driver._state = "idle"
+driver._channel = object()
 row = {"processId": "7", "itemId": "build", "command": "x" * 5000}
 for page in ({}, {"data": None}, {"data": 2}, {"data": ["bad"]}, {"data": [{}]},
              {"data": [row, row]}, {"data": [], "nextCursor": 1}, {"data": [row] * (codex_driver.TASK_LIMIT + 1)}):
@@ -460,8 +462,28 @@ assert len(driver._background_terminals()[0]["command"]) == codex_driver.TASK_TI
 try:
     driver.stop_task("build")
     raise SystemExit("accepted unconfirmed termination")
-except AgentError:
-    pass
+except AgentError as exc:
+    assert "did not confirm" in str(exc), exc
+from pullman import drivers
+board = drivers.Drivers()
+board.add(driver.session, driver)
+requests = []
+def rpc(method, params, *, deadline):
+    requests.append((method, params, deadline))
+    if method.endswith("/list"):
+        return {"data": [row, {**row, "itemId": "check", "processId": "9"}, {**row, "itemId": "later", "processId": "10"}]}
+    return {"terminated": True}
+driver._request = rpc
+board.command(driver.session, {"command": "stop_task", "items": ["build", "check"]})
+assert len(requests) == 3 and len({r[2] for r in requests}) == 1
+assert {r[1]["processId"] for r in requests[1:]} == {"7", "9"}
+assert [t["item"] for t in driver._tasks] == ["later"]
+with driver._stop_lock:
+    try:
+        driver.stop_task("later")
+        raise SystemExit("queued a second Stop")
+    except AgentError:
+        pass
 print("ok")'
 
 probe "a handover returns once the shared daemon let go of the conversation, and a plain stop does not wait" '

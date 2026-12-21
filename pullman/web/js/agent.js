@@ -2580,7 +2580,8 @@ function agentAct(act, data = {}) {
     else {
       v.taskStop = null;
       const items = data.item === "*" ? v.m.tasks.map(task => task.item).filter(item => item != null) : [data.item];
-      for (const item of items) agentCommand({ command: "stop_task", item });
+      if (v.agent === "codex" && items.length > 1) agentCommand({ command: "stop_task", items });
+      else for (const item of items) agentCommand({ command: "stop_task", item });
     }
     agentRender(true);
   } else if (act === "unqueue") {

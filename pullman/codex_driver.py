@@ -560,6 +560,7 @@ class CodexDriver(Emitter):
         # Codex only reports background terminals on request. Check once at open and after
         # each turn, then only while a turn or a previously listed command is running.
         self._tasks_lock = threading.Lock()
+        self._stop_lock = threading.Lock()
         # The reader can log an exit while a list request waits for it. Never hold
         # the publication lock over that request.
         self._task_publication = threading.Lock()
@@ -830,28 +831,63 @@ class CodexDriver(Emitter):
         raise AgentError(f"Codex runs no background workflow {item}")
 
     def stop_task(self, item: str) -> None:
-        with self._tasks_lock:
-            # Resolve the tool call against this thread now. Never take a process id from
-            # the page, or reuse an old one after the command has ended.
-            channel = self._channel
-            commands = self._background_terminals()
-            target = next(
-                (c for c in commands if c.get("itemId") == item and c.get("processId")), None
-            )
-            if target is not None:
-                params = {"threadId": self._thread(), "processId": target["processId"]}
-                result = self._request("thread/backgroundTerminals/terminate", params)
+        self.stop_tasks([item])
+
+    def stop_tasks(self, items: list[str]) -> None:
+        """Stop only the calls the page confirmed, sharing one lookup and time budget."""
+        if (
+            not isinstance(items, list)
+            or not 0 < len(items) <= TASK_LIMIT
+            or not all(isinstance(item, str) and item for item in items)
+        ):
+            raise AgentError("Codex needs the tool calls to stop")
+        deadline = time.monotonic() + self.timeout
+        # At most one Stop waits for a poll. Never queue a server thread per command.
+        if not self._stop_lock.acquire(blocking=False):
+            raise AgentError("Codex is already stopping background commands")
+        try:
+            if not self._tasks_lock.acquire(timeout=min(2, self.timeout)):
+                raise AgentError("Codex is still listing background commands. Try again shortly.")
+            try:
+                self._stop_commands(set(items), deadline)
+            finally:
+                self._tasks_lock.release()
+        finally:
+            self._stop_lock.release()
+
+    def _stop_commands(self, wanted: set[str], deadline: float) -> None:
+        channel = self._channel
+        thread = self._thread()
+        commands = self._background_terminals(deadline)
+        live = {c["itemId"]: c for c in commands}
+        if wanted - live.keys() - self._known_tasks:
+            raise AgentError("That background command is not from this Codex thread")
+        self._known_tasks.update(live)
+        try:
+            for item in wanted:
+                if item not in live:
+                    continue
+                if (
+                    channel is not self._channel
+                    or thread != self.thread
+                    or self.state() == "exited"
+                ):
+                    raise AgentError("The Codex session ended")
+                params = {"threadId": thread, "processId": live[item]["processId"]}
+                result = self._request(
+                    "thread/backgroundTerminals/terminate", params, deadline=deadline
+                )
                 if not isinstance(result.get("terminated"), bool):
                     raise AgentError("Codex did not confirm the background command stopped")
                 if result["terminated"]:
-                    commands.remove(target)
-                else:
-                    commands = self._background_terminals()
-                    if any(c.get("itemId") == item for c in commands):
-                        raise AgentError("Codex could not stop that background command")
-            elif item not in self._known_tasks:
-                raise AgentError(f"Codex runs no background task {item}")
-            self._list_tasks(channel, commands)
+                    del live[item]
+            if wanted.intersection(live):
+                # A command may have finished between the lookup and termination.
+                live = {c["itemId"]: c for c in self._background_terminals(deadline)}
+                if wanted.intersection(live):
+                    raise AgentError("Codex could not stop that background command")
+        finally:
+            self._list_tasks(channel, list(live.values()))
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
@@ -999,13 +1035,17 @@ class CodexDriver(Emitter):
         """
         return len(self._background_terminals(thread=thread))
 
-    def _background_terminals(self, thread: str | None = None) -> list[dict]:
+    def _background_terminals(
+        self, deadline: float | None = None, thread: str | None = None
+    ) -> list[dict]:
+        if deadline is None:
+            deadline = time.monotonic() + self.timeout
         params = {"threadId": thread or self._thread(), "limit": TASK_PAGE}
         commands = []
         items: set[str] = set()
         processes: set[str] = set()
         for _ in range(50):
-            page = self._request("thread/backgroundTerminals/list", params)
+            page = self._request("thread/backgroundTerminals/list", params, deadline=deadline)
             rows = page.get("data")
             if not isinstance(rows, list) or len(rows) + len(commands) > TASK_LIMIT:
                 raise AgentError("Codex returned an invalid or oversized background command list")
@@ -1279,15 +1319,20 @@ class CodexDriver(Emitter):
         except OSError as exc:
             raise AgentError("Codex's app-server is gone") from exc
 
-    def _request(self, method: str, params: dict, on_result=None) -> dict:
+    def _request(
+        self, method: str, params: dict, on_result=None, *, deadline: float | None = None
+    ) -> dict:
         """Sends a request and returns its result. `on_result` sees the reply first."""
+        if deadline is not None and deadline <= time.monotonic():
+            raise AgentError(f"Codex ran out of time for {method}")
         rpc_id, waiter = self._replies.open(on_result)
         try:
             self._send({"id": rpc_id, "method": method, "params": params})
         except AgentError:
             self._replies.drop(rpc_id)
             raise
-        reply = self._replies.wait(rpc_id, waiter, self.timeout)
+        timeout = self.timeout if deadline is None else max(0, deadline - time.monotonic())
+        reply = self._replies.wait(rpc_id, waiter, timeout)
         if reply is None:
             raise AgentError(f"Codex did not answer {method} in time")
         if "error" in reply:

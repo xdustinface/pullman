@@ -595,7 +595,13 @@ class Drivers:
             or (command["command"] == "approve" and str(command.get("request")).startswith("flow-"))
         ):
             return host.command(command)
-        return dispatch(driver, command)
+        if command["command"] == "stop_task" and "items" in command:
+            if not isinstance(driver, CodexDriver) or "item" in command:
+                raise AgentError("This request needs a Codex list of tool calls")
+            return driver.stop_tasks(command["items"])
+        result = dispatch(driver, command)
+        # Only backlog sends consume the driver receipt. Page sends still answer null.
+        return None if command["command"] == "send" else result
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:
         """Returns `(state, quiet)` per session whose agent runs.
