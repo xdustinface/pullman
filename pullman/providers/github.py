@@ -1333,6 +1333,11 @@ class GitHubPRProvider:
         self._files[number] = out
         return out
 
+    def merge_base(self, base: str, head: str) -> str:
+        """Return the common ancestor of two pinned GitHub commits."""
+        compare = f"repos/{self.cfg.repo}/compare/{base}...{head}"
+        return run(["gh", "api", "--jq", ".merge_base_commit.sha", compare], timeout=30).strip()
+
     def _fill(self, number: str, found: dict) -> bool:
         """Adds what GitHub's file list leaves out. Returns False when GitHub did not answer."""
         patched = self._fill_patches(found)
@@ -1388,9 +1393,8 @@ class GitHubPRProvider:
         if not wanted:
             self._versions.setdefault(number, {})
             return True
-        compare = f"repos/{self.cfg.repo}/compare/{found['base']}...{found['head']}"
         try:
-            fork = run(["gh", "api", "--jq", ".merge_base_commit.sha", compare], timeout=30).strip()
+            fork = self.merge_base(found["base"], found["head"])
             asks = []
             for f in wanted:
                 if f["status"] not in ("added", "copied"):

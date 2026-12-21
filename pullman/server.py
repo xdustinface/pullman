@@ -103,7 +103,15 @@ from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
 from .agent_driver import AgentError, LogTail, log_path
-from .commits import HISTORY_LIMIT, SHA, HistoryTooLarge, branch_history, commit_files, project_name
+from .commits import (
+    HISTORY_LIMIT,
+    SHA,
+    HistoryTooLarge,
+    branch_history,
+    commit_files,
+    has_commit,
+    project_name,
+)
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
 from .providers import UnreadableState, file_stamp, run
@@ -436,6 +444,30 @@ def github_pr_number(raw: object) -> str:
     if not re.fullmatch(r"[0-9]{1,9}", value) or not int(value):
         raise ActionError("pr must be a pull request number")
     return str(int(value))
+
+
+def history_pull(board, number: str) -> dict | None:
+    """Use one range for both the list and its membership check."""
+    pull = board.pull(number)
+    if not board.cfg.github:
+        return pull
+    try:
+        pull = pull or board.pull_detail(number)
+        if not pull:
+            return None
+        base, head = pull.get("base_sha"), pull.get("head_sha")
+        root = board.cfg.repo_root
+        if base and head and not has_commit(root, base) and has_commit(root, head):
+            # The target may have advanced on a line that was never fetched.
+            common = board.history_base(base, head)
+            if not has_commit(root, common):
+                raise RuntimeError("The common ancestor is missing from the local repository")
+            return {**pull, "base_sha": common}
+        return pull
+    except (RuntimeError, OSError) as exc:
+        raise ActionError(
+            f"Could not read the history of pull request #{number}: {exc}", HTTPStatus.BAD_GATEWAY
+        ) from exc
 
 
 class BoardHandler(BaseHTTPRequestHandler):
@@ -1638,7 +1670,7 @@ in <code>{path}</code>.</p></main>
         """Returns a pull request's recent commits from local git, uncached."""
         number = github_pr_number((query.get("number") or [""])[0])
         board = self.server.board
-        pull = board.pull(number) or (self._read_detail(number) if board.cfg.github else None)
+        pull = history_pull(board, number)
         if pull is None:
             self._error(
                 HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
@@ -1657,7 +1689,7 @@ in <code>{path}</code>.</p></main>
             self._error(HTTPStatus.BAD_REQUEST, "sha must be a commit's full hash")
             return
         board = self.server.board
-        pull = board.pull(number) or (self._read_detail(number) if board.cfg.github else None)
+        pull = history_pull(board, number)
         files = commit_files(board.cfg.repo_root, pull, sha) if pull is not None else None
         if files is None:
             self._error(HTTPStatus.NOT_FOUND, "that commit is not one of this pull request's")

@@ -58,6 +58,11 @@ def _git(root, *args: str, timeout: float = 15.0) -> str | None:
     return raw.decode("utf-8", "replace")
 
 
+def has_commit(root, sha: str) -> bool:
+    """Can local history use this exact commit?"""
+    return bool(SHA.fullmatch(sha) and _git(root, "cat-file", "-t", sha) == "commit\n")
+
+
 def _ends(pull: dict, remote: str) -> tuple[str | None, str | None]:
     """Returns the head a pull request's commits are walked from and the base ref they stop at."""
     tip = (pull.get("local_head") or {}).get("sha") or (pull.get("remote_head") or {}).get("sha")
