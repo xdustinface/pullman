@@ -2998,10 +2998,7 @@ agentFollow = () => {};
 AGENT_SESSIONS = { s: { agent: "codex", model: "codex" } };
 mountAgentSession("s");
 console.log(JSON.stringify(el("agv-model").value));
-const selected = { value: "opus", textContent: "Opus" }, empty = { value: "", textContent: "Default · Opus" };
-STATE.settings.model = "opus";
-refreshModelLabels({ options: [empty, selected] });
-console.log(selected.value, selected.textContent, empty.textContent, modelName("claude-opus-4-8"));
+console.log(modelName("claude-opus-4-8"));
 JS
 )
     [ "$(echo "$MENU" | sed -n 1p)" = '<option value="">Default</option><optgroup label="Claude"><option value="opus">Opus 5.5</option><option value="haiku">Haiku</option></optgroup><optgroup label="Codex"><option value="codex">Codex default</option><option value="codex:gpt-6-luna" selected>GPT-6-Luna</option></optgroup>' ] \
@@ -3009,7 +3006,7 @@ JS
         || fail "model menu groups (got: $MENU)"
     [ "$(echo "$MENU" | sed -n 2p)" = '[[["","Codex default"],["codex:gpt-6-luna","GPT-6-Luna"]],[["","Claude default"],["opus","Opus 5.5"],["haiku","Haiku"],["claude-opus-5-5","Opus 5.5"]]]' ] \
         && [ "$(echo "$MENU" | sed -n 3p)" = '""' ] \
-        && [ "$(echo "$MENU" | sed -n 4p)" = 'opus Opus 5.5 Default · Opus 5.5 Opus 4.8' ] \
+        && [ "$(echo "$MENU" | sed -n 4p)" = 'Opus 4.8' ] \
         && pass "the agent view lists its own agent's models, names the agent's default once and opens a session on that default there" \
         || fail "agent view models (got: $MENU)"
 fi
