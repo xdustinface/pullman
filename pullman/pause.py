@@ -349,12 +349,16 @@ def process_tree() -> dict[int, dict] | None:
             text=True,
             capture_output=True,
             timeout=5,
+            env={**os.environ, "LC_ALL": "C"},
         )
     except (OSError, subprocess.SubprocessError):
         return None
     rows = {}
     for line in out.stdout.splitlines():
-        pid, parent, flags, start = line.split(None, 3)
+        fields = line.split(None, 3)
+        if len(fields) != 4 or not fields[0].isdecimal() or not fields[1].isdecimal():
+            continue
+        pid, parent, flags, start = fields
         rows[int(pid)] = {
             "pid": int(pid),
             "ppid": int(parent),
@@ -362,4 +366,4 @@ def process_tree() -> dict[int, dict] | None:
             "stopped": "T" in flags,
             "dead": "Z" in flags,
         }
-    return rows
+    return rows or None

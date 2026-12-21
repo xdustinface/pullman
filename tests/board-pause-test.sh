@@ -125,6 +125,11 @@ with patch.object(pause.backends, "current") as engine:
     backend.live.return_value = [SimpleNamespace(name=n) for n in ("live","ended","gone","other")]
     backend.exited.side_effect = lambda name: name == "ended"
     backend.launched.side_effect = lambda name: (None,{"live":30,"gone":32}[name])
+    with patch.object(pause.subprocess, "run") as ps:
+        ps.return_value.stdout = "bad row\n? 1 T invalid\n"
+        assert pause.process_tree() is None
+        ps.return_value.stdout += "30 1 T Mon Dec 21 13:00:00 2026\n"
+        assert list(pause.process_tree()) == [30]
     with patch.object(pause.subprocess, "run", side_effect=OSError):
         pending = []
         recovery.terminals(pending,resume=True)
