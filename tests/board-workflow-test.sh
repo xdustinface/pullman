@@ -1595,7 +1595,8 @@ print('order', v(conversation=False, busy_below=True, reader=True))
 # Cut off by a usage limit: the screen, the settle time and a reader no longer hold it.
 print('cut', v(cut_off=True, screen=os.environ['WORKING'], at_rest=False), v(cut_off=True, screen=os.environ['MENU']),
       v(cut_off=True, reader=True))
-print('cutmenu', v(cut_off=True, screen=os.environ['LIMIT_MENU']), v(screen=os.environ['LIMIT_MENU']))
+for label, menu in [('cutmenu', os.environ['LIMIT_MENU']), ('lowercase', os.environ['LIMIT_MENU'].lower())]:
+    print(label, v(cut_off=True, screen=menu), v(screen=menu))
 print('cutkeeps', v(cut_off=True, screen=os.environ['DRAFT']),
       v(cut_off=True, busy_below=True), v(cut_off=True, turn_open=True))
 ")
@@ -1617,6 +1618,7 @@ expect "order leave" "a session that can never move says so, rather than promisi
 expect "cut move move move" \
 	"a session cut off by a usage limit moves whatever its screen shows, with no settle time, and while open in the board"
 expect "cutmenu move wait" "the limit's own menu holds a cut-off session no longer, but still holds any other"
+expect "lowercase move wait" "lowercase key hints also mark the selected limit option as a choice, not a draft"
 expect "cutkeeps wait wait wait" "but still waits for a typed prompt, work running under it, or an open turn"
 
 WATCHER='/bin/sh -c exec 3<&0; "$@" & watcher=$!; wait $watcher sh /opt/homebrew/bin/git -c core.fsmonitor= fsmonitor--daemon run'
