@@ -42,7 +42,7 @@ async function refreshCommits(pr) {
     return;
   }
   const number = String(pr.number);
-  const key = [number, (pr.local_head || {}).sha || "", (pr.remote_head || {}).sha || "", pr.base || "", pr.base_sha || ""].join(":");
+  const key = [number, (pr.local_head || {}).sha || "", (pr.remote_head || {}).sha || pr.head_sha || "", pr.base || "", pr.base_sha || ""].join(":");
   if (PR_COMMITS?.key === key && (PR_COMMITS.retryAt ?? Infinity) > Date.now()) return;
   // The list read before stays up while the next one is read.
   PR_COMMITS = { ...(PR_COMMITS && PR_COMMITS.number === number ? PR_COMMITS : {}), key, number, retryAt: Infinity, error: null };

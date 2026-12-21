@@ -336,8 +336,6 @@ class Board:
                 raise RuntimeError(f"GitHub did not return pull request #{number}")
             # Only the pushed head is relevant. Even a matching branch may be unrelated.
             detail = jsonable(attach_worktree(pull, None, self.cfg.github, time.time()))
-            if raw.get("baseRefOid"):
-                detail["base_sha"] = raw["baseRefOid"]
             if pull.head_sha:
                 detail["remote_head"] = {"sha": pull.head_sha}
             # Re-running a job requires a failed check in the board's snapshot.

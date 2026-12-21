@@ -241,9 +241,10 @@ out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 import json, os, subprocess, tempfile, threading, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from pullman import config, server, snapshot
+from pullman import config, server, snapshot, state
 
 root = Path(tempfile.mkdtemp())
+state.adopt(root / "state")
 def git(*args):
     return subprocess.check_output(["git", "-C", root, *args], text=True).strip()
 git("init", "-q")
@@ -274,6 +275,7 @@ gh.chmod(0o755)
 os.environ["PATH"] = f"{root}:" + os.environ["PATH"]
 cfg = b'''name = "detail-test"
 [github]
+probe_seconds = 0
 repo = "o/r"
 author = "@me"
 [github.self_review]

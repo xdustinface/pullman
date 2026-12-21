@@ -179,6 +179,7 @@ class PullRequest:
     mergeable: str = "UNKNOWN"
     merge_state: str | None = None
     head_sha: str | None = None
+    base_sha: str | None = None
     behind_trunk: int | None = None
     worktree: str | None = None
     verdict: str = "no_worktree"

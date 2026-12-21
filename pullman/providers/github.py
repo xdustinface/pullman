@@ -24,13 +24,13 @@ from . import CommandFailed, run, run_bytes
 from .blobs import BlobCache, SharedReads
 
 FIELDS = (
-    "number,title,url,headRefName,headRefOid,baseRefName,isDraft,author,createdAt,updatedAt,"
+    "number,title,url,headRefName,headRefOid,baseRefName,baseRefOid,isDraft,author,createdAt,updatedAt,"
     "mergeable,mergeStateStatus,labels,additions,deletions,statusCheckRollup,state,"
     "reviewDecision,isCrossRepository"
 )
 # A merged card shows no checks or review, so its list skips the costly fields.
 MERGED_FIELDS = (
-    "number,title,url,headRefName,headRefOid,baseRefName,author,createdAt,updatedAt,state,"
+    "number,title,url,headRefName,headRefOid,baseRefName,baseRefOid,author,createdAt,updatedAt,state,"
     "isCrossRepository"
 )
 SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url"
@@ -1136,7 +1136,7 @@ class GitHubPRProvider:
     def view(self, number: str) -> dict:
         """Returns one pull request by number, read now, or raises RuntimeError."""
         raw = run(
-            ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", FIELDS + ",baseRefOid"],
+            ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", FIELDS],
             timeout=30,
         )
         try:
@@ -2522,6 +2522,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         merge_state=str(raw.get("mergeStateStatus") or "") or None,
         state=str(raw.get("state") or "OPEN").upper(),
         head_sha=str(raw.get("headRefOid") or "") or None,
+        base_sha=str(raw.get("baseRefOid") or "") or None,
         checks=checks,
         checks_detail=checks_detail,
         checks_failing=failing,
