@@ -317,8 +317,10 @@ class Controller:
             if os.getpid() in children:
                 pending.append(f"{name} contains the board")
                 continue
-            # The interactive shell would interpret a stopped foreground job as finished.
-            # Stop it first, and continue it only after its children are running.
+            # Sending SIGSTOP does not mean the shell has stopped yet. Wait for the
+            # next snapshot before stopping its job, or it can report the job as ended.
+            if not resume and not rows[root]["stopped"]:
+                children = {root}
             targets = []
             for pid in children:
                 row = rows[pid]
@@ -335,7 +337,9 @@ class Controller:
             if not resume:
                 self.save()
             pending.append(name)
-            targets.sort(key=lambda pid: pid != root, reverse=resume)
+            # Likewise, wait until the foreground job is running before waking its shell.
+            if resume and root in targets and len(targets) > 1:
+                targets.remove(root)
             for pid in targets:
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(pid, signal.SIGCONT if resume else signal.SIGSTOP)

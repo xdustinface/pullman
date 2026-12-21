@@ -152,6 +152,19 @@ with patch.object(pause.backends, "current") as engine:
         pending = []
         recovery.terminals(pending,resume=True)
         assert not pending
+    # The scheduler may delay each signal past another tick. Do not advance on send.
+    backend.live.return_value = [SimpleNamespace(name="live")]
+    rows[33] = dict(pid=33,ppid=30,start="job",stopped=False,dead=False)
+    recovery.saved = {"terminals":{}}
+    with patch.object(pause,"process_tree",return_value=rows), patch.object(pause.os,"kill") as kill:
+        for resume, pid in [(False,30),(False,33),(True,33),(True,30)]:
+            for _ in range(2):
+                pending = []
+                recovery.terminals(pending,resume=resume)
+                assert pending == ["live"]
+                kill.assert_called_once_with(pid,pause.signal.SIGCONT if resume else pause.signal.SIGSTOP)
+                kill.reset_mock()
+            rows[pid]["stopped"] = not resume
     for scope,value in (("repo",1),("all","false"),("other",True)):
         try:
             one.set(scope,value)
@@ -349,7 +362,7 @@ try:
         rows = pause.process_tree()
         assert not pending and rows[pid]["stopped"] != resume, (pid,rows.get(pid),pending)
         assert not rows[outside]["stopped"]
-        assert not backends.current().exited(name)
+        assert not backends.current().exited(name), (resume,pid,rows[pid])
 finally:
     ctrl.terminals([],resume=True)
     engine.kill(name)
