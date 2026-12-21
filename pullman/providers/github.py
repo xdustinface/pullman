@@ -2513,16 +2513,12 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
     elif unreviewed and checks == "none":
         checks = "running"
     jobs = list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks)
-    hidden = []
-    if isinstance(latest, list):
-        kept = {id(c) for c in rollup}
-        hidden = [
-            c
-            for c in latest
-            if id(c) not in kept
-            or (run_state(c) == "failed" and is_noise(c, cfg.check_noise_seconds))
-        ]
-    extra = tuple({**job, "rerun": None} for job in list_checks(hidden, 0))
+    # Derive placeholders from all reports, even those held out of the queue verdict.
+    display = list_checks(latest, 0, cfg.required_checks)
+    allowed = {job["rerun"] for job in jobs if job["rerun"]}
+    for job in display:
+        if job["rerun"] not in allowed:
+            job["rerun"] = None
     return PullRequest(
         number=number,
         title=str(raw.get("title") or ""),
@@ -2549,7 +2545,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks_detail=checks_detail,
         checks_failing=failing,
         check_list=jobs,
-        extra_checks=extra,
+        display_checks=display if display != jobs else None,
         merge_blockers=tuple(merge_blockers(raw, cfg))
         if cfg.required_checks or cfg.required_approvers
         else (),

@@ -276,6 +276,7 @@ os.environ["PATH"] = f"{root}:" + os.environ["PATH"]
 cfg = b'''name = "detail-test"
 [github]
 probe_seconds = 0
+required_checks = ["lint"]
 repo = "o/r"
 author = "@me"
 [github.self_review]
@@ -332,7 +333,7 @@ board.snapshot(blocking=True)
 compared = []
 board.github.merge_base = lambda a, b: compared.append((a, b)) or base
 listed = board.pull("42")
-print("filtered", listed["check_list"], listed["extra_checks"][0]["name"])
+print("filtered", listed["check_list"][0]["state"], [j["state"] for j in listed["display_checks"]])
 print("unfetched", ask("commits", "42")[1]["commits"][0]["sha"] == head,
       ask("commit", "42")[0], compared == [(missing, head)])
 httpd.shutdown()
@@ -358,7 +359,7 @@ done
 expect "shared failure ['42', '123456789']" "the routes reuse the failed lookup as well"
 expect "isolation True None" "the real queue stays empty after the detail lookup"
 expect "retained MERGED True 200" "a retained card reads the same history and diff after pruning"
-expect "filtered [] lint" "the view can show a job omitted from the queue"
+expect "filtered pending ['passed']" "a required self-review job replaces the queue placeholder in the view"
 expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits"
 expect "disabled 404" "the detail route requires GitHub"
 

@@ -675,8 +675,7 @@ const viewDetail = number => PR_DETAIL?.number === String(number) && String(PRVI
 const finishedPull = pr => pr?.state === "MERGED" || pr?.state === "CLOSED";
 function viewPull(number) {
   const listed = prByNumber(number), detail = viewDetail(number)?.pull;
-  if (listed?.extra_checks?.length)
-    return { ...listed, check_list: [...listed.check_list, ...listed.extra_checks] };
+  if (listed?.display_checks) return { ...listed, check_list: listed.display_checks };
   return listed || detail || null;
 }
 function viewPending() {

@@ -196,8 +196,8 @@ class PullRequest:
     checks_failing: tuple[str, ...] = ()
     # Every check on the head commit, each `{name, workflow, state, started, completed, url}`.
     check_list: tuple[dict, ...] = ()
-    # Jobs excluded from the queue verdict but still shown in the PR view.
-    extra_checks: tuple[dict, ...] = ()
+    # The complete display list when the verdict filters out reported jobs.
+    display_checks: tuple[dict, ...] | None = None
     # The state of each check a `[[github.steps]]` step reads, by check name, as `check_list`
     # words it. Read before the self-review check is held out, so a step can show that one too.
     step_checks: dict[str, str] | None = None
