@@ -261,16 +261,16 @@ const pane = () => text(el("pv-commits").innerHTML);
   await settle();
   console.log("tried again", /src\/f\.rs/.test(el("cm-diffs").innerHTML), /not pushed/.test(el("cm-rows").innerHTML));
 
-  // A failed read of the list keeps the list, and the next poll asks again.
+  // A changed range drops the old list and count, even if the next read fails.
   listDown = true;
   pr.local_head = { sha: "0".repeat(40) };
   let before = urls.length;
   renderPRView();
   await settle();
-  const kept = COMMITS_UI.built && /cmit/.test(el("cm-rows").innerHTML);
+  const cleared = !COMMITS_UI.built && !el("pv-count-commits").textContent && pane().includes("(502)");
   renderPRView();
   await settle();
-  console.log("list failed", kept, urls.slice(before).filter(u => u.startsWith("/api/pr-commits?")).length);
+  console.log("list failed", cleared, urls.slice(before).filter(u => u.startsWith("/api/pr-commits?")).length);
   // Without a list to keep, the failure is said.
   resetCommits();
   renderPRView();
@@ -345,7 +345,7 @@ expect "head moved 2 4 true a,b,c" "a moved head reads the list again and keeps 
 expect "rebased 3 true 1" "a changed base reads it again too, and a commit that is gone gives way to the newest"
 expect "files failed that commit is not one of this pull request&#39;s Try again The first commit of this branch." "a failed read of the files says why and offers another try"
 expect "tried again true false" "which reads them"
-expect "list failed true 2" "a failed read of the list keeps the list and is tried again on the next poll"
+expect "list failed true 2" "a failed read clears the old range, shows the error and retries on the next poll"
 expect "unread the commits could not be read (502)" "with no list to keep, the failure is said"
 expect "board's reason git did not answer" "in the board's own words when it gave any"
 expect "waits 1" "a redraw while the commits are still being read leaves the wait block alone"
