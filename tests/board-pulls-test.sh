@@ -311,6 +311,10 @@ print("history", [c["sha"] for c in replies[1][1]["commits"]] == [head],
       [f["path"] for f in replies[2][1]["files"]], seen())
 git("update-ref", "-d", "refs/remotes/origin/dev")
 print("pruned", ask("commits", "42")[1]["commits"][0]["sha"] == head)
+slots = board._detail_requests
+board._detail_requests = threading.Semaphore(0)
+print("cached", ask("detail", "42")[0], ask("detail", "43")[0])
+board._detail_requests = slots
 while httpd.history_slots.acquire(blocking=False):
     pass
 print("busy", ask("commits", "42")[0], ask("commit", "42")[0])
@@ -370,6 +374,7 @@ PYSRC
 )
 expect "detail 200 someone True None lint None" "a fork shows its self-review check without a queue card or matching local branch"
 expect "history True ['changed'] ['42']" "concurrent detail, history and diff requests share one lookup even after a merge"
+expect "cached 200 503" "only a cache miss needs to join a shared read"
 expect "busy 503 503" "both history routes refuse excess requests without waiting"
 expect "deadline 504 504" "an exhausted request budget stops both Git history routes"
 expect "limit 413 413" "history and single-commit metadata have a byte limit"

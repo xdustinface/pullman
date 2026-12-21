@@ -368,14 +368,18 @@ class Board:
         return self._detail_read(f"{base}...{head}", lambda: self.github.merge_base(base, head))
 
     def _detail_read(self, key: str, read: Callable):
-        def cached() -> Entry:
+        def fresh() -> Entry | None:
             ttl = min(30, self.cfg.github.cache_seconds)
             with self._detail_lock:
                 held = self._details.get(key)
                 if held and time.monotonic() - held.ts < ttl:
                     self._details.move_to_end(key)
                     return held
+            return None
 
+        def cached() -> Entry:
+            if held := fresh():
+                return held
             if not self._detail_slots.acquire(blocking=False):
                 raise DetailBusy("Too many pull request lookups. Try again shortly.")
             try:
@@ -389,6 +393,8 @@ class Board:
                     self._details.popitem(last=False)
             return entry
 
+        if held := fresh():
+            return held.value
         # Bound followers as well as producers before any HTTP thread can wait.
         if not self._detail_requests.acquire(blocking=False):
             raise DetailBusy("Too many readers waiting for GitHub. Try again shortly.")
