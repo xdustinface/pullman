@@ -71,9 +71,21 @@ def waiting_for_a_human(screen: str, agent: str = agents.CLAUDE) -> bool:
     return _reading(screen, agent) is not None
 
 
-def choosing(screen: str, agent: str = agents.CLAUDE) -> bool:
-    """Whether this screen, drawn by `agent`, shows a menu awaiting a choice."""
-    return _reading(screen, agent) == CHOOSING
+def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = False) -> bool:
+    """Whether the screen awaits a choice, optionally excluding Claude's usage-limit menu."""
+    if _reading(screen, agent) != CHOOSING:
+        return False
+    if skip_limit and agent == agents.CLAUDE:
+        # A transcript can still end in a limit error after another picker opens.
+        # Only inspect the numbered options immediately above the current footer.
+        rows = [row.strip() for row in screen.splitlines() if row.strip()]
+        for row in reversed(rows[:-1]):
+            option = row.removeprefix(CARET).lstrip()
+            if not re.match(r"\d+\. ", option):
+                break
+            if option.lower() == "1. stop and wait for limit to reset":
+                return False
+    return True
 
 
 def _reading(screen: str, agent: str) -> str | None:

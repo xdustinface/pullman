@@ -1595,11 +1595,14 @@ print('draft', v(screen=os.environ['DRAFT']))
 print('fresh', v(at_rest=False))
 # The reason for a session that can never move must not read like a wait.
 print('order', v(conversation=False, busy_below=True, reader=True))
-# Cut off by a usage limit: the screen, the settle time and a reader no longer hold it.
+# Cut off by a usage limit: the settle time and a reader no longer hold it.
 print('cut', v(cut_off=True, screen=os.environ['WORKING'], at_rest=False), v(cut_off=True, screen=os.environ['MENU']),
       v(cut_off=True, reader=True))
 for label, menu in [('cutmenu', os.environ['LIMIT_MENU']), ('lowercase', os.environ['LIMIT_MENU'].lower())]:
     print(label, v(cut_off=True, screen=menu), v(screen=menu))
+picker = os.environ['MENU'].lower()
+print('picker', v(cut_off=True, screen=picker),
+      v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + picker.replace('select', 'confirm')))
 print('cutkeeps', v(cut_off=True, screen=os.environ['DRAFT']),
       v(cut_off=True, busy_below=True), v(cut_off=True, turn_open=True))
 ")
@@ -1620,10 +1623,11 @@ expect "old move" "an earlier menu footer above an idle prompt no longer holds t
 expect "draft wait" "one with a typed but unsent prompt waits"
 expect "fresh wait" "one that has only just finished waits until it has been at rest a while"
 expect "order leave" "a session that can never move says so, rather than promising a wait"
-expect "cut move move move" \
-	"a session cut off by a usage limit moves whatever its screen shows, with no settle time, and while open in the board"
+expect "cut move wait move" \
+	"a session cut off by a usage limit can move while working or open in the board, but waits on an ordinary menu"
 expect "cutmenu move wait" "the limit's own menu holds a cut-off session no longer, but still holds any other"
 expect "lowercase move wait" "lowercase key hints also mark the selected limit option as a choice, not a draft"
+expect "picker wait wait" "a lowercase picker still needs an answer, even with an earlier limit menu on screen"
 expect "cutkeeps wait wait wait" "but still waits for a typed prompt, work running under it, or an open turn"
 
 WATCHER='/bin/sh -c exec 3<&0; "$@" & watcher=$!; wait $watcher sh /opt/homebrew/bin/git -c core.fsmonitor= fsmonitor--daemon run'
@@ -3106,7 +3110,7 @@ class Terms:
     def close(self, name): pass
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=d), forget_sessions=lambda: None)
 watch = account_watch.Watch(limits_checked_at=time.time(), cut_off={
-    'rocket-pr-13': account_watch.CUT_ACTIVE,
+    'rocket-pr-10': account_watch.CUT_PREVIOUS, 'rocket-pr-13': account_watch.CUT_ACTIVE,
     'rocket-pr-14': account_watch.CUT_PREVIOUS, 'rocket-pr-15': account_watch.CUT_PREVIOUS})
 server = types.SimpleNamespace(terminals=Terms(), board=board, move_waiting={}, drivers=Drivers(),
                                account_watch=watch, login_checked_at=time.time())

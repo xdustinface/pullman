@@ -757,9 +757,9 @@ def decide(
     """Returns the verdict for one session still owed a move, and why in plain words.
 
     Ordered so a session that can never move is reported as such, never as merely busy.
-    A session a usage limit `cut_off` skips the reader, screen and settle checks: it is stalled
+    A session a usage limit `cut_off` skips the reader and settle checks. It is stalled
     until it moves, so whoever reads it is waiting for the move too. While it waits to continue
-    automatically, its screen can read as working, and its agents died with the turn.
+    automatically, its screen can read as working or show the limit's own menu.
     A driver session passes its driver's `state`, which says outright whether it works or waits
     on a person, in place of its transcript and screen.
     """
@@ -784,7 +784,7 @@ def decide(
         return WAIT, "it is in the middle of a turn"
     else:
         ready, why = attention.ready_for_a_prompt(screen, agent)
-        if not ready and not cut_off:
+        if not ready and (not cut_off or attention.choosing(screen, agent, skip_limit=True)):
             return WAIT, why
         if typed_but_not_sent(screen, agent):
             return WAIT, "a prompt is typed into it but not sent"
