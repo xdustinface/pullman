@@ -171,6 +171,14 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("a sent message shows as the prompt at once", standIn(), AGENT_VIEW.m.turns);
   await later(5);
   check("a refused message leaves the turn", !standIn() && !AGENT_VIEW.sent, AGENT_VIEW.m.turns);
+  check("the refused message returns to the composer", el("agv-in").value === "never taken", el("agv-in").value);
+  AGENT_VIEW.m.state = "idle";
+  agentSubmit("refused again");
+  el("agv-in").value = "new draft";
+  await later(5);
+  check("a refused message leaves newer typing alone", el("agv-in").value === "new draft", el("agv-in").value);
+  el("agv-in").value = "";
+  agentKeepDraft();
   answer = { ok: true, status: 200, body: { ok: true } };
 
   // --- the stream resumes after the last event it held ------------------------------

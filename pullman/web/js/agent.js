@@ -2453,6 +2453,11 @@ async function agentCommand(command) {
   const unheld = command.command === "steer" && agentUnhold(v, command.text);
   const unsent = command.command === "send" && v.sent && v.sent.text === command.text;
   if (unsent) {
+    if (AGENT_VIEW === v && !el("agv-in").value) {
+      el("agv-in").value = command.text;
+      agentKeepDraft();
+      agentFitComposer();
+    }
     v.sent = null;
     v.m = agentFold(v.events);
   }

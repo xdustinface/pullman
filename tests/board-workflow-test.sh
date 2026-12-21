@@ -1437,18 +1437,23 @@ expect_line "diverged True True False" \
 expect_line "stray True []" "a folder already in the worktree's place is refused, never written into"
 
 echo "== a merged pull request is put back even though its worktree is gone =="
-# Putting back a merged pull request recreates its removed worktree empty, since
-# Claude resumes a conversation only from the folder it ran in.
+# Restore checks out the merge commit in the folder holding the conversation.
 expect() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 mkdir -p "$WORK/h5"
 out=$(HOME="$WORK/h5" PYTHONPATH="$BOARD" python3 -c "
-import json, pathlib, sys, types
+import json, pathlib, subprocess, sys, types
 sys.argv = ['board']
 import pullman.actions.claude
 import pullman.actions.common
 from pullman import actions, server, state, workflow
 state.adopt(pathlib.Path('$WORK/h5/state'))
-gone = pathlib.Path('$WORK/h5/wt/colocated-occurrence-rows')
+root = pathlib.Path('$WORK/h5').resolve()
+def git(where, *args):
+    return subprocess.check_output(['git', '-C', str(where), *args], text=True).strip()
+git(root, 'init', '-q')
+git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'merged')
+merged = git(root, 'rev-parse', 'HEAD')
+gone = root / '.claude/worktrees/colocated-occurrence-rows'
 cid = 'merged-converge-cid'
 transcript = actions.claude._conversation_path(gone, cid)
 transcript.parent.mkdir(parents=True, exist_ok=True)
@@ -1468,8 +1473,9 @@ def fake_session_action(root, payload, cwd=None, **_):
 server.session_action = fake_session_action
 
 class Board:
-    github = None
-    cfg = types.SimpleNamespace(repo_root=pathlib.Path('$WORK/h5'))
+    github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED', 'mergeCommit': {'oid': merged}})
+    cfg = types.SimpleNamespace(repo_root=root)
+    cache = types.SimpleNamespace(expire=lambda key: None)
     pull = server.Board.pull
     def snapshot(self): return {'pulls': [], 'worktrees': []}
     def forget_sessions(self): pass
@@ -1478,12 +1484,11 @@ replies = []
 handler = types.SimpleNamespace(server=types.SimpleNamespace(board=Board(), drivers=server.drivers.Drivers()))
 handler._RESTORE_ACTIONS = server.BoardHandler._RESTORE_ACTIONS
 handler._pull_worktree = lambda *a: server.BoardHandler._pull_worktree(handler, *a)
-handler._recreate_conversation_folder = server.BoardHandler._recreate_conversation_folder
 handler._json = lambda status, body: replies.append(body)
 try:
     server.BoardHandler._restore_pr(handler, {'pr': '542'})
-    print('restored', opened == [('reopen-converge', gone)], gone.is_dir(), list(gone.iterdir()) == [])
-    print('told', 'without the branch' in replies[0]['message'], workflow.recently_dismissed() == [])
+    print('restored', opened == [('reopen-converge', gone)], git(gone, 'rev-parse', 'HEAD') == merged, (gone / '.git').is_file())
+    print('told', 'reopened converge' in replies[0]['message'], workflow.recently_dismissed() == [])
 except actions.common.ActionError as exc:
     print('refused', exc)
 
@@ -1522,13 +1527,13 @@ cid2 = 'kept-cid'
 t2 = actions.claude._conversation_path(kept, cid2); t2.parent.mkdir(parents=True, exist_ok=True)
 t2.write_text(json.dumps({'type': 'user', 'cwd': str(kept)}) + chr(10))
 workflow.set_claude_id('77', 'converge', cid2)
-got = server.BoardHandler._recreate_conversation_folder('77', {'kinds': ['converge']})
-print('kept', got == kept, (kept / 'note.txt').read_text())
-print('nothing', server.BoardHandler._recreate_conversation_folder('78', {'kinds': ['converge']}))
+got = actions.merged_worktrees.for_reply(handler.server.board, '77', 'converge')
+print('kept', got is None, (kept / 'note.txt').read_text())
+print('nothing', actions.merged_worktrees.for_reply(handler.server.board, '78', 'converge'))
 " 2>&1)
 expect "existing None True" "a lookup of a gone folder still answers nothing unless asked to name it"
-expect "restored True True True" "a merged pull request whose worktree is gone comes back, its conversation in a recreated empty folder"
-expect "told True True" "the board says the code is not there, and the card leaves the removed list"
+expect "restored True True True" "a merged pull request comes back with its merge commit in the original worktree"
+expect "told True True" "the board reports the reopened conversation, and the card leaves the removed list"
 expect "hidden True ['600']" "removing a merged card hides it and files it in the trash"
 expect "shown [] [] [] #600 is back" "putting back a merged card with no sessions shows it again and opens nothing"
 expect "swept [(['converge'], 'fix/swept')]" "removing a merged card after its sessions were swept keeps them in the trash"

@@ -1,0 +1,114 @@
+"""Bring a merged PR's conversation back where it ran, without reviving its branch."""
+
+from __future__ import annotations
+
+import re
+import threading
+from pathlib import Path
+
+from .. import todos, workflow
+from ..providers import CommandFailed, run
+from ..providers.worktrees import list_worktrees
+from .claude import conversation_cwd
+from .common import ActionError
+
+# Two simultaneous replies must not both try to create the same checkout.
+_lock = threading.Lock()
+
+
+def _under_worktrees(home: Path, path: Path) -> bool:
+    """Only recreate a direct child of this checkout's worktree directory."""
+    return (
+        path.parent == home / ".claude" / "worktrees"
+        and path.name != ".."
+        and not path.is_symlink()
+        and path.resolve() == path
+    )
+
+
+def _private_dir(path: Path) -> Path:
+    return Path(run(["git", "-C", str(path), "rev-parse", "--absolute-git-dir"]).strip())
+
+
+def for_reply(board, number: str, kind: str) -> Path | None:
+    """Returns the worktree for a saved reply, or None for normal launch planning.
+
+    Both agents keep the original working directory in the transcript. A missing
+    worktree is recoverable only once GitHub can identify the commit that landed.
+    """
+    if workflow.codex_launch(number, kind):
+        return None
+    cid = workflow.claude_id(number, kind)
+    path = conversation_cwd(cid, existing_only=False) if cid else None
+    if path is None:
+        return None
+    home = todos.main_checkout(board.cfg.repo_root)
+    if path.is_dir() and path.parent != home / ".claude" / "worktrees":
+        return None
+    try:
+        with _lock:
+            if not _under_worktrees(home, path):
+                raise ActionError(
+                    f"Cannot reopen #{number} at {path} outside this repo's worktrees", 409
+                )
+            if path.exists():
+                tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), None)
+                if not tree or not (path / ".git").is_file():
+                    raise ActionError(f"{path} is no longer a worktree of this repo", 409)
+                pull = board.pull(number) or {}
+                if pull.get("state") == "MERGED" and pull.get("worktree") != str(path):
+                    # A different branch can have claimed the old folder since the merge.
+                    private = _private_dir(path)
+                    if not (private / f"pullman-merged-{number}").is_file():
+                        raise ActionError(f"Another worktree now occupies {path}", 409)
+                return path
+            pull = (board.github.lookup(number) if board.github else None) or {}
+            oid = (pull.get("mergeCommit") or {}).get("oid") or ""
+            if pull.get("state") != "MERGED" or not re.fullmatch("[0-9a-f]{40}", oid):
+                raise ActionError(
+                    f"#{number}'s worktree is gone and the board could not verify a merge commit",
+                    409,
+                )
+            git = ["git", "-C", str(home)]
+            try:
+                run([*git, "cat-file", "-e", f"{oid}^{{commit}}"])
+            except CommandFailed:
+                run([*git, "fetch", "--quiet", "--no-tags", "origin", oid], timeout=120)
+            run([*git, "worktree", "add", "--quiet", "--detach", str(path), oid], timeout=60)
+            # Keep ownership in Git's private directory for this worktree. Removing
+            # and replacing the checkout at the same path loses the marker.
+            (_private_dir(path) / f"pullman-merged-{number}").write_text(oid, "ascii")
+            board.cache.expire("worktrees")
+            return path
+    except (OSError, RuntimeError) as exc:
+        raise ActionError(f"Could not restore #{number}'s worktree at {path}. {exc}", 409) from exc
+
+
+def remove_clean(board, number: str) -> list[str]:
+    """Removes only our unchanged checkouts, once Remove has ended the PR's sessions."""
+    home = todos.main_checkout(board.cfg.repo_root)
+    kept = []
+    with _lock:
+        for marker in (home / ".git/worktrees").glob(f"*/pullman-merged-{number}"):
+            try:
+                oid = marker.read_text("ascii")
+                path = Path((marker.parent / "gitdir").read_text().strip()).parent
+                if not _under_worktrees(home, path):
+                    continue
+                tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), {})
+                git = ["git", "-C", str(path)]
+                if (
+                    tree.get("head") != oid
+                    or not tree.get("detached")
+                    or tree.get("branch")
+                    or tree.get("locked")
+                    or _private_dir(path) != marker.parent
+                    or run([*git, "status", "--porcelain", "--ignored", "--untracked-files=all"])
+                ):
+                    kept.append(str(path))
+                    continue
+                run(["git", "-C", str(home), "worktree", "remove", str(path)], timeout=60)
+                board.cache.expire("worktrees")
+            except (OSError, RuntimeError, ValueError):
+                kept.append(marker.parent.name)
+    return kept

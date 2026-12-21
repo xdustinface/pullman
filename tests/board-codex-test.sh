@@ -342,6 +342,107 @@ if workflow.claude_id("c0c0c0c0c0c0", "work") or workflow.codex_launch("c0c0c0c0
     raise SystemExit("the unprompted launch stopped waiting")
 print("ok")'
 
+probe "a reply after merge resumes the saved agent in an isolated worktree until Remove" '
+from types import SimpleNamespace
+from pullman import server
+from pullman.actions import pr_sessions
+from pullman.actions.common import ActionError
+
+def git(cwd, *args):
+    return subprocess.check_output(["git", "-C", str(cwd), *args], text=True).strip()
+
+tree = tree.resolve()
+git(tree, "init", "-q")
+def commit(where, text):
+    (where / "tracked").write_text(text)
+    git(where, "add", "tracked")
+    git(where, "-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", text)
+    return git(where, "rev-parse", "HEAD")
+origin = home / "origin"
+origin.mkdir()
+git(origin, "init", "-q")
+merged = commit(origin, "merged")
+git(tree, "remote", "add", "origin", str(origin))
+main = commit(tree, "other branch")
+old = tree / ".claude/worktrees/done"
+number = "42"
+name = sessions.session_name(number, "converge")
+payload = {"session": name, "command": "send", "text": "continue"}
+pull = {"number": 42, "state": "MERGED", "mergeCommit": {"oid": merged}}
+board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree), github=SimpleNamespace(lookup=lambda n: pull),
+    pull=lambda n: pull, forget_sessions=lambda: None, cache=SimpleNamespace(expire=lambda key: None))
+launched, sent = [], []
+drivers = server.drivers.Drivers()
+drivers.launched = lambda s: old
+drivers.command = lambda s, p: sent.append((s, p["text"]))
+server.backends.current = lambda: SimpleNamespace(live=lambda: [], exists=lambda n: False)
+pr_sessions.reopen = lambda launch, *args: launched.append(launch)
+handler = object.__new__(server.BoardHandler)
+handler.server = SimpleNamespace(board=board, drivers=drivers, autosend=SimpleNamespace(cancel=lambda n: None),
+    attention=SimpleNamespace(rearm=lambda *args: None))
+handler._json = lambda *args: None
+def send():
+    handler._agent_command(payload)
+def remove():
+    handler._dismiss({"pr": number})
+    workflow.set_merged_removed(number, False)
+def refused():
+    before = len(sent), len(launched)
+    try:
+        send()
+    except ActionError:
+        assert before == (len(sent), len(launched))
+        return
+    raise SystemExit("sent into an unavailable worktree")
+for agent in ("codex", "claude"):
+    if agent == "codex":
+        cid = rollout(old, "fix it")
+    else:
+        cid = str(uuid.uuid4())
+        path = actions.claude._conversation_path(old, cid)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"type": "user", "cwd": str(old)}) + "\n")
+    workflow.set_claude_id(number, "converge", cid)
+    saved = actions.claude.saved_conversation(number, "converge", tree)
+    assert saved and saved.conversation == cid and saved.cwd == old
+    assert actions.claude.conversation_age(number, "converge", tree, read_only=True) is not None
+    assert not old.exists()
+    pull["state"] = "OPEN"
+    refused()
+    assert not old.exists()
+    pull["state"] = "MERGED"
+    before = len(sent)
+    send()
+    assert sent[before:] == [(name, "continue")]
+    launch = launched[-1]
+    assert launch.resume and (launch.agent, launch.conversation, launch.cwd) == (agent, cid, old)
+    assert git(old, "rev-parse", "HEAD") == merged and not git(old, "branch", "--show-current")
+    assert git(tree, "rev-parse", "HEAD") == main
+    (old / "notes").write_text("mine")
+    send()
+    remove()
+    assert (old / "notes").read_text() == "mine"
+    (old / "notes").unlink()
+    remove()
+    assert not old.exists()
+send()
+local = commit(old, "local")
+remove()
+assert git(old, "rev-parse", "HEAD") == local
+git(tree, "worktree", "remove", str(old))
+git(tree, "worktree", "add", "--detach", "--quiet", str(old), merged)
+refused()
+remove()
+assert old.is_dir(), "removed a worktree the user created"
+git(tree, "worktree", "remove", str(old))
+old.symlink_to(tree, target_is_directory=True)
+refused()
+old.unlink()
+workflow.set_claude_id(number, "converge", "codex:" + str(uuid.uuid4()))
+refused()
+assert not old.exists()
+print("ok")'
+
 probe "a launch not yet written starts Codex again from its first launch time, never a stale resume" '
 settings.set_model("codex")
 actions.claude._claude_command("9", "main", tree, False)

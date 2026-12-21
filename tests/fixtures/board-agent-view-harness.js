@@ -2654,6 +2654,13 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await shut();
   check("recent work is still brought back on its own", started && started.action === "open" && !started.text && !asked.some(u => u.startsWith("/api/saved")), [started, asked]);
 
+  PRVIEW_REVIVED = null;
+  prByNumber = () => ({ number: 431, state: "MERGED" });
+  saved = { agent: "claude", session: "rocket-pr-431", mode: {}, events: [] };
+  await shut();
+  check("reading a recent merged conversation waits for a reply before restoring the worktree",
+    !started && asked.some(u => u.startsWith("/api/saved")), [started, asked]);
+
   shows = "terminal";
   let written = "", disposed = 0, pressed = null;
   Terminal = class {

@@ -1182,8 +1182,9 @@ class GitHubPRProvider:
 
     def view(self, number: str) -> dict:
         """Returns one pull request by number, read now, or raises RuntimeError."""
+        fields = FIELDS + ",mergeCommit"
         raw = run(
-            ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", FIELDS],
+            ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", fields],
             timeout=30,
         )
         try:

@@ -52,7 +52,9 @@ async function showNoSession() {
   // the poll re-running this cannot stack a second launch.
   // A paused board refuses the launch, so a later open revives it.
   const paused = STATE && STATE.pause && STATE.pause.phase !== "running";
-  const revive = paused ? null : reviveOnOpen(ages);
+  // Browsing a merged card must not recreate the worktree its merge removed.
+  const merged = prByNumber(pr)?.state === "MERGED";
+  const revive = paused || merged ? null : reviveOnOpen(ages);
   if (revive && PRVIEW_REVIVED !== pr) {
     PRVIEW_REVIVED = pr;
     host.innerHTML = `<div class="savednote">Bringing this pull request's session back…</div>${review ? savedReview(review) : ""}`;
@@ -277,7 +279,7 @@ async function restStart(v, text) {
   rest.starting = false;
   v.queued = [];
   v.m = agentFold(v.events);
-  el("agv-in").value = text;
+  if (!el("agv-in").value) el("agv-in").value = text;
   agentKeepDraft();
   refreshStarterAgents();
   agentRender();

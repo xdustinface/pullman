@@ -68,14 +68,13 @@ from . import (
     workflow_poll,
 )
 from .account_mover import REASK_PROMPT
-from .actions import categories, claude, claude_levels, titles, whats_left
+from .actions import categories, claude, claude_levels, merged_worktrees, titles, whats_left
 from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
 from .actions.claude import (
     consume_fresh,
     conversation_age,
-    conversation_cwd,
     driver_mode,
     is_fresh,
     opening_mode,
@@ -93,6 +92,8 @@ from .actions.desktop import (
 from .actions.gate import start_gate
 from .actions.pr_sessions import (
     RESUMABLE_KINDS,
+    SESSION_ACTIONS,
+    STARTS,
     ask_converge_again,
     dismiss_sessions,
     keep_settings,
@@ -1170,6 +1171,10 @@ in <code>{path}</code>.</p></main>
         # These can type into the main session, which starts a turn the wait must not send into.
         if payload.get("action") in ("rebase", "merge"):
             self.server.autosend.cancel(f"pr-{number}")
+        action = str(payload.get("action", "open")).strip()
+        if action in STARTS and not payload.get("new") and not payload.get("cid"):
+            kind = SESSION_ACTIONS[action]["kind"]
+            tree = merged_worktrees.for_reply(board, number, kind) or tree
         result = session_action(
             board.cfg.repo_root,
             payload,
@@ -1385,7 +1390,11 @@ in <code>{path}</code>.</p></main>
                 409,
             )
         suffix = f" — ended {len(names)} session{'s' if len(names) != 1 else ''}" if names else ""
-        self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} removed{suffix}"})
+        kept = merged_worktrees.remove_clean(board, number)
+        answer = {"ok": True, "message": f"#{number} removed{suffix}"}
+        if kept:
+            answer["warning"] = f"Kept worktree for #{number}. Check {', '.join(kept)}"
+        self._json(HTTPStatus.OK, answer)
 
     def _pr_viewed(self, payload: dict) -> None:
         """Marks or unmarks one file of a pull request as viewed, on GitHub."""
@@ -1588,9 +1597,6 @@ in <code>{path}</code>.</p></main>
             self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back"})
             return
         tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
-        recreated = None
-        if tree is None:
-            tree = recreated = self._recreate_conversation_folder(number, entry)
 
         opened, refused = [], []
         for kind in entry.get("kinds") or ["main"]:
@@ -1598,10 +1604,11 @@ in <code>{path}</code>.</p></main>
             if action is None:
                 continue
             try:
+                where = merged_worktrees.for_reply(board, number, kind) or tree
                 session_action(
                     board.cfg.repo_root,
                     {"pr": number, "action": action},
-                    cwd=tree,
+                    cwd=where,
                     drivers=self.server.drivers,
                 )
                 opened.append(kind)
@@ -1629,33 +1636,7 @@ in <code>{path}</code>.</p></main>
         note = f" — reopened {', '.join(opened)}"
         if refused:
             note += f"; {', '.join(refused)} did not reopen"
-        if recreated is not None:
-            note += (
-                f". Its worktree went with the merge, so the conversation resumes in "
-                f"{recreated} without the branch's code"
-            )
         self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
-
-    @staticmethod
-    def _recreate_conversation_folder(number: str, entry: dict) -> Path | None:
-        """Returns the folder a dismissed pull request's conversation ran in, made empty.
-
-        Claude resumes a conversation only from the directory it ran in, and a merged
-        pull request's worktree is gone. Only a missing directory is created.
-        """
-        for kind in entry.get("kinds") or []:
-            cid = workflow.claude_id(number, kind)
-            where = conversation_cwd(cid, existing_only=False) if cid else None
-            if where is None:
-                continue
-            if where.exists():
-                return where if where.is_dir() else None
-            try:
-                where.mkdir(parents=True)
-            except OSError:
-                return None
-            return where
-        return None
 
     def _pull_worktree(self, board, number: str, branch: str = "") -> Path | None:
         """Returns the worktree a pull request's sessions run in, or None.
@@ -1749,7 +1730,7 @@ in <code>{path}</code>.</p></main>
                 "resumable": {
                     kind: round(age)
                     for kind in RESUMABLE_KINDS
-                    if (age := conversation_age(pr, kind, where, home)) is not None
+                    if (age := conversation_age(pr, kind, where, home, read_only=True)) is not None
                 },
             },
         )
@@ -2325,7 +2306,7 @@ in <code>{path}</code>.</p></main>
         view's session in a new host, on the same conversation.
         """
         name = self._wanted_session(payload.get("session", ""))
-        kind = sessions.parse_name(name)[1]
+        number, kind = sessions.parse_name(name)
         if kind == sessions.QUESTION_KIND:
             raise ActionError("Use Chat to message this conversation", 409)
         if kind == sessions.ASK_KIND:
@@ -2349,6 +2330,8 @@ in <code>{path}</code>.</p></main>
         if command == "send" and drivers.running(name) is None:
             if engine.exists(name):
                 raise ActionError("that session runs in a terminal now, open it there", 409)
+            if number.isdecimal() and kind != sessions.WORK_KIND:
+                merged_worktrees.for_reply(board, number, kind)
             switch_view(board.cfg.repo_root, name, "agent", engine, drivers)
             board.forget_sessions()
         subject = backlog_subject(name) if command in ("send", "steer") else None
