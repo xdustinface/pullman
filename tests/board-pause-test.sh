@@ -113,6 +113,10 @@ with patch.object(pause.backends, "current") as engine:
     backend.live.return_value = [SimpleNamespace(name=n) for n in ("live","ended","gone","other")]
     backend.exited.side_effect = lambda name: name == "ended"
     backend.launched.side_effect = lambda name: (None,{"live":30,"gone":32}[name])
+    with patch.object(pause.subprocess, "run", side_effect=OSError):
+        pending = []
+        recovery.terminals(pending,resume=True)
+        assert pending == ["cannot read terminal processes"]
     rows = {30:dict(pid=30,ppid=1,start="start",stopped=True,dead=False)}
     with patch.object(pause,"process_tree",return_value=rows), patch.object(pause.os,"kill") as kill:
         pending = []

@@ -298,6 +298,9 @@ class Controller:
         if not roots:
             return
         rows = process_tree()
+        if rows is None:
+            pending.append("cannot read terminal processes")
+            return
         for name, root in roots.items():
             if not root or root <= 1 or root not in rows:
                 # A session can end between listing it and taking the process snapshot.
@@ -335,14 +338,17 @@ class Controller:
                     os.kill(pid, signal.SIGCONT if resume else signal.SIGSTOP)
 
 
-def process_tree():
-    out = subprocess.run(
-        ["ps", "-Ao", "pid=,ppid=,stat=,lstart="],
-        check=True,
-        text=True,
-        capture_output=True,
-        timeout=5,
-    )
+def process_tree() -> dict[int, dict] | None:
+    try:
+        out = subprocess.run(
+            ["ps", "-Ao", "pid=,ppid=,stat=,lstart="],
+            check=True,
+            text=True,
+            capture_output=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
     rows = {}
     for line in out.stdout.splitlines():
         pid, parent, flags, start = line.split(None, 3)
