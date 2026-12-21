@@ -276,8 +276,8 @@ class Controller:
         self.manual.clear()
         self.detail = ""
         self.phase = "running"
-        for subject in queues:
-            self.server.autosend.arm(subject)
+        # Unblock before draining deferred timers so none can slip past the drain.
+        self.server.autosend.resume(queues)
 
     def terminals(self, pending, *, resume=False):
         """Only the terminal shell and its children, never the zmx daemon.

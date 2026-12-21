@@ -84,8 +84,17 @@ with patch.object(pause.backends, "current") as engine:
     one.tick()
     assert a.calls == ["interrupt","continue"] and not b.calls
     assert one.report()["phase"] == "resuming" and one.blocked()
+    from pullman.actions.work import BacklogAutosend
+    auto = one.server.autosend = BacklogAutosend(one.server.drivers)
+    auto.blocked = one.blocked
+    auto.arm = Mock()
+    auto._waits["pr-7"] = (0,threading.current_thread())
+    auto._fire("pr-7")
+    one.saved["queues"] = ["pr-8"]
     a.turn, a.status, a.end = "b", "working", ""
     one.tick()
+    assert sorted(c.args[0] for c in auto.arm.call_args_list) == ["pr-7","pr-8"]
+    assert not auto.suspend()
     assert one.report()["phase"] == "running" and not one.blocked()
     one.set("repo",True)
     one.tick()

@@ -487,6 +487,14 @@ class BacklogAutosend:
             self._deferred.clear()
             return subjects
 
+    def resume(self, subjects: list[str]) -> None:
+        """Restart saved countdowns and any that expired while sessions reconnected."""
+        with self._lock:
+            waiting = self._deferred.union(subjects)
+            self._deferred.clear()
+        for subject in waiting:
+            self.arm(subject)
+
     def due(self, subject: str) -> float | None:
         """Returns when `subject`'s top prompt goes by itself, or None when it waits for a press."""
         with self._lock:
