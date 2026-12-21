@@ -475,7 +475,12 @@ def history_pull(board, number: str) -> dict | None:
         root = board.cfg.repo_root
         tip = history_tip(pull)
         if base and tip and not has_commit(root, base) and has_commit(root, tip):
-            # GitHub knows the pushed revisions even when only the local tip is here.
+            # A local rebase can have a different fork point from the pushed revision.
+            if tip != head:
+                raise ActionError(
+                    "Fetch the target branch to compare the local worktree with it.",
+                    HTTPStatus.CONFLICT,
+                )
             if not head or not SHA.fullmatch(head) or not SHA.fullmatch(base):
                 raise RuntimeError("The comparison base is unavailable")
             common = board.history_base(base, head)

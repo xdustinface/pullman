@@ -240,6 +240,7 @@ section "one pull request outside the board lists"
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
 import json, os, subprocess, tempfile, threading, urllib.request, urllib.error
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from pathlib import Path
 from pullman import commits, config, server, snapshot, state
 
@@ -343,6 +344,13 @@ listed = board.pull("42")
 print("filtered", listed["check_list"][0]["state"], [j["state"] for j in listed["display_checks"]])
 print("unfetched", ask("commits", "42")[1]["commits"][0]["sha"] == head,
       ask("commit", "42")[0], compared == [(missing, head)])
+# A local rebase can have a different branch point. Never apply the pushed range to it.
+local = {**listed, "local_head": {"sha": base}}
+worktree = SimpleNamespace(cfg=board.cfg, pull=lambda n: local, history_base=board.history_base)
+try:
+    server.history_pull(worktree, "42")
+except server.ActionError as exc:
+    print("local", exc.status, "Fetch" in str(exc))
 httpd.shutdown()
 httpd.server_close()
 board.close()
@@ -370,6 +378,7 @@ expect "isolation True None" "the real queue stays empty after the detail lookup
 expect "retained MERGED True 200" "a retained card reads the same history and diff after pruning"
 expect "filtered pending ['passed', 'pending']" "the view shows self-review once alongside a distinct missing required check"
 expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits"
+expect "local 409 True" "a divergent worktree needs its target before its range can be verified"
 expect "disabled 404" "the detail route requires GitHub"
 
 have node "the PR view cannot be driven" || finish
