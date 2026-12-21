@@ -65,6 +65,12 @@ SESSION_ENV_PREFIXES = ("PULLMAN_", "CLAUDE", "ZMX_")
 # Fixed by RFC 6455 for the handshake's accept key.
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 HEADER_LIMIT = 16384
+# Bound both incoming transports, including fragmented replies. A history page can
+# carry long tool outputs. Only a small part of a terminal listing belongs in the log.
+MESSAGE_LIMIT = 64 * 1024 * 1024
+TASK_LIMIT = 256
+TASK_PAGE = 64
+TASK_TITLE = 512
 # How long the daemon keeps a conversation nobody listens to. It holds the conversation's only
 # writer lock until then, so nothing else can resume it. A restarting board is back within it.
 UNLOAD_DELAY = 5
@@ -218,6 +224,7 @@ class _WebSocket:
 
     def recv(self) -> str | None:
         parts: list[bytes] = []
+        remaining = MESSAGE_LIMIT
         while True:
             try:
                 first, second = self.pipe.exact(2)
@@ -228,6 +235,9 @@ class _WebSocket:
                 (size,) = struct.unpack(">H", self.pipe.exact(2))
             elif size == 127:
                 (size,) = struct.unpack(">Q", self.pipe.exact(8))
+            remaining -= size
+            if remaining < 0:
+                raise ValueError("Codex message too large")
             key = self.pipe.exact(4) if second & 0x80 else b""
             payload = self.pipe.exact(size)
             if key:
@@ -240,7 +250,8 @@ class _WebSocket:
                 continue
             if opcode == 0xA:
                 continue
-            parts.append(payload)
+            if payload:
+                parts.append(payload)
             if first & 0x80:
                 return b"".join(parts).decode()
 
@@ -817,7 +828,9 @@ class CodexDriver(Emitter):
             if target is not None:
                 params = {"threadId": self._thread(), "processId": target["processId"]}
                 result = self._request("thread/backgroundTerminals/terminate", params)
-                if result.get("terminated"):
+                if not isinstance(result.get("terminated"), bool):
+                    raise AgentError("Codex did not confirm the background command stopped")
+                if result["terminated"]:
                     commands.remove(target)
                 else:
                     commands = self._background_terminals()
@@ -972,14 +985,41 @@ class CodexDriver(Emitter):
         return len(self._background_terminals(thread=thread))
 
     def _background_terminals(self, thread: str | None = None) -> list[dict]:
-        params = {"threadId": thread or self._thread()}
+        params = {"threadId": thread or self._thread(), "limit": TASK_PAGE}
         commands = []
+        items: set[str] = set()
+        processes: set[str] = set()
         for _ in range(50):
             page = self._request("thread/backgroundTerminals/list", params)
-            commands.extend(page.get("data") or ())
-            if not page.get("nextCursor"):
+            rows = page.get("data")
+            if not isinstance(rows, list) or len(rows) + len(commands) > TASK_LIMIT:
+                raise AgentError("Codex returned an invalid or oversized background command list")
+            for row in rows:
+                if not isinstance(row, dict) or not all(
+                    isinstance(row.get(k), str) and row[k]
+                    for k in ("itemId", "processId", "command")
+                ):
+                    raise AgentError("Codex returned an invalid background command")
+                item, process = row["itemId"], row["processId"]
+                if (
+                    len(item) > 256
+                    or len(process) > 256
+                    or item == "*"
+                    or item in items
+                    or process in processes
+                ):
+                    raise AgentError("Codex returned ambiguous background command IDs")
+                items.add(item)
+                processes.add(process)
+                commands.append(
+                    {"itemId": item, "processId": process, "command": row["command"][:TASK_TITLE]}
+                )
+            cursor = page.get("nextCursor")
+            if cursor is None:
                 return commands
-            params = {**params, "cursor": page["nextCursor"]}
+            if not isinstance(cursor, str) or not cursor or len(cursor) > 4096:
+                raise AgentError("Codex returned an invalid background command cursor")
+            params["cursor"] = cursor
         raise AgentError("Codex did not finish listing its background commands")
 
     def poll_tasks(self) -> None:
@@ -1008,7 +1048,6 @@ class CodexDriver(Emitter):
         tasks = [
             {"item": c["itemId"], "kind": "command", "title": c["command"], "started": None}
             for c in commands
-            if c.get("itemId") and c.get("processId") and c.get("command")
         ]
         if tasks != self._tasks and self._channel is not None and self.state() != "exited":
             self._tasks = tasks
@@ -1064,7 +1103,9 @@ class CodexDriver(Emitter):
         self._conn = os.urandom(4).hex()
         self._stderr.clear()
         threading.Thread(target=drain, args=(proc, self._stderr), daemon=True).start()
-        connection = channel(Pipe(proc))
+        connection = (
+            JsonLines(Pipe(proc), MESSAGE_LIMIT) if channel is JsonLines else channel(Pipe(proc))
+        )
         try:
             connection.handshake(time.monotonic() + HANDSHAKE_TIMEOUT)
         except (EOFError, OSError):

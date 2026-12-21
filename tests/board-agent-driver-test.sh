@@ -388,7 +388,7 @@ board.poll_tasks()
 tasks = wait_for(driver, "background commands", lambda e: e["type"] == "tasks")["tasks"]
 if [(t["item"], t["title"], t["kind"]) for t in tasks] != [("build", "make", "command"), ("check", "make check", "command")]:
     raise SystemExit("listed " + repr(tasks))
-if asked("thread/backgroundTerminals/list")[1] != {"threadId": TH, "cursor": "more"}:
+if asked("thread/backgroundTerminals/list")[1] != {"threadId": TH, "limit": codex_driver.TASK_PAGE, "cursor": "more"}:
     raise SystemExit("lost the next page")
 board.command(driver.session, {"command": "stop_task", "item": "check"})
 if asked("thread/backgroundTerminals/terminate") != [{"threadId": TH, "processId": "9"}]:
@@ -399,6 +399,27 @@ if [[t["item"] for t in e["tasks"]] for e in of(driver, "tasks")] != [["build", 
 driver.detach()
 print("ok")'
 
+probe "Codex refuses incomplete listings and invalid stop confirmations" '
+driver = CodexDriver("rocket-pr-322", **argvs("turn"))
+driver.thread = TH
+row = {"processId": "7", "itemId": "build", "command": "x" * 5000}
+for page in ({}, {"data": None}, {"data": 2}, {"data": ["bad"]}, {"data": [{}]},
+             {"data": [row, row]}, {"data": [], "nextCursor": 1}, {"data": [row] * (codex_driver.TASK_LIMIT + 1)}):
+    driver._request = lambda *a, **kw: page
+    try:
+        driver.background_commands()
+        raise SystemExit("accepted malformed response")
+    except AgentError:
+        pass
+driver._request = lambda method, *a, **kw: {"data": [row]} if method.endswith("/list") else {"terminated": "false"}
+assert len(driver._background_terminals()[0]["command"]) == codex_driver.TASK_TITLE
+try:
+    driver.stop_task("build")
+    raise SystemExit("accepted unconfirmed termination")
+except AgentError:
+    pass
+print("ok")'
+
 probe "a handover returns once the shared daemon let go of the conversation, and a plain stop does not wait" '
 codex_driver.UNLOAD_POLL = 0.01
 lines = (SCRIPTS / "turn.ndjson").read_text().splitlines()
@@ -407,7 +428,7 @@ def asks(rpc_id, method, result):
     return [json.dumps({"dir": "out", "msg": {"id": rpc_id, "method": method, "params": {}}}),
             json.dumps({"dir": "in", "msg": {"id": rpc_id, "result": result}})]
 script = home / "handover.ndjson"
-script.write_text("\n".join([*lines[: opened + 2], *asks(90, "thread/backgroundTerminals/list", {"data": [{"processId": "1"}]}),
+script.write_text("\n".join([*lines[: opened + 2], *asks(90, "thread/backgroundTerminals/list", {"data": [{"processId": "1", "itemId": "a", "command": "make"}]}),
     *asks(91, "thread/unsubscribe", {}), *asks(92, "thread/loaded/list", {"data": [TH]}), *asks(93, "thread/loaded/list", {"data": []})]) + "\n")
 driver = CodexDriver("rocket-ho-1", **argvs(script))
 driver.open(pathlib.Path("/work/rocket"))

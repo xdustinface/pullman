@@ -796,6 +796,8 @@ class Pipe:
                 raise ValueError("no end of header")
             start = max(0, len(self._buf) - len(sep) + 1)
             self._fill(deadline)
+        if limit and at > limit:
+            raise ValueError("message too large")
         data = bytes(self._buf[: at + len(sep)])
         del self._buf[: at + len(sep)]
         return data
@@ -804,8 +806,9 @@ class Pipe:
 class JsonLines:
     """Messages as one JSON document per line over a child's stdio."""
 
-    def __init__(self, pipe: Pipe):
+    def __init__(self, pipe: Pipe, limit: int = 0):
         self.pipe = pipe
+        self.limit = limit
 
     def handshake(self, deadline: float) -> None:
         pass
@@ -816,7 +819,7 @@ class JsonLines:
     def recv(self, deadline: float | None = None) -> str | None:
         """Returns the next line, or None once the child closed. Raises `TimeoutError`."""
         try:
-            return self.pipe.until(b"\n", deadline).decode()
+            return self.pipe.until(b"\n", deadline, self.limit).decode()
         except EOFError:
             return None
 
