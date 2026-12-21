@@ -128,7 +128,7 @@ from .providers.github import (
 )
 from .providers.issues import CLOSE_REASONS
 from .saved_events import saved_events
-from .snapshot import Board
+from .snapshot import Board, DetailBusy
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
 TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret
@@ -448,15 +448,29 @@ def github_pr_number(raw: object) -> str:
     return str(int(value))
 
 
+def read_detail(board, number: str) -> dict:
+    """Expose the outcome without sending command output to the page."""
+    try:
+        pull = board.pull_detail(number)
+    except DetailBusy as exc:
+        raise ActionError(str(exc), HTTPStatus.SERVICE_UNAVAILABLE) from exc
+    except (RuntimeError, OSError, ValueError) as exc:
+        raise ActionError(
+            f"GitHub unavailable for pull request #{number}. Check gh access and try again.",
+            HTTPStatus.BAD_GATEWAY,
+        ) from exc
+    if pull is None:
+        raise ActionError(f"GitHub could not find pull request #{number}", HTTPStatus.NOT_FOUND)
+    return pull
+
+
 def history_pull(board, number: str) -> dict | None:
     """Use one range for both the list and its membership check."""
     pull = board.pull(number)
     if not board.cfg.github:
         return pull
+    pull = pull or read_detail(board, number)
     try:
-        pull = pull or board.pull_detail(number)
-        if not pull:
-            return None
         base, head = pull.get("base_sha"), pull.get("head_sha")
         root = board.cfg.repo_root
         tip = history_tip(pull)
@@ -469,9 +483,14 @@ def history_pull(board, number: str) -> dict | None:
                 raise RuntimeError("The common ancestor is missing from the local repository")
             return {**pull, "base_sha": common}
         return pull
-    except (RuntimeError, OSError) as exc:
+    except HistoryTooLarge:
+        raise
+    except DetailBusy as exc:
+        raise ActionError(str(exc), HTTPStatus.SERVICE_UNAVAILABLE) from exc
+    except (RuntimeError, OSError, ValueError) as exc:
         raise ActionError(
-            f"Could not read the history of pull request #{number}: {exc}", HTTPStatus.BAD_GATEWAY
+            f"The comparison base for pull request #{number} is unavailable.",
+            HTTPStatus.BAD_GATEWAY,
         ) from exc
 
 
@@ -1580,21 +1599,10 @@ in <code>{path}</code>.</p></main>
             return
         self._json(HTTPStatus.OK, {**pairing.view(), "svg": pairing.svg})
 
-    def _read_detail(self, number: str) -> dict | None:
-        try:
-            return self.server.board.pull_detail(number)
-        except (RuntimeError, OSError) as exc:
-            raise ActionError(
-                f"GitHub could not return pull request #{number}: {exc}", HTTPStatus.BAD_GATEWAY
-            ) from exc
-
     def _pr_detail(self, query: dict) -> None:
         """Read one PR from GitHub independently of the board's author filter."""
         number = github_pr_number((query.get("number") or [""])[0])
-        pull = self._read_detail(number)
-        if pull is None:
-            self._error(HTTPStatus.BAD_GATEWAY, f"GitHub could not return pull request #{number}")
-            return
+        pull = read_detail(self.server.board, number)
         self._json(HTTPStatus.OK, {"ok": True, "pull": pull})
 
     def _pr_opening(self, query: dict) -> None:

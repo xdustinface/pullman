@@ -45,7 +45,7 @@ from .model import (
     find_pull,
     jsonable,
 )
-from .providers import UnreadableState, prruns
+from .providers import CommandFailed, UnreadableState, prruns
 from .providers.accounts import TTL as ACCOUNTS_TTL
 from .providers.accounts import AccountsProvider
 from .providers.appruns import AppRunProvider
@@ -107,6 +107,10 @@ BACKGROUND_WORKERS = 10
 # Unlike panel names, PR numbers are supplied by the caller.
 DETAIL_LIMIT = 64
 DETAIL_READERS = 4
+
+
+class DetailBusy(RuntimeError):
+    """The board has no free capacity for another GitHub read."""
 
 
 class Board:
@@ -345,7 +349,13 @@ class Board:
                 check["rerun"] = None
             return detail
 
-        return self._detail_read(number, read)
+        try:
+            return self._detail_read(number, read)
+        except CommandFailed as exc:
+            reason = str(exc).lower()
+            if "could not resolve to a pullrequest" in reason or "no pull requests found" in reason:
+                return None
+            raise
 
     def held_detail(self, number: str) -> dict | None:
         """A head hint for independent file and conversation reads. Never waits for GitHub."""
@@ -367,11 +377,9 @@ class Board:
                     return held
 
             if not self._detail_slots.acquire(blocking=False):
-                raise RuntimeError("Too many pull request lookups in progress. Try again shortly.")
+                raise DetailBusy("Too many pull request lookups. Try again shortly.")
             try:
                 entry = Entry(read(), time.monotonic())
-            except (RuntimeError, OSError, ValueError) as exc:
-                entry = Entry(None, time.monotonic(), error=str(exc))
             finally:
                 self._detail_slots.release()
             with self._detail_lock:
@@ -383,13 +391,11 @@ class Board:
 
         # Bound followers as well as producers before any HTTP thread can wait.
         if not self._detail_requests.acquire(blocking=False):
-            raise RuntimeError("Too many readers waiting for GitHub. Try again shortly.")
+            raise DetailBusy("Too many readers waiting for GitHub. Try again shortly.")
         try:
             entry = self._detail_reads.get(key, cached)
         finally:
             self._detail_requests.release()
-        if not entry.ok:
-            raise RuntimeError(entry.error)
         return entry.value
 
     def snapshot(self, *, blocking: bool = False) -> dict:

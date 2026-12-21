@@ -268,7 +268,8 @@ gh.write_text("""#!/bin/sh
 echo "$3" >> "$HOME/seen"
 case "$*" in
     "pr view 42 "*baseRefOid*) cat "$(dirname "$0")/result" ;;
-    *) echo "GitHub unavailable" >&2; exit 1 ;;
+    "pr view 404 "*) echo "Could not resolve to a PullRequest with the number of 404" >&2; exit 1 ;;
+    *) echo "private provider output" >&2; exit 1 ;;
 esac
 """)
 gh.chmod(0o755)
@@ -321,8 +322,9 @@ commits.HISTORY_READ_MAX = limit
 print("bad", ask("detail", "--help")[0], ask("detail", "1234567890")[0], seen())
 for route in ("detail", "commits", "commit"):
     status, body = ask(route, "123456789")
-    print(route, status, "GitHub unavailable" in body["error"])
-print("shared failure", seen())
+    print(route, status, "GitHub unavailable" in body["error"] and "private" not in body["error"])
+print("retries", seen().count("123456789"))
+print("missing", [ask(route, "404")[0] for route in ("detail", "commits", "commit")])
 board.forget_snapshot()
 print("isolation", board.snapshot(blocking=True)["pulls"] == [], board.pull("42"))
 # The same recorded range also applies to a retained card and a listed open PR.
@@ -362,7 +364,8 @@ expect "bad 400 400 ['42']" "invalid numbers stop before GitHub"
 for route in detail commits commit; do
     expect "$route 502 True" "$route reports the GitHub failure for a nine-digit PR"
 done
-expect "shared failure ['42', '123456789']" "the routes reuse the failed lookup as well"
+expect "retries 3" "a later request can recover immediately after a failure"
+expect "missing [404, 404, 404]" "GitHub not finding the PR is distinct from a gateway outage"
 expect "isolation True None" "the real queue stays empty after the detail lookup"
 expect "retained MERGED True 200" "a retained card reads the same history and diff after pruning"
 expect "filtered pending ['passed']" "a required self-review job replaces the queue placeholder in the view"
