@@ -67,6 +67,8 @@ def _title(item: dict) -> None:
         title = _ask(item["prompt"])
         if title:
             todos.set_auto_title(item["id"], item["prompt"], title)
+    except haiku.Paused:
+        return  # Resume backfills missing titles.
     except (
         ActionError,
         OSError,

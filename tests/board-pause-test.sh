@@ -230,6 +230,14 @@ try:
         assert call()["phase"] == "pausing"
         call("todo",{"action":"add","prompt":"must never run"},409)
     wait("paused")
+    from pullman.actions import haiku, whats_left
+    with patch.object(haiku, "installed", return_value=True):
+        try:
+            whats_left._ask("paused")
+        except haiku.Paused as exc:
+            assert exc.status == 409
+        else:
+            raise AssertionError("paused request reported as a Claude reply")
     assert build.poll() is not None
     assert workflow._gate_state(gate) == "stopped"
     def stream(handler, query):

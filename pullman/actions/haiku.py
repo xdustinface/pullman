@@ -9,8 +9,13 @@ import subprocess
 
 from .. import agents, pause, state
 from .claude import CLAUDE_ENV_SET, CLAUDE_ENV_UNSET, account_words
+from .common import ActionError
 
 TIMEOUT = 60.0
+
+
+class Paused(ActionError):
+    """A request refused before Claude was called."""
 
 
 def installed() -> bool:
@@ -37,7 +42,7 @@ def ask(
         return None
     with pause.card_request() as admitted:
         if not admitted:
-            return None
+            raise Paused("This repo is paused. Resume it to continue.", 409)
         return _ask(system_prompt, text, tools, timeout, model)
 
 
