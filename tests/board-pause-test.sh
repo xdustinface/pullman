@@ -262,15 +262,25 @@ if out=$(page_js - --search 'b/rocket/?x=1' 2>&1 <<'JS'
   records.web.phase = "paused";
   await readPauses();
   check(pauseButton("rocket",true).includes("Resume all"),"paused");
-  records.rocket = {repo:false,all:false,phase:"resuming"};
+  records.rocket = {repo:false,all:false,phase:"resuming",resuming_all:true};
   records.web.all = false;
   await readPauses();
   check(pauseButton("rocket",true).includes("Resuming…"),"resume waits");
   check(!pauseButton("rocket").includes("<button"),"no pause during resume");
   records.rocket.phase = "running";
+  records.rocket.resuming_all = false;
   await readPauses();
   check(pauseButton("rocket",true).includes("Pause all"),"running");
   check(pauseButton("web").includes("Resume web"),"still held");
+  PAUSE_GROUP = "resuming";
+  records.web = {repo:true,all:false,phase:"pausing",delayed:true};
+  await readPauses();
+  check(pauseButton("web").includes("Cancel pause"),"individual pause can be cancelled");
+  PAUSE_GROUP = "resuming";
+  records.web = null;
+  await readPauses();
+  check(pauseButton("rocket",true).includes("Pause all"),"missing board cannot trap resume");
+  check(pauseButton("rocket").includes("Pause rocket"),"repo controls available");
 })().catch(e => { throw e; });
 JS
 ); then

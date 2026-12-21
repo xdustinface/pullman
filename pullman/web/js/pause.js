@@ -26,7 +26,7 @@ function pauseButton(name, master = false) {
   if (moving) {
     const text = moving === "pausing" ? "Pausing…" : "Resuming…";
     const pending = master ? [...PAUSES] : [[name, read]];
-    const manual = pending.find(([, p]) => p.manual);
+    const manual = pending.find(([, p]) => !p.missing && p.manual);
     let action = "";
     if (manual) {
       const target = manual[0];
@@ -80,14 +80,14 @@ async function readPauses() {
     if (p) PAUSES.set(names[i], p);
     else PAUSES.set(names[i], { ...PAUSES.get(names[i]), missing: true, detail: "Board not answering" });
   });
-  const here = answers[0];
-  if (here) {
-    if (here.all !== PAUSE_ALL) PAUSE_GROUP = here.all ? "pausing" : "resuming";
-    PAUSE_ALL = here.all;
-    const settled = answers.every(p => p && p.all === PAUSE_ALL && p.phase === (p.repo || PAUSE_ALL ? "paused" : "running"));
-    if (settled) PAUSE_GROUP = "";
-    else if (PAUSE_ALL) PAUSE_GROUP = "pausing";
-    else if (answers.some(p => p && p.resuming_all)) PAUSE_GROUP = "resuming";
+  const current = answers.find(Boolean);
+  if (current) PAUSE_ALL = current.all;
+  if (PAUSE_ALL) {
+    PAUSE_GROUP = answers.every(p => p && p.all && p.phase === "paused") ? "" : "pausing";
+  } else {
+    // Only boards recovering from the master switch can hold up Resume all.
+    // An individual pause needs its own controls, including Cancel pause.
+    PAUSE_GROUP = answers.some(p => p && p.resuming_all) ? "resuming" : "";
   }
   drawPauses();
   schedulePauses();
