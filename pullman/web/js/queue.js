@@ -453,7 +453,7 @@ function stackAround(pull) {
   if (finishedPull(pull)) return { root: pull, tree: { pull, children: [] }, depthOf: 0 };
   const pulls = stackPulls(pull);
   // A fork can target a branch here, but its own branch belongs to a different repo.
-  const byBranch = new Map(pulls.filter(p => !p.fork).map(p => [p.branch, p]));
+  const byBranch = new Map(pulls.filter(p => !p.fork && !isTrunk(p.branch)).map(p => [p.branch, p]));
 
   // Guarded against a `base` cycle, which would otherwise hang.
   const walked = new Set([pull.number]);
@@ -472,7 +472,7 @@ function stackAround(pull) {
   const node = (p) => ({
     pull: p,
     children: pulls
-      .filter(c => !p.fork && c.base === p.branch && !placed.has(c.number))
+      .filter(c => !p.fork && !isTrunk(p.branch) && c.base === p.branch && !placed.has(c.number))
       .map((c) => { placed.add(c.number); return c; })
       .map(node),
   });

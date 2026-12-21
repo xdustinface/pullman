@@ -1683,7 +1683,7 @@ function drawConversation(number) {
 function pullSideKey(pr) {
   const row = p => [p.number, p.branch, p.base, p.title, p.draft, p.fork, p.state];
   return JSON.stringify([pr && row(pr), pr?.labels, viewPending(), viewFieldsMissing(), viewDetail(PRVIEW)?.error,
-    STATE?.project?.trunk, pr && !finishedPull(pr) && stackPulls(pr).map(row)]);
+    STATE?.project?.trunk, STATE?.project?.trunk_patterns, pr && !finishedPull(pr) && stackPulls(pr).map(row)]);
 }
 function drawPullSide(number) {
   const pr = viewPull(number);

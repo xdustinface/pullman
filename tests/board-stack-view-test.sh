@@ -46,6 +46,12 @@ for (const state of ["CLOSED", "MERGED"]) {
   check(state + " cannot be a live parent", cards, 2, { foot: "a", tree: [2, []], depth: 0 });
 }
 
+const release = [p(1, "dev", "release"), p(2, "topic", "dev")];
+check("landing trunk on a release does not pull in other work", release, 1,
+  { foot: "release", tree: [1, []], depth: 0 });
+check("a PR landing on trunk has no parent", release, 2,
+  { foot: "dev", tree: [2, []], depth: 0 });
+
 // A sibling based on the same branch is drawn too.
 check("a sibling on the same base is shown, not hidden",
   [p(1, "a", "dev"), p(2, "b", "a"), p(3, "c", "a")],
