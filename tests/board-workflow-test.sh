@@ -1613,6 +1613,8 @@ print('keys', v(screen=extra, cut_off=True), v(screen=extra.replace('· esc', '�
       v(screen=wrapped.replace('· esc', '·' + chr(10) + 'esc'), cut_off=True))
 print('picker', v(cut_off=True, screen=picker),
       v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + picker.replace('select', 'confirm')))
+codex = '› 1. Yes' + chr(10) + '  Press enter to confirm or esc to cancel'
+print('codexmenu', v(screen=codex, agent='codex'), v(cut_off=True, screen=codex, agent='codex'))
 print('cutkeeps', v(cut_off=True, screen=os.environ['DRAFT']),
       v(cut_off=True, busy_below=True), v(cut_off=True, turn_open=True))
 ")
@@ -1641,6 +1643,7 @@ expect "lowercase move wait" "lowercase key hints also mark the selected limit o
 expect "wrapped move wait move" "a wrapped option or a changed reset label still identifies the limit menu"
 expect "keys wait wait move" "extra key hints and a wrapped footer preserve the kind of choice"
 expect "picker wait wait" "a lowercase picker still needs an answer, even with an earlier limit menu on screen"
+expect "codexmenu wait move" "a cut-off Codex session keeps its existing menu exception"
 expect "cutkeeps wait wait wait" "but still waits for a typed prompt, work running under it, or an open turn"
 
 WATCHER='/bin/sh -c exec 3<&0; "$@" & watcher=$!; wait $watcher sh /opt/homebrew/bin/git -c core.fsmonitor= fsmonitor--daemon run'

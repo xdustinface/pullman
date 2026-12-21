@@ -74,9 +74,15 @@ def waiting_for_a_human(screen: str, agent: str = agents.CLAUDE) -> bool:
 
 
 def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = False) -> bool:
-    """Whether the screen awaits a choice, optionally excluding Claude's usage-limit menu."""
-    if not skip_limit or agent != agents.CLAUDE:
+    """Whether a choice is pending, optionally skipping menus after a usage limit.
+
+    Codex skips all menus after a limit. Claude can open unrelated pickers while
+    the limit is still the last event in its transcript.
+    """
+    if not skip_limit:
         return _reading(screen, agent) == CHOOSING
+    if agent != agents.CLAUDE:
+        return False
     rows = [row.strip() for row in screen.splitlines() if row.strip()]
     footer = _claude_menu_footer(rows)
     if footer is None:
