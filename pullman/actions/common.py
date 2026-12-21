@@ -38,7 +38,8 @@ def stop_builds() -> bool:
             # The shell can die before even installing a signal handler. Preserve a
             # real result if the gate finished just as the pause arrived.
             if gate_exit is not None:
-                with contextlib.suppress(FileExistsError), gate_exit.open("x") as out:
+                # A missing or unwritable workflow directory must not spare later builds.
+                with contextlib.suppress(OSError), gate_exit.open("x") as out:
                     out.write("stopped\n")
         return bool(_detached)
 

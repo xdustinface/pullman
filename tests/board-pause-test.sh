@@ -54,6 +54,14 @@ with patch.object(pause.titles.haiku, "installed", return_value=True), \
     pause.titles.backfill()
     assert worker.return_value.start.call_count == 2
 
+from pullman.actions import common
+first, second = Mock(pid=50), Mock(pid=51)
+first.poll.return_value = second.poll.return_value = None
+with patch.object(common, "_detached", {first:state.default_dir("absent")/"gate.exit",second:None}), \
+     patch.object(common.os, "killpg") as stop:
+    assert common.stop_builds()
+    assert [c.args[0] for c in stop.call_args_list] == [50,51]
+
 child = CodexDriver.__new__(CodexDriver)
 child._meta_lock = threading.Lock()
 child._running = {"active":{}, "finished":{}}
