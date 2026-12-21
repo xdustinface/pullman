@@ -34,6 +34,7 @@ def make(name, agents):
     drivers = Mock()
     drivers.unjoined.return_value = []
     drivers.rejoining.return_value = False
+    drivers.interrupt_children.return_value = False
     drivers.facts.side_effect = lambda now: {n:(d.status,0) for n,d in agents.items()}
     drivers.running.side_effect = agents.get
     drivers.pause_facts.side_effect = lambda n: (agents[n].turn, agents[n].end, set())

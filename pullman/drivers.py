@@ -537,6 +537,11 @@ class Drivers:
             items = f.task_items | {f.workflow_items[key] for key in f.runs}
             return f.turn, f.end, items
 
+    def interrupt_children(self, session: str, pending: set) -> bool:
+        """Interrupts the running subagents of a Codex session. Returns whether any still runs."""
+        driver = self.running(session)
+        return isinstance(driver, CodexDriver) and driver.interrupt_children(pending)
+
     def runs_background(self, session: str) -> bool:
         """Whether a workflow, subagent or other background task still runs in `session`."""
         with self._changed:

@@ -18,7 +18,6 @@ from . import account_moves, backends, state, todos
 from .actions import categories, titles
 from .actions.common import ActionError, stop_builds
 from .agent_driver import AgentError
-from .codex_driver import CodexDriver
 from .providers import read_state, write_json
 from .providers.processes import subtree_pids
 
@@ -197,12 +196,11 @@ class Controller:
             driver = drivers.running(name)
             if not driver:
                 continue
-            if isinstance(driver, CodexDriver):
-                try:
-                    if driver.interrupt_children(self.stopping):
-                        pending.append(f"{name} subagent")
-                except AgentError as exc:
-                    pending.append(f"{name}: {exc}")
+            try:
+                if drivers.interrupt_children(name, self.stopping):
+                    pending.append(f"{name} subagent")
+            except AgentError as exc:
+                pending.append(f"{name}: {exc}")
             turn, end, tasks = drivers.pause_facts(name)
             for item in tasks:
                 pending.append(f"{name} background task")
