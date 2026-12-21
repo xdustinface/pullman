@@ -529,6 +529,8 @@ class CodexDriver(Emitter):
         # The turns whose start needs no logging, and the turn begun last on this connection.
         self._started: set[str | None] = set()
         self._begun: str | None = None
+        # Held until a start is logged, so the reader thread cannot log that turn's end before it.
+        self._begin_lock = threading.RLock()
         self._meta_lock = threading.Lock()
 
     @classmethod
@@ -1206,9 +1208,10 @@ class CodexDriver(Emitter):
             self._settle(_state_of(params.get("status")))
         elif method == "turn/started":
             self.turn = (params.get("turn") or {}).get("id") or self.turn
-            self._started.add(self.turn)
-            self._begun = self.turn
-            self._emit("turn.start", turn=self.turn)
+            with self._begin_lock:
+                self._started.add(self.turn)
+                self._begun = self.turn
+                self._emit("turn.start", turn=self.turn)
         elif method == "turn/completed":
             done = params.get("turn") or {}
             self._begin(done.get("id"), done.get("startedAt"))
@@ -1380,11 +1383,12 @@ class CodexDriver(Emitter):
         """Logs the start of a turn that began while nobody here listened, once."""
         if not turn:
             return
-        self._begun = turn
-        if turn not in self._started:
-            self._started.add(turn)
-            when = {} if at is None else {"at": at}
-            self._emit("turn.start", turn=turn, **when, backfill=True)
+        with self._begin_lock:
+            self._begun = turn
+            if turn not in self._started:
+                self._started.add(turn)
+                when = {} if at is None else {"at": at}
+                self._emit("turn.start", turn=turn, **when, backfill=True)
 
     def _begin_missed(self, turn: dict, before: str | None) -> str | None:
         """Logs the start of a turn read from history, and returns the turn begun last.
@@ -1392,10 +1396,11 @@ class CodexDriver(Emitter):
         Skipped once `_begun` is no longer `before`, the missed turn begun last. The other turn was
         heard live and is newer, and an older start after it would read as the latest turn.
         """
-        if self._begun != before:
-            return before
-        self._begin(turn.get("id"), turn.get("startedAt"))
-        return self._begun
+        with self._begin_lock:
+            if self._begun != before:
+                return before
+            self._begin(turn.get("id"), turn.get("startedAt"))
+            return self._begun
 
     def _logged(self) -> tuple[set, set]:
         """Returns the ids of the turns the log saw end and of the items it holds finished."""
