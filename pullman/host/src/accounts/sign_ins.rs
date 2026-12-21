@@ -151,6 +151,16 @@ impl Browser {
 /// Opens `url` in the operator's browser, as Python's `webbrowser.open` does: with the command
 /// `BROWSER` names when set, else the system's own opener.
 pub(super) fn open_page(url: &str, env: &HashMap<String, String>) {
+    let Some(mut command) = browser_command(url, env) else {
+        return;
+    };
+    // Waited on apart, so it leaves no zombie behind.
+    if let Ok(mut child) = command.spawn() {
+        thread::spawn(move || child.wait());
+    }
+}
+
+fn browser_command(url: &str, env: &HashMap<String, String>) -> Option<Command> {
     let named = env
         .get("BROWSER")
         .and_then(|b| b.split(':').find(|entry| !entry.is_empty()));
@@ -163,10 +173,9 @@ pub(super) fn open_page(url: &str, env: &HashMap<String, String>) {
         None if cfg!(target_os = "macos") => vec!["open".to_string(), url.to_string()],
         None => vec!["xdg-open".to_string(), url.to_string()],
     };
-    let Some((program, words)) = argv.split_first() else {
-        return;
-    };
-    let spawned = Command::new(cli::find(program, env))
+    let (program, words) = argv.split_first()?;
+    let mut command = Command::new(cli::find(program, env));
+    command
         .args(words)
         .env_clear()
         .envs(env)
@@ -174,12 +183,8 @@ pub(super) fn open_page(url: &str, env: &HashMap<String, String>) {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         // Else a Ctrl-C meant for the host would also reach a browser it started.
-        .process_group(0)
-        .spawn();
-    // Waited on apart, so it leaves no zombie behind.
-    if let Ok(mut child) = spawned {
-        thread::spawn(move || child.wait());
-    }
+        .process_group(0);
+    Some(command)
 }
 
 /// Why an account could not be signed in to.
@@ -793,34 +798,35 @@ exit 1
 
     #[test]
     fn a_page_opens_with_the_browser_the_environment_names() {
-        let dir = env::temp_dir().join(format!("pullman-browser-{}", process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        // Use an existing executable. On Linux a concurrent spawn can inherit a
-        // freshly written script's open writer and make exec fail with ETXTBSY.
-        for (name, browser, expected) in [
-            ("plain", "tests/browser.sh", "https://x.example/a?b=c 1"),
-            (
-                "template",
-                ":tests/browser.sh --new %s",
-                "--new https://x.example/a?b=c 1",
-            ),
+        let url = "https://x.example/a?b=c";
+        for (browser, expected) in [
+            ("browser", vec![url]),
+            (":browser --new %s", vec!["--new", url]),
         ] {
-            let opened = dir.join(name);
-            let env = HashMap::from([
-                ("BROWSER".to_string(), browser.to_string()),
-                ("OPENED".to_string(), opened.display().to_string()),
-            ]);
-            open_page("https://x.example/a?b=c", &env);
-            assert!(
-                until(|| fs::read_to_string(&opened).is_ok_and(|s| s.ends_with('\n'))),
-                "{browser} did not record its arguments"
-            );
+            let env = HashMap::from([("BROWSER".to_string(), browser.to_string())]);
+            let command = browser_command(url, &env).unwrap();
+            assert_eq!(command.get_program(), "browser");
             assert_eq!(
-                fs::read_to_string(&opened).unwrap(),
-                format!("{expected}\n")
+                command.get_args().collect::<Vec<_>>(),
+                expected,
+                "{browser}"
             );
         }
-        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_browser_leads_its_own_process_group() {
+        // Substitute a fixed probe for the URL so no script needs writing or executing from disk.
+        let env = HashMap::from([("BROWSER".to_string(), "/bin/sh -c %s".to_string())]);
+        let probe = r#"group=$(/bin/ps -o pgid= -p $$) && test "$group" -eq "$$""#;
+        let status = browser_command(probe, &env)
+            .unwrap()
+            .stderr(Stdio::inherit())
+            .status()
+            .unwrap();
+        assert!(
+            status.success(),
+            "browser process group check failed ({status})"
+        );
     }
 }
