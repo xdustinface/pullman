@@ -8,7 +8,7 @@ if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from pullman import pause, state
-from pullman.codex_driver import CodexDriver
+from pullman.codex_driver import AgentError, CodexDriver
 import threading
 from pullman.actions.common import ActionError
 
@@ -75,6 +75,27 @@ child._request.assert_called_once_with("turn/interrupt", {"threadId":"active", "
 del child._running["active"]
 assert not child.interrupt_children(stopping)
 child._request.assert_called_once()
+
+# One subagent that fails does not keep the ones after it running, and a gone one is dropped.
+def latest_turn(c):
+    if c in errors:
+        raise AgentError(errors[c])
+    return {"id":"turn", "status":"inProgress"}
+errors = {"failing":"timed out", "gone":"thread not loaded: gone"}
+child._save = Mock()
+child._latest_turn = latest_turn
+child._running = {"failing":{}, "gone":{}, "active":{}}
+child._request.reset_mock()
+try:
+    child.interrupt_children(set())
+except AgentError as exc:
+    assert str(exc) == "timed out"
+else:
+    raise AssertionError("the failing subagent went unreported")
+child._request.assert_called_once_with("turn/interrupt", {"threadId":"active", "turnId":"turn"})
+assert list(child._running) == ["failing", "active"]
+child._running = {"gone":{}}
+assert not child.interrupt_children(set()) and not child._running
 
 a, b = Agent(), Agent()
 b.status = "waiting_approval"
