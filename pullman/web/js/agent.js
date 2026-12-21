@@ -2733,6 +2733,12 @@ function agentFieldKey(ev) {
     return;
   }
   if (ev.target.id !== "agv-in") return;
+  // Later takes the whole prompt even when Enter alone would complete a skill name.
+  if (upnextSubject() && shortcutIs("queue", ev)) {
+    ev.preventDefault();
+    if (!el("agv-in").held) agentAct("later");
+    return;
+  }
   const list = agentSkillMatches();
   if (list && list.length && !el("agv-skills").hidden) {
     const step = { ArrowDown: 1, ArrowUp: list.length - 1 }[ev.key];
@@ -2743,11 +2749,6 @@ function agentFieldKey(ev) {
       return;
     }
     if (ev.key === "Escape") { el("agv-skills").hidden = true; ev.stopPropagation(); return; }
-  }
-  if (upnextSubject() && shortcutIs("queue", ev)) {
-    ev.preventDefault();
-    if (!el("agv-in").held) agentAct("later");
-    return;
   }
   const plain = !ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.isComposing;
   const step = { ArrowUp: -1, ArrowDown: 1 }[ev.key];

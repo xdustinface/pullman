@@ -54,9 +54,15 @@ async function upnextLoad() {
   upnextRefresh();
 }
 
-/* Draws the stack again, when the agent view shows. */
+/* The transcript may already have drawn before the sent list arrived. */
 function upnextRefresh() {
-  if (upnextShown()) upnextDraw(AGENT_VIEW);
+  if (!upnextShown()) return;
+  const data = upnextData();
+  const sent = data ? data.sent.map(item => item.id).join(",") : "";
+  if (sent !== AGENT_VIEW.upSentIds) {
+    AGENT_VIEW.upSentIds = sent;
+    agentRender(true);
+  } else upnextDraw(AGENT_VIEW);
 }
 
 /* Reads the backlog again once a turn starts or ends, since the board sends a prompt then. */
@@ -355,6 +361,7 @@ function mountUpnext(v) {
   const box = el("agv-upnext");
   v.upOpen = false;
   v.upSent = false;
+  v.upSentIds = "";
   v.upEdit = null;
   // Why the last read of the backlog failed, or "".
   v.upWhy = "";

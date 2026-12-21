@@ -2120,6 +2120,27 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   toast = (said, undo) => toasts.push({ said, undo });
   const stack = () => el("agv-upnext").innerHTML;
   const later = shortcutLabel("queue");
+  for (const agent of Object.keys(AGENT_SPECS)) {
+    box.listeners = {};
+    BACKLOG_DATA = null;
+    const skill = AGENT_SPECS[agent].sigil + "check";
+    const prompt = agent === "antigravity" ? "then check" : skill;
+    mount(agent, [E("state", { state: "working" }), E("turn.start", { turn: "running" }),
+      E("message", { turn: "running", role: "user", item: "u", text: prompt }),
+      E("skills", { skills: agent === "antigravity" ? [] : [{ name: "check" }] })]);
+    await settled();
+    box.value = prompt;
+    agentRenderSkills();
+    agentFieldKey({ key: "Enter", metaKey: KEY_MAC, ctrlKey: !KEY_MAC, target: box, preventDefault() {} });
+    await settled();
+    check(`${agent} queues with ${later} even with skill suggestions open and a busy turn`,
+      !el("agv-later").hidden && !sent.length && posted.pop()?.prompt === prompt && !box.value, [posted, box.value, sent]);
+    BACKLOG_DATA = { items: [], sent: [{ id: "previous", prompt, sent_at: 1000 }] };
+    upnextRefresh();
+    check(`${agent} marks a sent prompt even when history arrived first`, all().includes("sent from Up next"), all());
+  }
+  BACKLOG_DATA = null;
+  loads = 0;
   SEQ = 0;
   box.listeners = {};
   v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "b1" }),

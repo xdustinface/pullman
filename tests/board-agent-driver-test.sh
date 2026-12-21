@@ -332,6 +332,35 @@ if not any("bad config" in e["text"] and "keeps its last one" in e["text"] for e
 driver.stop()
 print("ok")'
 
+probe "Later reaches Codex as a fresh turn after the active one finishes" '
+from pullman import backlog, drivers, sessions
+from pullman.actions.work import BacklogAutosend
+import threading
+sessions.adopt("rocket")
+name = "rocket-work-abc123"
+board = drivers.Drivers()
+sent_event = threading.Event()
+auto = BacklogAutosend(board, lambda session: sent_event.set(), delay=0.05)
+board.observers.append(auto.heard)
+lines = (SCRIPTS / "turn.ndjson").read_text().splitlines()
+next_turn = next(i for i, line in enumerate(lines) if json.loads(line)["msg"].get("method") == "turn/start")
+script = home / "later.ndjson"
+script.write_text("\n".join(lines + lines[next_turn:next_turn+2]) + "\n")
+driver = CodexDriver(name, **argvs(script))
+board.add(name, driver)
+driver.open(WORK)
+driver.send("first")
+ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+backlog.add("work-abc123", "follow up")
+driver.approve(ask["request"], "accept")
+if not sent_event.wait(3) or asked("turn/steer") or [p["input"][0]["text"] for p in asked("turn/start")] != ["first", "follow up"]:
+    raise SystemExit("sent " + repr(asked("turn/start")))
+data = backlog.load("work-abc123")
+if data["items"] or [m["prompt"] for m in data["sent"]] != ["follow up"]:
+    raise SystemExit("backlog " + repr(data))
+driver.detach()
+print("ok")'
+
 probe "a handover returns once the shared daemon let go of the conversation, and a plain stop does not wait" '
 codex_driver.UNLOAD_POLL = 0.01
 lines = (SCRIPTS / "turn.ndjson").read_text().splitlines()
