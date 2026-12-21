@@ -1608,6 +1608,9 @@ wrapped = os.environ['LIMIT_MENU'].lower().replace(' at dec', chr(10) + '       
 variant = wrapped.replace('for limit to reset', 'for the weekly limit to reset (default)')
 print('wrapped', v(cut_off=True, screen=wrapped), v(screen=wrapped), v(cut_off=True, screen=variant))
 picker = os.environ['MENU'].lower()
+extra = picker.replace('esc to cancel', 'tab to edit · ↑/↓ to navigate · esc to cancel')
+print('keys', v(screen=extra, cut_off=True), v(screen=extra.replace('· esc', '·' + chr(10) + 'esc'), cut_off=True),
+      v(screen=wrapped.replace('· esc', '·' + chr(10) + 'esc'), cut_off=True))
 print('picker', v(cut_off=True, screen=picker),
       v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + picker.replace('select', 'confirm')))
 print('cutkeeps', v(cut_off=True, screen=os.environ['DRAFT']),
@@ -1636,6 +1639,7 @@ expect "cut move wait move" \
 expect "cutmenu move wait" "the limit's own menu holds a cut-off session no longer, but still holds any other"
 expect "lowercase move wait" "lowercase key hints also mark the selected limit option as a choice, not a draft"
 expect "wrapped move wait move" "a wrapped option or a changed reset label still identifies the limit menu"
+expect "keys wait wait move" "extra key hints and a wrapped footer preserve the kind of choice"
 expect "picker wait wait" "a lowercase picker still needs an answer, even with an earlier limit menu on screen"
 expect "cutkeeps wait wait wait" "but still waits for a typed prompt, work running under it, or an open turn"
 

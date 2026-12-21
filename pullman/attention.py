@@ -27,11 +27,13 @@ TASK_MARKERS = ("⏺", "◯")
 # ellipsis. A finished message starts with `⏺`, and Claude cuts a long one short with "… (".
 CARET = "❯"
 SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
-# Claude puts the key hints together in one footer row. The same words can
+# Claude puts the key hints together in a footer. The same words can
 # appear in earlier output or in a draft. Key capitalisation varies between versions.
 CLAUDE_MENU_FOOTER = re.compile(
-    r"enter to (?:select|confirm) · (?:↑/↓ to navigate · )?esc to cancel", re.IGNORECASE
+    r"enter to (?:select|confirm) · (?:[^·]+ · )*esc to cancel", re.IGNORECASE
 )
+# Numbered option, with the caret on the selected one.
+CLAUDE_OPTION = re.compile(rf"(?:{CARET} *)?\d+\. ")
 # Codex at rest: a hint under the input row that it draws only for an empty input. The shortcut
 # hint on the alternate screen, the agents hint at the end of the status line without it.
 # It draws them while a turn runs too, so its status row above the input row is read as well:
@@ -82,7 +84,7 @@ def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = Fals
     # A transcript can still end in a limit error after another picker opens.
     # Options can wrap. Stop at this menu's first option or a previous footer.
     for i in reversed(range(footer)):
-        if CLAUDE_MENU_FOOTER.fullmatch(rows[i]):
+        if _footer_start(rows, i) is not None:
             break
         option = rows[i].removeprefix(CARET).lstrip().lower()
         if option.startswith("1. "):
@@ -108,14 +110,29 @@ def _reading(screen: str, agent: str) -> str | None:
     return _claude_reading(rows)
 
 
+def _footer_start(rows: list[str], end: int) -> int | None:
+    """A narrow pane can split the footer across two rows under the options."""
+    last = rows[end].strip()
+    if CLAUDE_MENU_FOOTER.fullmatch(last):
+        return end
+    if (
+        end >= 2
+        and CLAUDE_OPTION.match(rows[end - 2].strip())
+        and CLAUDE_MENU_FOOTER.fullmatch(rows[end - 1].strip() + " " + last)
+    ):
+        return end - 1
+    return None
+
+
 def _claude_menu_footer(rows: list[str]) -> int | None:
     """Find a footer at the bottom or just above Claude's status and empty input box."""
     for i in reversed(range(len(rows))):
         row = rows[i].strip()
-        if CLAUDE_MENU_FOOTER.fullmatch(row):
+        start = _footer_start(rows, i)
+        if start is not None:
             # With an input box below, require an actual option above the hints.
-            if i == len(rows) - 1 or (i and re.match(r"(?:❯ *)?\d+\. ", rows[i - 1].strip())):
-                return i
+            if i == len(rows) - 1 or (start and CLAUDE_OPTION.match(rows[start - 1].strip())):
+                return start
             return None
         if row != CARET and row.strip("─") and not row.startswith((STATUS_ROW, "Model:")):
             break
