@@ -847,7 +847,7 @@ JS
     expect "issues 2 rocket#398 SearchOne issue could not be read.Closes when this merges. true" "one that could not be read is said beside the others"
     expect "issues 0 No linked issues. true" "a pull request without any says so"
     expect "issues null The linked issues could not be read. true" "and failing to read them is not the same, with the timeline still drawn"
-    expect "labels Reading | None yet. | perf" "the labels stop waiting once the board's read fails, and fill in when a later one succeeds"
+    expect "labels Reading | This pull request is not in the board's current read. | perf" "the labels stop waiting once the board's read fails, and fill in when a later one succeeds"
     expect "pane kept true" "filling them in leaves a comment being typed alone"
     expect "commits wait none wait" "the Commits tab waits again once a later read brings the pull request"
 
