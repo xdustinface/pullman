@@ -198,6 +198,9 @@ class PullRequest:
     check_list: tuple[dict, ...] = ()
     # The complete display list when the verdict filters out reported jobs.
     display_checks: tuple[dict, ...] | None = None
+    # Older persisted PR summaries omitted both fields.
+    checks_known: bool = True
+    labels_known: bool = True
     # The state of each check a `[[github.steps]]` step reads, by check name, as `check_list`
     # words it. Read before the self-review check is held out, so a step can show that one too.
     step_checks: dict[str, str] | None = None

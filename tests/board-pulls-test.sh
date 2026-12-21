@@ -336,6 +336,7 @@ print("isolation", board.snapshot(blocking=True)["pulls"] == [], board.pull("42"
 board.github.merged = lambda since: [raw]
 board.cache.expire("merged")
 board.snapshot(blocking=True)
+print("reported", [j["name"] for j in board.pull("42")["display_checks"]])
 print("retained", board.pull("42")["state"], ask("commits", "42")[1]["commits"][0]["sha"] == head,
       ask("commit", "42")[0])
 missing = "a" * 40
@@ -380,6 +381,7 @@ done
 expect "retries 3" "a later request can recover immediately after a failure"
 expect "missing [404, 404, 404]" "GitHub not finding the PR is distinct from a gateway outage"
 expect "isolation True None" "the real queue stays empty after the detail lookup"
+expect "reported ['lint']" "merged checks omit placeholders for jobs required only today"
 expect "retained MERGED True 200" "a retained card reads the same history and diff after pruning"
 expect "filtered pending ['passed', 'pending']" "the view shows self-review once alongside a distinct missing required check"
 expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits"
@@ -463,6 +465,9 @@ const checks = () => el("pv-checks-list").innerHTML;
   showPRTab("conversation");
   const labels = () => el("pv-labels").innerHTML;
   showPRTab("checks");
+  STATE.pulls = [{ ...merged, labels_known: false, checks_known: false }];
+  renderPRView();
+  console.log("legacy", checks().includes("Checks unavailable"), labels().includes("Labels unavailable"));
   STATE.pulls = [{ ...merged, title: "After merge", check_list: pr.check_list }];
   renderPRView();
   holdHistory = false;
@@ -505,6 +510,7 @@ JS
 expect "preview 1645 files" "the preview opens Files changed through the page click handler"
 expect "independent true true" "Files changed can load when the detail request fails"
 expect "retargeted true" "a new target refreshes the diff at the same head"
+expect "legacy true true" "missing fields on an older retained card are unavailable rather than empty"
 expect "retitled After merge" "a retained card shows its refreshed title"
 expect "hash 1648 checks" "a saved Checks link opens the canonical pull request"
 expect "review 0 true" "a PR awaiting review has a stack and needs no extra read"

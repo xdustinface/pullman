@@ -2514,7 +2514,8 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks = "running"
     jobs = list_checks(rollup, cfg.check_noise_seconds, cfg.required_checks)
     # Derive placeholders from all reports, even those held out of the queue verdict.
-    display = list_checks(latest, 0, cfg.required_checks)
+    state = str(raw.get("state") or "OPEN").upper()
+    display = list_checks(latest, 0, cfg.required_checks if state == "OPEN" else ())
     allowed = {job["rerun"] for job in jobs if job["rerun"]}
     for job in display:
         if job["rerun"] not in allowed:
@@ -2538,7 +2539,7 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         labels=names,
         mergeable=str(raw.get("mergeable") or "UNKNOWN").upper(),
         merge_state=str(raw.get("mergeStateStatus") or "") or None,
-        state=str(raw.get("state") or "OPEN").upper(),
+        state=state,
         head_sha=str(raw.get("headRefOid") or "") or None,
         base_sha=str(raw.get("baseRefOid") or "") or None,
         checks=checks,
@@ -2546,6 +2547,8 @@ def to_pull_request(raw: dict, cfg: GitHubConfig) -> PullRequest | None:
         checks_failing=failing,
         check_list=jobs,
         display_checks=display if display != jobs else None,
+        checks_known=isinstance(raw.get("statusCheckRollup"), list),
+        labels_known=isinstance(labels, list),
         merge_blockers=tuple(merge_blockers(raw, cfg))
         if cfg.required_checks or cfg.required_approvers
         else (),

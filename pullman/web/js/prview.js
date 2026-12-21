@@ -675,8 +675,10 @@ const viewDetail = number => PR_DETAIL?.number === String(number) && String(PRVI
 const finishedPull = pr => pr?.state === "MERGED" || pr?.state === "CLOSED";
 function viewPull(number) {
   const listed = prByNumber(number), detail = viewDetail(number)?.pull;
-  if (listed?.display_checks) return { ...listed, check_list: listed.display_checks };
-  return listed || detail || null;
+  const pr = listed || detail;
+  if (pr?.checks_known === false) return { ...pr, check_list: [] };
+  if (pr?.display_checks) return { ...pr, check_list: pr.display_checks };
+  return pr || null;
 }
 function viewPending() {
   const detail = viewDetail(PRVIEW);
@@ -1680,14 +1682,15 @@ function drawConversation(number) {
 // Draws the labels and the stack, which come from the board's read of the pull requests.
 function pullSideKey(pr) {
   const row = p => [p.number, p.branch, p.base, p.title, p.draft, p.fork, p.state];
-  return JSON.stringify([pr && row(pr), pr?.labels, viewPending(), viewFieldsMissing(), viewDetail(PRVIEW)?.error,
+  return JSON.stringify([pr && row(pr), pr?.labels, pr?.labels_known, viewPending(), viewFieldsMissing(), viewDetail(PRVIEW)?.error,
     STATE?.project?.trunk, STATE?.project?.trunk_patterns, pr && !finishedPull(pr) && stackPulls(pr).map(row)]);
 }
 function drawPullSide(number) {
   const pr = viewPull(number);
   el("pv-conv").dataset.pulls = pullSideKey(pr);
   const labels = (pr && pr.labels) || [];
-  el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
+  el("pv-labels").innerHTML = pr?.labels_known === false ? `<div class="t-mut">Labels unavailable.</div>`
+    : labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
     || (viewPending() ? waitLine("Reading") : viewFieldsMissing() ? viewMissing() : `<div class="t-mut">None yet.</div>`);
   renderStack(number);
 }
@@ -1732,7 +1735,8 @@ function renderPRChecks(list) {
   const shown = PR_TAB === "checks";
   const busy = busyRuns(list);
   const pending = !list.length && viewPending();
-  const missing = !list.length && viewFieldsMissing() ? viewMissing() : "";
+  const missing = viewPull(PRVIEW)?.checks_known === false ? `<div class="empty">Checks unavailable.</div>`
+    : !list.length && viewFieldsMissing() ? viewMissing() : "";
   const sig = JSON.stringify([key, list, shown, pending, missing, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
   if (strip.dataset.sig === sig) return;
   strip.dataset.sig = sig;
