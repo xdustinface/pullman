@@ -160,6 +160,11 @@ try:
         call("todo",{"action":"add","prompt":"must never run"},409)
     wait("paused")
     assert build.poll() is not None
+    def stream(handler, query):
+        handler._json(200, {"active":httpd.pause.active})
+    with patch.dict(server.BoardHandler.GET_ROUTES, {"/api/term":stream}):
+        assert call("term") == {"active":0}
+    call("term/input",{},409)
     assert call("state")["project"]["name"] == "test"
     assert call("state")["pause"]["phase"] == "paused"
     with patch("pullman.workflow_poll.poll", side_effect=AssertionError):
