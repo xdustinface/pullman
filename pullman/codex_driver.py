@@ -526,6 +526,9 @@ class CodexDriver(Emitter):
         self._running: dict[str, dict] = {}
         # The `tool.start` fields of the subagent steps the log held open before this connection.
         self._left_open: dict[str, dict] = {}
+        # The turns whose start needs no logging, and the turn begun last on this connection.
+        self._started: set[str | None] = set()
+        self._begun: str | None = None
         self._meta_lock = threading.Lock()
 
     @classmethod
@@ -599,6 +602,8 @@ class CodexDriver(Emitter):
         self.turn = None
         self._running = self._recorded(held)
         self._left_open = self._open_steps() if conversation else {}
+        self._started = self._known_turns() if conversation else set()
+        self._begun = None
         if conversation:
             self._end_left_requests()
         params = {"cwd": str(cwd), **self._settings(thread=True)}
@@ -1186,13 +1191,18 @@ class CodexDriver(Emitter):
         if params.get("threadId") not in (None, self.thread):
             return
         turn = params.get("turnId")
+        if method.startswith("item/"):
+            self._begin(turn)
         if method == "thread/status/changed":
             self._settle(_state_of(params.get("status")))
         elif method == "turn/started":
             self.turn = (params.get("turn") or {}).get("id") or self.turn
+            self._started.add(self.turn)
+            self._begun = self.turn
             self._emit("turn.start", turn=self.turn)
         elif method == "turn/completed":
             done = params.get("turn") or {}
+            self._begin(done.get("id"), done.get("startedAt"))
             if done.get("id") == self.turn:
                 self.turn = None
             fields = {"turn": done.get("id"), "status": TURN_ENDS.get(done.get("status"), "failed")}
@@ -1349,6 +1359,35 @@ class CodexDriver(Emitter):
                 call, spawned_in = self._children[child]
                 self._remember(child, spawned_in, {**item, "id": call})
 
+    def _known_turns(self) -> set[str | None]:
+        """Returns the ids of the turns the log saw start or end.
+
+        A `turn.start` after its own `turn.end` would read as a turn that still runs.
+        """
+        kinds = ("turn.start", "turn.end")
+        return {e.get("turn") for e in self.log.read() if e.get("type") in kinds}
+
+    def _begin(self, turn: str | None, at: float | None = None) -> None:
+        """Logs the start of a turn that began while nobody here listened, once."""
+        if not turn:
+            return
+        self._begun = turn
+        if turn not in self._started:
+            self._started.add(turn)
+            when = {} if at is None else {"at": at}
+            self._emit("turn.start", turn=turn, **when, backfill=True)
+
+    def _begin_missed(self, turn: dict, before: str | None) -> str | None:
+        """Logs the start of a turn read from history, and returns the turn begun last.
+
+        Skipped once `_begun` is no longer `before`, the missed turn begun last. The other turn was
+        heard live and is newer, and an older start after it would read as the latest turn.
+        """
+        if self._begun != before:
+            return before
+        self._begin(turn.get("id"), turn.get("startedAt"))
+        return self._begun
+
     def _logged(self) -> tuple[set, set]:
         """Returns the ids of the turns the log saw end and of the items it holds finished."""
         events = self.log.read()
@@ -1411,7 +1450,7 @@ class CodexDriver(Emitter):
             del self._left_open[item]
 
     def _backfill(self) -> None:
-        """Logs the finished messages, tool calls and turn ends of turns the log does not hold.
+        """Logs the starts, finished messages, tool calls and ends of turns the log does not hold.
 
         Those happened while nobody here listened, such as in Codex's own terminal. Turns are
         read newest first and the reading stops at the first turn the log saw end.
@@ -1443,7 +1482,9 @@ class CodexDriver(Emitter):
         read: set[str] = set()
         # The subagents that finished once and are running again, with the item to follow them by.
         rerun: dict[str, dict] = {}
+        begun = None
         for turn in reversed(missed):
+            begun = self._begin_missed(turn, begun)
             for item in turn.get("items") or ():
                 finished = None
                 # The subagents of an item logged before are followed again too.

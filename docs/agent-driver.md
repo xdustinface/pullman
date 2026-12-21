@@ -32,7 +32,7 @@ Every event is one JSON object with the same envelope:
 | Event | Fields | Meaning |
 | --- | --- | --- |
 | `state` | `state` | The conversation's state changed. Sent only on a change. |
-| `turn.start` | `turn` | The agent started working on a prompt. |
+| `turn.start` | `turn`, `backfill`? | The agent started working on a prompt. |
 | `turn.end` | `turn`, `status`, `error`?, `backfill`? | The turn ended: `completed`, `interrupted` or `failed`. |
 | `message.delta` | `turn`, `item`, `text` | A piece of a message still being written. |
 | `message` | `turn`, `item`, `role`, `text`, `phase`?, `origin`?, `backfill`? | A whole message. `role` is `user` or `assistant`. Codex marks assistant messages `commentary` or `final_answer` in `phase`. `origin` is `task` on a user message the agent wrote itself when a background task ended, and `text` is then the task's summary. A task that reported while still running has such a message only as `backfill`. |
@@ -133,7 +133,7 @@ Every event is appended to `agents/<session>.ndjson` in the board's state direct
 
 Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model, the effort level, the mode, for Codex and Antigravity the artifacts folder and, for Codex, the subagents still running. `CodexDriver.reattach(session)` and `ClaudeDriver.reattach(session)` read it and resume the conversation. `ClaudeDriver.rejoin(session)` only joins a host that still runs, and logs the session `exited` when none does.
 
-While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true` and dated by the times Codex's history gives them. Any of these that also arrives live while the history is read is logged once, without the mark. A turn ended this way is not read again on the next reattach. A tool call still running in a turn that goes on gets a `tool.start` with the mark when the log holds none since its last `exited`. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
+While no board listened, the conversation may have gone on, for example in Codex's own terminal. On reattach, the driver logs the start of each turn the log does not hold, every finished message and tool call of the turns the log never saw end, and the end of each such turn that has finished, all marked `backfill: true` and dated by the times Codex's history gives them. Any of these that also arrives live while the history is read is logged once, without the mark. The start of a turn heard live only after it began still carries the mark, and an older turn whose start was missed then gets none. A turn ended this way is not read again on the next reattach. A tool call still running in a turn that goes on gets a `tool.start` with the mark when the log holds none since its last `exited`. Deltas from that time are not recovered. Opening a conversation the log has never seen replays its recent turns the same way.
 
 Codex saves a conversation only once it has had a turn, so one opened and left without a prompt cannot be resumed.
 

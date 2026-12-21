@@ -438,8 +438,13 @@ said = [(e["role"], e["text"], bool(e.get("backfill"))) for e in fresh if e["typ
 if said != [("assistant", "The changelog has a line for the fix.", False), ("user", "Also update the changelog.", True)]:
     raise SystemExit("logged the missed messages as " + repr(said))
 # A missed item keeps the time Codex completed it, which Codex gives in milliseconds.
-if [e["at"] for e in fresh if e.get("backfill")] != [1796650101.5]:
-    raise SystemExit("logged the missed messages at " + repr([e["at"] for e in fresh if e.get("backfill")]))
+at = [e["at"] for e in fresh if e["type"] == "message" and e.get("backfill")]
+if at != [1796650101.5]:
+    raise SystemExit("logged the missed messages at " + repr(at))
+# The turn began unheard, and its start is logged before the first of it that arrives live.
+begun = [(e["type"], e.get("turn")) for e in fresh if e["type"] in ("turn.start", "message", "turn.end")]
+if begun[0] != ("turn.start", "0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42") or [k for k, _ in begun].count("turn.start") != 1:
+    raise SystemExit("logged the missed start as " + repr(begun))
 ends = [(e["turn"], e["status"], bool(e.get("backfill"))) for e in fresh if e["type"] == "turn.end"]
 if ends != [("0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42", "completed", False)]:
     raise SystemExit("logged the missed turn ends as " + repr(ends))
@@ -522,6 +527,30 @@ proc = driver._proc
 driver.stop()
 if driver.state() != "exited" or proc.poll() is None or of(driver, "state")[-1]["state"] != "exited":
     raise SystemExit("stop left " + driver.state())
+print("ok")'
+
+probe "a turn that started unheard is the one a pause reads, while it runs and once it ended" '
+from pullman.drivers import Drivers
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
+missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+reply = json.loads(lines[missed])
+turn = reply["msg"]["result"]["data"][0]
+script = home / "reattach-unheard.ndjson"
+for session, status, end in (("rocket-pr-97", "inProgress", ""), ("rocket-pr-98", "completed", "completed")):
+    left_by_a_board(session)
+    log = agent_driver.EventLog(agent_driver.log_path(session))
+    log.append(session, "turn.start", {"turn": "paused"})
+    seen = log.append(session, "turn.end", {"turn": "paused", "status": "interrupted"})["seq"]
+    turn.update(status=status, completedAt=None)
+    script.write_text("\n".join(lines[: listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2]) + "\n")
+    board = Drivers({"codex": argvs(script)})
+    driver = board.reattach(session)
+    starts = [(e["turn"], e["at"], e.get("backfill")) for e in of(driver, "turn.start", seen)]
+    if starts != [(turn["id"], turn["startedAt"], True)] or board.pause_facts(session) != (turn["id"], end, set()):
+        raise SystemExit(session + " logged " + repr(starts) + " and reads " + repr(board.pause_facts(session)))
+    driver.stop()
 print("ok")'
 
 probe "a restarted board starts a command still running again only when the session exited meanwhile and its turn goes on" '
