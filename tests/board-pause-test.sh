@@ -174,6 +174,8 @@ try:
     with patch.dict(server.BoardHandler.GET_ROUTES, {"/api/term":stream}):
         assert call("term") == {"active":0}
     call("term/input",{},409)
+    with patch.dict(server.BoardHandler.POST_ROUTES, {"/api/restart":stream}):
+        assert call("restart",{}) == {"active":0}
     assert call("state")["project"]["name"] == "test"
     assert call("state")["pause"]["phase"] == "paused"
     with patch("pullman.workflow_poll.poll", side_effect=AssertionError):

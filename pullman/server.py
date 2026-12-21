@@ -731,7 +731,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     @contextlib.contextmanager
     def _activity(self, route):
-        if not isinstance(self.server, BoardServer) or route == "/api/pause":
+        if not isinstance(self.server, BoardServer) or route in ("/api/pause", "/api/restart"):
             yield
             return
         with self.server.pause.activity() as admitted:
