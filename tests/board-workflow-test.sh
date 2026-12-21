@@ -1590,6 +1590,10 @@ draft = os.environ['DRAFT']
 print('quoted', v(cut_off=True, screen=draft.replace('fix the tile cache', hints)),
       v(cut_off=True, screen=hints + chr(10) + draft),
       v(cut_off=True, screen='esc to cancel' + chr(10) + draft.replace('fix the tile cache', 'enter to select')))
+menu = os.environ['MENU'].lower()
+print('trailing', v(screen=menu + chr(10) + os.environ['REST']),
+      v(screen=menu + chr(10) + '  Model: Opus 5.5' + chr(10) + '  ⏵⏵ bypass permissions on'),
+      v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + draft))
 print('old', v(screen=hints + chr(10) + os.environ['REST']))
 print('draft', v(screen=os.environ['DRAFT']))
 print('fresh', v(at_rest=False))
@@ -1619,6 +1623,7 @@ expect "unread wait" "and one whose conversation cannot be read waits too, since
 expect "working wait" "one mid-turn waits"
 expect "menu wait" "one sitting on a menu waits, since its question would be lost"
 expect "quoted wait wait wait" "hints in a draft, earlier output or unrelated rows cannot hide an unsent prompt"
+expect "trailing wait wait wait" "a menu can sit above the status and empty box, but a draft below it still holds a move"
 expect "old move" "an earlier menu footer above an idle prompt no longer holds the session"
 expect "draft wait" "one with a typed but unsent prompt waits"
 expect "fresh wait" "one that has only just finished waits until it has been at rest a while"

@@ -27,7 +27,7 @@ TASK_MARKERS = ("⏺", "◯")
 # ellipsis. A finished message starts with `⏺`, and Claude cuts a long one short with "… (".
 CARET = "❯"
 SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
-# Claude puts the key hints together in the last nonblank row. The same words can
+# Claude puts the key hints together in one footer row. The same words can
 # appear in earlier output or in a draft. Key capitalisation varies between versions.
 CLAUDE_MENU_FOOTER = re.compile(
     r"enter to (?:select|confirm) · (?:↑/↓ to navigate · )?esc to cancel", re.IGNORECASE
@@ -73,18 +73,20 @@ def waiting_for_a_human(screen: str, agent: str = agents.CLAUDE) -> bool:
 
 def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = False) -> bool:
     """Whether the screen awaits a choice, optionally excluding Claude's usage-limit menu."""
-    if _reading(screen, agent) != CHOOSING:
+    if not skip_limit or agent != agents.CLAUDE:
+        return _reading(screen, agent) == CHOOSING
+    rows = [row.strip() for row in screen.splitlines() if row.strip()]
+    footer = _claude_menu_footer(rows)
+    if footer is None:
         return False
-    if skip_limit and agent == agents.CLAUDE:
-        # A transcript can still end in a limit error after another picker opens.
-        # Only inspect the numbered options immediately above the current footer.
-        rows = [row.strip() for row in screen.splitlines() if row.strip()]
-        for row in reversed(rows[:-1]):
-            option = row.removeprefix(CARET).lstrip()
-            if not re.match(r"\d+\. ", option):
-                break
-            if option.lower() == "1. stop and wait for limit to reset":
-                return False
+    # A transcript can still end in a limit error after another picker opens.
+    # Only inspect the numbered options immediately above the current footer.
+    for row in reversed(rows[:footer]):
+        option = row.removeprefix(CARET).lstrip()
+        if not re.match(r"\d+\. ", option):
+            break
+        if option.lower() == "1. stop and wait for limit to reset":
+            return False
     return True
 
 
@@ -98,9 +100,23 @@ def _reading(screen: str, agent: str) -> str | None:
     return _claude_reading(rows)
 
 
+def _claude_menu_footer(rows: list[str]) -> int | None:
+    """Find a footer at the bottom or just above Claude's status and empty input box."""
+    for i in reversed(range(len(rows))):
+        row = rows[i].strip()
+        if CLAUDE_MENU_FOOTER.fullmatch(row):
+            # With an input box below, require an actual option above the hints.
+            if i == len(rows) - 1 or (i and re.match(r"(?:❯ *)?\d+\. ", rows[i - 1].strip())):
+                return i
+            return None
+        if row != CARET and row.strip("─") and not row.startswith((STATUS_ROW, "Model:")):
+            break
+    return None
+
+
 def _claude_reading(rows: list[str]) -> str | None:
     """Task markers count only below the status row, since earlier output on the pane has them."""
-    if rows and CLAUDE_MENU_FOOTER.fullmatch(rows[-1].strip()):
+    if _claude_menu_footer(rows) is not None:
         return CHOOSING
     status = max((i for i, row in enumerate(rows) if STATUS_ROW in row), default=None)
     if status is None:
