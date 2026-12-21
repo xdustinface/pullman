@@ -64,12 +64,16 @@ with patch.object(common, "_detached", {first:state.default_dir("absent")/"gate.
 
 child = CodexDriver.__new__(CodexDriver)
 child._meta_lock = threading.Lock()
-child._running = {"active":{}, "finished":{}}
-child._latest_turn = lambda c: {"id":"turn", "status":"inProgress" if c=="active" else "completed"}
+child._running = {"active":{}, "finished":{}, "waiting":{}}
+child._pending = {"1-1":(1,"item/commandExecution/requestApproval",{"threadId":"waiting"})}
+child._latest_turn = lambda c: {"id":"turn", "status":"completed" if c=="finished" else "inProgress"}
 child._request = Mock()
 stopping = set()
 assert child.interrupt_children(stopping) and child.interrupt_children(stopping)
 child._request.assert_called_once_with("turn/interrupt", {"threadId":"active", "turnId":"turn"})
+del child._running["active"]
+assert not child.interrupt_children(stopping)
+child._request.assert_called_once()
 
 a, b = Agent(), Agent()
 b.status = "waiting_approval"

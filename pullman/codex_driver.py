@@ -677,9 +677,12 @@ class CodexDriver(Emitter):
     def interrupt_children(self, pending: set) -> bool:
         """Interrupt only active turns in this session's subagent threads, even when
         the parent has gone idle. Check again after Codex acknowledges the request.
+        Leave a subagent that waits for the user's answer alone.
         """
+        # Copied first, because the reader thread changes `_pending`.
+        waiting = {params.get("threadId") for _, _, params in list(self._pending.values())}
         with self._meta_lock:
-            children = list(self._running)
+            children = [child for child in self._running if child not in waiting]
         active = False
         for child in children:
             latest = self._latest_turn(child)
