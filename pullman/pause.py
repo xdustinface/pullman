@@ -1,0 +1,347 @@
+"""A persistent pause for one board, overlaid by the machine's Pause all switch.
+
+Each server watches the switches even without a page. Only its worker changes the recovery
+journal. HTTP requests can therefore report progress while an agent call blocks.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import signal
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from . import account_moves, backends, state, todos
+from .actions.common import ActionError, stop_builds
+from .agent_driver import AgentError
+from .codex_driver import CodexDriver
+from .providers import read_state, write_json
+from .providers.processes import subtree_pids
+
+CONTINUE = (
+    "Pullman paused this session and has now resumed it. Check where the interrupted "
+    "turn left off and continue the existing task. Do not repeat completed actions. "
+    "Keep all existing approval requirements and ask again if a decision is pending."
+)
+
+
+def switches(root: Path) -> tuple[Path, Path]:
+    return root / "paused", state.state_root() / state.HOST_DIR / "paused"
+
+
+def requested(root: Path) -> bool:
+    return any(p.exists() for p in switches(root))
+
+
+# Card titles and filing can run on threads outside the HTTP request that started them.
+_card_requests = set()
+
+
+@contextlib.contextmanager
+def card_request():
+    request = object()
+    _card_requests.add(request)
+    try:
+        yield not requested(todos.state_dir())
+    finally:
+        _card_requests.remove(request)
+
+
+class Controller:
+    def __init__(self, server):
+        self.server = server
+        cfg = server.board.cfg
+        # The command line can override the directory in the config.
+        self.root = (
+            todos.STATE_DIR or getattr(cfg, "state_dir", None) or state.default_dir(cfg.name)
+        )
+        self.local, self.master = switches(self.root)
+        self.path = self.root / "pause.json"
+        self.phase = (
+            "pausing" if requested(self.root) else ("resuming" if self.path.exists() else "running")
+        )
+        self.detail = ""
+        self.wake = threading.Event()
+        self.lock = threading.Lock()
+        self.active = 0
+        self.saved = None
+        self.manual = threading.Event()
+        self.sent = set()
+        self.stopping = set()
+        self.started = time.monotonic()
+
+    def blocked(self):
+        return self.phase != "running" or requested(self.root)
+
+    @contextlib.contextmanager
+    def activity(self):
+        """A request already admitted must drain before the pause can be confirmed."""
+        with self.lock:
+            admitted = not self.blocked()
+            if admitted:
+                self.active += 1
+        try:
+            yield admitted
+        finally:
+            if admitted:
+                with self.lock:
+                    self.active -= 1
+
+    def finish_manually(self):
+        """Explicitly leave unconfirmed agent turns to the user. Never skip terminal recovery."""
+        if not self.report()["manual"]:
+            raise ActionError("No agent needs manual recovery", 409)
+        self.manual.set()
+        self.wake.set()
+
+    def set(self, scope, value):
+        if scope not in ("repo", "all") or type(value) is not bool:
+            raise ActionError("expected scope repo or all and a boolean paused")
+        path = self.master if scope == "all" else self.local
+        with self.lock:
+            if value:
+                state.private_dir(path.parent)
+                path.touch(mode=0o600)
+            else:
+                path.unlink(missing_ok=True)
+            self.wake.set()
+
+    def report(self):
+        local, master = self.local.exists(), self.master.exists()
+        phase = self.phase
+        if local or master:
+            if phase != "paused":
+                phase = "pausing"
+        elif phase != "running":
+            phase = "resuming"
+        overdue = time.monotonic() - self.started >= 20
+        saved = self.saved
+        manual = bool(phase == "resuming" and overdue and saved and saved["turns"])
+        return {
+            "repo": local,
+            "all": master,
+            "phase": phase,
+            "detail": self.detail,
+            "manual": manual,
+            "delayed": overdue and phase in ("pausing", "resuming"),
+        }
+
+    def watch(self):
+        while not self.server.closed.is_set():
+            self.wake.clear()
+            try:
+                self.tick()
+            except Exception as exc:  # noqa: BLE001 - keep watching after a failed agent call
+                self.phase = "pausing" if requested(self.root) else "resuming"
+                self.detail = str(exc) or type(exc).__name__
+            self.wake.wait(0.5 if self.phase in ("pausing", "resuming") else 1)
+
+    def save(self):
+        write_json(self.path, self.saved)
+
+    def tick(self):
+        held = requested(self.root)
+        if not held and self.phase == "running":
+            return
+        if self.saved is None:
+            self.saved = {"turns": {}, "terminals": {}, "queues": [], **read_state(self.path, dict)}
+        if held:
+            self.pause()
+        else:
+            self.resume()
+
+    def pause(self):
+        if self.phase in ("running", "resuming"):
+            self.phase = "pausing"
+            self.started = time.monotonic()
+            self.sent.clear()
+            self.manual.clear()
+        if not self.path.exists():
+            self.save()
+        queues = self.server.autosend.suspend()
+        if queues:
+            self.saved["queues"] = sorted(set(self.saved["queues"]).union(queues))
+            self.save()
+        pending = []
+        if self.active or self.server.board.cache.busy() or account_moves.in_progress():
+            pending.append("finishing requests")
+        if self.server.autosend.sending() or _card_requests:
+            pending.append("finishing prompts")
+        if self.server.drivers.unjoined():
+            pending.append("reconnecting to sessions")
+        if stop_builds():
+            pending.append("stopping builds")
+        self.agents(pending)
+        self.terminals(pending)
+        self.detail = ", ".join(dict.fromkeys(pending))
+        if pending and self.phase == "paused":
+            self.started = time.monotonic()
+        self.phase = "pausing" if pending else "paused"
+
+    def agents(self, pending):
+        drivers = self.server.drivers
+        turns = self.saved["turns"]
+        for name, (status, _) in drivers.facts(time.time()).items():
+            if status == "starting":
+                pending.append(name)
+                continue
+            driver = drivers.running(name)
+            if not driver:
+                continue
+            if isinstance(driver, CodexDriver):
+                try:
+                    if driver.interrupt_children(self.stopping):
+                        pending.append(f"{name} subagent")
+                except AgentError as exc:
+                    pending.append(f"{name}: {exc}")
+            turn, end, tasks = drivers.pause_facts(name)
+            for item in tasks:
+                pending.append(f"{name} background task")
+                if item and (name, item) not in self.stopping:
+                    try:
+                        driver.stop_task(item)
+                        self.stopping.add((name, item))
+                    except AgentError as exc:
+                        pending.append(f"{name}: {exc}")
+            if status != "working":
+                if name in turns and turns[name] == turn and not end:
+                    pending.append(f"{name} finishing turn")
+                continue
+            pending.append(name)
+            if not turn or end or (name, turn) in self.stopping:
+                continue
+            turns[name] = turn
+            self.save()
+            try:
+                driver.interrupt()
+                self.stopping.add((name, turn))
+            except AgentError as exc:
+                pending.append(f"{name}: {exc}")
+
+    def resume(self):
+        if self.phase != "resuming":
+            self.phase = "resuming"
+            self.stopping.clear()
+            self.started = time.monotonic()
+        pending = []
+        self.terminals(pending, resume=True)
+        drivers = self.server.drivers
+        turns = self.saved["turns"]
+        if self.manual.is_set():
+            turns.clear()
+            self.save()
+            self.manual.clear()
+        for name, original in list(turns.items()):
+            if requested(self.root):
+                return
+            if drivers.rejoining(name):
+                pending.append(name)
+                continue
+            driver = drivers.running(name)
+            if not driver:
+                pending.append(f"{name} disconnected")
+                continue
+            turn, end, _ = drivers.pause_facts(name)
+            if (turn and turn != original and end != "failed") or end == "completed":
+                del turns[name]
+                self.save()
+                continue
+            pending.append(name)
+            if (
+                turn == original
+                and end == "interrupted"
+                and name not in self.sent
+                and driver.state() == "idle"
+            ):
+                # A timeout does not prove the message was lost. Never send it twice.
+                self.sent.add(name)
+                try:
+                    driver.send(CONTINUE)
+                except AgentError as exc:
+                    pending.append(f"{name}: {exc}")
+        self.detail = ", ".join(pending)
+        if pending or requested(self.root):
+            return
+        self.server.board.forget_snapshot()
+        self.path.unlink(missing_ok=True)
+        queues = self.saved["queues"]
+        self.saved = None
+        self.sent.clear()
+        self.manual.clear()
+        self.detail = ""
+        self.phase = "running"
+        for subject in queues:
+            self.server.autosend.arm(subject)
+
+    def terminals(self, pending, *, resume=False):
+        """Only the terminal shell and its children, never the zmx daemon.
+
+        Remember start times before stopping. Resume only processes we stopped that still
+        belong to this session. Leave shells already stopped by job control alone.
+        """
+        saved = self.saved["terminals"]
+        if resume and not saved:
+            return
+        engine = backends.current()
+        roots = {
+            s.name: engine.launched(s.name)[1]
+            for s in engine.live()
+            if resume or not engine.exited(s.name)
+        }
+        if not roots and not saved:
+            return
+        rows = process_tree()
+        for name, root in roots.items():
+            if not root or root <= 1 or root not in rows:
+                pending.append(name)
+                continue
+            children = subtree_pids(list(rows.values()), root)
+            if os.getpid() in children:
+                pending.append(f"{name} contains the board")
+                continue
+            # The interactive shell would interpret a stopped foreground job as finished.
+            # Stop it first, and continue it only after its children are running.
+            targets = []
+            for pid in children:
+                row = rows[pid]
+                token = [name, row["start"]]
+                if row["stopped"] != resume or row["dead"]:
+                    continue
+                if resume and saved.get(str(pid)) != token:
+                    continue
+                if not resume:
+                    saved[str(pid)] = token
+                targets.append(pid)
+            if not targets:
+                continue
+            if not resume:
+                self.save()
+            pending.append(name)
+            targets.sort(key=lambda pid: pid != root, reverse=resume)
+            for pid in targets:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGCONT if resume else signal.SIGSTOP)
+
+
+def process_tree():
+    out = subprocess.run(
+        ["ps", "-Ao", "pid=,ppid=,stat=,lstart="],
+        check=True,
+        text=True,
+        capture_output=True,
+        timeout=5,
+    )
+    rows = {}
+    for line in out.stdout.splitlines():
+        pid, parent, flags, start = line.split(None, 3)
+        rows[int(pid)] = {
+            "pid": int(pid),
+            "ppid": int(parent),
+            "start": start.strip(),
+            "stopped": "T" in flags,
+            "dead": "Z" in flags,
+        }
+    return rows

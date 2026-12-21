@@ -116,8 +116,10 @@ class Followed:
         # The background workflows that have not ended, and whether Claude lists any other task.
         self.runs: set[str] = set()
         self.tasks = False
-        # The running turn's id, or None between turns.
-        self.turn: str | None = None
+        self.task_items = set()
+        self.workflow_items = {}
+        self.turn = ""
+        self.end = ""
         # Whether the agent set itself a timer. Its firing is not logged, so this stays set.
         self.timer = False
         # The requests nobody has answered, by key, oldest first.
@@ -126,15 +128,15 @@ class Followed:
     def read(self) -> Followed:
         for event in self._tail.read():
             kind, state = event.get("type"), event.get("state")
-            if kind == "workflow":
+            if kind == "turn.start":
+                self.turn, self.end = event.get("turn"), ""
+            elif kind == "turn.end" and event.get("turn") == self.turn:
+                self.end = event.get("status")
+            elif kind == "workflow":
+                self.workflow_items[event["run"]] = event.get("item")
                 (self.runs.add if event.get("status") == "running" else self.runs.discard)(
                     event["run"]
                 )
-            elif kind == "turn.start":
-                self.turn = event.get("turn")
-            elif kind == "turn.end":
-                if event.get("turn") == self.turn:
-                    self.turn = None
             elif kind == "approval.request":
                 self.requests[event["request"]] = event
             elif kind == "approval.resolved":
@@ -144,6 +146,7 @@ class Followed:
                 self._clear()
             elif kind == "tasks":
                 self.tasks = bool(event.get("tasks"))
+                self.task_items = {t.get("item") for t in event.get("tasks") or []}
             elif kind == "tool.start" and not event.get("backfill"):
                 self.timer = self.timer or event.get("title") in TIMER_TOOLS
         return self
@@ -520,7 +523,15 @@ class Drivers:
     def runs_turn(self, session: str) -> bool:
         """Whether the log of `session` holds a turn that has not ended."""
         with self._changed:
-            return self._follow(session).turn is not None
+            followed = self._follow(session)
+            return bool(followed.turn) and not followed.end
+
+    def pause_facts(self, session: str):
+        """The last turn and the tool calls whose background work still runs."""
+        with self._changed:
+            f = self._follow(session)
+            items = f.task_items | {f.workflow_items[key] for key in f.runs}
+            return f.turn, f.end, items
 
     def runs_background(self, session: str) -> bool:
         """Whether a workflow, subagent or other background task still runs in `session`."""

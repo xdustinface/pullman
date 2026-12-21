@@ -24,12 +24,12 @@ WANT = {
     "GET_ROUTES": {
         "/", "/project.css", "/board-theme.js", "/api/sessions", "/api/workflow", "/api/artifacts", "/api/review", "/api/saved", "/api/backlog",
         "/api/pr-detail", "/api/pr-commits", "/api/pr-commit", "/api/pr-opening", "/api/pr-conversation", "/api/pr-files", "/api/pr-file", "/api/devices", "/api/adb-pair", "/api/term",
-        "/api/term/history", "/api/state", "/api/history", "/api/refs", "/api/ref", "/api/search", "/api/pulls", "/api/pulls/counts",
+        "/api/term/history", "/api/state", "/api/pause", "/api/history", "/api/refs", "/api/ref", "/api/search", "/api/pulls", "/api/pulls/counts",
         "/api/issues", "/api/issue", "/api/issue/options",
         "/api/mentionable", "/api/clipboard/files", "/api/drop", "/api/drop/look", "/api/healthz", "/api/agent", "/api/agent/output", "/api/coordinator/log",
     },
     "POST_ROUTES": {
-        "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin", "/api/pr/hand",
+        "/api/pause", "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin", "/api/pr/hand",
         "/api/pr/restore", "/api/pr/park", "/api/pr/ask-again", "/api/backlog", "/api/todo", "/api/categories", "/api/whats-left", "/api/account", "/api/account/moved",
         "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
         "/api/coordinator/message",

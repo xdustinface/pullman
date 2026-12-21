@@ -674,6 +674,24 @@ class CodexDriver(Emitter):
         if self.turn:
             self._request("turn/interrupt", {"threadId": self._thread(), "turnId": self.turn})
 
+    def interrupt_children(self, pending: set) -> bool:
+        """Interrupt only active turns in this session's subagent threads, even when
+        the parent has gone idle. Check again after Codex acknowledges the request.
+        """
+        with self._meta_lock:
+            children = list(self._running)
+        active = False
+        for child in children:
+            latest = self._latest_turn(child)
+            if not latest or latest.get("status") != "inProgress":
+                continue
+            active = True
+            key = (child, latest["id"])
+            if key not in pending:
+                self._request("turn/interrupt", {"threadId": child, "turnId": latest["id"]})
+                pending.add(key)
+        return active
+
     def background(self) -> None:
         raise AgentError("Codex cannot move a running command to the background")
 

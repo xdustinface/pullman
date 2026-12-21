@@ -430,6 +430,9 @@ class BacklogAutosend:
         self.drivers = drivers
         self.on_sent = on_sent
         self.delay = delay
+        self.blocked = lambda: False
+        self._deferred = set()
+        self._sending = 0
         self._lock = threading.Lock()
         self._waits: dict[str, tuple[float, threading.Timer]] = {}
 
@@ -465,9 +468,24 @@ class BacklogAutosend:
 
     def cancel(self, subject: str) -> None:
         with self._lock:
+            self._deferred.discard(subject)
             wait = self._waits.pop(subject, None)
         if wait is not None:
             wait[1].cancel()
+
+    def sending(self) -> bool:
+        with self._lock:
+            return self._sending > 0
+
+    def suspend(self) -> set[str]:
+        """Save the countdowns that should restart when the board resumes."""
+        with self._lock:
+            for _, timer in self._waits.values():
+                timer.cancel()
+            subjects = self._deferred.union(self._waits)
+            self._waits.clear()
+            self._deferred.clear()
+            return subjects
 
     def due(self, subject: str) -> float | None:
         """Returns when `subject`'s top prompt goes by itself, or None when it waits for a press."""
@@ -477,8 +495,21 @@ class BacklogAutosend:
 
     def _fire(self, subject: str) -> None:
         with self._lock:
-            if self._waits.pop(subject, None) is None:
+            wait = self._waits.get(subject)
+            if not wait or wait[1] is not threading.current_thread():
                 return
+            self._waits.pop(subject)
+            if self.blocked():
+                self._deferred.add(subject)
+                return
+            self._sending += 1
+        try:
+            self._send(subject)
+        finally:
+            with self._lock:
+                self._sending -= 1
+
+    def _send(self, subject: str) -> None:
         name = backlog_session(subject)
         # Only a driven session, since the terminal's screen says too little to type into safely.
         if self.drivers.running(name) is None:

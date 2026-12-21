@@ -6762,7 +6762,7 @@ else
 fi
 
 if OUT=$(PYTHONPATH="$BOARD" python3 - <<'PY' 2>&1
-import copy, io, json, types
+import contextlib, copy, io, json, types
 
 from pullman.server import BoardHandler
 
@@ -6774,7 +6774,8 @@ def answer(state, query, tag=None):
     sent = {}
     handler = BoardHandler.__new__(BoardHandler)
     handler.server = types.SimpleNamespace(board=types.SimpleNamespace(
-        snapshot=lambda: copy.deepcopy(state), accounts=None))
+        snapshot=lambda: copy.deepcopy(state), accounts=None),
+        pause=types.SimpleNamespace(activity=lambda: contextlib.nullcontext(True), report=dict))
     handler.headers = {"If-None-Match": tag} if tag else {}
     handler.send_response = lambda status: sent.update(status=int(status))
     handler.send_header = lambda name, value: sent.setdefault(name, value)

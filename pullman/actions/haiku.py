@@ -7,7 +7,7 @@ import shlex
 import shutil
 import subprocess
 
-from .. import agents, state
+from .. import agents, pause, state
 from .claude import CLAUDE_ENV_SET, CLAUDE_ENV_UNSET, account_words
 
 TIMEOUT = 60.0
@@ -35,6 +35,13 @@ def ask(
     """
     if not installed():
         return None
+    with pause.card_request() as admitted:
+        if not admitted:
+            return None
+        return _ask(system_prompt, text, tools, timeout, model)
+
+
+def _ask(system_prompt, text, tools, timeout, model):
     claude = shlex.split(agents.command(agents.CLAUDE))
     # The folder is only made by the first pasted file.
     state.DROPS_DIR.mkdir(parents=True, exist_ok=True)

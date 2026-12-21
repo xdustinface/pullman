@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
+import signal
 import subprocess
 import threading
 from dataclasses import dataclass
@@ -20,6 +23,16 @@ def _detach(proc: subprocess.Popen) -> None:
     reap_detached()
     with _detached_lock:
         _detached.append(proc)
+
+
+def stop_builds() -> bool:
+    """Request termination of the app runners and gates this board launched in new sessions."""
+    reap_detached()
+    with _detached_lock:
+        for proc in _detached:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGTERM)
+        return bool(_detached)
 
 
 def reap_detached() -> list[int]:
