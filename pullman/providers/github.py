@@ -28,10 +28,10 @@ FIELDS = (
     "mergeable,mergeStateStatus,labels,additions,deletions,statusCheckRollup,state,"
     "reviewDecision,isCrossRepository"
 )
-# A merged card shows no checks or review, so its list skips the costly fields.
+# Retained cards supply the PR view and failed logs on related tasks.
 MERGED_FIELDS = (
     "number,title,url,headRefName,headRefOid,baseRefName,baseRefOid,author,createdAt,updatedAt,state,"
-    "isCrossRepository"
+    "isCrossRepository,labels,statusCheckRollup,additions,deletions"
 )
 SEARCH_FIELDS = "number,title,state,isPullRequest,author,labels,updatedAt,commentsCount,url"
 SEARCH_LIMIT = 12

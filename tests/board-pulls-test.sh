@@ -438,26 +438,25 @@ const checks = () => el("pv-checks-list").innerHTML;
   renderPRView();
   showPRTab("conversation");
   const labels = () => el("pv-labels").innerHTML;
-  console.log("pending", labels().includes("Reading"));
   showPRTab("checks");
-  details.shift()(json({ pull: { ...merged, state: "OPEN" } }));
-  await settle();
-  console.log("mismatch", !labels().includes("None yet"), checks().includes("different pull request state"));
-  const beforeRetry = Date.now();
-  Date.now = () => beforeRetry + 31000;
+  STATE.pulls = [{ ...merged, title: "After merge", check_list: pr.check_list }];
   renderPRView();
-  details.shift()(json({ pull: { ...merged, title: "After merge", check_list: pr.check_list } }));
-  await settle();
   holdHistory = false;
   finishHistory(json({ commits: [], limit: 100 }));
   await settle();
   console.log("retitled", el("pv-title").textContent);
-  console.log("merged", checks().includes("lint"), el("pv-count-checks").textContent, merged.check_list.length);
+  console.log("merged", checks().includes("lint"), el("pv-count-checks").textContent, details.length);
   STATE.pulls = [{ ...merged, state: "CLOSED" }];
   renderPRView();
-  details.shift()(json({ pull: { ...merged, state: "CLOSED", check_list: pr.check_list } }));
-  await settle();
+  STATE.pulls = [{ ...merged, state: "CLOSED", check_list: pr.check_list }];
+  renderPRView();
   console.log("closed", checks().includes("lint"), labels().includes("None yet"));
+  STATE.pulls = [];
+  renderPRView();
+  console.log("pending", labels().includes("Reading"));
+  details.shift()(json({ pull: { ...pr, number: 1648, title: "Reopened" } }));
+  await settle();
+  console.log("reopened", el("pv-title").textContent, checks().includes("lint"), !prByNumber(1648));
   const pendingHistory = [], pendingFiles = [], normalFetch = fetch;
   fetch = url => {
     if (url.startsWith("/api/pr-commits?number=1700")) return new Promise(done => pendingHistory.push(done));
@@ -492,10 +491,10 @@ expect "card actions true true true" "Park, Open in editor and Remove require a 
 expect "failed true true true" "a failure is distinct from no checks and an earlier PR cannot overwrite it"
 expect "empty true true true" "an empty check list is real and a direct visit also loads commits and files"
 expect "listed Listed true 0" "the board takes precedence as soon as the PR is listed"
-expect "pending true" "a merged summary does not confirm empty labels"
-expect "mismatch true true" "an older open response cannot confirm empty merged checks or labels"
+expect "pending true" "leaving the retained list starts a fresh read"
+expect "reopened Reopened true true" "an outside PR that reopened is visible without a queue card"
 expect "closed true true" "a retained closed card can gain checks after it closes"
-expect "merged true 1/1 0" "a merged card gets its checks only inside the view"
+expect "merged true 1/1 0" "a merged card supplies its own checks without a second lookup"
 expect "revisit 0 0 true" "after returning to a PR its earlier history and diff replies are ignored"
 expect "mention 800" "a reference GitHub identified as a PR opens in the board"
 

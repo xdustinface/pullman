@@ -41,7 +41,7 @@ function relatedSession(t) {
   return relatedRow("button", attrs, pvIcon(PR_TABS[1][2]), short, title, tone === "run" ? "ok" : tone, label, word);
 }
 
-function relatedArtifacts({ cards, numbers, files, logs }) {
+function relatedArtifacts({ cards, numbers, files }) {
   const rows = new Map();
   const add = (path, source) => {
     if (rows.has(path)) return;
@@ -58,7 +58,7 @@ function relatedArtifacts({ cards, numbers, files, logs }) {
     for (const { path } of attachedIn(t.prompt || "")) add(path, "Your upload");
   }
   for (const number of numbers) {
-    for (const c of logs?.get(number) || viewPull(number)?.check_list || []) {
+    for (const c of viewPull(number)?.check_list || []) {
       if (c.state !== "failed" || !safeHref(c.url)) continue;
       rows.set(c.url, extLink(c.url, 'class="relrow relfile rel-bad"',
         `${CHIP_FILE_SVG}<span>${esc(checkLabel(c))}<small>#${number} · Failed check log ↗</small></span>`));
@@ -109,29 +109,6 @@ async function refreshArtifacts() {
   finally { view.busy = false; view.next = performance.now() + 10000; }
 }
 
-// Only a task view needs separate reads for its retained merged cards. Ask serially
-// and keep the results with this task, leaving the open PR and queue untouched.
-async function refreshRelatedLogs(view) {
-  if (!view.pulls || FIXTURE || !feature("github") || document.hidden || view.readingLogs
-    || performance.now() < view.nextLogs) return;
-  view.readingLogs = true;
-  try {
-    for (const number of view.numbers) {
-      if (view !== RELATED) return;
-      if (prByNumber(number)?.state !== "MERGED") { view.logs.delete(number); continue; }
-      try {
-        const pull = await readPRDetail(number);
-        if (view !== RELATED) return;
-        if (pull.state === "MERGED") view.logs.set(number, pull.check_list);
-      } catch { /* Keep the previous logs until the next read. */ }
-    }
-    if (view === RELATED) drawRelated();
-  } finally {
-    view.readingLogs = false;
-    view.nextLogs = performance.now() + 30000;
-  }
-}
-
 function renderRelated(work, card) {
   if (work && !card) { RELATED = null; drawRelated(); return; }
   const pulls = work ? relatedPRs(card) : null;
@@ -143,13 +120,12 @@ function renderRelated(work, card) {
   const key = PRVIEW + "?" + query;
   if (RELATED?.key !== key) {
     const same = RELATED?.view === PRVIEW;
-    RELATED = { key, query, view: PRVIEW, closed: same ? RELATED.closed : new Set(), files: [], next: 0, logs: new Map(), nextLogs: 0 };
+    RELATED = { key, query, view: PRVIEW, closed: same ? RELATED.closed : new Set(), files: [], next: 0 };
     el("pv-related").scrollTop = 0;
   }
   Object.assign(RELATED, { pulls, cards, numbers });
   drawRelated();
   refreshArtifacts();
-  refreshRelatedLogs(RELATED);
 }
 
 el("pv-fold").addEventListener("click", () => {

@@ -512,8 +512,8 @@ class Board:
         panels["worktrees"] = wt_panel
 
         pulls, gh_panel = self._github_panel(gh_entry, worktrees, now)
-        pulls.extend(self._session_held_pulls(pulls, blocking=blocking))
         pulls.extend(self._merged_pulls(pulls, blocking=blocking))
+        pulls.extend(self._session_held_pulls(pulls, blocking=blocking))
         pulls.sort(key=lambda p: -p.number)
         open_pulls = [p for p in pulls if p.state == "OPEN"]
         panels["github"] = gh_panel
@@ -1098,7 +1098,7 @@ class Board:
         """
         if self.github is None:
             return []
-        open_numbers = {str(p.number) for p in pulls}
+        listed_numbers = {str(p.number) for p in pulls}
         out: list = []
         seen: set[str] = set()
         for sess in self._sessions_live():
@@ -1107,7 +1107,7 @@ class Board:
             # they are excluded by kind rather than by the shape of the id.
             if sess.kind == sessions.WORK_KIND:
                 continue
-            if not number or not number.isdigit() or number in open_numbers or number in seen:
+            if not number or not number.isdigit() or number in listed_numbers or number in seen:
                 continue
             seen.add(number)
             # In the background, so a restart with many merged cards does not hold the first poll.
@@ -1116,7 +1116,7 @@ class Board:
             entry = self.cache.get(
                 f"held-pr-{number}",
                 self.cfg.github.cache_seconds,
-                lambda number=number: self._held_pull(number),
+                lambda number=number: self.github.view(number),
                 background=True,
                 blocking=blocking,
             )
@@ -1164,13 +1164,6 @@ class Board:
         """Whether the last list of merged pull requests holds `number`, removed or not."""
         entry = self.cache.peek("merged")
         return str(number) in {str(raw.get("number")) for raw in (entry and entry.value) or []}
-
-    def _held_pull(self, number: str) -> dict:
-        """Returns a session-held pull request's fields, or raises so the next poll asks again."""
-        raw = self.github.lookup(number)
-        if not raw:
-            raise RuntimeError(f"gh could not read #{number}")
-        return raw
 
     def _state_view(self) -> dict:
         """Returns where the durable state lives and whether it is empty."""

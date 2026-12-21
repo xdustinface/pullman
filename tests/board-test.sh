@@ -6872,15 +6872,17 @@ if "8" in asked:
 if "9" not in asked:
     bad.append("a failed read was not asked again")
 
-# A merged answer is final. An open one is asked again after the TTL, since it can still merge.
+# A retained card refreshes after the TTL, since checks can still report.
 answers.update({"8": "MERGED", "9": "CLOSED"})
 deadline = time.monotonic() + 5
 while time.monotonic() < deadline and held() != [7, 8, 9]:
     time.sleep(0.05)
 if held() != [7, 8, 9]:
     bad.append(f"a pull merged after its first read never got its card: {held()}")
-if "7" in asked:
-    bad.append("a merged pull was read again")
+answers["9"] = "OPEN"
+board.cache.expire("held-pr-9")
+if 9 in [p.number for p in board._session_held_pulls([], blocking=True)]:
+    bad.append("a reopened PR stayed on the board as closed")
 
 # `--dump-state` has no later poll, so it waits for the answer.
 answers["10"] = "MERGED"
@@ -6907,7 +6909,7 @@ if bad:
 print("ok")
 PY
     ) && [ "$(echo "$OUT" | tail -1)" = "ok" ]; then
-    pass "a merged pull request's card is read off the poll, all at once, and once"
+    pass "a merged pull request's card is read off the poll and refreshed after its TTL"
 else
     fail "held pulls: $(echo "$OUT" | grep -v '^ok$' | head -3 | tr '\n' ' ')"
 fi

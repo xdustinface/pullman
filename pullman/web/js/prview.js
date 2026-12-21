@@ -675,12 +675,6 @@ const viewDetail = number => PR_DETAIL?.number === String(number) && String(PRVI
 const finishedPull = pr => pr?.state === "MERGED" || pr?.state === "CLOSED";
 function viewPull(number) {
   const listed = prByNumber(number), detail = viewDetail(number)?.pull;
-  // The merged list omits checks. Keep its local session and worktree information.
-  if (finishedPull(listed) && detail?.state === listed.state)
-    return { ...listed, title: detail.title, branch: detail.branch, base: detail.base,
-      base_sha: detail.base_sha, head_sha: detail.head_sha, remote_head: detail.remote_head,
-      additions: detail.additions, deletions: detail.deletions, author: detail.author,
-      check_list: detail.check_list, labels: detail.labels };
   if (listed?.extra_checks?.length)
     return { ...listed, check_list: [...listed.check_list, ...listed.extra_checks] };
   return listed || detail || null;
@@ -689,7 +683,7 @@ function viewPending() {
   const detail = viewDetail(PRVIEW);
   return detail ? detail.busy && !detail.pull : pullsPending();
 }
-// Finished cards can omit these fields or keep an old copy after closing.
+// A failed read cannot confirm an empty list.
 function viewFieldsMissing() {
   const detail = viewDetail(PRVIEW);
   if (detail) return !detail.pull || !!detail.error;
@@ -709,20 +703,16 @@ async function readPRDetail(number) {
 async function refreshPRDetail() {
   const number = String(PRVIEW);
   const listed = prByNumber(number);
-  if ((listed && !finishedPull(listed)) || (FIXTURE && !FIXTURE_STATE?.pr_detail?.[number])
+  if (listed || (FIXTURE && !FIXTURE_STATE?.pr_detail?.[number])
     || !feature("github") || !/^\d+$/.test(number)) {
     PR_DETAIL = null;
     return;
   }
-  const previous = viewDetail(number);
-  const held = previous?.listedState === listed?.state ? previous : null;
+  const held = viewDetail(number);
   if (held?.busy || (held && Date.now() < held.next)) return;
-  const entry = PR_DETAIL = { number, listedState: listed?.state, busy: true, pull: held?.pull };
+  const entry = PR_DETAIL = { number, busy: true, pull: held?.pull };
   try {
-    const pull = await readPRDetail(number);
-    if (listed && pull.state !== listed.state)
-      throw new Error("GitHub returned a different pull request state. Retrying shortly.");
-    entry.pull = pull;
+    entry.pull = await readPRDetail(number);
   } catch (err) {
     entry.error = `Could not read pull request #${number}: ${err.message || err}`;
   }
