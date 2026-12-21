@@ -81,12 +81,20 @@ def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = Fals
         return False
     # A transcript can still end in a limit error after another picker opens.
     # Options can wrap. Stop at this menu's first option or a previous footer.
-    for row in reversed(rows[:footer]):
-        if CLAUDE_MENU_FOOTER.fullmatch(row):
+    for i in reversed(range(footer)):
+        if CLAUDE_MENU_FOOTER.fullmatch(rows[i]):
             break
-        option = row.removeprefix(CARET).lstrip()
+        option = rows[i].removeprefix(CARET).lstrip().lower()
         if option.startswith("1. "):
-            return option.lower() != "1. stop and wait for limit to reset"
+            # A narrow pane can hide the heading. Require the full reset phrase then.
+            if option.startswith("1. stop and wait for limit to reset"):
+                return False
+            return not (
+                i > 0
+                and rows[i - 1].lower() == "what do you want to do?"
+                and option.startswith("1. stop and wait ")
+                and "limit" in option
+            )
     return True
 
 
