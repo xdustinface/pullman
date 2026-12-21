@@ -319,6 +319,22 @@ for route in ("detail", "commits", "commit"):
 print("shared failure", seen())
 board.forget_snapshot()
 print("isolation", board.snapshot(blocking=True)["pulls"] == [], board.pull("42"))
+# The same recorded range also applies to a retained card and a listed open PR.
+board.github.merged = lambda since: [raw]
+board.cache.expire("merged")
+board.snapshot(blocking=True)
+print("retained", board.pull("42")["state"], ask("commits", "42")[1]["commits"][0]["sha"] == head,
+      ask("commit", "42")[0])
+missing = "a" * 40
+board.github.read = lambda: {"repo": "o/r", "pulls": [dict(raw, state="OPEN", baseRefOid=missing)]}
+board.cache.expire("github")
+board.snapshot(blocking=True)
+compared = []
+board.github.merge_base = lambda a, b: compared.append((a, b)) or base
+listed = board.pull("42")
+print("filtered", listed["check_list"], listed["extra_checks"][0]["name"])
+print("unfetched", ask("commits", "42")[1]["commits"][0]["sha"] == head,
+      ask("commit", "42")[0], compared == [(missing, head)])
 httpd.shutdown()
 httpd.server_close()
 board.close()
@@ -341,6 +357,9 @@ for route in detail commits commit; do
 done
 expect "shared failure ['42', '123456789']" "the routes reuse the failed lookup as well"
 expect "isolation True None" "the real queue stays empty after the detail lookup"
+expect "retained MERGED True 200" "a retained card reads the same history and diff after pruning"
+expect "filtered [] lint" "the view can show a job omitted from the queue"
+expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits"
 expect "disabled 404" "the detail route requires GitHub"
 
 have node "the PR view cannot be driven" || finish
@@ -398,6 +417,8 @@ const checks = () => el("pv-checks-list").innerHTML;
   details.shift()({ ok: false, status: 502, json: async () => ({ error: "unavailable" }) });
   await settle();
   console.log("failed", checks().includes("unavailable"), !checks().includes("No checks"), !checks().includes("lint"));
+  showPRTab("files");
+  console.log("independent", reads.some(url => url.startsWith("/api/pr-files?number=1647")), !el("pv-files").innerHTML.includes("unavailable"));
   openViewForHash("pr=001648/checks");
   console.log("hash", PRVIEW, PR_TAB);
   details.shift()(json({ pull: { ...pr, number: 1648, check_list: [] } }));
@@ -406,6 +427,10 @@ const checks = () => el("pv-checks-list").innerHTML;
   STATE.pulls.push({ ...pr, number: 1648, title: "Listed" });
   renderPRView();
   console.log("listed", el("pv-title").textContent, checks().includes("lint"), details.length);
+  STATE.pulls.at(-1).base = "release";
+  renderPRView();
+  await settle();
+  console.log("retargeted", reads.includes("/api/pr-files?number=1648&fresh=1"));
   const merged = { ...pr, number: 1648, state: "MERGED", labels: [], check_list: [] };
   STATE.pulls = [merged];
   resetCommits();
@@ -421,17 +446,33 @@ const checks = () => el("pv-checks-list").innerHTML;
   const beforeRetry = Date.now();
   Date.now = () => beforeRetry + 31000;
   renderPRView();
-  details.shift()(json({ pull: { ...merged, check_list: pr.check_list } }));
+  details.shift()(json({ pull: { ...merged, title: "After merge", check_list: pr.check_list } }));
   await settle();
   holdHistory = false;
   finishHistory(json({ commits: [], limit: 100 }));
   await settle();
+  console.log("retitled", el("pv-title").textContent);
   console.log("merged", checks().includes("lint"), el("pv-count-checks").textContent, merged.check_list.length);
   STATE.pulls = [{ ...merged, state: "CLOSED" }];
   renderPRView();
   details.shift()(json({ pull: { ...merged, state: "CLOSED", check_list: pr.check_list } }));
   await settle();
   console.log("closed", checks().includes("lint"), labels().includes("None yet"));
+  const pendingHistory = [], pendingFiles = [], normalFetch = fetch;
+  fetch = url => {
+    if (url.startsWith("/api/pr-commits?number=1700")) return new Promise(done => pendingHistory.push(done));
+    if (url.startsWith("/api/pr-files?number=1700")) return new Promise(done => pendingFiles.push(done));
+    return normalFetch(url);
+  };
+  STATE.pulls = [1700, 1701].map(number => ({ ...pr, number }));
+  for (const n of [1700, 1701, 1700]) openViewForHash("pr=" + n + "/checks");
+  pendingHistory[1](json({ commits: [], limit: 100 }));
+  pendingFiles[1](json({ files: [], head: "abc" }));
+  await settle();
+  pendingHistory[0](json({ commits: null, limit: 100 }));
+  pendingFiles[0]({ ok: false, status: 502, json: async () => ({ error: "old response" }) });
+  await settle();
+  console.log("revisit", el("pv-count-commits").textContent, el("pv-count-files").textContent, !PR_FILES.error);
   openPRView = n => console.log("mention", n);
   knowRef("acme/rocket#800", "open");
   openMention({ target: { closest: () => ({ dataset: { ref: "acme/rocket#800", mention: "800" } }) }, preventDefault() {} });
@@ -439,6 +480,9 @@ const checks = () => el("pv-checks-list").innerHTML;
 JS
 )
 expect "preview 1645 files" "the preview opens Files changed through the page click handler"
+expect "independent true true" "Files changed can load when the detail request fails"
+expect "retargeted true" "a new target refreshes the diff at the same head"
+expect "retitled After merge" "a retained card shows its refreshed title"
 expect "hash 1648 checks" "a saved Checks link opens the canonical pull request"
 expect "review 0 true" "a PR awaiting review has a stack and needs no extra read"
 expect "child true false" "a review request joins and leaves the open stack as it retargets"
@@ -452,6 +496,7 @@ expect "pending true" "a merged summary does not confirm empty labels"
 expect "mismatch true true" "an older open response cannot confirm empty merged checks or labels"
 expect "closed true true" "a retained closed card can gain checks after it closes"
 expect "merged true 1/1 0" "a merged card gets its checks only inside the view"
+expect "revisit 0 0 true" "after returning to a PR its earlier history and diff replies are ignored"
 expect "mention 800" "a reference GitHub identified as a PR opens in the board"
 
 echo
