@@ -2150,6 +2150,8 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     const queuedPrompt = agent === "codex" ? "/check" : prompt;
     if (agent !== "antigravity") {
       const suffix = "réviser\u0085notes";
+      check(agent + " preserves a trailing byte order mark before checking translation",
+        !upnextFits({ at: 1001, prompt: { text: skill } }, { sent_at: 1000, prompt: queuedPrompt + "\ufeff" }));
       check(agent + " matches a translated Unicode skill in older sent records",
         upnextFits({ at: 1001, prompt: { text: AGENT_VIEW.spec.sigil + suffix } },
           { sent_at: 1000, prompt: (agent === "claude" ? "$" : "/") + suffix }));

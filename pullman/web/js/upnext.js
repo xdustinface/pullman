@@ -50,15 +50,15 @@ async function upnextLoad() {
   } finally {
     UPNEXT_LOADING = false;
   }
-  if (UPNEXT_AGAIN) { UPNEXT_AGAIN = false; return upnextLoad(); }
   upnextRefresh();
+  if (UPNEXT_AGAIN) { UPNEXT_AGAIN = false; return upnextLoad(); }
 }
 
 /* The transcript may already have drawn before the sent list arrived. */
 function upnextRefresh() {
   if (!upnextShown()) return;
   const data = upnextData();
-  const sent = data ? JSON.stringify(data.sent) : "";
+  const sent = data ? JSON.stringify(data.sent.map(i => [i.id, i.sent_at, i.turn, i.message])) : "";
   if (sent !== AGENT_VIEW.upSentSnapshot) {
     AGENT_VIEW.upSentSnapshot = sent;
     agentRender(true);
@@ -76,16 +76,25 @@ function upnextLeft(data, v) {
   return Math.max(0, Math.ceil(data.sends_at - Date.now() / 1000));
 }
 
-/* A fresh send identifies its turn or echoed message. Older logs have only words and time. */
+/* Match Python str.strip(), which preserves a leading or trailing byte order mark. */
+function upnextStrip(text) {
+  const space = /[\p{White_Space}\x1c-\x1f]/u;
+  let start = 0, end = text.length;
+  while (start < end && space.test(text[start])) start++;
+  while (end > start && space.test(text[end - 1])) end--;
+  return text.slice(start, end);
+}
+
+/* Terminal sends and older records without an ID have only words and time. */
 function upnextFits(t, item) {
   if (item.turn) return t.id === item.turn;
   if (item.message) return t.prompt?.id === item.message;
   if (!t.prompt || t.at < (item.sent_at || 0) - 5) return false;
-  const actual = String(t.prompt.text || "").trim(), queued = String(item.prompt || "").trim();
-  if (actual === queued) return true;
+  const actual = upnextStrip(String(t.prompt.text || "")), queued = String(item.prompt || "");
+  if (actual === upnextStrip(queued)) return true;
   // A driver can translate the leading skill sigil before echoing it (agents.skill_call).
   return AGENT_VIEW.agent !== "antigravity" && /^[/$][\p{L}\p{N}][\p{L}\p{N}_:-]*(?=[\p{White_Space}\x1c-\x1f]|$)/u.test(queued)
-    && actual === AGENT_VIEW.spec.sigil + queued.slice(1);
+    && actual === upnextStrip(AGENT_VIEW.spec.sigil + queued.slice(1));
 }
 
 /* The Sent link and transcript label must choose the same turn. */
