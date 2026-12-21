@@ -892,14 +892,16 @@ opened = home / "opened"
 
 def launches(count):
     # The page can appear before its opener runs. Wait for complete records only.
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
+    def records():
         text = opened.read_text() if opened.exists() else ""
         if text.endswith("\n") and text.count("\n") >= count:
             return [json.loads(line) for line in text.splitlines()]
-        time.sleep(0.05)
-    host.stop()
-    raise SystemExit(f"browser launch {count} timed out, recorded {text!r}")
+
+    try:
+        return until(records, f"browser launch {count}")
+    except (SystemExit, OSError, ValueError):
+        host.stop()
+        raise
 
 
 def finish(error):
