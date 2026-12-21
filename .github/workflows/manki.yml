@@ -32,4 +32,4 @@ jobs:
       - name: Manki Review
         uses: manki-review/manki@7f5a50f8038b0336b21aa94e7a2d0764833914c7 # v7.10.2
         with:
-          openai_oauth_token: ${{ secrets.MANKI_OPENAI_OAUTH_TOKEN }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

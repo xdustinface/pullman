@@ -7,15 +7,15 @@ exclude_paths:
   - "pullman/web/vendor/**"
 
 models:
-  planner: gpt-6.2-sol
-  judge: gpt-6.2-sol
-  dedup: gpt-6.2-sol
+  planner: claude-sonnet-5-5
+  judge: claude-opus-5-5
+  dedup: claude-sonnet-5-5
 
 review:
   groups:
-    trivial: [gpt-6.2-sol]
-    solo: [gpt-6.2-sol]
-    full: [gpt-6.2-sol]
+    trivial: [claude-sonnet-5-5]
+    solo: [claude-sonnet-5-5]
+    full: [claude-sonnet-5-5, claude-opus-5-5]
 
 instructions: |
   Pullman is a local ops board for agent-driven work on a GitHub repo: a
