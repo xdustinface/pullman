@@ -680,7 +680,7 @@ function viewPull(number) {
 }
 function viewPending() {
   const detail = viewDetail(PRVIEW);
-  return detail ? detail.busy && !detail.pull : pullsPending();
+  return detail ? detail.busy && !detail.pull && !detail.error : pullsPending();
 }
 // A failed read cannot confirm an empty list.
 function viewFieldsMissing() {
@@ -709,16 +709,17 @@ async function refreshPRDetail() {
   }
   const held = viewDetail(number);
   if (held?.busy || (held && Date.now() < held.next)) return;
-  const entry = PR_DETAIL = { number, busy: true, pull: held?.pull };
+  const entry = PR_DETAIL = { number, busy: true, pull: held?.pull, error: held?.error };
   try {
     entry.pull = await readPRDetail(number);
+    entry.error = null;
   } catch (err) {
     entry.error = `Could not read pull request #${number}: ${err.message || err}`;
   }
   entry.busy = false;
   entry.next = Date.now() + 30000;
   if (viewDetail(number) !== entry) return;
-  if (held?.pull && !held.error && !entry.error && JSON.stringify(held.pull) === JSON.stringify(entry.pull)) return;
+  if (held && held.error === entry.error && JSON.stringify(held.pull) === JSON.stringify(entry.pull)) return;
   renderPRView();
 }
 

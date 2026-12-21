@@ -179,11 +179,11 @@ const commit = (sha, over = {}) => ({ sha, subject: `fix: ${sha[0]}`, body: "", 
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
 const urls = [];
 let commits = [commit(A), commit(B), commit(C)];
-let listDown = false, listError = "", filesDown = false, held = null, timeline = [{ kind: "commit", sha: A, subject: "", author: "octo", checks: "failed", at: 1 }];
+let listStatus = 502, listDown = false, listError = "", filesDown = false, held = null, timeline = [{ kind: "commit", sha: A, subject: "", author: "octo", checks: "failed", at: 1 }];
 fetch = async url => {
   urls.push(url);
   const json = body => ({ ok: true, status: 200, json: async () => body });
-  if (url.startsWith("/api/pr-commits?")) return listDown ? { ok: false, status: 502, json: async () => (listError ? { error: listError } : {}) } : json({ commits, limit: 100 });
+  if (url.startsWith("/api/pr-commits?")) return listDown ? { ok: false, status: listStatus, json: async () => (listError ? { error: listError } : {}) } : json({ commits, limit: 100 });
   if (url.startsWith("/api/pr-commit?")) {
     if (held) await held;
     return filesDown ? { ok: false, status: 404, json: async () => ({ error: "that commit is not one of this pull request's" }) }
@@ -281,6 +281,15 @@ const pane = () => text(el("pv-commits").innerHTML);
   renderPRView();
   await settle();
   console.log("board's reason", pane());
+  listStatus = 413;
+  listError = "history too large";
+  resetCommits();
+  before = urls.length;
+  renderPRView();
+  await settle();
+  renderPRView();
+  await settle();
+  console.log("oversize", pane(), urls.slice(before).filter(u => u.startsWith("/api/pr-commits?")).length);
   // A poll that changes nothing writes nothing, not even the wait block again.
   let written = 0;
   const real = Object.getOwnPropertyDescriptor(el("pv-commits"), "innerHTML");
@@ -342,6 +351,7 @@ expect "board's reason git did not answer" "in the board's own words when it gav
 expect "waits 1" "a redraw while the commits are still being read leaves the wait block alone"
 expect 'none This branch'"'"'s commits are not in this repository yet. ""' "a head this repository lacks is said, and not counted"
 expect 'none No commits on this branch beyond release. "0"' "a branch without commits of its own says so"
+expect "oversize history too large 1" "a rejected history range is not retried on the next poll"
 expect "fetched 1" "missing commits are read again after a fetch without reopening the view"
 expect "capped 100+ true" "a list cut at the limit says so in the pill and under the list"
 expect "other true 0 null" "another pull request starts from nothing"

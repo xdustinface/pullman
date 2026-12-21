@@ -47,18 +47,23 @@ async function refreshCommits(pr) {
   // The list read before stays up while the next one is read.
   const request = PR_COMMITS = { ...(PR_COMMITS && PR_COMMITS.number === number ? PR_COMMITS : {}), key, number, retryAt: Infinity, error: null };
   drawCommits();
-  let body;
+  let body, tooLarge = false;
   try {
     if (FIXTURE) body = { commits: ((FIXTURE_STATE && FIXTURE_STATE.pr_commits) || {})[number] || null, limit: 100 };
     else {
       const res = await fetchWithin(`${API}pr-commits?number=${encodeURIComponent(number)}`, { cache: "no-store" }, PR_FILES_TIMEOUT_MS);
       body = await res.json().catch(() => ({}));
+      tooLarge = res.status === 413;
       if (!res.ok) throw new Error(body.error || `the commits could not be read (${res.status})`);
     }
   } catch (err) {
-    // A null key makes the next poll ask again.
     if (PR_COMMITS !== request) return;
-    PR_COMMITS = { ...PR_COMMITS, key: null, error: String(err.message || err) };
+    // Repeating this exact range cannot make it smaller. Drop any previous range.
+    if (tooLarge) {
+      PR_COMMITS = { key, number, error: String(err.message || err) };
+      PR_COMMIT_COUNT = null;
+      renderPRTabs(viewPull(number));
+    } else PR_COMMITS = { ...request, key: null, error: String(err.message || err) };
     drawCommits();
     return;
   }
