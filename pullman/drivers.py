@@ -146,7 +146,11 @@ class Followed:
                 self._clear()
             elif kind == "tasks":
                 self.tasks = bool(event.get("tasks"))
-                self.task_items = {t.get("item") for t in event.get("tasks") or []}
+                # Keep the same stop target when the tool call arrives in a later event.
+                self.task_items = {
+                    f"task:{t['task_id']}" if t.get("task_id") else t.get("item")
+                    for t in event.get("tasks") or []
+                }
             elif kind == "tool.start" and not event.get("backfill"):
                 self.timer = self.timer or event.get("title") in TIMER_TOOLS
         return self
@@ -527,7 +531,7 @@ class Drivers:
             return bool(followed.turn) and not followed.end
 
     def pause_facts(self, session: str):
-        """The last turn and the tool calls whose background work still runs."""
+        """The last turn and stop targets for running background work."""
         with self._changed:
             f = self._follow(session)
             items = f.task_items | {f.workflow_items[key] for key in f.runs}

@@ -204,6 +204,18 @@ try:
     drivers = Drivers()
     log = EventLog(log_path(name))
     log.append(name,"turn.start",{"turn":"a"})
+    from pullman.claude_driver import ClaudeSession
+    from unittest.mock import Mock
+    agent = ClaudeSession.__new__(ClaudeSession)
+    agent._runs, agent._task_items = {}, {}
+    agent._listed = [{"task_id":"bg"}]
+    agent._control = Mock()
+    log.append(name,"tasks",{"tasks":[{"item":None,"task_id":"bg"}]})
+    target, = drivers.pause_facts(name)[2]
+    agent.stop_task(target)
+    agent._control.assert_called_once_with({"subtype":"stop_task","task_id":"bg"})
+    log.append(name,"tasks",{"tasks":[{"item":"i","task_id":"bg"}]})
+    assert drivers.pause_facts(name)[2] == {target}
     log.append(name,"tasks",{"tasks":[{"item":"i"}]})
     log.append(name,"workflow",{"status":"running","run":"r","item":"w"})
     assert drivers.pause_facts(name) == ("a","",{"i","w"})

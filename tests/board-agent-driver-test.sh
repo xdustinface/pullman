@@ -970,7 +970,7 @@ driver.open(WORK)
 driver.send("Run it in the background.")
 wait_for(driver, "the turn the task started", lambda e: e["type"] == "turn.end" and len(of(driver, "turn.end")) == 2)
 call = next(e["item"] for e in of(driver, "tool.start") if e["kind"] == "command")
-want = {"item": call, "kind": "command", "title": "Sleep 4 seconds then echo done", "started": 1797156775.859}
+want = {"item": call, "task_id": "bw3nbuh7f", "kind": "command", "title": "Sleep 4 seconds then echo done", "started": 1797156775.859}
 # Claude lists the task before it says which call started it.
 listed = [e["tasks"] for e in of(driver, "tasks")]
 if listed != [[{**want, "item": None}], [want], []]:
