@@ -118,7 +118,8 @@ class Controller:
                 phase = "pausing"
         elif phase != "running":
             phase = "resuming"
-        overdue = time.monotonic() - self.started >= 20
+        # Until the worker enters the reported phase, `started` belongs to the previous one.
+        overdue = phase == self.phase and time.monotonic() - self.started >= 20
         saved = self.saved
         manual = bool(phase == "resuming" and overdue and saved and saved["turns"])
         return {
@@ -157,8 +158,9 @@ class Controller:
 
     def pause(self):
         if self.phase in ("running", "resuming"):
-            self.phase = "pausing"
+            # Set before `phase`, so `report` never pairs the new phase with the old time.
             self.started = time.monotonic()
+            self.phase = "pausing"
             self.sent.clear()
             self.manual.clear()
         master = self.master.exists()
@@ -227,9 +229,9 @@ class Controller:
 
     def resume(self):
         if self.phase != "resuming":
+            self.started = time.monotonic()
             self.phase = "resuming"
             self.stopping.clear()
-            self.started = time.monotonic()
         pending = []
         self.terminals(pending, resume=True)
         drivers = self.server.drivers

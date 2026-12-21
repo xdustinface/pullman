@@ -81,8 +81,10 @@ with patch.object(pause.backends, "current") as engine:
     engine.return_value.live.return_value = []
     one = make("one", {"agent":a,"question":b})
     two = make("two", {})
+    one.started -= 30
     one.set("repo", True)
     assert one.report()["phase"] == "pausing" and not two.blocked()
+    assert not one.report()["delayed"]
     one.tick()
     one.tick()
     assert a.calls == ["interrupt"] and not b.calls
@@ -124,7 +126,17 @@ with patch.object(pause.backends, "current") as engine:
     one.tick()
     a.status, a.end = "idle", "interrupted"
     one.tick()
+    one.started -= 30
     one.set("repo",False)
+    fresh = one.report()
+    assert one.saved["turns"] and fresh["phase"] == "resuming"
+    assert not fresh["manual"] and not fresh["delayed"]
+    try:
+        one.finish_manually()
+    except ActionError as exc:
+        assert exc.status == 409
+    else:
+        raise AssertionError("manual recovery accepted before the resume started")
     one.tick()
     one.started -= 30
     assert one.report()["manual"] and one.blocked()
