@@ -158,7 +158,7 @@ const restEffort = (id, rest) => drawStartEffort(id, restModel(rest), rest.picks
 /* Takes a picked model, and drops a picked effort level it lacks. Returns whether another agent
    runs it, whose modes differ. */
 function restPickModel(rest, id) {
-  const before = modelAgent(rest.picks.model);
+  const before = rest.agent;
   if (id) rest.picks.model = id; else delete rest.picks.model;
   rest.agent = modelAgent(id);
   const level = rest.picks.effort;
@@ -171,6 +171,34 @@ function restPickModel(rest, id) {
   return true;
 }
 
+/* The board default can change under a mounted starter. Leave live and saved
+   conversations with their own agent, and keep the composer and its draft in place. */
+function refreshStarterAgents() {
+  el("start-model")?.refreshAgent?.();
+  const v = AGENT_VIEW;
+  const rest = v?.rest;
+  if (!rest || rest.age != null || rest.starting || rest.picks.model) return;
+  if (restPickModel(rest, "")) restChangeAgent(v); else agentRenderEffort(v);
+}
+
+const firstMessageHint = spec => `Your first message to ${spec.name}. ${spec.sigil} for a skill.`;
+
+function restChangeAgent(v) {
+  v.agent = v.rest.agent;
+  const spec = AGENT_SPECS[v.agent];
+  v.spec = spec;
+  v.mode = spec.modeValue(v.rest.modes[v.agent]);
+  v.inForce.mode = v.mode;
+  const logo = el("agv-model").previousElementSibling;
+  if (logo) logo.outerHTML = providerLogo(v.agent, spec.name);
+  el("agv-mode-chip").title = spec.modeTitle;
+  el("agv-mode").innerHTML = agentModeOptions(spec);
+  el("agv-mode").value = v.mode;
+  el("agv-in").placeholder = firstMessageHint(spec);
+  agentRenderSkills();
+  agentRender();
+}
+
 /* Shows where a session that never ran starts: the agent view with nothing in it yet, or
    the start card where Settings chose the terminal. */
 function showStart(host, rest) {
@@ -181,7 +209,7 @@ function showStart(host, rest) {
   mountAgentView(host, { session: `${sessionNames().pr_prefix}${rest.pr}`, agent: rest.agent, model: "",
     mode: rest.picks.mode || rest.modes[rest.agent], models: [], rest });
   el("agv-model").innerHTML = restModels(rest);
-  el("agv-in").placeholder = `Your first message to ${spec.name}. ${spec.sigil} for a skill.`;
+  el("agv-in").placeholder = firstMessageHint(spec);
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +252,7 @@ function restAct(act, data, v) {
     }
     agentRenderEffort(v);
   } else if (act === "model") {
-    if (restPickModel(rest, data.value)) showStart(v.host, rest); else agentRenderEffort(v);
+    if (restPickModel(rest, data.value)) restChangeAgent(v); else agentRenderEffort(v);
   } else if (act === "effort") {
     v.effort = rest.picks.effort = data.value;
   } else if (act === "mode") {
@@ -249,6 +277,7 @@ async function restStart(v, text) {
   v.m = agentFold(v.events);
   el("agv-in").value = text;
   agentKeepDraft();
+  refreshStarterAgents();
   agentRender();
   agentFitComposer();
 }
@@ -305,7 +334,7 @@ function startCard(host, rest) {
     drawSkills();
   };
   const drawModes = () => {
-    el("start-mode").innerHTML = spec().modes.map(([id, label]) => `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+    el("start-mode").innerHTML = agentModeOptions(spec());
     el("start-mode").value = spec().modeValue(rest.picks.mode || rest.modes[rest.agent]);
   };
   const setCmd = (name, text) => { cmd = name; box.value = text; draw(); box.focus(); };
@@ -316,7 +345,7 @@ function startCard(host, rest) {
     const text = `${cmd ? `${spec().sigil}${cmd} ` : ""}${box.value}`.trim();
     if (await prAction(rest.action, "", true, restPicks(rest, text))) return;
     rest.starting = false;
-    if (box.isConnected) draw();
+    if (box.isConnected) { model.refreshAgent(); draw(); }
   };
   box.addEventListener("input", () => {
     at = 0;
@@ -341,7 +370,14 @@ function startCard(host, rest) {
     if (row) setCmd(row.dataset.startCmd, "");
   });
   el("start-cmd-x").addEventListener("click", () => setCmd("", box.value));
-  el("start-model").addEventListener("change", ev => { if (restPickModel(rest, ev.target.value)) drawModes(); draw(); });
+  const model = el("start-model");
+  const pickModel = id => {
+    if (!restPickModel(rest, id)) { restEffort("start-effort", rest); return; }
+    drawModes();
+    draw();
+  };
+  model.addEventListener("change", ev => pickModel(ev.target.value));
+  model.refreshAgent = () => { if (!rest.starting && !rest.picks.model) pickModel(""); };
   el("start-effort").addEventListener("change", ev => { rest.picks.effort = ev.target.value; });
   el("start-mode").addEventListener("change", ev => { rest.picks.mode = spec().modeOf(ev.target.value); });
   if (rest.anew) el("start-back").addEventListener("click", showNoSession);

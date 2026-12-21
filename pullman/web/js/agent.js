@@ -1535,6 +1535,9 @@ function agentKeepDraft() {
   try { localStorage.setItem(AGENT_DRAFT_KEY, JSON.stringify(kept)); } catch (e) {}
 }
 
+const agentModeOptions = spec => spec.modes.map(([id, label]) =>
+  `<option value="${esc(id)}">${esc(label)}</option>`).join("");
+
 /* Mounts the view in `host` for one session. `opts` carries `session`, `agent`
    (`claude` or `codex`), `model`, `effort`, `mode`, the `models` it offers, and the `events`
    logged so far. `rest` is set while no agent runs the session, see `notrunning.js`. */
@@ -1567,8 +1570,7 @@ function mountAgentView(host, opts) {
           <label class="composechip" title="${opts.agent === "antigravity" ? "Gemini 4 Neon" : "Model, from the next turn"}">${providerLogo(opts.agent, spec.name)}<select id="agv-model"${opts.agent === "antigravity" ? " disabled" : ""} aria-label="Model">${AGENT_VIEW.models.map(([v, l]) =>
             `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
           <label class="composechip" id="agv-effort-chip" title="Effort, from the next turn: how long the model thinks before it answers" hidden>${GAUGE_SVG}<select id="agv-effort" aria-label="Effort"></select></label>
-          <label class="composechip"${spec.modes.length ? "" : " hidden"} title="${esc(spec.modeTitle)}">${SHIELD_SVG}<select id="agv-mode" aria-label="Permissions">${spec.modes.map(([v, l]) =>
-            `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></label>
+          <label class="composechip"${spec.modes.length ? "" : " hidden"} id="agv-mode-chip" title="${esc(spec.modeTitle)}">${SHIELD_SVG}<select id="agv-mode" aria-label="Permissions">${agentModeOptions(spec)}</select></label>
           <button class="attachbtn" data-agact="attach" title="Attach a file at the cursor" aria-label="Attach a file">${CLIP_SVG}</button>
           <div class="cpstate" id="agv-state"><div class="cpnote" id="agv-note"></div><span class="hint" id="agv-hint"></span><span class="agus" id="agv-usage"></span></div>
           <span class="cpacts" id="agv-acts"><button class="rbtn tiny" id="agv-bg" data-agact="background" hidden>Background ${agentKeycap(keyLabel("ctrl+b"))}</button>

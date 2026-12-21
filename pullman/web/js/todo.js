@@ -172,6 +172,7 @@ function renderModels(editModel = null) {
   renderTodoCategory();
   refreshModelLabels(el("agv-model"));
   refreshModelLabels(el("start-model"));
+  refreshStarterAgents();
   for (const pane of [ASK_TAB, QUICK_ASK]) {
     if (pane && refreshModelLabels(pane.select)) pane.drawList(pane.visibleQuestions);
   }
