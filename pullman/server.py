@@ -106,10 +106,12 @@ from .agent_driver import AgentError, LogTail, log_path
 from .commits import (
     HISTORY_LIMIT,
     SHA,
+    HistoryTimeout,
     HistoryTooLarge,
     branch_history,
     commit_files,
     has_commit,
+    history_budget,
     history_tip,
     project_name,
 )
@@ -488,7 +490,7 @@ def history_pull(board, number: str) -> dict | None:
                 raise RuntimeError("The common ancestor is missing from the local repository")
             return {**pull, "base_sha": common}
         return pull
-    except HistoryTooLarge:
+    except (HistoryTimeout, HistoryTooLarge):
         raise
     except DetailBusy as exc:
         raise ActionError(str(exc), HTTPStatus.SERVICE_UNAVAILABLE) from exc
@@ -647,6 +649,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         try:
             self._get_route(route, query)
+        except HistoryTimeout as exc:
+            self._error(HTTPStatus.GATEWAY_TIMEOUT, str(exc))
         except HistoryTooLarge as exc:
             self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc))
         except ActionError as exc:
@@ -680,7 +684,8 @@ class BoardHandler(BaseHTTPRequestHandler):
                 self._error(HTTPStatus.SERVICE_UNAVAILABLE, "Busy reading Git history. Try again.")
                 return
             try:
-                handler(self, query)
+                with history_budget():
+                    handler(self, query)
             finally:
                 self.server.history_slots.release()
         elif route.endswith(tuple(ASSET_TYPES)):

@@ -7,6 +7,9 @@ import re
 import secrets
 import subprocess
 import threading
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 from .providers.github import PATCH_MAX_CHARS, diff_path, unquote_path
@@ -42,6 +45,23 @@ _PLAIN = [
     "-M",
 ]
 _ADDRESS = re.compile(r" ?<[^<>\s@]+@[^<>\s]+>")
+
+
+# All Git commands in one request share this deadline, including merge counts.
+_HISTORY_DEADLINE: ContextVar[float | None] = ContextVar("history_deadline", default=None)
+
+
+class HistoryTimeout(TimeoutError):
+    """The whole request reached its Git time budget."""
+
+
+@contextmanager
+def history_budget(seconds: float = 45):
+    deadline = _HISTORY_DEADLINE.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _HISTORY_DEADLINE.reset(deadline)
 
 
 class HistoryTooLarge(RuntimeError):
@@ -329,6 +349,11 @@ def _read_patches(root, sha: str) -> bytes | None:
 
 def _read_git(root, args, limit: int, timeout: float) -> bytes | None:
     """Read at most one byte past the budget, so callers can distinguish overflow."""
+    deadline = _HISTORY_DEADLINE.get()
+    if deadline is not None:
+        timeout = min(timeout, deadline - time.monotonic())
+        if timeout <= 0:
+            raise HistoryTimeout("Git history took too long to read.")
     try:
         proc = subprocess.Popen(  # noqa: S603 - an argv list, never a shell
             ["git", "-C", str(root), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
@@ -343,7 +368,10 @@ def _read_git(root, args, limit: int, timeout: float) -> bytes | None:
             if len(out) > limit:
                 proc.kill()
                 return out
-            return out if proc.wait() == 0 else None
+            status = proc.wait()
+            if deadline is not None and time.monotonic() >= deadline:
+                raise HistoryTimeout("Git history took too long to read.")
+            return out if status == 0 else None
         finally:
             timer.cancel()
 
