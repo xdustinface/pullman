@@ -289,17 +289,23 @@ class Controller:
         if resume and not saved:
             return
         engine = backends.current()
+        recovering = {name for name, _ in saved.values()}
         roots = {
             s.name: engine.launched(s.name)[1]
             for s in engine.live()
-            if resume or not engine.exited(s.name)
+            if (not resume or s.name in recovering) and not engine.exited(s.name)
         }
-        if not roots and not saved:
+        if not roots:
             return
         rows = process_tree()
         for name, root in roots.items():
             if not root or root <= 1 or root not in rows:
-                pending.append(name)
+                # A session can end between listing it and taking the process snapshot.
+                if not resume or any(
+                    row["stopped"] and saved.get(str(pid)) == [name, row["start"]]
+                    for pid, row in rows.items()
+                ):
+                    pending.append(name)
                 continue
             children = subtree_pids(list(rows.values()), root)
             if os.getpid() in children:

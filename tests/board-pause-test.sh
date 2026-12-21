@@ -107,6 +107,22 @@ with patch.object(pause.backends, "current") as engine:
     one.finish_manually()
     one.tick()
     assert not one.blocked()
+    recovery = make("ended",{})
+    recovery.saved = {"terminals":{"30":["live","start"],"31":["ended","old"],"32":["gone","old"]}}
+    backend = engine.return_value
+    backend.live.return_value = [SimpleNamespace(name=n) for n in ("live","ended","gone","other")]
+    backend.exited.side_effect = lambda name: name == "ended"
+    backend.launched.side_effect = lambda name: (None,{"live":30,"gone":32}[name])
+    rows = {30:dict(pid=30,ppid=1,start="start",stopped=True,dead=False)}
+    with patch.object(pause,"process_tree",return_value=rows), patch.object(pause.os,"kill") as kill:
+        pending = []
+        recovery.terminals(pending,resume=True)
+        assert pending == ["live"]
+        kill.assert_called_once_with(30,pause.signal.SIGCONT)
+        rows[30]["stopped"] = False
+        pending = []
+        recovery.terminals(pending,resume=True)
+        assert not pending
     for scope,value in (("repo",1),("all","false"),("other",True)):
         try:
             one.set(scope,value)
