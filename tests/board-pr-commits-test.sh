@@ -300,6 +300,15 @@ const pane = () => text(el("pv-commits").innerHTML);
     await settle();
     console.log("none", pane(), JSON.stringify(el("pv-count-commits").textContent));
   }
+  commits = null;
+  resetCommits();
+  renderPRView();
+  await settle();
+  commits = [commit("a".repeat(40))];
+  PR_COMMITS.retryAt = 0;
+  renderPRView();
+  await settle();
+  console.log("fetched", el("pv-count-commits").textContent);
   // The newest hundred are all the board lists.
   commits = Array.from({ length: 100 }, (_, i) => commit(String(i).padStart(40, "0")));
   resetCommits();
@@ -332,6 +341,7 @@ expect "board's reason git did not answer" "in the board's own words when it gav
 expect "waits 1" "a redraw while the commits are still being read leaves the wait block alone"
 expect 'none This branch'"'"'s commits are not in this repository yet. ""' "a head this repository lacks is said, and not counted"
 expect 'none No commits on this branch beyond release. "0"' "a branch without commits of its own says so"
+expect "fetched 1" "missing commits are read again after a fetch without reopening the view"
 expect "capped 100+ true" "a list cut at the limit says so in the pill and under the list"
 expect "other true 0 null" "another pull request starts from nothing"
 

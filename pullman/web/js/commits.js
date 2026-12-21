@@ -35,17 +35,17 @@ function resetCommits() {
 }
 
 /* Reads the commits of `pr`, again only once a head or the base moves. Read while the tab
-   is hidden too, since the tab row shows their count. */
+   is hidden too, since the tab row shows their count. Retry when a fetch could supply missing objects. */
 async function refreshCommits(pr) {
   if (!pr) {
     if (!PR_COMMITS) drawCommits();
     return;
   }
   const number = String(pr.number);
-  const key = [number, (pr.local_head || {}).sha || "", (pr.remote_head || {}).sha || "", pr.base || ""].join(":");
-  if (PR_COMMITS && PR_COMMITS.key === key) return;
+  const key = [number, (pr.local_head || {}).sha || "", (pr.remote_head || {}).sha || "", pr.base || "", pr.base_sha || ""].join(":");
+  if (PR_COMMITS?.key === key && (PR_COMMITS.retryAt ?? Infinity) > Date.now()) return;
   // The list read before stays up while the next one is read.
-  PR_COMMITS = { ...(PR_COMMITS && PR_COMMITS.number === number ? PR_COMMITS : {}), key, number, error: null };
+  PR_COMMITS = { ...(PR_COMMITS && PR_COMMITS.number === number ? PR_COMMITS : {}), key, number, retryAt: Infinity, error: null };
   drawCommits();
   let body;
   try {
@@ -64,10 +64,11 @@ async function refreshCommits(pr) {
   // The reader may have moved to another pull request, or a head may have moved, meanwhile.
   if (!PR_COMMITS || PR_COMMITS.key !== key) return;
   PR_COMMITS = { key, number, commits: body.commits, limit: body.limit, error: null };
+  if (body.commits === null && !FIXTURE) PR_COMMITS.retryAt = Date.now() + 30000;
   if (String(PRVIEW) !== number) return;
   const n = body.commits ? body.commits.length : null;
   PR_COMMIT_COUNT = n == null ? null : n >= body.limit ? `${n}+` : n;
-  renderPRTabs(pr);
+  renderPRTabs(viewPull(number));
   drawCommits();
 }
 
