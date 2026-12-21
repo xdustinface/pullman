@@ -238,6 +238,13 @@ try:
             assert exc.status == 409
         else:
             raise AssertionError("paused request reported as a Claude reply")
+    from pullman.actions import categories
+    card = dict(id="one",prompt="test",title="",auto_title="",placed=False,category=None)
+    choices = [dict(id="x",name="Testing",note="")]
+    with patch.object(categories.settings,"categories",return_value=choices), \
+         patch.object(haiku,"installed",return_value=True):
+        categories._file([card])
+    assert (root / categories.DEFERRED).exists()
     assert build.poll() is not None
     assert workflow._gate_state(gate) == "stopped"
     def stream(handler, query):
@@ -252,8 +259,19 @@ try:
     with patch("pullman.workflow_poll.poll", side_effect=AssertionError):
         assert call("workflow") == {}
     assert not board.cache.get("network",0,lambda: 42).value
-    call(data={"scope":"all","paused":False})
-    wait("running")
+    filed = threading.Event()
+    with patch.object(categories.settings,"categories",return_value=choices), \
+         patch.object(categories.todos,"load",return_value=[dict(card,id="other"),card]), \
+         patch.object(categories.todos,"file_unsorted",side_effect=lambda *args: filed.set()) as store, \
+         patch.object(haiku,"installed",return_value=True), \
+         patch.object(haiku,"ask",return_value="1: Testing") as ask:
+        call(data={"scope":"all","paused":False})
+        wait("running")
+        assert filed.wait(3)
+        with categories._filing:
+            assert not (root / categories.DEFERRED).exists()
+        store.assert_called_once_with("one","x",categories.unsorted)
+        assert ask.call_count == 1
     assert board.cache.get("network",0,lambda: 42).value == 42
     name = sessions.session_name(2)
     drivers = Drivers()

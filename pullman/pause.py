@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from . import account_moves, backends, state, todos
-from .actions import titles
+from .actions import categories, titles
 from .actions.common import ActionError, stop_builds
 from .agent_driver import AgentError
 from .codex_driver import CodexDriver
@@ -281,6 +281,7 @@ class Controller:
         self.server.autosend.resume(queues)
         # Startup and individual title requests can both be skipped during a pause.
         titles.backfill()
+        categories.resume(self.root)
 
     def terminals(self, pending, *, resume=False):
         """Only the terminal shell and its children, never the zmx daemon.

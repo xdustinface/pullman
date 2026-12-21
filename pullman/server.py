@@ -65,7 +65,7 @@ from . import (
     workflow_poll,
 )
 from .account_mover import REASK_PROMPT
-from .actions import claude, claude_levels, titles, whats_left
+from .actions import categories, claude, claude_levels, titles, whats_left
 from .actions.accounts import account_action, take_host_switch
 from .actions.buttons import run_button
 from .actions.categories import categories_action
@@ -2712,6 +2712,7 @@ def serve(
     threading.Thread(target=httpd.drivers.reattach_all, name="board-drivers", daemon=True).start()
     if not httpd.pause.blocked():
         titles.backfill()
+        categories.resume(httpd.pause.root)
     threading.Thread(target=httpd.pause.watch, name="board-pause", daemon=True).start()
     if board.trunk_red is not None and board.trunk_red.cfg.lead:
         threading.Thread(
