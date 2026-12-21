@@ -1594,6 +1594,9 @@ menu = os.environ['MENU'].lower()
 print('trailing', v(screen=menu + chr(10) + os.environ['REST']),
       v(screen=menu + chr(10) + '  Model: Opus 5.5' + chr(10) + '  ⏵⏵ bypass permissions on'),
       v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + draft))
+custom = os.environ['REST'].replace('⏵⏵', '⚠ Usage limit reached' + chr(10) + '  custom status' + chr(10) + '  ⏵⏵')
+print('custom', v(screen=menu + chr(10) + custom),
+      v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + custom.replace('❯', '❯ draft')))
 print('old', v(screen=hints + chr(10) + os.environ['REST']))
 print('draft', v(screen=os.environ['DRAFT']))
 print('fresh', v(at_rest=False))
@@ -1632,6 +1635,7 @@ expect "working wait" "one mid-turn waits"
 expect "menu wait" "one sitting on a menu waits, since its question would be lost"
 expect "quoted wait wait wait" "hints in a draft, earlier output or unrelated rows cannot hide an unsent prompt"
 expect "trailing wait wait wait" "a menu can sit above the status and empty box, but a draft below it still holds a move"
+expect "custom wait wait" "custom status lines under the input box preserve both choices and drafts"
 expect "old move" "an earlier menu footer above an idle prompt no longer holds the session"
 expect "draft wait" "one with a typed but unsent prompt waits"
 expect "fresh wait" "one that has only just finished waits until it has been at rest a while"

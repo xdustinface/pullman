@@ -132,16 +132,33 @@ def _footer_start(rows: list[str], end: int) -> int | None:
 
 def _claude_menu_footer(rows: list[str]) -> int | None:
     """Find a footer at the bottom or just above Claude's status and empty input box."""
-    for i in reversed(range(len(rows))):
-        row = rows[i].strip()
-        start = _footer_start(rows, i)
-        if start is not None:
-            # With an input box below, require an actual option above the hints.
-            if i == len(rows) - 1 or (start and CLAUDE_OPTION.match(rows[start - 1].strip())):
-                return start
+    if not rows:
+        return None
+    bottom = _footer_start(rows, len(rows) - 1)
+    if bottom is not None:
+        return bottom
+
+    # Status lines below the box are user-configurable. Anchor to the last input
+    # box instead, and never look above a draft or a wrapped input.
+    caret = max((i for i, row in enumerate(rows) if row.lstrip().startswith(CARET)), default=None)
+    if caret is not None and caret > 1 and not rows[caret - 1].strip().strip("─"):
+        if (
+            rows[caret].strip() != CARET
+            or caret + 1 >= len(rows)
+            or rows[caret + 1].strip().strip("─")
+        ):
             return None
-        if row != CARET and row.strip("─") and not row.startswith((STATUS_ROW, "Model:")):
-            break
+        ends = (caret - 2,)
+    elif rows[-1].lstrip().startswith(STATUS_ROW):
+        # The permission row can be preceded by a custom status line.
+        ends = (len(rows) - 2, len(rows) - 3)
+    else:
+        return None
+    for end in ends:
+        if end >= 1:
+            start = _footer_start(rows, end)
+            if start and CLAUDE_OPTION.match(rows[start - 1].strip()):
+                return start
     return None
 
 
