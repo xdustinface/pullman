@@ -113,14 +113,17 @@ function startSysbar() {
   }
   el("repo-segs").addEventListener("click", ev => {
     const pop = ev.target.closest("[data-pop]"), seg = ev.target.closest("[data-repo]");
-    if (pop) popOut(pop.dataset.pop);
+    const pause = ev.target.closest("[data-pause]");
+    if (pause) changePause(pause);
+    else if (ev.target.closest(".pause-wait, .paused-mark")) return;
+    else if (pop) popOut(pop.dataset.pop);
     else if (seg) { dismissTabCard(seg.dataset.repo); openRepo(seg.dataset.repo); }
     else if (ev.target.closest("[aria-current]")) returnToBoard();
   });
   el("repo-segs").addEventListener("keydown", ev => {
-    if (!["Enter", " "].includes(ev.key) || !ev.target.matches("[aria-current]")) return;
+    if (!["Enter", " "].includes(ev.key) || !ev.target.matches("span.seg")) return;
     ev.preventDefault();
-    returnToBoard();
+    ev.target.click();
   });
   watchTabCard();
   mountTabOrder();
@@ -230,6 +233,7 @@ async function readBoards() {
       HOST_BOARDS = (await res.json()).boards || [];
     } catch { return; }
   }
+  if (PAUSE_READY && pauseTargets().some(name => !PAUSES.has(name))) readPauses();
   // Let a first visit use the other tabs without waiting on every repo's snapshot.
   if (!STATE && el("deck").classList.contains("starting")) {
     drawSysbar();
@@ -521,7 +525,9 @@ function segment(tab, popped) {
   const here = board.name === HOSTED.name;
   const starting = STARTING.has(board.name);
   const { n, stopped: asks, working } = needCount(board.name);
-  const dot = working ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
+  const pause = board.running ? pauseButton(board.name) : "";
+  const held = PAUSES.get(board.name);
+  const dot = working && (!held || held.phase === "running") ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
   const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
   const label = dot + tabName(tab), kbd = tabKey(tab);
   const drag = here && PINNED ? "" : ` draggable="true" data-tab="${name}"`;
@@ -529,13 +535,15 @@ function segment(tab, popped) {
     return `<span class="seg${PINNED ? " pinned" : ""}" role="tab" tabindex="0" aria-selected="true" aria-current="page"${drag}>`
       + `${label}${count}${PINNED ? `<span class="this">this window</span>` : ""}${kbd}`
       + `${PINNED ? "" : `<button class="pop" data-pop="${name}" aria-label="Open in its own window"`
-        + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}</span>`;
+        + ` title="Open this repo in a window of its own, for another screen">${OWN_WINDOW_SVG}</button>`}${pause}</span>`;
   }
   const away = !PINNED && popped.has(board.name);
-  return `<button class="seg${PINNED ? " other" : ""}${board.running ? "" : " stopped"}" role="tab" aria-selected="false"`
+  const tag = pause ? "span" : "button";
+  return `<${tag} class="seg${PINNED ? " other" : ""}${board.running ? "" : " stopped"}" role="tab" aria-selected="false"`
+    + (pause ? ' tabindex="0"' : "")
     + ` data-repo="${name}" aria-controls="tabcard"${drag}${starting ? ` aria-busy="true"` : ""}>`
     + `${label}${count}${starting ? `<span class="sw">starting…</span>` : !board.running ? `<span class="sw">stopped</span>` : ""}`
-    + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}</button>`;
+    + `${away ? `<span class="away" aria-hidden="true">⧉</span>` : ""}${kbd}${pause}</${tag}>`;
 }
 
 /* The card under another repo's tab: what waits for you there, as Needs you lists it, and its

@@ -42,7 +42,9 @@ function renderBand() {
     + (ratio > 105 || ratio < 95 ? ` · net zoom ~${ratio}%` : "");
   // Shown, so an old tab rendering through old markup can be spotted.
   const build = (STATE && STATE.page_version) ? " · b" + String(STATE.page_version).slice(-4) : "";
-  el("link").innerHTML = `<span class="dot ${CONNECTION.ok ? "ok" : "bad"}"></span>${esc(CONNECTION.message)}${esc(build)}`
+  const cached = CONNECTION.ok && STATE.pause && STATE.pause.phase !== "running";
+  const dot = cached ? "warn" : CONNECTION.ok ? "ok" : "bad";
+  el("link").innerHTML = `<span class="dot ${dot}"></span>${cached ? "cached" : esc(CONNECTION.message)}${esc(build)}`
     + (fits ? "" : magnified
       ? ` <span class="mono" style="color:var(--warn)">· magnified: showing ${window.innerWidth}x${window.innerHeight} of ${d.clientWidth}x${d.clientHeight} — ⌘0, then pinch out</span>`
       : ` <span class="mono" style="color:var(--warn)">· ${d.scrollWidth}x${d.scrollHeight} in ${d.clientWidth}x${d.clientHeight}</span>`);

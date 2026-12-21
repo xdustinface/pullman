@@ -123,6 +123,7 @@ class Controller:
         return {
             "repo": local,
             "all": master,
+            "resuming_all": bool(phase == "resuming" and saved and saved.get("master")),
             "phase": phase,
             "detail": self.detail,
             "manual": manual,
@@ -159,7 +160,9 @@ class Controller:
             self.started = time.monotonic()
             self.sent.clear()
             self.manual.clear()
-        if not self.path.exists():
+        master = self.master.exists()
+        if self.saved.get("master") != master or not self.path.exists():
+            self.saved["master"] = master
             self.save()
         queues = self.server.autosend.suspend()
         if queues:

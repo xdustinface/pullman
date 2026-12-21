@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# Run the real controller with a driver whose confirmations arrive on demand.
+set -uo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from pullman import pause, state
+from pullman.codex_driver import CodexDriver
+import threading
+from pullman.actions.common import ActionError
+
+class Agent:
+    def __init__(self):
+        self.status = "working"
+        self.turn = "a"
+        self.end = ""
+        self.calls = []
+
+    def state(self):
+        return self.status
+
+    def interrupt(self):
+        self.calls.append("interrupt")
+
+    def send(self, text):
+        self.calls.append("continue")
+
+def make(name, agents):
+    root = state.default_dir(name)
+    state.private_dir(root)
+    drivers = Mock()
+    drivers.unjoined.return_value = []
+    drivers.rejoining.return_value = False
+    drivers.facts.side_effect = lambda now: {n:(d.status,0) for n,d in agents.items()}
+    drivers.running.side_effect = agents.get
+    drivers.pause_facts.side_effect = lambda n: (agents[n].turn, agents[n].end, set())
+    server = Mock()
+    server.board.cfg.state_dir = root
+    server.board.cache.busy.return_value = False
+    server.drivers = drivers
+    server.autosend.suspend.return_value = []
+    server.autosend.sending.return_value = False
+    return pause.Controller(server)
+
+child = CodexDriver.__new__(CodexDriver)
+child._meta_lock = threading.Lock()
+child._running = {"active":{}, "finished":{}}
+child._latest_turn = lambda c: {"id":"turn", "status":"inProgress" if c=="active" else "completed"}
+child._request = Mock()
+stopping = set()
+assert child.interrupt_children(stopping) and child.interrupt_children(stopping)
+child._request.assert_called_once_with("turn/interrupt", {"threadId":"active", "turnId":"turn"})
+
+a, b = Agent(), Agent()
+b.status = "waiting_approval"
+with patch.object(pause.backends, "current") as engine:
+    engine.return_value.live.return_value = []
+    one = make("one", {"agent":a,"question":b})
+    two = make("two", {})
+    one.set("repo", True)
+    assert one.report()["phase"] == "pausing" and not two.blocked()
+    one.tick()
+    one.tick()
+    assert a.calls == ["interrupt"] and not b.calls
+    assert one.report()["phase"] == "pausing"
+    a.status, a.end = "idle", "interrupted"
+    one.tick()
+    assert one.report()["phase"] == "paused"
+    two.set("all", True)
+    two.tick()
+    assert two.report()["phase"] == "paused"
+    assert make("three",{}).blocked()
+    two.set("all", False)
+    assert two.report()["resuming_all"]
+    two.tick()
+    assert not two.blocked() and one.blocked()
+    one = make("one", {"agent":a,"question":b})
+    one.tick()
+    one.set("repo", False)
+    one.tick()
+    one.tick()
+    assert a.calls == ["interrupt","continue"] and not b.calls
+    assert one.report()["phase"] == "resuming" and one.blocked()
+    a.turn, a.status, a.end = "b", "working", ""
+    one.tick()
+    assert one.report()["phase"] == "running" and not one.blocked()
+    one.set("repo",True)
+    one.tick()
+    a.status, a.end = "idle", "interrupted"
+    one.tick()
+    one.set("repo",False)
+    one.tick()
+    one.started -= 30
+    assert one.report()["manual"] and one.blocked()
+    one.finish_manually()
+    one.tick()
+    assert not one.blocked()
+    for scope,value in (("repo",1),("all","false"),("other",True)):
+        try:
+            one.set(scope,value)
+        except ActionError:
+            continue
+        raise AssertionError("invalid pause accepted")
+PY
+); then
+    pass "each scope persists and waits for interruption and continuation acknowledgements"
+else
+    fail "pause controller: $out"
+fi
+
+if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import json, threading, time, urllib.request, urllib.error
+from unittest.mock import patch
+from pullman import config, server, state
+from pullman.snapshot import Board
+from pullman.agent_driver import EventLog, log_path
+from pullman.drivers import Drivers
+from pullman import sessions
+
+root = state.default_dir("test")
+state.adopt(root)
+cfg = root / "board.toml"
+cfg.write_text('name = "test"\n')
+board = Board(config.load(str(cfg)))
+httpd = server.serve(board, 0)
+threading.Thread(target=httpd.serve_forever,daemon=True).start()
+
+def call(route="pause", data=None, code=200):
+    req = urllib.request.Request(httpd.url.split("?")[0]+"api/"+route,
+        headers={"X-Board-Token":httpd.token,"Content-Type":"application/json"},
+        data=None if data is None else json.dumps(data).encode())
+    try:
+        with urllib.request.urlopen(req,timeout=5) as reply:
+            assert reply.status == code
+            return json.load(reply)
+    except urllib.error.HTTPError as e:
+        assert e.code == code, (e.code, e.read())
+
+def wait(phase):
+    for _ in range(60):
+        seen = call()
+        if seen["phase"] == phase:
+            return
+        time.sleep(.1)
+    raise AssertionError(seen)
+
+try:
+    import subprocess, sys
+    from pullman.actions.common import _detach
+    build = subprocess.Popen([sys.executable,"-c","import time;time.sleep(30)"],start_new_session=True)
+    _detach(build)
+    call(data={"scope":"repo","paused":"yes"},code=400)
+    with httpd.pause.activity() as admitted:
+        assert admitted
+        call(data={"scope":"all","paused":True})
+        assert call()["phase"] == "pausing"
+        call("todo",{"action":"add","prompt":"must never run"},409)
+    wait("paused")
+    assert build.poll() is not None
+    assert call("state")["project"]["name"] == "test"
+    assert call("state")["pause"]["phase"] == "paused"
+    with patch("pullman.workflow_poll.poll", side_effect=AssertionError):
+        assert call("workflow") == {}
+    assert not board.cache.get("network",0,lambda: 42).value
+    call(data={"scope":"all","paused":False})
+    wait("running")
+    assert board.cache.get("network",0,lambda: 42).value == 42
+    name = sessions.session_name(2)
+    drivers = Drivers()
+    log = EventLog(log_path(name))
+    log.append(name,"turn.start",{"turn":"a"})
+    log.append(name,"tasks",{"tasks":[{"item":"i"}]})
+    log.append(name,"workflow",{"status":"running","run":"r","item":"w"})
+    assert drivers.pause_facts(name) == ("a","",{"i","w"})
+    log.append(name,"turn.end",{"turn":"a","status":"interrupted"})
+    log.append(name,"tasks",{"tasks":[]})
+    log.append(name,"workflow",{"status":"completed","run":"r","item":"w"})
+    assert drivers.pause_facts(name) == ("a","interrupted",set())
+finally:
+    if build.poll() is None:
+        build.terminate()
+        build.wait()
+    httpd.shutdown()
+    httpd.server_close()
+    board.close()
+PY
+); then
+    pass "the server drains requests, refuses new work, keeps cached views and tracks background activity"
+else
+    fail "pause API: $out"
+fi
+
+if out=$(page_js - --search 'b/rocket/?x=1' 2>&1 <<'JS'
+(async () => {
+  const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+  HOST_BOARDS = [{ name: "rocket", running: true }, { name:"web", running:true, hidden:true }];
+  const records = {rocket:{repo:false,all:true,phase:"paused"}, web:{repo:true,all:true,phase:"pausing",detail:"agent"}};
+  fetchWithin = async url => ({ok:true, json:async () => records[url.split("/")[2]]});
+  schedulePauses = () => {};
+  drawPauses = () => {};
+  await readPauses();
+  check(pauseButton("rocket",true).includes("Pausing…"),"hidden board outstanding");
+  records.web.phase = "paused";
+  await readPauses();
+  check(pauseButton("rocket",true).includes("Resume all"),"paused");
+  records.rocket = {repo:false,all:false,phase:"resuming"};
+  records.web.all = false;
+  await readPauses();
+  check(pauseButton("rocket",true).includes("Resuming…"),"resume waits");
+  check(!pauseButton("rocket").includes("<button"),"no pause during resume");
+  records.rocket.phase = "running";
+  await readPauses();
+  check(pauseButton("rocket",true).includes("Pause all"),"running");
+  check(pauseButton("web").includes("Resume web"),"still held");
+})().catch(e => { throw e; });
+JS
+); then
+    pass "the master control waits for hidden boards and keeps individual holds"
+else
+    fail "pause controls: $out"
+fi
+
+if use_real zmx "terminal pause needs a private session"; then
+    if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import shlex, time
+from unittest.mock import Mock
+from pullman import backends, pause, sessions, state
+
+root = state.default_dir("terminal")
+state.adopt(root)
+sessions.adopt("terminal")
+engine = backends.current()
+name = sessions.session_name(7)
+other = "other-pr-7"
+s = Mock()
+s.board.cfg.state_dir = root
+ctrl = pause.Controller(s)
+ctrl.saved = {"terminals":{}}
+
+def start(session):
+    path = root / session
+    engine.create(session,root, "echo $$ > "+shlex.quote(str(path))+"; exec sleep 90")
+    for _ in range(80):
+        if path.exists() and path.read_text().strip():
+            return int(path.read_text())
+        time.sleep(.1)
+    raise AssertionError(session)
+
+try:
+    pid, outside = start(name), start(other)
+    for resume in [False,True]:
+        for _ in range(20):
+            pending = []
+            ctrl.terminals(pending,resume=resume)
+            if not pending:
+                break
+            time.sleep(.1)
+        rows = pause.process_tree()
+        assert not pending and rows[pid]["stopped"] != resume, (pid,rows.get(pid),pending)
+        assert not rows[outside]["stopped"]
+        assert not backends.current().exited(name)
+finally:
+    ctrl.terminals([],resume=True)
+    engine.kill(name)
+    engine.kill(other)
+PY
+    ); then
+        pass "a real terminal stops and continues without touching another board"
+    else
+        fail "terminal pause: $out"
+    fi
+fi
+finish

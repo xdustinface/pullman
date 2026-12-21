@@ -232,6 +232,14 @@ Settings lists the machine's pages first: the default model and effort, the sess
 
 The desktop app can run the host for you, in a window of its own. See [One app for every repo](#one-app-for-every-repo).
 
+### Pause one repo or all repos
+
+The open repo’s tab always shows its pause button. Hover or focus another tab to pause it without switching repos. A paused repo keeps an amber pause mark. **Pause all** beside Settings applies to every board using the same state root, including hidden boards and boards started later. **Resume all** preserves individual pauses. Both switches survive a restart. A standalone board shows both controls in its header.
+
+During **Pausing…**, Pullman blocks new work, holds queued prompts, stops refreshing GitHub and waits for outstanding requests. It interrupts active agent turns, asks supported background tasks to stop, suspends the board’s terminal sessions and stops builds and gates launched by this board process. You can still read the cached board and agent history. A request already sent to GitHub can finish. External processes, remote CI and work outside Pullman’s control can keep running.
+
+**Resuming…** stays visible while Pullman continues the terminals and waits for interrupted conversations to acknowledge a new turn. Sessions waiting for your answer stay that way. Hover over the spinner for details. If an agent does not confirm after 20 seconds, you can take over its restart manually. Stopped builds, gates and independent background tasks need restarting separately.
+
 ## The desktop app
 
 Open [Releases](https://github.com/xdustinface/pullman/releases) and choose the latest stable version or **Nightly** for experimental changes. The downloads bundle Python. Install Git and the [GitHub CLI](https://cli.github.com/) to connect a repository. Agent tools and zmx are separate installs.
