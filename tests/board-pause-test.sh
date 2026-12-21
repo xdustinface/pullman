@@ -222,8 +222,8 @@ from unittest.mock import patch
 from pullman import config, server, state
 from pullman.snapshot import Board
 from pullman.agent_driver import EventLog, log_path
-from pullman.drivers import Drivers
-from pullman import sessions
+from pullman.drivers import Drivers, lost_path
+from pullman import labels, sessions
 
 root = state.default_dir("test")
 state.adopt(root)
@@ -301,8 +301,32 @@ try:
         cold = call("workflow")
         assert cold["agent_sessions"][name]["view"] == "agent"
         assert cold["pr_sessions"]["2"] == ["main"]
+    task, lost = sessions.session_name("card1","work"), sessions.session_name("card2","work")
+    review = sessions.session_name(4,"review")
+    ask = {"kind":"command","at":5,"text":"Run it?"}
+    workflow.set_claude_id("card1","work","conv")
+    lost_path().write_text(json.dumps({lost:"gone",name:"gone",task:"gone"}))
+    saved = {"todos":[{"id":"card1","session":task}],"pulls":[{"number":3,"title":"Three"}]}
+    held = {task:("waiting_approval",90.0),review:("waiting_approval",90.0)}
+    with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
+         patch.object(httpd,"last_state",saved), \
+         patch.object(labels,"pull_requests",return_value=["3"]), \
+         patch.object(httpd.drivers,"unjoined",return_value=[session]), \
+         patch.object(httpd.drivers,"asked",return_value=ask), \
+         patch.object(httpd.drivers,"facts",return_value=held):
+        cold = call("workflow")
+    assert cold["work_folded"] == {"card1":["3"]}, cold
+    assert cold["work_attention"].keys() == {"card1"}, cold
+    assert cold["work_choosing"] == {"card1":ask}, cold
+    assert cold["work_lost"] == {"card2":"gone"}, cold
+    assert json.loads(lost_path().read_text()).keys() == {lost,name}
+    assert cold["work_cards"]["card1"]["prs"][0]["number"] == 3, cold
+    for pr, kind in (("3","work"),("4","review")):
+        assert cold["workflow"][pr]["choosing"] == {**ask,"session":kind}, cold
+        assert cold["workflow"][pr]["attention"], cold
     with patch("pullman.workflow_poll.maintain", side_effect=AssertionError), \
          patch.object(httpd.drivers,"live",return_value=[session]), \
+         patch.object(httpd.drivers,"facts",return_value={name:("idle",0.0)}), \
          patch.object(httpd.drivers,"describe",return_value={"view":"agent","agent":"claude"}):
         assert call("workflow")["agent_sessions"][name]["agent"] == "claude"
         assert [s["name"] for s in call("sessions?pr=2")["sessions"]] == [name]
