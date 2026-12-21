@@ -1969,6 +1969,7 @@ agentAct("task-stop", { item: "bc" });
 check("Stop sends the Codex tool call id", JSON.stringify(sent) === '[{"command":"stop_task","item":"bc"}]', sent);
 agentEvents([E("tasks", { tasks: [listed[1], { ...listed[1], item: "bd" }] })]);
 agentAct("task-stop", { item: "*" });
+agentEvents([E("tasks", { tasks: [listed[1], { ...listed[1], item: "bd" }, { ...listed[1], item: "new" }] })]);
 agentAct("task-stop", { item: "*" });
 check("Codex Stop all sends the selected ids together", JSON.stringify(sent.at(-1)) === '{"command":"stop_task","items":["bc","bd"]}', sent);
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",

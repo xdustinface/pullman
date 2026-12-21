@@ -2110,7 +2110,7 @@ function agentTaskRow(task, v) {
 function agentDrawTasks(v) {
   const box = el("agv-tasks");
   const tasks = v.m.tasks;
-  if (!tasks.length) v.tasksOpen = false;
+  if (!tasks.length) { v.tasksOpen = false; v.taskStop = null; }
   box.hidden = !tasks.length;
   box.classList.toggle("open", v.tasksOpen);
   if (!v.tasksOpen) {
@@ -2576,10 +2576,12 @@ function agentAct(act, data = {}) {
     if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
   } else if (act === "task-stop") {
     // The first press asks, since what the task has done so far is lost.
-    if (v.taskStop !== data.item) v.taskStop = data.item;
-    else {
+    if (v.taskStop !== data.item) {
+      v.taskStop = data.item;
+      v.stopSelection = data.item === "*" ? v.m.tasks.map(task => task.item).filter(item => item != null) : [data.item];
+    } else {
       v.taskStop = null;
-      const items = data.item === "*" ? v.m.tasks.map(task => task.item).filter(item => item != null) : [data.item];
+      const items = v.stopSelection;
       if (v.agent === "codex" && items.length > 1) agentCommand({ command: "stop_task", items });
       else for (const item of items) agentCommand({ command: "stop_task", item });
     }
