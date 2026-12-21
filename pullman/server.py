@@ -1718,7 +1718,10 @@ in <code>{path}</code>.</p></main>
         record = workflow._load(pr)
         # Every resumable kind is listed, since a reclaimed session's conversation is
         # otherwise unreachable. Claude files each one under the directory it ran in.
-        where, home = self._conversation_homes(pr)
+        pull = self.server.board.pull(pr) or {}
+        cwd, home = self._conversation_homes(pull)
+        # Other cards automatically reopen recent conversations on sight.
+        merged = pull.get("state") == "MERGED"
         self._json(
             HTTPStatus.OK,
             {
@@ -1730,16 +1733,16 @@ in <code>{path}</code>.</p></main>
                 "resumable": {
                     kind: round(age)
                     for kind in RESUMABLE_KINDS
-                    if (age := conversation_age(pr, kind, where, home, read_only=True)) is not None
+                    if (age := conversation_age(pr, kind, cwd, home, read_only=merged)) is not None
                 },
             },
         )
 
-    def _conversation_homes(self, pr: str) -> tuple[Path, Path]:
+    def _conversation_homes(self, pull: dict) -> tuple[Path, Path]:
         """Returns where a pull request's sessions run, and the main checkout, where a task
         session launches before it makes its worktree."""
         board = self.server.board
-        worktree = (board.pull(pr) or {}).get("worktree")
+        worktree = pull.get("worktree")
         tree = Path(worktree) if worktree else None
         home = todos.main_checkout(board.cfg.repo_root)
         return (tree if tree and tree.is_dir() else home), home
@@ -1752,7 +1755,8 @@ in <code>{path}</code>.</p></main>
         kind = (query.get("kind") or [""])[0]
         if kind not in RESUMABLE_KINDS:
             raise ActionError(f"kind must be one of {', '.join(RESUMABLE_KINDS)}")
-        launch = saved_conversation(pr, kind, *self._conversation_homes(pr))
+        pull = self.server.board.pull(pr) or {}
+        launch = saved_conversation(pr, kind, *self._conversation_homes(pull))
         if launch is None:
             raise ActionError("there is no saved conversation", HTTPStatus.NOT_FOUND)
         found = {"agent": launch.agent}

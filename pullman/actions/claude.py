@@ -240,6 +240,8 @@ def conversation_age(
         return None
     if agents.of_conversation(cid) == agents.CODEX:
         path = agents.codex_rollout(cid)
+        if path and not read_only and (where := agents.rollout_cwd(path)) and not where.is_dir():
+            return None
     elif agents.of_conversation(cid) == agents.ANTIGRAVITY:
         # Google keeps the transcript, so the session's own log tells the age.
         name = sessions.session_name(pr, kind)

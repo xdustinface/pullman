@@ -380,7 +380,11 @@ pr_sessions.reopen = lambda launch, *args: launched.append(launch)
 handler = object.__new__(server.BoardHandler)
 handler.server = SimpleNamespace(board=board, drivers=drivers, autosend=SimpleNamespace(cancel=lambda n: None),
     attention=SimpleNamespace(rearm=lambda *args: None))
-handler._json = lambda *args: None
+responses = []
+handler._json = lambda status, body: responses.append(body)
+def resumable():
+    handler._review({"pr": [number]})
+    return "converge" in responses[-1]["resumable"]
 def send():
     handler._agent_command(payload)
 def remove():
@@ -405,9 +409,12 @@ for agent in ("codex", "claude"):
     workflow.set_claude_id(number, "converge", cid)
     saved = actions.claude.saved_conversation(number, "converge", tree)
     assert saved and saved.conversation == cid and saved.cwd == old
-    assert actions.claude.conversation_age(number, "converge", tree, read_only=True) is not None
+    assert resumable()
     assert not old.exists()
+    pull["state"] = "CLOSED"
+    assert not resumable()
     pull["state"] = "OPEN"
+    assert not resumable()
     refused()
     assert not old.exists()
     pull["state"] = "MERGED"
