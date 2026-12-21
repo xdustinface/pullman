@@ -238,48 +238,92 @@ expect "counts 200 400 409 502" "the sidebar's counts are answered, refused and 
 section "one pull request outside the board lists"
 
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
+import json, os, subprocess, tempfile, threading, urllib.request, urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 from pullman import config, server, snapshot
 
-board = snapshot.Board(config.parse(b'[github]\nrepo = "o/r"\nauthor = "@me"', None, Path.cwd()))
+root = Path(tempfile.mkdtemp())
+def git(*args):
+    return subprocess.check_output(["git", "-C", root, *args], text=True).strip()
+git("init", "-q")
+git("config", "user.name", "Test")
+git("config", "user.email", "test@example.org")
+git("commit", "-qm", "base", "--allow-empty")
+base = git("rev-parse", "HEAD")
+(root / "changed").write_text("one\n")
+git("add", "changed")
+git("commit", "-qm", "topic")
+head = git("rev-parse", "HEAD")
+# The target now contains the head. Neither route should depend on that moving ref.
+git("update-ref", "refs/remotes/origin/dev", head)
+raw = {"number": 42, "title": "A fix", "author": {"login": "someone"},
+       "isCrossRepository": True, "headRefName": "main", "headRefOid": head,
+       "baseRefName": "dev", "baseRefOid": base, "state": "MERGED", "labels": [],
+       "statusCheckRollup": [{"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+(root / "result").write_text(json.dumps(raw))
+gh = root / "gh"
+gh.write_text("""#!/bin/sh
+echo "$3" >> "$HOME/seen"
+case "$*" in
+    "pr view 42 "*baseRefOid*) cat "$(dirname "$0")/result" ;;
+    *) echo "GitHub unavailable" >&2; exit 1 ;;
+esac
+""")
+gh.chmod(0o755)
+os.environ["PATH"] = f"{root}:" + os.environ["PATH"]
+cfg = b'''[github]
+repo = "o/r"
+author = "@me"
+[github.self_review]
+check = "lint"
+comment = "/self-reviewed"
+waiting_label = "waiting"
+'''
+board = snapshot.Board(config.parse(cfg, None, root, root))
 board.snapshot = lambda: {"pulls": [], "review_pulls": []}
-seen = []
-def view(n):
-    seen.append(n)
-    if n != "42":
-        raise RuntimeError("no such pull request")
-    return {"number": 42, "title": "A fix", "author": {"login": "someone"},
-            "isCrossRepository": True, "headRefName": "main", "headRefOid": "a"*40,
-            "baseRefName": "dev", "state": "OPEN",
-            "statusCheckRollup": [{"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
-board.github.view = view
-def ask(route, n, **extra):
-    h = server.BoardHandler.__new__(server.BoardHandler)
-    h.server = SimpleNamespace(board=board)
-    h._json = lambda status, body: setattr(h, "answer", (int(status), body))
-    h._error = h._json
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+def ask(route, n):
+    url = f"http://127.0.0.1:{httpd.server_port}/api/pr-{route}?number={n}&sha={head}"
+    req = urllib.request.Request(url, headers={server.TOKEN_HEADER: "tok"})
     try:
-        route(h, {"number": [n], **extra})
-        return h.answer
-    except server.ActionError as e:
-        return int(e.status), str(e)
-
-status, body = ask(server.BoardHandler._pr_detail, "42")
+        with urllib.request.urlopen(req, timeout=10) as res:
+            return res.status, json.load(res)
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.load(exc)
+def seen():
+    return (Path.home() / "seen").read_text().splitlines()
+with ThreadPoolExecutor(3) as pool:
+    replies = list(pool.map(lambda route: ask(route, "00042"), ["detail", "commits", "commit"]))
+status, body = replies[0]
 pr = body["pull"]
 print("detail", status, pr["author"], pr["fork"], pr["worktree"], pr["check_list"][0]["name"], board.pull("42"))
-server.branch_history = lambda root, p, project: [p["remote_head"]["sha"]]
-server.commit_files = lambda root, p, sha: [p["base"]]
-print("history", ask(server.BoardHandler._pr_commits, "42")[1]["commits"] == ["a"*40],
-      ask(server.BoardHandler._pr_commit, "42", sha=["a"*40])[1]["files"], seen)
-print("bad", ask(server.BoardHandler._pr_detail, "--help")[0],
-      ask(server.BoardHandler._pr_detail, "43")[0], seen)
+print("history", [c["sha"] for c in replies[1][1]["commits"]] == [head],
+      [f["path"] for f in replies[2][1]["files"]], seen())
+git("update-ref", "-d", "refs/remotes/origin/dev")
+print("pruned", ask("commits", "42")[1]["commits"][0]["sha"] == head)
+print("bad", ask("detail", "--help")[0], ask("detail", "1234567890")[0], seen())
+for route in ("detail", "commits", "commit"):
+    status, body = ask(route, "123456789")
+    print(route, status, "GitHub unavailable" in body["error"])
+print("shared failure", seen())
+board.features["github"] = False
+print("disabled", ask("detail", "42")[0])
+httpd.shutdown()
+httpd.server_close()
 board.close()
 PYSRC
 )
-expect "detail 200 someone True None lint None" "a fork has its own checks and no queue card or matching local branch"
-expect "history True ['dev'] ['42']" "the commit list and diff share the requested PR's pushed head and base"
-expect "bad 400 502 ['42', '43']" "invalid numbers stop before GitHub and failed reads stay failures"
+expect "detail 200 someone True None lint None" "a fork shows its self-review check without a queue card or matching local branch"
+expect "history True ['changed'] ['42']" "concurrent detail, history and diff requests share one lookup even after a merge"
+expect "pruned True" "history survives pruning the target ref"
+expect "bad 400 400 ['42']" "invalid numbers stop before GitHub"
+for route in detail commits commit; do
+    expect "$route 502 True" "$route reports the GitHub failure for a nine-digit PR"
+done
+expect "shared failure ['42', '123456789']" "the routes reuse the failed lookup as well"
+expect "disabled 404" "the detail route requires GitHub"
 
 have node "the PR view cannot be driven" || finish
 out=$(page_js - 2>&1 <<'JS'
@@ -301,8 +345,12 @@ fetch = async url => {
 const settle = () => new Promise(done => setTimeout(done, 0));
 const checks = () => el("pv-checks-list").innerHTML;
 (async () => {
-  PRVIEW = "1645";
-  renderPRView();
+  const preview = ghOverviewHTML({ pull: true, number: 1645, state: "open", url: "https://github.com/acme/rocket/pull/1645" });
+  const reviewOpen = preview.match(/data-review-open="(\d+)"/)[1];
+  const target = { closest: sel => sel === "[data-review-open]" ? { dataset: { reviewOpen } } : null };
+  document.listeners.click.find(fn => String(fn).includes("openMention"))({ target, stopPropagation() {} });
+  await settle();
+  console.log("preview", PRVIEW, PR_TAB);
   showPRTab("conversation");
   console.log("review", details.length, el("pv-stack").innerHTML.includes("#1645"));
   STATE.review_pulls.push({ ...pr, number: 1800, base: "topic", branch: "child" });
@@ -330,9 +378,8 @@ const checks = () => el("pv-checks-list").innerHTML;
   details.shift()({ ok: false, status: 502, json: async () => ({ error: "unavailable" }) });
   await settle();
   console.log("failed", checks().includes("unavailable"), !checks().includes("No checks"), !checks().includes("lint"));
-  PRVIEW = "1648";
-  renderPRView();
-  showPRTab("checks");
+  openViewForHash("pr=001648/checks");
+  console.log("hash", PRVIEW, PR_TAB);
   details.shift()(json({ pull: { ...pr, number: 1648, check_list: [] } }));
   await settle();
   console.log("empty", checks().includes("No checks"), ...["commits", "files"].map(path => reads.includes("/api/pr-" + path + "?number=1648")));
@@ -365,6 +412,8 @@ const checks = () => el("pv-checks-list").innerHTML;
 })().catch(e => console.log("ERR", e.stack));
 JS
 )
+expect "preview 1645 files" "the preview opens Files changed through the page click handler"
+expect "hash 1648 checks" "a saved Checks link opens the canonical pull request"
 expect "review 0 true" "a PR awaiting review has a stack and needs no extra read"
 expect "child true false" "a review request joins and leaves the open stack as it retargets"
 expect "asking 1 true true" "leaving the review list starts one lookup without doubling the number or claiming zero checks"
