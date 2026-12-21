@@ -45,6 +45,15 @@ def make(name, agents):
     server.autosend.sending.return_value = False
     return pause.Controller(server)
 
+with patch.object(pause.titles.haiku, "installed", return_value=True), \
+     patch.object(threading, "Thread") as worker:
+    pause.titles.backfill()
+    pause.titles.backfill()
+    worker.return_value.start.assert_called_once()
+    worker.return_value.is_alive.return_value = False
+    pause.titles.backfill()
+    assert worker.return_value.start.call_count == 2
+
 child = CodexDriver.__new__(CodexDriver)
 child._meta_lock = threading.Lock()
 child._running = {"active":{}, "finished":{}}
