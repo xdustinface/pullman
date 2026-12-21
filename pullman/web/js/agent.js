@@ -2119,7 +2119,8 @@ function agentDrawTasks(v) {
   }
   const stoppable = tasks.filter(task => task.item != null).length > 1 && agentHostTakes(v, "stop_task");
   const all = v.taskStop === "*";
-  const note = v.spec.backgrounds ? `${v.spec.name} reports on each one when it is back. A message reaches ${v.spec.name} meanwhile.`
+  const note = tasks.some(task => task.stale) ? "Showing the last known commands. Pullman will check again."
+    : v.spec.backgrounds ? `${v.spec.name} reports on each one when it is back. A message reaches ${v.spec.name} meanwhile.`
     : `You can keep messaging ${v.spec.name} while these commands run.`;
   patchHTML(box, `<div class="agtaskh">${agentTasksLine(v)}`
     + `${stoppable ? `<button class="rbtn tiny${all ? " stop" : ""}" data-agact="task-stop" data-item="*">${all ? "Stop all of them" : "Stop all"}</button>` : ""}</div>`

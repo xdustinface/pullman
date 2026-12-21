@@ -378,13 +378,18 @@ rpc("list", {"data": [second]})
 rpc("list", {"data": [first, second]})
 rpc("terminate", {"terminated": True})
 rpc("list", {"data": []})
+rpc("list", {"data": []})
+rpc("list", {"data": []})
 script = home / "commands.ndjson"
 script.write_text("\n".join(steps) + "\n")
 driver = CodexDriver("rocket-pr-321", **argvs(script))
 driver.open(WORK)
 board = drivers.Drivers()
 board.add(driver.session, driver)
-board.poll_tasks()
+from pullman.server import BoardServer
+server = BoardServer.__new__(BoardServer)
+server.drivers = board
+server.service_actions()
 tasks = wait_for(driver, "background commands", lambda e: e["type"] == "tasks")["tasks"]
 if [(t["item"], t["title"], t["kind"]) for t in tasks] != [("build", "make", "command"), ("check", "make check", "command")]:
     raise SystemExit("listed " + repr(tasks))
@@ -393,9 +398,48 @@ if asked("thread/backgroundTerminals/list")[1] != {"threadId": TH, "limit": code
 board.command(driver.session, {"command": "stop_task", "item": "check"})
 if asked("thread/backgroundTerminals/terminate") != [{"threadId": TH, "processId": "9"}]:
     raise SystemExit("stopped the wrong command")
+driver._next_task_poll = 0
+server.service_actions()
+wait_for(driver, "natural completion", lambda e: e["type"] == "tasks" and not e["tasks"])
 driver.stop_task("check")
+try:
+    driver.stop_task("another-thread")
+    raise SystemExit("accepted an unknown tool call")
+except AgentError:
+    pass
 if [[t["item"] for t in e["tasks"]] for e in of(driver, "tasks")] != [["build", "check"], ["build"], []]:
     raise SystemExit("stale task list " + repr(of(driver, "tasks")))
+driver.detach()
+print("ok")'
+
+probe "Codex task refresh survives transient failures, clears unsupported lists and respects exit" '
+from unittest.mock import patch
+driver = CodexDriver("rocket-pr-323", **argvs("turn"))
+driver.open(WORK)
+channel = driver._channel
+task = {"kind": "command", "item": "a", "title": "build", "started": None}
+driver._emit("tasks", tasks=[task])
+driver._restore_pending()
+def refresh():
+    driver._next_task_poll = 0
+    driver.poll_tasks()
+    assert driver._tasks_lock.acquire(timeout=2)
+    driver._tasks_lock.release()
+with patch("threading.Thread.start", side_effect=RuntimeError()):
+    refresh()
+assert driver._tasks_due and driver._tasks == [task]
+with patch.object(driver, "_background_terminals", side_effect=AgentError("timeout")):
+    refresh()
+assert driver._tasks == [{**task, "stale": True}]
+with patch.object(driver.log, "_keep", side_effect=OSError()):
+    refresh()
+assert driver._tasks and driver._tasks_due and driver._tasks_supported
+refresh()
+assert not driver._tasks and not driver._tasks_supported
+assert of(driver, "tasks")[-1]["tasks"] == []
+driver._settle("exited")
+assert not driver._publish_tasks(channel, [task])
+assert driver.history()[-1]["state"] == "exited"
 driver.detach()
 print("ok")'
 

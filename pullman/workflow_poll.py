@@ -438,7 +438,6 @@ def poll(server) -> dict:
     # scrollback dump and a pool overlaps the waits.
     with engine.batch():
         facts = session_facts(engine, live_sessions)
-    server.drivers.poll_tasks()
     driver_facts = server.drivers.facts(now)
     driven = driven_sessions(driver_facts, now)
     live_sessions = sessions.not_driven(live_sessions, driven)
