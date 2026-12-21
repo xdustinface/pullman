@@ -110,6 +110,7 @@ from .commits import (
     branch_history,
     commit_files,
     has_commit,
+    history_tip,
     project_name,
 )
 from .ghbody import IMAGE_HOSTS
@@ -339,6 +340,7 @@ class BoardServer(LocalServer):
     def __init__(self, address: tuple[str, int], board: Board, token: str, once: bool) -> None:
         super().__init__(address, BoardHandler, board.cfg.name, token, once)
         self.board = board
+        self.history_slots = threading.BoundedSemaphore(4)
         self.terminals = terminals.Terminals()
         self.drivers = drivers.Drivers(
             {
@@ -457,8 +459,11 @@ def history_pull(board, number: str) -> dict | None:
             return None
         base, head = pull.get("base_sha"), pull.get("head_sha")
         root = board.cfg.repo_root
-        if base and head and not has_commit(root, base) and has_commit(root, head):
-            # The target may have advanced on a line that was never fetched.
+        tip = history_tip(pull)
+        if base and tip and not has_commit(root, base) and has_commit(root, tip):
+            # GitHub knows the pushed revisions even when only the local tip is here.
+            if not head or not SHA.fullmatch(head) or not SHA.fullmatch(base):
+                raise RuntimeError("The comparison base is unavailable")
             common = board.history_base(base, head)
             if not has_commit(root, common):
                 raise RuntimeError("The common ancestor is missing from the local repository")
@@ -642,8 +647,18 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _get_route(self, route: str, query: dict) -> None:
         handler = self.GET_ROUTES.get(route)
         if handler is not None:
-            if not self._refused_feature(route):
+            if self._refused_feature(route):
+                return
+            if route not in ("/api/pr-commits", "/api/pr-commit"):
                 handler(self, query)
+                return
+            if not self.server.history_slots.acquire(blocking=False):
+                self._error(HTTPStatus.SERVICE_UNAVAILABLE, "Busy reading Git history. Try again.")
+                return
+            try:
+                handler(self, query)
+            finally:
+                self.server.history_slots.release()
         elif route.endswith(tuple(ASSET_TYPES)):
             self._asset(route)
         else:

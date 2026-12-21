@@ -63,11 +63,18 @@ def has_commit(root, sha: str) -> bool:
     return bool(SHA.fullmatch(sha) and _git(root, "cat-file", "-t", sha) == "commit\n")
 
 
+def history_tip(pull: dict) -> str | None:
+    """Prefer the worktree, then the pushed commit, including on a retained card."""
+    return (
+        (pull.get("local_head") or {}).get("sha")
+        or (pull.get("remote_head") or {}).get("sha")
+        or pull.get("head_sha")
+    )
+
+
 def _ends(pull: dict, remote: str) -> tuple[str | None, str | None]:
     """Returns the head a pull request's commits are walked from and the base ref they stop at."""
-    tip = (pull.get("local_head") or {}).get("sha") or (pull.get("remote_head") or {}).get("sha")
-    # Retained cards may have no worktree or remote_head annotation.
-    tip = tip or pull.get("head_sha")
+    tip = history_tip(pull)
     # A PR read from GitHub can outlive its target branch or already be on it.
     if SHA.fullmatch(pull.get("base_sha") or ""):
         return tip, pull["base_sha"]
