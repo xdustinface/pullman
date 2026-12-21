@@ -36,6 +36,10 @@ check("a chain is drawn whole from the bottom", chain, 1,
 check("a chain is drawn whole from the top", chain, 3,
   { foot: "dev", tree: chainTree, depth: 2 });
 
+check("a fork named like the trunk cannot be the parent of local branches",
+  [{ ...p(1, "dev", "dev"), fork: true }, p(2, "topic", "dev")],
+  1, { foot: "dev", tree: [1, []], depth: 0 });
+
 // A sibling based on the same branch is drawn too.
 check("a sibling on the same base is shown, not hidden",
   [p(1, "a", "dev"), p(2, "b", "a"), p(3, "c", "a")],

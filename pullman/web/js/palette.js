@@ -188,6 +188,7 @@ function ghOverviewHTML(r, acts = "") {
     ${ghDescriptionHTML(r.number)}
     <div class="oacts">
       ${extLink(r.url, `class="rbtn tiny"`, "Open on GitHub ↗", "")}
+      ${r.pull && !FIXTURE ? `<button class="rbtn tiny go" data-review-open="${r.number}">${r.state === "open" ? "Review" : "View files"}</button>` : ""}
       <button class="rbtn tiny" data-copy="#${r.number}">Copy #${r.number}</button>${acts}
     </div></div>`;
 }

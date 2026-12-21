@@ -182,7 +182,7 @@ function reviewPopHTML(number) {
   const count = review.comments.length;
   const key = `review:${number}`;
   const off = REVIEW_BUSY.has(key) ? " disabled" : "";
-  const pr = prByNumber(number);
+  const pr = viewPull(number);
   // GitHub refuses these two on your own pull request.
   const own = !!(reviewViewer() && pr && pr.author === reviewViewer());
   const option = (event, title, why) => {
@@ -247,7 +247,7 @@ function redrawReview(number) {
   if (String(PRVIEW) !== number) return;
   drawConversation(number);
   renderPRFiles(true);
-  renderPRTabs(prByNumber(number));
+  renderPRTabs(viewPull(number));
 }
 
 /* Sends one write through the board. `key` names its draft, which a failure leaves as
@@ -291,7 +291,7 @@ async function reviewSend(key, route, payload, apply, done = () => {}) {
   // Read after a failure too, since a write that timed out may have landed. With the view
   // closed, only a read under way is followed by another, since it may predate the write.
   const entry = PR_CONV.get(number);
-  if (!FIXTURE && (String(PRVIEW) === number || (entry && entry.busy))) refreshConversation(number, prByNumber(number), true);
+  if (!FIXTURE && (String(PRVIEW) === number || (entry && entry.busy))) refreshConversation(number, viewPull(number), true);
   return !failed;
 }
 

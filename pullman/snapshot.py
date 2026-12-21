@@ -307,6 +307,32 @@ class Board:
             snap.get("review_pulls") or [], number
         )
 
+    def pull_detail(self, number: str) -> dict | None:
+        """Read a PR for display only, without making it a target of board actions.
+
+        Use view, since a closed PR outside the author filter can reopen without ever
+        coming back through the queue. Share the result with the two commit routes.
+        """
+        if self.github is None:
+            return None
+
+        def read() -> dict:
+            raw = self.github.view(number)
+            pull = to_pull_request(raw, self.cfg.github)
+            if pull is None or str(pull.number) != number:
+                raise RuntimeError(f"GitHub did not return pull request #{number}")
+            # Only the pushed head is relevant. Even a matching branch may be unrelated.
+            detail = jsonable(attach_worktree(pull, None, self.cfg.github, time.time()))
+            if pull.head_sha:
+                detail["remote_head"] = {"sha": pull.head_sha}
+            # Re-running a job requires a failed check in the board's snapshot.
+            for check in detail["check_list"]:
+                check["rerun"] = None
+            return detail
+
+        entry = self.cache.get(f"pr-detail-{number}", min(30, self.cfg.github.cache_seconds), read)
+        return entry.value if entry.ok else None
+
     def snapshot(self, *, blocking: bool = False) -> dict:
         """Returns the whole board, assembled from the panel caches.
 

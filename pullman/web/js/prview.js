@@ -668,6 +668,43 @@ function prByNumber(number) {
     || ((STATE && STATE.review_pulls) || []).find(same) || null;
 }
 
+// Only the open view can use this read. Keep prByNumber and the board's lists unchanged
+// so looking at a PR never makes it a queue card or a target for board commands.
+let PR_DETAIL = null;
+const viewDetail = number => PR_DETAIL?.number === String(number) && String(PRVIEW) === String(number) ? PR_DETAIL : null;
+function viewPull(number) {
+  const listed = prByNumber(number), detail = viewDetail(number)?.pull;
+  // The merged list omits checks. Keep its local session and worktree information.
+  if (listed?.state === "MERGED" && detail?.state === "MERGED")
+    return { ...listed, check_list: detail.check_list, labels: detail.labels };
+  return listed || detail || null;
+}
+const viewPending = () => viewDetail(PRVIEW)?.busy ?? pullsPending();
+const viewMissing = () => viewDetail(PRVIEW)?.error ? `<div class="empty">${esc(PR_DETAIL.error)}</div>` : NO_PULL;
+
+async function refreshPRDetail() {
+  const number = String(PRVIEW);
+  const listed = prByNumber(number);
+  if ((listed && listed.state !== "MERGED") || FIXTURE || !feature("github") || !/^\d+$/.test(number)) {
+    PR_DETAIL = null;
+    return;
+  }
+  const held = viewDetail(number);
+  if (held?.busy || (held && Date.now() < held.next)) return;
+  const entry = PR_DETAIL = { number, busy: true, pull: held?.pull };
+  try {
+    const res = await fetchWithin(`${API}pr-detail?number=${number}`, { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || String(body.pull?.number) !== number) throw new Error(body.error || "GitHub could not read this pull request");
+    entry.pull = body.pull;
+  } catch (err) {
+    entry.error = String(err.message || err);
+  }
+  entry.busy = false;
+  entry.next = Date.now() + 30000;
+  if (viewDetail(number) === entry) renderPRView();
+}
+
 /* The open view lives in the URL hash so a refresh returns to it. `replaceState`
    keeps it out of the back button's history. `under` goes into the page's state. */
 function setViewHash(hash, under = viewsUnder()) {
@@ -954,6 +991,7 @@ function hidePRView() {
   [...PR_ACTION_ARMED].filter(k => k.startsWith(`${PRVIEW}:`))
     .forEach(k => PR_ACTION_ARMED.delete(k));
   PRVIEW = null;
+  PR_DETAIL = null;
   PRVIEW_BUILT = null;
   PR_TAB = "session";
   REVIEW_POP.open = false;
@@ -994,7 +1032,9 @@ function openMention(ev) {
   if (!a || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return false;
   const number = a.dataset.mention;
   // A merged pull request can leave the board while its view is open.
-  const pull = !!prByNumber(number) || PRVIEW === number;
+  const known = a.dataset.ref && refState(a.dataset.ref);
+  const pull = !!prByNumber(number) || PRVIEW === number
+    || (feature("github") && ["open", "draft", "closed", "merged"].includes(known));
   if (!pull && !isIssue(number)) return false;
   ev.preventDefault();
   if (!pull) { openIssue(number); return true; }
@@ -1028,7 +1068,7 @@ function openBoardLink(href) {
   if (issue) { openIssue(issue); return true; }
   const [, pr, tab] = PR_HASH.exec(hash) || [];
   if (pr && PRVIEW === pr) { closeIssue(); showPRTab(tab || "session"); return true; }
-  if (pr && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
+  if (pr && !feature("github") && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
   // A tab of the main panel lies under every view, so they all close and leave no way back.
   if (DECK_HASHES.includes(hash)) showBoard();
   openViewForHash(hash, false);
@@ -1141,7 +1181,7 @@ function showPRTab(tab) {
   if (tab === "conversation") renderConversation(String(PRVIEW));
   if (tab === "files") {
     renderPRFiles(true);
-    refreshPRFiles(prByNumber(PRVIEW), true);
+    refreshPRFiles(viewPull(PRVIEW), true);
   }
   if (tab === "commits") drawCommits();
 }
@@ -1291,7 +1331,7 @@ async function readOpening(number, entry) {
   keepAvatars(opening);
   if (String(PRVIEW) !== number) return;
   drawConversation(number);
-  renderPRTabs(prByNumber(number));
+  renderPRTabs(viewPull(number));
 }
 
 /* Reads the conversation when the head moved, when a write asks with `force`, or when a
@@ -1339,11 +1379,11 @@ async function refreshConversation(number, pr, force = false) {
     else drawConversation(number);
     const wait = el("pv-tlwait");
     if (wait) wait.innerHTML = "";
-    renderPRTabs(prByNumber(number));
+    renderPRTabs(viewPull(number));
     renderPRFiles();
     drawCommits();
   }
-  if (entry.again) refreshConversation(number, prByNumber(number), true);
+  if (entry.again) refreshConversation(number, viewPull(number), true);
   showLinkedThread(number);
 }
 
@@ -1352,7 +1392,8 @@ async function refreshConversation(number, pr, force = false) {
 function refreshOpenConversation() {
   // A view of a session without a pull request has no conversation.
   if (!PRVIEW || String(PRVIEW).startsWith("work:") || FIXTURE || document.hidden) return;
-  refreshConversation(String(PRVIEW), prByNumber(PRVIEW));
+  refreshPRDetail();
+  refreshConversation(String(PRVIEW), viewPull(PRVIEW));
 }
 
 // How long the pointer rests on a pull request before it is read ahead, so one crossing the
@@ -1477,7 +1518,7 @@ function prTaskHome() {
     done(failed) {
       this.draw();
       const entry = PR_CONV.get(number);
-      if (failed || (entry && entry.busy)) refreshConversation(number, prByNumber(number), true);
+      if (failed || (entry && entry.busy)) refreshConversation(number, viewPull(number), true);
     },
   };
 }
@@ -1577,7 +1618,7 @@ function linkedIssuesHTML(opening, entry) {
 function drawConversation(number) {
   const host = el("pv-timeline");
   if (!host || el("pv-conv").dataset.conv !== number) return;
-  const pr = prByNumber(number);
+  const pr = viewPull(number);
   const caret = heldCaret();
   const entry = PR_CONV.get(number);
   const conv = entry && entry.data;
@@ -1619,12 +1660,13 @@ function drawConversation(number) {
    and the stack beside it. The stack is drawn on every visit, since merging a
    parent re-points its child at the trunk. */
 // Draws the labels and the stack, which come from the board's read of the pull requests.
+const pullSideKey = pr => JSON.stringify([pr?.number, pr?.base, pr?.branch, pr?.labels, viewPending(), viewDetail(PRVIEW)?.error]);
 function drawPullSide(number) {
-  const pr = prByNumber(number);
-  el("pv-conv").dataset.pulls = pullsRead();
+  const pr = viewPull(number);
+  el("pv-conv").dataset.pulls = pullSideKey(pr);
   const labels = (pr && pr.labels) || [];
   el("pv-labels").innerHTML = labels.map(l => `<span class="chip">${esc(l)}</span>`).join("")
-    || (!pr && pullsPending() ? waitLine("Reading") : `<div class="t-mut">None yet.</div>`);
+    || (!pr && viewPending() ? waitLine("Reading") : `<div class="t-mut">None yet.</div>`);
   renderStack(number);
 }
 
@@ -1667,15 +1709,16 @@ function renderPRChecks(list) {
   const flows = [...new Set(list.map(c => c.workflow || "Checks"))];
   const shown = PR_TAB === "checks";
   const busy = busyRuns(list);
-  const pending = !list.length && pullsPending();
-  const sig = JSON.stringify([key, list, shown, pending, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
+  const pending = !list.length && viewPending();
+  const missing = !list.length && (!viewPull(PRVIEW) || viewDetail(PRVIEW)?.error) ? viewMissing() : "";
+  const sig = JSON.stringify([key, list, shown, pending, missing, [...busy], flows.map(w => CHECKS_ALL.has(`${key}:${w}`))]);
   if (strip.dataset.sig === sig) return;
   strip.dataset.sig = sig;
   strip.innerHTML = checksStrip(list, key);
   if (!shown) return;
   if (!list.length) {
     pane.innerHTML = `<div class="pvnarrow">${pending ? waitBlock("Reading the checks from GitHub")
-      : `<div class="empty">No checks have reported on this pull request.</div>`}</div>`;
+      : missing || `<div class="empty">No checks have reported on this pull request.</div>`}</div>`;
     return;
   }
   const counts = checkCounts(list);
@@ -2071,7 +2114,10 @@ function renderPRView() {
     el("pv-state").title = status.why || "";
     return;
   }
-  const pr = prByNumber(PRVIEW);
+  refreshPRDetail();
+  const listed = prByNumber(PRVIEW);
+  const pr = viewPull(PRVIEW);
+  const detail = viewDetail(PRVIEW);
   el("pv-num").textContent = `#${PRVIEW}`;
   el("pv-num").classList.add("ref");
   // A pull request is not the board's to delete.
@@ -2085,12 +2131,12 @@ function renderPRView() {
   const trunk = ((STATE && STATE.project) || {}).trunk || "trunk";
   const behind = pr && pr.behind_trunk != null ? `${pr.behind_trunk} behind ${trunk}` : "";
   const gone = pr && pr.state && pr.state !== "OPEN";
-  const state = pr
-    ? gone
-      ? pr.state === "MERGED" ? "merged, the card stays until you remove it"
-        : "closed, the card leaves once its sessions are idle for 10 minutes"
-      : [verdictWord(pr), behind].filter(Boolean).join(" · ")
-    : pullsPending() ? "asking GitHub for this pull request" : "this pull request is not in the board's current read";
+  let state;
+  if (!pr) state = viewPending() ? "asking GitHub for this pull request" : "this pull request is not in the board's current read";
+  else if (!gone) state = [verdictWord(pr), behind].filter(Boolean).join(" · ");
+  else if (!listed) state = pr.state.toLowerCase();
+  else state = pr.state === "MERGED" ? "merged, the card stays until you remove it"
+    : "closed, the card leaves once its sessions are idle for 10 minutes";
 
   // Built once per pull request, then only the text is updated. Rebuilding would
   // destroy the terminal mounted inside.
@@ -2178,15 +2224,15 @@ function renderPRView() {
   el("pv-branch").textContent = pr
     ? `${pr.branch || ""}${pr.base ? "  →  " + pr.base : ""}`
     : "";
-  el("pv-title").textContent = pr ? pr.title : `#${PRVIEW}`;
-  setPRState(state);
+  el("pv-title").textContent = pr ? pr.title : "";
+  setPRState(detail?.error || state);
   // Written on every poll, since a branch can start conflicting while it is open.
   if (el("pv-conflict")) el("pv-conflict").innerHTML = gone ? "" : conflictChip(pr);
   if (el("pv-diff")) el("pv-diff").innerHTML = gone ? "" : diffStat(pr) + diffBlocks(pr);
   // Only the labels and stack, since a full redraw would take the caret out of a comment being typed.
   const drawnAt = el("pv-conv").dataset.pulls;
-  if (drawnAt && drawnAt !== pullsRead()) drawPullSide(String(PRVIEW));
-  renderPRChecks(gone ? [] : (pr && pr.check_list) || []);
+  if (drawnAt && drawnAt !== pullSideKey(pr)) drawPullSide(String(PRVIEW));
+  renderPRChecks(pr?.check_list || []);
   renderPRTabs(pr);
   // Redrawn on every poll, since samples keep arriving while the view is open.
   labelBacklogToggle();
@@ -2200,35 +2246,35 @@ function renderPRView() {
   // Withheld while a session still prints, like the card's own exit: Remove ends
   // every session, and a merge run keeps working after the merge.
   const pvDismiss = el("pv-dismiss");
-  if (pvDismiss) pvDismiss.hidden = !gone || exitWithheld(PRVIEW);
+  if (pvDismiss) pvDismiss.hidden = !listed || !gone || exitWithheld(PRVIEW);
   // A button with no configured command is not drawn. Converge also needs the
   // branch's worktree, so it is withheld without one. Fix and Rebase change the
   // branch, so a finished pull request has neither.
   // A configured button with `when` shows only while the pull request is open in that state.
   for (const a of prActions()) {
     const b = el(`pv-act-${a.id}`);
-    if (b && a.custom) b.hidden = !buttonFits(a, pr);
+    if (b && a.custom) b.hidden = !listed || !buttonFits(a, pr);
     else if (b && a.id !== "open")
-      b.hidden = !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
+      b.hidden = (!listed && a.id !== "review") || !feature(a.id) || (a.id === "converge" && !(pr && pr.worktree))
         || (gone && ["fix", "rebase"].includes(a.id));
   }
   if (el("pv-agent")) el("pv-agent").hidden = !FIXTURE;
   labelViewSwitch();
-  if (el("pv-device")) el("pv-device").hidden = !feature("app_run");
-  if (el("pv-devrun")) el("pv-devrun").hidden = !feature("app_run");
+  if (el("pv-device")) el("pv-device").hidden = !listed || !feature("app_run");
+  if (el("pv-devrun")) el("pv-devrun").hidden = !listed || !feature("app_run");
   if (el("pv-gate")) {
-    el("pv-gate").hidden = !!gone || !feature("gate");
+    el("pv-gate").hidden = !listed || !!gone || !feature("gate");
     el("pv-gate").title = feature("gate") ? `Runs ${STATE.project.gate_run} in the branch's worktree` : "";
   }
   if (el("pv-self-review")) {
     const { self_review_comment: comment, viewer } = STATE.project || {};
     el("pv-self-review").hidden =
-      !(comment && pr && pr.verdict === "checks_self_review" && viewer && pr.author === viewer);
+      !(comment && listed && pr.verdict === "checks_self_review" && viewer && pr.author === viewer);
     el("pv-self-review").title = comment ? `Posts ${comment} on the pull request, after a confirm` : "";
   }
   if (el("pv-editor")) {
     const editor = boardEditor();
-    el("pv-editor").hidden = !editor || !pr;
+    el("pv-editor").hidden = !editor || !listed;
     el("pv-editor").textContent = editor ? `Open in ${editor.label}` : "";
     el("pv-editor").title = !pr ? ""
       : pr.worktree ? `Opens ${pr.worktree} to read its code`
@@ -2271,13 +2317,13 @@ function renderPRView() {
   }
   const stageB = el("pv-stage");
   if (stageB) {
-    const button = pr ? stageButton(pr, "rbtn") : "";
+    const button = listed ? stageButton(listed, "rbtn") : "";
     stageB.hidden = !button;
     issueWrite(stageB, button);
   }
   const mergeB = el("pv-merge");
   if (mergeB) {
-    mergeB.hidden = !!gone || !feature("merge");
+    mergeB.hidden = !listed || !!gone || !feature("merge");
     mergeB.title = feature("merge") ? `Types ${actionCommand("merge", pr)}` : "";
   }
   const live = el("pv-live");

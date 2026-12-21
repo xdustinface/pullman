@@ -81,7 +81,7 @@ async function refreshPRFiles(pr, fresh = false) {
     PR_FILES = { number, error: String(err.message || err), files: PR_FILES.files, head: PR_FILES.head, at: now() };
     if (String(PRVIEW) !== number) return;
     renderPRFiles(true);
-    renderPRTabs(prByNumber(PRVIEW));
+    renderPRTabs(viewPull(PRVIEW));
     return;
   }
   if (!PR_FILES || PR_FILES.number !== number) return;
@@ -100,7 +100,7 @@ async function refreshPRFiles(pr, fresh = false) {
   PR_FILES = { number, head: body.head || asked, asked, at: now(), files };
   if (String(PRVIEW) !== number) return;
   renderPRFiles(true);
-  renderPRTabs(prByNumber(PRVIEW));
+  renderPRTabs(viewPull(PRVIEW));
 }
 
 /* GitHub's tree order: folders before files at every level, then by name. */
@@ -382,7 +382,7 @@ function fileTreeHTML(files) {
 }
 
 function filesTopHTML(files) {
-  const pr = prByNumber(PRVIEW) || {};
+  const pr = viewPull(PRVIEW) || {};
   const seen = files.filter(f => f.viewed).length;
   const local = pr.local_head && pr.remote_head && pr.local_head.sha !== pr.remote_head.sha;
   const head = PR_FILES.head ? PR_FILES.head.slice(0, 7) : "";
@@ -402,11 +402,11 @@ function filesTopHTML(files) {
 function renderPRFiles(full = false) {
   const pane = el("pv-files");
   if (!pane || PR_TAB !== "files") return;
-  // A pull request outside the board's read starts no read, so `PR_FILES` can hold the one viewed before.
+  // While the PR details load, `PR_FILES` can still hold the one viewed before.
   const mine = PR_FILES && PR_FILES.number === String(PRVIEW);
   if (!mine || (PR_FILES.loading && !PR_FILES.files)) {
-    pane.innerHTML = `<div class="pvnarrow">${mine || prByNumber(PRVIEW) || pullsPending() ? waitBlock("Reading the files from GitHub")
-      : NO_PULL}</div>`;
+    pane.innerHTML = `<div class="pvnarrow">${mine || viewPull(PRVIEW) || viewPending() ? waitBlock("Reading the files from GitHub")
+      : viewMissing()}</div>`;
     return;
   }
   const files = PR_FILES.files;

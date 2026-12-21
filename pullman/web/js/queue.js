@@ -445,7 +445,9 @@ function isStacked(p) {
    nobody's branch is the bottom whether it is the trunk or a merged branch. */
 function stackAround(pull) {
   const pulls = ((STATE && STATE.pulls) || []).filter(p => p.branch);
-  const byBranch = new Map(pulls.map(p => [p.branch, p]));
+  // A fork can target a branch here, but its own branch belongs to a different repo.
+  if (pull.branch && !pulls.some(p => p.number === pull.number)) pulls.push(pull);
+  const byBranch = new Map(pulls.filter(p => !p.fork).map(p => [p.branch, p]));
 
   // Guarded against a `base` cycle, which would otherwise hang.
   const walked = new Set([pull.number]);
@@ -464,7 +466,7 @@ function stackAround(pull) {
   const node = (p) => ({
     pull: p,
     children: pulls
-      .filter(c => c.base === p.branch && !placed.has(c.number))
+      .filter(c => !p.fork && c.base === p.branch && !placed.has(c.number))
       .map((c) => { placed.add(c.number); return c; })
       .map(node),
   });
@@ -507,11 +509,11 @@ function renderHeads(pr) {
 }
 
 function renderStack(number) {
-  const pull = pullByNumber(number);
+  const pull = viewPull(number);
   const host = el("pv-stack");
   if (!host) return;
   if (!pull) {
-    host.innerHTML = pullsPending() ? waitLine("Reading") : NO_PULL;
+    host.innerHTML = viewPending() ? waitLine("Reading") : viewMissing();
     return;
   }
   const { root, tree, depthOf } = stackAround(pull);

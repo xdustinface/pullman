@@ -275,10 +275,10 @@ function drawCommits() {
   if (!pane || PR_TAB !== "commits") return;
   const held = PR_COMMITS && PR_COMMITS.number === String(PRVIEW) ? PR_COMMITS : null;
   const list = held ? held.commits : undefined;
-  const pr = prByNumber(PRVIEW);
+  const pr = viewPull(PRVIEW);
   let blank = "";
   if (list === undefined && held && held.error) blank = `<div class="empty">${esc(held.error)}</div>`;
-  else if (list === undefined) blank = held || pr || pullsPending() ? "wait" : NO_PULL;
+  else if (list === undefined) blank = held || pr || viewPending() ? "wait" : viewMissing();
   else if (list === null) blank = `<div class="empty">This branch's commits are not in this repository yet.</div>`;
   else if (!list.length) blank = `<div class="empty">No commits on this branch beyond ${esc((pr && pr.base) || "its base")}.</div>`;
   if (blank) {

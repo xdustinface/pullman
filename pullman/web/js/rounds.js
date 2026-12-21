@@ -222,7 +222,7 @@ function showLinkedThread(number) {
   const thread = drawnThreads(data).find(t => t.comments.some(isLinked));
   if (here && !thread && (busy || !link.asked)) {
     link.asked = true;
-    if (!busy) refreshConversation(number, prByNumber(number), true);
+    if (!busy) refreshConversation(number, viewPull(number), true);
     return;
   }
   PR_THREAD_LINK = null;

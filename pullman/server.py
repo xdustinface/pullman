@@ -1523,6 +1523,15 @@ in <code>{path}</code>.</p></main>
             return
         self._json(HTTPStatus.OK, {**pairing.view(), "svg": pairing.svg})
 
+    def _pr_detail(self, query: dict) -> None:
+        """Read one PR from GitHub independently of the board's author filter."""
+        number = pr_number((query.get("number") or [""])[0])
+        pull = self.server.board.pull_detail(number)
+        if pull is None:
+            self._error(HTTPStatus.BAD_GATEWAY, f"GitHub could not return pull request #{number}")
+            return
+        self._json(HTTPStatus.OK, {"ok": True, "pull": pull})
+
     def _pr_opening(self, query: dict) -> None:
         """Returns a pull request's description, reviewers and linked issues.
 
@@ -1606,9 +1615,9 @@ in <code>{path}</code>.</p></main>
 
     def _pr_commits(self, query: dict) -> None:
         """Returns a pull request's recent commits from local git, uncached."""
-        number = (query.get("number") or [""])[0].strip()
+        number = pr_number((query.get("number") or [""])[0])
         board = self.server.board
-        pull = board.pull(number)
+        pull = board.pull(number) or (board.pull_detail(number) if board.cfg.github else None)
         if pull is None:
             self._error(
                 HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
@@ -1621,13 +1630,13 @@ in <code>{path}</code>.</p></main>
 
     def _pr_commit(self, query: dict) -> None:
         """Returns the files one of a pull request's commits changed, from local git, uncached."""
-        number = (query.get("number") or [""])[0].strip()
+        number = pr_number((query.get("number") or [""])[0])
         sha = (query.get("sha") or [""])[0]
         if not SHA.fullmatch(sha):
             self._error(HTTPStatus.BAD_REQUEST, "sha must be a commit's full hash")
             return
         board = self.server.board
-        pull = board.pull(number)
+        pull = board.pull(number) or (board.pull_detail(number) if board.cfg.github else None)
         files = commit_files(board.cfg.repo_root, pull, sha) if pull is not None else None
         if files is None:
             self._error(HTTPStatus.NOT_FOUND, "that commit is not one of this pull request's")
@@ -2355,6 +2364,7 @@ in <code>{path}</code>.</p></main>
         "/api/backlog": _backlog,
         "/api/pr-commits": _pr_commits,
         "/api/pr-commit": _pr_commit,
+        "/api/pr-detail": _pr_detail,
         "/api/pr-opening": _pr_opening,
         "/api/pr-conversation": _pr_conversation,
         "/api/pr-files": _pr_files,

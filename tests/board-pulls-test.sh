@@ -235,6 +235,123 @@ expect "nogh 409" "a board reading no repository says so"
 expect "down 502" "GitHub not answering is an error, not an empty list"
 expect "counts 200 400 409 502" "the sidebar's counts are answered, refused and fail the same way"
 
+section "one pull request outside the board lists"
+
+out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
+from pathlib import Path
+from types import SimpleNamespace
+from pullman import config, server, snapshot
+
+board = snapshot.Board(config.parse(b'[github]\nrepo = "o/r"\nauthor = "@me"', None, Path.cwd()))
+board.snapshot = lambda: {"pulls": [], "review_pulls": []}
+seen = []
+def view(n):
+    seen.append(n)
+    if n != "42":
+        raise RuntimeError("no such pull request")
+    return {"number": 42, "title": "A fix", "author": {"login": "someone"},
+            "isCrossRepository": True, "headRefName": "main", "headRefOid": "a"*40,
+            "baseRefName": "dev", "state": "OPEN",
+            "statusCheckRollup": [{"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+board.github.view = view
+def ask(route, n, **extra):
+    h = server.BoardHandler.__new__(server.BoardHandler)
+    h.server = SimpleNamespace(board=board)
+    h._json = lambda status, body: setattr(h, "answer", (int(status), body))
+    h._error = h._json
+    try:
+        route(h, {"number": [n], **extra})
+        return h.answer
+    except server.ActionError as e:
+        return int(e.status), str(e)
+
+status, body = ask(server.BoardHandler._pr_detail, "42")
+pr = body["pull"]
+print("detail", status, pr["author"], pr["fork"], pr["worktree"], pr["check_list"][0]["name"], board.pull("42"))
+server.branch_history = lambda root, p, project: [p["remote_head"]["sha"]]
+server.commit_files = lambda root, p, sha: [p["base"]]
+print("history", ask(server.BoardHandler._pr_commits, "42")[1]["commits"] == ["a"*40],
+      ask(server.BoardHandler._pr_commit, "42", sha=["a"*40])[1]["files"], seen)
+print("bad", ask(server.BoardHandler._pr_detail, "--help")[0],
+      ask(server.BoardHandler._pr_detail, "43")[0], seen)
+board.close()
+PYSRC
+)
+expect "detail 200 someone True None lint None" "a fork has its own checks and no queue card or matching local branch"
+expect "history True ['dev'] ['42']" "the commit list and diff share the requested PR's pushed head and base"
+expect "bad 400 502 ['42', '43']" "invalid numbers stop before GitHub and failed reads stay failures"
+
+have node "the PR view cannot be driven" || finish
+out=$(page_js - 2>&1 <<'JS'
+STATE = makeFixture(false);
+for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+el("pv-device").options = [];
+const pr = { number: 1645, state: "OPEN", title: "Another author", author: "bob", branch: "topic",
+  base: "main", labels: ["web"], head_sha: "abc", check_list: [{ name: "lint", state: "passed" }] };
+STATE.review_pulls = [pr];
+const details = [], reads = [];
+const json = body => ({ ok: true, json: async () => body });
+fetch = async url => {
+  reads.push(url);
+  if (url.startsWith("/api/pr-detail?")) return new Promise(done => details.push(done));
+  if (url.startsWith("/api/pr-commits?")) return json({ commits: [], limit: 100 });
+  if (url.startsWith("/api/pr-files?")) return json({ files: [], head: "abc" });
+  return json({ author: "bob", description: {}, reviewers: [], issues: [], timeline: [] });
+};
+const settle = () => new Promise(done => setTimeout(done, 0));
+const checks = () => el("pv-checks-list").innerHTML;
+(async () => {
+  PRVIEW = "1645";
+  renderPRView();
+  showPRTab("conversation");
+  console.log("review", details.length, el("pv-stack").innerHTML.includes("#1645"));
+  STATE.review_pulls = [];
+  showPRTab("checks");
+  renderPRView();
+  console.log("asking", details.length, checks().includes("Reading the checks"), el("pv-title").textContent !== "#1645");
+  details.shift()(json({ pull: { ...pr, title: "Updated", labels: ["new"] } }));
+  await settle();
+  console.log("found", el("pv-title").textContent, checks().includes("lint"), el("pv-count-checks").textContent,
+    el("pv-labels").innerHTML.includes("new"), el("pv-merge").hidden, !prByNumber("1645"));
+  PRVIEW = "1646";
+  renderPRView();
+  PRVIEW = "1647";
+  renderPRView();
+  showPRTab("checks");
+  details.shift()(json({ pull: { ...pr, number: 1646 } }));
+  details.shift()({ ok: false, status: 502, json: async () => ({ error: "unavailable" }) });
+  await settle();
+  console.log("failed", checks().includes("unavailable"), !checks().includes("No checks"), !checks().includes("lint"));
+  PRVIEW = "1648";
+  renderPRView();
+  showPRTab("checks");
+  details.shift()(json({ pull: { ...pr, number: 1648, check_list: [] } }));
+  await settle();
+  console.log("empty", checks().includes("No checks"), ...["commits", "files"].map(path => reads.includes("/api/pr-" + path + "?number=1648")));
+  STATE.pulls.push({ ...pr, number: 1648, title: "Listed" });
+  renderPRView();
+  console.log("listed", el("pv-title").textContent, checks().includes("lint"), details.length);
+  const merged = { ...pr, number: 1648, state: "MERGED", check_list: [] };
+  STATE.pulls = [merged];
+  renderPRView();
+  details.shift()(json({ pull: { ...merged, check_list: pr.check_list } }));
+  await settle();
+  console.log("merged", checks().includes("lint"), el("pv-count-checks").textContent, merged.check_list.length);
+  openPRView = n => console.log("mention", n);
+  knowRef("acme/rocket#800", "open");
+  openMention({ target: { closest: () => ({ dataset: { ref: "acme/rocket#800", mention: "800" } }) }, preventDefault() {} });
+})().catch(e => console.log("ERR", e.stack));
+JS
+)
+expect "review 0 true" "a PR awaiting review has a stack and needs no extra read"
+expect "asking 1 true true" "leaving the review list starts one lookup without doubling the number or claiming zero checks"
+expect "found Updated true 1/1 true true true" "the header, checks and labels follow the lookup without enabling Merge or joining the queue"
+expect "failed true true true" "a failure is distinct from no checks and an earlier PR cannot overwrite it"
+expect "empty true true true" "an empty check list is real and a direct visit also loads commits and files"
+expect "listed Listed true 0" "the board takes precedence as soon as the PR is listed"
+expect "merged true 1/1 0" "a merged card gets its checks only inside the view"
+expect "mention 800" "a reference GitHub identified as a PR opens in the board"
+
 echo
 echo "== the tab =="
 
