@@ -2143,9 +2143,26 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     check(`${agent} queues with ${later} even with skill suggestions open and a busy turn`,
       !el("agv-later").hidden && !sent.length && posted.pop()?.prompt === prompt && !box.value, [posted, box.value, sent]);
     const queuedPrompt = agent === "codex" ? "/check" : prompt;
+    if (agent !== "antigravity") {
+      const suffix = "réviser\u0085notes";
+      check(agent + " matches a translated Unicode skill in older sent records",
+        upnextFits({ at: 1001, prompt: { text: AGENT_VIEW.spec.sigil + suffix } },
+          { sent_at: 1000, prompt: (agent === "claude" ? "$" : "/") + suffix }));
+    }
     BACKLOG_DATA = { items: [], sent: [{ id: "previous", prompt: queuedPrompt, sent_at: 1000 }] };
     upnextRefresh();
     check(`${agent} marks a sent prompt even when history arrived first`, all().includes("sent from Up next"), all());
+    agentEvents([E("turn.end", { turn: "running", status: "completed" }), E("turn.start", { turn: "again" }),
+      E("message", { turn: "again", role: "user", item: "u2", text: prompt })]);
+    await settled();
+    const receipt = agent === "claude" ? { message: "u2" } : { turn: "again" };
+    const resent = { id: "previous", prompt: queuedPrompt, sent_at: 1002, ...receipt };
+    BACKLOG_DATA.sent = [resent];
+    upnextRefresh();
+    const model = AGENT_VIEW.m;
+    check(agent + " links the resend to the exact turn and redraws its label",
+      upnextTurnOf(model, resent)?.id === "again" && !upnextFrom(model.turns[0]) && upnextFrom(model.turns[1])
+      && /data-msg="u2"[^]*sent from Up next/.test(all()), all());
   }
   BACKLOG_DATA = null;
   loads = 0;

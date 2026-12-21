@@ -17,8 +17,11 @@ EventSource = class {
 EventSource.CLOSED = 2;
 const posts = [];
 const gets = [];
+let finishBacklog;
+const backlogReply = new Promise(resolve => { finishBacklog = resolve; });
 let answer = { ok: true, status: 200, body: { ok: true, result: null } };
 fetch = async (url, opts) => {
+  if (url === "/api/backlog?subject=pr-7") return { ok: true, json: () => backlogReply };
   if (url.startsWith("/api/agent/output")) gets.push(url);
   else posts.push([url, JSON.parse(opts.body)]);
   const given = await answer;
@@ -88,6 +91,11 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("the held history is drawn once on the board's ready, shown at its end",
     draws === 1 && AGENT_VIEW.events.length === 5 && !pane.classList.contains("loading") && tx.scrollTop === 900,
     [draws, AGENT_VIEW.events.length, pane.className, tx.scrollTop]);
+  const labelled = () => el("agv-col").innerHTML.includes("sent from Up next");
+  check("history arrives before the backlog GET", !labelled());
+  finishBacklog({ items: [], sent: [{ id: "q", turn: "t1", prompt: "Rename the flag", sent_at: 1003 }] });
+  await later(5);
+  check("the late backlog GET labels the visible turn", labelled(), el("agv-col").innerHTML);
   AUTO_READY = true;
   el("agv-in").value = "$re";
   agentRenderSkills();

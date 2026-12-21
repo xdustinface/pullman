@@ -655,12 +655,12 @@ def _send_top(subject: str, force: bool, drivers=None, want: str = "") -> Action
         if not force and driver.state() in BUSY_STATES:
             raise ActionError(f"the session is busy: {BUSY_STATES[driver.state()]}", 409)
         try:
-            send_to_driver(driver, queued[0]["prompt"])
+            receipt = send_to_driver(driver, queued[0]["prompt"])
         except AgentError as exc:
             raise ActionError(
                 f"the prompt did not reach the session, so it stays queued: {exc}", 409
             ) from exc
-        backlog.mark_sent(subject, queued[0]["id"])
+        backlog.mark_sent(subject, queued[0]["id"], receipt)
         return ActionResult(True, 0, "sent to the session", [name])
     engine = backends.current()
     if not engine.available():

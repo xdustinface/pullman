@@ -61,7 +61,8 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid"):
     try:
         cid = d.open(home)
         assert cid == "antigravity:conv-17"
-        d.send("test")
+        receipt = d.send("test")
+        assert receipt == {"turn": next(e["turn"] for e in d.history() if e["type"] == "turn.start")}
         if case in ("exit", "invalid"):
             wait(d, "exited")
             end = next(e for e in d.history() if e["type"] == "turn.end")

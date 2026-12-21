@@ -70,12 +70,14 @@ from pullman import backlog
 s = 'work-abc123'
 backlog.add(s, 'one')
 backlog.add(s, 'two')
-top = backlog.mark_sent(s, backlog.load(s)['items'][0]['id'])
+top = backlog.mark_sent(s, backlog.load(s)['items'][0]['id'], {'message': 'u1'})
+assert backlog.load(s)['sent'][0]['message'] == 'u1'
 print('popped', top['prompt'])
 print('left', [i['prompt'] for i in backlog.load(s)['items']])
 print('sent', [i['prompt'] for i in backlog.load(s)['sent']])
 print('stamped', isinstance(backlog.load(s)['sent'][0]['sent_at'], float))
 backlog.restore_sent(s, top['id'])
+assert 'message' not in backlog.load(s)['items'][0]
 print('restored', [i['prompt'] for i in backlog.load(s)['items']])
 print('sent-now', [i['prompt'] for i in backlog.load(s)['sent']])
 items = backlog.load(s)['items']

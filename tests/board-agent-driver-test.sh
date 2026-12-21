@@ -357,7 +357,7 @@ driver.approve(ask["request"], "accept")
 if not sent_event.wait(3) or asked("turn/steer") or [p["input"][0]["text"] for p in asked("turn/start")] != ["first", "follow up"]:
     raise SystemExit("sent " + repr(asked("turn/start")))
 data = backlog.load("work-abc123")
-if data["items"] or [m["prompt"] for m in data["sent"]] != ["follow up"]:
+if data["items"] or [(m["prompt"], m.get("turn")) for m in data["sent"]] != [("follow up", T1)]:
     raise SystemExit("backlog " + repr(data))
 driver.detach()
 print("ok")'
@@ -987,8 +987,9 @@ if pythonpath != os.environ["PYTHONPATH"]:
     raise SystemExit("claude saw PYTHONPATH " + repr(pythonpath))
 if controls("initialize") != [{"subtype": "initialize", "hooks": None}] or driver.state() != "idle":
     raise SystemExit("did not initialize: " + repr(sent()) + " " + driver.state())
-driver.send("7", skill="check")
+receipt = driver.send("7", skill="check")
 ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+assert receipt == {"message": next(m["uuid"] for m in sent() if m.get("type") == "user")}, receipt
 if (ask["kind"], ask["title"], ask["cwd"], ask["choices"]) != ("command", "touch made.txt", str(WORK), list(DECISIONS)):
     raise SystemExit("asked " + repr(ask))
 # The description Claude gives a command is not a reason, and the session-wide answer names the rule and the folder it adds.

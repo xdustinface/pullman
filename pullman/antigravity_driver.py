@@ -429,7 +429,7 @@ class AntigravityDriver(Emitter):
         if not self._pending:
             self._set_state("working")
 
-    def send(self, text: str, skill=None) -> None:
+    def send(self, text: str, skill=None) -> dict:
         with self._lock:
             if not self._confirmed:
                 raise AgentError("Antigravity has not confirmed Gemini Neon")
@@ -457,6 +457,7 @@ class AntigravityDriver(Emitter):
             except AgentError:
                 self._finish("failed", DISCONNECTED, exited=True)
                 raise
+            return {"turn": self._turn}
 
     def interrupt(self) -> None:
         with self._lock:

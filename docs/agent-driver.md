@@ -125,6 +125,8 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 
 **Up next** belongs to Pullman. In a saved task or the main session of a pull request, **Later** (⌘Enter on macOS, Ctrl+Enter elsewhere by default) queues a separate turn for Claude, Codex or Antigravity. After a completed turn the board waits five seconds before sending the next prompt. Hold pauses automatic sends. Failed, interrupted and replayed turns leave the queue alone. Review and Converge sessions never send their messages into the main session through Later.
 
+A successful `send` returns the new `turn` ID for Codex and Antigravity, or the user `message` UUID that Claude replays when it takes the prompt. Up next saves that identity for the transcript label and Sent link. When no identity is available, including older hosts and records, matching by time and prompt text can be ambiguous for repeated prompts.
+
 **Enter** during a turn uses the provider’s own input mechanism. Claude holds the message until its next step, so you can withdraw it or move it to **After this turn** while it waits. Codex steers the current turn immediately and offers no recall. Antigravity accepts only Later while busy.
 
 - **Steering.** Claude and Codex refuse `steer` outside a turn. Only Claude emits a native queue of messages you can withdraw with `unqueue`. It logs a `message` when it takes the text. If it takes several messages together at the end of a turn, it combines their text and uses the last message’s ID.

@@ -58,9 +58,9 @@ async function upnextLoad() {
 function upnextRefresh() {
   if (!upnextShown()) return;
   const data = upnextData();
-  const sent = data ? data.sent.map(item => item.id).join(",") : "";
-  if (sent !== AGENT_VIEW.upSentIds) {
-    AGENT_VIEW.upSentIds = sent;
+  const sent = data ? JSON.stringify(data.sent) : "";
+  if (sent !== AGENT_VIEW.upSentSnapshot) {
+    AGENT_VIEW.upSentSnapshot = sent;
     agentRender(true);
   } else upnextDraw(AGENT_VIEW);
 }
@@ -76,17 +76,19 @@ function upnextLeft(data, v) {
   return Math.max(0, Math.ceil(data.sends_at - Date.now() / 1000));
 }
 
-/* Whether turn `t` began after `item` was sent and has its prompt. */
+/* A fresh send identifies its turn or echoed message. Older logs have only words and time. */
 function upnextFits(t, item) {
+  if (item.turn) return t.id === item.turn;
+  if (item.message) return t.prompt?.id === item.message;
   if (!t.prompt || t.at < (item.sent_at || 0) - 5) return false;
   const actual = String(t.prompt.text || "").trim(), queued = String(item.prompt || "").trim();
   if (actual === queued) return true;
   // A driver can translate the leading skill sigil before echoing it (agents.skill_call).
-  return AGENT_VIEW.agent !== "antigravity" && /^[/$][a-zA-Z0-9][\w:-]*(?=\s|$)/.test(queued)
+  return AGENT_VIEW.agent !== "antigravity" && /^[/$][\p{L}\p{N}][\p{L}\p{N}_:-]*(?=[\p{White_Space}\x1c-\x1f]|$)/u.test(queued)
     && actual === AGENT_VIEW.spec.sigil + queued.slice(1);
 }
 
-/* The turn a sent prompt started: the first one after it was sent whose prompt it is. */
+/* The Sent link and transcript label must choose the same turn. */
 function upnextTurnOf(m, item) {
   return m.turns.find(t => upnextFits(t, item)) || null;
 }
@@ -366,7 +368,7 @@ function mountUpnext(v) {
   const box = el("agv-upnext");
   v.upOpen = false;
   v.upSent = false;
-  v.upSentIds = "";
+  v.upSentSnapshot = "";
   v.upEdit = null;
   // Why the last read of the backlog failed, or "".
   v.upWhy = "";

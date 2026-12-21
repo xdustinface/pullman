@@ -666,7 +666,7 @@ class CodexDriver(Emitter):
             self._ask_skills()
         return agents.CODEX_PREFIX + self.thread
 
-    def send(self, text: str, skill: str | None = None) -> None:
+    def send(self, text: str, skill: str | None = None) -> dict | None:
         if skill:
             text = f"/{skill} {text}".rstrip()
         model, effort = self.model, self.effort
@@ -684,6 +684,7 @@ class CodexDriver(Emitter):
                 self._picked = self._picked and self.model != model
                 self._effort_picked = self._effort_picked and self.effort != effort
                 self._save()
+        return {"turn": turn} if turn else None
 
     def steer(self, text: str) -> None:
         self.adopt_turn()

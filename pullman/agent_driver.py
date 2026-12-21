@@ -126,8 +126,8 @@ class AgentDriver(Protocol):
         agent's own.
         """
 
-    def send(self, text: str, skill: str | None = None) -> None:
-        """Starts a turn on `text`, called as `skill` when one is named."""
+    def send(self, text: str, skill: str | None = None) -> dict | None:
+        """Starts a turn and returns its turn or prompt id when available."""
 
     def steer(self, text: str) -> None:
         """Adds `text` to the running turn."""

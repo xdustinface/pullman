@@ -906,7 +906,7 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
         raise ActionError(f"the session could not be moved: {exc}", 409) from exc
 
 
-def send_to_driver(driver, text: str) -> None:
+def send_to_driver(driver, text: str) -> dict | None:
     """Sends `text` to a driver session, added to the running turn when one runs."""
     if driver is None:
         raise ActionError("the session ended before the command could reach it", 409)
@@ -914,8 +914,8 @@ def send_to_driver(driver, text: str) -> None:
         driver = driver.started()
     if driver.state() in BUSY_STATES:
         driver.steer(text)
-    else:
-        driver.send(text)
+        return None
+    return driver.send(text)
 
 
 def park_sessions(engine: object, match, drivers=None) -> list[str]:

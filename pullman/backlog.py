@@ -100,6 +100,9 @@ def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
         }
         if sent:
             row["sent_at"] = entry.get("sent_at")
+            for key in ("turn", "message"):
+                if isinstance(entry.get(key), str) and entry[key]:
+                    row[key] = entry[key]
         rows.append(row)
         if len(rows) >= cap:
             break
@@ -193,7 +196,7 @@ def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
 
 
 @_locked
-def mark_sent(subject: str, item_id: str) -> dict | None:
+def mark_sent(subject: str, item_id: str, receipt: dict | None = None) -> dict | None:
     """Moves the queued prompt `item_id` to the sent list, or returns None when it is gone.
 
     Taken by id rather than from the top, so a reorder during the send never retires a
@@ -206,7 +209,12 @@ def mark_sent(subject: str, item_id: str) -> dict | None:
     if item is None:
         return None
     data["items"].remove(item)
-    data["sent"].insert(0, {**item, "sent_at": time.time()})
+    sent = {**item, "sent_at": time.time()}
+    if isinstance(receipt, dict):
+        for key in ("turn", "message"):
+            if receipt.get(key):
+                sent[key] = receipt[key]
+    data["sent"].insert(0, sent)
     data["sent"] = data["sent"][:MAX_SENT]
     _save(subject, data)
     return item
@@ -223,7 +231,9 @@ def restore_sent(subject: str, item_id: str) -> dict | None:
     if len(data["items"]) >= MAX_ITEMS:
         raise BacklogError("the queue is full, so there is no room to put that back")
     data["sent"] = [i for i in data["sent"] if i["id"] != item_id]
-    data["items"].insert(0, {k: v for k, v in item.items() if k != "sent_at"})
+    data["items"].insert(
+        0, {k: v for k, v in item.items() if k not in ("sent_at", "turn", "message")}
+    )
     _save(subject, data)
     return item
 

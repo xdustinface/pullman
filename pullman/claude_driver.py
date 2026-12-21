@@ -452,10 +452,12 @@ class ClaudeSession(Emitter):
         self._save()
         return cid
 
-    def send(self, text: str, skill: str | None = None) -> None:
+    def send(self, text: str, skill: str | None = None) -> dict | None:
         if skill:
             text = f"/{skill} {text}".rstrip()
-        self._say(text)
+        item = str(uuid.uuid4())
+        self._say(text, uuid=item)
+        return {"message": item}
 
     def steer(self, text: str) -> None:
         """Queues `text`, which Claude takes between two steps or once the running turn ends."""
@@ -1614,8 +1616,8 @@ class ClaudeDriver:
             raise AgentError("the Claude host started but cannot be reached")
         return self.conversation or ""
 
-    def send(self, text: str, skill: str | None = None) -> None:
-        self._call("send", text=text, skill=skill)
+    def send(self, text: str, skill: str | None = None) -> dict | None:
+        return self._call("send", text=text, skill=skill)
 
     def steer(self, text: str) -> None:
         self._call("steer", text=text)
