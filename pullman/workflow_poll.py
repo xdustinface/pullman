@@ -215,6 +215,36 @@ def _forget_reask(pr: str) -> None:
         workflow.set_reasked(pr, None)
 
 
+def paused(server) -> dict:
+    """Read local session and card state before the first normal poll after a restart.
+
+    Drivers rejoin asynchronously. Keep reading their current descriptions until the
+    board resumes, without running maintenance, prompting agents or refreshing GitHub.
+    """
+    driven = server.drivers.live()
+    joining = server.drivers.unjoined()
+    agents = {s.name: {"view": "agent"} for s in joining}
+    agents.update({s.name: server.drivers.describe(s.name) for s in driven})
+    try:
+        terminals = backends.current().live()
+    except sessions.SessionError:
+        terminals = []
+    live = sessions.not_driven(terminals, driven + joining) + driven + joining
+    kinds = pr_sessions(live)
+    snap = server.last_state or {"todos": server.board._work_cards()}
+    by_pr = {str(p["number"]): p for p in snap.get("pulls") or []}
+    # Session records can outlive the in-memory GitHub snapshot.
+    pulls = [*by_pr.values(), *({"number": n} for n in kinds if n not in by_pr)]
+    snapshot = workflow.snapshot(pulls, {})
+    return {
+        "agent_sessions": agents,
+        "pr_sessions": kinds,
+        "workflow": snapshot,
+        "pins": sorted(pr for pr, entry in snapshot.items() if entry.get("pinned")),
+        "work_cards": work_cards(snap, by_pr, {}, {}, {}),
+    }
+
+
 def poll(server) -> dict:
     """Returns where each pull request stands: reviews running, verdicts, gates.
 

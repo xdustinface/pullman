@@ -256,11 +256,23 @@ try:
         assert call("restart",{}) == {"active":0}
     assert call("state")["project"]["name"] == "test"
     assert call("state")["pause"]["phase"] == "paused"
-    with patch("pullman.workflow_poll.poll", side_effect=AssertionError):
-        assert call("workflow") == {}
+    name = sessions.session_name(2)
+    session = sessions.Session(name=name,pr="2",kind="main",touched=0)
+    with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
+         patch.object(httpd.drivers, "unjoined", return_value=[session]):
+        cold = call("workflow")
+        assert cold["agent_sessions"][name]["view"] == "agent"
+        assert cold["pr_sessions"]["2"] == ["main"]
+    with patch("pullman.workflow_poll.maintain", side_effect=AssertionError), \
+         patch.object(httpd.drivers,"live",return_value=[session]), \
+         patch.object(httpd.drivers,"describe",return_value={"view":"agent","agent":"claude"}):
+        assert call("workflow")["agent_sessions"][name]["agent"] == "claude"
+        httpd.last_workflow = {"pins":["2"]}
+        assert call("workflow") == httpd.last_workflow
     assert not board.cache.get("network",0,lambda: 42).value
     filed = threading.Event()
-    with patch.object(categories.settings,"categories",return_value=choices), \
+    with patch.object(server.titles,"backfill"), \
+         patch.object(categories.settings,"categories",return_value=choices), \
          patch.object(categories.todos,"load",return_value=[dict(card,id="other"),card]), \
          patch.object(categories.todos,"file_unsorted",side_effect=lambda *args: filed.set()) as store, \
          patch.object(haiku,"installed",return_value=True), \
@@ -273,7 +285,6 @@ try:
         store.assert_called_once_with("one","x",categories.unsorted)
         assert ask.call_count == 1
     assert board.cache.get("network",0,lambda: 42).value == 42
-    name = sessions.session_name(2)
     drivers = Drivers()
     log = EventLog(log_path(name))
     log.append(name,"turn.start",{"turn":"a"})

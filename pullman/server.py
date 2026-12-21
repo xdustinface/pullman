@@ -1516,7 +1516,10 @@ in <code>{path}</code>.</p></main>
         with self.server.pause.activity() as admitted:
             if admitted:
                 self.server.last_workflow = workflow_poll.poll(self.server)
-        self._json(HTTPStatus.OK, self.server.last_workflow)
+            result = self.server.last_workflow
+            if not admitted and not result:
+                result = workflow_poll.paused(self.server)
+        self._json(HTTPStatus.OK, result)
 
     def _read_pause(self, _query: dict) -> None:
         self._json(HTTPStatus.OK, self.server.pause.report())
