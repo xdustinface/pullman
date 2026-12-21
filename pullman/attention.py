@@ -80,13 +80,13 @@ def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = Fals
     if footer is None:
         return False
     # A transcript can still end in a limit error after another picker opens.
-    # Only inspect the numbered options immediately above the current footer.
+    # Options can wrap. Stop at this menu's first option or a previous footer.
     for row in reversed(rows[:footer]):
-        option = row.removeprefix(CARET).lstrip()
-        if not re.match(r"\d+\. ", option):
+        if CLAUDE_MENU_FOOTER.fullmatch(row):
             break
-        if option.lower() == "1. stop and wait for limit to reset":
-            return False
+        option = row.removeprefix(CARET).lstrip()
+        if option.startswith("1. "):
+            return option.lower() != "1. stop and wait for limit to reset"
     return True
 
 
