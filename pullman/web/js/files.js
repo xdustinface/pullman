@@ -59,7 +59,12 @@ async function refreshPRFiles(pr, fresh = false) {
   const moved = have && ((base && PR_FILES.base && base !== PR_FILES.base)
     || (baseSha && PR_FILES.baseSha && baseSha !== PR_FILES.baseSha));
   if (have && PR_FILES.loading && !moved) return;
-  if (moved) fresh = true;
+  if (moved) {
+    // A stale board base must not keep refreshing a more recent GitHub response.
+    if (!fresh && PR_FILES.askedBase === baseSha && PR_FILES.base === base
+      && PR_FILES.asked === pr?.head_sha && now() - PR_FILES.at < 60) return;
+    fresh = true;
+  }
   // A failed read is tried again after a minute, never on every poll.
   if (have && !moved && PR_FILES.error && now() - PR_FILES.at < 60) return;
   if (have && !PR_FILES.error && !fresh) {
@@ -106,7 +111,7 @@ async function refreshPRFiles(pr, fresh = false) {
     if ((f.viewed && !(was && was.viewed)) || (!was && bigDiff(f) && !showsPreview(f))) FILES_UI.fold.add(f.path);
     else if (was && was.viewed && !f.viewed) FILES_UI.fold.delete(f.path);
   }
-  PR_FILES = { number, base, baseSha: body.base || baseSha, head: body.head || asked, asked, at: now(), files };
+  PR_FILES = { number, base, askedBase: baseSha, baseSha: body.base || baseSha, head: body.head || asked, asked, at: now(), files };
   if (String(PRVIEW) !== number) return;
   renderPRFiles(true);
   renderPRTabs(viewPull(PRVIEW));

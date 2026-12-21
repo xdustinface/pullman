@@ -1361,7 +1361,7 @@ async function refreshConversation(number, pr, force = false) {
   const held = PR_CONV.get(number);
   // A read under way may predate what asks for this one, so it reads again after.
   if (held && held.busy) {
-    held.again = held.again || force;
+    held.again = held.again || force || held.head !== head;
     return;
   }
   const old = held && ["conversation", "commits", "files"].includes(PR_TAB) && !document.hidden && convOld(held);

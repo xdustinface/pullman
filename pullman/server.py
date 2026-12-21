@@ -1605,7 +1605,8 @@ in <code>{path}</code>.</p></main>
             self._error(HTTPStatus.CONFLICT, "this board reads no GitHub repository")
             return
         # A pushed head re-reads at once, rather than waiting out the cache.
-        head = str((board.pull(number) or {}).get("head_sha") or "")
+        pull = board.pull(number) or board.held_detail(number) or {}
+        head = str(pull.get("head_sha") or "")
         found = provider.conversation(number, head)
         if found is None:
             self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
@@ -1617,9 +1618,13 @@ in <code>{path}</code>.</p></main>
         # Validated as a number because it reaches a `gh` argument.
         number = github_pr_number((query.get("number") or [""])[0])
         board = self.server.board
-        pull = board.pull(number) or {}
+        pull = board.pull(number) or board.held_detail(number) or {}
         fresh = (query.get("fresh") or [""])[0] == "1"
-        files = board.github.files(number, pull.get("head_sha"), fresh) if board.github else None
+        files = (
+            board.github.files(number, pull.get("head_sha"), fresh, pull.get("base_sha"))
+            if board.github
+            else None
+        )
         if files is None:
             self._error(HTTPStatus.BAD_GATEWAY, f"GitHub did not list the files of #{number}")
             return

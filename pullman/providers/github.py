@@ -1270,7 +1270,9 @@ class GitHubPRProvider:
             after = page["pageInfo"]["endCursor"]
         return pull_id, oid, base, viewed
 
-    def files(self, number: str, head: str | None, fresh: bool = False) -> dict | None:
+    def files(
+        self, number: str, head: str | None, fresh: bool = False, base_sha: str | None = None
+    ) -> dict | None:
         """Returns a pull request's changed files at `head`, with patches and Viewed state.
 
         Cached per head. `fresh` reads the Viewed state again for a cached head, and the
@@ -1279,7 +1281,12 @@ class GitHubPRProvider:
         not answer, which caches nothing.
         """
         cached = self._files.get(number)
-        if cached is not None and head and cached["head"] == head:
+        if (
+            cached is not None
+            and head
+            and cached["head"] == head
+            and (not base_sha or cached["base"] == base_sha)
+        ):
             if not fresh:
                 return cached
             try:

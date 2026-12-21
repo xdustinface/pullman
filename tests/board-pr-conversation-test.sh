@@ -638,7 +638,7 @@ class Gh:
 
 def ask(gh, query, route=server.BoardHandler._pr_conversation):
     got = []
-    board = types.SimpleNamespace(github=gh, pull=lambda n: {"head_sha": "h" + n} if n == "5" else None)
+    board = types.SimpleNamespace(github=gh, held_detail=lambda n: {"head_sha": "outside"} if n == "8" else None, pull=lambda n: {"head_sha": "h" + n} if n == "5" else None)
     h = types.SimpleNamespace(server=types.SimpleNamespace(board=board))
     h._json = lambda status, body: got.append((int(status), body))
     h._error = lambda status, msg: got.append((int(status), msg))
@@ -652,6 +652,7 @@ gh = Gh({"timeline": []})
 print("ok", ask(gh, {"number": ["5"]}), gh.asked)
 print("unknown", ask(gh, {"number": ["6"]})[0], gh.asked[-1])
 print("bad", ask(gh, {"number": ["5;rm"]}), len(gh.asked))
+print("outside", ask(gh, {"number": ["8"]})[0], gh.asked[-1])
 print("nogh", ask(None, {"number": ["5"]})[0])
 print("down", ask(Gh(None), {"number": ["5"]}))
 opening = server.BoardHandler._pr_opening
@@ -689,6 +690,8 @@ PYSRC
 )
 echo "$out" | contains -xF "ok (200, {'ok': True, 'timeline': []}) [('5', 'h5')]" \
     && pass "the conversation is answered, read at the board's head for that pull request" || fail "ok: $out"
+echo "$out" | contains -xF "outside 200 ('8', 'outside')" \
+    && pass "the conversation follows an unlisted PR's pushed head" || fail "outside: $out"
 echo "$out" | contains -xF "unknown 200 ('6', '')" \
     && pass "a pull request outside the board's read is asked with no head" || fail "unknown: $out"
 echo "$out" | contains -xF "bad ('refused', 'pr must be a pull request number') 2" \
