@@ -757,20 +757,53 @@ class Replies:
             waiter[0].set()
 
 
+# History can contain long tool outputs. Bound a complete incoming message even
+# when a child never finishes a line or splits its reply across many frames.
+MESSAGE_LIMIT = 64 * 1024 * 1024
+
+
 class Pipe:
     """A child's stdin and stdout as bytes, with a deadline on reads and one writer at a time."""
 
     def __init__(self, proc: subprocess.Popen):
+        self._stdin = proc.stdin
         self._in = proc.stdin.fileno()
         self._out = proc.stdout.fileno()
         self._buf = bytearray()
         self._write_lock = threading.Lock()
 
-    def write(self, data: bytes) -> None:
-        view = memoryview(data)
-        with self._write_lock:
-            while view:
-                view = view[os.write(self._in, view) :]
+    def write(self, data: bytes, deadline: float | None = None) -> None:
+        timeout = -1 if deadline is None else max(0, deadline - time.monotonic())
+        if not self._write_lock.acquire(timeout=timeout):
+            raise TimeoutError("agent writer busy")
+        try:
+            if self._stdin.closed:
+                raise BrokenPipeError
+            view = memoryview(data)
+            if deadline is None:
+                while view:
+                    view = view[os.write(self._in, view) :]
+                return
+            os.set_blocking(self._in, False)
+            try:
+                while view:
+                    left = deadline - time.monotonic()
+                    if left <= 0 or not select.select([], [self._in], [], left)[1]:
+                        raise TimeoutError("agent write timed out")
+                    try:
+                        view = view[os.write(self._in, view) :]
+                    except BlockingIOError:
+                        continue
+            except OSError:
+                # No following request may be written into a partial frame.
+                if len(view) != len(data):
+                    self._stdin.close()
+                raise
+            finally:
+                if not self._stdin.closed:
+                    os.set_blocking(self._in, True)
+        finally:
+            self._write_lock.release()
 
     def _fill(self, deadline: float | None) -> None:
         if deadline is not None:
@@ -793,7 +826,7 @@ class Pipe:
         start = 0
         while (at := self._buf.find(sep, start)) < 0:
             if limit and len(self._buf) > limit:
-                raise ValueError("no end of header")
+                raise ValueError("message too large")
             start = max(0, len(self._buf) - len(sep) + 1)
             self._fill(deadline)
         if limit and at > limit:
@@ -806,15 +839,15 @@ class Pipe:
 class JsonLines:
     """Messages as one JSON document per line over a child's stdio."""
 
-    def __init__(self, pipe: Pipe, limit: int = 0):
+    def __init__(self, pipe: Pipe, limit: int = MESSAGE_LIMIT):
         self.pipe = pipe
         self.limit = limit
 
     def handshake(self, deadline: float) -> None:
         pass
 
-    def send(self, text: str) -> None:
-        self.pipe.write(text.encode() + b"\n")
+    def send(self, text: str, deadline: float | None = None) -> None:
+        self.pipe.write(text.encode() + b"\n", deadline)
 
     def recv(self, deadline: float | None = None) -> str | None:
         """Returns the next line, or None once the child closed. Raises `TimeoutError`."""

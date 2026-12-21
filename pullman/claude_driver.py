@@ -654,10 +654,18 @@ class ClaudeSession(Emitter):
         return answer if isinstance(answer, dict) else {}
 
     def _read(self, proc: subprocess.Popen, channel: JsonLines) -> None:
-        while (text := channel.recv()) is not None:
+        failure = None
+        while True:
+            try:
+                text = channel.recv()
+            except (OSError, ValueError) as exc:
+                failure = f"Could not read Claude: {exc}"
+                break
+            if text is None:
+                break
             try:
                 message = json.loads(text)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if not isinstance(message, dict):
                 continue
@@ -667,7 +675,9 @@ class ClaudeSession(Emitter):
                 self._emit("notice", level="error", text=f"Pullman could not read Claude: {exc}")
         if proc is not self._proc:
             return
-        reason = last_words(proc, self._stderr, "Claude exited")
+        if failure:
+            end_child(proc)
+        reason = failure or last_words(proc, self._stderr, "Claude exited")
         self._proc = self._channel = None
         self._replies.fail_all({"subtype": "error", "error": reason, "gone": True})
         self._drop_pending()

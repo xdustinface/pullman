@@ -1055,6 +1055,27 @@ if got[:3] != ["{}", mid.decode(), big.decode()] or got[3] is not None:
 pong = os.read(server_r, 64)
 if pong[0] != 0x8A or not pong[1] & 0x80:
     raise SystemExit("the pong frame is " + repr(pong))
+codex_driver.MESSAGE_LIMIT = 2
+os.write(server_w, b"\x01\x01{" + ws_frame(9, b"ping", mask=False) + b"\x80\x01}")
+assert ws.recv() == "{}"
+codex_driver.FRAME_LIMIT = 2
+os.write(server_w, b"\x01\x00\x00\x00")
+try:
+    ws.recv()
+    raise SystemExit("accepted too many fragments")
+except ValueError:
+    pass
+with ws.pipe._write_lock:
+    try:
+        ws.send("busy", time.monotonic() + 0.02)
+        raise SystemExit("waited beyond deadline")
+    except TimeoutError:
+        pass
+try:
+    ws.send("x" * 2000000, time.monotonic() + 0.1)
+    raise SystemExit("a blocked pipe did not time out")
+except TimeoutError:
+    assert proc.stdin.closed
 print("ok")'
 
 section "the Claude host and driver against a fake claude"

@@ -32,6 +32,7 @@ from .agent_driver import (
     BUSY_STATES,
     DECISIONS,
     LIMIT_WINDOWS,
+    MESSAGE_LIMIT,
     AgentError,
     Emitter,
     EventLog,
@@ -65,9 +66,7 @@ SESSION_ENV_PREFIXES = ("PULLMAN_", "CLAUDE", "ZMX_")
 # Fixed by RFC 6455 for the handshake's accept key.
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 HEADER_LIMIT = 16384
-# Bound both incoming transports, including fragmented replies. A history page can
-# carry long tool outputs. Only a small part of a terminal listing belongs in the log.
-MESSAGE_LIMIT = 64 * 1024 * 1024
+FRAME_LIMIT = 65536
 TASK_LIMIT = 256
 TASK_PAGE = 64
 TASK_TITLE = 512
@@ -219,13 +218,12 @@ class _WebSocket:
         if headers.get("sec-websocket-accept") != ws_accept(key):
             raise AgentError("the proxy's WebSocket handshake did not match")
 
-    def send(self, text: str) -> None:
-        self.pipe.write(ws_frame(0x1, text.encode()))
+    def send(self, text: str, deadline: float | None = None) -> None:
+        self.pipe.write(ws_frame(0x1, text.encode()), deadline)
 
     def recv(self) -> str | None:
-        parts: list[bytes] = []
-        remaining = MESSAGE_LIMIT
-        while True:
+        message = bytearray()
+        for _ in range(FRAME_LIMIT):
             try:
                 first, second = self.pipe.exact(2)
             except EOFError:
@@ -235,14 +233,16 @@ class _WebSocket:
                 (size,) = struct.unpack(">H", self.pipe.exact(2))
             elif size == 127:
                 (size,) = struct.unpack(">Q", self.pipe.exact(8))
-            remaining -= size
-            if remaining < 0:
+            opcode = first & 0x0F
+            if opcode >= 8:
+                if opcode not in (8, 9, 10) or not first & 0x80 or size > 125:
+                    raise ValueError("Invalid Codex control frame")
+            elif len(message) + size > MESSAGE_LIMIT:
                 raise ValueError("Codex message too large")
             key = self.pipe.exact(4) if second & 0x80 else b""
             payload = self.pipe.exact(size)
             if key:
                 payload = _masked(payload, key)
-            opcode = first & 0x0F
             if opcode == 0x8:
                 return None
             if opcode == 0x9:
@@ -250,10 +250,10 @@ class _WebSocket:
                 continue
             if opcode == 0xA:
                 continue
-            if payload:
-                parts.append(payload)
+            message.extend(payload)
             if first & 0x80:
-                return b"".join(parts).decode()
+                return message.decode()
+        raise ValueError("Too many Codex frames in one message")
 
 
 def _state_of(status: dict | None) -> str:
@@ -1185,9 +1185,7 @@ class CodexDriver(Emitter):
         self._conn = os.urandom(4).hex()
         self._stderr.clear()
         threading.Thread(target=drain, args=(proc, self._stderr), daemon=True).start()
-        connection = (
-            JsonLines(Pipe(proc), MESSAGE_LIMIT) if channel is JsonLines else channel(Pipe(proc))
-        )
+        connection = channel(Pipe(proc))
         try:
             connection.handshake(time.monotonic() + HANDSHAKE_TIMEOUT)
         except (EOFError, OSError):
@@ -1310,12 +1308,14 @@ class CodexDriver(Emitter):
         for key in pending:
             self._emit("approval.resolved", request=key, decision=None)
 
-    def _send(self, message: dict) -> None:
+    def _send(self, message: dict, deadline: float | None = None) -> None:
         channel = self._channel
         if channel is None:
             raise AgentError("Codex is not connected")
         try:
-            channel.send(json.dumps(message, separators=(",", ":")))
+            channel.send(json.dumps(message, separators=(",", ":")), deadline)
+        except TimeoutError as exc:
+            raise AgentError("Timed out writing to Codex") from exc
         except OSError as exc:
             raise AgentError("Codex's app-server is gone") from exc
 
@@ -1327,7 +1327,7 @@ class CodexDriver(Emitter):
             raise AgentError(f"Codex ran out of time for {method}")
         rpc_id, waiter = self._replies.open(on_result)
         try:
-            self._send({"id": rpc_id, "method": method, "params": params})
+            self._send({"id": rpc_id, "method": method, "params": params}, deadline)
         except AgentError:
             self._replies.drop(rpc_id)
             raise
@@ -1343,19 +1343,22 @@ class CodexDriver(Emitter):
         return result if isinstance(result, dict) else {}
 
     def _read(self, proc: subprocess.Popen, channel) -> None:
+        failure = None
         while True:
             try:
                 text = channel.recv()
-            except ValueError:
-                # A rejected frame can leave the child writing to a pipe nobody drains.
-                end_child(proc)
-                text = None
+            except ValueError as exc:
+                failure = f"Invalid Codex frame: {exc}"
+                break
             except (EOFError, OSError):
                 text = None
             if text is None:
                 break
             try:
                 message = json.loads(text)
+            except RecursionError:
+                failure = "Codex sent a message nested too deeply"
+                break
             except ValueError:
                 continue
             if not isinstance(message, dict):
@@ -1365,13 +1368,17 @@ class CodexDriver(Emitter):
             except Exception as exc:  # noqa: BLE001 - one odd message must not end the session
                 self._emit("notice", level="error", text=f"Pullman could not read Codex: {exc}")
         if proc is self._proc:
-            reason = self._gone(proc, "Codex's app-server exited")
+            if failure:
+                end_child(proc)
+            reason = failure or self._gone(proc, "Codex's app-server exited")
             with self._task_publication:
                 if proc is not self._proc:
                     return
                 self._proc = self._channel = None
             self._fail_waiting(reason)
             self._drop_pending()
+            if self.transport == "stdio" and self.turn:
+                self._emit("turn.end", turn=self.turn, status="failed", error=reason)
             self.turn = None
             # Before a conversation opens, the failed request reports the exit itself.
             if self.thread is not None:
