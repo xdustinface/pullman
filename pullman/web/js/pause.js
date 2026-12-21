@@ -3,6 +3,7 @@
 // The master switch is shared. Every running board, even one hidden from the tab bar,
 // acknowledges it separately. A stale response from before a press cannot settle that press.
 const PAUSES = new Map();
+const PAUSE_TIMEOUT_MS = 4000, PAUSE_BUSY_POLL_MS = 500;
 let PAUSE_EPOCH = 0, PAUSE_TIMER = 0, PAUSE_WRITING = false, PAUSE_ALL = false;
 let PAUSE_GROUP = "", PAUSE_READY = false;
 const pauseHere = () => HOSTED ? HOSTED.name : "";
@@ -58,7 +59,7 @@ function pauseTargets() {
 function schedulePauses() {
   clearTimeout(PAUSE_TIMER);
   const busy = PAUSE_GROUP || [...PAUSES.values()].some(changingPause);
-  PAUSE_TIMER = setTimeout(readPauses, busy ? 500 : HOST_POLL_MS);
+  PAUSE_TIMER = setTimeout(readPauses, busy ? PAUSE_BUSY_POLL_MS : HOST_POLL_MS);
 }
 
 async function readPauses() {
@@ -68,7 +69,7 @@ async function readPauses() {
   const epoch = ++PAUSE_EPOCH, names = pauseTargets();
   const answers = await Promise.all(names.map(async name => {
     try {
-      const res = await fetchWithin(pauseUrl(name), { cache: "no-store" }, 4000);
+      const res = await fetchWithin(pauseUrl(name), { cache: "no-store" }, PAUSE_TIMEOUT_MS);
       if (res.ok) return await res.json();
     } catch { /* keep the last reading until the board answers */ }
     return null;
