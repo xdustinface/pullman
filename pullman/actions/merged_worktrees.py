@@ -140,7 +140,16 @@ def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path 
                 run([*git, "cat-file", "-e", f"{oid}^{{commit}}"])
             except CommandFailed:
                 run([*git, "fetch", "--quiet", "--no-tags", "origin", oid], timeout=120)
-            run([*git, "worktree", "add", "--quiet", "--detach", str(path), oid], timeout=60)
+            try:
+                run([*git, "worktree", "add", "--quiet", "--detach", str(path), oid], timeout=600)
+            except CommandFailed:
+                # Git cleaned up itself, and the path may belong to someone else.
+                raise
+            except RuntimeError:
+                # A timeout kills git, which leaves a partial and locked worktree.
+                with contextlib.suppress(RuntimeError):
+                    run([*git, "worktree", "remove", "--force", "--force", str(path)], timeout=60)
+                raise
             # Keep ownership in Git's private directory for this worktree. Removing
             # and replacing the checkout at the same path loses the marker.
             try:

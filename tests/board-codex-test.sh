@@ -478,6 +478,19 @@ for state in ("OPEN", "CLOSED"):
 pull["state"] = "MERGED"
 git(tree, "worktree", "remove", str(old))
 git(tree, "branch", "-D", "topic")
+git_run = server.merged_worktrees.run
+def interrupted(argv, **options):
+    out = git_run(argv, **options)
+    if "add" in argv:
+        git(tree, "worktree", "lock", str(old))
+        raise RuntimeError("git timed out")
+    return out
+with patch.object(server.merged_worktrees, "run", interrupted):
+    assert "timed out" in refused()
+assert not old.exists(), "a timed out checkout stays behind"
+send()
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
 with patch.object(pathlib.Path, "write_text", side_effect=OSError("marker failed")) as write:
     refused()
     write.assert_called_once_with(merged, "ascii")
