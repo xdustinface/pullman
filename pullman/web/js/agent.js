@@ -2469,7 +2469,8 @@ async function agentCommand(command) {
 /* Sends the reader's message. The words of a refused one go back ahead of what was typed since. */
 async function agentDeliver(v, command) {
   if (await agentCommand(command) !== false) return;
-  const here = AGENT_VIEW === v;
+  // The same session may have been closed and opened again meanwhile.
+  const here = !!AGENT_VIEW && AGENT_VIEW.session === v.session;
   const typed = here ? el("agv-in").value : agentDrafts()[v.session] || "";
   const text = typed.trim() ? `${command.text}\n\n${typed}` : command.text;
   agentSaveDraft(v.session, text);

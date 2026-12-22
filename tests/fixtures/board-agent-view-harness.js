@@ -2208,6 +2208,15 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     check(`${agent} keeps a refused message as the draft of the session it was for`,
       agentDrafts()[from] === "left behind" && box.value === "another draft", [agentDrafts(), box.value]);
     AGENT_VIEW = v;
+    v.sent = null;
+    box.value = "sent before leaving";
+    agentAct("send");
+    v = mount(agent, []);
+    box.value = "";
+    answer(false);
+    await settled();
+    check(`${agent} gives a refused message back to a view of its session opened since`,
+      box.value === "sent before leaving", [agentDrafts(), box.value]);
     agentCommand = taking;
     box.value = "";
     agentKeepDraft();
