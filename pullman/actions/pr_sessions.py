@@ -480,7 +480,8 @@ def session_action(
         if replacing and spec["fresh"] and not spec.get("keeps_review"):
             workflow.clear_review(pr)
         if driven:
-            _open_in_driver(name, launch, wanted_cid, send, engine, drivers)
+            base = (find_pull(pulls or [], pr) or {}).get("base")
+            _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)
         else:
             if replacing and drivers is not None:
                 drivers.end(name)
@@ -630,11 +631,18 @@ def opens_in_driver(
 
 
 def _open_in_driver(
-    name: str, launch, wanted_cid: str | None, send: str | None, engine, drivers
+    name: str,
+    launch,
+    wanted_cid: str | None,
+    send: str | None,
+    engine,
+    drivers,
+    base: str | None = None,
 ) -> None:
     """Starts `launch` through a driver, then sends `send` to the session once its agent runs.
 
-    A `launch` of None leaves the driver that runs `name` as it is.
+    A `launch` of None leaves the driver that runs `name` as it is. `base` is the pull
+    request's base branch, which a board-hosted Converge holds its agent to.
     """
     if launch is None:
         if send:
@@ -645,7 +653,7 @@ def _open_in_driver(
         if wanted_cid:
             workflow.set_claude_id(launch.pr, launch.kind, wanted_cid)
         if send in converge.COMMANDS and converge.of(driver):
-            driver.converge.launch()
+            driver.converge.launch(base)
         elif send:
             send_to_driver(driver, send)
 

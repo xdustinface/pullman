@@ -155,7 +155,13 @@ class Host:
             if request.startswith("flow-"):
                 self.parent._emit("approval.resolved", request=request, decision=None)
 
-    def launch(self):
+    def launch(self, base=None):
+        """Sends the prologue. `base` is the PR's base branch as the board read it, when it has."""
+        if base:
+            saved = {**self.saved, "base": f"origin/{base}"}
+            write_json(self.path, saved)
+            self.saved = saved
+        example = json.dumps({"base": self.saved.get("base", "origin/main")})
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.
 Read {SKILL}. This is the board's dedicated converge session. Follow the prologue through
 step 6. Respect the repository instructions. Never merge. Stop and ask if blocked.
@@ -164,7 +170,7 @@ Do not follow the Claude-specific launch, resume or reporting protocol.
 Pullman hosts the actual loop, including all roles, gates, stamps and the closing result.
 Do not invoke another skill, write a runner, or call Workflow. Once the prologue succeeds,
 end your turn with this exact line, substituting the actual base branch:
-PULLMAN_CONVERGE {{"base":"origin/main"}}
+PULLMAN_CONVERGE {example}
 The board will send you the outcome. While it runs, leave the worktree to the workflow.""")
 
     def hear(self, event):
@@ -235,6 +241,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         base = request.get("base")
         if not isinstance(base, str) or not re.fullmatch(r"origin/[\w./+-]+", base):
             raise AgentError("Converge needs the PR's origin/<base>.")
+        wanted = self.saved.get("base", base)
+        if base != wanted:
+            raise AgentError(f"Converge was given {base}, but this PR targets {wanted}.")
         files = _git(self.root, "diff", "--name-only", "-z", f"{base}...HEAD").rstrip("\0")
         bot = self.cfg.github.review_bot if self.cfg.github else None
         args = {

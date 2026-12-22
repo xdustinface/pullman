@@ -196,6 +196,7 @@ def integrated(provider):
                 cwd=cwd,
                 drivers=board,
                 engine=engine,
+                pulls=[{"number": int(number), "branch": "topic", "base": "main"}],
                 actions=cfg.actions,
             )
             parent = board.get(name)
@@ -296,6 +297,10 @@ def controls():
     with patch("pullman.converge.subprocess.check_output", side_effect=fake_git):
         assert host.arguments({"base": "origin/main"})["branchFiles"] == ["a\r.py", "b\udcff.py"]
         refused(host, {"base": "origin/nope"}, "git diff failed: fatal: bad revision")
+        host.launch("release/2")
+        assert 'PULLMAN_CONVERGE {"base": "origin/release/2"}' in parent.sent[-1]
+        refused(host, {"base": "origin/main"}, "origin/main, but this PR targets origin/release/2")
+        assert host.arguments({"base": "origin/release/2"})["base"] == "origin/release/2"
 
 
 controls()
