@@ -1942,6 +1942,22 @@ for (const [item, command] of [["bc", "cargo test --workspace"], ["bd", "npm tes
   const untitled = foldedAndOpen({ item, kind: "command", title: "", started: 1010 });
   check(`an untitled command shows \`${command}\` once, folded and open`, untitled.every(line => line.split(command).length === 2 && !line.includes("cd /w")), untitled);
 }
+{
+  const patch = patchHTML;
+  let patched = [];
+  patchHTML = (box, html) => { patched.push(box.id); patch(box, html); };
+  const redraw = task => {
+    patched = [];
+    agentEvents([E("tasks", { tasks: [task] })]);
+    return patched.includes("agv-tasks");
+  };
+  const folded = redraw(listed[0]);
+  agentAct("tasks");
+  const opened = redraw(listed[1]);
+  agentAct("tasks");
+  patchHTML = patch;
+  check("a redraw patches the line in place, so it keeps the keyboard focus", folded && opened, { folded, opened });
+}
 agentEvents([E("state", { state: "exited" })]);
 check("tasks end with the agent's process", el("agv-tasks").hidden, tasksBox());
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
