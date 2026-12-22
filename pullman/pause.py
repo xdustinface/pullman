@@ -242,7 +242,7 @@ class Controller:
             self.phase = "resuming"
             self.stopping.clear()
         pending = []
-        self.terminals(pending, resume=True)
+        self.wake_terminals(pending)
         drivers = self.server.drivers
         turns = self.saved["turns"]
         if self.manual.is_set():
@@ -296,21 +296,16 @@ class Controller:
         titles.backfill()
         categories.resume(self.root)
 
-    def terminals(self, pending, *, resume=False):
-        """Only the terminal shell and its children, never the zmx daemon.
+    def terminals(self, pending):
+        """Stops only the terminal shell and its children, never the zmx daemon.
 
-        Remember start times before stopping. Resume only processes we stopped that still
-        belong to this session. Leave shells already stopped by job control alone.
+        Remembers their start times first, so `wake_terminals` resumes only these processes.
+        Leaves shells already stopped by job control alone.
         """
         saved = self.saved["terminals"]
-        if resume and not saved:
-            return
         engine = backends.current()
-        recovering = {name for name, _ in saved.values()}
         roots = {
-            s.name: engine.launched(s.name)[1]
-            for s in engine.live()
-            if (not resume or s.name in recovering) and not engine.exited(s.name)
+            s.name: engine.launched(s.name)[1] for s in engine.live() if not engine.exited(s.name)
         }
         if not roots:
             return
@@ -321,11 +316,7 @@ class Controller:
         for name, root in roots.items():
             if not root or root <= 1 or root not in rows:
                 # A session can end between listing it and taking the process snapshot.
-                if not resume or any(
-                    row["stopped"] and saved.get(str(pid)) == [name, row["start"]]
-                    for pid, row in rows.items()
-                ):
-                    pending.append(name)
+                pending.append(name)
                 continue
             children = subtree_pids(list(rows.values()), root)
             if os.getpid() in children:
@@ -333,37 +324,54 @@ class Controller:
                 continue
             # Sending SIGSTOP does not mean the shell has stopped yet. Wait for the
             # next snapshot before stopping its job, or it can report the job as ended.
-            if not resume and not rows[root]["stopped"]:
+            if not rows[root]["stopped"]:
                 children = {root}
-            targets = []
-            for pid in children:
-                row = rows[pid]
-                token = [name, row["start"]]
-                if row["stopped"] != resume or row["dead"]:
-                    continue
-                if resume and saved.get(str(pid)) != token:
-                    continue
-                if not resume:
-                    saved[str(pid)] = token
-                targets.append(pid)
+            targets = [p for p in children if not rows[p]["stopped"] and not rows[p]["dead"]]
             if not targets:
                 continue
-            if not resume:
-                self.save()
+            saved.update({str(p): [name, rows[p]["start"]] for p in targets})
+            self.save()
             pending.append(name)
-            # Likewise, wait until the foreground job is running before waking its shell.
-            if resume and root in targets and len(targets) > 1:
-                targets.remove(root)
             for pid in targets:
-                try:
-                    os.kill(pid, signal.SIGCONT if resume else signal.SIGSTOP)
-                except ProcessLookupError:
-                    pass
-                except PermissionError:
-                    pending.append(f"{name}: cannot signal process {pid}")
-                    if not resume:
-                        del saved[str(pid)]
-                        self.save()
+                if not signal_process(name, pid, signal.SIGSTOP, pending):
+                    del saved[str(pid)]
+                    self.save()
+
+    def wake_terminals(self, pending):
+        """Resumes the processes `terminals` stopped, even if zmx no longer lists them."""
+        saved = self.saved["terminals"]
+        if not saved:
+            return
+        rows = process_tree()
+        if rows is None:
+            pending.append("cannot read terminal processes")
+            return
+        stopped = {}
+        for key, (name, start) in saved.items():
+            row = rows.get(int(key))
+            if row and row["start"] == start and row["stopped"] and not row["dead"]:
+                stopped.setdefault(name, set()).add(int(key))
+        table = list(rows.values())
+        for name, pids in stopped.items():
+            pending.append(name)
+            below = {pid: (subtree_pids(table, pid) & pids) - {pid} for pid in pids}
+            for pid in pids:
+                # Wait until the foreground job is running before waking the shell above it.
+                shell = not any(pid in others for others in below.values())
+                if not (shell and below[pid]):
+                    signal_process(name, pid, signal.SIGCONT, pending)
+
+
+def signal_process(name: str, pid: int, sig: signal.Signals, pending: list) -> bool:
+    """Signals one process of session `name`. Returns False when the board may not."""
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        pending.append(f"{name}: cannot signal process {pid}")
+        return False
+    return True
 
 
 def start_ticks(pid: int) -> str | None:

@@ -209,18 +209,27 @@ with patch.object(pause.backends, "current") as engine:
             assert pause.process_tree()[30]["start"] == "Mon Dec 21 13:00:00 2026"
     with patch.object(pause.subprocess, "run", side_effect=OSError):
         pending = []
-        recovery.terminals(pending,resume=True)
+        recovery.wake_terminals(pending)
         assert pending == ["cannot read terminal processes"]
     rows = {30:dict(pid=30,ppid=1,start="start",stopped=True,dead=False)}
     with patch.object(pause,"process_tree",return_value=rows), patch.object(pause.os,"kill") as kill:
         pending = []
-        recovery.terminals(pending,resume=True)
+        recovery.wake_terminals(pending)
         assert pending == ["live"]
         kill.assert_called_once_with(30,pause.signal.SIGCONT)
         rows[30]["stopped"] = False
         pending = []
-        recovery.terminals(pending,resume=True)
+        recovery.wake_terminals(pending)
         assert not pending
+    # A saved process is woken without zmx, and one whose shell is gone without that shell.
+    backend.live.return_value = []
+    orphans = {30:dict(rows[30],stopped=True), 34:dict(pid=34,ppid=1,start="job",stopped=True,dead=False)}
+    recovery.saved["terminals"]["34"] = ["ended","job"]
+    with patch.object(pause,"process_tree",return_value=orphans), patch.object(pause.os,"kill") as kill:
+        pending = []
+        recovery.wake_terminals(pending)
+        assert pending == ["live","ended"]
+        assert [c.args for c in kill.call_args_list] == [(30,pause.signal.SIGCONT),(34,pause.signal.SIGCONT)]
     # The scheduler may delay each signal past another tick. Do not advance on send.
     backend.live.return_value = [SimpleNamespace(name="live")]
     rows[33] = dict(pid=33,ppid=30,start="job",stopped=False,dead=False)
@@ -229,7 +238,7 @@ with patch.object(pause.backends, "current") as engine:
         for resume, pid in [(False,30),(False,33),(True,33),(True,30)]:
             for _ in range(2):
                 pending = []
-                recovery.terminals(pending,resume=resume)
+                (recovery.wake_terminals if resume else recovery.terminals)(pending)
                 assert pending == ["live"]
                 kill.assert_called_once_with(pid,pause.signal.SIGCONT if resume else pause.signal.SIGSTOP)
                 kill.reset_mock()
@@ -583,7 +592,7 @@ try:
     for resume in [False,True]:
         for _ in range(20):
             pending = []
-            ctrl.terminals(pending,resume=resume)
+            (ctrl.wake_terminals if resume else ctrl.terminals)(pending)
             if not pending:
                 break
             time.sleep(.1)
@@ -592,7 +601,7 @@ try:
         assert not rows[outside]["stopped"]
         assert not backends.current().exited(name), (resume,pid,rows[pid])
 finally:
-    ctrl.terminals([],resume=True)
+    ctrl.wake_terminals([])
     engine.kill(name)
     engine.kill(other)
 PY
