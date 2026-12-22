@@ -584,7 +584,8 @@ reopened()
 
 
 def merge_host():
-    """A merge never goes into a hosted Converge or Antigravity, nor starts beside a running one."""
+    """A merge never goes into a hosted Converge or Antigravity, nor starts beside a busy one."""
+    import threading
     from unittest.mock import Mock
 
     from pullman import drivers, workflow
@@ -608,14 +609,35 @@ def merge_host():
     assert chosen(("converge", hosted), ("review", Parent(agents.CLAUDE))) == "review"
     assert chosen(("review", Parent(agents.ANTIGRAVITY)), wanted="review") is None
     assert chosen(("converge", Parent(agents.CLAUDE))) == "converge"
+
+    def refuses(parent=hosted):
+        for wanted in ("converge", "review"):
+            try:
+                chosen(("converge", parent), ("review", Parent(agents.CLAUDE)), wanted=wanted)
+            except ActionError as error:
+                assert "Converge is running" in str(error), error
+            else:
+                raise AssertionError("merged beside a busy Converge")
+
+    def starting(error=None):
+        pending = drivers.Starting(hosted, root, None, None)
+        threading.Timer(0.1, pending.settle, args=(error,)).start()
+        return pending
+
     host.proc = Mock()
-    for wanted in ("converge", "review"):
-        try:
-            chosen(("converge", hosted), ("review", Parent(agents.CLAUDE)), wanted=wanted)
-        except ActionError as error:
-            assert "Converge is running" in str(error), error
-        else:
-            raise AssertionError("merged beside a running Converge")
+    refuses()
+    host.proc = None
+    preparing = threading.Event()
+    host.thread = threading.Thread(target=preparing.wait)
+    host.thread.start()
+    refuses()
+    preparing.set()
+    host.thread.join(10)
+    assert chosen(("converge", starting())) is None
+    assert chosen(("converge", starting("no agent"))) is None
+    hosted.state = lambda: "working"
+    refuses()
+    refuses(starting())
 
     # Moved to Terminal view, where only the saved record says the board hosted it.
     name = "rocket-pr-41-converge"

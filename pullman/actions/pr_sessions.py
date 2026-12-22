@@ -92,40 +92,41 @@ def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str |
     """Returns the live session kind to merge in, or None to open a merge session.
 
     `wanted`, the kind on screen, wins when it is live and can take a merge. Refuses while a
-    board-hosted Converge runs, since a merge may remove the worktree it edits.
+    board-hosted Converge runs or its agent is busy, since a merge may remove the worktree.
     """
     live = live_kinds(pr, engine, drivers)
     if drivers is not None:
-        if converge.running(drivers.running(sessions.session_name(pr, "converge"))):
+        held = {kind: drivers.running(sessions.session_name(pr, kind)) for kind in live}
+        driver = held.get("converge")
+        if isinstance(driver, Starting):
+            # The workflow is bound only once the agent has started.
+            try:
+                driver = held["converge"] = driver.started()
+            except AgentError:
+                driver = None
+                del held["converge"]
+        if converge.of(driver) and (driver.state() in BUSY_STATES or converge.running(driver)):
             raise ActionError(
                 f"Converge is running on #{pr}. Merge once it ends, or stop it first.", 409
             )
-        live = {kind for kind in live if takes_merge(pr, kind, drivers)}
+        live = {kind for kind, driver in held.items() if takes_merge(pr, kind, driver)}
     if wanted in live:
         return wanted
     return next((kind for kind in MERGE_HOSTS if kind in live), None)
 
 
-def takes_merge(pr: str, kind: str, drivers) -> bool:
+def takes_merge(pr: str, kind: str, driver) -> bool:
     """Whether the live session of `kind` can be sent the merge command.
 
-    Antigravity and a board-hosted Converge may not have the merge skill, and an agent
-    without it could merge without its approval and head checks.
+    `driver` is None for a session in a terminal. Antigravity and a board-hosted Converge may
+    not have the merge skill, and an agent without it could merge without its approval and
+    head checks.
     """
-    name = sessions.session_name(pr, kind)
-    driver = drivers.running(name)
     if driver is None:
         # A hosted Converge moved to Terminal view has no driver, only its saved record.
+        name = sessions.session_name(pr, kind)
         return kind != "converge" or not converge.hosted(name, workflow.claude_id(pr, kind))
-    if driver.agent == agents.ANTIGRAVITY:
-        return False
-    if kind == "converge" and isinstance(driver, Starting):
-        # The workflow is bound only once the agent has started.
-        try:
-            driver = driver.started()
-        except AgentError:
-            return False
-    return converge.of(driver) is None
+    return driver.agent != agents.ANTIGRAVITY and converge.of(driver) is None
 
 
 def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:

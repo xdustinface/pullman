@@ -86,9 +86,12 @@ def of(driver) -> Host | None:
 
 
 def running(driver) -> bool:
-    """Whether the board runs a workflow for `driver` now, which its own state does not show."""
+    """Whether the board prepares, runs or reports a workflow for `driver` now.
+
+    The driver's own state does not show it.
+    """
     host = of(driver)
-    return bool(host and host.proc)
+    return bool(host and (host.proc or (host.thread and host.thread.is_alive())))
 
 
 def closing_line(text: str) -> str:
