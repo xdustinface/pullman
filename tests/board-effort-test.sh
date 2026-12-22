@@ -100,13 +100,16 @@ for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", "")
     own.unlink()
 own = agents.CODEX_HOME / "config.toml"
 kept = own.read_text()
-for text, command in (("profile = \"deep\"\n" + kept, "python3"), (kept, "python3 -p deep"), (kept, "python3 --profile deep"), (kept, "python3 --profile=deep")):
+picking = ["-p deep", "--profile deep", "--profile=deep", "-m gpt-6-luna", "--model gpt-6-luna", "--model=gpt-6-luna",
+    *(form + pick for form in ("-c ", "-c", "-c=", "--config ", "--config=") for pick in ("profile=deep", "model=gpt-6-luna", "model_reasoning_effort=low"))]
+for text, command in (("profile = \"deep\"\n" + kept, "python3"), *((kept, "python3 " + words) for words in picking)):
     own.write_text(text)
     agents.adopt("python3", command)
-    same([efforts.defaults(), launching._chosen_effort(None, "codex")], [claude, None], "a Codex profile with " + repr((text, command)))
+    same([efforts.defaults(), launching._chosen_effort(None, "codex")], [claude, None], "a Codex pick with " + repr((text, command)))
 own.write_text(kept)
-agents.adopt("python3", "python3")
-same(efforts.defaults(), named, "without a profile")
+for command in ("python3 -c model_provider=local --config=model_reasoning_summary=none", "python3"):
+    agents.adopt("python3", command)
+    same(efforts.defaults(), named, "without a pick in " + command)
 answered = todos.state_dir() / efforts.CLAUDE_FILE
 answered.write_text(json.dumps({k: v for k, v in json.loads(answered.read_text()).items() if k != "defaults"}))
 same([efforts.claude_source(), efforts.offered()["opus"]], [None, CLAUDE["opus"]], "an answer kept without them is asked for again")
@@ -133,7 +136,7 @@ agents.adopt("python3", "no-such-codex-here")
 same([name for name in efforts.offered() if name.startswith("codex")], [], "without Codex")
 print("ok")'
 
-probe "Claude is asked again after an update, a change of its settings, after a try that failed and once its answer is a day old" '
+probe "Claude is asked again after an update, a change of its settings or command, after a try that failed and once its answer is a day old" '
 installed = home / "claude"
 installed.write_text("#!/bin/sh\n")
 installed.chmod(0o755)
@@ -179,8 +182,12 @@ listed.write_text(added)
 same([claude_levels.refresh(), len(asked)], [True, 7], "the first Claude account")
 (accounts.in_use(agents.CLAUDE).account.home / "settings.json").write_text("{}")
 same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 8], "new settings")
+agents.adopt(str(installed) + " --effort low", "python3")
+same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 9], "an option added to the command")
+agents.adopt(str(installed) + " --effort max", "python3")
+same([claude_levels.refresh(), len(asked)], [True, 10], "an option changed in the command")
 agents.adopt("no-such-claude-here", "python3")
-same([claude_levels.refresh(), len(asked)], [True, 8], "no Claude")
+same([claude_levels.refresh(), len(asked)], [True, 10], "no Claude")
 agents.adopt(str(installed), "python3")
 (todos.state_dir() / efforts.CLAUDE_FILE).unlink()
 own = None
@@ -188,15 +195,15 @@ with contextlib.redirect_stderr(io.StringIO()) as said:
     same([claude_levels.refresh(), efforts.offered()["opus"], efforts.defaults().get("opus")], [False, ["low"], None], "no default levels")
 same(said.getvalue().count("default effort levels are unknown"), 1, "no default levels said " + said.getvalue())
 own = {"opus": "low"}
-same([claude_levels.refresh(), efforts.defaults()["opus"], len(asked)], [True, "low", 10], "asked again for the default levels")
+same([claude_levels.refresh(), efforts.defaults()["opus"], len(asked)], [True, "low", 12], "asked again for the default levels")
 held = json.loads(answered.read_text())
 answered.write_text(json.dumps({**held, "asked": held["asked"] - efforts.ASK_AGAIN_SECONDS}))
 own = None
 with contextlib.redirect_stderr(io.StringIO()):
-    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, "low", 11], "the default levels kept from the same Claude")
-    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, "low", 12], "still asked for the default levels")
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, "low", 13], "the default levels kept from the same Claude")
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, "low", 14], "still asked for the default levels")
     os.utime(installed, (4, 4))
-    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, None, 13], "no default levels from another Claude")
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, None, 15], "no default levels from another Claude")
 print("ok")'
 
 section "a launch"

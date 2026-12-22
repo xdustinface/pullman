@@ -203,15 +203,22 @@ def codex_default_efforts() -> dict[str, object]:
     """Returns the level Codex runs each model at by itself, unchecked, by model value.
 
     The one its config names, else the model's own. `codex` stands for Codex's default model.
-    Empty when a profile is selected.
+    Empty when a profile is selected, or when `command` sets a level or a model.
     """
     return _cached("codex_default_efforts", _read_codex_default_efforts)
 
 
+# A word of `command` that selects a profile or sets a level or a model. The value of a separate
+# `-c` or `--config` is a word of its own.
+_CODEX_PICK_RE = re.compile(
+    r"-p|--profile|-m|--model|(-c=?|--config=)?(profile|model|model_reasoning_effort)\s*="
+)
+
+
 def _read_codex_default_efforts() -> dict[str, object]:
-    # A profile can set a level of its own, which one sent by the board would replace.
+    # A level sent by the board would replace the one a profile or `command` sets.
     words = shlex.split(command(CODEX))
-    if _codex_config().get("profile") or any(w.startswith(("-p", "--profile")) for w in words):
+    if _codex_config().get("profile") or any(_CODEX_PICK_RE.match(word) for word in words):
         return {}
     named = codex_default_effort()
     found = {

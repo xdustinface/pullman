@@ -1,6 +1,6 @@
 """Asks Claude which effort levels its models take and which one each runs at by itself.
 
-Once a day, after an update and after a change of its settings or account.
+Once a day, after an update and after a change of its command, settings or account.
 """
 
 from __future__ import annotations
@@ -43,6 +43,8 @@ def refresh() -> bool:
         # The command can be a wrapper, which stays the same when the `claude` it runs is updated.
         found = [path, shutil.which("claude") or path]
         source = [[name, Path(name).resolve().stat().st_mtime_ns] for name in found]
+        # An option such as `--effort` decides the default levels.
+        source.append(command[1:])
         used = accounts.in_use(agents.CLAUDE)
         if used is None:
             return True
