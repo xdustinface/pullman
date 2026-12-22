@@ -142,7 +142,7 @@ By default a session starts with Claude's normal permission prompts: it asks bef
 
 ### Related work and artifacts
 
-Open a task to see the pull requests it opened in the right panel. Open a pull request to see the tasks linked to it. Choose **Fold** to keep the PR numbers or short session names in reach while you read. On narrow screens the panel starts folded. Empty sections stay hidden.
+Open a task to see the pull requests it opened in the right panel. The first five appear in order. Choose **Show all** to see the rest or **Show less** to return to five. Open a pull request to see the tasks linked to it. Choose **Fold** to keep the PR numbers or short session names in reach while you read. On narrow screens the panel starts folded. Empty sections stay hidden.
 
 **Artifacts** collects uploads, local files such as reports and images linked in agent replies, and links to failed checks. Select an upload to preview it. Selecting a local file reveals it on supported desktops or shows its path in the browser.
 

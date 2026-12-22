@@ -1,0 +1,1 @@
+- 2026-12-22, no mockups. A screenshot showed 26 pull requests pushing artifacts out of sight. The owner suggested Show all and approved keeping five in their existing order, with the same choice in the folded rail. The count still covers the entire list.
