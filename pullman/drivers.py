@@ -263,7 +263,8 @@ class Drivers:
         self.add(session, driver, events[-1]["at"] if events else None)
         if self.cfg and agent in (agents.CODEX, agents.ANTIGRAVITY):
             meta = load_meta(session)
-            self._workflow(driver, Path(meta["cwd"]), meta.get("conversation"), False)
+            seen = events[-1]["seq"]
+            self._workflow(driver, Path(meta["cwd"]), meta.get("conversation"), False, seen)
         return driver
 
     def lost(self, live: set[str]) -> dict[str, str]:
@@ -344,8 +345,18 @@ class Drivers:
         ).start()
         return pending
 
-    def _workflow(self, driver: AgentDriver, cwd: Path, cid: str | None, fresh: bool) -> None:
-        """Binds a built-in Converge session to the board's workflow host, and no other session."""
+    def _workflow(
+        self,
+        driver: AgentDriver,
+        cwd: Path,
+        cid: str | None,
+        fresh: bool,
+        seen: int | None = None,
+    ) -> None:
+        """Binds a built-in Converge session to the board's workflow host, and no other session.
+
+        `seen` is the last event logged before a reattach.
+        """
         if not self.cfg or driver.agent not in (agents.CODEX, agents.ANTIGRAVITY):
             return
         parsed = sessions.parse_name(driver.session)
@@ -362,7 +373,7 @@ class Drivers:
             child.transient = True
             return child
 
-        converge.Host(driver, cwd, parsed[0], worker, self.cfg).attach(cid, fresh)
+        converge.Host(driver, cwd, parsed[0], worker, self.cfg).attach(cid, fresh, seen)
 
     def _start(self, session, pending: Starting, conversation, then) -> None:
         """Opens the conversation of `pending`, runs `then`, and puts the driver in its place.

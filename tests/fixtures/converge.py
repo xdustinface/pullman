@@ -359,32 +359,42 @@ def controls():
 controls()
 
 
-def crashed():
-    """A board that died mid-run leaves a log whose run and request nobody can answer."""
-    from pullman.drivers import Followed
+def rejoined(parent):
+    """Logs what an Antigravity reattach does, and returns the last event before it."""
+    seen = parent.log.seq
+    for name in ("exited", "starting"):
+        parent.log.append(parent.session, "state", {"state": name})
+    return seen
 
-    parent = Parent(agents.CODEX)
+
+def crashed(provider):
+    """A board that died mid-run leaves a log whose run and request nobody can answer."""
+    parent = Parent(provider)
     host = converge.Host(parent, root, "41", None, None)
     host.path.parent.mkdir(exist_ok=True)
     host.path.write_text(
         json.dumps({"conversation": "c1", "stop": "running", "args": {"cwd": str(root)}})
     )
-    parent._emit(
-        "workflow",
-        turn="t",
-        item="i",
-        run="lost",
-        status="running",
-        ended=None,
-        steps=[{"phase": "Review", "state": "done"}, {"phase": "Fix", "state": "running"}],
-        findings=[{"id": "1", "state": "fixing"}, {"id": "2", "state": "fixed"}],
-    )
+    before = parent.log.seq
+    for run in ("older", "lost"):
+        parent._emit(
+            "workflow",
+            turn="t",
+            item="i",
+            run=run,
+            status="running",
+            ended=None,
+            steps=[{"phase": "Review", "state": "done"}, {"phase": "Fix", "state": "running"}],
+            findings=[{"id": "1", "state": "fixing"}, {"id": "2", "state": "fixed"}],
+        )
     parent._emit("approval.request", turn="t", request="flow-i-1-7", kind="command")
     parent._emit("approval.request", turn="t", request="own", kind="command")
-    host.attach("c1")
-    held = Followed(log_path(parent.session)).read()
-    assert not held.runs and list(held.requests) == ["own"], held.requests
-    last = [e for e in parent.log.read() if e["type"] == "workflow"][-1]
+    host.attach("c1", seen=rejoined(parent) if provider == agents.ANTIGRAVITY else None)
+    events = parent.log.read(before)
+    assert [e["request"] for e in events if e["type"] == "approval.resolved"] == ["flow-i-1-7"]
+    runs = [e for e in events if e["type"] == "workflow"]
+    assert [r["run"] for r in runs] == ["older", "lost", "lost"], runs
+    last = runs[-1]
     assert last["status"] == "stopped" and last["ended"], last
     assert last["outcome"] == "interrupted", last
     assert [s["state"] for s in last["steps"]] == ["done", "stopped"]
@@ -392,7 +402,8 @@ def crashed():
     refused(host, {}, "Start a fresh Converge")
 
 
-crashed()
+for provider in (agents.CODEX, agents.ANTIGRAVITY):
+    crashed(provider)
 
 
 def missed_start():
@@ -401,12 +412,12 @@ def missed_start():
 
     line = 'Ready.\nPULLMAN_CONVERGE {"base": "origin/main"}'
 
-    def reattached(turn=None):
-        parent = Parent(agents.CODEX)
+    def reattached(turn=None, provider=agents.CODEX):
+        parent = Parent(provider)
         parent.turn = turn
         host = converge.Host(parent, root, "41", None, None)
         host.path.write_text(json.dumps({"conversation": "c3"}))
-        host.attach("c3")
+        host.attach("c3", seen=rejoined(parent) if provider == agents.ANTIGRAVITY else None)
         return parent, host
 
     def notices(parent):
@@ -429,6 +440,18 @@ def missed_start():
         host.thread.join(10)
     assert start.call_args.args[0].startswith("PULLMAN_CONVERGE "), start.call_args
     assert notices(parent) == 1
+
+    log = Parent(agents.ANTIGRAVITY)
+    log._emit("message", turn="m3", role="assistant", text=line)
+    log._emit("turn.end", turn="m3", status="completed")
+    for _ in range(2):
+        assert notices(reattached(provider=agents.ANTIGRAVITY)[0]) == 2
+    # A line from before an earlier process ended is not reported.
+    log = Parent(agents.ANTIGRAVITY)
+    log._emit("message", turn="m4", role="assistant", text=line)
+    log._emit("turn.end", turn="m4", status="completed")
+    rejoined(log)
+    assert notices(reattached(provider=agents.ANTIGRAVITY)[0]) == 2
 
 
 missed_start()

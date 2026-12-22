@@ -120,7 +120,8 @@ class Host:
         self.path = record_path(parent.session)
         self.saved = {}
 
-    def attach(self, conversation, fresh=False):
+    def attach(self, conversation, fresh=False, seen=None):
+        """Binds the host to `conversation`. `seen` is the last event logged before a reattach."""
         if not fresh:
             self.saved = hosted(self.parent.session, conversation)
             if not self.saved:
@@ -148,13 +149,14 @@ class Host:
 
         self.parent.listener = heard
         if not fresh:
-            self.catch_up()
+            self.catch_up(seen)
 
-    def catch_up(self):
+    def catch_up(self, seen=None):
         """Reads what the agent said before this host listened.
 
         The start line of a turn still running is kept, so its end starts the run. A turn that
-        ended meanwhile is only reported, since the worktree may have moved since.
+        ended meanwhile is only reported, since the worktree may have moved since. States logged
+        after `seen` come from the reattach itself, so they do not hide a missed line.
         """
         turn, line, missed = None, "", False
         for event in self.parent.log.read():
@@ -166,7 +168,11 @@ class Host:
             elif (
                 kind == "workflow"
                 or (kind == "notice" and event["text"].startswith("Converge: "))
-                or (kind == "state" and event["state"] in ("starting", "exited"))
+                or (
+                    kind == "state"
+                    and event["state"] in ("starting", "exited")
+                    and (seen is None or event["seq"] <= seen)
+                )
             ):
                 # The line started a run, was refused, or belongs to an earlier process.
                 missed = False
@@ -178,21 +184,20 @@ class Host:
             self.last = line
 
     def close_lost(self):
-        """Logs the end of the run and the requests a board that died left open."""
-        runs, asks = {}, set()
+        """Logs the end of the run and the requests a board that died left open.
+
+        A provider's `exited` ends neither, since only this host logs their end.
+        """
+        run, asks = None, set()
         for event in self.parent.log.read():
             kind = event["type"]
             if kind == "workflow":
-                runs[event["run"]] = event
+                run = event
             elif kind == "approval.request":
                 asks.add(event["request"])
             elif kind == "approval.resolved":
                 asks.discard(event["request"])
-            elif kind == "state" and event["state"] in ("starting", "exited"):
-                runs, asks = {}, set()
-        for run in runs.values():
-            if run["status"] != "running":
-                continue
+        if run and run["status"] == "running":
             fields = {k: v for k, v in run.items() if k not in ("type", "session", "seq", "at")}
             fields.update(
                 status="stopped",
