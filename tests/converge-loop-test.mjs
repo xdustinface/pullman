@@ -1172,6 +1172,8 @@ console.log('\n36. An ADDRESS_FIRST verdict naming no blocker still hands the fi
   check('counted one blocker, not zero', result.history.some((h) => /ADDRESS_FIRST, fixed 1$/.test(h)), result.history.join(' | '))
 }
 
+const claudeOnly = ['run_in_background', '.output', '__CONVERGE_', 'converge-wait', 'Monitor', 'StructuredOutput']
+
 console.log('\n37. Both build waits keep the sentinel in the file they poll')
 {
   // A gate agent added its own `> log 2>&1 &` on top of run_in_background, which sent the sentinel
@@ -1208,12 +1210,14 @@ console.log('\n37. Both build waits keep the sentinel in the file they poll')
       ['fixer', fixPrompt || ''],
     ]
   }
-  const claudeOnly = ['run_in_background', '.output', '__CONVERGE_', 'converge-wait', 'Monitor', 'StructuredOutput']
 
   for (const [who, p] of await prompts({ hostStamps: true, hostModel: 'Codex' })) {
     const named = claudeOnly.filter((tool) => p.includes(tool))
     check('hosted ' + who + ': names no Claude-only tool', p !== '' && named.length === 0, named.join(', '))
-    check('hosted ' + who + ': waits on one run of the command', p.includes('Never start it a second time while it runs'))
+    // The fixer waits on its build and on its push.
+    const waits = p.split('Never start it a second time while it runs').length - 1
+    check('hosted ' + who + ': waits on one run of each command', waits === (who === 'fixer' ? 2 : 1), String(waits))
+    check('hosted ' + who + ': sets no Bash timeout', !/timeout:? 600000/.test(p))
   }
 
   for (const [who, p] of await prompts()) {
@@ -1812,6 +1816,7 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
   check('ran only the wait and the gate', labels.join(',') === 'bot:wait:1,gate:1', labels.join(','))
   check('the first wait carries the opening stamp', /--phase review --cycle 1/.test(promptAt(calls, 'bot:wait:1')))
   check('the wait reads the head with the bot named', /converge-bot-review --repo o\/r --pr 7 --bot manki-review --check 'Manki' --also coderabbitai --root \/tmp\/fake-worktree --wait 270/.test(promptAt(calls, 'bot:wait:1')))
+  check('the wait is one foreground Bash call', promptAt(calls, 'bot:wait:1').includes('Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'))
   check('the gate is CI less the bot and the skipped checks', /converge-ci --repo o\/r --pr 7 --root \/tmp\/fake-worktree --skip 'Manki' --skip 'PR Hygiene'/.test(promptAt(calls, 'gate:1')))
   check('the verdict is the approval', /manki-review approved abcdef123/.test(result.summaryBlock), result.summaryBlock)
   check('no body report, since no verdict agent wrote one', result.readyReport === null)
@@ -1825,6 +1830,20 @@ console.log('\n73. An approving bot skips every local reviewer, and CI is the ga
     answer: botAnswer([{ state: 'approved', head: 'abcdef1234', draft: false, items: [] }], { 'gate:': GREEN }),
   })
   check('bot review ignores local depth even at deep', labels.join() === 'bot:wait:1,gate:1' && result.stop === 'ready', labels.join())
+}
+
+{
+  const { calls } = await run({
+    args: { ...BOT_ARGS, hostStamps: true, hostModel: 'Codex' },
+    answer: botAnswer([{ state: 'approved', head: 'abcdef1234', draft: false, items: [] }], { 'gate:': GREEN }),
+  })
+  const p = promptAt(calls, 'bot:wait:1')
+  const named = [...claudeOnly, 'Bash call'].filter((tool) => p.includes(tool))
+  check('hosted bot wait: names no Claude-only tool', p !== '' && named.length === 0, named.join(', '))
+  check('hosted bot wait: sets no Bash timeout', !/timeout:? 600000/.test(p))
+  check('hosted bot wait: waits on the command it started', p.includes('go on waiting for the command it started. Never start it a second time while it runs'))
+  check('hosted bot wait: still repeats a finished command', /Run the identical command\s+again, up to \d+ calls/.test(p) && p.includes('Run it again, and after three failures in a row'))
+  check('hosted bot wait: carries no pass or fail rule', !p.includes('anything else is a failure'))
 }
 
 console.log('\n74. A bot run fixes and replies to bot items, and asks before touching a maintainer review')

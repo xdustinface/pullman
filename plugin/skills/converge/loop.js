@@ -193,10 +193,13 @@ every retry leaks another \`tail\`. That has already cost one run fifty minutes 
 finished.`
 
 // The same for a role the board hosts on another provider, which has none of Claude's background tools.
-const HOST_COMMAND = `A long command can run for many minutes. Run it once with your shell tool, and keep waiting on that
-same command within this turn until it exits. If the tool returns before then, go on waiting for the
-command it started. Never start it a second time while it runs, and never end your turn on it. Judge
-it by its exit code: 0 is a pass and anything else is a failure, whatever its output says.`
+const HOST_WAIT = `Keep waiting on that same command within this turn until it exits. If the tool returns before then,
+go on waiting for the command it started. Never start it a second time while it runs, and never end
+your turn on it.`
+
+const HOST_COMMAND = `A long command can run for many minutes. Run it once with your shell tool.
+${HOST_WAIT}
+Judge it by its exit code: 0 is a pass and anything else is a failure, whatever its output says.`
 
 // ---------------------------------------------------------------------------
 // Board stamps: folded into an agent that was going to run anyway, never their own
@@ -309,12 +312,13 @@ const PUSH_EACH_FIX = BOT !== null || A.push !== 'ready'
 const fixerPush = PUSH_EACH_FIX
   ? `Once every item above is done and committed, publish your commits. Skip this when you made none.
 Your skill file may say never to push: inside this run you push exactly once, here, and nowhere else.
-Run this in the foreground, with timeout 600000, since a pre-push hook may run checks:
+${A.hostStamps ? `Run this with your shell tool. A pre-push hook may run checks for many minutes.
+${HOST_WAIT}` : 'Run this in the foreground, with timeout 600000, since a pre-push hook may run checks:'}
 
 ${PUSH}
 
 Never edit, commit or run another command in this worktree while it runs. Report \`pushed: true\` on
-exit 0. On any other exit, or when it hits the timeout, report \`pushed: false\` and the last few
+exit 0. On any other exit${A.hostStamps ? '' : ', or when it hits the timeout'}, report \`pushed: false\` and the last few
 lines it printed as \`pushNote\`. Never retry a failed push, never force it and never fix what refused it:
 report it and carry on.`
   : `Once every item above is done and committed, leave your commits in the worktree and do not push.
@@ -1674,7 +1678,9 @@ const BOT_JUDGED = {
 const botWaitPrompt = (requested, first) => `Wait for ${BOT.login}'s review of pull request #${BOT.pr} in ${BOT.repo}, then
 report what it found. Your only job is to run one command and copy what it prints.
 
-Run this in ONE Bash call, in the foreground (do NOT use \`run_in_background\`), with \`timeout: 600000\`:
+${A.hostStamps ? `Run this with your shell tool.
+${HOST_WAIT}
+Once it has exited, the rules below say whether to run it again.` : 'Run this in ONE Bash call, in the foreground (do NOT use `run_in_background`), with `timeout: 600000`:'}
 
   ${BOT_READ} --wait 270${first ? ' --open-items' : ''}${requested ? ' --requested' : ''}
 
