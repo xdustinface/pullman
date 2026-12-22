@@ -208,9 +208,7 @@ def move_command(
     if agents.of_conversation(cid) == agents.CODEX:
         return _codex_launch(resume=agents.codex_id(cid), folder=folder, cwd=where), where
     brief = _brief(sess.kind, sess.pr)
-    launch = _claude_launch(
-        sess.kind, model, brief, effort=effort, folder=folder, resumed=True
-    )
+    launch = _claude_launch(sess.kind, model, brief, effort=effort, folder=folder, resumed=True)
     return f"{launch} --resume {cid}", where
 
 
