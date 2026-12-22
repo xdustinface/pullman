@@ -808,7 +808,7 @@ function cancelRepoSwitch(cancelMain = false) {
 /* Keep one fan up from starting a stopped board through loading its page. A kept
    page switches immediately, before the delayed fan can appear. */
 function showRepoWait(choice) {
-  if (OPENING_REPO !== choice || PINNED || poppedRepos().has(choice.name)) return;
+  if (OPENING_REPO !== choice || PINNED || (!choice.pick && poppedRepos().has(choice.name))) return;
   drawRepoWait(choice.name);
 }
 
@@ -849,11 +849,13 @@ async function openRepo(name, hash = "", pick = null) {
     if (!numbered) {
       OPENING_REPO.pick = pick;
       if (hash) OPENING_REPO.hash = hash;
+      if (pick) showRepoWait(OPENING_REPO);
       return;
     }
     hash = hash || OPENING_REPO.hash;
   }
-  if (!PINNED && POPPING.has(name)) {
+  // A pick from a pinned window shows here even when the repo has a window of its own.
+  if (!PINNED && !pick && POPPING.has(name)) {
     cancelRepoSwitch(true);
     popOut(name, hash);
     return;
@@ -870,7 +872,7 @@ async function openRepo(name, hash = "", pick = null) {
     if (stopped) {
       if (!await whenRunning(name) || OPENING_REPO !== choice) return;
     }
-    if (!PINNED && poppedRepos().has(name)) { popOut(name, choice.hash, selection); return; }
+    if (!PINNED && !choice.pick && poppedRepos().has(name)) { popOut(name, choice.hash, selection); return; }
     if (shell) {
       timer = setTimeout(() => showRepoWait(choice), 150);
       await shell.invoke("show_repo", { name, hash: choice.hash, selection });

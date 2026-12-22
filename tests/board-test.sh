@@ -4835,6 +4835,48 @@ else
     fail "view for an open popup: $OUT"
 fi
 
+OUT=$(page_js - --search 'b/rocket/?window=pinned' 2>&1 <<'JS'
+const { loadPage, runHarness } = require("./load-page.js");
+const main = loadPage({ search: "b/main/" });
+window.opener = main;
+main.focus = main.stop = () => {};
+main.location = { href: "here" };
+main.open = () => { console.log("opened a window"); return null; };
+let finish;
+main.fetchWithin = () => new Promise(resolve => { finish = resolve; });
+main.readBoards = async () => {};
+runHarness(main, 'HOST_BOARDS = [{name:"slow", running:false}]; notePopped("slow", true)');
+const covered = () => !main.document.getElementById("switching").hidden;
+(async () => {
+  const own = main.openRepo("slow");
+  console.log("own pick", covered());
+  await openRepo("slow", "issues");
+  console.log("joined", covered());
+  runHarness(main, "HOST_BOARDS[0].running = true");
+  finish({ ok: true });
+  await own;
+  console.log("started", main.location.href);
+  returnToBoard();
+  await openRepo("slow", "pulls");
+  console.log("popped out", main.location.href);
+  returnToBoard();
+  runHarness(main, 'notePopped("slow", false); POPPING.set("slow", "")');
+  await openRepo("slow", "runner");
+  console.log("popping out", main.location.href);
+  returnToBoard();
+})();
+JS
+)
+if [ "$OUT" = 'own pick false
+joined true
+started /b/slow/#issues
+popped out /b/slow/#pulls
+popping out /b/slow/#runner' ]; then
+    pass "a pick from a pinned browser shows in the main window even when the repo is popped out or popping out"
+else
+    fail "pinned pick of a popped-out repo: $OUT"
+fi
+
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
