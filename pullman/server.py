@@ -530,6 +530,7 @@ PAUSE_READS = {
     "/api/workflow",
     "/api/sessions",
     "/api/agent",
+    "/api/agent/output",
     "/api/term",  # A reader can stay attached for the session's entire lifetime.
     "/api/term/history",
     "/api/backlog",

@@ -462,6 +462,8 @@ try:
     kept.close()
     name = sessions.session_name(2)
     session = sessions.Session(name=name,pr="2",kind="main",touched=0)
+    # The session has no log yet, so the route itself answers that the output is gone.
+    call(f"agent/output?session={name}&seq=1",code=404)
     with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
          patch.object(httpd.drivers, "unjoined", return_value=[session]):
         cold = call("workflow")
