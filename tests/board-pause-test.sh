@@ -716,11 +716,13 @@ try:
         assert call("artifacts?pr=2") == {"files":[]}
         assert call("history")["events"] == []
         # A session and a card whose start finished after the last poll show over its answer.
-        cached = {"pins":["9"],"workflow":{"2":{"gate":"passed"}},"agent_sessions":{},"pr_sessions":{},
+        kept = {"attention":4.0,"choosing":{"at":4},"work_session":"running"}
+        cached = {"pins":["9"],"workflow":{"2":{"gate":"passed"},"7":{"gate":"running","gate_stale":True,**kept}},"agent_sessions":{},"pr_sessions":{},
                   "work_cards":{"card1":{"stage":"kept"}},"work_waits":{"card1":{"verdict":"failed"}},
                   "work_background":["card1"],"work_attention":{},"work_choosing":{}}
         httpd.last_workflow = json.loads(json.dumps(cached))
-        with patch.object(board,"work_cards",return_value=cards):
+        with patch.object(board,"work_cards",return_value=cards), \
+             patch.object(httpd,"last_state",{**httpd.last_state,"pulls":[{"number":7,"title":"Seven"}]}):
             seen = call("workflow")
             # An agent that stopped for the pause does not change what the cards wait on.
             with patch.object(httpd.drivers,"facts",return_value={task:("waiting_approval",90.0)}), \
@@ -732,6 +734,9 @@ try:
         assert seen["work_cards"]["card1"] == {"stage":"kept"} and "card3" in seen["work_cards"], seen
         assert seen["work_waits"]["card1"] == {"verdict":"failed"}, seen
         assert seen["workflow"]["2"] == {"gate":"passed"} and "9" in seen["pins"], seen
+        # The gate the pause stopped reads so, and the rest of its entry stays.
+        stopped = {"gate":"stopped","gate_sha":gate.get("sha"),"gate_log":gate["log"]}
+        assert seen["workflow"]["7"] == {**kept,**stopped}, seen
         assert seen["work_background"] == ["card1"] and httpd.last_workflow == cached, seen
     assert not board.cache.get("network",0,lambda: 42).value
     filed = threading.Event()

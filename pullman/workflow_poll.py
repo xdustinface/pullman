@@ -215,12 +215,17 @@ def _forget_reask(pr: str) -> None:
         workflow.set_reasked(pr, None)
 
 
+# What `workflow.snapshot` reports about the gate of a pull request.
+GATE_FIELDS = ("gate", "gate_sha", "gate_log", "gate_stale")
+
+
 def over_cached(cached: dict, local: dict) -> dict:
     """Returns the last poll's answer with the session fields of `local`, a `paused` reading.
 
     `paused` reads the recorded gates and reviews but no live session states or fresh GitHub
-    facts. The entries that need them stay whole as `cached` has them, and `local` only adds the
-    ids `cached` lacks. What cards wait on stays as `cached` too, since an agent the pause
+    facts. The entries that need them stay as `cached` has them, and `local` only adds the ids
+    `cached` lacks. Only a pull request's gate result comes from `local`, since the pause itself
+    can stop a gate. What cards wait on stays as `cached` too, since an agent the pause
     interrupted would read as waiting on the reader.
     """
     merged = {**cached, **local}
@@ -228,6 +233,11 @@ def over_cached(cached: dict, local: dict) -> dict:
         merged[key] = cached.get(key, local[key])
     for key in ("workflow", "work_cards", "work_waits"):
         merged[key] = {**local[key], **(cached.get(key) or {})}
+    for pr, entry in local["workflow"].items():
+        if entry.get("gate"):
+            kept = {k: v for k, v in merged["workflow"][pr].items() if k not in GATE_FIELDS}
+            gate = {k: entry[k] for k in GATE_FIELDS if k in entry}
+            merged["workflow"][pr] = {**kept, **gate}
     merged["pins"] = sorted({*(cached.get("pins") or []), *local["pins"]})
     return merged
 
