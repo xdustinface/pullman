@@ -2476,7 +2476,8 @@ function agentAct(act, data = {}) {
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
-    if (v.agent === "antigravity" && AGENT_BUSY.has(v.m.state)) return;
+    // Antigravity takes no message while it works, and a held history does not say yet whether it does.
+    if (v.agent === "antigravity" && (AGENT_HOLD || AGENT_BUSY.has(v.m.state))) return;
     const box = el("agv-in");
     if (box.holdFor(el("agv-send"), () => agentAct("send"))) return;
     agentSubmit(box.value);

@@ -391,6 +391,13 @@ agentEvents = list => { draws++; drawEvents(list); };
   await later(5);
   check("a history still arriving after seconds stays held, its transcript hidden",
     draws === 0 && pane.classList.contains("loading"), [draws, pane.className]);
+  AGENT_VIEW.agent = "antigravity";
+  box.value = "Wait for me";
+  posts.length = 0;
+  agentAct("send");
+  check("Antigravity's composer keeps its text while the history is held", !posts.length && box.value === "Wait for me", [posts, box.value]);
+  AGENT_VIEW.agent = "claude";
+  box.value = "";
   // The page is hidden and shown again before the history has all arrived.
   pauseSessionStream();
   resumeSessionStream();

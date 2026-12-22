@@ -468,13 +468,14 @@ class Drivers:
             raise AgentError("that session has no agent running")
         if isinstance(driver, Starting):
             driver = driver.started()
-            # The page sent this while the session read `starting`, so a turn may have begun since.
-            if (
-                command["command"] == "send"
-                and not command.get("skill")
-                and driver.state() in BUSY_STATES
-            ):
-                command = {"command": "steer", "text": command.get("text")}
+        # The page can send before it has read that a turn runs. Antigravity takes no steer.
+        if (
+            command["command"] == "send"
+            and not command.get("skill")
+            and driver.state() in BUSY_STATES
+            and driver.agent != agents.ANTIGRAVITY
+        ):
+            command = {"command": "steer", "text": command.get("text")}
         return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:

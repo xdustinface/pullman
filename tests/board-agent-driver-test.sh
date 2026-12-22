@@ -1603,6 +1603,14 @@ for t in waiting:
     t.join(60)
 if sorted(calls) != [("send", "notes", "plan"), ("steer", "hello")]:
     raise SystemExit("a message sent while the start ran reached a working agent as " + repr(calls))
+calls.clear()
+board.command("rocket-pr-34", {"command": "send", "text": "more"})
+driver = board.running("rocket-pr-34")
+driver.agent = "antigravity"
+board.command("rocket-pr-34", {"command": "send", "text": "wait"})
+del driver.agent
+if calls != [("steer", "more"), ("send", "wait", None)]:
+    raise SystemExit("a message sent to a working agent reached it as " + repr(calls))
 board.end("rocket-pr-34")
 print("ok")'
 
