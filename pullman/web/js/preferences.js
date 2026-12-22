@@ -127,6 +127,14 @@ const MODEL_JOBS = {
   filing: ["Category suggestions & filing", "Suggest categories and file new tasks."],
   remaining: ["What’s left?", "Find unfinished work in a session digest."],
 };
+const JOB_GROUPS = {
+  main: ["work", "chat-question", "coordinator"],
+  pulls: ["main", "review", "converge"],
+  more: ["merge", "trunkred", "titles", "filing", "remaining"],
+};
+// The jobs that exist only while their board feature is set up.
+const JOB_FEATURES = { coordinator: "coordinator", trunkred: "trunk_red" };
+const jobOffered = job => !JOB_FEATURES[job] || feature(JOB_FEATURES[job]);
 let SETTINGS_JOB = "chat-question";
 let SETTINGS_PROVIDER = "";
 let SETTINGS_MORE = false;
@@ -154,22 +162,22 @@ function jobSummary(job, scope) {
 }
 
 function modelsPane() {
-  const job = SETTINGS_JOB, key = "job_" + job, jobs = Object.keys(MODEL_JOBS);
+  const job = SETTINGS_JOB, key = "job_" + job;
   const selected = personalLayers()[PERSONAL_SCOPE][key];
   const [current] = jobDefault(job, PERSONAL_SCOPE);
   const choices = boardModels().filter(m => (!m.work_only || job === "work") && (!claudeJob(job) || m.agent === "claude"));
   const providers = [...new Set(choices.map(m => m.agent))];
   const vendor = SETTINGS_PROVIDER || modelAgent(current, boardModels(), "");
   const active = providers.includes(vendor) ? vendor : providers[0];
-  const list = ids => `<div class="rows jobs">${ids.map(id => {
+  const list = ids => `<div class="rows jobs">${ids.filter(jobOffered).map(id => {
     const [label, help] = MODEL_JOBS[id];
     return `<button data-job="${id}" aria-pressed="${job === id}"><span><b>${label}</b><small>${help}</small></span>
       ${jobSummary(id, PERSONAL_SCOPE)}</button>`;
   }).join("")}</div>`;
   return `<div class="rows">${modelRow(STATE.settings, settingsNow())}${effortRow(STATE.settings, settingsNow())}</div>`
-    + personalBar() + `<div class="studio"><div>${list(jobs.slice(0,3))}<h2>Pull requests</h2>${list(jobs.slice(3,6))}
+    + personalBar() + `<div class="studio"><div>${list(JOB_GROUPS.main)}<h2>Pull requests</h2>${list(JOB_GROUPS.pulls)}
     <button class="more-jobs linkbtn" data-more-jobs aria-expanded="${SETTINGS_MORE}">${SETTINGS_MORE ? "▾" : "▸"} More defaults · Merge, repair and background jobs</button>
-    ${SETTINGS_MORE ? list(jobs.slice(6)) : ""}</div>
+    ${SETTINGS_MORE ? list(JOB_GROUPS.more) : ""}</div>
     <aside class="model-picker rows"><h2>${MODEL_JOBS[job][0]}</h2><p>${MODEL_JOBS[job][1]}</p>
     ${job === "coordinator" ? '<button class="linkbtn" data-settings="nav" data-section="coordinator">Coordinator settings →</button>' : ""}
     <h3>Provider</h3><div class="vendors">${providers.map(id => `<button data-vendor="${esc(id)}" class="rbtn" aria-pressed="${id === active}">${providerLogo(id, AGENT_SPECS[id]?.name)}${esc(AGENT_SPECS[id]?.name || id)}</button>`).join("")}</div>
@@ -277,7 +285,7 @@ document.addEventListener("click", ev => {
   else if (d.jobModel) return savePersonal({ ["job_" + SETTINGS_JOB]: d.jobModel });
   else if ("moreJobs" in d) {
     SETTINGS_MORE = !SETTINGS_MORE;
-    if (!SETTINGS_MORE && Object.keys(MODEL_JOBS).indexOf(SETTINGS_JOB) >= 6) {
+    if (!SETTINGS_MORE && JOB_GROUPS.more.includes(SETTINGS_JOB)) {
       SETTINGS_JOB = "chat-question";
       SETTINGS_PROVIDER = "";
     }

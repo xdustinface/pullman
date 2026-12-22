@@ -415,7 +415,7 @@ function settingsSections() {
       keywords: "theme colours labels palette mode font size density terminal accent", blurb: "Choose how Pullman looks for you." },
     { id: "agents", label: "Models", pane: modelsPane,
       keywords: ["provider model effort coordinator.model chat review fix merge converge claude codex titles filing",
-        ...Object.values(MODEL_JOBS).map(([label]) => label)].join(" "),
+        ...Object.keys(MODEL_JOBS).filter(jobOffered).map(job => MODEL_JOBS[job][0])].join(" "),
       blurb: "Choose the provider and model for new sessions. Existing conversations keep their provider." },
     { id: "layout", label: "Board layout", blurb: "Choose what appears on queue cards in this repo.",
       keywords: "queue branch labels pull request", pane: () => cardPartsPane(QUEUE_PARTS, "queue_view", queueShows) },
@@ -434,10 +434,10 @@ function settingsSections() {
     { id: "lanes", group: "Machine", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows() },
     { id: "general", group: "Repository", label: "General", blurb: "Permissions for your sessions in this repo.", rows: [promptsRow(null, s, now)] },
     { id: "coordinator", group: "Repository", label: "Coordinator", keywords: "merge agent",
-      blurb: "Only for you in this repo.", pane: () => `<div class="rows">${settingRow({
+      blurb: "Only for you in this repo.", pane: () => `<div class="rows">${feature("coordinator") ? settingRow({
         id: "coordinator-model", label: "Next fresh conversation", help: "Running and resumed sessions keep their model.",
         control: jobSummary("coordinator", "repo") + '<button class="linkbtn" data-job="coordinator">Change in Models →</button>',
-      })}${merge}</div>` },
+      }) : ""}${merge}</div>` },
     ...(HOSTED ? barOrder().map(board => ({ ...repoPage(board, now), group: "Repo shortcuts" })) : []),
   ];
 }

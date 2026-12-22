@@ -364,6 +364,19 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   }
   check("a search that matches nothing says so", !found("no such words").length && nav().includes("No matching settings"), nav());
   found("");
+
+  const { features } = STATE;
+  STATE.features = { ...features, coordinator: false, trunk_red: false };
+  SETTINGS_MORE = true;
+  openSettings("agents");
+  const jobs = [...pane().matchAll(/data-job="([^"]+)"/g)].map(m => m[1]);
+  check("a board without a coordinator or trunk repair offers no model for them",
+    jobs.join() === "work,chat-question,main,review,converge,merge,titles,filing,remaining", jobs);
+  openSettings("coordinator");
+  check("and its Coordinator page keeps only the merge row",
+    !pane().includes('data-job="coordinator"') && pane().includes("Coordinator merges"), pane());
+  SETTINGS_MORE = false;
+  STATE.features = features;
   openSettings("appearance");
 
   // -- a pick against the polls around it --------------------------------------
