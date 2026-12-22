@@ -561,5 +561,28 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   zoomPicture();
   check("a picture that cannot be drawn does not zoom, so the arrow keys keep working", !PICTURE.zoomed);
 
+  // --- the other kinds of file ---
+  const body = (path, loaded = null, look = { size: 5, path }) => viewerBody(viewerKind(path), "/f?a&b", path, look, loaded);
+  check("a page is framed with no permission at all, and a PDF by the browser's own viewer",
+    body("a.html").includes(`<iframe class="picfile sheet" sandbox="" src="/f?a&amp;b"`) && body("a.pdf").includes("<iframe") && !body("a.pdf").includes("sandbox"));
+  check("Markdown is drawn and a text shown as it is, both escaped", body("a.md", "# Hi <b>").includes("<h2>Hi &lt;b&gt;</h2>") && body("a.log", "# <b>").includes("># &lt;b&gt;</pre>"));
+  check("a video plays, and an empty, missing or unknown file says so", body("a.mp4").includes("<video") && body("a.txt", "").includes("empty")
+    && body("a.txt", null).includes(FILE_UNREAD) && body("a.txt", null, { gone: true }).includes(FILE_GONE) && body("/x/a.zip").includes("/x/a.zip"));
+  let answer;
+  const asks = [];
+  fetch = (at, options) => { asks.push(options.headers.Range); return new Promise(done => { answer = done; }); };
+  const files = { ...ATTACHED_FILES, list: ["/s/a.txt", "/s/b.mp4"], url: p => p, look: async () => ({ size: 5e6 }) };
+  const opened = openPicture("/s/a.txt", null, files), late = answer;
+  press("ArrowRight");
+  await turn();
+  late({ ok: true, status: 200, text: async () => "late" });
+  await opened;
+  check("a text that arrives after a step to the next file is dropped", parts[".picstage"].innerHTML.includes("<video"), parts[".picstage"].innerHTML);
+  press("ArrowLeft");
+  answer({ ok: true, status: 206, text: async () => "start" });
+  await turn();
+  check("a long text shows its start and says so", asks[1] === "bytes=0-999999" && parts[".picstage"].innerHTML.includes("start") && parts[".piccap"].innerHTML.includes("only the first 1.0 MB"), parts[".piccap"].innerHTML);
+  press("Escape");
+
   process.exit(fails ? 1 : 0);
 })();

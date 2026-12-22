@@ -64,6 +64,8 @@ A ticked task box in such a text is written to GitHub through your `gh` login, a
 
 A picture, video or PDF a pull request changes is shown in the Files changed tab. The board fetches it from GitHub with your `gh` login and serves it itself. It sends only files that pull request lists, up to 40 MB, as one of a fixed set of types, so a changed HTML page is never served. An SVG can carry script, so the page only draws it as a picture, and its response has a policy that stops script when someone opens its address directly. A PDF has no such policy, because Chrome would not show it. The browser's own viewer isolates it. Other sites cannot embed any of these files.
 
+The viewer for the **Artifacts** panel reads a file from your disk through the board. The server sends only uploads and the files it lists for that task or pull request: those in the session's folder and those an agent linked in a reply. It refuses any other path, a symlink and anything that is not a regular file, and sends only a fixed set of types. An HTML page is served here, in a frame and under a policy that stop script, forms and anything loaded from elsewhere. Text and Markdown are escaped before the page draws them.
+
 A link from a pull request becomes a link only when its scheme is `http`, `https` or `mailto`. A `javascript:` link would run inside the board, where it could type into every session, so the page decodes the URL the way a browser does before it checks the scheme.
 
 Re-run in the Checks tab starts GitHub Actions jobs again with your `gh` login. The server takes only a job it lists as failed on that pull request itself, so a request cannot start any other workflow run.

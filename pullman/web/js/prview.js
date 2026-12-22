@@ -1008,7 +1008,8 @@ function hidePRView() {
   if (!PRVIEW) return;
   el("prview").hidden = true;
   RELATED = null;
-  if (el("pv-preview").open) el("pv-preview").close();
+  closeArtifactMenu();
+  if (el("picview").open) closePicture();
   // An armed override stays with its view, so it never fires on a pull request
   // nobody is looking at.
   [...PR_ACTION_ARMED].filter(k => k.startsWith(`${PRVIEW}:`))

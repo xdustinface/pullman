@@ -5,9 +5,10 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PYTHONPATH="$BOARD" python3 - "$(mktemp -d)" <<'PY'
-import json, sys
+import http.client, json, os, sys, threading, types
 from pathlib import Path
-from pullman import artifacts, conversations, server, sessions, state, todos, workflow
+from urllib.parse import urlencode
+from pullman import artifacts, conversations, features, server, sessions, state, todos, workflow
 from pullman.actions import claude
 from pullman.actions.common import ActionError
 
@@ -114,8 +115,64 @@ rollout.write_text(''.join(json.dumps(obj)+'\n' for obj in [
     message('user', 'next'), message('assistant', '[stale](/tmp/stale.md)'),
     dict(type='event_msg',payload=dict(type='thread_rolled_back',num_turns=1))]))
 assert artifacts.read(codex) == [('/tmp/chart.png','assistant'), (drop,'user')]
+
+# What the viewer reads: uploads and the files listed for the view it names, and nothing else.
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name='files'), forget_snapshot=lambda: None,
+                              features={name: True for name in features.ROUTE_FEATURES.values()})
+httpd = server.BoardServer(('127.0.0.1', 0), board, 'tok', False)
+threading.Thread(target=httpd.serve_forever, daemon=True).start()
+def get(path, span=None, method='GET', **view):
+    conn = http.client.HTTPConnection('127.0.0.1', httpd.server_address[1], timeout=10)
+    conn.request(method, '/api/artifact?' + urlencode(dict(path=path, **view)),
+                 headers={'X-Board-Token': 'tok', **({'Range': span} if span else {})})
+    answer = conn.getresponse()
+    return answer, answer.read()
+def refused(path, **view):
+    return get(path, **view)[0].status == 404
+linked = root.resolve() / 'linked'
+linked.mkdir()
+pages = {'notes.md': b'# Notes \xff', 'page.html': b'<script>1</script>', 'clip.mp4': b'0123456789', 'doc.pdf': b'%PDF',
+         'art.svg': b'<svg/>', 'empty.txt': b'', 'build.zip': b'PK'}
+for name, data in pages.items():
+    (linked / name).write_bytes(data)
+(linked / 'link.txt').symlink_to(path)
+os.mkfifo(linked / 'pipe.log')
+(linked / 'folder.txt').mkdir()
+(linked / 'unlisted.txt').write_text('secret')
+names = [*pages, 'link.txt', 'pipe.log', 'folder.txt', 'missing.txt']
+with path.open('a') as f:
+    f.write(record('assistant', ' '.join(f'[f]({linked / name})' for name in names)))
+kinds = {}
+for name, data in pages.items():
+    answer, body = get(linked / name, work='abcd')
+    if name == 'build.zip':
+        assert answer.status == 404
+        continue
+    assert (answer.status, body) == (200, data), name
+    assert answer.headers['X-Content-Type-Options'] == 'nosniff'
+    assert answer.headers['Cache-Control'] == 'no-store'
+    kinds[name] = answer.headers['Content-Type'], answer.headers['Content-Security-Policy'].startswith('sandbox;')
+assert kinds == {'notes.md': ('text/plain; charset=utf-8', True), 'page.html': ('text/html; charset=utf-8', True),
+                 'clip.mp4': ('video/mp4', True), 'doc.pdf': ('application/pdf', False), 'art.svg': ('image/svg+xml', True),
+                 'empty.txt': ('text/plain; charset=utf-8', True)}, kinds
+for name in ('link.txt', 'pipe.log', 'folder.txt', 'missing.txt', 'unlisted.txt'):
+    assert refused(linked / name, work='abcd'), name
+assert refused(linked / 'notes.md') and refused(linked / 'notes.md', pr='999') and refused('/etc/hosts', work='abcd')
+assert get(pr_dir / 'notes.md', pr='412')[0].status == 200 and refused(pr_dir / 'notes.md', pr='413')
+upload = state.store_drop('report.txt', [b'hello'])
+assert get(upload)[1] == b'hello'
+answer, body = get(linked / 'clip.mp4', method='HEAD', work='abcd')
+assert (answer.status, answer.headers['Content-Length'], body) == (200, '10', b'')
+server.SEND_CHUNK = 3
+for span, status, said, sent in (('bytes=0-1', 206, 'bytes 0-1/10', b'01'), ('bytes=4-', 206, 'bytes 4-9/10', b'456789'),
+                                 ('bytes=-3', 206, 'bytes 7-9/10', b'789'), ('bytes=10-', 416, 'bytes */10', b'')):
+    answer, body = get(linked / 'clip.mp4', span, work='abcd')
+    assert (answer.status, answer.headers['Content-Range'], body) == (status, said, sent), span
+assert get(linked / 'empty.txt', 'bytes=0-9', work='abcd')[0].status == 416
+httpd.shutdown()
 PY
 pass "only shared files from the requested conversation appear, including new complete records and excluding rolled-back turns"
+pass "the viewer reads uploads and listed files, whole or in ranges, and no link, pipe, folder or unlisted path"
 
 if have node "the related panel cannot be drawn"; then
     page_js - --search '?fixture=1' <<'JS'
@@ -207,14 +264,14 @@ mountAgentView(el("pv-term"), { session: "rocket-pr-431", agent: "claude", event
 const press = (key, extra = {}) => {
   let stopped = false;
   const ev = { key, code: `Key${key.toUpperCase()}`, target: document.body, ctrlKey: false, altKey: false, shiftKey: false,
-    metaKey: false, preventDefault() {}, stopImmediatePropagation() { stopped = true; }, ...extra };
+    metaKey: false, preventDefault() {}, stopPropagation() { stopped = true; }, stopImmediatePropagation() { stopped = true; }, ...extra };
   for (const fn of document.listeners.keydown) {
     if (stopped) break;
     fn(ev);
   }
   return stopped;
 };
-const preview = el("pv-preview");
+const preview = el("picview");
 preview.close = () => { preview.open = false; };
 preview.open = true;
 assert(press("y"));
@@ -224,7 +281,7 @@ assert(!preview.open && !el("prview").hidden);
 assert(!press("y"));
 assert.deepEqual(sent.map(c => [c.command, c.request, c.decision].join()), ["approve,r1,accept"]);
 JS
-    pass "keys pressed over the artifact preview never answer the session behind it"
+    pass "keys pressed over the file viewer never answer the session behind it"
     page_js - --search '?fixture=1' <<'JS'
 const assert = require("node:assert/strict");
 STATE = makeFixture(false);
@@ -271,6 +328,49 @@ assert.match(side(), /Release builds · Agent reply/);
 assert.doesNotMatch(side(), /Session files/);
 JS
     pass "saved files have collapsible folders, escaped names and sizes without duplicate links"
+    page_js - --search '?fixture=1' <<'JS'
+const assert = require("node:assert/strict");
+STATE = makeFixture(false);
+const upload = "/board/drops/123-aaaaaaaa/report.txt", attached = "/Users/me/plan.md";
+noteAttached(attached);
+const shared = ["/tmp/b.md", "/tmp/build.zip", "/tmp/clip.mp4"];
+RELATED = { pulls: null, numbers: [], closed: new Set(), query: new URLSearchParams({ work: "abcd" }),
+  cards: [{ id: "abcd", prompt: `'${upload}' '${attached}'` }],
+  files: [...shared.map(path => ({ work: "abcd", path, role: "assistant" })), { work: "abcd", folder: "/s", path: "/s/a.html", size: 5 }] };
+drawRelated();
+const calls = [];
+openPicture = (path, node, source) => calls.push(["open", path, source]);
+revealPath = path => calls.push(["reveal", path]);
+copySelection = text => calls.push(["copy", text]);
+const click = (id, sel, dataset) => el(id).dispatchEvent({ type: "click", target: { closest: s => (s === sel ? { dataset, getBoundingClientRect: () => ({}) } : null) } });
+const pick = path => { click("pv-related", "button[data-file]", { file: path }); return calls.pop(); };
+const [act, path, source] = pick("/tmp/b.md");
+assert.deepEqual([act, path], ["open", "/tmp/b.md"]);
+assert.deepEqual([...source.list], ["/s/a.html", "/tmp/b.md", "/tmp/clip.mp4", upload]);
+assert.equal(source.url("/tmp/b.md"), `${API}artifact?path=%2Ftmp%2Fb.md&work=abcd`);
+assert.equal(pick(upload)[0], "open");
+// The board serves neither, so they are shown where they lie.
+for (const other of ["/tmp/build.zip", attached]) assert.deepEqual(pick(other), ["reveal", other]);
+STATE.capabilities = { desktop: { reveal: false } };
+assert.equal(pick("/tmp/build.zip")[0], "open");
+STATE.capabilities = {};
+const menu = el("artifact-menu"), more = () => click("pv-related", "[data-artifact-menu]", { artifactMenu: "/tmp/b.md" });
+assert.match(el("pv-related").innerHTML, /data-artifact-menu="\/tmp\/b.md"/);
+for (const act of ["reveal", "copy"]) {
+  more();
+  assert(!menu.hidden && menu.innerHTML.includes(`data-artifact-act="${act}"`));
+  click("artifact-menu", "[data-artifact-act]", { artifactAct: act });
+  assert.deepEqual(calls.pop(), [act, "/tmp/b.md"]);
+  assert(menu.hidden);
+}
+more();
+more();
+assert(menu.hidden);
+STATE.capabilities = { desktop: { reveal: false } };
+more();
+assert.doesNotMatch(menu.innerHTML, /reveal/);
+JS
+    pass "a file opens in the viewer when the board can show it, and its menu shows it in its folder or copies its path"
     page_js - <<'JS'
 const assert = require("node:assert/strict");
 (async () => {

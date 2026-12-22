@@ -20,6 +20,7 @@ import hashlib
 import hmac
 import io
 import json
+import os
 import re
 import secrets
 import shlex
@@ -197,11 +198,26 @@ PREVIEW_TYPES = {
     ".webm": "video/webm",
     ".pdf": "application/pdf",
 }
+_TEXT = "text/plain; charset=utf-8"
+# What the Artifacts panel's files are shown as. A page runs no script under `FILE_POLICY`.
+ARTIFACT_TYPES = {
+    **PREVIEW_TYPES,
+    ".html": "text/html; charset=utf-8",
+    ".htm": "text/html; charset=utf-8",
+    **dict.fromkeys(
+        (
+            *(".md", ".markdown", ".txt", ".log", ".csv", ".tsv", ".json", ".jsonl"),
+            *(".yaml", ".yml", ".toml", ".xml", ".diff", ".patch", ".sha256"),
+        ),
+        _TEXT,
+    ),
+}
 SEND_CHUNK = 256 * 1024
 # Keeps a file opened by its address from running script or loading anything. Chrome does not
 # draw a PDF under it, so a PDF, which its viewer isolates, is only kept out of other sites.
 FILE_POLICY = (
-    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; "
+    "frame-ancestors 'self'"
 )
 PDF_POLICY = "frame-ancestors 'self'"
 BYTE_RANGE = re.compile(r"bytes=(\d{0,20})-(\d{0,20})")
@@ -1634,6 +1650,20 @@ in <code>{path}</code>.</p></main>
         """Read shared file names for the visible PRs and work cards, never arbitrary paths."""
         self._json(HTTPStatus.OK, {"files": artifact_files(query)})
 
+    def _artifact(self, query: dict) -> None:
+        """Serves an upload, or a file `artifact_files` lists for the query, and nothing else."""
+        path = (query.get("path") or [""])[0]
+        content_type = ARTIFACT_TYPES.get(Path(path).suffix.lower())
+        source = None
+        if content_type and (
+            state.stored_drop(path) or any(f["path"] == path for f in artifact_files(query))
+        ):
+            source = session_outputs.open_file(path)
+        if source is None:
+            raise ActionError("the board has no such file to show", status=HTTPStatus.NOT_FOUND)
+        with source:
+            self._send_file(source, os.fstat(source.fileno()).st_size, content_type)
+
     def _review(self, query: dict) -> None:
         """Returns a pull request's saved review, which outlives its session."""
         pr = pr_number((query.get("pr") or [""])[0])
@@ -2597,6 +2627,7 @@ in <code>{path}</code>.</p></main>
         "/api/workflow": _workflow,
         "/api/review": _review,
         "/api/artifacts": _artifacts,
+        "/api/artifact": _artifact,
         "/api/saved": _saved,
         "/api/backlog": _backlog,
         "/api/pr-commits": _pr_commits,

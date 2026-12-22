@@ -1,12 +1,23 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
-// A picture over the whole window: one attached to a prompt, or one a pull request changes
+// A file over the whole window: a picture attached to a prompt, one a pull request changes, or
+// a file from the Artifacts panel
 // ---------------------------------------------------------------------------
 // Where the viewer reads the files attached to prompts. Another source also has the `list` to
 // step through, and `both` for a picture with a version before and after a change. Its other
 // functions are handed the side to read.
 const ATTACHED_FILES = { url: path => dropUrl(path), name: path => fileLabel(path), look: path => fileLook(path), both: () => false, reveal: true };
+// How the viewer shows a file, by its suffix. The server's `ARTIFACT_TYPES` knows the same ones.
+const VIEWER_KINDS = {
+  ...PREVIEW_KINDS,
+  html: /\.html?$/i,
+  markdown: /\.(?:md|markdown)$/i,
+  text: /\.(?:txt|log|csv|tsv|jsonl?|ya?ml|toml|xml|diff|patch|sha256)$/i,
+};
+const viewerKind = path => Object.keys(VIEWER_KINDS).find(kind => VIEWER_KINDS[kind].test(path)) || "";
+// How much of a text is read. The rest is left out, and the caption says so.
+const VIEWER_TEXT_BYTES = 1e6;
 const PICTURE = { path: "", list: [], source: ATTACHED_FILES, side: "after", size: null, zoomed: false, drag: null, dragged: false };
 
 const picSvg = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -33,9 +44,9 @@ function pictureFrame(list, source) {
   const several = list.length > 1;
   return `<div class="picstage"></div>
     <div class="pictools">${picButton("zoom", "Zoom in or out")}${source.reveal && desktopCan("reveal") ? picButton("reveal", "Show the file in its folder") : ""}${picButton("close", "Close")}</div>
-    ${several ? picButton("prev", "Previous picture", " side") + picButton("next", "Next picture", " side") : ""}
+    ${several ? picButton("prev", "Previous file", " side") + picButton("next", "Next file", " side") : ""}
     <div class="picdock"><div class="piccap" aria-live="polite"></div>${several ? `<div class="picthumbs">${list.map(p =>
-      `<button type="button" data-pic="pick" data-path="${esc(p)}" title="${name(p)}" aria-label="${name(p)}"><img src="${esc(source.url(p, "after"))}" alt="" loading="lazy"></button>`).join("")}</div>` : ""}
+      `<button type="button" data-pic="pick" data-path="${esc(p)}" title="${name(p)}" aria-label="${name(p)}">${viewerKind(p) === "image" ? `<img src="${esc(source.url(p, "after"))}" alt="" loading="lazy">` : CHIP_FILE_SVG}</button>`).join("")}</div>` : ""}
       <span class="pvseg picsides" hidden>${SIDES.map(([to, label]) => `<button type="button" class="rbtn tiny" data-pic="${to}">${label}</button>`).join("")}</span></div>`;
 }
 
@@ -50,26 +61,58 @@ function openPicture(path, node = null, source = ATTACHED_FILES, side = "after")
   return showPicture(path);
 }
 
+/* The start of the text at `url`, or null when it could not be read. */
+async function loadText(url) {
+  const res = await fetch(url, { headers: { Range: `bytes=0-${VIEWER_TEXT_BYTES - 1}` } }).catch(() => null);
+  if (!res) return null;
+  // An empty file has no first byte to ask for.
+  if (res.status === 416) return "";
+  return res.ok ? res.text() : null;
+}
+
+/* What the stage holds for a file of `kind`. `loaded` is a picture's size in pixels or a text,
+   and null when it could not be read. */
+function viewerBody(kind, url, name, look, loaded) {
+  const src = esc(url), title = esc(name);
+  if (look && look.gone && !loaded) return `<p>${look.gone === true ? FILE_GONE : look.gone}</p>`;
+  if (!kind) return `<div class="picnone"><p>There is no preview for this kind of file.</p><p class="mono">${esc(look.path)}</p></div>`;
+  if (kind === "video") return `<video class="picfile" src="${src}" controls playsinline preload="metadata"></video>`;
+  if (kind === "pdf") return `<iframe class="picfile sheet" src="${src}" title="${title}"></iframe>`;
+  // The empty `sandbox` keeps a page from running script or leaving the frame.
+  if (kind === "html") return `<iframe class="picfile sheet" sandbox="" src="${src}" title="${title}"></iframe>`;
+  if (loaded === null) return `<p>${kind === "image" ? PICTURE_UNSHOWN : FILE_UNREAD}</p>`;
+  if (kind === "image") return `<img src="${src}" alt="${title}" draggable="false">`;
+  if (!loaded) return "<p>This file is empty.</p>";
+  return kind === "markdown" ? `<article class="picfile sheet md" tabindex="0">${mdBlocks(loaded)}</article>`
+    : `<pre class="picfile sheet" tabindex="0">${esc(loaded)}</pre>`;
+}
+
 async function showPicture(path) {
-  const box = el("picview"), { source, side } = PICTURE;
+  const box = el("picview"), { source, side } = PICTURE, kind = viewerKind(path), url = source.url(path, side);
   Object.assign(PICTURE, { path, size: null, zoomed: false });
+  box.dataset.kind = kind;
   for (const b of box.querySelectorAll("[data-pic=pick]")) {
     b.setAttribute("aria-current", String(b.dataset.path === path));
     if (b.dataset.path === path) b.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
-  const [look, size] = await Promise.all([source.look(path, side), loadPicture(source.url(path, side))]);
+  const [look, loaded] = await Promise.all([source.look(path, side),
+    kind === "image" ? loadPicture(url) : kind === "markdown" || kind === "text" ? loadText(url) : null]);
   if (PICTURE.path !== path || PICTURE.side !== side || !box.open) return;
-  PICTURE.size = size;
+  if (kind === "image") PICTURE.size = loaded;
   pictureCaption(look);
-  box.querySelector(".picstage").innerHTML = size
-    ? `<img src="${esc(source.url(path, side))}" alt="${esc(source.name(path))}" draggable="false">`
-    : `<p>${look && look.gone ? FILE_GONE : PICTURE_UNSHOWN}</p>`;
+  const stage = box.querySelector(".picstage");
+  stage.className = "picstage";
+  stage.innerHTML = viewerBody(kind, url, source.name(path), look, loaded);
   layPicture();
+  // Focused, so the keys that scroll reach it.
+  const text = stage.querySelector("[tabindex]");
+  if (text) text.focus();
 }
 
 function pictureCaption(look) {
   const box = el("picview"), { path, source, side, size } = PICTURE;
-  box.querySelector(".piccap").innerHTML = `<b>${esc(source.name(path))}</b><span>${fileFacts(look, size)}</span>`;
+  box.querySelector(".piccap").innerHTML = `<b>${esc(source.name(path))}</b><span>${fileFacts(look, size)}${
+    look && look.size > VIEWER_TEXT_BYTES && /^(?:markdown|text)$/.test(viewerKind(path)) ? ` · only the first ${fileSize(VIEWER_TEXT_BYTES)} is shown` : ""}</span>`;
   const sides = box.querySelector(".picsides");
   if (!sides) return;
   sides.hidden = !source.both(path);
@@ -127,8 +170,10 @@ function stepPicture(by) {
 }
 
 function closePicture() {
+  const box = el("picview"), video = box.querySelector("video");
   PICTURE.path = "";
-  el("picview").close();
+  if (video) video.pause();
+  box.close();
 }
 
 // The end of a drag is a click too, so `PICTURE.dragged` keeps it from zooming or closing.
@@ -146,6 +191,9 @@ el("picview").addEventListener("click", ev => {
     revealPath(path);
   } else if (ev.target.matches(".picstage img")) {
     if (!PICTURE.dragged) zoomPicture({ x: ev.offsetX / ev.target.offsetWidth, y: ev.offsetY / ev.target.offsetHeight });
+  } else if (ev.target.closest(".picfile")) {
+    // The view a mention opens would lie under the viewer.
+    if (ev.target.closest("a[data-mention]")) closePicture();
   } else if (!PICTURE.dragged && !ev.target.closest(".picdock, .pictools")) closePicture();
 });
 
@@ -168,7 +216,8 @@ window.addEventListener("resize", () => { if (el("picview").open) layPicture(); 
 document.addEventListener("keydown", ev => {
   if (!el("picview").open) return;
   ev.stopPropagation();
-  const step = { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
+  // A video seeks with them.
+  const step = ev.target.tagName !== "VIDEO" && { ArrowLeft: -1, ArrowRight: 1 }[ev.key];
   if (ev.key === "Escape" || shortcutIs("close", ev)) closePicture();
   else if (step && !PICTURE.zoomed) stepPicture(step);
   else if (ev.key === " " && PICTURE.source.both(PICTURE.path)) flipPicture(PICTURE.side === "after" ? "before" : "after");

@@ -42,15 +42,44 @@ function relatedSession(t) {
   return relatedRow("button", attrs, pvIcon(PR_TABS[1][2]), short, title, tone === "run" ? "ok" : tone, label, word);
 }
 
+/* The files of the panel the viewer can show, in the panel's order. The board serves only uploads
+   and the files it listed itself. */
+function viewableArtifacts({ cards, files }) {
+  const saved = files.filter(f => f.folder).sort(fileTreeOrder), shared = files.filter(f => !f.folder);
+  const uploads = cards.flatMap(t => attachedIn(t.prompt || "")).filter(f => DROP_PATH_RE.test(f.path));
+  return [...new Set([...saved, ...shared, ...uploads].map(f => f.path))].filter(viewerKind);
+}
+
+/* Where the viewer reads the files of `view`, which is `RELATED` when it opens. */
+function artifactSource(view) {
+  const query = String(view.query);
+  const url = path => showsImage(path) ? dropUrl(path)
+    : `${DROP_PATH_RE.test(path) ? dropUrl(path, "artifact") : `${API}artifact?${new URLSearchParams({ path })}`}&${query}`;
+  const look = async path => {
+    if (!viewerKind(path)) return { path };
+    const res = await fetch(url(path), { method: "HEAD" }).catch(() => null);
+    if (!res || !res.ok) return { gone: res && res.status === 404 && DROP_PATH_RE.test(path) ? FILE_GONE : FILE_UNREAD };
+    return { size: Number(res.headers.get("Content-Length")) };
+  };
+  return { list: viewableArtifacts(view), url, look, name: fileLabel, both: () => false, reveal: true };
+}
+
+/* `button`, which opens the file at `path`, with the menu of what else to do with it. */
+function relatedFile(path, button) {
+  const menu = desktopCan("reveal") || desktopCan("clipboard");
+  return `<div class="relitem">${button}${menu ? `<button class="wmore" data-artifact-menu="${esc(path)}" aria-haspopup="menu"
+    aria-label="More for ${esc(fileLabel(path))}" title="More">⋯</button>` : ""}</div>`;
+}
+
 function relatedFolder(folder, files, label) {
   const open = !RELATED.closed.has(folder);
   const title = desktopCan("reveal") ? "Reveal folder" : "Show path";
   const tree = open ? fileTreeRows(files.sort(fileTreeOrder), {
     isClosed: path => RELATED.closed.has(folder + "/" + path),
     dirAttrs: path => `data-folder="${esc(folder + "/" + path)}"`,
-    fileRow: (f, depth) => `<button class="pvtr file" style="--d:${depth}" data-file="${esc(f.full)}" title="${esc(f.full)}">
+    fileRow: (f, depth) => relatedFile(f.full, `<button class="pvtr file" style="--d:${depth}" data-file="${esc(f.full)}" title="${esc(f.full)}">
       ${pvIcon(FILE_ICONS.file)}<span class="nm">${esc(fileLabel(f.path))}</span>
-      <small>${f.size == null ? "Bundle" : fileSize(f.size)}</small></button>`,
+      <small>${f.size == null ? "Bundle" : fileSize(f.size)}</small></button>`),
   }) : "";
   return `<div class="relfolder"><div class="relfolderhead">
     <button class="pvtr dir${open ? " open" : ""}" data-folder="${esc(folder)}" aria-expanded="${open}" title="${esc(label)}">
@@ -76,8 +105,8 @@ function relatedArtifacts({ pulls, cards, numbers, files }) {
   }
   const add = (path, source) => {
     if (saved.has(path) || rows.has(path)) return;
-    rows.set(path, `<button class="relrow relfile" data-file="${esc(path)}" title="${esc(path)}">${chipIcon(path)}
-      <span>${esc(fileLabel(path))}<small>${esc(source)}</small></span>${CHEVRON_ICON}</button>`);
+    rows.set(path, relatedFile(path, `<button class="relrow relfile" data-file="${esc(path)}" title="${esc(path)}">${chipIcon(path)}
+      <span>${esc(fileLabel(path))}<small>${esc(source)}</small></span></button>`));
   };
   for (const f of files) {
     if (f.folder) continue;
@@ -174,7 +203,39 @@ el("pv-fold").addEventListener("click", () => {
   drawRelated();
 });
 
-el("pv-related").addEventListener("click", async ev => {
+// The file whose menu is open.
+let ARTIFACT_MENU = null;
+
+function closeArtifactMenu() {
+  if (!ARTIFACT_MENU) return false;
+  ARTIFACT_MENU = null;
+  el("artifact-menu").hidden = true;
+  return true;
+}
+
+function openArtifactMenu(button) {
+  const path = button.dataset.artifactMenu, again = ARTIFACT_MENU === path;
+  closeArtifactMenu();
+  if (again) return;
+  ARTIFACT_MENU = path;
+  const pop = el("artifact-menu");
+  pop.innerHTML = (desktopCan("reveal") ? `<button role="menuitem" data-artifact-act="reveal">${KEY_MAC ? "Show in Finder" : "Show in its folder"}</button>` : "")
+    + (desktopCan("clipboard") ? `<button role="menuitem" data-artifact-act="copy">Copy path</button>` : "");
+  pop.hidden = false;
+  placeMenu(pop, button, true);
+}
+
+el("artifact-menu").addEventListener("click", ev => {
+  const act = ev.target.closest("[data-artifact-act]")?.dataset.artifactAct, path = ARTIFACT_MENU;
+  if (!act) return;
+  closeArtifactMenu();
+  if (act === "reveal") revealPath(path);
+  else copySelection(path, "path");
+});
+
+el("pv-related").addEventListener("click", ev => {
+  const more = ev.target.closest("[data-artifact-menu]");
+  if (more) { openArtifactMenu(more); return; }
   const folder = ev.target.closest("[data-folder]")?.dataset.folder;
   if (folder) {
     if (!RELATED.closed.delete(folder)) RELATED.closed.add(folder);
@@ -200,13 +261,9 @@ el("pv-related").addEventListener("click", async ev => {
   const node = ev.target.closest("button[data-file]");
   if (!node) return;
   const path = node.dataset.file;
-  if (!DROP_PATH_RE.test(path) && desktopCan("reveal")) { revealPath(path); return; }
-  const view = RELATED;
-  const look = await fileLook(path);
-  if (view !== RELATED || !node.isConnected || node.dataset.file !== path) return;
-  const dialog = el("pv-preview");
-  dialog.querySelector(".filepeek").innerHTML = peekHTML(path, look, false);
-  if (!dialog.open) dialog.showModal();
+  const source = artifactSource(RELATED);
+  if (!source.list.includes(path) && desktopCan("reveal")) revealPath(path);
+  else openPicture(path, null, source);
 });
 
 function closeRelatedFiles() {
@@ -217,5 +274,7 @@ function closeRelatedFiles() {
 }
 
 document.addEventListener("click", ev => {
+  if (ev.target.closest?.("#artifact-menu, #picview, [data-artifact-menu]")) return;
+  closeArtifactMenu();
   if (RELATED?.peek && !el("pv-related").contains(ev.target)) closeRelatedFiles();
 });

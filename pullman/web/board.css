@@ -1154,7 +1154,19 @@ prompt-field [data-caret="before"]::after { left: -3px; }
 .picstage.zoomed { place-items: safe center; padding: 0; overflow: auto; }
 .picstage.zoomed img { border-radius: 0; cursor: grab; }
 .picstage.zoomed img:active { cursor: grabbing; }
-.picstage p { margin: 0; color: var(--mut); }
+.picstage > p, .picnone p { margin: 0; color: var(--mut); }
+.picnone { display: grid; gap: 8px; text-align: center; overflow-wrap: anywhere; }
+.picview:not([data-kind="image"]) [data-pic="zoom"] { display: none; }
+video.picfile { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 12px; }
+.picfile.sheet { position: absolute; top: 68px; left: 50%; box-sizing: border-box; width: min(1100px, 100% - 152px); height: calc(100% - 172px); margin: 0; transform: translateX(-50%);
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surf); box-shadow: var(--shadow-lg); }
+/* A page with no colours of its own is written for white paper. */
+iframe.picfile.sheet { background: Canvas; color-scheme: light; }
+:is(article, pre).picfile.sheet { padding: 24px 28px; overflow: auto; overflow-wrap: anywhere; }
+:is(article, pre).picfile.sheet:focus { outline: none; }
+pre.picfile.sheet { font: 12.5px/1.6 var(--mono); white-space: pre-wrap; }
+.picfile.md table { margin: 0 0 10px; border-collapse: collapse; }
+.picfile.md :is(th, td) { padding: 6px 12px; border: 1px solid var(--line); }
 .pictools, .picdock, .picbtn.side { border: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); background: color-mix(in srgb, var(--surf) 78%, transparent);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); box-shadow: var(--shadow); }
 .pictools { position: absolute; top: 16px; right: 16px; display: flex; gap: 2px; padding: 4px; border-radius: 999px; }
@@ -3204,17 +3216,17 @@ table.keys.fixed td, table.keys.fixed .kbd { color: var(--mut); }
 .pvcard.desc { border-color: color-mix(in srgb, var(--accent) 35%, var(--line2)); }
 .pvcard.desc > .pvcard-h { background: var(--accent-wash); border-bottom-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
 .pvconv .sp { flex: 1; }
-:is(.pvconv, .pvfiles, .ghopen) .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
-:is(.pvconv, .pvfiles, .ghopen) .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
-:is(.pvconv, .pvfiles, .ghopen) .md h2:first-child { margin-top: 0; }
-:is(.pvconv, .pvfiles, .ghopen) .md h3 { font-size: 14px; margin: 14px 0 6px; }
-:is(.pvconv, .pvfiles, .ghopen) .md p { margin: 0 0 10px; }
-:is(.pvconv, .pvfiles, .ghopen) .md > :last-child { margin-bottom: 0; }
-:is(.pvconv, .pvfiles, .ghopen) .md ul { margin: 0 0 10px; padding-left: 22px; }
-:is(.pvconv, .pvfiles, .ghopen) .md li { margin: 3px 0; }
-:is(.pvconv, .pvfiles, .ghopen) .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
-:is(.pvconv, .pvfiles, .ghopen) .md a:where([href]) { color: var(--accent); }
-:is(.pvconv, .pvfiles, .ghopen) .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md { font-size: 14px; line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md h2 { font-size: 16.5px; font-weight: 650; margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md h2:first-child { margin-top: 0; }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md h3 { font-size: 14px; margin: 14px 0 6px; }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md p { margin: 0 0 10px; }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md > :last-child { margin-bottom: 0; }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md ul { margin: 0 0 10px; padding-left: 22px; }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md li { margin: 3px 0; }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md code { font-family: var(--mono); font-size: 12.5px; background: var(--surf3); padding: 1px 5px; border-radius: 5px; }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md a:where([href]) { color: var(--accent); }
+:is(.pvconv, .pvfiles, .ghopen, .picstage) .md pre { background: var(--surf2); border: 1px solid var(--line); border-radius: var(--r-sm);
   padding: 10px 12px; overflow: auto; font-family: var(--mono); font-size: 12px; }
 /* Text as GitHub rendered it. `ghbody.py` gives GitHub's own classes the `gh-` prefix. */
 .gh h1, .gh h2, .gh h3, .gh h4, .gh h5, .gh h6 { font-weight: 650; line-height: 1.35; margin: 16px 0 8px; }
@@ -3714,12 +3726,9 @@ a.pvsha:hover { color: var(--accent); }
 .relfolder .pvtr { min-height: 32px; }
 .relfolder small { color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .relfolder .file .nm { white-space: normal; overflow-wrap: anywhere; }
-#pv-preview { width: min(640px, 92vw); border: 1px solid var(--line2); border-radius: var(--r); padding: 6px;
-  box-shadow: var(--shadow-lg); background: var(--surf); color: var(--ink); overflow-wrap: anywhere; }
-#pv-preview::backdrop { background: var(--scrim); }
-#pv-preview form { padding: 10px; text-align: right; }
-#pv-preview pre { overflow: auto; }
-#pv-preview img { max-height: 65vh; }
+.relitem { display: flex; align-items: center; gap: 2px; }
+.relitem > :first-child { flex: 1; min-width: 0; }
+.relitem > .wmore { flex: none; width: 28px; height: 28px; padding: 0; font-size: 16px; color: var(--mut); }
 @media (max-width: 900px) {
   #pv-related:not(.folded) { position: absolute; z-index: 6; inset: 0 0 0 auto; width: min(350px, 90vw); box-shadow: var(--shadow-lg); }
   #prview .pvtabs { overflow-x: auto; }
