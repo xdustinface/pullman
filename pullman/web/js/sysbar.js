@@ -241,9 +241,10 @@ async function readAccounts() {
   renderSettings();
 }
 
-/* Even an offscreen first visit needs its tabs. Only a visible page polls other boards. */
+/* A hidden page reads the host's list only for its first tabs or while a repo it started comes up.
+   Only a visible page polls other boards. */
 async function readBoards() {
-  if (document.hidden && (HOST_BOARDS.length || !window.__pullmanPrepareRepo)) return;
+  if (document.hidden && !STARTING.size && (HOST_BOARDS.length || !window.__pullmanPrepareRepo)) return;
   if (FIXTURE) {
     HOST_BOARDS = FIXTURE_STATE ? FIXTURE_STATE.host_boards : [];
   } else {

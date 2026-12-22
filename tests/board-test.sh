@@ -4900,9 +4900,12 @@ window.opener = main;
 main.focus = main.stop = () => {};
 main.location = { href: "here" };
 main.open = () => { console.log("opened a window"); return null; };
+// The opener may stay in the background, where it still has to see the start finish.
+main.document.hidden = true;
 let finish;
-main.fetchWithin = () => new Promise(resolve => { finish = resolve; });
-main.readBoards = async () => {};
+main.fetchWithin = async url => url.endsWith("host/api/boards")
+  ? { ok: true, json: async () => ({ boards: [{ name: "slow", running: true }] }) }
+  : new Promise(resolve => { finish = resolve; });
 runHarness(main, 'HOST_BOARDS = [{name:"slow", running:false}]; notePopped("slow", true)');
 const covered = () => !main.document.getElementById("switching").hidden;
 (async () => {
@@ -4910,7 +4913,6 @@ const covered = () => !main.document.getElementById("switching").hidden;
   console.log("own pick", covered());
   await openRepo("slow", "issues");
   console.log("joined", covered());
-  runHarness(main, "HOST_BOARDS[0].running = true");
   finish({ ok: true });
   await own;
   console.log("started", main.location.href);
@@ -4930,7 +4932,7 @@ joined true
 started /b/slow/#issues
 popped out /b/slow/#pulls
 popping out /b/slow/#runner' ]; then
-    pass "a pick from a pinned browser shows in the main window even when the repo is popped out or popping out"
+    pass "a pick from a pinned browser shows in the main window, even a hidden one, when the repo is popped out or popping out"
 else
     fail "pinned pick of a popped-out repo: $OUT"
 fi
