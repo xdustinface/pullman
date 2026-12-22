@@ -463,6 +463,18 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         status = ""
         prefix = f"flow-{self.flow.item}-{msg['id']}-"
 
+        def reply():
+            """Waits for the turn to end and returns its answer. Raises ValueError for a bad one."""
+            while not done.wait(0.2):
+                if self.cancel.is_set() or self.proc.poll() is not None:
+                    raise AgentError("Stopped")
+            if status != "completed":
+                raise AgentError(status or "Disconnected")
+            answer = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", text.strip()))
+            if not _check(answer, msg["schema"]):
+                raise ValueError("Answer does not match the requested schema")
+            return answer
+
         def heard(event):
             nonlocal text, status
             kind = event["type"]
@@ -506,16 +518,18 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 "Use the available provider tools for this role. Do not delegate.\n"
                 + json.dumps(msg["schema"])
             )
-            while not done.wait(0.2):
-                if self.cancel.is_set() or self.proc.poll() is not None:
-                    raise AgentError("Stopped")
-            if status != "completed":
-                raise AgentError(status or "Disconnected")
-            raw = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", text.strip())
-            answer = json.loads(raw)
-            if not _check(answer, msg["schema"]):
-                raise AgentError("Answer does not match the requested schema")
-            return answer
+            try:
+                return reply()
+            except ValueError as exc:
+                # The same conversation corrects itself. A fresh fixer would edit twice.
+                done.clear()
+                text = status = ""
+                worker.send(
+                    f"Pullman could not read that answer: {exc}\n"
+                    "Return only the JSON object matching the schema. Do not repeat any work.\n"
+                    + json.dumps(msg["schema"])
+                )
+                return reply()
         finally:
             worker.stop()
             for key in list(self.pending):

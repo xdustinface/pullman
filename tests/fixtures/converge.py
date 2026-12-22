@@ -30,6 +30,7 @@ class Worker:
     def __init__(self, listener, answer):
         self.listener, self.answer = listener, answer
         self.closed = False
+        self.asked = []
 
     def open(self, cwd, conversation, model, mode):
         assert cwd == root and conversation is None and not mode
@@ -37,8 +38,12 @@ class Worker:
 
     def send(self, text):
         assert "JSON" in text
+        self.asked.append(text)
+        # A list holds the raw text of each reply, in order.
+        listed = isinstance(self.answer, list)
+        said = self.answer.pop(0) if listed else json.dumps(self.answer)
         self.listener({"type": "tool.start", "title": "git diff"})
-        self.listener({"type": "message", "role": "assistant", "text": json.dumps(self.answer)})
+        self.listener({"type": "message", "role": "assistant", "text": said})
         self.listener({"type": "turn.end", "status": "completed"})
 
     def stop(self):
@@ -47,6 +52,13 @@ class Worker:
 
 def exercise(provider, gate):
     parent = Parent(provider)
+    fix = {
+        "addressed": ["broken"],
+        "skipped": [],
+        "commits": ["abcdef12 fix: one"],
+        "needsInput": [],
+        "touchedFiles": ["a.py"],
+    }
     answers = [
         {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
         {
@@ -61,13 +73,7 @@ def exercise(provider, gate):
                 }
             ]
         },
-        {
-            "addressed": ["broken"],
-            "skipped": [],
-            "commits": ["abcdef12 fix: one"],
-            "needsInput": [],
-            "touchedFiles": ["a.py"],
-        },
+        [f"All done.\n{json.dumps(fix)}", json.dumps(fix)],
         {"findings": []},
         {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
         gate,
@@ -99,6 +105,9 @@ def exercise(provider, gate):
     runs = [e for e in events if e["type"] == "workflow"]
     assert runs and not answers and all(w.closed for w in workers), events[-3:]
     assert any(e["type"] == "workflow.now" for e in events)
+    # The fixer that answered in prose corrects itself, and no other role is asked twice.
+    assert [len(w.asked) for w in workers[:4]] == [1, 1, 2, 1]
+    assert "Do not repeat any work" in workers[2].asked[1]
     last = runs[-1]
     assert last["budget"] == 5 and last["steps"][-1]["cycle"] == (
         3 if gate.get("environment") else 2
