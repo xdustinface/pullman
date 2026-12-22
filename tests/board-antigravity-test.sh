@@ -5,7 +5,7 @@ set -u
 . "$(dirname "$0")/lib.sh"
 
 if PYTHONPATH="$BOARD" python3 - <<'PY'
-import os, sys, time
+import json, os, sys, time
 from pathlib import Path
 from pullman import state
 from pullman.drivers import Drivers
@@ -136,8 +136,11 @@ finally:
     d.stop()
 
 for case in ("change", "unknown"):
+    prompts = home / f"{case}-prompts"
+    os.environ["AGY_PROMPTS"] = str(prompts)
     board = Drivers({"antigravity": options(case)})
-    d = board.launch(case, "antigravity", home, model="antigravity:neon").started()
+    d = board.launch(case, "antigravity", home, model="antigravity:neon",
+        instructions="the brief").started()
     try:
         board.command(case, {"command":"send", "text":"test"})
         wait(d, "idle")
@@ -147,6 +150,10 @@ for case in ("change", "unknown"):
             wait(d, "idle")
             ends = [e["status"] for e in d.history() if e["type"] == "turn.end"]
             assert ends == ["completed", "completed"], ends
+            sent = [[p["text"] for p in json.loads(x)] for x in prompts.read_text().splitlines()]
+            assert sent == [["test", "the brief"], ["again"]], sent
+            asked = [e["text"] for e in d.history() if e.get("role") == "user"]
+            assert asked == ["test", "again"], asked
         if case == "change":
             assert not d.models()
             try:
@@ -156,6 +163,8 @@ for case in ("change", "unknown"):
                 pass
     finally:
         board.end(case)
+
+del os.environ["AGY_PROMPTS"]
 
 # Simulate a crash with a permission still open. Rejoin without a new prompt.
 log = EventLog(log_path("allow"))
@@ -186,7 +195,7 @@ fi
 cp "$FIXTURES/fake-agy.sh" "$PULLMAN_TEST_HOME/bin/agy"
 chmod +x "$PULLMAN_TEST_HOME/bin/agy"
 if PYTHONPATH="$BOARD" GEMINI_API_KEY=unused GOOGLE_API_KEY=unused AGY_ADC_AUTH=true python3 - <<'PY'
-import os, time
+import json, os, time
 from pathlib import Path
 from unittest.mock import patch
 from pullman import accounts, agents, backends, sessions, settings, state, todos, workflow, work_facts
@@ -243,6 +252,10 @@ except accounts.AlreadyAdded:
 assert not (home/"unexpected-agy").exists()
 assert any(c["agent"] == key for c in settings.model_choices())
 board = Drivers()
+prompts = home / "card-prompts"
+os.environ["AGY_PROMPTS"] = str(prompts)
+def prompted():
+    return [[p["text"] for p in json.loads(x)] for x in prompts.read_text().splitlines()]
 with patch.object(todos, "main_checkout", return_value=home):
     os.environ["AGY_CASE"] = "brief"
     result, name = work.todo_action(home, {"action":"add","model":"antigravity:neon",
@@ -251,6 +264,8 @@ with patch.object(todos, "main_checkout", return_value=home):
     until(lambda: driver.state() == "waiting_approval")
     assert board.describe(name)["agent"] == key
     assert [e["text"] for e in driver.history() if e["type"]=="message"][0] == "test"
+    [[asked, brief]] = prompted()
+    assert asked == "test" and str(home / "google" / "artifacts" / name) in brief, brief
     item = next(t for t in todos.load() if t.get("session") == name)
     assert workflow.claude_id(item["id"], "work") == "antigravity:conv-17"
     facts = work_facts.read([item])[item["id"]]
@@ -266,6 +281,9 @@ with patch.object(todos, "main_checkout", return_value=home):
     work.todo_action(home, {"action":"start","id":item["id"]}, drivers=board)
     until(lambda: board.get(name).state() == "idle")
     assert len([e for e in board.get(name).history() if e.get("role")=="user"]) == 1
+    board.command(name, {"command":"send", "text":"next"})
+    until(lambda: board.get(name).state() == "idle")
+    assert prompted()[1:] == [["next"]], prompted()
     board.end(name)
     def start(case, **extra):
         os.environ["AGY_CASE"] = case
@@ -286,7 +304,7 @@ with patch.object(todos, "main_checkout", return_value=home):
     assert "started again from the prompt" in start("allow", again=True)
     until(lambda: board.get(name).state() == "waiting_approval")
     sent = [e["text"] for e in board.get(name).history() if e.get("role")=="user"]
-    assert sent == ["test", "test"], sent
+    assert sent == ["test", "next", "test"], sent
     assert workflow.claude_id(item["id"], "work") == "antigravity:conv-18"
     assert not work_facts.read([item])[item["id"]]["gone"]
     board.end(name)

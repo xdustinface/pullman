@@ -79,6 +79,9 @@ for line in sys.stdin:
             brief, task = params["prompt"]
             assert "owner/repo#123" in brief["text"] and task == {"type": "text", "text": "test"}
         turn = msg["id"]
+        if os.environ.get("AGY_PROMPTS"):
+            with open(os.environ["AGY_PROMPTS"], "a") as f:
+                f.write(json.dumps(params["prompt"]) + "\n")
         if case == "change":
             update("config_option_update", configOptions=config("hydrogen"))
             reply(stopReason="end_turn")
