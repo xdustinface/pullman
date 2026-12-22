@@ -27,6 +27,8 @@ class Watch:
     errors: dict[str, account_moves.TurnError] = field(default_factory=dict)
     # When each session owed a move was last seen waiting on an answer, in epoch seconds.
     asked_at: dict[str, float] = field(default_factory=dict)
+    # When the process table was last read for a limit menu, in epoch seconds.
+    menus_checked_at: float = 0.0
     # When the accounts were last checked early for a limit menu, in epoch seconds.
     menu_check_at: float = 0.0
 

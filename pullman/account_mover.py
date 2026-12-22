@@ -341,7 +341,16 @@ def close_stale_limit_menus(
             continue
         if running_agent(sess, server.drivers) != agents.CLAUDE:
             continue
-        rows = rows or account_moves.process_table()
+        if account_watch.has_room(server, agents.CLAUDE, waiting[name]) is False:
+            continue
+        if rows is None:
+            now = time.time()
+            if now - watch.menus_checked_at < LIMIT_CHECK_SECONDS:
+                return
+            watch.menus_checked_at = now
+            rows = account_moves.process_table()
+            if rows is None:
+                return
         started, _ = agent_started(server, engine, name, None, agents.CLAUDE, rows)
         if started is None:
             continue
