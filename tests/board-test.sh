@@ -6738,10 +6738,28 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   reload();
   await openCompose();
   console.log("given back", sheet());
+  await todoAction("close");
+  await todoAction("edit", "a");
+  el("todo-model").value = "opus";
+  type("a card, rewritten");
+  await todoAction("add");
+  console.log("unanswered edit", TODO_EDITING, sheet());
+  answer(500, { error: "the disk is full" });
+  await todoAction("add");
+  console.log("refused edit", TODO_EDITING, sheet(), "/", el("toast-text").textContent);
+  await todoAction("close");
+  await openCompose();
+  console.log("draft after it", TODO_EDITING, sheet());
   type("");
   reload();
   await openCompose();
   console.log("emptied", `${sheet()}|`);
+  await todoAction("close");
+  await todoAction("edit", "a");
+  type("a card, rewritten");
+  STATE.todos = [];
+  await todoAction("add");
+  console.log("card gone", TODO_EDITING, sheet());
   type("early"); reload();
   STATE = null;
   await todoAction("open");
@@ -6762,6 +6780,10 @@ expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
 expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
 expect_bar "unanswered - /pr - - for this repo / the board did not answer" "a prompt this repo's board did not take is given back"
 expect_bar "given back - /pr - - for this repo" "and the prompt given back outlives a reload too"
+expect_bar "unanswered edit a - /pr opus - a card, rewritten" "a card's new text the board did not answer for opens on that card again"
+expect_bar "refused edit a - /pr opus - a card, rewritten / the disk is full" "and so does one it refused"
+expect_bar "draft after it null - /pr - - for this repo" "which leaves the new prompt's draft alone"
+expect_bar "card gone null - /pr - - a card, rewritten" "a card gone meanwhile gives its text back as a new prompt"
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)

@@ -732,8 +732,18 @@ function pickComposeRepo(name) {
   renderCompose();
 }
 
-/* Opens the sheet on `kept`, a prompt a board did not take. */
+/* Whether `kept` is the edited text of a card that is still on the board. */
+const editsCard = kept => !!kept.id && ((STATE && STATE.todos) || []).some(t => t.id === kept.id);
+
+/* Opens the sheet on `kept`, a prompt a board did not take. An edit opens on its card again,
+   or as a new prompt once that card is gone. */
 function reopenPrompt(kept) {
+  if (editsCard(kept)) {
+    composeReset();
+    todoAction("edit", kept.id);
+    fillCompose(kept);
+    return;
+  }
   todoAction("open");
   fillCompose(kept);
   storeComposeDraft(kept);
@@ -742,7 +752,8 @@ function reopenPrompt(kept) {
 /* Puts `kept`, a prompt with its repo and picks, in the open sheet. */
 function fillCompose(kept) {
   el("todo-prompt").value = kept.text;
-  pickComposeRepo(kept.repo);
+  // An edited card stays on this page's repo.
+  if (!TODO_EDITING) pickComposeRepo(kept.repo);
   // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
   if (COMPOSE_REPO !== kept.repo) return;
   // A draft written before the first draw has no command yet, and keeps this repo's own.
@@ -757,8 +768,8 @@ function fillCompose(kept) {
 /* Says why a board did not take `kept`, and gives the prompt back. `offer` leaves
    opening it to a press on the toast. */
 function returnPrompt(kept, why, offer) {
-  // A prompt begun since then is not written over unasked.
-  const ask = offer || !el("compose").hidden || !!unsentPrompt();
+  // A prompt begun since then is not written over unasked. An edit leaves the draft alone.
+  const ask = offer || !el("compose").hidden || (!editsCard(kept) && !!unsentPrompt());
   toast(why, ask ? () => reopenPrompt(kept) : null, true, "Open the prompt");
   if (!ask) reopenPrompt(kept);
 }
@@ -946,7 +957,7 @@ async function todoAction(kind, id, confirmed = null) {
   let editedId = null;
   // Another repo's board, for a new prompt written for it.
   let repo = null;
-  // A new prompt as written, given back when the board does not take it.
+  // The prompt as written, given back when the board does not take it.
   let kept = null;
   if (kind === "add" || kind === "addstart") {
     const box = el("todo-prompt");
@@ -966,7 +977,7 @@ async function todoAction(kind, id, confirmed = null) {
     // Kept before the reset clears them: Start while editing saves, then starts this card.
     editedId = TODO_EDITING;
     repo = TODO_EDITING ? null : COMPOSE_REPO;
-    if (!TODO_EDITING) kept = { repo, text: box.value, cmd: TODO_CMD, model, effort, category: payload.category };
+    kept = { id: TODO_EDITING, repo, text: box.value, cmd: TODO_CMD, model, effort, category: payload.category };
     box.value = "";
     keepComposeDraft();
     el("compose").hidden = true;
