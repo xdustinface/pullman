@@ -178,9 +178,16 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   AGENT_VIEW.m.state = "idle";
   agentSubmit("refused again");
   el("agv-in").value = "new draft";
-  AGENT_VIEW.recall = { draft: "", at: 0 };
   await later(5);
   check("a refused message goes after newer typing", el("agv-in").value === "new draft\n\nrefused again", el("agv-in").value);
+  AGENT_VIEW.m.state = "idle";
+  agentSubmit("refused while browsing");
+  el("agv-in").value = "an older message";
+  AGENT_VIEW.recall = { draft: "my draft", at: 0 };
+  await later(5);
+  const returned = "my draft\n\nrefused while browsing";
+  check("a refused message keeps the draft set aside while browsing",
+    el("agv-in").value === returned && agentDrafts()[AGENT_VIEW.session] === returned, [el("agv-in").value, agentDrafts()]);
   check("a refused message ends the browsing through sent messages", AGENT_VIEW.recall === null, AGENT_VIEW.recall);
   el("agv-in").value = "";
   agentKeepDraft();
