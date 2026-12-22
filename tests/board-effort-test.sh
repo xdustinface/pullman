@@ -347,4 +347,27 @@ same([(conversations.entry_model(e), conversations.entry_effort(e)) for e in (sa
     [("claude-opus-5-5", "max"), ("gpt-6-luna", "ultra"), ("x", None)], "read")
 print("ok")'
 
+probe "personal defaults, local overrides, resets and provider limits" '
+def pick(scope, **values):
+    settings_action({"personal": values, "scope": scope})
+
+pick("all", palette="lagoon", reading_size=16.5, job_main="codex", job_coordinator="haiku")
+pick("repo", palette="pullman", job_review="opus", job_work="sonnet")
+same((settings.palette(),settings.job_model("review"),settings.job_model("converge")), ("pullman","opus","codex"), "overrides")
+same(launching.next_agent("12","review",None), "claude", "specialised agent")
+same(launching.next_agent("12","main",None), "codex", "PR agent")
+same(launching.next_agent("12","main","opus"), "claude", "explicit model")
+for bad in ({"job_coordinator":"codex"},{"job_review":agents.NEON},{"job_work":"$(bad)"},{"ui_size":14.1},{"labels":"red"},{"prompts":"off"}):
+    try:
+        pick("repo", **bad)
+    except ActionError:
+        continue
+    raise AssertionError(bad)
+pick("repo",palette=None,job_review=None)
+same((settings.palette(),settings.job_model("review")),("lagoon","codex"),"reset")
+state.adopt(home / "other")
+same((settings.palette(),settings.preference("reading_size"),settings.job_model("work")),("lagoon",16.5,None),"other repo")
+pick("all", palette=None, reading_size=None, job_main=None, job_coordinator=None)
+print("ok")'
+
 finish

@@ -7,7 +7,7 @@ import json
 import re
 import subprocess
 
-from .. import agents, digest, sessions, todos, workflow
+from .. import agents, digest, sessions, settings, todos, workflow
 from . import haiku
 from .common import ActionError
 
@@ -89,7 +89,12 @@ def check(cids: list[str], github=None) -> dict:
 
 def _ask(text: str) -> list[dict]:
     try:
-        answer = haiku.ask(SYSTEM_PROMPT, text, timeout=TIMEOUT, model=MODEL) or ""
+        answer = (
+            haiku.ask(
+                SYSTEM_PROMPT, text, timeout=TIMEOUT, model=settings.job_model("remaining") or MODEL
+            )
+            or ""
+        )
     except (OSError, subprocess.SubprocessError) as exc:
         raise ActionError(f"Claude did not answer: {type(exc).__name__}", 502) from exc
     found = re.search(r"\{.*\}", answer, re.DOTALL)

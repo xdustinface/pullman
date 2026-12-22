@@ -200,7 +200,7 @@ function issueSideHTML() {
 
 /* --- drawing the list --------------------------------------------------- */
 
-const issueLabel = l => `<span class="ilab"><i${/^[0-9a-f]{6}$/i.test(l.color) ? ` style="background:#${l.color}"` : ""}></i>${esc(l.name)}</span>`;
+const issueLabel = l => `<span class="ilab" data-tone="${labelTone(l.name)}"><i${/^[0-9a-f]{6}$/i.test(l.color) ? ` style="background:#${l.color}"` : ""}></i>${esc(l.name)}</span>`;
 const issueAge = at => fmtShort(Math.max(0, now() - at));
 const issueParts = i => (i.parts ? `<span class="iparts" title="${i.parts[0]} of ${i.parts[1]} parts done"><i style="width:${Math.round(100 * i.parts[0] / i.parts[1])}%"></i></span>`
   + `<span class="mono t-faint">${i.parts[0]}/${i.parts[1]}</span>` : "");

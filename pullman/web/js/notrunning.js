@@ -148,11 +148,11 @@ function restWhere(rest) {
   return p.worktree && p.branch ? `in <code>${esc(p.branch)}</code>'s worktree` : "in the main checkout";
 }
 
-const restModels = rest => modelOptions(rest.picks.model, boardDefaultLabel(boardSetting("model")));
+const restModels = rest => modelOptions(rest.picks.model, boardDefaultLabel(personalValues().job_main || boardSetting("model")));
 
 /* The model a new session would start on, or "" for Claude's own default. */
 const restModel = rest => rest.picks.model
-  || defaultModel({ model: boardSetting("model"), config_model: boardSetting("config_model") });
+  || defaultModel({ model: personalValues().job_main || boardSetting("model"), config_model: boardSetting("config_model") });
 
 /* Fills the effort list `id` for a new session. */
 const restEffort = (id, rest) => drawStartEffort(id, restModel(rest), rest.picks.effort, boardSetting("effort"));
@@ -162,7 +162,7 @@ const restEffort = (id, rest) => drawStartEffort(id, restModel(rest), rest.picks
 function restPickModel(rest, id) {
   const before = rest.agent;
   if (id) rest.picks.model = id; else delete rest.picks.model;
-  rest.agent = modelAgent(id);
+  rest.agent = modelAgent(restModel(rest));
   const level = rest.picks.effort;
   if (level && modelLacksEffort(restModel(rest), level)) {
     delete rest.picks.effort;
@@ -205,7 +205,7 @@ function restChangeAgent(v) {
    the start card where Settings chose the terminal. */
 function showStart(host, rest) {
   closeTerminal();
-  rest.agent = modelAgent(rest.picks.model);
+  rest.agent = modelAgent(restModel(rest));
   if (!agentViewOn()) { startCard(host, rest); return; }
   const spec = AGENT_SPECS[rest.agent];
   mountAgentView(host, { session: `${sessionNames().pr_prefix}${rest.pr}`, agent: rest.agent, model: "",

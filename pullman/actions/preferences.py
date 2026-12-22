@@ -21,6 +21,12 @@ def settings_action(
     lane count stops only the builds the request names by lane. Any other busy
     lane is taken once its build finishes.
     """
+    if "personal" in payload:
+        try:
+            settings.set_personal(payload.get("scope"), payload["personal"])
+        except ValueError as exc:
+            raise ActionError(str(exc)) from exc
+        return ActionResult(True, 0, "Preference saved", [])
     if "lanes" in payload:
         return _lanes_action(payload, pool)
     if "prompts" in payload:

@@ -102,7 +102,7 @@ function defaultModel(settings) {
 /* The model and effort a card asks for, or "" when it leaves both to the board. */
 function cardPick(t) {
   if (!t.model && !t.effort) return "";
-  const s = (STATE && STATE.settings) || {}, id = t.model || defaultModel(s);
+  const s = (STATE && STATE.settings) || {}, id = t.model || personalValues().job_work || defaultModel(s);
   return withEffort(id ? modelName(id) : s.default_model_label || "Claude default", t.effort);
 }
 
@@ -164,7 +164,7 @@ function refreshModelLabels(select) {
   let changed = false;
   for (const option of select?.options || []) {
     const label = option.value ? boardModels().find(m => m.id === option.value)?.label
-      : option.textContent.startsWith(boardDefaultLabel()) ? boardDefaultLabel(boardSetting("model")) : "";
+      : option.textContent.startsWith(boardDefaultLabel()) ? boardDefaultLabel(personalValues().job_main || boardSetting("model")) : "";
     if (label && option.textContent !== label) {
       option.textContent = label;
       changed = true;
@@ -190,7 +190,7 @@ function renderModels(editModel = null) {
   const cardSel = el("todo-model");
   if (cardSel) {
     // Built around the current pick, so a poll mid-edit keeps it.
-    const board = composeSetting("model"), models = boardModels(composeState());
+    const board = taskDefault(), models = boardModels(composeState());
     const selected = editModel ?? cardSel.value;
     let wanted = modelOptions(selected, boardDefaultLabel(board, models), models);
     // A model the board no longer lists must never turn a saved prompt into a board-default prompt.
@@ -540,12 +540,17 @@ function modelAgent(id, models = boardModels(), standard = boardSetting("model")
 }
 
 /* The model the sheet's prompt would run on, or "" for Claude's own default. */
+function taskDefault() {
+  const prefs = composeSetting("personal");
+  return prefs?.repo?.job_work || prefs?.all?.job_work || composeSetting("model");
+}
+
 const composeModel = () => (el("todo-model") || { value: "" }).value
-  || defaultModel({ model: composeSetting("model"), config_model: composeSetting("config_model") });
+  || defaultModel({ model: taskDefault(), config_model: composeSetting("config_model") });
 
 /* The agent the sheet's model runs on. */
 const composeAgent = () => modelAgent((el("todo-model") || { value: "" }).value,
-  boardModels(composeState()), composeSetting("model"));
+  boardModels(composeState()), taskDefault());
 
 function composeSigil() {
   return (AGENT_SPECS[composeAgent()] || AGENT_SPECS.claude).sigil;

@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 
-from .. import todos
+from .. import settings, todos
 from ..providers import UnreadableState
 from . import haiku
 from .common import ActionError
@@ -82,7 +82,15 @@ def _title(item: dict) -> None:
 
 def _ask(prompt: str) -> str | None:
     """Returns Haiku's title for `prompt`, or None without Claude or a usable answer."""
-    answer = haiku.ask(SYSTEM_PROMPT, f"<prompt>\n{prompt}\n</prompt>", tools="Read") or ""
+    answer = (
+        haiku.ask(
+            SYSTEM_PROMPT,
+            f"<prompt>\n{prompt}\n</prompt>",
+            tools="Read",
+            model=settings.job_model("titles") or "haiku",
+        )
+        or ""
+    )
     answer = answer.strip("\"'“”").rstrip(".")
     # A longer answer is not a title, and cutting it would hide that.
     return answer if "\n" not in answer and len(answer) <= todos.MAX_TITLE else None

@@ -1,0 +1,1 @@
+- 2026-12-22, `design-variations/settings-studio/`, Accounts. The owner preferred the current account manager. The replacement dropdowns looked odd and left no way to add an account. Restored Pullman’s provider cards with Add account, usage limits, switching, renewal and removal in the V1 preview. Kept model defaults in Models. The prototype simulates provider sign-in.

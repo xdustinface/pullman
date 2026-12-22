@@ -195,7 +195,7 @@ class AskPane {
     this.drawList(questions);
     const saved = ASK_DRAFTS.get(key);
     const current = questions.find(q => q.session === key);
-    const selected = saved?.model ?? current?.model ?? "";
+    const selected = saved?.model ?? current?.model ?? (this.session ? "" : personalValues()["job_chat-question"] || "");
     const choices = boardModels().filter(m => m.agent === "claude");
     if (selected && !choices.some(m => m.id === selected)) choices.push({ id: selected, label: modelName(selected), agent: "claude" });
     this.select.innerHTML = modelOptions(selected, "Claude default", choices);

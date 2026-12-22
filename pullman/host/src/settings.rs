@@ -37,7 +37,16 @@ pub(crate) fn share(state_root: &Path) -> Result<(), String> {
     if path.try_exists().map_err(fail)? {
         return Ok(());
     }
-    let merged = merge(held(state_root).map_err(fail)?);
+    let mut merged = merge(held(state_root).map_err(fail)?);
+    // A standalone board can already have an explicit all-repo mode. It wins
+    // over the inference from legacy board files on the first host start.
+    let personal = files::read_object(&dir.join("preferences.json")).unwrap_or_default();
+    if let Some(mode @ ("day" | "night" | "system")) = personal.get(MODE).and_then(Value::as_str) {
+        merged.insert(MODE.into(), json!(mode));
+        if let Some(Value::Object(moved)) = merged.get_mut(MOVED) {
+            moved.remove(MODE);
+        }
+    }
     files::write_json(&path, &Value::Object(merged), true).map_err(fail)
 }
 
@@ -169,6 +178,21 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn first_host_keeps_the_explicit_mode_and_leaves_job_models_to_boards() {
+        let s = Scratch::new("personal");
+        s.board("rocket", Some(r#"{"mode":"day"}"#), 10);
+        let host = s.0.join(HOST_DIR);
+        fs::create_dir_all(&host).unwrap();
+        fs::write(
+            host.join("preferences.json"),
+            r#"{"mode":"night","job_main":"opus"}"#,
+        )
+        .unwrap();
+        share(&s.0).unwrap();
+        assert_eq!(s.shared(), json!({"mode": "night"}));
     }
 
     #[test]

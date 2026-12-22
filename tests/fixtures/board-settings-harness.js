@@ -21,6 +21,10 @@ fetch = async (url, opts) => {
 const realPoll = poll;
 // Answers as a poll issued after the save would.
 poll = () => {
+  if (stored.personal) {
+    stored.personal = personalChange(STATE.settings.personal, stored.scope, stored.personal);
+    stored.mode = personalValues("repo", stored.personal).mode || "system";
+  }
   Object.assign(STATE.settings, stored);
   stored = {};
   settleConfirmed(++POLL_SEQ);
@@ -299,7 +303,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("picking System paints at once, before the board answers",
     THEME_MODE === "system" && document.documentElement.getAttribute("data-theme") === "day", THEME_MODE);
   await new Promise(r => setTimeout(r, 0));
-  check("and stores it with the board", JSON.stringify(posted.pop()) === JSON.stringify({ mode: "system" }), posted);
+  check("and stores it with the board", JSON.stringify(posted.pop()) === JSON.stringify({ personal: { mode: "system" }, scope: "repo" }), posted);
   STATE.project = { accent: { day: null, night: null } };
   applyThemeTokens(STATE.project);
   check("with no accent configured the palette's own shows",
@@ -310,6 +314,21 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   applyThemeTokens(STATE.project);
   check("a configured accent is set over the palette's", document.documentElement.style["--accent"] === "#123456",
     { ...document.documentElement.style });
+
+  await savePersonal({ palette: "lagoon", reading_size: 16.5, labels: "flat" });
+  await savePersonal({ palette: "nord", job_review: "codex", job_coordinator: "haiku" }, "all");
+  check("a repo can keep a theme while my default changes", THEME_PALETTE === "lagoon" &&
+    personalValues("all").palette === "nord" && document.documentElement.getAttribute("data-labels") === "flat" &&
+    document.documentElement.style["--reading-size"] === "16.5px", personalLayers());
+  await savePersonal({ palette: null });
+  check("resetting an override follows my default", THEME_PALETTE === "nord", THEME_PALETTE);
+  openSettings("coordinator");
+  check("Coordinator links to the one picker and shows the effective model",
+    pane().includes('data-job="coordinator"') && pane().includes("Haiku") && !pane().includes("data-job-model="), pane());
+  openSettings("agents");
+  check("job models inherit separately", jobDefault("review")[0] === "codex" &&
+    jobDefault("converge")[0] === "opus" && pane().includes('data-job="chat-question"'), personalLayers());
+  openSettings("appearance");
 
   // -- a pick against the polls around it --------------------------------------
   const tick = () => new Promise(r => setTimeout(r, 0));
@@ -324,7 +343,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     (opts.method === "POST" ? saves : polls).push({ resolve, reject });
   });
   const json = (status, body) => ({ ok: status === 200, status, headers: { get: () => null }, json: async () => body });
-  const board = mode => json(200, { ...STATE, settings: { ...STATE.settings, mode } });
+  const board = mode => json(200, { ...STATE, settings: { ...STATE.settings, mode, personal: { all: {}, repo: { mode } } } });
   const answer = async (request, res) => { request.resolve(res); await tick(); };
   const saved = json(200, { ok: true });
   const refused = json(409, { error: "no" });
@@ -335,6 +354,7 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     BOARD_SETTING_HELD.clear();
     polls = [];
     saves = [];
+    STATE.settings.personal.repo.mode = mode;
     STATE.settings.mode = mode;
     renderSettings();
   };

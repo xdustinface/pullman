@@ -260,6 +260,7 @@ def new_agent(kind: str, model: object) -> str:
     """Returns the agent a new conversation of this kind starts in."""
     if kind in sessions.FIXED or kind == sessions.QUESTION_KIND:
         return agents.CLAUDE
+    model = model or settings.job_model(kind)
     if kind in (sessions.WORK_KIND, "converge") and model == agents.NEON:
         return agents.ANTIGRAVITY
     return agents.of_model(_chosen_model(model))
@@ -826,6 +827,7 @@ def _plan_conversation(
             kept, level = account_moves.conversation_model(_conversation_path(found, cid))
             chosen = (kept or model, level or effort)
             return plan(agents.CLAUDE, found, cid, True, *chosen, record=forget_launch)
+    model = model or settings.job_model(kind)
     if new_agent(kind, model) == agents.ANTIGRAVITY:
         return plan(agents.ANTIGRAVITY, cwd, model=agents.NEON)
     if new_agent(kind, model) == agents.CODEX:

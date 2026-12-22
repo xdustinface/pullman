@@ -64,7 +64,9 @@ def _picks(payload: dict) -> dict[str, str | None]:
     A level stays while its model is not listed. The launch checks it again.
     """
     model = settings.work_model(payload.get("model"))
-    effort = efforts.kept(payload.get("effort"), model or _chosen_model(None))
+    effort = efforts.kept(
+        payload.get("effort"), model or settings.job_model("work") or _chosen_model(None)
+    )
     return {"model": model, "effort": effort}
 
 
@@ -359,7 +361,7 @@ def start_coordinator(
         sessions.COORD_KIND,
         home,
         fresh=fresh,
-        model=model,
+        model=settings.job_model(sessions.COORD_KIND) or model,
         brief=_brief(sessions.COORD_KIND),
     )
     try:

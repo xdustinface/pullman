@@ -19,6 +19,10 @@ fetch = async (url, opts) => {
 };
 // Answers as a poll issued after the save would.
 poll = () => {
+  if (stored.personal) {
+    stored.personal = personalChange(STATE.settings.personal, stored.scope, stored.personal);
+    stored.mode = personalValues("repo", stored.personal).mode || "system";
+  }
   Object.assign(STATE.settings, stored);
   stored = {};
   settleConfirmed(++POLL_SEQ);
@@ -43,22 +47,20 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   STATE.project.accent = { day: "#2659b8", night: "#79aaf2" };
 
   openSettings("agents");
-  const order = ["This machine", ">Agents<", ">Sessions<", ">Build lanes<", ">Accounts<", ">Appearance<", ">Shortcuts<",
-    ">Repos<", ">shop<", ">cursors<", ">mintkite/rocket<", ">sandbox<", ">lumen-labs/rocket<"].map(w => nav().indexOf(w));
-  check("the machine's pages come first, then one per repo on the bar",
+  const order = ["Personal", ">Appearance<", ">Models<", ">Sessions<", ">Shortcuts<", "Machine", ">Accounts<", ">Build lanes<", "Repository", ">General<", ">Coordinator<", "Repo shortcuts", ">shop<", ">cursors<", ">mintkite/rocket<", ">sandbox<", ">lumen-labs/rocket<"].map(w => nav().indexOf(w));
+  check("personal settings, machine, repository, then shortcuts to other boards",
     order.every((at, i) => at >= 0 && (!i || at > order[i - 1])) && !nav().includes("old-site"), order);
   check("a machine page names no repo's setting",
     !pane().includes("Permission prompts") && pane().includes("applies next session, in every repo"), null);
   check("a value the host took from one repo says so, with what the others had",
     pane().includes("taken from mintkite/rocket, shop had Haiku 5.5"), pane());
   openSettings("appearance");
-  check("Appearance holds the mode alone, and says why it follows the system",
-    pane().includes('data-key="mode"') && !pane().includes('class="swatch"')
-      && pane().includes("follows the system, since your repos did not agree, cursors had Night"), null);
-
-  // -- a setting every repo shares ---------------------------------------------
+  check("themes lead Appearance with one personal scope",
+    pane().includes('data-key="mode"') && pane().includes('class="swatch"')
+      && pane().includes('data-scope="repo"') && pane().includes('data-scope="all"'), null);
+  PERSONAL_SCOPE = "all";
   await pick("mode", "night");
-  check("a shared setting is saved by the repo on screen", saved() === '[["/b/rocket/api/settings",{"mode":"night"}]]', null);
+  check("a shared setting is saved by the repo on screen", saved() === '[["/b/rocket/api/settings",{"personal":{"mode":"night"},"scope":"all"}]]', null);
   check("and every other repo's last snapshot takes it, so opening one shows no old mode",
     [...REPO_READS.values()].every(r => r.state.settings.mode === "night" && r.tags.state === null), null);
 

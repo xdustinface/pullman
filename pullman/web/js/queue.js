@@ -242,7 +242,7 @@ function prCard(pr, extraClass) {
     ${strip ? wfStrip(pr.number) : ""}
     <div class="foot"><span class="age" title="Last updated">${CLOCK_ICON}${ageSpan(pr.updated_ts, "", true)}</span>
       ${stalled ? idleChip(stalled, "Its sessions have all sat at their prompt this long.") : ""}
-      ${(queueShows("labels") ? cardLabels(pr) : []).slice(0, 3).map(l => `<span class="label">${esc(l)}</span>`).join("")}
+      ${(queueShows("labels") ? cardLabels(pr) : []).slice(0, 3).map(l => `<span class="label" data-tone="${labelTone(l)}">${esc(l)}</span>`).join("")}
       <span class="sp"></span>${extLink(pr.url, `class="ghlink" title="Open on GitHub"`, GITHUB_ICON, "")}${handButton(pr)}</div>
     ${foldedRows(pr.number)}</div>`;
 }
