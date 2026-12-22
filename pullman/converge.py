@@ -31,6 +31,7 @@ HERE = Path(__file__).resolve().parent
 PLUGIN = HERE / "plugin" if (HERE / "plugin").is_dir() else HERE.parent / "plugin"
 SKILL = PLUGIN / "skills/converge/SKILL.md"
 RUNNER = HERE / "converge.mjs"
+RESTARTED = "Board restarted during Converge. Check the worktree and start a fresh run."
 COMMANDS = ("/converge", "/pullman:converge", "$converge", "$pullman:converge")
 
 
@@ -96,6 +97,7 @@ class Host:
         self.mode = getattr(parent, "mode", {})
         self.lock = threading.RLock()
         self.cancel = threading.Event()
+        self.interrupted = False
         self.pending = {}
         self.proc = None
         self.flow = None
@@ -119,9 +121,7 @@ class Host:
             self.saved["stop"] = "interrupted"
             write_json(self.path, self.saved)
             self.close_lost()
-            self.notice(
-                "Board restarted during Converge. Check the worktree and start a fresh run."
-            )
+            self.notice(RESTARTED)
         self.parent.converge = self
         listen = self.parent.listener
 
@@ -283,7 +283,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
     def notice(self, text):
         self.parent._emit("notice", level="error", text=f"Converge: {text}")
 
-    def stop(self):
+    def stop(self, *, interrupted=False):
+        """Ends the run. `interrupted` is a board shutdown, after which the run cannot resume."""
+        if not self.cancel.is_set():
+            self.interrupted = interrupted
         self.cancel.set()
         if proc := self.proc:
             self.stop_process(proc)
@@ -374,10 +377,12 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if self.cancel.is_set():
                 status = "stopped"
             self.flow.finish(status, time.time())
-            self.flow.outcome = (
-                result["stop"] if result else "user" if status == "stopped" else None
-            )
+            interrupted = status == "stopped" and self.interrupted
+            by_user = status == "stopped" and not interrupted
+            self.flow.outcome = result["stop"] if result else "user" if by_user else None
             self.draw()
+            if interrupted:
+                self.notice(RESTARTED)
         if self.saved:
             # A blocked gate is retried on resume, never replayed as another failure.
             if result and result["stop"] == "gate-blocked":
@@ -387,7 +392,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 args=args,
                 cache=self.current,
                 tree=tree_hash(self.root),
-                stop=result["stop"] if result else status,
+                stop=result["stop"] if result else "interrupted" if interrupted else status,
                 questions=(result or {}).get("needsInput", []),
             )
             write_json(self.path, self.saved)

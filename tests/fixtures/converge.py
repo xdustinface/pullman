@@ -477,3 +477,39 @@ def reopened():
 
 
 reopened()
+
+
+def shut_down():
+    """A run cut off by a clean board restart cannot repeat its half-done fixer."""
+    import threading
+
+    from pullman import drivers
+
+    entered = threading.Event()
+
+    class Hanging(Worker):
+        def send(self, text):
+            assert text
+            entered.set()
+
+    parent = Parent(agents.CODEX)
+    board = drivers.Drivers()
+    board.add(parent.session, parent)
+    host = converge.Host(parent, root, "41", lambda listener: Hanging(listener, None), None)
+    host.model = "codex:gpt-5"
+    host.stamp = lambda *_args, **_kwargs: None
+    host.attach("c2", fresh=True)
+    args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
+    host.thread = threading.Thread(target=host.run, args=(args, "t"))
+    host.thread.start()
+    assert entered.wait(10)
+    board.stop_workflows()
+    events = parent.log.read()
+    last = [e for e in events if e["type"] == "workflow"][-1]
+    assert last["status"] == "stopped" and last["outcome"] is None, last
+    assert events[-1]["text"].endswith(converge.RESTARTED), events[-1]
+    assert converge.hosted(parent.session, "c2")["stop"] == "interrupted"
+    refused(host, {}, "Start a fresh Converge")
+
+
+shut_down()

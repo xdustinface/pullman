@@ -418,7 +418,7 @@ class Drivers:
         with self._changed:
             hosts = [host for d in self._drivers.values() if (host := converge.of(d))]
         for host in hosts:
-            host.stop()
+            host.stop(interrupted=True)
         for host in hosts:
             if host.thread:
                 host.thread.join()
