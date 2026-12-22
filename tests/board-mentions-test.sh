@@ -285,7 +285,8 @@ if (HOSTED) {
     .map(keys => follow("acme/acme-web#3", "open", keys)).join(" "));
   console.log("own", follow("acme/rocket#7"), follow("acme/rocket#70"));
   console.log("printed", print(url("pull/3")), print(url("issues/3")));
-  console.log("printed keys", [{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }]
+  console.log("printed keys", [{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true },
+    { button: 1 }, { button: 2 }]
     .map(keys => print(url("pull/3"), keys)).join(" "));
   console.log("printed out", print(url("pull/3/files")), print(`${GH}/acme/old-site/pull/3`), print("javascript:alert(1)") || "-");
 } else {
@@ -308,7 +309,7 @@ else
     expect "keys GitHub GitHub GitHub GitHub GitHub" "and a click asking for a new tab"
     expect "own here pr=7 GitHub" "this repo's own links never open its other board"
     expect "printed acme-web pr=3 acme-web issue=3" "a link in a terminal opens there as its address says"
-    expect "printed keys acme-web pr=3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3" "a modifier key held on one goes to the browser"
+    expect "printed keys acme-web pr=3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3" "a modifier key or another button on one goes to the browser"
     expect "printed out browser $WEB/pull/3/files browser https://github.com/acme/old-site/pull/3 -" "any other goes to the browser"
     out=$(printf '%s' "$OTHER_REPO_JS" | page_js - 2>&1)
     expect "alone GitHub browser $WEB/pull/3" "a board without the host leaves them all to GitHub"
