@@ -107,6 +107,7 @@ class Host:
             # A board restart loses the JS process. Never rerun a fixer on reconnect.
             self.saved["stop"] = "interrupted"
             write_json(self.path, self.saved)
+            self.close_lost()
             self.notice(
                 "Board restarted during Converge. Check the worktree and start a fresh run."
             )
@@ -119,6 +120,40 @@ class Host:
             self.hear(event)
 
         self.parent.listener = heard
+
+    def close_lost(self):
+        """Logs the end of the run and the requests a board that died left open."""
+        runs, asks = {}, set()
+        for event in self.parent.log.read():
+            kind = event["type"]
+            if kind == "workflow":
+                runs[event["run"]] = event
+            elif kind == "approval.request":
+                asks.add(event["request"])
+            elif kind == "approval.resolved":
+                asks.discard(event["request"])
+            elif kind == "state" and event["state"] in ("starting", "exited"):
+                runs, asks = {}, set()
+        for run in runs.values():
+            if run["status"] != "running":
+                continue
+            fields = {k: v for k, v in run.items() if k not in ("type", "session", "seq", "at")}
+            fields.update(
+                status="stopped",
+                ended=round(time.time(), 3),
+                steps=[
+                    {**s, "state": "stopped"} if s["state"] == "running" else s
+                    for s in run["steps"]
+                ],
+                findings=[
+                    {**f, "state": "open"} if f["state"] in ("checking", "fixing") else f
+                    for f in run.get("findings", [])
+                ],
+            )
+            self.parent._emit("workflow", **fields)
+        for request in sorted(asks):
+            if request.startswith("flow-"):
+                self.parent._emit("approval.resolved", request=request, decision=None)
 
     def launch(self):
         self.parent.send(f"""Run Pullman Converge for PR #{self.pr} in this worktree.

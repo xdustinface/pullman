@@ -286,3 +286,36 @@ def controls():
 
 
 controls()
+
+
+def crashed():
+    """A board that died mid-run leaves a log whose run and request nobody can answer."""
+    from pullman.drivers import Followed
+
+    parent = Parent(agents.CODEX)
+    host = converge.Host(parent, root, "41", None, None)
+    host.path.parent.mkdir(exist_ok=True)
+    host.path.write_text(json.dumps({"conversation": "c1", "stop": "running", "args": {}}))
+    parent._emit(
+        "workflow",
+        turn="t",
+        item="i",
+        run="lost",
+        status="running",
+        ended=None,
+        steps=[{"phase": "Review", "state": "done"}, {"phase": "Fix", "state": "running"}],
+        findings=[{"id": "1", "state": "fixing"}, {"id": "2", "state": "fixed"}],
+    )
+    parent._emit("approval.request", turn="t", request="flow-i-1-7", kind="command")
+    parent._emit("approval.request", turn="t", request="own", kind="command")
+    host.attach("c1")
+    held = Followed(log_path(parent.session)).read()
+    assert not held.runs and list(held.requests) == ["own"], held.requests
+    last = [e for e in parent.log.read() if e["type"] == "workflow"][-1]
+    assert last["status"] == "stopped" and last["ended"], last
+    assert [s["state"] for s in last["steps"]] == ["done", "stopped"]
+    assert [f["state"] for f in last["findings"]] == ["open", "fixed"]
+    refused(host, {}, "Start a fresh Converge")
+
+
+crashed()
