@@ -2525,7 +2525,8 @@ print('cut', run(cut=account_watch.CUT_ACTIVE), run(cut=account_watch.CUT_PREVIO
 print('other', run(screen=os.environ['MENU']), run(screen=os.environ['REST']))
 print('gone', run(now_shows=os.environ['REST']))
 print('settling', run(since=None))
-print('unknown', run(table=False), run(accounts=False))
+print('unknown', run(table=False))
+print('accounts off', run(accounts=False), len(reads))
 ")
 expect "room (['\\x1b'], 0, True)" "a menu on an account with room is closed, and the session's wait starts over so it is not pressed twice"
 expect "full ([], 0, False) 0" "one on an account that is out stays, without reading the process table"
@@ -2537,7 +2538,8 @@ expect "cut ([], 0, False) ([], 0, False)" "a session the limit did cut off is l
 expect "other ([], 0, False) ([], 0, False)" "any other menu and a plain prompt get no key"
 expect "gone ([], 0, False)" "nor does a menu somebody closed since the poll read it"
 expect "settling ([], 0, False)" "or one that has only just opened"
-expect "unknown ([], 0, False) ([], 0, False)" "or one whose start or account cannot be read"
+expect "unknown ([], 0, False)" "or one whose start cannot be read"
+expect "accounts off ([], 0, False) 0" "and with accounts turned off the process table is not read"
 
 echo "== driver sessions move with the terminal ones =="
 # A driver session's limit is read from its event log: the error of its latest turn, or a

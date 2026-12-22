@@ -329,6 +329,8 @@ def close_stale_limit_menus(
     Claude can open the menu on start from usage it saved before the limit reset. A session a
     limit did cut off is left to `advance_account_move`.
     """
+    if server.board.accounts is None:
+        return
     watch = server.account_watch
     rows = None
     for sess in live_sessions:
@@ -359,7 +361,7 @@ def close_stale_limit_menus(
         due = room is None and watch.menu_check_at < since
         # A check already running may have read the usage before the menu opened, so only one
         # started here counts.
-        if due and server.board.accounts is not None and server.board.accounts.refresh():
+        if due and server.board.accounts.refresh():
             watch.menu_check_at = time.time()
         # Read again, since a second Esc at an empty prompt can open another menu.
         if room and attention.at_limit_menu(engine.screen(name)):
