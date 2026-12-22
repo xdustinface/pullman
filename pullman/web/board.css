@@ -1367,7 +1367,7 @@ prompt-field [data-caret="before"]::after { left: -3px; }
 .agdock > .agcol { display: flex; flex-direction: column; min-height: 0; }
 .agdock > .agcol > * { flex: none; }
 .agdock .agtasks:not([hidden]), .agdock .upn:not([hidden]) { display: flex; flex-direction: column; }
-.agdock .agtasks { flex: 0 1 auto; min-height: min(100px, 24vh); }
+.agdock .agtasks.open { flex: 0 1 auto; min-height: min(100px, 24vh); }
 .agdock .upn { flex: 0 1000 auto; min-height: 36px; }
 .agdock .agtaskh, .agdock .agtaskf, .agdock .upnh { flex: none; }
 .agdock .agtaskl, .agdock .upns { min-height: 0; }
@@ -1874,19 +1874,27 @@ div.agworkh:hover { background: none; }
 .agview .cpbar > .cpstate { flex: 1 1 0; min-width: 0; margin: 0 4px; }
 .agview .cpbar > .cpstate .cpnote { flex: 1 1 auto; }
 .agview .cpbar > .cpstate .hint { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* What runs in the background: a count on the status line that opens their list above it. */
-.agview .agtaskpill { flex: 0 1 auto; min-width: 0; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; padding: 2px 10px 2px 8px; cursor: pointer;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line2)); border-radius: 999px; background: var(--surf); font: 12px/18px var(--ui); color: var(--ink2); white-space: nowrap; }
-.agview .agtaskpill > span:not(.chev) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.agview .agtaskpill:hover { background: var(--surf2); }
-.agview .agtaskpill .chev { color: var(--faint); transform: rotate(-90deg); transition: transform .15s; }
-.agview .agtaskpill.open .chev { transform: rotate(90deg); }
-.agview .agtaskpill .ckglyph, .agview .agtasks .ckglyph, .agview .agbehind .ckglyph { flex: none; width: 14px; height: 14px; }
-.agview .agtaskpill .ckglyph [stroke="var(--warn)"], .agview .agtasks .ckglyph [stroke="var(--warn)"], .agview .agbehind .ckglyph [stroke="var(--warn)"] { stroke: var(--accent); }
-.agview .agtasks { margin-bottom: 8px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line2)); border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); overflow: clip; }
-.agview .agtaskh { display: flex; align-items: center; gap: 10px; padding: 8px 10px 4px 12px; font-size: 13px; }
+/* What runs in the background: one line above the message box that opens the list under it.
+   The names give way first, so the count is cut only where it does not fit by itself. */
+.agview .agtaskt { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 4px 12px; border: 0; background: none;
+  font: 13px/19px var(--ui); color: var(--mut); text-align: left; white-space: nowrap; cursor: pointer; }
+.agview .agtaskt:hover { background: var(--surf2); }
+/* Inset, because `.agtasks` clips an outline drawn outside the button. */
+.agview .agtaskt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--r); }
+.agview .agtaskt b { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agview .agtaskt .what { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 10px; overflow: hidden; }
+.agview .agtaskt .names { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.agview .agtaskt .now { flex: 1 1 0; }
+.agview .agtaskt .m { flex: none; font: 10.5px/18px var(--mono); color: var(--faint); }
+.agview .agtaskt .chev { flex: none; margin-left: auto; color: var(--faint); transform: rotate(-90deg); transition: transform .15s; }
+.agview .agtaskt[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.agview .agtasks .ckglyph, .agview .agbehind .ckglyph { flex: none; width: 14px; height: 14px; }
+.agview .agtasks .ckglyph [stroke="var(--warn)"], .agview .agbehind .ckglyph [stroke="var(--warn)"] { stroke: var(--accent); }
+.agview .agtasks { margin-bottom: 8px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line2)); border-radius: var(--r); background: var(--surf); overflow: clip; }
+.agview .agtasks.open { box-shadow: var(--shadow-lg); }
+.agview .agtaskh { display: flex; align-items: center; }
+.agview .agtaskh > .rbtn { flex: none; margin: 0 10px 0 4px; }
 .agview .agtaskh b { font-weight: 600; color: var(--ink); }
-.agview .agtaskh .sp { flex: 1; }
 .agview .agtaskx { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: 16px/1 var(--ui); color: var(--faint); cursor: pointer; }
 .agview .agtaskx:hover { background: var(--surf2); color: var(--ink); }
 .agview .agtaskl { max-height: 40vh; overflow-y: auto; padding: 2px 6px 6px; }
@@ -1896,8 +1904,8 @@ div.agworkh:hover { background: none; }
 .agview .agtask button.name { cursor: pointer; }
 .agview .agtask button.name:hover { color: var(--accent); }
 .agview .agtask .m { font: 10.5px/18px var(--mono); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agview .agtask .now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px/18px var(--mono); color: var(--mut); }
-.agview .agtask .now code { padding: 0; background: none; font-size: inherit; color: inherit; }
+.agview .agtask .now, .agview .agtaskt .now { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px/18px var(--mono); color: var(--mut); }
+.agview .agtask .now code, .agview .agtaskt .now code { padding: 0; background: none; font-size: inherit; color: inherit; }
 .agview .agtaskf { padding: 6px 12px 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--faint); }
 .agview .agbehind { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 500; }
 /* The message box, built like the New task dialog: the field, then one row for all the rest. */
@@ -1989,11 +1997,7 @@ div.agworkh:hover { background: none; }
 @container (max-width: 1000px) {
   .agview .cpbar .kbd { display: none; }
 }
-/* Narrower still, the status line gets a row of its own above the buttons. The count of what
-   runs in the background needs that row sooner. */
-@container (max-width: 1350px) {
-  .agview .cpbar > .cpstate:has(.agtaskpill) { order: -1; flex-basis: 100%; margin: 0; }
-}
+/* Narrower still, the status line gets a row of its own above the buttons. */
 @container (max-width: 900px) {
   .agview .cpbar > .cpstate { order: -1; flex-basis: 100%; margin: 0; }
 }
