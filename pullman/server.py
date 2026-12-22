@@ -1475,7 +1475,11 @@ in <code>{path}</code>.</p></main>
         """Read shared file names for the visible PRs and work cards, never arbitrary paths."""
         prs = dict.fromkeys(pr_number(n) for n in query.get("pr", []))
         work = set(query.get("work", []))
-        sources = [("pr", number, RESUMABLE_KINDS) for number in prs]
+        saved = session_outputs.pr_kinds() if prs else {}
+        sources = [
+            ("pr", number, dict.fromkeys((*RESUMABLE_KINDS, *saved.get(number, ()))))
+            for number in prs
+        ]
         if work:
             sources.extend(
                 ("work", card["id"], (sessions.WORK_KIND,))

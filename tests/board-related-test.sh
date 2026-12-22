@@ -75,6 +75,19 @@ assert set(saved) == {str(build), str(folder / 'Mac.app')}, saved
 assert saved[str(build)]['size'] == 5
 server.BoardHandler._artifacts(h, {'pr':['412']})
 assert [f['path'] for f in h.body['files'] if 'folder' in f] == [str(pr_dir / 'notes.md')]
+# A merge or custom button session's folder is listed too, for its own pull request only.
+expected = [str(pr_dir / 'notes.md')]
+for number, kind in (('412', 'merge'), ('412', 'release'), ('413', 'release')):
+    claude._brief(kind, number)
+    installer = folder.parent / f'rocket-pr-{number}-{kind}' / 'app.deb'
+    installer.touch()
+    if number == '412':
+        expected.append(str(installer))
+# A task id can look like a pull request number.
+claude._brief('work', '4120')
+(folder.parent / 'rocket-work-4120' / 'task.md').touch()
+server.BoardHandler._artifacts(h, {'pr':['412', '4120']})
+assert [f['path'] for f in h.body['files'] if 'folder' in f] == expected
 (pr_dir.parent / 'rocket-pr-999').symlink_to(folder, target_is_directory=True)
 server.BoardHandler._artifacts(h, {'pr':['999']})
 assert not h.body['files']

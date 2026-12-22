@@ -7,7 +7,7 @@ import os
 import stat
 from pathlib import Path
 
-from . import todos
+from . import sessions, todos
 from .agent_driver import checked_session
 
 
@@ -33,6 +33,23 @@ def _folder(session: str, *, create: bool = False):
         _directory(store, checked_session(session), create=create) as folder,
     ):
         yield folder, root / "artifacts" / session
+
+
+def pr_kinds() -> dict[str, list[str]]:
+    """Returns the suffixed session kinds that have a folder, by pull request number."""
+    names = []
+    with (
+        contextlib.suppress(OSError),
+        _directory(None, todos.state_dir().resolve()) as base,
+        _directory(base, "artifacts") as store,
+    ):
+        names = sorted(os.listdir(store))
+    kinds: dict[str, list[str]] = {}
+    for name in names:
+        parsed = sessions.parse_name(name)
+        if parsed and sessions.is_pr_kind(parsed[1]):
+            kinds.setdefault(parsed[0], []).append(parsed[1])
+    return kinds
 
 
 def instructions(session: str) -> str:
