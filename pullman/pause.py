@@ -69,7 +69,8 @@ class Controller:
         self.active = 0
         self.saved = None
         self.manual = threading.Event()
-        self.sent = set()
+        # The error of each session's continuation prompt, or "" when it was sent.
+        self.sent = {}
         self.stopping = set()
         self.started = time.monotonic()
 
@@ -263,7 +264,6 @@ class Controller:
                 del turns[name]
                 self.save()
                 continue
-            pending.append(name)
             if (
                 turn == original
                 and end == "interrupted"
@@ -271,11 +271,14 @@ class Controller:
                 and driver.state() == "idle"
             ):
                 # A timeout does not prove the message was lost. Never send it twice.
-                self.sent.add(name)
+                self.sent[name] = ""
                 try:
                     driver.send(CONTINUE)
                 except AgentError as exc:
-                    pending.append(f"{name}: {exc}")
+                    self.sent[name] = str(exc)
+                    print(f"board: could not continue {name}: {exc}", flush=True)
+            error = self.sent.get(name)
+            pending.append(f"{name}: {error}" if error else name)
         self.detail = ", ".join(pending)
         if pending or requested(self.root):
             return

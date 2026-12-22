@@ -176,6 +176,19 @@ with patch.object(pause.backends, "current") as engine:
     one.finish_manually()
     one.tick()
     assert not one.blocked()
+    # A continuation that failed keeps its reason, and is not sent again.
+    c = Agent()
+    c.status, c.end = "idle", "interrupted"
+    c.send = Mock(side_effect=AgentError("timed out"))
+    unsent = make("unsent",{"agent":c})
+    unsent.phase = "resuming"
+    unsent.saved = {"turns":{"agent":"a"},"terminals":{},"queues":[]}
+    with patch("builtins.print") as log:
+        unsent.tick()
+        unsent.tick()
+    assert unsent.report()["detail"] == "agent: timed out"
+    c.send.assert_called_once_with(pause.CONTINUE)
+    log.assert_called_once()
     recovery = make("ended",{})
     recovery.saved = {"terminals":{"30":["live","start"],"31":["ended","old"],"32":["gone","old"]}}
     backend = engine.return_value
