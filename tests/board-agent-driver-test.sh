@@ -3543,6 +3543,10 @@ from pullman import converge
 name, cid = "rocket-pr-7-converge", agents.CODEX_PREFIX + thread
 term.held = {name: WORK}
 workflow.set_claude_id("7", "converge", cid)
+# This session has no log yet, so Codex would be asked for older turns the script does not have.
+script = home / "resume-whole.ndjson"
+script.write_text((SCRIPTS / "resume.ndjson").read_text().replace("\"nextCursor\":\"older-turns\"", "\"nextCursor\":null"))
+board = Drivers({"codex": argvs(script)})
 pr_sessions.switch_view(WORK, name, "agent", term, board, force=True)
 hosting = board.running(name)
 record = converge.record_path(name)
