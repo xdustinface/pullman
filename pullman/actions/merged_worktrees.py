@@ -227,19 +227,39 @@ def _remove_unchanged(home: Path, path: Path, oid: str, private: Path | None = N
     return True
 
 
-def remove_clean(board, number: str) -> list[str]:
-    """Removes only our unchanged checkouts, once Remove has ended the PR's sessions."""
-    home = todos.main_checkout(board.cfg.repo_root)
-    kept = []
+def _markers(home: Path, number: str) -> list[Path]:
+    """Returns the marker files of the worktrees rebuilt for the PR."""
     # `.git` is a file in a submodule or with a separate git directory.
     find = ["git", "-C", str(home), "rev-parse", "--path-format=absolute", "--git-common-dir"]
     try:
         shared = Path(run(find).strip())
     except RuntimeError:
-        return kept
-    for marker in (shared / "worktrees").glob(f"*/pullman-merged-{number}"):
+        return []
+    return list((shared / "worktrees").glob(f"*/pullman-merged-{number}"))
+
+
+def _marked_path(marker: Path) -> Path:
+    return Path((marker.parent / "gitdir").read_text().strip()).parent
+
+
+def rebuilt(board, number: str) -> Path | None:
+    """Returns the existing worktree the board rebuilt for the PR, or None."""
+    home = todos.main_checkout(board.cfg.repo_root)
+    for marker in _markers(home, number):
+        with contextlib.suppress(OSError, ValueError):
+            path = _marked_path(marker)
+            if _under_worktrees(home, path) and path.is_dir():
+                return path
+    return None
+
+
+def remove_clean(board, number: str) -> list[str]:
+    """Removes only our unchanged checkouts, once Remove has ended the PR's sessions."""
+    home = todos.main_checkout(board.cfg.repo_root)
+    kept = []
+    for marker in _markers(home, number):
         try:
-            path = Path((marker.parent / "gitdir").read_text().strip()).parent
+            path = _marked_path(marker)
             if not _under_worktrees(home, path):
                 continue
             with _lock_for(path):

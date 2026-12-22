@@ -2668,7 +2668,9 @@ in <code>{path}</code>.</p></main>
         number = pr_number(payload.get("pr"))
         tree = self._pull_worktree(board, number)
         if tree is None or not tree.is_dir():
-            tree = self._add_pull_worktree(board, number)
+            # A rebuilt worktree is detached, so its branch does not find it.
+            tree = merged_worktrees.rebuilt(board, number)
+            tree = tree or self._add_pull_worktree(board, number)
         self._reply(open_in_editor({"path": str(tree)}))
 
     def _add_pull_worktree(self, board, number: str) -> Path:

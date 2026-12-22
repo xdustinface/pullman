@@ -1294,6 +1294,7 @@ review._s['pulls'] = [{'number': 1610, 'worktree': '/tmp'}]
 server.BoardHandler._open_editor(handler, {'pr': '1610'})
 print('reused', made, opened)
 handler.server.board = Board([], [], Gh(None))
+handler.server.board.cfg = fresh.cfg
 try:
     server.BoardHandler._open_editor(handler, {'pr': '1611'})
 except server.ActionError as exc:
