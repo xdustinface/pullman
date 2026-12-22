@@ -65,7 +65,8 @@ tracked = {50:common.Build(gate_exit=state.default_dir("absent")/"gate.exit"), 5
            **{pid:common.Build(run_status=runs/f"run-{pid}") for pid in (56,*files)}}
 builds = {Mock(pid=pid,poll=Mock(return_value=None)):build for pid, build in tracked.items()}
 with patch.object(common, "_detached", builds), patch.object(common.os, "killpg") as stop:
-    assert common.stop_builds()
+    assert common.stop_builds() and common.stop_builds()
+    assert all(build["signalled"] for build in common.running_builds())
     assert [c.args[0] for c in stop.call_args_list] == list(tracked)
 for pid, (owner, _, phase) in files.items():
     lines = (runs/f"run-{pid}").read_text().splitlines()

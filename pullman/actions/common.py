@@ -28,6 +28,8 @@ class Build:
 
     gate_exit: Path | None = None
     run_status: Path | None = None
+    # Whether `stop_builds` signalled it. A second signal would cut off a runner's cleanup.
+    signalled: bool = False
 
 
 def _detach(
@@ -35,10 +37,11 @@ def _detach(
     *,
     gate_exit: Path | None = None,
     run_status: Path | None = None,
+    signalled: bool = False,
 ) -> None:
     reap_detached()
     with _detached_lock:
-        _detached[proc] = Build(gate_exit, run_status)
+        _detached[proc] = Build(gate_exit, run_status, signalled)
 
 
 class Adopted:
@@ -65,6 +68,7 @@ def running_builds() -> list[dict]:
                 "pid": proc.pid,
                 "gate_exit": str(build.gate_exit) if build.gate_exit else None,
                 "run_status": str(build.run_status) if build.run_status else None,
+                "signalled": build.signalled,
             }
             for proc, build in _detached.items()
         ]
@@ -78,6 +82,7 @@ def adopt_builds(builds: list[dict]) -> None:
             Adopted(build["pid"]),
             gate_exit=Path(gate_exit) if gate_exit else None,
             run_status=Path(run_status) if run_status else None,
+            signalled=build["signalled"],
         )
 
 
@@ -96,14 +101,19 @@ def record_run_stopped(status: Path, owner: int | None = None) -> None:
 
 
 def stop_builds() -> bool:
-    """Request termination of the app runners and gates this board launched in new sessions."""
+    """Request termination of the app runners and gates this board launched in new sessions.
+
+    Signals each build once. Returns whether any still runs.
+    """
     reap_detached()
     with _detached_lock:
         for proc, build in _detached.items():
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                continue
+            if not build.signalled:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    continue
+                build.signalled = True
             # The shell can die before even installing a signal handler. Preserve a
             # real result if the gate finished just as the pause arrived.
             # A missing or unwritable directory must not spare later builds.
