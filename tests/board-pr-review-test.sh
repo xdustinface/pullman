@@ -570,6 +570,33 @@ const last = () => JSON.stringify(posts[posts.length - 1]);
   await pick("edit", "C1");
   console.log("interrupted", /<textarea[^>]*>half an edit<\/textarea>/.test(timeline()));
   await click({ textAct: "cancel", id: "C1" });
+  const written = async body => {
+    Object.assign(mine, { body, digest: "d9", html: `<p>${body}</p>` });
+    await refreshConversation("412", null, true);
+  };
+  const editAgain = async () => {
+    TEXT_EDITING.clear();
+    await open("C1");
+    await pick("edit", "C1");
+    return `${(/<textarea[^>]*data-pvr-draft="edit:C1"[^>]*>([^<]*)</.exec(timeline()) || [])[1]}, asked ${asked.length}`;
+  };
+  const type = value => reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value } });
+  await written("second try");
+  await editAgain();
+  await written("third try");
+  console.log("untouched", await editAgain());
+  type("my words");
+  await written("fourth try");
+  console.log("start over", await editAgain());
+  type("my words");
+  await written("fifth try");
+  confirmed = true;
+  console.log("go on", await editAgain());
+  console.log("asked once", await editAgain());
+  confirmed = false;
+  await click({ textAct: "cancel", id: "C1" });
+  console.log("base gone", reviewDraft("editbase:C1") === "");
+  await written("second try");
 
   const before = posts.length;
   await open("C1");
@@ -647,6 +674,11 @@ JS
     expect 'edited ["/api/pr/text",{"pr":"412","id":"C1","act":"edit","digest":"d1","body":"second try"}] false true true' "an edit sends its text, then shows GitHub's and closes the box"
     expect "cancelled false true 4" "Cancel closes the box and forgets the text"
     expect "interrupted true" "an edit a reload interrupted comes back when Edit is pressed again"
+    expect "untouched third try, asked 0" "an edit nothing was typed in starts from the comment as it is now"
+    expect "start over fourth try, asked 1" "a typed one asks once the comment changed, and a no starts from the comment"
+    expect "go on my words, asked 2" "and a yes keeps the typed text"
+    expect "asked once my words, asked 2" "which is not asked about again"
+    expect "base gone true" "and Cancel forgets what the edit started from"
     expect "kept Delete this comment? This cannot be undone. true true" "Delete asks first, and a no deletes nothing"
     expect 'deleted ["/api/pr/text",{"pr":"412","id":"C1","act":"delete","digest":"d9"}] false' "a deleted comment goes at once"
     expect "reactions N1:THUMBS_UP:false:2 N1 PR1" "reactions show under a text, an empty description can get one, and a folded comment shows none"

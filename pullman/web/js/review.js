@@ -500,6 +500,8 @@ const REACTIONS = {
 
 const textHome = node => (node.closest("#issueview") ? issueTaskHome() : prTaskHome());
 const editKey = id => `edit:${id}`;
+// The draft key of the text an edit started from.
+const editBaseKey = id => `editbase:${id}`;
 const findText = (home, id) => convTexts(home.data() || {}).find(t => t.id === id);
 
 /* The "⋯" button that opens a text's menu, for a text GitHub gave a link. */
@@ -602,6 +604,28 @@ function applyText(data, c, act, sent, text) {
   }
 }
 
+/* Opens the editor of text `c`. An edit a reload interrupted goes on, and asks first when the
+   text on GitHub is no longer the one it started from. */
+async function editText(c, home) {
+  const key = editKey(c.id), base = editBaseKey(c.id), now = c.body || "";
+  const draft = reviewDraft(key), from = reviewDraft(base);
+  const typed = !!draft && draft !== from;
+  const goOn = typed && (from === now || await askConfirm("This comment changed on GitHub since you began your unsent edit. "
+    + "Continue the edit? Updating the comment then replaces the newer text.", { ok: "Continue my edit", cancel: "Start over" }));
+  if (!goOn) keepReviewDraft(key, now);
+  keepReviewDraft(base, now);
+  TEXT_EDITING.add(c.id);
+  home.draw();
+  focusDraft({ key });
+}
+
+/* Closes the editor of text `id` and forgets its edit. */
+function dropEdit(id) {
+  TEXT_EDITING.delete(id);
+  keepReviewDraft(editKey(id), "");
+  keepReviewDraft(editBaseKey(id), "");
+}
+
 /* Sends the change `act` of text `id` to GitHub. A failure says why and leaves the
    text as drawn. Whether GitHub took it. */
 async function changeText(home, id, act, sent = {}) {
@@ -621,10 +645,7 @@ async function changeText(home, id, act, sent = {}) {
     const data = home.data();
     const now = findText(home, id);
     if (now) applyText(data, now, act, sent, body.text);
-    if (act === "edit") {
-      TEXT_EDITING.delete(id);
-      keepReviewDraft(editKey(id), "");
-    }
+    if (act === "edit") dropEdit(id);
   } catch (err) {
     failed = err.name === "AbortError" ? "GitHub did not answer in time. Check the text before you change it again."
       : String(err.message || err);
@@ -639,16 +660,9 @@ async function changeText(home, id, act, sent = {}) {
 // menu that was open.
 const TEXT_ACTIONS = {
   copy: (b, c) => copySelection(c.url, "link"),
-  edit: (b, c, home) => {
-    // An edit a reload interrupted still has its draft.
-    if (!reviewDraft(editKey(c.id))) keepReviewDraft(editKey(c.id), c.body || "");
-    TEXT_EDITING.add(c.id);
-    home.draw();
-    focusDraft({ key: editKey(c.id) });
-  },
+  edit: (b, c, home) => editText(c, home),
   cancel: (b, c, home) => {
-    TEXT_EDITING.delete(c.id);
-    keepReviewDraft(editKey(c.id), "");
+    dropEdit(c.id);
     home.draw();
   },
   save: (b, c, home) => {
