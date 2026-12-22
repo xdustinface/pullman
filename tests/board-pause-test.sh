@@ -156,6 +156,18 @@ with patch.object(pause.backends, "current") as engine:
     assert sorted(c.args[0] for c in auto.arm.call_args_list) == ["pr-7","pr-8"]
     assert not auto.suspend()
     assert one.report()["phase"] == "running" and not one.blocked()
+    # A turn the driver has not adopted yet is interrupted once it has.
+    late = Agent()
+    late.turn = None
+    unadopted = make("unadopted",{"agent":late})
+    unadopted.server.drivers.pause_facts.side_effect = lambda n: ("a",late.end,set())
+    unadopted.set("repo",True)
+    unadopted.tick()
+    assert not unadopted.stopping and unadopted.report()["phase"] == "pausing"
+    late.turn, late.calls = "a", []
+    unadopted.tick()
+    unadopted.tick()
+    assert late.calls == ["interrupt"] and unadopted.stopping == {("agent","a")}
     # A turn that starts and fails after its countdown was saved leaves the queue alone.
     from pullman.actions import work
     work.sessions.adopt("rocket")

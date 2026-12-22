@@ -528,8 +528,11 @@ class CodexDriver(Emitter):
         self._idle_children: set[str] = set()
         # The `tool.start` fields of the subagent steps the log held open before this connection.
         self._left_open: dict[str, dict] = {}
-        # The turns whose start needs no logging, and the turn begun last on this connection.
+        # The turns whose start needs no logging.
         self._started: set[str | None] = set()
+        # The turns known to have ended, which a late event must not adopt again.
+        self._ended: set[str | None] = set()
+        # The turn begun last on this connection.
         self._begun: str | None = None
         # Held until a start is logged, so the reader thread cannot log that turn's end before it.
         self._begin_lock = threading.RLock()
@@ -602,11 +605,12 @@ class CodexDriver(Emitter):
         # Set before the thread opens, since a subagent it reports live saves the meta.
         self._picked = bool(held.get("model_picked")) and held.get("model") == self.model
         self._effort_picked = bool(held.get("effort_picked")) and held.get("effort") == self.effort
-        # A running turn is adopted again from the thread, by `_backfill` or by `turn/started`.
+        # A running turn is adopted again from the thread, by `_backfill`, by `turn/started` or by
+        # the first live item of the turn.
         self.turn = None
         self._running = self._recorded(held)
         self._left_open = self._open_steps() if conversation else {}
-        self._started = self._known_turns() if conversation else set()
+        self._started, self._ended = self._known_turns() if conversation else (set(), set())
         self._begun = None
         if conversation:
             self._end_left_requests()
@@ -1214,7 +1218,7 @@ class CodexDriver(Emitter):
             return
         turn = params.get("turnId")
         if method.startswith("item/"):
-            self._begin(turn)
+            self._heard_item(turn)
         if method == "thread/status/changed":
             self._settle(_state_of(params.get("status")))
         elif method == "turn/started":
@@ -1226,6 +1230,7 @@ class CodexDriver(Emitter):
         elif method == "turn/completed":
             done = params.get("turn") or {}
             self._begin(done.get("id"), done.get("startedAt"))
+            self._ended.add(done.get("id"))
             if done.get("id") == self.turn:
                 self.turn = None
             fields = {"turn": done.get("id"), "status": TURN_ENDS.get(done.get("status"), "failed")}
@@ -1383,8 +1388,8 @@ class CodexDriver(Emitter):
                 call, spawned_in = self._children[child]
                 self._remember(child, spawned_in, {**item, "id": call})
 
-    def _known_turns(self) -> set[str | None]:
-        """Returns the ids of the turns whose start must not be logged again.
+    def _known_turns(self) -> tuple[set[str | None], set[str | None]]:
+        """Returns the ids of the turns whose start must not be logged again, and of the ended ones.
 
         A `turn.start` after its own `turn.end` would read as a turn that still runs. A turn left
         open by a `starting` or `exited` reads as interrupted, so one that still runs needs a new
@@ -1399,7 +1404,7 @@ class CodexDriver(Emitter):
                 ended.add(event.get("turn"))
             elif kind == "state" and event.get("state") in ("starting", "exited"):
                 started.clear()
-        return started | ended
+        return started | ended, ended
 
     def _begin(self, turn: str | None, at: float | None = None) -> None:
         """Logs the start of a turn that began while nobody here listened, once."""
@@ -1411,6 +1416,15 @@ class CodexDriver(Emitter):
                 self._started.add(turn)
                 when = {} if at is None else {"at": at}
                 self._emit("turn.start", turn=turn, **when, backfill=True)
+
+    def _heard_item(self, turn: str | None) -> None:
+        """Logs the start of the turn of a live item if needed, and adopts that turn if it runs.
+
+        `_backfill` misses the running turn when Codex cannot list the history.
+        """
+        self._begin(turn)
+        if self.turn is None and self._main_state == "working" and turn not in self._ended:
+            self.turn = turn
 
     def _begin_missed(self, turn: dict, before: str | None) -> str | None:
         """Logs the start of a turn read from history, and returns the turn begun last.
@@ -1558,6 +1572,7 @@ class CodexDriver(Emitter):
                     fields["at"] = turn["completedAt"]
                 if turn.get("error"):
                     fields["error"] = turn["error"].get("message")
+                self._ended.add(turn.get("id"))
                 self._emit("turn.end", **fields, backfill=True)
             # A turn that ended live during the round trip has already left the state idle.
             if turn.get("status") == "inProgress" and self._state not in ("idle", "exited"):
