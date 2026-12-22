@@ -28,8 +28,7 @@ state.adopt(tmp / "state")
 import pullman.actions.claude
 from pullman import actions, workflow
 
-# A launch line names a transcript relative to the home folder.
-projects = pathlib.Path(tempfile.mkdtemp(dir=pathlib.Path.home()))
+projects = tmp / "projects"
 actions.claude.Path = pathlib.Path
 
 def file_conversation(directory, cid):

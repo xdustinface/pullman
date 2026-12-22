@@ -926,11 +926,12 @@ def _terminal_line(launch: Launch) -> str:
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
-    # The shell expands an unquoted `~/`, which is shorter than the home folder's path.
-    path = "~/" + shlex.quote(str(_conversation_path(launch.cwd, cid).relative_to(Path.home())))
+    # The transcript is found by its id, since its folder is named after the working directory,
+    # which can be long.
     first = _prompt_words(pr, kind, prompt)
     before = (
-        f"if [ -e {path} ]; then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
+        f"set -- ~/.claude/projects/*/{cid}.jsonl; "
+        f'if [ -e "$1" ]; then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; '
     )
     cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
     return f'{cmd} "$@"'

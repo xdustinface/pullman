@@ -7544,7 +7544,7 @@ for kind in sessions.FIXED:
 # The pipx and state folders do not exist, so the brief and the prompt are only named, never read or written.
 launch._read_brief = lambda path: ''
 launch._save_prompt = lambda name, text, folder=launch.LAUNCH_PROMPTS_SUBDIR: todos.state_dir() / folder / f'{name}.txt'
-tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap'
+tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap' / ('and-a-branch-name-without-end' * 8)
 line = launch._launch_command('15750', 'converge', tree, True, prompt='/converge 15750')[0]
 assert '--append-system-prompt-file' in line and ' --effort medium ' in line, line
 backends.ZmxBackend()._check_typed_length(line)
