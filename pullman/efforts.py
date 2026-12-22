@@ -98,14 +98,12 @@ def remember_claude(
 ) -> None:
     """Keeps what the Claude `source` answered, and when, until a later answer replaces it.
 
-    `efforts` holds the levels of each model and `defaults` the one it runs at by itself.
+    `efforts` holds the levels of each model and `defaults` the one it runs at by itself. Without
+    `defaults` the answer is incomplete, and `claude_source` returns None for it.
     """
-    held = {
-        "source": source,
-        "asked": time.time(),
-        "efforts": efforts,
-        "defaults": defaults or {},
-    }
+    held: dict[str, object] = {"source": source, "asked": time.time(), "efforts": efforts}
+    if defaults is not None:
+        held["defaults"] = defaults
     write_json(todos.state_dir() / CLAUDE_FILE, held)
 
 

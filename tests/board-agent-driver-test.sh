@@ -1374,10 +1374,9 @@ if [c["model"] for c in controls("set_model")] != [model for model, _ in applied
     raise SystemExit("switched to " + repr(controls("set_model")))
 # The first model has told its level by then.
 del lines[6:]
-try:
-    raise SystemExit("a Claude that exits partway gave " + repr(claude_driver.list_efforts(asking("--then-die", "gone"))))
-except AgentError:
-    pass
+partway = claude_driver.list_efforts(asking("--then-die", "gone"))
+if partway != (named, None):
+    raise SystemExit("a Claude that exits partway gave " + repr(partway))
 print("ok")'
 
 probe "a resume logs the turns of the transcript the log lacks, once, as backfill before the live turn" '

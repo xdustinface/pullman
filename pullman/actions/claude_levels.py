@@ -33,7 +33,7 @@ def watch(closed: threading.Event) -> None:
 def refresh() -> bool:
     """Asks Claude when something its answer depends on changed or the last one is too old.
 
-    False when that failed.
+    False when that failed, or when Claude listed the levels but not the default ones.
     """
     command = shlex.split(agents.command(agents.CLAUDE))
     path = shutil.which(command[0])
@@ -54,9 +54,13 @@ def refresh() -> bool:
         unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
         # `--safe-mode` keeps the user's hooks and MCP servers from starting for this.
         asked = ["env", *unset, *account_words(), *command, "--safe-mode"]
-        efforts.remember_claude(source, *list_efforts(asked))
+        listed, defaults = list_efforts(asked)
+        efforts.remember_claude(source, listed, defaults)
     except (ActionError, AgentError, OSError, UnreadableState) as exc:
         # The exception's text can hold the whole command, so only its kind is printed.
         print(f"pullman: Claude's effort levels are unknown: {type(exc).__name__}", file=sys.stderr)
+        return False
+    if defaults is None:
+        print("pullman: Claude's default effort levels are unknown", file=sys.stderr)
         return False
     return True

@@ -113,12 +113,12 @@ installed = home / "claude"
 installed.write_text("#!/bin/sh\n")
 installed.chmod(0o755)
 agents.adopt(str(installed), "python3")
-asked, fail = [], []
+asked, fail, own = [], [], {"opus": "low"}
 def answer(command, **_):
     asked.append(command)
     if fail:
         raise claude_levels.AgentError("no answer")
-    return {"opus": ["low"]}, {"opus": "low"}
+    return {"opus": ["low"]}, own
 claude_levels.list_efforts = answer
 same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 1], "one version")
 same([efforts.offered()["opus"], efforts.defaults()["opus"]], [["low"], "low"], "kept")
@@ -156,6 +156,14 @@ same([claude_levels.refresh(), len(asked)], [True, 7], "the first Claude account
 same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 8], "new settings")
 agents.adopt("no-such-claude-here", "python3")
 same([claude_levels.refresh(), len(asked)], [True, 8], "no Claude")
+agents.adopt(str(installed), "python3")
+(todos.state_dir() / efforts.CLAUDE_FILE).unlink()
+own = None
+with contextlib.redirect_stderr(io.StringIO()) as said:
+    same([claude_levels.refresh(), efforts.offered()["opus"], efforts.defaults().get("opus")], [False, ["low"], None], "no default levels")
+same(said.getvalue().count("default effort levels are unknown"), 1, "no default levels said " + said.getvalue())
+own = {"opus": "low"}
+same([claude_levels.refresh(), efforts.defaults()["opus"], len(asked)], [True, "low", 10], "asked again for the default levels")
 print("ok")'
 
 section "a launch"

@@ -1412,15 +1412,19 @@ def list_models(claude: list[str], timeout: float = START_TIMEOUT) -> list[dict]
 
 def list_efforts(
     claude: list[str], timeout: float = START_TIMEOUT
-) -> tuple[dict[str, list[str]], dict[str, str]]:
+) -> tuple[dict[str, list[str]], dict[str, str] | None]:
     """Returns the effort levels of each model Claude offers, and the one each runs at by itself.
 
     Asked without a conversation. A model whose own level Claude does not tell is left out of the
-    second.
+    second, which is None when Claude stopped answering before it was complete.
     """
     with _asking(claude, timeout) as ask:
         info = ask({"subtype": "initialize", "hooks": None})
-        return efforts_of(info), _default_efforts(ask, info)
+        listed = efforts_of(info)
+        try:
+            return listed, _default_efforts(ask, info)
+        except AgentError:
+            return listed, None
 
 
 def _default_efforts(ask: Callable[[dict], dict], info: dict) -> dict[str, str]:
