@@ -1726,7 +1726,8 @@ function agentEvents(list, held) {
   const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
   const fresh = list.filter(ev => ev.seq > last);
   if (!fresh.length && v.events.length) return;
-  v.events.push(...fresh);
+  // A spread of a whole long history can overflow the call stack.
+  for (const ev of fresh) v.events.push(ev);
   // A queued message leaves the composer once the agent takes it. A sent one stands in
   // as the prompt until the agent echoes it, a turn ends without the echo, or the agent stops.
   let listed = v.m.queued;
