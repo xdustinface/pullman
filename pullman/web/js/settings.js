@@ -15,6 +15,8 @@ let SETTINGS_FOLD = null;
 let SETTINGS_RECORDING = null;
 // Each value as Settings opened, so a changed row offers to go back to it.
 let SETTINGS_INITIAL = {};
+// Each repo's own palette as Settings opened, null where it followed All repos.
+let SETTINGS_PALETTES = {};
 // The markup last drawn, so a poll that changes nothing never shuts an open list.
 let SETTINGS_DRAWN = "";
 
@@ -514,6 +516,8 @@ function renderSettings() {
 function openSettings(section) {
   if (el("settings").hidden) {
     SETTINGS_INITIAL = settingsNow();
+    SETTINGS_PALETTES = Object.fromEntries(Object.keys(SETTINGS_INITIAL)
+      .filter(key => settingAt(key).name === "palette").map(key => [key, ownPalette(key)]));
     PERSONAL_SCOPE = "repo";
     el("settings-search").value = "";
     // A terminal left focused under the view would take every key pressed in Settings.
@@ -578,10 +582,29 @@ function pickMode(value) {
   return setBoardSetting("mode", value, renderSettings);
 }
 
-function pickPalette(key, value) {
-  const { repo } = settingAt(key);
-  return setBoardSetting(key, value, renderSettings,
-    { said: `${repo ? repoLabel(repo) : "the board"} uses the ${paletteName(value)} theme` });
+/* The palette a repo picked itself, or null while it follows the All repos theme. */
+function ownPalette(key) {
+  const held = BOARD_SETTING_HELD.get(key);
+  if (held) return held.own;
+  const layers = boardSetting(repoKeyOf(settingAt(key).repo, "personal"));
+  return layers ? layers.repo.palette ?? null : boardSetting(key);
+}
+
+/* Saves a repo's palette. `restore` puts back an earlier `ownPalette`, where null follows the
+   All repos theme again. */
+function pickPalette(key, value, restore = false) {
+  const { repo } = settingAt(key), before = ownPalette(key);
+  const layers = boardSetting(repoKeyOf(repo, "personal"));
+  const shown = value || layers?.all.palette || PALETTES[0].id;
+  const patch = restore && layers ? { personal: { palette: value }, scope: "repo" } : null;
+  const saving = setBoardSetting(key, shown, renderSettings, {
+    said: `${repo ? repoLabel(repo) : "the board"} uses the ${paletteName(shown)} theme`,
+    undo: () => pickPalette(key, before, true),
+    post: (change, earlier, at) => postSetting(patch || change, earlier, at),
+  });
+  // Kept with the held pick, so a second pick before the next poll still knows what to undo to.
+  BOARD_SETTING_HELD.get(key).own = value;
+  return saving;
 }
 
 /* Saves what the Tasks tab's columns stand for, keeping what its cards show. */
@@ -683,6 +706,7 @@ function settingsAction(act) {
   } else if (what === "reset") {
     const key = act.dataset.key, was = SETTINGS_INITIAL[key];
     if (lanePool(key)) setLanes(lanePool(key), was);
+    else if (key in SETTINGS_PALETTES) pickPalette(key, SETTINGS_PALETTES[key], true);
     else pickSetting(key, was);
   } else if (what === "record") {
     SETTINGS_RECORDING = act.dataset.id;

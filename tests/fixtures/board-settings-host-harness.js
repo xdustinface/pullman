@@ -87,6 +87,29 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   await settle();
   check("on the same board", saved() === '[["/b/cursors/api/settings",{"palette":"nord"}]]', null);
 
+  // The same repo, following the All repos theme.
+  const cursors = () => REPO_READS.get("cursors").state.settings;
+  cursors().personal = { all: { palette: "nord" }, repo: {} };
+  hideSettings();
+  openSettings("repo/cursors");
+  const inherits = '[["/b/cursors/api/settings",{"personal":{"palette":null},"scope":"repo"}]]';
+  const follows = () => cursors().palette === "nord" && JSON.stringify(cursors().personal) === '{"all":{"palette":"nord"},"repo":{}}';
+  await pick("cursors/palette", "umber");
+  check("a pick becomes that repo's own theme", cursors().personal.repo.palette === "umber", cursors().personal);
+  saved();
+  toasts.at(-1).undo();
+  await settle();
+  check("Undo makes the repo follow All repos again", saved() === inherits && follows(), cursors());
+  await pick("cursors/palette", "umber");
+  await pick("cursors/palette", "heather");
+  saved();
+  toasts.at(-1).undo();
+  await settle();
+  check("Undo of a second pick restores the first one",
+    saved() === '[["/b/cursors/api/settings",{"personal":{"palette":"umber"},"scope":"repo"}]]', cursors());
+  await act("reset", { key: "cursors/palette" });
+  check("Reset makes the repo follow All repos again", saved() === inherits && follows(), cursors());
+
   await pick("cursors/coordinator_merge", "on");
   await pick("cursors/coordinator_merge", "off");
   check("the coordinator's merging is sent as yes or no", saved() === '[["/b/cursors/api/settings",{"coordinator_merge":true}],'

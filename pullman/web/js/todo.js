@@ -141,13 +141,21 @@ function boardSetting(key) {
   return ((repoState(repo) || {}).settings || {})[name];
 }
 
+/* `settings` with a saved `change` in it. A palette is also the repo's own pick in `personal`. */
+function settingsWith(settings, { personal, scope, ...change }) {
+  const next = { ...settings, ...change };
+  if (personal) applyPersonal(next, scope, personal);
+  else if (next.personal && "palette" in change) applyPersonal(next, "repo", { palette: change.palette });
+  return next;
+}
+
 /* Puts a saved `change` into the snapshots read of the other repos: `repo`'s own, or every one
    for a setting they share. Their next read can be seconds away. */
 function noteSaved(change, repo) {
   const shared = ((STATE && STATE.settings) || {}).shared || [];
   for (const [name, read] of REPO_READS) {
     if (!read.state || !(repo ? name === repo : Object.keys(change).some(key => shared.includes(key)))) continue;
-    read.state.settings = { ...read.state.settings, ...change };
+    read.state.settings = settingsWith(read.state.settings, change);
     // Read in full next time, since the tag names the snapshot from before the save.
     if (read.tags) read.tags.state = null;
   }
@@ -212,7 +220,7 @@ async function postSetting(change, earlier, repo = null) {
   await earlier;
   // The demo has no server, so a pick lasts until the page is loaded again.
   if (FIXTURE) {
-    if (!repo) Object.assign(STATE.settings, change);
+    if (!repo) STATE.settings = settingsWith(STATE.settings, change);
     noteSaved(change, repo);
     return { ok: true, message: "saved" };
   }

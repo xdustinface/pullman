@@ -27,6 +27,14 @@ function personalChange(layers, scope, patch) {
   return { ...layers, [scope]: picks };
 }
 
+/* Puts a saved `patch` of the `scope` layer into `settings`, with the values that follow from it. */
+function applyPersonal(settings, scope, patch) {
+  settings.personal = personalChange(settings.personal || { all: {}, repo: {} }, scope, patch);
+  const values = personalValues("repo", settings.personal);
+  if ("palette" in patch) settings.palette = values.palette || PALETTES[0].id;
+  if ("mode" in patch) settings.mode = values.mode || "system";
+}
+
 function savePersonal(patch, scope = PERSONAL_SCOPE) {
   const layers = personalLayers();
   const before = Object.fromEntries(Object.keys(patch).map(k => [k, layers[scope][k] ?? null]));
@@ -36,15 +44,9 @@ function savePersonal(patch, scope = PERSONAL_SCOPE) {
     const result = FIXTURE ? { ok: true, message: "Preference saved" }
       : await postSetting({ personal: patch, scope }, earlier);
     if (result.ok) {
-      const apply = settings => {
-        settings.personal = personalChange(settings.personal || { all: {}, repo: {} }, scope, patch);
-        const values = personalValues("repo", settings.personal);
-        if ("palette" in patch) settings.palette = values.palette || PALETTES[0].id;
-        if ("mode" in patch) settings.mode = values.mode || "system";
-      };
-      if (FIXTURE) apply(STATE.settings);
+      if (FIXTURE) applyPersonal(STATE.settings, scope, patch);
       if (scope === "all") for (const read of REPO_READS.values()) {
-        if (read.state) apply(read.state.settings ??= {});
+        if (read.state) applyPersonal(read.state.settings ??= {}, scope, patch);
         if (read.tags) read.tags.state = null;
       }
     }
