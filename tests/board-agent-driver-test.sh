@@ -4240,6 +4240,15 @@ refused(lambda: ask("send", session=first, text="gone"))
 ask("delete", session=second)
 if questions._summaries:
     raise SystemExit("a deleted question left its summary behind")
+settings.set_personal("repo", {"job_chat-question": "haiku"})
+for model in ("", "haiku"):
+    name = ask("send", text="Which model?", model=model)["session"]
+    wait_for(board.running(name), "the reply", lambda e: e["type"]=="turn.end")
+    settled(board.running(name), "idle")
+    if (flag(started()[-1]["argv"], "--model") == "haiku") != bool(model):
+        raise SystemExit("a question sent with model " + repr(model) + " ran " + repr(started()[-1]["argv"]))
+    ask("delete", session=name)
+settings.set_personal("repo", {"job_chat-question": None})
 # Listing again reads only the logs that changed, however many questions there are.
 logs = [agent_driver.log_path(f"rocket-ask-{n:012x}") for n in range(300)]
 def write(log, seq, text):

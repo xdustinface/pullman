@@ -230,7 +230,6 @@ def send_question(
     with _lock:
         fresh = not name
         if fresh:
-            picked = picked or settings.job_model(sessions.QUESTION_KIND)
             key = "ask-" + secrets.token_hex(6)
             kind = sessions.QUESTION_KIND
             name = sessions.session_name(key, kind)
