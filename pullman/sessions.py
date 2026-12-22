@@ -79,21 +79,30 @@ class Session:
         return self.kind == "review"
 
 
+def scrolled_border(rows: list[str]) -> int | None:
+    """Returns the row of a scrolled input box's top border, or None when its caret is in view.
+
+    The box's own rows start at column 0. Message rows are indented, whatever they start with.
+    """
+    border = max((i for i, row in enumerate(rows) if SCROLLED_BORDER_RE.match(row)), default=None)
+    if border is None or any(row.startswith(PROMPT_CARETS) for row in rows[border + 1 :]):
+        return None
+    return border
+
+
 def input_line(pane: str) -> str:
     """Returns the input box's text from its last caret row, whitespace collapsed.
 
     Rows a long input wraps onto are included up to the box's bottom border. Without
     a border below, only the caret row is read, so output under it is never taken for input.
     A box scrolled past its caret is read from its first visible row, behind a caret of its own.
-    The box's own rows start at column 0. Message rows are indented, whatever they start with.
     """
     rows = pane.splitlines()
-    scrolled = [i for i, row in enumerate(rows) if SCROLLED_BORDER_RE.match(row)]
     carets = [i for i, row in enumerate(rows) if row.strip().startswith(PROMPT_CARETS)]
-    newest = max((i for i in carets if rows[i].startswith(PROMPT_CARETS)), default=-1)
-    if scrolled and scrolled[-1] > newest:
-        rows = [*rows[: scrolled[-1]], PROMPT_CARET, *rows[scrolled[-1] + 1 :]]
-        carets = [scrolled[-1]]
+    border = scrolled_border(rows)
+    if border is not None:
+        rows = [*rows[:border], PROMPT_CARET, *rows[border + 1 :]]
+        carets = [border]
     if not carets:
         return ""
     below = rows[carets[-1] :]

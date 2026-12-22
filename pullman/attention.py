@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from . import agents
+from . import agents, sessions
 
 # How long a session must wait before it is flagged. Longer than the gap between tool calls.
 IDLE_SECONDS = 60.0
@@ -186,11 +186,14 @@ def _spinning(rows: list[str]) -> bool:
     Only that row is read, since a transcript also prints ellipses. Indented rows, such as a
     right-edge notice or a tool's progress line, are skipped.
     """
-    caret = max((i for i, row in enumerate(rows) if row.strip().startswith(CARET)), default=None)
-    if caret is None:
-        return False
-    # Above the caret is the box's top rule, then whatever the box sits under.
-    above = next((row for row in reversed(rows[: max(caret - 1, 0)]) if not row[:1].isspace()), "")
+    top = sessions.scrolled_border(rows)
+    if top is None:
+        carets = [i for i, row in enumerate(rows) if row.strip().startswith(CARET)]
+        if not carets:
+            return False
+        # The box's top rule is the row above its caret.
+        top = max(carets[-1] - 1, 0)
+    above = next((row for row in reversed(rows[:top]) if not row[:1].isspace()), "")
     return bool(SPINNER.match(above))
 
 
