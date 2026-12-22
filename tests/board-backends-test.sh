@@ -835,6 +835,54 @@ print('wrapped', wrapped.send_prompt('s', path, '/pr '), wrapped.ran == ['/pr ' 
 held = Wrapped()
 held.write('s', '/pr ' + path)
 print('box', repr(sessions.input_line(held.screen('s'))), repr(sessions.input_line(Wrapped().screen('s'))))
+# A box too tall for its frame hides its first rows, the caret's included, and counts them in
+# its top border. Rows after the first are indented.
+class Scrolled(Inline):
+    def screen(self, name):
+        rows = ('❯ ' + self.buf).replace(chr(10), chr(10) + '  ').split(chr(10))
+        hidden = max(0, len(rows) - 3)
+        top = '─── ↑ %d more ' % hidden + '─' * 20 if hidden else '─' * 40
+        return chr(10).join(['❯ an earlier prompt', 'its reply', top, *rows[hidden:], '─' * 40, '  Model: x'])
+answer = chr(10).join(['Answer to your question on #7: How?', 'one', 'two', 'three', 'My answer: Cap time per pass'])
+scrolled = Scrolled()
+print('scrolled', scrolled.send_prompt('s', answer), scrolled.ran == [answer])
+again = Scrolled(swallow_enter=1)
+print('scrolled enter', again.send_prompt('s', answer), again.ran == [answer])
+ruled = answer.replace('three', '────')
+caret = answer + chr(10) + '❯ make test'
+brief = chr(10).join(['Answers to your questions on #7:', '1. yes', '2. no', '3. yes'])
+for label, text in (('rule', ruled), ('caret', caret), ('brief', brief)):
+    box = Scrolled()
+    print('scrolled', label, box.send_prompt('s', text), box.ran == [text])
+listed = 'Try this:' + chr(10) + '❯ make test'
+short = Scrolled()
+print('unscrolled caret', short.send_prompt('s', listed), short.ran == [listed])
+menu = ['─' * 40, '  Pick one', '❯ prompt', '  ❯ 1. Yes', '    2. No']
+print('echo above menu', repr(sessions.input_line(chr(10).join(menu))))
+# Codex draws no border around its box, and indents the rows after the first.
+class Codex(Inline):
+    def screen(self, name):
+        return chr(10).join(['› an earlier prompt', '', '• its reply', '', '› ' + self.buf.replace(chr(10), chr(10) + '  ')])
+codex = Codex()
+print('codex caret', codex.send_prompt('s', listed), codex.ran == [listed])
+spaced = 'Try this:' + chr(10) * 2 + '❯ make test'
+codex = Codex()
+print('codex blank row', codex.send_prompt('s', spaced), codex.ran == [spaced])
+question = ['› prompt', '', '  Pick a colour', '', '  › 1. Red', '    2. Blue', '', '  tab to add notes | enter to submit']
+print('echo above question', repr(sessions.input_line(chr(10).join(question))))
+gone = Scrolled(lands=False)
+gone.paste = lambda name, text: None
+gone.write('s', answer.replace('Cap time per pass', 'Leave it'))
+print('scrolled lost', gone.send_prompt('s', answer), gone.ran)
+gone.buf = brief.replace('3. yes', '3. no')
+print('scrolled brief lost', gone.send_prompt('s', brief), gone.ran)
+split = ['─── ↑ 2 more ───', '  see /Users/someone/drops/1-ab/pas', '  ted.png', '─' * 40]
+class Split(Scrolled):
+    def screen(self, name): return chr(10).join(split) if self.buf else super().screen(name)
+cut = Split()
+path = 'look' + chr(10) + 'see /Users/someone/drops/1-ab/pasted.png'
+print('scrolled split', cut.send_prompt('s', path), cut.ran == [path])
+print('scrolled above', repr(sessions.input_line(chr(10).join([*split, '❯ ', '─' * 40]))))
 " 2>&1)
 expect_line() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 expect_line "whole True True" "a long prompt arrives once, whole, line breaks and all, after its /pr"
@@ -843,6 +891,20 @@ expect_line "lost False [] 1" "a paste that never lands is reported, never submi
 expect_line "enter True" "an Enter that did not take is pressed again, so the prompt still runs once"
 expect_line "inline True True" "a short multi-line paste shown inline is seen to land by its first line, and runs once"
 expect_line "wrapped True True" "a prompt that wraps before a long path is seen to land, and runs once"
+expect_line "scrolled True True" "a prompt whose first line scrolled out of the box is seen to land, and runs once"
+expect_line "scrolled enter True True" "and an Enter that did not take there is pressed again"
+expect_line "scrolled rule True True" "a rule inside the message is not taken for the bottom of the box"
+expect_line "scrolled caret True True" "nor a caret inside it for the caret of the box"
+expect_line "scrolled brief True True" "a message whose visible rows are only a few characters is seen to land, and runs once"
+expect_line "unscrolled caret True True" "nor is one inside a message short enough to show whole"
+expect_line "echo above menu '❯ 1. Yes'" "a menu is read by its own caret, not by the prompt echoed above it"
+expect_line "codex caret True True" "a caret inside a message is not taken for the caret of a Codex box, which has no border"
+expect_line "codex blank row True True" "nor is one that follows a blank line in the message"
+expect_line "echo above question '› 1. Red'" "a Codex question is read by its own caret, not by the prompt echoed above it"
+expect_line "scrolled split True True" "a path the box wrapped mid-word is seen to land, and runs once"
+expect_line "scrolled above '❯'" "a scrolled border above a newer caret is not read as the box"
+expect_line "scrolled lost False []" "a paste that never lands is not mistaken for older text in a scrolled box"
+expect_line "scrolled brief lost False []" "nor for other text of only a few characters there"
 expect_line "box '❯ /pr wtf this didnt work /Users/someone/drops/1-ab/pasted.png' '❯'" "the input box is read across its wrapped rows, and never past its border"
 
 finish

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from . import agents
+from . import agents, sessions
 
 # How long a session must wait before it is flagged. Longer than the gap between tool calls.
 IDLE_SECONDS = 60.0
@@ -39,25 +39,12 @@ CLAUDE_OPTION = re.compile(rf"(?:{CARET} *)?\d+\. ")
 # It draws them while a turn runs too, so its status row above the input row is read as well:
 # the elapsed time and the key that interrupts the turn. The status line under the input row
 # also shows a spinner while a turn runs, even when a streaming reply hides that status row.
-CODEX_CARET = "›"
 CODEX_HINTS = ("? for shortcuts", "← for agents")
 CODEX_WORKING = re.compile(r"\((?:\d+h )?(?:\d+m )?\d+s • .+ to interrupt\)")
 CODEX_SPINNER = re.compile(r"· [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?: ·|\s*$)")
 # How many rows above Codex's input row are read for that status row. Queued prompts are
 # listed between the two.
 CODEX_STATUS_ROWS = 12
-# Codex replaces its input row with a view while it waits on an answer, and the view's caret
-# marks the chosen option. The view's last row is a footer naming it: an approval or a popup, a
-# question or a tool's form, a picker, and the folder-trust screen. Only the start of that row is
-# read. Without the alternate screen the last row can be the status line, which starts with the
-# model name and carries the thread title, the user's own text.
-CODEX_MENU_FOOTERS = (
-    "Press enter to confirm or",
-    "tab to add notes | enter to submit",
-    "enter to submit",
-    "enter select",
-    "enter continue",
-)
 
 # What a screen shows: a prompt at rest, or a choice awaiting an answer. Anything else is work.
 AT_REST = "at rest"
@@ -83,10 +70,11 @@ def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = Fals
         return _reading(screen, agent) == CHOOSING
     if agent != agents.CLAUDE:
         return False
-    rows = [row.strip() for row in screen.splitlines() if row.strip()]
+    rows = [row for row in screen.splitlines() if row.strip()]
     footer = _claude_menu_footer(rows)
     if footer is None:
         return False
+    rows = [row.strip() for row in rows]
     # A transcript can still end in a limit error after another picker opens.
     # Options can wrap. Stop at this menu's first option or a previous footer.
     for i in reversed(range(footer)):
@@ -143,9 +131,12 @@ def _claude_menu_footer(rows: list[str]) -> int | None:
     if bottom is not None:
         return bottom
 
+    # A scrolled box always holds a draft, and the draft can quote a menu.
+    if sessions.scrolled_border(rows) is not None:
+        return None
     # Status lines below the box are user-configurable. Anchor to the last input
     # box instead, and never look above a draft or a wrapped input.
-    caret = max((i for i, row in enumerate(rows) if row.lstrip().startswith(CARET)), default=None)
+    caret = sessions.caret_row(rows, CARET)
     if caret is not None and caret > 1 and not rows[caret - 1].strip().strip("─"):
         if (
             rows[caret].strip() != CARET
@@ -186,11 +177,14 @@ def _spinning(rows: list[str]) -> bool:
     Only that row is read, since a transcript also prints ellipses. Indented rows, such as a
     right-edge notice or a tool's progress line, are skipped.
     """
-    caret = max((i for i, row in enumerate(rows) if row.strip().startswith(CARET)), default=None)
-    if caret is None:
-        return False
-    # Above the caret is the box's top rule, then whatever the box sits under.
-    above = next((row for row in reversed(rows[: max(caret - 1, 0)]) if not row[:1].isspace()), "")
+    top = sessions.scrolled_border(rows)
+    if top is None:
+        caret = sessions.caret_row(rows, CARET)
+        if caret is None:
+            return False
+        # The box's top rule is the row above its caret.
+        top = max(caret - 1, 0)
+    above = next((row for row in reversed(rows[:top]) if not row[:1].isspace()), "")
     return bool(SPINNER.match(above))
 
 
@@ -201,12 +195,13 @@ def _codex_reading(rows: list[str]) -> str | None:
     behind the same caret.
     """
     caret = max(
-        (i for i, row in enumerate(rows) if row.strip().startswith(CODEX_CARET)), default=None
+        (i for i, row in enumerate(rows) if row.strip().startswith(sessions.CODEX_PROMPT_CARET)),
+        default=None,
     )
     if caret is None:
         return None
     below = rows[caret + 1 :]
-    if below and below[-1].lstrip().startswith(CODEX_MENU_FOOTERS):
+    if below and below[-1].lstrip().startswith(sessions.CODEX_MENU_FOOTERS):
         return CHOOSING
     if not any(hint in row for row in below for hint in CODEX_HINTS):
         return None

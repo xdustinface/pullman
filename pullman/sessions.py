@@ -46,9 +46,24 @@ READY_POLL_SECONDS = 0.25
 # The input box's caret, Claude's then Codex's. A typed line still on that row means the
 # submit did not take.
 PROMPT_CARET = "❯"
-PROMPT_CARETS = (PROMPT_CARET, "›")
+CODEX_PROMPT_CARET = "›"
+PROMPT_CARETS = (PROMPT_CARET, CODEX_PROMPT_CARET)
+# Codex replaces its input row with a view while it waits on an answer, and the view's caret
+# marks the chosen option. The view's last row is a footer naming it: an approval or a popup, a
+# question or a tool's form, a picker, and the folder-trust screen. Only the start of that row is
+# read. Without the alternate screen the last row can be the status line, which starts with the
+# model name and carries the thread title, the user's own text.
+CODEX_MENU_FOOTERS = (
+    "Press enter to confirm or",
+    "tab to add notes | enter to submit",
+    "enter to submit",
+    "enter select",
+    "enter continue",
+)
 # The rule drawn above and below the input box.
 BOX_BORDER = "─"
+# The top border of a box too tall for its frame, which hides its first rows and the caret.
+SCROLLED_BORDER_RE = re.compile(r"─+ ↑ \d+ more\b")
 # How long to wait for typed text to appear in the input box, and to leave it again. Generous,
 # because a loaded machine redraws late.
 SETTLE_TIMEOUT = 4.0
@@ -77,18 +92,61 @@ class Session:
         return self.kind == "review"
 
 
+def scrolled_border(rows: list[str]) -> int | None:
+    """Returns the row of a scrolled input box's top border, or None when its caret is in view.
+
+    The box's own rows start at column 0. Message rows are indented, whatever they start with.
+    """
+    border = max((i for i, row in enumerate(rows) if SCROLLED_BORDER_RE.match(row)), default=None)
+    if border is None or any(row.startswith(PROMPT_CARETS) for row in rows[border + 1 :]):
+        return None
+    return border
+
+
+def caret_row(rows: list[str], carets: str | tuple[str, ...] = PROMPT_CARETS) -> int | None:
+    """Returns the row of the input box's caret, or the last caret row when no box is found.
+
+    The box's caret is at column 0, right under its top border. A caret further down the box
+    belongs to the message. An echoed prompt has no border above it, so it is not the box.
+    Codex draws no border, so its box starts at the `›` at column 0 above the indented rows of
+    the message, blank ones included. Under a menu's footer the last caret row is the chosen
+    option, and a `›` at column 0 above it is an echoed prompt.
+    """
+    last = max((i for i, row in enumerate(rows) if row.strip().startswith(carets)), default=None)
+    if last is None:
+        return None
+    for i in range(last, 0, -1):
+        if rows[i].startswith(BOX_BORDER):
+            break
+        if rows[i].startswith(carets) and rows[i - 1].startswith(BOX_BORDER):
+            return i
+    footer = next((row.lstrip() for row in reversed(rows) if row.strip()), "")
+    if CODEX_PROMPT_CARET in carets and not footer.startswith(CODEX_MENU_FOOTERS):
+        for i in range(last, -1, -1):
+            if rows[i].startswith(CODEX_PROMPT_CARET):
+                return i
+            if rows[i].strip() and not rows[i][0].isspace():
+                break
+    return last
+
+
 def input_line(pane: str) -> str:
-    """Returns the input box's text from its last caret row, whitespace collapsed.
+    """Returns the input box's text from its caret row, whitespace collapsed.
 
     Rows a long input wraps onto are included up to the box's bottom border. Without
     a border below, only the caret row is read, so output under it is never taken for input.
+    A box scrolled past its caret is read from its first visible row, behind a caret of its own.
     """
     rows = pane.splitlines()
-    carets = [i for i, row in enumerate(rows) if row.strip().startswith(PROMPT_CARETS)]
-    if not carets:
+    caret = caret_row(rows)
+    border = scrolled_border(rows)
+    if border is not None:
+        rows = [*rows[:border], PROMPT_CARET, *rows[border + 1 :]]
+        caret = border
+    if caret is None:
         return ""
-    below = rows[carets[-1] :]
-    end = next((i for i, row in enumerate(below) if row.strip().startswith(BOX_BORDER)), 1)
+    below = rows[caret:]
+    end = next((i for i, row in enumerate(below) if row.startswith(BOX_BORDER)), 1)
     return " ".join(" ".join(below[:end]).split())
 
 

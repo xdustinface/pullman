@@ -5702,6 +5702,14 @@ LIMITED = """⏺ Agent "Reproduce duplicate computer pairing" failed: Agent term
   Model: Opus 5.5 | Ctx Used: 22.0% | Weekly: 100.0% | ⎇ dev
   ⏵⏵ bypass permissions on (shift+tab to cycle) · ← 6 agents
 """
+# A long draft scrolls the caret out of the box, which leaves only an earlier prompt's in view.
+def scrolled(screen):
+    rule = "─" * 32
+    box = "─── ↑ 2 more " + "─" * 19 + "\n  the next step\n  ❯ make test\n" + rule
+    return "❯ an earlier prompt\n" + screen.replace(rule + "\n❯\n" + rule, box)
+# A draft short enough to show whole, with a caret of its own under the box's.
+def drafted(screen):
+    return screen.replace("\n❯\n", "\n❯ Run this:\n  ❯ ls\n")
 MENU = """  4. Type something.
   5. Chat about this
 Enter to select · ↑/↓ to navigate · Esc to cancel
@@ -5718,6 +5726,14 @@ if ok or why != "it is working":
     raise SystemExit("a session mid-command must refuse a prompt or a replacement as working")
 if not attention.waiting_for_a_human(FINISHED):
     raise SystemExit("a finished turn's summary and transcript must not read as a spinner")
+if "↑ 2 more" not in scrolled(FOREGROUND) or attention.waiting_for_a_human(scrolled(FOREGROUND)):
+    raise SystemExit("a running turn must not read as waiting when a long draft hides the caret")
+if not attention.waiting_for_a_human(scrolled(FINISHED)):
+    raise SystemExit("a finished turn must still read as waiting when a long draft hides the caret")
+if "  ❯ ls" not in drafted(FOREGROUND) or attention.waiting_for_a_human(drafted(FOREGROUND)):
+    raise SystemExit("a running turn must not read as waiting when the draft holds a caret")
+if not attention.waiting_for_a_human(drafted(FINISHED)):
+    raise SystemExit("a finished turn must still read as waiting when the draft holds a caret")
 if not attention.waiting_for_a_human(LIMITED):
     raise SystemExit("a finished message cut short with an ellipsis must not read as a spinner")
 if not attention.waiting_for_a_human(MENU):
