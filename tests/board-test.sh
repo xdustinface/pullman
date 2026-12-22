@@ -4872,6 +4872,87 @@ else
     fail "scope before the scripts load: $OUT"
 fi
 
+# The host answers with a page of its own, or as JSON, when a board cannot be shown.
+OUT=$({
+    echo 'const probe = () => '
+    sed '/^\/\//d' "$PKG/shell/tauri/src/board-ready.js"
+    cat <<'JS'
+;
+const say = (label) => console.log(label, JSON.stringify(probe()));
+const boot = el("boot");
+repoPageReady = () => false;
+say("loading");
+repoPageReady = undefined;
+boot.hidden = true;
+say("older board drawn");
+const byId = document.getElementById;
+document.getElementById = id => (id === "boot" ? null : byId(id));
+let reason = null;
+document.querySelector = () => reason;
+document.readyState = "loading";
+say("arriving");
+document.readyState = "complete";
+reason = { textContent: " the start failed " };
+say("host page");
+reason = null;
+document.body = { textContent: '{"error":"the slow board is not running"}' };
+say("json");
+document.body = { textContent: "" };
+say("empty");
+location.pathname = "/";
+say("elsewhere");
+JS
+} | page_js - --search 'b/slow/' 2>&1)
+if [ "$OUT" = 'loading false
+older board drawn true
+arriving null
+host page "the start failed"
+json "the slow board is not running"
+empty "the board page is empty"
+elsewhere null' ]; then
+    pass "the desktop app reads why the host could not show a board, and waits for one still arriving"
+else
+    fail "board readiness: $OUT"
+fi
+
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+setInterval = () => 0;
+readBoards = readAccounts = readMachine = () => {};
+const timers = [], failed = new Set();
+setTimeout = (fn, ms) => { timers.push([fn, ms]); return timers.length; };
+clearTimeout = () => {};
+window.stop = () => {};
+window.navigation = { addEventListener: (_type, fn) => failed.add(fn), removeEventListener: (_type, fn) => failed.delete(fn) };
+toast = text => console.log(text);
+startSysbar();
+HOST_BOARDS = [{ name: "fast", running: true }];
+const exits = {
+  back: () => windowListeners.pageshow.forEach(fn => fn({ persisted: true })),
+  failed: () => failed.forEach(fn => fn()),
+  timeout: () => timers.find(([, ms]) => ms === POLL_TIMEOUT_MS)[0](),
+};
+(async () => {
+  for (const [how, leave] of Object.entries(exits)) {
+    timers.length = 0;
+    location = { hash: "", href: "" };
+    await openRepo("fast");
+    timers.find(([, ms]) => ms === 150)[0]();
+    const covered = !el("switching").hidden;
+    leave();
+    console.log(how, covered, el("switching").hidden, REPO_NAVIGATION === null, failed.size);
+  }
+})();
+JS
+)
+if [ "$OUT" = 'back true true true 0
+failed true true true 0
+fast took too long to open
+timeout true true true 0' ]; then
+    pass "going back, a failed navigation and a timeout each end the browser's wait"
+else
+    fail "ways out of the browser's wait: $OUT"
+fi
+
 # The current tab, clicked before, during and after a pick, on a page of each age.
 current_tab_calls() {
     {

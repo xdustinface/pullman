@@ -2807,6 +2807,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "pullman-host",
+ "serde_json",
  "signal-hook",
  "tauri",
  "tauri-build",

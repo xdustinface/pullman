@@ -144,19 +144,17 @@ pub(crate) fn pop_out(
 
 /// Wait for the board to draw, not just for the HTML to load. A page from an older
 /// board can still signal its first render by hiding the launch screen. Bound the
-/// wait so an error page or a slow board can show its own message and controls.
-fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
-    // null before the document arrives, false while its own launch screen is up.
-    const READY: &str = "document.getElementById('boot') && (typeof repoPageReady === 'function'
-        ? repoPageReady() : document.getElementById('boot').hidden)";
+/// wait so a slow board can show its own message and controls. A page the host answers
+/// with an error has no tabs to leave it by, so its reason is returned instead.
+fn wait_for_board(page: Webview, selection: usize, name: &str) -> Result<(), String> {
     let until = Instant::now() + BOARD_WAIT;
     let mut loaded = false;
     while Instant::now() < until {
-        if !page.state::<Pages>().current(selection) {
+        if !page.state::<Pages>().wanted(selection, name) {
             return Ok(());
         }
         let (tx, rx) = mpsc::channel();
-        page.eval_with_callback(READY, move |value| {
+        page.eval_with_callback(include_str!("board-ready.js"), move |value| {
             let _ = tx.send(value);
         })
         .map_err(|e| e.to_string())?;
@@ -166,7 +164,12 @@ fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
         {
             Ok("true") => return Ok(()),
             Ok("false") => loaded = true,
-            _ => (),
+            Ok(answer) => {
+                if let Ok(why) = serde_json::from_str::<String>(answer) {
+                    return Err(why);
+                }
+            }
+            Err(_) => (),
         }
         std::thread::sleep(BOARD_POLL);
     }
@@ -233,6 +236,12 @@ impl Switches {
         true
     }
 
+    /// Whether the load of `name` for `selection` may still be shown. A newer pick of the
+    /// same repo keeps it, and then opens its own view on the loaded page.
+    fn wanted(&self, selection: usize, name: &str) -> bool {
+        self.selection == selection || self.target.as_deref() == Some(name)
+    }
+
     /// Whether `name` may open in its own window, which a stale `selection` may not.
     fn pop_out(&mut self, name: &str, selection: Option<usize>, keep_pick: bool) -> bool {
         if selection.is_some_and(|id| !self.claim(id, name)) {
@@ -260,6 +269,10 @@ impl Drop for Switch<'_> {
 impl Pages {
     fn current(&self, selection: usize) -> bool {
         self.switches.lock().unwrap().selection == selection
+    }
+
+    fn wanted(&self, selection: usize, name: &str) -> bool {
+        self.switches.lock().unwrap().wanted(selection, name)
     }
 
     async fn admit(&self, name: &str, selection: Option<usize>) -> Option<(Switch<'_>, usize)> {
@@ -342,8 +355,9 @@ pub(crate) async fn show_repo(
     };
     if fresh {
         let loading = page.clone();
+        let repo = name.clone();
         let result =
-            tauri::async_runtime::spawn_blocking(move || wait_for_board(loading, selection))
+            tauri::async_runtime::spawn_blocking(move || wait_for_board(loading, selection, &repo))
                 .await
                 .map_err(|e| e.to_string())
                 .and_then(|result| result);
@@ -362,7 +376,7 @@ pub(crate) async fn show_repo(
     let (tx, mut rx) = tauri::async_runtime::channel(1);
     let target = page.clone();
     let result = window.run_on_main_thread(move || {
-        let _ = tx.try_send(commit_switch(target, selection, &hash, fresh));
+        let _ = tx.try_send(commit_switch(target, selection, &name, &hash, fresh));
     });
     let result = match result {
         Ok(()) => rx
@@ -396,11 +410,17 @@ async fn discard(page: &Webview) {
     }
 }
 
-/// Returns false when another window picked a repo while this one loaded.
-fn commit_switch(page: Webview, selection: usize, hash: &str, fresh: bool) -> Result<bool, String> {
+/// Returns false when another repo was picked while this one loaded.
+fn commit_switch(
+    page: Webview,
+    selection: usize,
+    name: &str,
+    hash: &str,
+    fresh: bool,
+) -> Result<bool, String> {
     let window = page.window();
     let state = page.state::<Pages>();
-    if !state.current(selection) {
+    if !state.wanted(selection, name) {
         return Ok(false);
     }
     // The initial URL is only a hint. The visible board can change scope
@@ -711,6 +731,22 @@ read -r code
         switches.select(None);
         assert!(!switches.claim(main, "b"));
         assert!(validate_view("a", &"x".repeat(1025)).is_err());
+    }
+
+    #[test]
+    fn a_repeat_pick_keeps_the_load_already_running() {
+        let mut switches = Switches::default();
+        let first = switches.select(Some("a".into()));
+        assert!(switches.claim(first, "a"));
+        let again = switches.select(Some("a".into()));
+        assert!(switches.wanted(first, "a"));
+        assert!(switches.claim(again, "a"));
+        switches.select(Some("b".into()));
+        assert!(!switches.wanted(first, "a"));
+        assert!(!switches.wanted(again, "a"));
+        let back = switches.select(Some("a".into()));
+        switches.cancel_target("a", Some(back));
+        assert!(!switches.wanted(back, "a"));
     }
 
     #[test]
