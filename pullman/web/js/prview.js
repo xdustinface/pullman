@@ -445,8 +445,12 @@ function wfDisplay(number) {
     const named = cv.trunk_red_claims || [];
     const held = heldTrunkRedClaims(named);
     const trunk = trunkRedName();
-    if (held && !held.length)
-      return { tone: "idle", label: `${trunk} is fixed, converge restarts shortly`, ticks, rank: 3 };
+    if (held && !held.length) {
+      const sweep = ((panel("trunk_red").data || {}).supervisor || {}).cards || {};
+      const refused = (sweep.refused || {})[String(number)];
+      return { tone: "idle", label: refused ? `${trunk} is fixed, but converge could not restart: ${refused}`
+        : `${trunk} is fixed, converge restarts shortly`, ticks, rank: 3 };
+    }
     const claims = (held || named).join(", ");
     return { tone: "idle", label: `waiting on ${trunk}${claims ? ` (${claims})` : ""}, restarts once it is fixed`,
       ticks, rank: 3 };

@@ -365,6 +365,18 @@ run("once every named claim is fixed it reads as restarting, not waiting",
   { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
                 trunk_red_claims: ["ios-a", "hooks-ktlint"] } },
   "dev is fixed, converge restarts shortly");
+
+for (const [pr, label] of [
+  ["1", "dev is fixed, but converge could not restart: #1's converge session is busy"],
+  ["2", "dev is fixed, converge restarts shortly"],
+]) {
+  TRUNKRED = trunkRedOpen([]);
+  TRUNKRED.data.supervisor = { cards: { refused: { [pr]: `#${pr}'s converge session is busy` } } };
+  run(`a restart the board refused on #${pr} is told on its own card only`,
+    { converge: { stage: "converge", running: false, stop: "base-broken", stale: false,
+                  trunk_red_claims: ["ios-a"] } },
+    label);
+}
 TRUNKRED = { present: false };
 
 console.log(fails ? "\n" + fails + " failed" : "\nall workflow-strip checks passed");
