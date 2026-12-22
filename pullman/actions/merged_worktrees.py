@@ -182,8 +182,10 @@ def for_reply(
             try:
                 run(add, timeout=600)
             except CommandFailed:
-                # Git cleaned up itself, and the path may belong to someone else.
-                raise
+                # A failing `post-checkout` hook leaves a complete worktree. Git cleans up after
+                # any other failure, and the path may then belong to someone else.
+                if not _checked_out(home, path, oid):
+                    raise
             except RuntimeError:
                 # A timeout kills git, which leaves a partial and locked worktree.
                 with contextlib.suppress(RuntimeError):
@@ -201,6 +203,15 @@ def for_reply(
             return path
     except (OSError, RuntimeError) as exc:
         raise ActionError(f"Could not restore #{number}'s worktree at {path}. {exc}", 409) from exc
+
+
+def _checked_out(home: Path, path: Path, oid: str) -> bool:
+    """Whether `path` is a worktree with `oid` checked out and no branch."""
+    # A folder deleted by hand can still be registered at the same commit.
+    if not (path / ".git").is_file():
+        return False
+    tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), {})
+    return bool(tree.get("detached")) and tree.get("head") == oid
 
 
 def _remove_unchanged(home: Path, path: Path, oid: str, private: Path | None = None) -> bool:

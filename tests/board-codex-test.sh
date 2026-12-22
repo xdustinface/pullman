@@ -518,6 +518,19 @@ assert not old.exists(), "a timed out checkout stays behind"
 send()
 assert git(old, "rev-parse", "HEAD") == merged
 remove()
+hook = tree / ".git/hooks/post-checkout"
+hook.parent.mkdir(exist_ok=True)
+hook.write_text("#!/bin/sh\nexit 1\n")
+hook.chmod(0o755)
+before = len(sent)
+send()
+assert len(sent) == before + 1, "a failing post-checkout hook keeps the reply unsent"
+assert git(old, "rev-parse", "HEAD") == merged
+marker = pathlib.Path(git(old, "rev-parse", "--absolute-git-dir")) / "pullman-merged-42"
+assert marker.read_text() == merged
+hook.unlink()
+remove()
+assert not old.exists()
 with patch.object(pathlib.Path, "write_text", side_effect=OSError("marker failed")) as write:
     refused()
     write.assert_called_once_with(merged, "ascii")
