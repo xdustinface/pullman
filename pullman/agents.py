@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -202,11 +203,16 @@ def codex_default_efforts() -> dict[str, object]:
     """Returns the level Codex runs each model at by itself, unchecked, by model value.
 
     The one its config names, else the model's own. `codex` stands for Codex's default model.
+    Empty when a profile is selected.
     """
     return _cached("codex_default_efforts", _read_codex_default_efforts)
 
 
 def _read_codex_default_efforts() -> dict[str, object]:
+    # A profile can set a level of its own, which one sent by the board would replace.
+    words = shlex.split(command(CODEX))
+    if _codex_config().get("profile") or any(w.startswith(("-p", "--profile")) for w in words):
+        return {}
     named = codex_default_effort()
     found = {
         CODEX_PREFIX + model["slug"]: named or model.get("default_reasoning_level")

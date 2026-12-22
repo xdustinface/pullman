@@ -98,6 +98,15 @@ for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", "")
     same(efforts.defaults(), {name: value for name, value in named.items() if name != lost}, path + " with " + text)
     same(level(), [None if lost == "" else "high", None if lost == "codex" else "high", "max", "high"], "launched with " + text)
     own.unlink()
+own = agents.CODEX_HOME / "config.toml"
+kept = own.read_text()
+for text, command in (("profile = \"deep\"\n" + kept, "python3"), (kept, "python3 -p deep"), (kept, "python3 --profile deep"), (kept, "python3 --profile=deep")):
+    own.write_text(text)
+    agents.adopt("python3", command)
+    same([efforts.defaults(), launching._chosen_effort(None, "codex")], [claude, None], "a Codex profile with " + repr((text, command)))
+own.write_text(kept)
+agents.adopt("python3", "python3")
+same(efforts.defaults(), named, "without a profile")
 answered = todos.state_dir() / efforts.CLAUDE_FILE
 answered.write_text(json.dumps({k: v for k, v in json.loads(answered.read_text()).items() if k != "defaults"}))
 same([efforts.claude_source(), efforts.offered()["opus"]], [None, CLAUDE["opus"]], "an answer kept without them is asked for again")
