@@ -151,6 +151,13 @@ class Controller:
     def save(self):
         write_json(self.path, self.saved)
 
+    def keep_queues(self, queues):
+        """Saves which countdowns restart on resume, without those cancelled meanwhile."""
+        queues = sorted(set(queues) - self.server.autosend.cancelled())
+        if queues != self.saved["queues"]:
+            self.saved["queues"] = queues
+            self.save()
+
     def tick(self):
         held = requested(self.root)
         if not held and self.phase == "running":
@@ -173,13 +180,8 @@ class Controller:
         if self.saved.get("master") != master or not self.path.exists():
             self.saved["master"] = master
             self.save()
-        autosend = self.server.autosend
-        queues = set(self.saved["queues"]).union(autosend.suspend())
-        # Read after `suspend`, so a countdown cancelled in between is dropped too.
-        queues = sorted(queues - autosend.cancelled())
-        if queues != self.saved["queues"]:
-            self.saved["queues"] = queues
-            self.save()
+        # Suspended first, so a countdown cancelled in between is dropped too.
+        self.keep_queues(self.server.autosend.suspend().union(self.saved["queues"]))
         pending = []
         # Read `active` first, since a move is claimed inside an admitted request.
         draining = bool(self.active or account_moves.in_progress())
@@ -286,6 +288,7 @@ class Controller:
             error = self.sent.get(name)
             pending.append(f"{name}: {error}" if error else name)
         self.detail = ", ".join(pending)
+        self.keep_queues(self.saved["queues"])
         if pending or requested(self.root):
             return
         self.server.board.forget_snapshot()

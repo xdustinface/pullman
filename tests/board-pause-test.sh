@@ -42,7 +42,7 @@ def make(name, agents):
     server.board.cfg.state_dir = root
     server.board.cache.busy.return_value = False
     server.drivers = drivers
-    server.autosend.suspend.return_value = []
+    server.autosend.suspend.return_value = set()
     server.autosend.cancelled.return_value = set()
     server.autosend.sending.return_value = False
     return pause.Controller(server)
@@ -195,6 +195,23 @@ with patch.object(pause.backends, "current") as engine:
             auto.heard(agent_name,completed)
             assert auto.due("pr-9")
             auto.cancel("pr-9")
+        # One cancelled while a session still resumes stays cancelled after a board restart.
+        slow = Agent()
+        queued = make("queued-restart",{"agent":slow})
+        auto = queued.server.autosend = BacklogAutosend(queued.server.drivers,delay=60)
+        auto.heard(agent_name,completed)
+        queued.set("repo",True)
+        queued.tick()
+        slow.status, slow.end = "idle", "interrupted"
+        queued.tick()
+        queued.set("repo",False)
+        queued.tick()
+        assert queued.report()["phase"] == "resuming" and queued.saved["queues"] == ["pr-9"]
+        auto.heard(agent_name,turn[0])
+        queued.tick()
+        restarted = make("queued-restart",{"agent":slow})
+        restarted.tick()
+        assert restarted.report()["phase"] == "resuming" and restarted.saved["queues"] == []
     one.set("repo",True)
     one.tick()
     a.status, a.end = "idle", "interrupted"
