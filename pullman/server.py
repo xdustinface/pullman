@@ -18,6 +18,7 @@ import contextlib
 import errno
 import hashlib
 import hmac
+import io
 import json
 import re
 import secrets
@@ -31,7 +32,7 @@ from functools import partial
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import ClassVar
+from typing import BinaryIO, ClassVar
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import (
@@ -196,6 +197,7 @@ PREVIEW_TYPES = {
     ".webm": "video/webm",
     ".pdf": "application/pdf",
 }
+SEND_CHUNK = 256 * 1024
 # Keeps a file opened by its address from running script or loading anything. Chrome does not
 # draw a PDF under it, so a PDF, which its viewer isolates, is only kept out of other sites.
 FILE_POLICY = (
@@ -246,6 +248,33 @@ def byte_range(header: str | None, size: int) -> tuple[int, int] | None:
     if last and int(last) < int(first):
         return None
     return int(first), min(size, int(last) + 1) if last else size
+
+
+def artifact_files(query: dict) -> list[dict]:
+    """Returns the files shared in the pull requests and work cards `query` names."""
+    prs = dict.fromkeys(pr_number(n) for n in query.get("pr", []))
+    work = set(query.get("work", []))
+    saved = session_outputs.pr_kinds() if prs else {}
+    sources = [
+        ("pr", number, dict.fromkeys((*RESUMABLE_KINDS, *saved.get(number, ())))) for number in prs
+    ]
+    if work:
+        sources.extend(
+            ("work", card["id"], (sessions.WORK_KIND,))
+            for card in todos.load()
+            if card["id"] in work and card.get("session")
+        )
+    files = []
+    for source, key, kinds in sources:
+        for kind in kinds:
+            name = sessions.session_name(key, kind)
+            files.extend({source: key, "kind": kind, **f} for f in session_outputs.outputs(name))
+            cid = workflow.claude_id(key, kind)
+            if cid:
+                files.extend(
+                    {source: key, "path": path, "role": role} for path, role in artifacts.read(cid)
+                )
+    return files
 
 
 def page_version() -> str:
@@ -562,12 +591,8 @@ class BoardHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         """Logs nothing, since every poll would be logged."""
 
-    def _send(
-        self,
-        status: int,
-        body: bytes | memoryview,
-        content_type: str,
-        extra: dict | None = None,
+    def _send_head(
+        self, status: int, length: int, content_type: str, extra: dict | None = None
     ) -> None:
         # Before the reply, because the page polls as soon as it has one. Keys typed into a
         # terminal change nothing a snapshot shows.
@@ -575,7 +600,7 @@ class BoardHandler(BaseHTTPRequestHandler):
             self.server.forget_snapshot()
         self.send_response(status)
         self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(length))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         if self.close_connection:
@@ -583,8 +608,49 @@ class BoardHandler(BaseHTTPRequestHandler):
         for key, value in {"Cache-Control": "no-store", **(extra or {})}.items():
             self.send_header(key, value)
         self.end_headers()
+
+    def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None) -> None:
+        self._send_head(status, len(body), content_type, extra)
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def _send_file(
+        self, source: BinaryIO, size: int, content_type: str, extra: dict | None = None
+    ) -> None:
+        """Sends the `size` bytes of `source`, whole or the range asked for, a chunk at a time."""
+        pdf = content_type == PREVIEW_TYPES[".pdf"]
+        headers = {
+            "Content-Security-Policy": PDF_POLICY if pdf else FILE_POLICY,
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "Accept-Ranges": "bytes",
+            **(extra or {}),
+        }
+        status, start, end = HTTPStatus.OK, 0, size
+        span = byte_range(self.headers.get("Range"), size)
+        if span is not None:
+            start, end = span
+            if start >= end:
+                status, end = HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE, start
+                headers["Content-Range"] = f"bytes */{size}"
+            else:
+                status = HTTPStatus.PARTIAL_CONTENT
+                headers["Content-Range"] = f"bytes {start}-{end - 1}/{size}"
+        try:
+            self._send_head(status, end - start, content_type, headers)
+            if self.command == "HEAD":
+                return
+            source.seek(start)
+            while start < end:
+                chunk = source.read(min(SEND_CHUNK, end - start))
+                if not chunk:
+                    # The file shrank, so the promised length cannot be met.
+                    self.close_connection = True
+                    return
+                self.wfile.write(chunk)
+                start += len(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            # A video player drops a request it no longer needs, as when the reader seeks.
+            self.close_connection = True
 
     def _json(self, status: int, payload: dict, extra: dict | None = None) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -1566,33 +1632,7 @@ in <code>{path}</code>.</p></main>
 
     def _artifacts(self, query: dict) -> None:
         """Read shared file names for the visible PRs and work cards, never arbitrary paths."""
-        prs = dict.fromkeys(pr_number(n) for n in query.get("pr", []))
-        work = set(query.get("work", []))
-        saved = session_outputs.pr_kinds() if prs else {}
-        sources = [
-            ("pr", number, dict.fromkeys((*RESUMABLE_KINDS, *saved.get(number, ()))))
-            for number in prs
-        ]
-        if work:
-            sources.extend(
-                ("work", card["id"], (sessions.WORK_KIND,))
-                for card in todos.load()
-                if card["id"] in work and card.get("session")
-            )
-        files = []
-        for source, key, kinds in sources:
-            for kind in kinds:
-                name = sessions.session_name(key, kind)
-                files.extend(
-                    {source: key, "kind": kind, **f} for f in session_outputs.outputs(name)
-                )
-                cid = workflow.claude_id(key, kind)
-                if cid:
-                    files.extend(
-                        {source: key, "path": path, "role": role}
-                        for path, role in artifacts.read(cid)
-                    )
-        self._json(HTTPStatus.OK, {"files": files})
+        self._json(HTTPStatus.OK, {"files": artifact_files(query)})
 
     def _review(self, query: dict) -> None:
         """Returns a pull request's saved review, which outlives its session."""
@@ -1790,29 +1830,9 @@ in <code>{path}</code>.</p></main>
             ) from exc
         if data is None:
             raise ActionError(f"#{number} has no such file to show", status=HTTPStatus.NOT_FOUND)
-        pdf = content_type == PREVIEW_TYPES[".pdf"]
-        headers = {
-            # A blob id names its contents, so they never change.
-            "Cache-Control": "private, max-age=604800, immutable",
-            "Content-Security-Policy": PDF_POLICY if pdf else FILE_POLICY,
-            "Cross-Origin-Resource-Policy": "same-origin",
-            "Accept-Ranges": "bytes",
-        }
-        status, part = HTTPStatus.OK, data
-        span = byte_range(self.headers.get("Range"), len(data))
-        if span is not None:
-            start, end = span
-            if start >= end:
-                status, part = HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE, b""
-                headers["Content-Range"] = f"bytes */{len(data)}"
-            else:
-                status, part = HTTPStatus.PARTIAL_CONTENT, memoryview(data)[start:end]
-                headers["Content-Range"] = f"bytes {start}-{end - 1}/{len(data)}"
-        try:
-            self._send(status, part, content_type, headers)
-        except (BrokenPipeError, ConnectionResetError):
-            # A video player drops a request it no longer needs, as when the reader seeks.
-            self.close_connection = True
+        # A blob id names its contents, so they never change.
+        cache = {"Cache-Control": "private, max-age=604800, immutable"}
+        self._send_file(io.BytesIO(data), len(data), content_type, cache)
 
     def _pr_commits(self, query: dict) -> None:
         """Returns a pull request's recent commits from local git, uncached."""
