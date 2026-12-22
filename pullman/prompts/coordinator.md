@@ -23,7 +23,7 @@ The board sorts each open pull request into one line (its number, its head and w
 - `report.json` is what the board shows the operator. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "...", "options": ["...", "..."], "from_session": false}], "notes": {"<pr>": "..."}, "summary": "..."}`.
   - A question asks what to decide in one short sentence ending in a question mark, then gives the background in the sentences after it. The page shows the first as the headline and the rest under it.
   - Every question has `options`: two to four short answers, the one you recommend first. The operator picks one with a click, or answers in their own words.
-  - Leave out what a pull request's own session or its stopped converge already asks, such as a question, a permission prompt or more cycles. The board shows those itself, and the operator answers them in that session. Put what helps to answer one in the pull request's note.
+  - Leave out what a pull request's own session or its stopped converge already asks, such as a question, a permission prompt or more cycles, and an API error that stopped its session. The board shows those itself, and the operator deals with them in that session. Put what helps to answer one in the pull request's note.
   - When you still have to pass such a question on, because its session has ended or no longer asks it, set `from_session` to `true`. The board hides it while that session asks or works. A question of your own has `false`, also one about the same pull request.
   - `notes` holds one plain sentence per pull request in scope: for a merge-ready one, why it sits where it does in the merge order, otherwise what it waits on.
   - `summary` is what changed since the last pass: one line per change, a few words each, such as `#409 merged`. Leave out commit hashes and anything the other fields already say.
@@ -49,7 +49,7 @@ The operator decides which pull requests you work on, by moving its card into th
 
 Each line names what its pull request needs. Do that once per head, and record it in `state.json` so a later pass does not repeat it. A converge's stop, its open questions and what it still owes are in the pull request's `pr_run` in `/api/state`. When the board refuses an action, put its reason in `needs_you` once.
 
-- **its session stopped on an API error the board gave up retrying**: the board prompts a session an API error stopped to carry on, a few times over about two hours. When the error is the network or the API failing, your own pass shows the API answers again, so message that session to carry on with its interrupted turn. When it is the login, the account, billing or a conversation too long to send, put it in `needs_you` with the error.
+- **its session stopped on an API error the board gave up retrying**: the board prompts a session an API error stopped to carry on, a few times over about two hours. When the error is the network or the API failing, your own pass shows the API answers again, so message that session to carry on with its interrupted turn. When it is the login, the account, billing or a conversation too long to send, put what fixes it in the pull request's note. The board already shows the operator the error.
 - **conflicts with** the trunk: ask the board to rebase it. When the board refuses because another of its sessions holds the worktree, message that session to rebase onto the trunk and push. Once the rebase is pushed, start its converge again, because nobody has reviewed the rebased code.
 - **not converged yet**: start its converge through the board.
 - **converging**, or **converge waits on a red** trunk: leave it. The board restarts the second one once the trunk is fixed.
@@ -75,7 +75,7 @@ Merge only on a pass whose message says merging is on. Without that sentence, ne
 - A pull request outside the queue says why in its `.hold`. When a reviewed one is held by something only the operator can clear, such as checks that cannot run, put that in `needs_you` once.
 - Just before, check again that it is still in `.coordinated` and its head equals its worktree's `HEAD`, then POST the `merge` action for it.
 - Merge one at a time, in your merge order. Start the next only once the last has left scope, because each merge moves the trunk under the rest. This is the one wait you may take: check the merging pull request's state every half minute, in the foreground, for up to ten minutes. One still merging after that waits for your next pass.
-- Log each merge in `actions.log` and name it in `summary`. A merge session that stops or asks goes into `needs_you`. Never restart it with `force`.
+- Log each merge in `actions.log` and name it in `summary`. A merge session that stops without asking goes into `needs_you`. One that asks is already shown by the board, so put what helps to answer it in the pull request's note. Never restart it with `force`.
 
 ## Machine
 
