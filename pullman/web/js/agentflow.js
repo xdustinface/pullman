@@ -326,7 +326,7 @@ function flowAct(act, data, v) {
     v.stopping = data.sure ? null : data.item;
   } else if (act === "flowkeep") v.stopping = null;
   else if (act === "flowagain") {
-    agentSubmit(v.agent !== "claude" ? "Resume the stopped Converge after checking for conflicts. End your turn with PULLMAN_CONVERGE {}." : `Resume the workflow run \`${data.run}\` from where it stopped, with the same script and arguments.`);
+    agentSubmit(v.agent !== "claude" ? "Resume the stopped Converge after checking for conflicts. End your turn with this exact line:\nPULLMAN_CONVERGE {}" : `Resume the workflow run \`${data.run}\` from where it stopped, with the same script and arguments.`);
     return true;
   } else if (act === "flowpast") {
     for (const key of [FLOW_HISTORY, `${data.run}:run`]) {
