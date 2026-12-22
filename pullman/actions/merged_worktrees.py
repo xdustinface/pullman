@@ -54,6 +54,10 @@ def _check_existing(board, number: str, path: Path, tree: dict) -> None:
         return
     if (_private_dir(path) / f"pullman-merged-{number}").is_file():
         return
+    # A checkout moved after the merge still has the PR's head in its own HEAD log.
+    # Git deletes that log with the worktree, so a replacement does not match.
+    if head and head in run(["git", "-C", str(path), "log", "-g", "--format=%H", "HEAD"]).split():
+        return
     if not state:
         raise ActionError(f"Could not verify #{number}'s worktree at {path}", 409)
     raise ActionError(f"Another worktree now occupies {path}", 409)

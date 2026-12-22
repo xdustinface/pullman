@@ -467,6 +467,13 @@ send()
 assert git(old, "rev-parse", "HEAD") == local
 git(old, "switch", "-qc", "pr-42")
 send()
+git(old, "switch", "-q", "--detach", merged)
+send()
+git(tree, "worktree", "remove", str(old))
+git(tree, "worktree", "add", "--detach", "--quiet", str(old), merged)
+refused()
+git(old, "switch", "-q", "pr-42")
+send()
 remove()
 assert old.is_dir()
 pull["fork"] = False
