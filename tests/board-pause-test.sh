@@ -318,7 +318,11 @@ try:
     with patch.dict(server.BoardHandler.POST_ROUTES, {"/api/restart":stream}):
         assert call("restart",{}) == {"active":0}
     assert call("state")["project"]["name"] == "test"
-    assert call("state")["pause"]["phase"] == "paused"
+    held = call("state")
+    assert held["pause"]["phase"] == "paused"
+    with patch.object(httpd,"last_state",{**httpd.last_state,"now":5.0}):
+        later = call("state")
+    assert abs(later["now"] - time.time()) < 60 and later["panels"] == held["panels"]
     name = sessions.session_name(2)
     session = sessions.Session(name=name,pr="2",kind="main",touched=0)
     with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \

@@ -876,7 +876,7 @@ in <code>{path}</code>.</p></main>
         state["page_version"] = page_version()
         # Outside the cached panel, so each step of a sign-in shows on the next poll.
         state["account_sign_in"] = board.accounts and board.accounts.sign_ins.shown()
-        volatile = state.pop("now")
+        del state["now"]
         ignored = (query.get("ignore") or [""])[0].split(",")
         panels = {name: p for name, p in state["panels"].items() if name not in ignored}
         covered = {**state, "panels": panels}
@@ -884,7 +884,8 @@ in <code>{path}</code>.</p></main>
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
         # Added after the ETag is computed, so the ETag does not cover it.
         state["content_version"] = content_version(covered)
-        state["now"] = volatile
+        # The page's clock runs from it, and a paused board serves an old snapshot.
+        state["now"] = time.time()
         if self.headers.get("If-None-Match") == etag:
             self.send_response(HTTPStatus.NOT_MODIFIED)
             self.send_header("ETag", etag)
