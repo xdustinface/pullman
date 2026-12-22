@@ -552,6 +552,25 @@ for held in (contextlib.nullcontext(), driver._sending):
             raise SystemExit("took a prompt while a turn ran or started")
         except AgentError:
             driver.turn = None
+import threading
+steered, starting = [], threading.Event()
+def slowly(method, params, on_result=None, **kwargs):
+    if method == "turn/steer":
+        steered.append(params["expectedTurnId"])
+        return {}
+    starting.set()
+    time.sleep(0.2)
+    on_result({"result": {"turn": {"id": "new"}}})
+    return {"turn": {"id": "new"}}
+driver._request = slowly
+first = threading.Thread(target=driver.send, args=("hello",))
+first.start()
+starting.wait(5)
+driver.steer("and this")
+first.join(5)
+if steered != ["new"]:
+    raise SystemExit("steered into " + repr(steered))
+driver.turn = None
 row = {"processId": "7", "itemId": "build", "command": "x" * 5000}
 for page in ({}, {"data": None}, {"data": 2}, {"data": ["bad"]}, {"data": [{}]},
              {"data": [row, row]}, {"data": [], "nextCursor": 1}, {"data": [row] * (codex_driver.TASK_LIMIT + 1)}):
@@ -2062,7 +2081,17 @@ def busy():
         return False
     except AgentError:
         return True
+def steers():
+    try:
+        session.steer("and this")
+        return True
+    except AgentError:
+        return False
+if steers():
+    raise SystemExit("steered with no turn running or starting")
 first = session.send("first")["message"]
+if not steers():
+    raise SystemExit("lost a message sent before the turn started")
 begin("background")
 state(first, "queued")
 result()

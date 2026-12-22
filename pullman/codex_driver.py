@@ -786,6 +786,9 @@ class CodexDriver(Emitter):
         return {"turn": turn["id"]}
 
     def steer(self, text: str) -> None:
+        # A turn still starting has no id yet, so wait for Codex to name it.
+        if not self.turn and self._sending.acquire(timeout=self.timeout):
+            self._sending.release()
         self.adopt_turn()
         if not self.turn:
             raise WrongTurn("no turn is running to steer")

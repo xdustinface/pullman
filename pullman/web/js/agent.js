@@ -1576,12 +1576,13 @@ function agentDrafts() {
 /* Keeps what the open view's composer holds as its session's draft, or drops the draft
    once the composer is empty. */
 function agentKeepDraft() {
-  const v = AGENT_VIEW;
-  if (!v) return;
+  if (AGENT_VIEW) agentSaveDraft(AGENT_VIEW.session, el("agv-in").value);
+}
+
+function agentSaveDraft(session, text) {
   const drafts = agentDrafts();
-  delete drafts[v.session];
-  const text = el("agv-in").value;
-  if (text.trim()) drafts[v.session] = text;
+  delete drafts[session];
+  if (text.trim()) drafts[session] = text;
   // The latest draft goes last, so the sessions dropped first are the longest untouched.
   const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
   try { localStorage.setItem(AGENT_DRAFT_KEY, JSON.stringify(kept)); } catch (e) {}
@@ -2465,6 +2466,19 @@ async function agentCommand(command) {
   return false;
 }
 
+/* Sends the reader's message. The words of a refused one go back ahead of what was typed since. */
+async function agentDeliver(v, command) {
+  if (await agentCommand(command) !== false) return;
+  const here = AGENT_VIEW === v;
+  const typed = here ? el("agv-in").value : agentDrafts()[v.session] || "";
+  const text = typed.trim() ? `${command.text}\n\n${typed}` : command.text;
+  agentSaveDraft(v.session, text);
+  if (!here) return;
+  el("agv-in").value = text;
+  agentRenderSkills();
+  agentFitComposer();
+}
+
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
    the running turn. Claude takes a steered message between two steps, so it waits in
    the composer until then. */
@@ -2473,17 +2487,14 @@ function agentSubmit(text) {
   text = String(text || "").trim();
   if (!v || !text) return;
   if (v.rest) { restStart(v, text); return; }
-  if (AGENT_BUSY.has(v.m.state)) {
+  // A message sent before the first one's turn starts joins that turn.
+  if (AGENT_BUSY.has(v.m.state) || v.sent) {
     if (v.agent !== "codex") v.queued.push(text);
-    agentCommand({ command: "steer", text });
+    agentDeliver(v, { command: "steer", text });
   } else {
-    // A later message sent before the first one's turn starts would take that turn, so the
-    // first one keeps standing in until its echo or turn end.
-    if (!v.sent) {
-      v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
-      v.m = agentFold(v.events, v.sent);
-    }
-    agentCommand({ command: "send", text });
+    v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
+    v.m = agentFold(v.events, v.sent);
+    agentDeliver(v, { command: "send", text });
   }
   agentRender();
 }
@@ -2610,8 +2621,8 @@ function agentAct(act, data = {}) {
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
-    // Antigravity takes no message while it works.
-    if (v.agent === "antigravity" && agentMayRun(v)) return;
+    // Antigravity takes no message while it works or starts a turn.
+    if (v.agent === "antigravity" && (agentMayRun(v) || v.sent)) return;
     const box = el("agv-in");
     if (box.holdFor(el("agv-send"), () => agentAct("send"))) return;
     agentSubmit(box.value);

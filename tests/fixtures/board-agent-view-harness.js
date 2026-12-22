@@ -1423,7 +1423,9 @@ agentSubmit("no echo");
 agentEvents([E("turn.start", { turn: "s2" }), E("turn.end", { turn: "s2", status: "completed" }), E("state", { state: "idle" })]);
 check("a turn that ends without the echo drops the stand-in", !v.sent && v.m.turns.length === 2, v.m.turns);
 agentSubmit("first");
+sent.length = 0;
 agentSubmit("second");
+check("a second message sent before the turn starts joins that turn", JSON.stringify(sent) === '[{"command":"steer","text":"second"}]', sent);
 check("a second message sent before the turn starts leaves the first as the prompt",
   v.sent.text === "first" && v.m.turns.length === 3 && v.m.turns[2].prompt.text === "first", v.m.turns);
 agentEvents([E("turn.start", { turn: "s3" }), E("message", { turn: "s3", item: "us3", role: "user", text: "first" }),
@@ -2177,6 +2179,38 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     check(agent + " links the resend to the exact turn and redraws its label",
       upnextTurnOf(model, resent)?.id === "again" && !upnextFrom(model.turns[0]) && upnextFrom(model.turns[1])
       && /data-msg="u2"[^]*sent from Up next/.test(all()), all());
+  }
+  for (const agent of Object.keys(AGENT_SPECS)) {
+    const taking = agentCommand;
+    let answer;
+    agentCommand = c => { sent.push(c); return new Promise(done => { answer = done; }); };
+    v = mount(agent, []);
+    sent.length = 0;
+    box.value = "first ask";
+    agentAct("send");
+    check(`${agent} empties the message box as it sends`, box.value === "" && sent[0]?.command === "send", [box.value, sent]);
+    box.value = "typed since";
+    if (agent === "antigravity") {
+      agentAct("send");
+      check("antigravity keeps a message it cannot take while a turn starts", sent.length === 1 && box.value === "typed since", [box.value, sent]);
+    }
+    answer(false);
+    await settled();
+    check(`${agent} gives a refused message back ahead of what was typed since`, box.value === "first ask\n\ntyped since", box.value);
+    v.sent = null;
+    box.value = "left behind";
+    agentAct("send");
+    const from = v.session;
+    AGENT_VIEW = { ...v, session: "elsewhere" };
+    box.value = "another draft";
+    answer(false);
+    await settled();
+    check(`${agent} keeps a refused message as the draft of the session it was for`,
+      agentDrafts()[from] === "left behind" && box.value === "another draft", [agentDrafts(), box.value]);
+    AGENT_VIEW = v;
+    agentCommand = taking;
+    box.value = "";
+    agentKeepDraft();
   }
   {
     const said = (id, at) => ({ id, at, prompt: { id: "p" + id, text: "go on" } });
