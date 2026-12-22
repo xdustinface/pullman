@@ -14,6 +14,7 @@ import os
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import time
 import tomllib
@@ -67,6 +68,10 @@ def _own_codex_home() -> Path:
 # Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
 CODEX_HOME = _own_codex_home()
 CODEX_SYSTEM = Path("/etc/codex")
+# The most bytes read of a Codex config, since a pull request can bring one of any size.
+CODEX_CONFIG_MAX = 1024 * 1024
+# Stands for the `writable_roots` of a config the board refused to read.
+_UNREAD = object()
 
 _COMMANDS = {CLAUDE: "claude", CODEX: "codex", ANTIGRAVITY: "agy"}
 
@@ -185,8 +190,9 @@ def codex_default_effort() -> object:
 def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
     """Returns the extra folders the Codex config in `home` lets its workspace sandbox write to.
 
-    Returns None when Codex would use the list of another config for a session in `cwd`. A project's
-    config beats the one in `home`, which beats the system's.
+    Returns None when Codex would use the list of another config for a session in `cwd`, or may use
+    one the board refused to read. A project's config beats the one in `home`, which beats the
+    system's.
     """
     above = [cwd, *cwd.parents]
     # Codex reads project configs from the git root down to `cwd`, or only in `cwd` outside git.
@@ -194,6 +200,8 @@ def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
     if any(_writable_roots(path / ".codex") is not None for path in above[: depth + 1]):
         return None
     roots = _writable_roots(home)
+    if roots is _UNREAD:
+        return None
     if roots is None and _writable_roots(CODEX_SYSTEM) is not None:
         return None
     # Codex reads a relative path in its config from the folder the config is in.
@@ -205,8 +213,14 @@ def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
 
 
 def _writable_roots(folder: Path) -> object:
-    """Returns the `writable_roots` of the Codex config in `folder`, or None when it has none."""
-    table = _codex_config(folder).get("sandbox_workspace_write")
+    """Returns the `writable_roots` of the Codex config in `folder`, or None when it has none.
+
+    Returns `_UNREAD` when the board refused to read that config.
+    """
+    config = _read_codex_config(folder)
+    if config is None:
+        return _UNREAD
+    table = config.get("sandbox_workspace_write")
     return table.get("writable_roots") if isinstance(table, dict) else None
 
 
@@ -385,8 +399,27 @@ def _codex_config(home: Path | None = None) -> dict:
 
     Without a `home` it is the user's own, in `CODEX_HOME`.
     """
+    return _read_codex_config(home or CODEX_HOME) or {}
+
+
+def _read_codex_config(folder: Path) -> dict | None:
+    """Returns the Codex config in `folder`, or an empty one when it is missing or invalid.
+
+    Returns None for one that is no regular file, is over `CODEX_CONFIG_MAX` or nests too deeply.
+    """
     try:
-        return tomllib.loads(((home or CODEX_HOME) / "config.toml").read_text("utf-8"))
+        # Opening a named pipe would otherwise wait for a writer.
+        fd = os.open(folder / "config.toml", os.O_RDONLY | os.O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            with open(fd, "rb", closefd=False) as file:
+                data = file.read(CODEX_CONFIG_MAX + 1)
+        finally:
+            os.close(fd)
+        return tomllib.loads(data.decode("utf-8")) if len(data) <= CODEX_CONFIG_MAX else None
+    except RecursionError:
+        return None
     except (OSError, ValueError):
         return {}
 

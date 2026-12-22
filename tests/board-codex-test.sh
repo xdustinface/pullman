@@ -249,6 +249,21 @@ for folder in (home / ".codex", nested.parent / ".codex", nested / ".codex", age
     # A folder above the git root is no part of the project.
     if ("writable_roots" in other_config) != (folder == home / ".codex"):
         raise SystemExit(f"the folders of {listed} were not left to Codex: {other_config}")
+# A pull request can bring any project config. One the board refuses to read may hold a list.
+refused = {
+    "endless": lambda path: path.symlink_to("/dev/zero"),
+    "oversized": lambda path: path.write_text("#" * (agents.CODEX_CONFIG_MAX + 1)),
+    "deeply nested": lambda path: path.write_text("x = " + "[" * 100000 + "]" * 100000),
+}
+for folder in (nested / ".codex", account, agents.CODEX_SYSTEM):
+    for what, write in refused.items():
+        listed = folder / "config.toml"
+        listed.unlink(missing_ok=True)
+        write(listed)
+        unread, _ = actions.claude._claude_command("10", "main", nested, True, model="codex")
+        listed.unlink()
+        if "writable_roots" in unread:
+            raise SystemExit(f"the {what} config in {folder} was taken for one without folders: {unread}")
 if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(account / "near")):
     raise SystemExit("the folders in the Codex config were dropped: " + repr(run(line)))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
