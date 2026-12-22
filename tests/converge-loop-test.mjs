@@ -2036,5 +2036,24 @@ console.log('\n86. Paths that hold a space are quoted in every command, and ordi
   check('no path is left bare in a command', !/(?:--root|-C|bash|python3) \/tmp/.test(all))
 }
 
+console.log('\n87. A base the shell would read is quoted in every range')
+{
+  const { result, calls } = await run({
+    args: { ...BASE_ARGS, base: 'origin/a;b$c', depth: 'deep' },
+    answer: (label) => {
+      if (label === 'classify') return null
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+      return undefined
+    },
+  })
+  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
+  const all = calls.map((c) => c.prompt).join('\n')
+  for (const want of ["diff 'origin/a;b$c...HEAD'", "log --oneline 'origin/a;b$c..HEAD'"])
+    check('quoted: ' + want, all.includes(want))
+  check('no range is left bare in a command', !/git -C [^\n]* origin\/a/.test(all))
+}
+
 console.log(failures === 0 ? '\nALL PASS\n' : '\n' + failures + ' FAILURE(S)\n')
 process.exit(failures === 0 ? 0 : 1)

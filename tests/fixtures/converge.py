@@ -333,8 +333,14 @@ def controls():
     cfg = SimpleNamespace(github=None, gate=None, converge=SimpleNamespace(push="ready"))
     host = converge.Host(parent, root, "41", make, cfg)
     with patch("pullman.converge.subprocess.check_output", side_effect=fake_git):
+        host.launch()
+        refused(host, {"base": "origin/main"}, "could not read this PR's base")
+        host.launch("main")
         assert host.arguments({"base": "origin/main"})["branchFiles"] == ["a\r.py", "b\udcff.py"]
+        host.launch("nope")
         refused(host, {"base": "origin/nope"}, "git diff failed: fatal: bad revision")
+        host.launch("release@2")
+        assert host.arguments({"base": "origin/release@2"})["base"] == "origin/release@2"
         host.launch("release/2")
         assert 'PULLMAN_CONVERGE {"base": "origin/release/2"}' in parent.sent[-1]
         refused(host, {"base": "origin/main"}, "origin/main, but this PR targets origin/release/2")

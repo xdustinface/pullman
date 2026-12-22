@@ -254,10 +254,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             ):
                 raise AgentError("The tree changed. Start a fresh Converge from the PR card.")
             return args
-        base = request.get("base")
-        if not isinstance(base, str) or not re.fullmatch(r"origin/[\w./+-]+", base):
-            raise AgentError("Converge needs the PR's origin/<base>.")
-        wanted = self.saved.get("base", base)
+        base, wanted = request.get("base"), self.saved.get("base")
+        if not wanted:
+            raise AgentError("The board could not read this PR's base. Start a fresh Converge.")
         if base != wanted:
             raise AgentError(f"Converge was given {base}, but this PR targets {wanted}.")
         files = _git(self.root, "diff", "--name-only", "-z", f"{base}...HEAD").rstrip("\0")

@@ -38,6 +38,8 @@ const sh = (value) => {
   return /^[\w@%+=:,./-]+$/.test(word) ? word : "'" + word.replace(/'/g, "'\\''") + "'"
 }
 const CWD = sh(cwd)
+// A branch name can hold characters the shell reads, such as `$` and `;`.
+const RANGE = sh(base + '...HEAD')
 
 // A review bot on GitHub that does this run's reviewing, in place of the finders, the judge and the
 // verdict: the `review_bot` object `pullman context --json` prints, plus the pull request's `pr`.
@@ -585,8 +587,8 @@ Working tree: ${cwd}
 Range: ${base}...HEAD
 
 Request both in your opening turn. Read the stat first, then the diff:
-  git -C ${CWD} diff --stat ${base}...HEAD
-  git -C ${CWD} diff ${base}...HEAD
+  git -C ${CWD} diff --stat ${RANGE}
+  git -C ${CWD} diff ${RANGE}
 
 Read ONLY the diff. Do not open source files it does not contain, and do not explore the repository
 — you are judging the nature of the change, not auditing the codebase. Once a large diff has made
@@ -713,11 +715,11 @@ Working tree: ${cwd}
 Range: ${base}...HEAD
 
 Request the file list, shortstat and commit log together in your opening turn:
-  git -C ${CWD} diff --name-only ${base}...HEAD
-  git -C ${CWD} diff --shortstat ${base}...HEAD
-  git -C ${CWD} log --oneline ${base}..HEAD
+  git -C ${CWD} diff --name-only ${RANGE}
+  git -C ${CWD} diff --shortstat ${RANGE}
+  git -C ${CWD} log --oneline ${sh(base + '..HEAD')}
 
-Then read as much of the diff as you need (git -C ${CWD} diff ${base}...HEAD).
+Then read as much of the diff as you need (git -C ${CWD} diff ${RANGE}).
 Do not read the whole repository.
 
 For each area below answer ONE question: **is there anything here for this area to examine?**
@@ -1243,7 +1245,7 @@ const reviewPrompt = (area) => `Review a code change and report findings in the 
 } only.
 
 Working tree: ${cwd}
-Diff: git -C ${CWD} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${RANGE}
 
 Read these rubrics FIRST, together in one turn. Apply each exactly as written:
 ${area.files.map((f) => R + '/' + f).join('\n')}
@@ -1374,7 +1376,7 @@ Never build or run tests.`
 const judgePrompt = (items, finderCount) => `Judge which of these ${items.length} review findings are real.
 
 Working tree: ${cwd}
-Diff: git -C ${CWD} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${RANGE}
 
 ${
   finderCount > 1
@@ -1675,7 +1677,7 @@ const botJudgePrompt = (items) => `Decide what to do about the ${items.length} o
 pull request #${BOT.pr} in ${BOT.repo}.
 
 Working tree: ${cwd} (its HEAD is the pull request's head)
-Diff: git -C ${CWD} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${RANGE}
 
 Read the items with this command, which prints JSON:
 
@@ -1828,7 +1830,7 @@ const gateNote =
 const verdictPrompt = () => `Give the final merge-readiness verdict on this change.
 
 Working tree: ${cwd}
-Diff: git -C ${CWD} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${RANGE}
 
 Read these rubrics FIRST, together in one turn:
 ${R}/finding-format.md
