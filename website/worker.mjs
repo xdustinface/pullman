@@ -5,17 +5,16 @@ const LARGEST_PART = 4 * 1024 * 1024; // The browser asks for the rest itself.
 
 let film; // Kept in memory for the requests that follow.
 
-async function load(env, url) {
-  const file = await env.ASSETS.fetch(url);
-  return { headers: file.headers, bytes: await file.arrayBuffer() };
-}
-
 export default {
   async fetch(request, env) {
     const [, from, to] = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("Range")) || [];
     if (!from && !to) return env.ASSETS.fetch(request);
 
-    film ||= await load(env, request.url);
+    if (!film) {
+      const file = await env.ASSETS.fetch(request.url);
+      if (!file.ok) return file;
+      film = { headers: file.headers, bytes: await file.arrayBuffer() };
+    }
     const size = film.bytes.byteLength;
     const headers = new Headers(film.headers);
     const known = request.headers.get("If-Range");

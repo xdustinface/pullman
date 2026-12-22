@@ -17,12 +17,15 @@ import { pathToFileURL } from "node:url";
 
 const { default: worker } = await import(pathToFileURL(process.argv[2]));
 const film = new Uint8Array(6_000_000).map((_, i) => i % 251);
-const ASSETS = { fetch: async () => new Response(film, { headers: { ETag: '"new"', "Content-Type": "video/mp4" } }) };
+let file = () => new Response("Try again", { status: 503 });
+const ASSETS = { fetch: async () => file() };
 const ask = async headers => {
   const answer = await worker.fetch(new Request("https://example.org/media/tour.mp4", { headers }), { ASSETS });
   const body = new Uint8Array(await answer.arrayBuffer());
   return [answer.status, answer.headers.get("Content-Range"), body.length, body[0]];
 };
+assert.equal((await ask({ Range: "bytes=0-1" }))[0], 503, "An error is passed on and not kept as the film");
+file = () => new Response(film, { headers: { ETag: '"new"', "Content-Type": "video/mp4" } });
 for (const [headers, answer] of [
   [{}, [200, null, 6_000_000, 0]],
   [{ Range: "bytes=0-1" }, [206, "bytes 0-1/6000000", 2, 0]],
