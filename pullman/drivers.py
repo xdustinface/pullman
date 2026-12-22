@@ -112,6 +112,8 @@ class Followed:
         self._tail = LogTail(path)
         self.turn = ""
         self.end = ""
+        # Why the last turn failed, when its agent said so.
+        self.error = ""
         self._clear()
 
     def _clear(self) -> None:
@@ -129,9 +131,9 @@ class Followed:
         for event in self._tail.read():
             kind, state = event.get("type"), event.get("state")
             if kind == "turn.start":
-                self.turn, self.end = event.get("turn"), ""
+                self.turn, self.end, self.error = event.get("turn"), "", ""
             elif kind == "turn.end" and event.get("turn") == self.turn:
-                self.end = event.get("status")
+                self.end, self.error = event.get("status"), event.get("error") or ""
             elif kind == "workflow":
                 self.workflow_items[event["run"]] = event.get("item")
                 (self.runs.add if event.get("status") == "running" else self.runs.discard)(
@@ -539,6 +541,11 @@ class Drivers:
             f = self._follow(session)
             items = f.task_items | {f.workflow_items[key] for key in f.runs}
             return f.turn, f.end, items
+
+    def turn_error(self, session: str) -> str:
+        """Returns why the last turn of `session` failed, or "" when its log does not say."""
+        with self._changed:
+            return self._follow(session).error
 
     def adopt_turn(self, session: str) -> None:
         """Logs the start of the running turn of a Codex session when its log lacks it."""

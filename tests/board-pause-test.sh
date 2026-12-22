@@ -17,6 +17,7 @@ class Agent:
         self.status = "working"
         self.turn = "a"
         self.end = ""
+        self.error = ""
         self.calls = []
 
     def state(self):
@@ -38,6 +39,7 @@ def make(name, agents):
     drivers.facts.side_effect = lambda now: {n:(d.status,0) for n,d in agents.items()}
     drivers.running.side_effect = agents.get
     drivers.pause_facts.side_effect = lambda n: (agents[n].turn, agents[n].end, set())
+    drivers.turn_error.side_effect = lambda n: agents[n].error
     server = Mock()
     server.board.cache.busy.return_value = False
     server.drivers = drivers
@@ -317,6 +319,19 @@ with patch.object(pause.backends, "current") as engine:
     assert unsent.report()["detail"] == "agent: timed out"
     c.send.assert_called_once_with(pause.CONTINUE)
     log.assert_called_once()
+    # One that was sent and whose turn then failed shows why, and is not sent again either.
+    d = Agent()
+    d.status, d.end = "idle", "interrupted"
+    broken = make("broken",{"agent":d})
+    broken.phase = "resuming"
+    broken.saved = {"turns":{"agent":"a"},"terminals":{},"queues":[]}
+    broken.tick()
+    assert broken.report()["detail"] == "agent"
+    d.turn, d.end = "b", "failed"
+    for d.error, detail in (("","agent: its turn failed"),("no credit","agent: no credit")):
+        broken.tick()
+        assert broken.report()["detail"] == detail
+    assert d.calls == ["continue"] and broken.blocked()
     recovery = make("ended",{})
     recovery.saved = {"terminals":{"30":["live","start"],"31":["ended","old"],"32":["gone","old"]}}
     backend = engine.return_value
@@ -722,6 +737,10 @@ try:
         assert drivers.pause_facts(name) == (turn,"interrupted",set())
         log.append(name,"turn.start",{"turn":"b"})
         assert drivers.pause_facts(name) == ("b","",set())
+    log.append(name,"turn.end",{"turn":"b","status":"failed","error":"no credit"})
+    assert drivers.turn_error(name) == "no credit"
+    log.append(name,"turn.start",{"turn":"c"})
+    assert drivers.turn_error(name) == ""
 finally:
     if build.poll() is None:
         build.terminate()

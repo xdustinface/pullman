@@ -294,6 +294,8 @@ class Controller:
                     self.sent[name] = str(exc)
                     print(f"board: could not continue {name}: {exc}", flush=True)
             error = self.sent.get(name)
+            if end == "failed" and not error:
+                error = drivers.turn_error(name) or "its turn failed"
             pending.append(f"{name}: {error}" if error else name)
         self.detail = ", ".join(pending)
         self.keep_queues(self.saved["queues"])
