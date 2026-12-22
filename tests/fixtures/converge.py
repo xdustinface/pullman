@@ -321,16 +321,22 @@ def controls():
         refused(host, {}, "approval for more cycles")
         refused(host, {"approvedCycles": 6}, "at most 5 more at a time")
         assert host.arguments({"approvedCycles": 2})["approvedCycles"] == 2
-        host.saved.update(stop="needs-input", questions=[{"title": "Keep this?"}])
+        asked = {"title": "Keep this?", "finding": "old flag"}
+        host.saved.update(stop="needs-input", questions=[asked])
         parent._emit("message", role="user", text=converge.REPORTED)
         parent._emit("approval.request", request="q1", kind="question")
         refused(host, {"decisions": {"Keep this?": "yes"}}, "Reply to its report")
         parent._emit("approval.resolved", request="q1", decision="accept")
+        for unasked in ("Drop that?", "Keep", ""):
+            decisions = {"Keep this?": "yes", unasked: "yes"}
+            refused(host, {"decisions": decisions}, "never asked about")
+        by_finding = host.arguments({"decisions": {"Old  flag": "yes"}})
+        assert by_finding["decisions"] == {"Old  flag": "yes"}
         first = host.arguments({"decisions": {"Keep this?": "yes"}})
         assert first["escalations"] == host.saved["questions"]
         host.saved.update(args=first, questions=[{"title": "And this?"}])
         second = host.arguments({"decisions": {"And this?": "no"}})
-        assert second["escalations"] == [{"title": "Keep this?"}, {"title": "And this?"}]
+        assert second["escalations"] == [asked, {"title": "And this?"}]
         assert second["decisions"] == {"Keep this?": "yes", "And this?": "no"}
     refused(host, {"decisions": {"Keep this?": "yes"}}, "tree changed")
 
