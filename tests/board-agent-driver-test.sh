@@ -1211,7 +1211,7 @@ with proc.stdin._lock:
     except TimeoutError:
         pass
 try:
-    ws.send("x" * 2000000, time.monotonic() + 0.1)
+    ws.send("x" * 300000, time.monotonic() + 1)
     raise SystemExit("a blocked pipe did not time out")
 except agent_driver.WriteCut:
     assert proc.stdin.closed
