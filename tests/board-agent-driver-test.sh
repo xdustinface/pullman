@@ -2310,7 +2310,8 @@ listed = json.loads(conn.getresponse().read())["sessions"]
 if [(s["name"], s["kind"], s["view"], s["agent"]) for s in listed] != [(name, "review", "agent", "claude")]:
     raise SystemExit("the session list holds " + repr(listed))
 # A converge terminal opened the menu after its agent started, and the account was checked since.
-from pullman import account_moves
+# Its run also stopped on a question before that start, which the poll would ask again.
+from pullman import account_moves, error_retry
 now, stuck = time.time(), "rocket-pr-5-converge"
 MENU = "What do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Switch to usage credits\nEnter to confirm · Esc to cancel"
 usage = {"updated_at": now - 10, "limits": [{"id": "seven_day", "label": "Weekly", "used_percentage": 0.0, "resets_at": now + 3600, "model": None}]}
@@ -2320,6 +2321,9 @@ board.cache = types.SimpleNamespace(peek=lambda key: checked)
 httpd.login_checked_at = httpd.account_watch.limits_checked_at = now
 account_moves.process_table = lambda: [{"pid": 100, "ppid": 1, "command": "bash", "started": now - 350},
                                        {"pid": 101, "ppid": 100, "command": "claude --resume x", "started": now - 350}]
+pulls[0]["pr_run"] = {"stop": "needs-input", "running": False, "stale": False, "at": now - 400}
+prompts = []
+error_retry.send_claimed = lambda server, engine, name, *rest, **more: prompts.append(name)
 keys = []
 for method, stand_in in {
     "live": lambda self: [sessions.Session(name=stuck, pr="5", kind="converge", touched=1.0)],
@@ -2334,6 +2338,8 @@ with contextlib.redirect_stdout(io.StringIO()):
     workflow_poll.poll(httpd)
 if keys != [(stuck, "\x1b")]:
     raise SystemExit("the limit menu got the keys " + repr(keys))
+if prompts:
+    raise SystemExit("the poll that closed the limit menu also sent a prompt to " + repr(prompts))
 httpd.shutdown()
 print("ok")'
 

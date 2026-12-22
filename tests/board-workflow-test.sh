@@ -2513,7 +2513,8 @@ def run(screen=limit, now_shows=None, used=0.0, checked=5100.0, cut=None, since=
     for _ in range(polls):
         if spaced:
             server.account_watch.menus_checked_at = 0.0
-        account_mover.close_stale_limit_menus(server, Engine(), [sess], {name: (False, 0.0, screen)}, {name: since})
+        closed = account_mover.close_stale_limit_menus(server, Engine(), [sess], {name: (False, 0.0, screen)}, {name: since})
+        assert closed == [name] * len(keys), (closed, keys)
     return keys, len(checks), watch.waiting_since(name, 9000.0) is None
 print('room', run())
 print('full', run(used=100.0), len(reads))

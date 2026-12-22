@@ -323,16 +323,18 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
 
 def close_stale_limit_menus(
     server, engine, live_sessions: list, facts: dict, waiting: dict
-) -> None:
+) -> list[str]:
     """Closes Claude's usage limit menu in sessions whose account has room.
 
     Claude can open the menu on start from usage it saved before the limit reset. A session a
-    limit did cut off is left to `advance_account_move`.
+    limit did cut off is left to `advance_account_move`. Returns the names of the sessions whose
+    menu was closed.
     """
     if server.board.accounts is None:
-        return
+        return []
     watch = server.account_watch
     rows = None
+    closed: list[str] = []
     for sess in live_sessions:
         name = sess.name
         if name not in facts or facts[name][0] or not waiting.get(name):
@@ -348,11 +350,11 @@ def close_stale_limit_menus(
         if rows is None:
             now = time.time()
             if now - watch.menus_checked_at < LIMIT_CHECK_SECONDS:
-                return
+                return closed
             watch.menus_checked_at = now
             rows = account_moves.process_table()
             if rows is None:
-                return
+                return closed
         started, _ = agent_started(server, engine, name, None, agents.CLAUDE, rows)
         if started is None:
             continue
@@ -367,7 +369,9 @@ def close_stale_limit_menus(
         if room and attention.at_limit_menu(engine.screen(name)):
             engine.write(name, ESCAPE)
             server.attention.rearm(name, time.time())
+            closed.append(name)
             print(f"board: closed an outdated usage limit menu in {name}", flush=True)
+    return closed
 
 
 def agent_started(

@@ -259,7 +259,9 @@ def poll(server) -> dict:
     watch.forget({s.name for s in live_sessions + driven})
     live_sessions = live_sessions + driven
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting, by_pr)
-    close_stale_limit_menus(server, engine, live_sessions, facts, waiting)
+    # This poll sends no prompt to a session whose menu it just closed.
+    for name in close_stale_limit_menus(server, engine, live_sessions, facts, waiting):
+        waiting[name] = None
     gone = set(
         merged_cards.end_finished(
             server, engine, live_sessions, facts, waiting, by_pr, driver_facts
