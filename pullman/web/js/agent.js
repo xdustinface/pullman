@@ -306,6 +306,9 @@ function agentDur(sec) {
   return sec < 60 ? `${sec.toFixed(1)}s` : fmtAge(sec);
 }
 
+/* A command without the `cd` it starts with, which would hide the command where the line is cut. */
+const agentBareCommand = command => command.replace(/^cd \S+\s*(;|&&)\s*/, "");
+
 /* A tool call's verb and subject. A plain tool names itself first, as in `Read path`. */
 function agentVerb(tl) {
   if (tl.kind === "command") return ["Ran", tl.title];
@@ -466,13 +469,13 @@ const agentInline = text => linkPaths(mdInline(text));
 const agentNotice = note => `<div class="agquiet ${esc(note.level || "")}"><span>${agentInline(note.text)}</span></div>`;
 
 /* The step a run of them is on: one waiting for an approval, else the newest one running,
-   else the last. It leaves out the `cd` a command starts with, which would hide the command. */
+   else the last. */
 function agentStepNow(steps, m) {
   const newest = [...steps].reverse();
   const step = newest.find(s => agentToolWaiting(s, m)) || newest.find(s => agentToolRunning(s, m)) || newest[0];
   if (!step) return "";
   const [verb, subject] = agentVerb(step);
-  return `<span class="agnow"><span>${esc(verb)}</span><span class="t">${esc(subject.replace(/^cd \S+\s*(;|&&)\s*/, ""))}</span>`
+  return `<span class="agnow"><span>${esc(verb)}</span><span class="t">${esc(agentBareCommand(subject))}</span>`
     + `${agentToolWaiting(step, m) ? `<span class="t-warn">needs approval</span>` : ""}</span>`;
 }
 
@@ -1869,7 +1872,7 @@ function agentRenderNote(v) {
     ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
     : asks
     ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
-    : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`) + agentTasksPill(v);
+    : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`);
   agentFollowStatus(v, !AGENT_HOLD && !v.rest && !asks && !flow);
 }
 
@@ -2054,11 +2057,29 @@ function agentFollowStatus(v, repeats) {
   else el("agv-note").classList.remove("told");
 }
 
-/* The status line's count of what runs in the background, which opens their list. */
-function agentTasksPill(v) {
-  if (!v.m.tasks.length) return "";
-  return `<button class="agtaskpill${v.tasksOpen ? " open" : ""}" data-agact="tasks">${checkGlyph("running")}`
-    + `<span>${esc(agentTaskWords(v.m.tasks))} in the background</span><span class="chev">›</span></button>`;
+/* What to call a background task: its title, its call's, or just its kind. */
+const agentTaskName = (task, call) => agentBareCommand(task.title || (call && call.title) || agentCap(task.kind || "task"));
+
+/* The step a background task is on, or the command it runs unless its name already is that command. */
+function agentTaskNow(task, call, m) {
+  if (task.kind === "agent") return agentStepNow(call ? call.sub : [], m) || `<span class="t-faint">Starting</span>`;
+  const command = agentBareCommand((call && call.title) || "");
+  return command && command !== agentTaskName(task, call) ? `<code>${esc(command)}</code>` : "";
+}
+
+/* The line that counts what runs in the background and opens its list. Folded, it also names
+   the tasks and says how long the longest has run. A single task has room for its step too. */
+function agentTasksLine(v) {
+  const { tasks } = v.m;
+  const call = task => (task.item != null ? agentCall(v.m, task.item) : null);
+  const names = tasks.map(task => esc(agentTaskName(task, call(task)))).join(" · ");
+  const now = tasks.length === 1 ? agentTaskNow(tasks[0], call(tasks[0]), v.m) : "";
+  const since = tasks.map(task => task.started).filter(at => at != null);
+  const took = since.length ? `${tasks.length > 1 ? "longest " : ""}${ageSpan(Math.min(...since), "", true)}` : "";
+  return `<button class="agtaskt" data-agact="tasks" aria-expanded="${v.tasksOpen}">${checkGlyph("running")}`
+    + `<b>${esc(agentTaskWords(tasks))} in the background</b>`
+    + (v.tasksOpen ? "" : `<span class="what"><span class="names">${names}</span>${now ? `<span class="now">${now}</span>` : ""}</span>${took ? `<span class="m">${took}</span>` : ""}`)
+    + `<span class="chev">›</span></button>`;
 }
 
 /* One background task: what it is, where it started, how long it has run, and the step it is on. */
@@ -2069,9 +2090,8 @@ function agentTaskRow(task, v) {
   const steps = call && task.kind === "agent" ? call.sub : [];
   const facts = [task.kind, t ? `Turn ${t.n}` : "", steps.length ? agentCount(steps.length, "1 step", "# steps") : ""].filter(Boolean).map(esc)
     .concat(task.started != null ? [ageSpan(task.started, "", true)] : []).join(" · ");
-  const now = task.kind === "agent" ? agentStepNow(steps, m) || `<span class="t-faint">Starting</span>`
-    : call ? `<code>${esc(call.title)}</code>` : "";
-  const title = esc(task.title || (call ? call.title : ""));
+  const now = agentTaskNow(task, call, m);
+  const title = esc(agentTaskName(task, call));
   const name = call ? `<button class="name" data-agact="task-show" data-item="${esc(task.item)}" title="Show it in its turn">${title}</button>`
     : `<span class="name">${title}</span>`;
   const sure = v.taskStop === task.item;
@@ -2080,20 +2100,23 @@ function agentTaskRow(task, v) {
   return `<div class="agtask">${checkGlyph("running")}${name}<span class="m">${facts}</span><span class="now">${now}</span>${stop}</div>`;
 }
 
-/* The list of background tasks, opened upwards from the status line. */
+/* What runs in the background, above the message box: one line, and the list under it once opened. */
 function agentDrawTasks(v) {
   const box = el("agv-tasks");
   const tasks = v.m.tasks;
   if (!tasks.length) v.tasksOpen = false;
-  box.hidden = !v.tasksOpen;
-  if (!v.tasksOpen) return;
+  box.hidden = !tasks.length;
+  box.classList.toggle("open", v.tasksOpen);
+  if (!v.tasksOpen) {
+    patchHTML(box, tasks.length ? `<div class="agtaskh">${agentTasksLine(v)}</div>` : "");
+    return;
+  }
   const stoppable = tasks.filter(task => task.item != null).length > 1 && agentHostTakes(v, "stop_task");
   const all = v.taskStop === "*";
-  box.innerHTML = `<div class="agtaskh"><b>In the background</b><span class="sp"></span>`
-    + `${stoppable ? `<button class="rbtn tiny${all ? " stop" : ""}" data-agact="task-stop" data-item="*">${all ? "Stop all of them" : "Stop all"}</button>` : ""}`
-    + `<button class="agtaskx" data-agact="tasks" title="Close" aria-label="Close">×</button></div>`
+  patchHTML(box, `<div class="agtaskh">${agentTasksLine(v)}`
+    + `${stoppable ? `<button class="rbtn tiny${all ? " stop" : ""}" data-agact="task-stop" data-item="*">${all ? "Stop all of them" : "Stop all"}</button>` : ""}</div>`
     + `<div class="agtaskl">${tasks.map(task => agentTaskRow(task, v)).join("")}</div>`
-    + `<div class="agtaskf">${esc(v.spec.name)} reports on each one when it is back. A message reaches ${esc(v.spec.name)} meanwhile.</div>`;
+    + `<div class="agtaskf">${esc(v.spec.name)} reports on each one when it is back. A message reaches ${esc(v.spec.name)} meanwhile.</div>`);
 }
 
 /* Shows the notice of a host on older code, and Background when the host can take it. */

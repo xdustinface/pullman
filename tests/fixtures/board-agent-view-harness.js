@@ -1877,15 +1877,18 @@ const tasksTurn = [
 ];
 const listed = [{ item: "ba", kind: "agent", title: "Masternode list sync", started: 1004 }, { item: "bc", kind: "command", title: "Run the suite", started: 1006 }];
 v = mount("claude", tasksTurn);
-check("nothing in the background shows no count", !el("agv-note").innerHTML.includes("agtaskpill") && el("agv-tasks").hidden, el("agv-note").innerHTML);
-agentEvents([E("tasks", { tasks: listed })]);
-check("the status line counts what runs in the background", text(el("agv-note").innerHTML).includes("idle Ready for a message 1 agent and 1 command in the background"), text(el("agv-note").innerHTML));
-check("the turn that started them says so under its answer", text(open()).endsWith("Both are running in the background. › The whole turn · 3 tools · 8.0s 1 agent and 1 command still working"), text(open()));
-check("the list stays shut until the count is pressed", el("agv-tasks").hidden, el("agv-tasks").innerHTML);
-agentAct("tasks");
 const tasksBox = () => el("agv-tasks").innerHTML;
-check("the count opens one row per task with its kind, turn and step",
-  !el("agv-tasks").hidden && text(tasksBox()).includes("Masternode list sync agent · Turn 1 · 1 step")
+const tasksFolded = () => !el("agv-tasks").hidden && tasksBox().includes('aria-expanded="false"') && !/class="agtask"|data-agact="task-stop"/.test(tasksBox());
+check("nothing in the background shows no line", el("agv-tasks").hidden, tasksBox());
+agentEvents([E("tasks", { tasks: listed })]);
+check("one line counts what runs in the background and names it, with how long the longest has run",
+  /1 agent and 1 command in the background Masternode list sync · Run the suite longest \S+/.test(text(tasksBox())), text(tasksBox()));
+check("the status line leaves the count to that line", text(el("agv-note").innerHTML).trim() === "idle Ready for a message", text(el("agv-note").innerHTML));
+check("the turn that started them says so under its answer", text(open()).endsWith("Both are running in the background. › The whole turn · 3 tools · 8.0s 1 agent and 1 command still working"), text(open()));
+check("the list stays folded until the line is pressed", tasksFolded(), tasksBox());
+agentAct("tasks");
+check("the line opens one row per task with its kind, turn and step",
+  tasksBox().includes('aria-expanded="true"') && text(tasksBox()).includes("1 agent and 1 command in the background") && text(tasksBox()).includes("Masternode list sync agent · Turn 1 · 1 step")
   && text(tasksBox()).includes("Read mnlist.rs") && text(tasksBox()).includes("Run the suite command · Turn 1") && text(tasksBox()).includes("cargo test --workspace"), text(tasksBox()));
 agentAct("task-stop", { item: "ba" });
 check("the first Stop asks again rather than stopping", !sent.length && text(tasksBox()).includes("Stop it"), sent);
@@ -1906,18 +1909,57 @@ check("the turn that started them still says how many work once a newer turn fol
 check("the open turn says nothing of them", !text(open()).includes("still working"), text(open()));
 agentAct("task-show", { item: "ba" });
 check("a task's name opens its turn down to the call that started it",
-  el("agv-tasks").hidden && /data-key="b1" data-open="1"/.test(past()) && past().includes('data-key="ba"'), past());
+  tasksFolded() && /data-key="b1" data-open="1"/.test(past()) && past().includes('data-key="ba"'), past());
 check("a subagent still listed reads as working, with the step it is on",
   /class="ckspin"[^>]*><\/svg><span class="t">Check the masternode list sync<\/span><span class="agnow"><span>Read<\/span><span class="t">mnlist.rs/.test(past()), past());
 check("a command still listed reads as running in the background", text(past()).includes("Ran cargo test --workspace in the background"), text(past()));
 agentEvents([E("tasks", { tasks: [listed[1]] })]);
-check("a task that ended leaves the count and its turn's line", text(el("agv-note").innerHTML).includes("1 command in the background")
-  && text(past()).includes("1 command still working"), text(el("agv-note").innerHTML));
+check("a task that ended leaves the line and its turn's line, and the last one shows what it runs",
+  text(tasksBox()).includes("1 command in the background Run the suite cargo test --workspace") && !text(tasksBox()).includes("Masternode")
+  && text(past()).includes("1 command still working"), text(tasksBox()));
 agentAct("tasks");
+agentEvents([E("tasks", { tasks: listed })]);
+check("an open list stays open as its tasks change", tasksBox().includes('aria-expanded="true"') && text(tasksBox()).includes("Masternode list sync agent"), text(tasksBox()));
 agentEvents([E("tasks", { tasks: [] })]);
-check("once nothing runs the count and the list go", !el("agv-note").innerHTML.includes("agtaskpill") && el("agv-tasks").hidden && !text(past()).includes("still working"), el("agv-note").innerHTML);
-agentEvents([E("tasks", { tasks: listed }), E("state", { state: "exited" })]);
-check("tasks end with the agent's process", !el("agv-note").innerHTML.includes("agtaskpill"), el("agv-note").innerHTML);
+check("once nothing runs the line and the list go", el("agv-tasks").hidden && !text(past()).includes("still working"), tasksBox());
+agentEvents([E("tasks", { tasks: [{ item: "ba", kind: "agent", title: "", started: 1004 }, { item: null, kind: "command", title: "", started: null }, { item: null, kind: "task", title: "<img src=x>", started: null }] })]);
+check("new tasks arrive folded, an untitled one goes by its call or its kind, and a title is escaped",
+  tasksFolded() && tasksBox().includes("Check the masternode list sync · Command · &lt;img src=x&gt;"), tasksBox());
+agentEvents([E("turn.start", { turn: "b3" }), E("tool.start", { turn: "b3", item: "bd", kind: "command", title: "cd /w/tree && npm test" }),
+  E("tool.end", { turn: "b3", item: "bd", kind: "command", title: "cd /w/tree && npm test", status: "completed", exit_code: 0 }), E("turn.end", { turn: "b3", status: "completed" })]);
+const foldedAndOpen = task => {
+  agentEvents([E("tasks", { tasks: [task] })]);
+  const folded = text(tasksBox());
+  agentAct("tasks");
+  const opened = text(tasksBox());
+  agentAct("tasks");
+  return [folded, opened];
+};
+const inTree = foldedAndOpen({ item: "bd", kind: "command", title: "Run the page tests", started: 1010 });
+check("a background command is shown without the `cd` it starts with, folded and open",
+  inTree.every(line => line.includes("Run the page tests") && line.includes("npm test") && !line.includes("cd /w")), inTree);
+for (const [item, command] of [["bc", "cargo test --workspace"], ["bd", "npm test"]]) {
+  const untitled = foldedAndOpen({ item, kind: "command", title: "", started: 1010 });
+  check(`an untitled command shows \`${command}\` once, folded and open`, untitled.every(line => line.split(command).length === 2 && !line.includes("cd /w")), untitled);
+}
+{
+  const patch = patchHTML;
+  let patched = [];
+  patchHTML = (box, html) => { patched.push(box.id); patch(box, html); };
+  const redraw = task => {
+    patched = [];
+    agentEvents([E("tasks", { tasks: [task] })]);
+    return patched.includes("agv-tasks");
+  };
+  const folded = redraw(listed[0]);
+  agentAct("tasks");
+  const opened = redraw(listed[1]);
+  agentAct("tasks");
+  patchHTML = patch;
+  check("a redraw patches the line in place, so it keeps the keyboard focus", folded && opened, { folded, opened });
+}
+agentEvents([E("state", { state: "exited" })]);
+check("tasks end with the agent's process", el("agv-tasks").hidden, tasksBox());
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
   agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]));
 
