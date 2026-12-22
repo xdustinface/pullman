@@ -313,3 +313,6 @@ footer nav { display: grid; gap: 10px; font-size: 16px; text-align: right }
   #says p { position: static; margin-bottom: .8em; opacity: 1; transform: none }
   #wall, #ring, #level, #rail, #desk, .try, app-screen { display: none }
 }
+/* Without scripts no tab opens, so the text of each one shows. */
+:root:not([data-theme]) #hub { display: block }
+:root:not([data-theme]) #hub [role=tabpanel] { display: block !important }
