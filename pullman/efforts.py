@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import re
 import time
-import tomllib
 from pathlib import Path
 
 from . import agents, todos
@@ -19,6 +18,8 @@ from .providers import UnreadableState, read_state, write_json
 
 # Matched in full because a level reaches `bash -lc`.
 LEVEL_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+# A line of a Codex config that names a model, in any table.
+_CODEX_MODEL_RE = re.compile(rb"""^[ \t]*["']?model["']?[ \t]*=""", re.MULTILINE)
 # Stands in a launch for a picked "agent's own level", which the board default must not replace.
 # `LEVEL_RE` never matches it, so it cannot reach an agent as a level.
 OWN = "<own>"
@@ -83,30 +84,35 @@ def _project_picks() -> set[str]:
     """Returns the models, as `offered` names them, whose default level the project changes.
 
     That is an agent's default model where the config names another. It is every Claude model where
-    Claude's settings set `CLAUDE_CODE_EFFORT_LEVEL`, which overrides even a level it is sent.
+    Claude's settings set `CLAUDE_CODE_EFFORT_LEVEL`, which overrides even a level it is sent. A
+    config the board refuses to read counts as changing every default level it could.
     """
     if _ROOT is None:
         return set()
-    files = (
-        ("", ".claude/settings.json", json.loads),
-        ("", ".claude/settings.local.json", json.loads),
-        (agents.CODEX, ".codex/config.toml", tomllib.loads),
-    )
     found = set()
-    for name, path, parse in files:
+    claude = {x for x in offered() if agents.of_model(x) == agents.CLAUDE}
+    # A pull request can bring this file, and parsing a small one can exhaust the memory.
+    codex = agents.config_bytes(_ROOT / ".codex" / "config.toml")
+    if codex is None or _CODEX_MODEL_RE.search(codex):
+        found.add(agents.CODEX)
+    for path in (".claude/settings.json", ".claude/settings.local.json"):
+        data = agents.config_bytes(_ROOT / path)
+        if data is None:
+            found |= claude
+            continue
         try:
-            held = parse((_ROOT / path).read_text("utf-8"))
-        except (OSError, ValueError):
+            held = json.loads(data)
+        except (ValueError, RecursionError):
             continue
         if not isinstance(held, dict):
             continue
         # Claude also takes its model and level from variables, which its settings can set.
-        env = held.get("env") if name == "" else None
+        env = held.get("env")
         env = env if isinstance(env, dict) else {}
         if held.get("model") or env.get("ANTHROPIC_MODEL"):
-            found.add(name)
+            found.add("")
         if env.get("CLAUDE_CODE_EFFORT_LEVEL"):
-            found |= {x for x in offered() if agents.of_model(x) == agents.CLAUDE}
+            found |= claude
     return found
 
 

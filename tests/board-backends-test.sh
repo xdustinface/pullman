@@ -216,24 +216,36 @@ state.adopt(pathlib.Path(tempfile.mkdtemp()))
 for fresh in (True, False):
     cmd, _ = actions.claude._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
     launches = cmd.count(" claude ")
-    account = f"{actions.claude.CLAUDE_ENV_GUARD} sh {actions.claude.agents.SHELL_DIR}/claude-account.sh "
+    account = f"sh {actions.claude.agents.SHELL_DIR}/claude-session.sh "
     if not launches or cmd.count(account) != launches:
         raise SystemExit("a board-launched Claude is missing the env scrub: " + cmd[:80])
-if "-u CLAUDE_CODE_CHILD_SESSION" not in actions.claude.CLAUDE_ENV_GUARD:
-    raise SystemExit("the guard no longer strips the child marker")
-if "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1" not in actions.claude.CLAUDE_ENV_GUARD:
-    raise SystemExit("the guard no longer forces transcript persistence")
+import os, subprocess, sys
+inherited = {**os.environ, **dict.fromkeys(actions.claude.SESSION_ENV_UNSET, "inherited"),
+             **{name: "0" for name, _ in actions.claude.CLAUDE_ENV_SET}}
+words = actions.claude.agents.account_words("claude", "claude-0a1b2c", "session")
+ran = json.loads(subprocess.check_output(
+    [*words, sys.executable, "-c", "import json, os; print(json.dumps(dict(os.environ)))"], env=inherited))
+if not ran.get("CLAUDE_CONFIG_DIR", "").endswith("/claude-0a1b2c"):
+    raise SystemExit("the session does not run on its account")
+if [name for name in actions.claude.SESSION_ENV_UNSET if name in ran]:
+    raise SystemExit("the script unsets other variables than SESSION_ENV_UNSET")
+if [name for name, value in actions.claude.CLAUDE_ENV_SET if ran.get(name) != value]:
+    raise SystemExit("the script sets other variables than CLAUDE_ENV_SET")
+if "CLAUDE_CODE_CHILD_SESSION" not in actions.claude.SESSION_ENV_UNSET:
+    raise SystemExit("a launch no longer strips the child marker")
+if ran.get("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE") != "1":
+    raise SystemExit("a launch no longer forces transcript persistence")
 
 # The fullscreen renderer keeps its own history. An inherited alt-screen
-# disable switch beats the request, so the guard also unsets it.
-if "CLAUDE_CODE_NO_FLICKER=1" not in actions.claude.CLAUDE_ENV_GUARD:
-    raise SystemExit("the guard no longer asks for the fullscreen renderer")
-if "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" not in actions.claude.CLAUDE_ENV_GUARD:
+# disable switch beats the request, so a launch also unsets it.
+if ran.get("CLAUDE_CODE_NO_FLICKER") != "1":
+    raise SystemExit("a launch no longer asks for the fullscreen renderer")
+if "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" not in actions.claude.SESSION_ENV_UNSET:
     raise SystemExit("the inherited alt-screen disable is kept, and it beats the request")
-if "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1" not in actions.claude.CLAUDE_ENV_GUARD:
+if ran.get("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG") != "1":
     raise SystemExit("a session resumed after an account switch stops on the account dialog")
 # A frame lost on the way to the browser is never corrected, so each one repaints all.
-if "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1" not in actions.claude.CLAUDE_ENV_GUARD:
+if ran.get("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT") != "1":
     raise SystemExit("frames are incremental, so a dropped one leaves fragments on screen")
 print("ok")
 '
@@ -257,7 +269,7 @@ actions.claude.adopt(ClaudeConfig(command="env | grep -e ^PULLMAN_BOARD= -e ^PUL
                      (("SOME_LEAD_VAR", "1"),))
 kinds = ("main", "review", "converge", sessions.WORK_KIND, sessions.ASK_KIND,
          sessions.COORD_KIND, sessions.TRUNK_RED_KIND)
-lines = [actions.claude._claude_command("7", kind, home, fresh)[0]
+lines = [actions.claude._claude_command("7777", kind, home, fresh)[0]
          for kind in kinds for fresh in (True, False)]
 lines += [actions.claude._claude_launch(kind) for kind in kinds]
 for line in lines:
@@ -288,13 +300,19 @@ tree = home / "tree"
 tree.mkdir()
 run = lambda line: json.loads(subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=tree).stdout)
 
-line, where = actions.claude._claude_command("7", "work", tree, False, prompt="/pr " + prompt)
+line, where = actions.claude._claude_command("a1b2c3d4e5f6", "work", tree, False, prompt="/pr " + prompt)
 cid = re.search(r"--session-id ([0-9a-f-]+)", line).group(1)
 if run(line)[-4:] != ["--session-id", cid, "--", "/pr " + prompt]:
     raise SystemExit("a new conversation did not start on the prompt: " + repr(run(line)))
+folder = str((home / "state").resolve() / "artifacts" / actions.claude.sessions.session_name("a1b2c3d4e5f6", "work"))
+granted = lambda args: args[args.index("--add-dir") + 1] == folder and args.count("--add-dir") == 1
+if not granted(run(line)):
+    raise SystemExit("a new conversation cannot write to its folder: " + repr(run(line)))
+if "--add-dir" in actions.claude._claude_command(actions.claude.sessions.ASK_ID, "ask", tree, True)[0]:
+    raise SystemExit("a session with no folder was granted one")
 if (tree / "pwned").exists():
     raise SystemExit("the prompt was run by the shell")
-bare, _ = actions.claude._claude_command("8", "work", tree, False)
+bare, _ = actions.claude._claude_command("f6e5d4c3b2a1", "work", tree, False)
 if "--" in run(bare):
     raise SystemExit("a launch with no prompt still passes one")
 
@@ -304,6 +322,8 @@ transcript.parent.mkdir(parents=True)
 transcript.write_text("x")
 if run(line)[-2:] != ["--resume", cid] or "--" in run(line):
     raise SystemExit("a replay sent the first prompt again: " + repr(run(line)))
+if not granted(run(actions.claude._claude_command("a1b2c3d4e5f6", "work", tree, False)[0])):
+    raise SystemExit("a resumed conversation cannot write to its folder")
 if len(line) > 1024:
     raise SystemExit("the prompt made the launch line too long to type")
 shutil.rmtree(home)

@@ -63,7 +63,7 @@ for _ in range(10):
     if account_moves.last_switch():
         break
 own = account_moves.last_switch()
-print(own["account"], own.get("outside", False), "claude-account.sh claude-" in claude._claude_launch("main"))
+print(own["account"], own.get("outside", False), "claude-session.sh claude-" in claude._claude_launch("main"))
 '
 out=$(as_board patch "$SWITCH" | tail -n 1)
 [ "$out" = "True" ] && pass "one board switches" || fail "the switch: $out"

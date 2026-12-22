@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from . import agents, sessions, todos
+from . import agents, session_outputs, sessions, todos
 from .agent_driver import (
     BUSY_STATES,
     PAGE_COMMANDS,
@@ -212,7 +212,8 @@ class Drivers:
         Returns None for a session that ended or never opened.
         """
         events = read_events(log_path(session))
-        agent = load_meta(session).get("agent")
+        meta = load_meta(session)
+        agent = meta.get("agent")
         rejoin = REJOIN.get(agent)
         if rejoin is None or last_state(events) in (None, "exited"):
             return None
@@ -225,8 +226,15 @@ class Drivers:
             return None
         # Listening from the start, so a reader hears what the rejoin itself logs.
         heard = functools.partial(self._heard, session)
+        args = dict(self.options.get(agent, {}))
+        # A record an older board saved names no folder. A running Claude host already has its own.
+        if agent != agents.CLAUDE and not meta.get("folder"):
+            parsed = sessions.parse_name(session)
+            if parsed:
+                pr, kind = parsed
+                args["folder"] = session_outputs.artifact_folder(kind, pr)
         try:
-            driver = rejoin(session, listener=heard, **self.options.get(agent, {}))
+            driver = rejoin(session, listener=heard, **args)
         except AgentError as exc:
             reason = (
                 f"The board could not reconnect to this session: {str(exc).rstrip('.')}."

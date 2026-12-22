@@ -54,10 +54,15 @@ for line in sys.stdin:
         assert params["protocolVersion"] == 1
         if case == "crash":
             sys.exit("agy needs an update")
-        reply(protocolVersion=1, agentCapabilities={"sessionCapabilities": {"resume": {}}})
+        roots = {} if os.environ.get("AGY_ONE_ROOT") else {"additionalDirectories": {}}
+        reply(protocolVersion=1, agentCapabilities={"sessionCapabilities": {"resume": {}, **roots}})
     elif method in ("session/new", "session/resume"):
         assert params["cwd"] == os.getcwd() and params["mcpServers"] == []
         resumes = method == "session/resume"
+        assert roots or "additionalDirectories" not in params
+        if os.environ.get("AGY_ROOTS"):
+            with open(os.environ["AGY_ROOTS"], "a") as f:
+                f.write(json.dumps([method, params.get("additionalDirectories")]) + "\n")
         assert case == "auth" or resumes == (case in ("resume", "gone"))
         if resumes:
             assert params["sessionId"] == sid
@@ -79,6 +84,9 @@ for line in sys.stdin:
             brief, task = params["prompt"]
             assert "owner/repo#123" in brief["text"] and task == {"type": "text", "text": "test"}
         turn = msg["id"]
+        if os.environ.get("AGY_PROMPTS"):
+            with open(os.environ["AGY_PROMPTS"], "a") as f:
+                f.write(json.dumps(params["prompt"]) + "\n")
         if case == "change":
             update("config_option_update", configOptions=config("hydrogen"))
             reply(stopReason="end_turn")

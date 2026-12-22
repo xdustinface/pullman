@@ -3221,7 +3221,7 @@ print('override', flag(actions.claude._claude_command('4', 'main', here, False, 
 cmd = actions.claude._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
 print('junk', flag(cmd), 'rm -rf' not in cmd)
 launches = cmd.count(' claude ')
-print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' sh ') == launches)
+print('guard', launches > 0 and cmd.count('/claude-session.sh ') == launches)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "bare none" ] \
     && pass "a board with no model set launches exactly the command it always did" || fail "bare: $OUT"
@@ -7486,16 +7486,19 @@ transcript(workflow.claude_id('7', 'main'))
 pr_moved = actions.accounts.move_command(sessions.Session('rocket-pr-7', '7', 'main', 1.0), home, home, None)
 codex_line = actions.claude._claude_command('7', 'review', home, fresh=True, model='codex:gpt-6-luna')[0]
 word = actions.claude._state_word(pr_brief)
+review_word = actions.claude._state_word(actions.claude._brief('review', '7'))
 print('pr brief', f'--append-system-prompt-file {word}' in pr_line, 'they mean #7.' in pr_brief.read_text(),
       f'--append-system-prompt-file {word}' in pr_moved[0],
-      f'-c \"developer_instructions=\$(cat {word})\"' in codex_line,
-      all('owner/repo#123' in actions.claude._brief(kind, '7').read_text() for kind in ('work', 'main', 'ask', 'coordinator')))
+      f'-c \"developer_instructions=\$(cat {review_word})\"' in codex_line,
+      'rocket-work-a1b2c3' in actions.claude._brief('work', 'a1b2c3').read_text()
+      and all('owner/repo#123' in actions.claude._brief(kind, pr).read_text()
+              for kind, pr in (('work', 'a1b2c3'), ('main', '7'), ('ask', ''), ('coordinator', ''))))
 " 2>&1)
 echo "$OUT" | contains -x "named True True True" \
     && pass "Chat starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
 echo "$OUT" | contains -x "pr brief True True True True True" \
-    && pass "PR sessions know their number and the board asks agents to qualify GitHub references" \
+    && pass "PR sessions know their number, tasks get their artifact folder and the board asks agents to qualify GitHub references" \
     || fail "pr brief: $OUT"
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
@@ -7542,12 +7545,14 @@ launch._read_brief = lambda path: ''
 launch._save_prompt = lambda name, text, folder=launch.LAUNCH_PROMPTS_SUBDIR: todos.state_dir() / folder / f'{name}.txt'
 for kind in sessions.FIXED:
     line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
-    assert 'claude-account.sh claude-0a1b2c claude ' in line, line
+    assert 'claude-session.sh claude-0a1b2c claude ' in line, line
     backends.ZmxBackend()._check_typed_length(line)
+# The artifacts folder is only named too, never made.
+launch.session_outputs.artifact_folder = lambda kind, pr: todos.state_dir() / 'artifacts' / sessions.session_name(pr, kind)
 tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap' / ('and-a-branch-name-without-end' * 8)
 for pr, kind, where, prompt in (('15750', 'converge', tree, '/converge 15750'), ('0a1b2c3d4e5f', 'work', home / 'src/rocket', 'Fix the login')):
     line = launch._launch_command(pr, kind, where, True, prompt=prompt)[0]
-    assert '--append-system-prompt-file' in line and ' --effort medium ' in line, line
+    assert '--append-system-prompt-file' in line and '--add-dir' in line and ' --effort medium ' in line, line
     backends.ZmxBackend()._check_typed_length(line)
 print('ok')
 " 2>&1)
