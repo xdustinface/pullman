@@ -157,7 +157,7 @@ const WRITING_BOXES = "textarea, prompt-field, input.askinput, input[data-agown]
 /* Whether a reload now would interrupt typing, stop an upload or empty an open form. */
 function isWriting() {
   if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
-  if ([...CHIPS.values()].some(c => c.state === "sending")) return true;
+  if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
   return [...document.querySelectorAll(WRITING_BOXES)].some(box =>
     box.value.trim() && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
 }

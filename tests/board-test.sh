@@ -6826,6 +6826,9 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   CHIPS.set("1", { state: "sending" });
   console.log("uploading", await ask());
   CHIPS.clear();
+  document.querySelector = wanted => (wanted === "[data-attaching]" ? {} : null);
+  console.log("attaching", await ask());
+  document.querySelector = () => null;
   boxes = [field(""), field("shut", { shown: false }), field("kept", { drafts: true })];
   unchanged = true;
   console.log("done", await ask(), await ask());
@@ -6837,6 +6840,7 @@ expect_bar "written 0" "a page with text in an open form does not reload under i
 expect_bar "answers true" "which counts an own answer to an agent or the coordinator, and a sign-in code"
 expect_bar "typing 0" "nor one typed in a moment ago"
 expect_bar "uploading 0" "nor one with a file on its way"
+expect_bar "attaching 0" "nor one with a file on its way into a terminal or a plain text box"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
