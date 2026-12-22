@@ -600,6 +600,25 @@ const last = () => JSON.stringify(posts[posts.length - 1]);
   console.log("asked once", await editAgain());
   await click({ textAct: "cancel", id: "C1" });
   console.log("base gone", reviewDraft("editbase:C1") === "");
+  await editAgain();
+  type("my words");
+  await written("sixth try");
+  const unsent = posts.length;
+  await click({ textAct: "save", id: "C1" });
+  console.log("not replaced", asked.length, posts.length - unsent, TEXT_EDITING.has("C1"), reviewDraft("edit:C1"), "/", reviewDraft("editbase:C1"));
+  confirmed = true;
+  // A further change while the question is open.
+  const answerNow = askConfirm;
+  askConfirm = async text => {
+    mine.digest = "d10";
+    await refreshConversation("412", null, true);
+    return answerNow(text);
+  };
+  rewritten = { id: "C1", digest: "d9", html: "<p>my words</p>", body: "my words" };
+  await click({ textAct: "save", id: "C1" });
+  askConfirm = answerNow;
+  console.log("replaced", asked.length, posts.length - unsent, last(), TEXT_EDITING.has("C1"));
+  confirmed = false;
   await written("second try");
 
   const before = posts.length;
@@ -684,6 +703,8 @@ JS
     expect "go on my words, asked 3" "and Continue my edit keeps the typed text"
     expect "asked once my words, asked 3" "which is not asked about again"
     expect "base gone true" "and Cancel forgets what the edit started from"
+    expect "not replaced 4 0 true my words / fifth try" "Update comment asks when the comment changed while its editor was open, and a no keeps the edit"
+    expect 'replaced 5 1 ["/api/pr/text",{"pr":"412","id":"C1","act":"edit","digest":"d9","body":"my words"}] false' "and a yes sends the edit against the text asked about"
     expect "kept Delete this comment? This cannot be undone. true true" "Delete asks first, and a no deletes nothing"
     expect 'deleted ["/api/pr/text",{"pr":"412","id":"C1","act":"delete","digest":"d9"}] false' "a deleted comment goes at once"
     expect "reactions N1:THUMBS_UP:false:2 N1 PR1" "reactions show under a text, an empty description can get one, and a folded comment shows none"

@@ -674,9 +674,17 @@ const TEXT_ACTIONS = {
     dropEdit(c.id);
     home.draw();
   },
-  save: (b, c, home) => {
+  save: async (b, c, home) => {
     const body = draftText(editKey(c.id));
-    if (body != null) changeText(home, c.id, "edit", { body });
+    if (body == null) return;
+    // Read before the question, so the server still refuses a change made while it is open.
+    const base = editBaseKey(c.id), now = c.body || "", { digest } = c;
+    if (now !== reviewDraft(base)) {
+      if (!await askConfirm("This comment changed on GitHub since you began your edit. Updating it replaces the newer text.",
+        { ok: "Replace it", danger: true })) return;
+      keepReviewDraft(base, now);
+    }
+    changeText(home, c.id, "edit", { body, digest });
   },
   reasons: () => {
     if (!TEXT_MENU) return;
