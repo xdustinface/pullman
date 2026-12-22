@@ -58,6 +58,8 @@ REPORT = "report.json"
 LOG = "actions.log"
 # What the operator sent the session from the board, one JSON object per line.
 MESSAGES = "messages.jsonl"
+# The operator's answer to each question the report still holds, as a JSON list.
+ANSWERS = "answers.json"
 # How many recent passes the board keeps and shows, and how much of the log it reads for them.
 PASS_HISTORY = 20
 LOG_TAIL_BYTES = 64 * 1024
@@ -69,6 +71,8 @@ _send_lock = threading.Lock()
 # Held around every read-modify-write of `RECORD`, so the supervisor and a start from the
 # board never overwrite each other's changes.
 _record_lock = threading.Lock()
+# Held around every read-modify-write of `ANSWERS`.
+_answers_lock = threading.Lock()
 # Said on every pass while `[coordinator] merge` is on, so switching it off holds
 # the next pass back even in a conversation that was told it was on.
 MERGING = "Merging is on for this pass (see Merging in your brief)."
@@ -342,6 +346,53 @@ def store(record: dict) -> None:
         write_json(path, record)
 
 
+def _answers() -> list[dict]:
+    """The operator's answers as `{pr, question, text}`."""
+    try:
+        held = json.loads((directory() / ANSWERS).read_text("utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [a for a in held if isinstance(a, dict)] if isinstance(held, list) else []
+
+
+def _store_answers(answers: list[dict]) -> None:
+    with contextlib.suppress(OSError):
+        write_json(directory() / ANSWERS, answers)
+
+
+def _asked(entry: dict) -> tuple:
+    """What tells a question apart. The same wording can be asked about two pull requests."""
+    return entry.get("pr"), entry.get("question")
+
+
+def _checked_answer(raw: object) -> dict:
+    """The question a message answers and the answer, as the page sent them."""
+    answer = raw if isinstance(raw, dict) else {}
+    pr, question, text = (answer.get(key) for key in ("pr", "question", "text"))
+    valid_pr = pr is None or (isinstance(pr, int) and not isinstance(pr, bool))
+    if not (valid_pr and isinstance(question, str) and isinstance(text, str) and text.strip()):
+        raise common.ActionError("answer must hold a question, its pull request and a text")
+    return {"pr": pr, "question": question, "text": text.strip()}
+
+
+def _with_answers(needs: list[dict]) -> list[dict]:
+    """The questions, each one the operator answered with that answer as `answered`.
+
+    An answer whose question is gone is forgotten, so the same one asked again later waits.
+    """
+    asked = [_asked(need) for need in needs]
+    with _answers_lock:
+        held = _answers()
+        kept = [a for a in held if _asked(a) in asked]
+        if len(kept) != len(held):
+            _store_answers(kept)
+    given = {_asked(a): a.get("text") for a in kept}
+    return [
+        {**need, "answered": given[key]} if given.get(key) else need
+        for need, key in zip(needs, asked, strict=True)
+    ]
+
+
 def read_report(ready: set[int] | None = None) -> dict | None:
     """What the session last reported, kept to the shape the page draws.
 
@@ -390,7 +441,7 @@ def read_report(ready: set[int] | None = None) -> dict | None:
         "at": float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else None,
         "merge_ready": numbers("merge_ready"),
         "merge_order": numbers("merge_order"),
-        "needs_you": needs,
+        "needs_you": _with_answers(needs),
         "notes": {
             str(pr): note
             for pr, note in (notes.items() if isinstance(notes, dict) else ())
@@ -573,11 +624,20 @@ def open_session(repo_root: Path, prompt: str, **options: object) -> common.Acti
     return result
 
 
-def tell(text: str, engine: object | None = None, now: float | None = None) -> common.ActionResult:
-    """Types the operator's message into the coordinator, and records it for the board's view."""
+def tell(
+    text: str,
+    engine: object | None = None,
+    now: float | None = None,
+    answer: object = None,
+) -> common.ActionResult:
+    """Types the operator's message into the coordinator, and records it for the board's view.
+
+    `answer` is the `{pr, question, text}` of a message that answers one of its questions.
+    """
     text = text.strip()
     if not text:
         raise common.ActionError("nothing to send")
+    given = None if answer is None else _checked_answer(answer)
     engine = engine if engine is not None else backends.current()
     name = sessions.fixed_name(sessions.COORD_KIND)
     if account_moves.is_moving(name):
@@ -594,6 +654,10 @@ def tell(text: str, engine: object | None = None, now: float | None = None) -> c
             raise common.ActionError("the message did not reach the coordinator", 502)
         path = directory() / MESSAGES
         path.parent.mkdir(parents=True, exist_ok=True)
+        if given:
+            with _answers_lock:
+                others = [a for a in _answers() if _asked(a) != _asked(given)]
+                _store_answers([*others, given])
         try:
             kept = path.read_text("utf-8").splitlines()[1 - PASS_HISTORY :]
         except OSError:

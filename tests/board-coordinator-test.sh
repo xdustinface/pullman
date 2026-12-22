@@ -285,6 +285,7 @@ const twin = { report: { needs_you: [{ pr: 7, question: c.report.needs_you[0].qu
 console.log("twin", text(coordNeeds(twin)).startsWith("Needs you 2 "));
 c.report.needs_you = c.report.needs_you.slice(1);
 console.log("alone", coordNeeds(c).includes('class="tabs"'), COORD_ANSWERED.size);
+console.log("elsewhere", text(coordNeeds({ report: { needs_you: [{ pr: 6, question: "Fix it?", options: ["Yes"], answered: "Yes" }] } })).endsWith("All answered #6 Six Fix it? ✓ You answered: Yes"));
 console.log("answer", JSON.stringify(coordAnswerText({ pr: 8, question: "Fix it first?" }, "Yes", true)));
 console.log("plain-answer", JSON.stringify(coordAnswerText({ pr: null, question: "Start #12?" }, "Leave it", false)));
 console.log("titles", [{ kind: "pass", woke: ["#7 @abcdef123 conflicts"] }, { kind: "pass", woke: ["a", "b"] }, { kind: "heartbeat", woke: [] },
@@ -327,6 +328,7 @@ expect "next true" "an answered question stops counting as waiting, and the next
 expect "answered true false" "and its tab shows the answer it was given"
 expect "twin true" "the same question about another pull request still waits"
 expect "alone false 0" "a single question has no tabs, and an answer is forgotten once the coordinator drops its question"
+expect "elsewhere true" "an answer sent from another page shows as given"
 expect 'answer "Answer to your question on #8: \"Fix it first?\"\nMy answer: Yes\nKeep this as a standing ruling."' "an answer carries its question, and a kept one asks for a standing ruling"
 expect 'plain-answer "Answer to your question: \"Start #12?\"\nMy answer: Leave it"' "and one about no pull request says so by naming none"
 expect "titles #7 conflicts | 2 changes | Routine check | hi | Answered: Yes | Started | Logged" "each pass is titled by what started it, and an answer by the answer alone"
@@ -462,9 +464,13 @@ console.log("search", rows());
 el("mqq").value = ""; renderMergeQueue();
 console.log("elsewhere", needRow({ ...coordItems()[0], repo: "cursors" }).includes(`data-other-repo="cursors" data-other-view="work=${sessionNames().coordinator}"`));
 (async () => {
-  tellCoordinator = async () => true;
+  let sent = null;
+  tellCoordinator = async (text, answer) => { sent = answer; return true; };
   await answerCoordinator(0, "Yes");
+  console.log("sent", JSON.stringify(sent));
   console.log("answered", rows(), el("coord-count").textContent);
+  const other = { ...STATE, pulls: [], coordinator: { report: { needs_you: [own, { ...general, answered: "Yes" }] } } };
+  console.log("other repo", goingOnIn("cursors", { state: other, workflow: {} }).items.map(i => i.need.coord).join(" & "), COORD_ANSWERED.size);
   STATE.coordinator.report.needs_you = [general];
   renderCoordinator();
   STATE.coordinator.report.needs_you = [own, general];
@@ -492,6 +498,8 @@ expect "title true" "and one about no pull request is titled as the coordinator'
 expect "search 405|Split #405?" "a search leaves out the questions about no pull request"
 expect "elsewhere true" "another repo's question opens that repo's coordinator"
 expect "answered null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? 1" "an answered question leaves the column and the count at once"
+expect 'sent {"pr":405,"question":"Split #405?","text":"Yes"}' "the answer goes to the board with the question it answers, for the other pages"
+expect "other repo 405|Split #405? 1" "an answer given here hides no other repo's question, and one given on that repo's page does"
 expect "again 2" "and one asked again after the report dropped it shows again"
 expect "click 1 true" "a row opens the coordinator on its question"
 
@@ -1081,6 +1089,33 @@ filtered = coordinator.read_report({7990})
 assert filtered["merge_ready"] == [7990] and filtered["merge_order"] == [7990], filtered
 print("report", r["at"], r["merge_ready"], r["merge_order"], r["needs_you"], repr(r["summary"]))
 print("notes", r["notes"])
+from pullman.actions import common
+class Engine:
+    lands = True
+    def exists(self, name): return True
+    def exited(self, name): return False
+    def screen(self, name): return "────\n❯\n────\n  ⏵⏵ bypass permissions on"
+    def silent_for(self, name): return 600.0
+    def send_prompt(self, name, text, prefix=""): return self.lands
+def answer(lands=True, **given):
+    engine = Engine(); engine.lands = lands
+    try:
+        coordinator.tell("My answer", engine=engine, answer=given)
+    except common.ActionError as exc:
+        return exc.status
+def answered():
+    return [n.get("answered") for n in coordinator.read_report()["needs_you"]]
+def ask(*needs):
+    (coordinator.directory() / coordinator.REPORT).write_text(json.dumps({"needs_you": needs}))
+one, two = {"pr": 7, "question": "Widen it?"}, {"pr": None, "question": "Widen it?"}
+ask(one, two)
+print("lost", answer(lands=False, **one, text="Yes"), answer(**one), answer(pr="7", question="Widen it?", text="Yes"), answered())
+answer(**one, text=" Yes ")
+print("answered", answered(), answered())
+ask(two)
+coordinator.read_report()
+ask(one, two)
+print("asked again", answered(), coordinator._answers())
 (coordinator.directory() / coordinator.REPORT).write_text("[1, 2]")
 print("not-a-report", coordinator.read_report())
 PY
@@ -1088,6 +1123,9 @@ PY
 expect "none None" "no report yet reads as none"
 expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?', 'options': ['Yes', 'No', 'c', 'd'], 'from_session': True}, {'pr': None, 'question': 'Lane cap?', 'options': [], 'from_session': False}] ''" "a report keeps only fields of the right shape, and at most four answers to a question"
 expect "notes {'8002': 'Goes first.'}" "and a note only for a pull request number that says something"
+expect "lost 502 400 400 [None, None]" "an answer that never landed, or names no question or text, is not recorded"
+expect "answered ['Yes', None] ['Yes', None]" "an answer shows on its question for every page, and not on the same words about something else"
+expect "asked again [None, None] []" "and is forgotten once the report drops the question, so one asked again waits"
 expect "not-a-report None" "and a file that is not one is no report"
 
 # The session name depends on the board, so the first message gives it.

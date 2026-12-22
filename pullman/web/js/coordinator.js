@@ -12,8 +12,9 @@ let COORD_LOG = null;
 let COORD_LOG_KEY = null;
 // Passes the reader folded or unfolded, by start time. Only the newest starts open.
 const COORD_FOLD = new Map();
-// Answers sent, by `coordKey`, until the coordinator's report drops the question.
-const COORD_ANSWERED = new Map();
+// Answers sent from this page, by `coordKey`, until the coordinator's report drops the question.
+// They bridge the time until the snapshot carries them as `answered`.
+let COORD_ANSWERED = new Map();
 // Sends still waiting on the board, by `coordKey`, or `COORD_MSG` for the message box.
 // The board answers only once the paste shows on screen, so a second click would send twice.
 const COORD_SENDING = new Set();
@@ -43,9 +44,12 @@ function coordRepeats(need) {
   return (!!ask && ask.kind !== "merge") || !!wf.working || wf.converge_session === "running" || wf.review === "running";
 }
 
+/* The answer a question got, here or on another page, or undefined. */
+const coordAnswered = need => COORD_ANSWERED.get(coordKey(need)) ?? need.answered;
+
 /* The questions that only the coordinator asks, and those of them not answered yet. */
 const coordShown = c => (((c || {}).report || {}).needs_you || []).filter(n => !coordRepeats(n));
-const coordWaiting = c => coordShown(c).filter(n => !COORD_ANSWERED.has(coordKey(n)));
+const coordWaiting = c => coordShown(c).filter(n => coordAnswered(n) == null);
 
 /* Forgets each answer whose question the report no longer holds. */
 function coordForgetAnswers(c) {
@@ -242,7 +246,7 @@ function coordUnderWay(c) {
 function coordOpenAsk(needs) {
   const picked = needs.findIndex(n => coordKey(n) === COORD_TAB);
   if (picked >= 0) return picked;
-  return Math.max(needs.findIndex(n => !COORD_ANSWERED.has(coordKey(n))), 0);
+  return Math.max(needs.findIndex(n => coordAnswered(n) == null), 0);
 }
 
 function coordNeeds(c) {
@@ -254,7 +258,7 @@ function coordNeeds(c) {
   const place = need => c.report.needs_you.indexOf(need);
   const n = needs[coordOpenAsk(needs)], i = place(n);
   const tabs = needs.length < 2 ? "" : `<div class="tabs" role="tablist">${needs.map((q, k) => {
-    const done = COORD_ANSWERED.has(coordKey(q));
+    const done = coordAnswered(q) != null;
     return `<button class="tab${q === n ? " cur" : ""}${done ? " done" : ""}" role="tab" aria-selected="${q === n}" data-coact="tab" data-q="${place(q)}">`
       + `<span class="mk">${done ? "✓" : k + 1}</span>${q.pr ? `#${q.pr}` : "General"}</button>`;
   }).join("")}</div>`;
@@ -262,7 +266,7 @@ function coordNeeds(c) {
   const { ask, ctx } = coordQuestion(n.question);
   const words = `<div><div class="ask">${mdInline(ask)}</div>`
     + `${ctx.length ? `<div class="ctx">${ctx.map(x => agentAskProse(x)).join("")}</div>` : ""}</div>`;
-  const sent = COORD_ANSWERED.get(coordKey(n));
+  const sent = coordAnswered(n);
   return coordHead("Needs you", waiting || "", waiting ? "" : "All answered")
     + `<div class="agask cvask" data-q="${i}">${tabs}<div class="cvabout">${about}</div><div class="cvsplit">${words}`
     + `<div>${sent != null ? `<div class="cvsent">✓ You answered: ${esc(sent)}</div>` : coordAnswers(n, i)}</div></div></div>`;
@@ -365,13 +369,14 @@ async function loadCoordLog(c) {
   }
 }
 
-async function tellCoordinator(text) {
+/* Sends the coordinator a message. `answer` is the `{pr, question, text}` it answers a question with. */
+async function tellCoordinator(text, answer) {
   if (FIXTURE) { toast("Sent to the coordinator"); return true; }
   try {
     const res = await fetch(`${API}coordinator/message`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, answer }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok || !body.ok) {
@@ -401,7 +406,8 @@ async function answerCoordinator(index, answer) {
   if (COORD_SENDING.has(key)) return;
   COORD_SENDING.add(key);
   try {
-    if (!await tellCoordinator(coordAnswerText(need, answer.trim(), COORD_KEEP.has(key)))) return;
+    const given = { pr: need.pr, question: need.question, text: answer.trim() };
+    if (!await tellCoordinator(coordAnswerText(need, given.text, COORD_KEEP.has(key)), given)) return;
   } finally {
     COORD_SENDING.delete(key);
   }
