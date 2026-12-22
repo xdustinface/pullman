@@ -118,6 +118,7 @@ async function pollOnce() {
     if (res.status === 304) {
       POLL_TAKEN = Math.max(POLL_TAKEN, seq);
       settleConfirmed(seq);
+      if (reloadForNewPage()) return;
       if (!CONTENT_VERSION) drawState();
       connection(true, "up to date", "");
       return;
@@ -138,21 +139,38 @@ async function pollOnce() {
     STATE = state;
     FETCHED_AT = fetched;
     settleConfirmed(seq);
-    // A tab outlives its source, so reload once when the page on disk changed.
-    // The guard keeps a flapping version from looping.
-    if (STATE.page_version) {
-      if (!PAGE_VERSION) PAGE_VERSION = STATE.page_version;
-      else if (STATE.page_version !== PAGE_VERSION && !RELOADING) {
-        RELOADING = true;
-        connection(true, "the board was updated — reloading", "");
-        setTimeout(() => location.reload(), 250);
-        return;
-      }
-    }
+    if (reloadForNewPage()) return;
     drawState();
   } catch (err) {
     connection(false, "the board is not answering. Is it still running?", "bad");
   }
+}
+
+// How long after the last keystroke a reload may interrupt.
+const TYPING_PAUSE_MS = 5000;
+let LAST_TYPED = -Infinity;
+document.addEventListener("input", () => { LAST_TYPED = performance.now(); }, true);
+// These boxes bring their text back after a reload by themselves.
+const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
+
+/* Whether a reload now would interrupt typing, stop an upload or empty an open form. */
+function isWriting() {
+  if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
+  if ([...CHIPS.values()].some(c => c.state === "sending")) return true;
+  return [...document.querySelectorAll("textarea, prompt-field, input.askinput")].some(box =>
+    box.value.trim() && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
+}
+
+/* Reloads once when the page on disk changed, since a tab outlives its source. Waits while
+   something is being written. Returns whether the page is about to reload. */
+function reloadForNewPage() {
+  if (!STATE || !STATE.page_version) return false;
+  if (!PAGE_VERSION) PAGE_VERSION = STATE.page_version;
+  if (STATE.page_version === PAGE_VERSION || RELOADING || isWriting()) return false;
+  RELOADING = true;
+  connection(true, "the board was updated, reloading", "");
+  setTimeout(() => location.reload(), 250);
+  return true;
 }
 
 /* Draws the snapshot in `STATE` once it is taken as current. */

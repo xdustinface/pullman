@@ -327,11 +327,12 @@ class AskPane {
       if (this.quick) closeQuickAsk();
       const box = el("todo-prompt");
       const prompt = askWorkPrompt(row);
-      if (box.value.trim() && box.value !== prompt &&
+      const unsent = unsentPrompt();
+      if (unsent && unsent !== prompt.trim() &&
           !await askConfirm("Replace your unsaved task prompt with this question and answer?", { ok: "Replace" })) return;
-      todoAction("open");
+      // Set first, so the sheet opens on it and not on the draft it replaces.
       box.value = prompt;
-      renderCompose();
+      todoAction("open");
       box.focus();
       box.setSelectionRange(0, 0);
     }

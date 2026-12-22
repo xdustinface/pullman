@@ -6600,8 +6600,9 @@ const cats = () => (el("todo-category").innerHTML.match(/<option value="[^"]*"[^
     console.log("unstarted", sheet(), el("toast-undo").textContent);
     el("toast-undo").click();
     console.log("reopened", `${sheet()}|`);
-    await todoAction("close");
     el("todo-prompt").value = "";
+    el("todo-prompt").dispatchEvent({ type: "input" });
+    await todoAction("close");
     fetch = taken;
   }
   await todoAction("open");
@@ -6657,6 +6658,125 @@ grep -qF '#compose-card > :is(.composefield, .composeprops) { contain: inline-si
     grep -qF '.composetabs .nm::before { content: attr(data-name); display: block; height: 0; visibility: hidden; font-weight: 600; }' "$PKG/web/board.css" &&
     pass "typing and switching repo tabs leave the dialog width alone" ||
     fail "the prompt, repo controls or selected tab can resize New task"
+
+section "a prompt being written outlives a page reload"
+DRAFT_JS='
+setInterval = () => 0;
+FIXTURE_STATE = makeFixture(false);
+STATE = FIXTURE_STATE;
+STATE.todos = [{ id: "a", plain: false, prompt: "a saved card" }];
+poll = async () => {};
+const box = el("todo-prompt");
+el("compose").hidden = true;
+const type = text => { box.value = text; box.dispatchEvent({ type: "input" }); };
+// What a new page has: the storage, and none of the fields or reads.
+const reload = () => {
+  for (const id of ["todo-prompt", "todo-model", "todo-effort", "todo-category"]) el(id).value = "";
+  el("compose").hidden = true;
+  COMPOSE_REPO = null; TODO_CMD = ""; TODO_EDITING = null;
+  REPO_READS.clear();
+};
+const sheet = () => el("compose").hidden ? "shut"
+  : [COMPOSE_REPO || "-", TODO_CMD, el("todo-model").value || "-", el("todo-category").value || "-", box.value].join(" ");
+const answer = (status, body) => { fetch = async () => ({ ok: status < 400, status, json: async () => body }); };
+(async () => {
+  if (HOSTED) await readBoards();
+  const read = new Map(REPO_READS);
+  readRepo = async name => { REPO_READS.set(name, read.get(name)); };
+  await todoAction("open");
+  if (HOSTED) await todoAction("repo", "acme-web");
+  await todoAction("cmdset", "review");
+  el("todo-model").value = "opus";
+  el("todo-category").value = "c1";
+  type("half a thought");
+  reload();
+  await reopenCompose();
+  console.log("reloaded", sheet());
+  await todoAction("close");
+  reload();
+  await reopenCompose();
+  console.log("closed first", sheet());
+  answer(200, { ok: true, message: "Saved" });
+  await todoAction("add");
+  reload();
+  await reopenCompose();
+  console.log("sent", `${sheet()}|`);
+  type("for this repo");
+  await todoAction("close");
+  await todoAction("edit", "a");
+  type("a saved card, edited");
+  await todoAction("close");
+  await todoAction("open");
+  console.log("after an edit", sheet());
+  fetch = async () => { throw new Error("gone"); };
+  await todoAction("addstart");
+  console.log("unanswered", sheet(), "/", el("toast-text").textContent);
+  type("");
+  reload();
+  await reopenCompose();
+  console.log("emptied", `${sheet()}|`);
+  type("early"); reload();
+  STATE = null;
+  await todoAction("open");
+  STATE = FIXTURE_STATE;
+  renderModels();
+  console.log("before the first snapshot", sheet());
+})();
+'
+OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
+expect_bar "reloaded acme-web /review opus c1 half a thought" "a reload brings the prompt back with its repo, command, model and category"
+expect_bar "closed first acme-web /review opus c1 half a thought" "and so it does once the sheet was closed on it"
+expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
+expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
+expect_bar "unanswered - /pr - - for this repo / the board did not answer" "a prompt this repo's board did not take is given back"
+expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
+expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
+OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)
+expect_bar "reloaded - /review opus c1 half a thought" "a board on its own keeps the draft too"
+
+section "a changed page waits to reload while something is written"
+OUT=$(page_js - 2>&1 <<'JS'
+let reloads = 0;
+location.reload = () => { reloads++; };
+setTimeout = fn => { fn(); return 0; };
+drawState = () => {};
+refreshWorkflow = () => {};
+STATE = null;
+SPLASH_HELD = Promise.resolve();
+fetchWithin = async () => answer;
+let version = "one", unchanged = false, answer;
+const ask = async () => {
+  answer = { status: unchanged ? 304 : 200, ok: !unchanged, headers: { get: () => null }, json: async () => ({ page_version: version }) };
+  await poll();
+  return reloads;
+};
+let boxes = [];
+document.querySelectorAll = wanted => (wanted.includes("prompt-field") ? boxes : []);
+const field = (value, { shown = true, drafts = false } = {}) => ({ value, getClientRects: () => (shown ? [1] : []),
+  matches: () => drafts, closest: () => null });
+(async () => {
+  console.log("first", await ask());
+  version = "two";
+  boxes = [field("half a thought")];
+  console.log("written", await ask());
+  boxes = [];
+  LAST_TYPED = performance.now();
+  console.log("typing", await ask());
+  LAST_TYPED = -Infinity;
+  CHIPS.set("1", { state: "sending" });
+  console.log("uploading", await ask());
+  CHIPS.clear();
+  boxes = [field(""), field("shut", { shown: false }), field("kept", { drafts: true })];
+  unchanged = true;
+  console.log("done", await ask(), await ask());
+})();
+JS
+)
+expect_bar "first 0" "the first snapshot reloads nothing"
+expect_bar "written 0" "a page with text in an open form does not reload under it"
+expect_bar "typing 0" "nor one typed in a moment ago"
+expect_bar "uploading 0" "nor one with a file on its way"
+expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"
 grep -qF '.runner { position: fixed; inset: var(--tabs-h) 0 var(--sb-h); max-height: calc(100dvh - var(--sb-h) - var(--tabs-h));' "$PKG/web/board.css" &&
