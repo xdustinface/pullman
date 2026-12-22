@@ -249,6 +249,8 @@ def controls():
     from types import SimpleNamespace
     from unittest.mock import Mock, patch
 
+    from pullman import account_mover
+
     parent = Parent(agents.CODEX)
     entered = threading.Event()
 
@@ -304,9 +306,19 @@ def controls():
     assert host.saved["stop"] == "ready" and not answers
     host.saved = {"args": args, "stop": "needs-approval", "tree": "same"}
     with patch("pullman.converge.tree_hash", return_value="same"):
+        refused(host, {"approvedCycles": 2}, "Reply to its report")
+        for by_board in (converge.REPORTED + " The board", account_mover.REASK_PROMPT):
+            parent._emit("message", role="user", text=by_board)
+            refused(host, {"approvedCycles": 2}, "Reply to its report")
+        parent._emit("message", role="user", text="Yes, two more")
         refused(host, {}, "approval for more cycles")
+        refused(host, {"approvedCycles": 6}, "at most 5 more at a time")
         assert host.arguments({"approvedCycles": 2})["approvedCycles"] == 2
         host.saved.update(stop="needs-input", questions=[{"title": "Keep this?"}])
+        parent._emit("message", role="user", text=converge.REPORTED)
+        parent._emit("approval.request", request="q1", kind="question")
+        refused(host, {"decisions": {"Keep this?": "yes"}}, "Reply to its report")
+        parent._emit("approval.resolved", request="q1", decision="accept")
         assert (
             host.arguments({"decisions": {"Keep this?": "yes"}})["escalations"]
             == host.saved["questions"]
