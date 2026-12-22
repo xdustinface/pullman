@@ -186,7 +186,8 @@ class Controller:
         pending = []
         # Read `active` first, since a move is claimed inside an admitted request.
         draining = bool(self.active or account_moves.in_progress())
-        if draining or self.server.board.cache.busy():
+        board = self.server.board
+        if draining or board.cache.busy() or (board.issues and board.issues.busy()):
             pending.append("finishing requests")
         if self.server.autosend.sending() or _card_requests:
             pending.append("finishing prompts")

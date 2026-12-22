@@ -365,6 +365,8 @@ class BoardServer(LocalServer):
         self.autosend.blocked = self.pause.blocked
         if hasattr(board, "cache"):
             board.cache.blocked = self.pause.blocked
+            if board.issues:
+                board.issues.blocked = self.pause.blocked
         self.last_workflow = {}
         self.last_state = None
         self.drivers.observers.append(self.autosend.heard)

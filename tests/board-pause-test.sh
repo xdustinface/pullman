@@ -44,6 +44,7 @@ def make(name, agents):
     drivers.turn_error.side_effect = lambda n: agents[n].error
     server = Mock()
     server.board.cache.busy.return_value = False
+    server.board.issues.busy.return_value = False
     server.drivers = drivers
     server.autosend.suspend.return_value = set()
     server.autosend.cancelled.return_value = set()
@@ -227,6 +228,15 @@ with patch.object(pause.backends, "current") as engine:
     assert sorted(c.args[0] for c in auto.arm.call_args_list) == ["pr-7","pr-8"]
     assert not auto.suspend()
     assert one.report()["phase"] == "running" and not one.blocked()
+    # The issue list is read on a thread of its own, which the pause waits for.
+    reading = make("reading",{})
+    reading.server.board.issues.busy.return_value = True
+    reading.set("repo",True)
+    reading.tick()
+    assert (reading.report()["phase"],reading.report()["detail"]) == ("pausing","finishing requests")
+    reading.server.board.issues.busy.return_value = False
+    reading.tick()
+    assert reading.report()["phase"] == "paused"
     # A turn the driver has not adopted yet is interrupted once it has.
     late = Agent()
     late.turn = None
