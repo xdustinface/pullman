@@ -111,8 +111,11 @@ let AGENT_INBOX = [];
 let AGENT_HOLD = false;
 // How long a stream the browser gave up on waits before it is opened again.
 const AGENT_RETRY_MS = 2000;
-// The view switches a busy session refused, each `<session>:<view>`, which a second press forces.
-const VIEW_SWITCH_ARMED = new Set();
+// When a busy session refused a view switch or restart, by `<session>:<view>` or `<session>:restart`.
+// A second press within `VIEW_SWITCH_FORCE_MS` forces it. A later one asks again, since other work
+// may run by then.
+const VIEW_SWITCH_ARMED = new Map();
+const VIEW_SWITCH_FORCE_MS = 30000;
 // The sessions the board is moving to the other view, each with the view it moves to.
 const VIEW_MOVES = new Map();
 // The loader over the session box while a session moves or its agent starts.
@@ -2379,10 +2382,11 @@ function endMove(session) {
 
 /* Moves `session` to `view` on the same conversation, and shows it there. `restart` runs
    it in a new process even when it already shows in `view`. A busy session is refused
-   until a second press. */
+   until a second press soon after. */
 async function switchView(session, view, restart = false) {
   if (VIEW_MOVES.has(session)) return;
   const key = `${session}:${restart ? "restart" : view}`;
+  const force = performance.now() - (VIEW_SWITCH_ARMED.get(key) ?? -Infinity) < VIEW_SWITCH_FORCE_MS;
   if (!restart) showMove(session, view);
   let body = {};
   let ok = false;
@@ -2390,7 +2394,7 @@ async function switchView(session, view, restart = false) {
     const res = await fetch(`${API}agent`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session, command: restart ? "restart" : "move", view, force: VIEW_SWITCH_ARMED.has(key) }),
+      body: JSON.stringify({ session, command: restart ? "restart" : "move", view, force }),
     });
     body = await res.json().catch(() => ({}));
     ok = res.ok && body.ok;
@@ -2400,7 +2404,7 @@ async function switchView(session, view, restart = false) {
   // A move can start while a restart is pending, and only its own answer ends it.
   if (!restart) endMove(session);
   VIEW_SWITCH_ARMED.delete(key);
-  if (!ok && body.retry) VIEW_SWITCH_ARMED.add(key);
+  if (!ok && body.retry) VIEW_SWITCH_ARMED.set(key, performance.now());
   const done = restart ? "the session restarted on the board's current code"
     : `the session moved to the ${view === "agent" ? "agent view" : "terminal"}`;
   toast(ok ? done : body.error || `the session could not be ${restart ? "restarted" : "moved"}`, null, !ok);

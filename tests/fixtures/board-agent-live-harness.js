@@ -295,9 +295,15 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await move;
   check("a refused move gives the old view back", !waits().length && !pane.classList.contains("moving") && AGENT_VIEW === old
     && el("pv-current").textContent === "Agent" && !button.disabled && !mounted.length, [waits(), pane.className, mounted]);
+  answer = { ok: false, status: 409, body: { error: "the session is busy: it is working. Press again to move it", retry: true } };
+  const clock = performance.now();
+  performance.now = () => clock + VIEW_SWITCH_FORCE_MS;
+  await switchView("rocket-pr-7", "terminal");
+  delete performance.now;
+  check("a press long after the refusal asks again", posts.length === 2 && posts[1][1].force === false, posts);
   answer = { ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "terminal" } };
   await switchView("rocket-pr-7", "terminal");
-  check("a busy session moves on the second press, which forces it", JSON.stringify(posts.map(([, b]) => [b.command, b.view, b.force]))
+  check("a busy session moves on the second press, which forces it", JSON.stringify(posts.slice(1).map(([, b]) => [b.command, b.view, b.force]))
     === '[["move","terminal",false],["move","terminal",true]]', posts);
   check("the moved session is shown in the terminal, and the header offers the agent view back",
     JSON.stringify(mounted) === '[["rocket-pr-7",true]]' && !waits().length && !AGENT_SESSIONS["rocket-pr-7"]
