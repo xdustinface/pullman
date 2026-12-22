@@ -4743,6 +4743,24 @@ else
     fail "stopped pinned board: $OUT"
 fi
 
+OUT=$({
+    echo 'setNeedsScope = undefined;'
+    for scope in all this; do
+        cat "$PKG/shell/tauri/src/needs-scope.js"
+        printf "('%s');\nconsole.log(location.search, location.hash);\n" "$scope"
+    done
+    echo 'setNeedsScope = scope => console.log("loaded", scope);'
+    cat "$PKG/shell/tauri/src/needs-scope.js"
+    echo "('all');"
+} | page_js - --search 'b/rocket/?pin=night#pulls' 2>&1)
+if [ "$OUT" = '?pin=night&needs=all #pulls
+?pin=night #pulls
+loaded all' ]; then
+    pass "the desktop handoff leaves the scope in the address of a page whose scripts have not run"
+else
+    fail "scope before the scripts load: $OUT"
+fi
+
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;

@@ -380,7 +380,7 @@ fn commit_switch(page: Webview, selection: usize, hash: &str, fresh: bool) -> Re
         .is_some_and(|url| needs_all(&url));
     let previous = current.filter(|other| other.label() != page.label());
     let scope = if all { "all" } else { "this" };
-    page.eval(format!("setNeedsScope('{scope}')"))
+    page.eval(format!("{}('{scope}')", include_str!("needs-scope.js")))
         .map_err(|e| e.to_string())?;
     // Fresh pages restore from the initial URL, including older boards whose
     // startup continuation can finish before the first successful snapshot.
