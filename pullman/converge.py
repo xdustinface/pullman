@@ -883,6 +883,10 @@ Do not invoke Workflow or a slash command.
 Before resuming, check for conflicts with this command. Exit 1 means do not resume.
 bash {script} --root {root} --base {base}
 A fresh run starts only from the PR card. A review-bot run leaves the PR body and draft alone.
+The board resumes a run only on the unchanged worktree, so do not revert files and then resume.
+Before the user answers a scope question, say that leaving the work out needs a fresh run from
+the PR card once it is reverted. A `decision-unapplied` stop cannot resume either. Say that it
+needs a fresh run from the PR card.
 Only after the user answers, resume by ending a turn with PULLMAN_CONVERGE followed by a
 JSON object containing decisions or approvedCycles as appropriate. Key each decision by the exact
 title or finding of the needsInput entry it answers. The board refuses any other key.

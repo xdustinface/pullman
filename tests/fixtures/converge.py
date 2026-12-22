@@ -1076,6 +1076,7 @@ def unsent_report():
         script = shlex.quote(str(converge.PLUGIN / "scripts/converge-base-check"))
         check = f"bash {script} --root {shlex.quote(str(root))} --base origin/main"
         assert check in sent[0].splitlines() and "CLAUDE_PLUGIN_ROOT" not in sent[0], sent
+        assert "`decision-unapplied` stop cannot resume" in sent[0], sent
         assert not attached().sent
     host.path.write_text(json.dumps(unsent))
     before = parent.log.seq

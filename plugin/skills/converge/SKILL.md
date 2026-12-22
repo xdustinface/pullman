@@ -228,7 +228,7 @@ The bar for asking lives in `ESCALATION_RULES` in the loop and is deliberately h
 
 **An answer that reached no fixer blocks `READY`**, with `stop: 'decision-unapplied'`. A fixer that **asks an answered question again** stops the same way. The result carries `decisionsApplied` and `decisionsUnapplied` either way.
 
-When it fires, check whether the work is already in the branch: `git -C <worktree> log` settles it. If it is, drop that decision and resume. If it is not, it needs the person who answered.
+When it fires, check whether the work is already in the branch: `git -C <worktree> log` settles it. If it is, drop that decision and resume. If it is not, it needs the person who answered. A run the board hosts (Codex or Antigravity) cannot resume from this stop. Say so, and that it needs a fresh run from the pull request's card.
 
 ### The scope guard raises its own question
 
@@ -236,7 +236,7 @@ The workflow compares each fix's `touchedFiles` against `args.branchFiles`, and 
 
 - **Pass `branchFiles`, or there is no guard.** It disarms rather than guessing, and says so in the summary. Report that: it is not a clean result.
 - **Pass the identical array back on a resume. Never recompute it.** By then the branch contains the widening, so a recomputed baseline absorbs it.
-- **A `drop` answer is work for you, not for the run.** The fixer commits as it goes, so the files are already in the branch. Revert them before resuming.
+- **A `drop` answer is work for you, not for the run.** The fixer commits as it goes, so the files are already in the branch. Revert them before resuming. A run the board hosts (Codex or Antigravity) resumes only on an unchanged worktree, so there a revert needs a fresh run from the pull request's card. Say that when you ask the question, before the user picks.
 
 `args.territories` tunes what counts as a sibling deliverable (default `['apps']`). It is deliberately narrow: a fix reaching a shared library, a doc or a lockfile is routine.
 
@@ -297,7 +297,7 @@ Then the action for the stop reason:
 | `base-conflict` | Name the conflicting files from `pending`. Push the fixer commits first, so nothing is lost. Then rebase without asking (`/pullman:rebase`), push with `--force-with-lease`, and launch **fresh** with a recomputed `branchFiles`. Drop any questions in the block: they were about code the rebase rewrites. |
 | `bot-silent` | Say why from `pending`: the bot never started on the head, its check ended unreviewed, the head on GitHub is not the worktree's, or the fixes were not pushed. Clear that, then launch fresh. Never fall back to a local review. |
 | `bot-held` | The bot has not approved and nothing it raised is left to act on. Name what `pending` says and stop. A launch after the bot has answered picks it up. |
-| `decision-unapplied` | Name each answer that reached nobody, from `decisionsUnapplied`, and check whether the work is already in the branch. **Do not resume with the same set unchanged.** |
+| `decision-unapplied` | Name each answer that reached nobody, from `decisionsUnapplied`, and check whether the work is already in the branch. **Do not resume with the same set unchanged.** A board-hosted run needs a fresh run from the pull request's card. |
 | `fix-failed` / `gate-failed` / `verdict-failed` | Report which agent died and check `git -C <worktree> status` before proposing anything. |
 
 **Never run the gate by hand while the branch still owes a `READY` verdict.** The gate verifies a tree review has already settled. When you committed anything after the run stopped, or the last verdict was not `READY`, the next step is a fresh converge, never the gate. A `gate-blocked` finish is the one case where re-gating is right, and only while the tree is the one the verdict called `READY`.
