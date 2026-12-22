@@ -3221,7 +3221,7 @@ print('override', flag(actions.claude._claude_command('4', 'main', here, False, 
 cmd = actions.claude._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
 print('junk', flag(cmd), 'rm -rf' not in cmd)
 launches = cmd.count(' claude ')
-print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' sh ') == launches)
+print('guard', launches > 0 and cmd.count('/claude-session.sh ') == launches)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "bare none" ] \
     && pass "a board with no model set launches exactly the command it always did" || fail "bare: $OUT"
@@ -7545,12 +7545,14 @@ launch._read_brief = lambda path: ''
 launch._save_prompt = lambda name, text, folder=launch.LAUNCH_PROMPTS_SUBDIR: todos.state_dir() / folder / f'{name}.txt'
 for kind in sessions.FIXED:
     line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
-    assert 'claude-account.sh claude-0a1b2c claude ' in line, line
+    assert 'claude-session.sh claude-0a1b2c claude ' in line, line
     backends.ZmxBackend()._check_typed_length(line)
+# The artifacts folder is only named too, never made.
+launch.artifact_folder = lambda kind, pr: todos.state_dir() / 'artifacts' / sessions.session_name(pr, kind)
 tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap' / ('and-a-branch-name-without-end' * 8)
 for pr, kind, where, prompt in (('15750', 'converge', tree, '/converge 15750'), ('0a1b2c3d4e5f', 'work', home / 'src/rocket', 'Fix the login')):
     line = launch._launch_command(pr, kind, where, True, prompt=prompt)[0]
-    assert '--append-system-prompt-file' in line and ' --effort medium ' in line, line
+    assert '--append-system-prompt-file' in line and '--add-dir' in line and ' --effort medium ' in line, line
     backends.ZmxBackend()._check_typed_length(line)
 print('ok')
 " 2>&1)

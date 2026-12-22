@@ -216,24 +216,36 @@ state.adopt(pathlib.Path(tempfile.mkdtemp()))
 for fresh in (True, False):
     cmd, _ = actions.claude._claude_command("7", "main", pathlib.Path("/tmp"), fresh)
     launches = cmd.count(" claude ")
-    account = f"{actions.claude.CLAUDE_ENV_GUARD} sh {actions.claude.agents.SHELL_DIR}/claude-account.sh "
+    account = f"sh {actions.claude.agents.SHELL_DIR}/claude-session.sh "
     if not launches or cmd.count(account) != launches:
         raise SystemExit("a board-launched Claude is missing the env scrub: " + cmd[:80])
-if "-u CLAUDE_CODE_CHILD_SESSION" not in actions.claude.CLAUDE_ENV_GUARD:
-    raise SystemExit("the guard no longer strips the child marker")
-if "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1" not in actions.claude.CLAUDE_ENV_GUARD:
-    raise SystemExit("the guard no longer forces transcript persistence")
+import os, subprocess, sys
+inherited = {**os.environ, **dict.fromkeys(actions.claude.SESSION_ENV_UNSET, "inherited"),
+             **{name: "0" for name, _ in actions.claude.CLAUDE_ENV_SET}}
+words = actions.claude.agents.account_words("claude", "claude-0a1b2c", "session")
+ran = json.loads(subprocess.check_output(
+    [*words, sys.executable, "-c", "import json, os; print(json.dumps(dict(os.environ)))"], env=inherited))
+if not ran.get("CLAUDE_CONFIG_DIR", "").endswith("/claude-0a1b2c"):
+    raise SystemExit("the session does not run on its account")
+if [name for name in actions.claude.SESSION_ENV_UNSET if name in ran]:
+    raise SystemExit("the script unsets other variables than SESSION_ENV_UNSET")
+if [name for name, value in actions.claude.CLAUDE_ENV_SET if ran.get(name) != value]:
+    raise SystemExit("the script sets other variables than CLAUDE_ENV_SET")
+if "CLAUDE_CODE_CHILD_SESSION" not in actions.claude.SESSION_ENV_UNSET:
+    raise SystemExit("a launch no longer strips the child marker")
+if ran.get("CLAUDE_CODE_FORCE_SESSION_PERSISTENCE") != "1":
+    raise SystemExit("a launch no longer forces transcript persistence")
 
 # The fullscreen renderer keeps its own history. An inherited alt-screen
-# disable switch beats the request, so the guard also unsets it.
-if "CLAUDE_CODE_NO_FLICKER=1" not in actions.claude.CLAUDE_ENV_GUARD:
-    raise SystemExit("the guard no longer asks for the fullscreen renderer")
-if "-u CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" not in actions.claude.CLAUDE_ENV_GUARD:
+# disable switch beats the request, so a launch also unsets it.
+if ran.get("CLAUDE_CODE_NO_FLICKER") != "1":
+    raise SystemExit("a launch no longer asks for the fullscreen renderer")
+if "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN" not in actions.claude.SESSION_ENV_UNSET:
     raise SystemExit("the inherited alt-screen disable is kept, and it beats the request")
-if "CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1" not in actions.claude.CLAUDE_ENV_GUARD:
+if ran.get("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG") != "1":
     raise SystemExit("a session resumed after an account switch stops on the account dialog")
 # A frame lost on the way to the browser is never corrected, so each one repaints all.
-if "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1" not in actions.claude.CLAUDE_ENV_GUARD:
+if ran.get("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT") != "1":
     raise SystemExit("frames are incremental, so a dropped one leaves fragments on screen")
 print("ok")
 '

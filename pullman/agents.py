@@ -50,9 +50,12 @@ def account_home(value: str | os.PathLike) -> bool:
     return Path(value).is_relative_to(accounts_root() / "accounts")
 
 
-def account_words(agent: str, home: str | os.PathLike) -> list[str]:
-    """Returns the words that run `agent`'s command on the added account in `home`."""
-    return ["sh", str(SHELL_DIR / f"{agent}-account.sh"), Path(home).name]
+def account_words(agent: str, home: str | os.PathLike, script: str = "account") -> list[str]:
+    """Returns the words that run `agent`'s command on the added account in `home`.
+
+    `script` names which of the agent's scripts in `SHELL_DIR` runs it.
+    """
+    return ["sh", str(SHELL_DIR / f"{agent}-{script}.sh"), Path(home).name]
 
 
 def _own_codex_home() -> Path:

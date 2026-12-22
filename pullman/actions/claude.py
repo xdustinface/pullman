@@ -99,7 +99,7 @@ def never_asks(mode: dict) -> bool:
     return (mode.get("approval_policy"), mode.get("sandbox")) == ("never", "danger-full-access")
 
 
-# Prefixed to every Claude launch, because sessions inherit the zmx daemon's
+# Applied to every Claude launch, because sessions inherit the zmx daemon's
 # environment, not the board's. An inherited CLAUDE_CODE_CHILD_SESSION turns off
 # transcript saving, so the conversation could never be resumed.
 #
@@ -124,18 +124,6 @@ CLAUDE_ENV_SET = (
     ("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT", "1"),
     ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"),
 )
-
-
-def _env_guard(unset: tuple[str, ...]) -> str:
-    return " ".join(
-        ["env", *(f"-u {name}" for name in unset)]
-        + [f"{name}={value}" for name, value in CLAUDE_ENV_SET]
-    )
-
-
-# `claude-account.sh` sets the account's variables itself. Leaving them out keeps the typed line
-# under the terminal's 1024-byte limit.
-CLAUDE_ENV_GUARD = _env_guard(SESSION_ENV_UNSET)
 
 
 def _conversation_path(cwd: Path, cid: str) -> Path:
@@ -450,20 +438,18 @@ def _claude_launch(
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
     could push the typed line past the terminal's 1024-byte limit. Claude may also work in `folder`.
+    `claude-session.sh` applies `SESSION_ENV_UNSET` and `CLAUDE_ENV_SET`, for the same reason.
     """
     extra = shlex.join(_claude_args(kind, None))
     if folder:
         extra = f"--add-dir {_state_word(folder)} {extra}".rstrip()
     if brief:
         extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
-    env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
-    env += "".join(f" {shlex.quote(word)}" for word in account_words())
+    env = "".join(f"{name}={shlex.quote(value)} " for name, value in _session_env(kind))
+    env += shlex.join(agents.account_words(agents.CLAUDE, _account_home(agents.CLAUDE), "session"))
     level = _chosen_effort(effort, _claude_model(model), resumed)
     flags = _model_flag(model) + (f" --effort {level}" if level else "")
-    return (
-        f"{board_env()} {before}{CLAUDE_ENV_GUARD}{env} {claude_cmd(mode)}{flags}"
-        f"{' ' + extra if extra else ''}"
-    )
+    return f"{board_env()} {before}{env} {claude_cmd(mode)}{flags}{' ' + extra if extra else ''}"
 
 
 def chat_directory(session: str) -> Path:
