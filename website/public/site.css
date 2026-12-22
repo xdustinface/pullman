@@ -93,7 +93,7 @@ button { font: inherit; color: inherit; cursor: pointer }
 #stage.deep { color: #eefaf4 }
 #wall, .level { position: absolute; left: 0; top: 0; transform-origin: 0 0 }
 #wall { height: 100vh; height: 100lvh }
-#stage:not(.ready) #wall { visibility: hidden }
+#stage:not(.ready) :is(#wall, .level) { visibility: hidden }
 .level { width: 1440px; height: 900px; border-radius: 14px; box-shadow: 0 30px 90px rgb(0 20 12 / .3) }
 .moving :is(#wall, #hero, #end, .level) { will-change: transform, opacity }
 .tile { position: absolute; width: 1440px; height: 900px }
