@@ -4924,6 +4924,9 @@ grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
 grep -q '^html\.shell:not(\.fullscreen) \.sysbar { padding-left: ' "$PKG/web/board.css" &&
     ! grep -qE '^html\.shell [^{]*\{[^}]*padding' "$PKG/web/board.css" &&
     grep -qF "classList.toggle('fullscreen', {full})" "$PKG/shell/tauri/src/main.rs" &&
+    grep -qF '.on_page_load(|page, _| mark_fullscreen(page))' "$PKG/shell/tauri/src/main.rs" &&
+    grep -A1 -F 'let WindowEvent::Resized(_) = event' "$PKG/shell/tauri/src/main.rs" |
+        grep -qF 'for_each(mark_fullscreen)' &&
     pass "in fullscreen, which hides the window buttons, no page keeps room for them" ||
     fail "a fullscreen window still leaves room for the window buttons"
 # A remote page may call only the commands the app declares and grants its origin.
