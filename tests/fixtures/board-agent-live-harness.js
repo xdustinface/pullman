@@ -149,6 +149,9 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await later(5);
   check("a refused command is said", JSON.stringify(toasts) === '[["that session has no agent running",true]]', toasts);
   check("a refused message leaves the queue", !AGENT_VIEW.queued.length, AGENT_VIEW.queued);
+  check("a refused steer returns to the composer", el("agv-in").value === "one more thing", el("agv-in").value);
+  el("agv-in").value = "";
+  agentKeepDraft();
   for (const [key, first, second, kept] of [["mode", "never|read-only", "never|danger-full-access", "on-request|read-only"],
     ["model", "codex:gpt-6", "codex:gpt-6-sol", "codex:gpt-6-luna"]]) {
     for (const value of [first, second]) {
@@ -177,6 +180,15 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   el("agv-in").value = "new draft";
   await later(5);
   check("a refused message leaves newer typing alone", el("agv-in").value === "new draft", el("agv-in").value);
+  el("agv-in").value = "";
+  agentKeepDraft();
+  const asked = AGENT_VIEW;
+  agentSubmit("asked before leaving");
+  AGENT_VIEW = Object.assign({}, asked, { session: "rocket-pr-8" });
+  await later(5);
+  check("a message refused after a view switch is kept as its session's draft",
+    agentDrafts()["rocket-pr-7"] === "asked before leaving" && !el("agv-in").value, [agentDrafts(), el("agv-in").value]);
+  AGENT_VIEW = asked;
   el("agv-in").value = "";
   agentKeepDraft();
   answer = { ok: true, status: 200, body: { ok: true } };

@@ -275,12 +275,12 @@ async function restStart(v, text) {
   v.m = Object.assign(agentFold(v.events), { state: "starting" });
   agentRender();
   const ok = await prAction(rest.action, "", true, restPicks(rest, text));
-  if (ok || AGENT_VIEW !== v) return;
+  if (ok) return;
+  agentGiveBack(v.session, text);
+  if (AGENT_VIEW !== v) return;
   rest.starting = false;
   v.queued = [];
   v.m = agentFold(v.events);
-  if (!el("agv-in").value) el("agv-in").value = text;
-  agentKeepDraft();
   refreshStarterAgents();
   agentRender();
   agentFitComposer();

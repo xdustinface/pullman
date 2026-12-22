@@ -1574,12 +1574,7 @@ function agentDrafts() {
   try { return JSON.parse(localStorage.getItem(AGENT_DRAFT_KEY) || "{}") || {}; } catch (e) { return {}; }
 }
 
-/* Keeps what the open view's composer holds as its session's draft, or drops the draft
-   once the composer is empty. */
-function agentKeepDraft() {
-  if (AGENT_VIEW) agentSaveDraft(AGENT_VIEW.session, el("agv-in").value);
-}
-
+/* Keeps `text` as the draft of `session`, or drops the draft when `text` is empty. */
 function agentSaveDraft(session, text) {
   const drafts = agentDrafts();
   delete drafts[session];
@@ -1587,6 +1582,32 @@ function agentSaveDraft(session, text) {
   // The latest draft goes last, so the sessions dropped first are the longest untouched.
   const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
   try { localStorage.setItem(AGENT_DRAFT_KEY, JSON.stringify(kept)); } catch (e) {}
+}
+
+/* Keeps what the open view's composer holds as its session's draft. */
+function agentKeepDraft() {
+  if (AGENT_VIEW) agentSaveDraft(AGENT_VIEW.session, el("agv-in").value);
+}
+
+/* Gives back a message `session` refused: to its composer, or to its draft when its view is no
+   longer open. It goes ahead of what was typed since and leaves the caret in that text. A draft
+   set aside while browsing sent messages comes back with it. */
+function agentGiveBack(session, text) {
+  const ahead = held => (held && held.trim() ? `${text}\n\n${held}` : text);
+  // The same session may have been closed and opened again meanwhile.
+  if (AGENT_VIEW && AGENT_VIEW.session === session) {
+    const box = el("agv-in");
+    const { recall } = AGENT_VIEW;
+    const { selectionStart: from, selectionEnd: to } = box;
+    const typed = !recall && !!box.value.trim();
+    box.value = ahead(recall ? recall.draft : box.value);
+    const moved = text.length + 2;
+    if (typed) box.setSelectionRange(from + moved, to + moved);
+    AGENT_VIEW.recall = null;
+    agentKeepDraft();
+    agentRenderSkills();
+    agentFitComposer();
+  } else agentSaveDraft(session, ahead(agentDrafts()[session]));
 }
 
 const agentModeOptions = spec => spec.modes.map(([id, label]) =>
@@ -2453,11 +2474,6 @@ async function agentCommand(command) {
   const unheld = command.command === "steer" && agentUnhold(v, command.text);
   const unsent = command.command === "send" && v.sent && v.sent.text === command.text;
   if (unsent) {
-    if (AGENT_VIEW === v && !el("agv-in").value) {
-      el("agv-in").value = command.text;
-      agentKeepDraft();
-      agentFitComposer();
-    }
     v.sent = null;
     v.m = agentFold(v.events);
   }
@@ -2465,18 +2481,9 @@ async function agentCommand(command) {
   return false;
 }
 
-/* Sends the reader's message. The words of a refused one go back ahead of what was typed since. */
+/* Sends the reader's message, and gives a refused one back. */
 async function agentDeliver(v, command) {
-  if (await agentCommand(command) !== false) return;
-  // The same session may have been closed and opened again meanwhile.
-  const here = !!AGENT_VIEW && AGENT_VIEW.session === v.session;
-  const typed = here ? el("agv-in").value : agentDrafts()[v.session] || "";
-  const text = typed.trim() ? `${command.text}\n\n${typed}` : command.text;
-  agentSaveDraft(v.session, text);
-  if (!here) return;
-  el("agv-in").value = text;
-  agentRenderSkills();
-  agentFitComposer();
+  if (await agentCommand(command) === false) agentGiveBack(v.session, command.text);
 }
 
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
