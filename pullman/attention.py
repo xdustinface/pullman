@@ -106,6 +106,11 @@ def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = Fals
     return True
 
 
+def at_limit_menu(screen: str) -> bool:
+    """Whether this Claude screen shows the menu of a reached usage limit."""
+    return choosing(screen) and not choosing(screen, skip_limit=True)
+
+
 def _reading(screen: str, agent: str) -> str | None:
     """Returns `AT_REST` or `CHOOSING` for a session waiting on a person, None otherwise."""
     if not screen:

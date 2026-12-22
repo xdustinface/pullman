@@ -2268,7 +2268,7 @@ for body in ({"command": "send", "text": "go"}, {"command": "move", "view": "age
 httpd.shutdown()
 print("ok")'
 
-probe "the poll reads a driver review's verdict from its latest turn, and the page learns which sessions show in the agent view" '
+probe "the poll reads a driver review's verdict from its latest turn, the page learns which sessions show in the agent view, and a limit menu opened from outdated usage is closed" '
 import http.client, threading, types
 from pullman import attention, server, sessions, workflow, workflow_poll
 sessions.adopt("rocket")
@@ -2309,6 +2309,37 @@ conn.request("GET", "/api/sessions?pr=5", headers={"X-Board-Token": "tok"})
 listed = json.loads(conn.getresponse().read())["sessions"]
 if [(s["name"], s["kind"], s["view"], s["agent"]) for s in listed] != [(name, "review", "agent", "claude")]:
     raise SystemExit("the session list holds " + repr(listed))
+# A converge terminal opened the menu after its agent started, and the account was checked since.
+# Its run also stopped on a question before that start, which the poll would ask again.
+from pullman import account_moves, error_retry
+now, stuck = time.time(), "rocket-pr-5-converge"
+MENU = "What do you want to do?\n❯ 1. Stop and wait for limit to reset\n  2. Switch to usage credits\nEnter to confirm · Esc to cancel"
+usage = {"updated_at": now - 10, "limits": [{"id": "seven_day", "label": "Weekly", "used_percentage": 0.0, "resets_at": now + 3600, "model": None}]}
+checked = types.SimpleNamespace(ok=True, value={"providers": [{"id": "claude", "in_use": "a", "switched_at": None, "accounts": [{"id": "a", "state": "ok", "usage": usage}]}]})
+board.accounts = types.SimpleNamespace(refresh=lambda: False)
+board.cache = types.SimpleNamespace(peek=lambda key: checked)
+httpd.login_checked_at = httpd.account_watch.limits_checked_at = now
+account_moves.process_table = lambda: [{"pid": 100, "ppid": 1, "command": "bash", "started": now - 350},
+                                       {"pid": 101, "ppid": 100, "command": "claude --resume x", "started": now - 350}]
+pulls[0]["pr_run"] = {"stop": "needs-input", "running": False, "stale": False, "at": now - 400}
+prompts = []
+error_retry.send_claimed = lambda server, engine, name, *rest, **more: prompts.append(name)
+keys = []
+for method, stand_in in {
+    "live": lambda self: [sessions.Session(name=stuck, pr="5", kind="converge", touched=1.0)],
+    "exited": lambda self, name: False,
+    "silent_for": lambda self, name: 300.0,
+    "screen": lambda self, name: MENU,
+    "launched": lambda self, name: (WORK, 100),
+    "write": lambda self, name, text: keys.append((name, text)),
+}.items():
+    setattr(backends.ZmxBackend, method, stand_in)
+with contextlib.redirect_stdout(io.StringIO()):
+    workflow_poll.poll(httpd)
+if keys != [(stuck, "\x1b")]:
+    raise SystemExit("the limit menu got the keys " + repr(keys))
+if prompts:
+    raise SystemExit("the poll that closed the limit menu also sent a prompt to " + repr(prompts))
 httpd.shutdown()
 print("ok")'
 

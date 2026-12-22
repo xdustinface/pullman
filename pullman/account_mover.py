@@ -38,6 +38,7 @@ LIMIT_CHECK_SECONDS = 10.0
 # How long a session and its subagents may write nothing before it counts as resting. A
 # subagent writes nothing while it composes a reply, which can take over a minute.
 WORK_QUIET_SECONDS = 180.0
+ESCAPE = "\x1b"
 
 CARRY_ON = (
     "Check where you were and carry on with what was interrupted, restarting any subagent"
@@ -318,6 +319,59 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         server.board.accounts.refresh()
     watch.cut_off = cut
     return rows
+
+
+def close_stale_limit_menus(
+    server, engine, live_sessions: list, facts: dict, waiting: dict
+) -> list[str]:
+    """Closes Claude's usage limit menu in sessions whose account has room.
+
+    Claude can open the menu on start from usage it saved before the limit reset. A session a
+    limit did cut off is left to `advance_account_move`. Returns the names of the sessions whose
+    menu was closed.
+    """
+    if server.board.accounts is None:
+        return []
+    watch = server.account_watch
+    rows = None
+    closed: list[str] = []
+    for sess in live_sessions:
+        name = sess.name
+        if name not in facts or facts[name][0] or not waiting.get(name):
+            continue
+        if name in watch.cut_off or account_moves.is_moving(name):
+            continue
+        if not attention.at_limit_menu(facts[name][2]):
+            continue
+        if running_agent(sess, server.drivers) != agents.CLAUDE:
+            continue
+        if account_watch.has_room(server, agents.CLAUDE, waiting[name]) is False:
+            continue
+        if rows is None:
+            now = time.time()
+            if now - watch.menus_checked_at < LIMIT_CHECK_SECONDS:
+                return closed
+            watch.menus_checked_at = now
+            rows = account_moves.process_table()
+            if rows is None:
+                return closed
+        started, _ = agent_started(server, engine, name, None, agents.CLAUDE, rows)
+        if started is None:
+            continue
+        since = max(started, waiting[name])
+        room = account_watch.has_room(server, agents.CLAUDE, since)
+        due = room is None and watch.menu_check_at < since
+        # A check already running may have read the usage before the menu opened, so only one
+        # started here counts.
+        if due and server.board.accounts.refresh():
+            watch.menu_check_at = time.time()
+        # Read again, since a second Esc at an empty prompt can open another menu.
+        if room and attention.at_limit_menu(engine.screen(name)):
+            engine.write(name, ESCAPE)
+            server.attention.rearm(name, time.time())
+            closed.append(name)
+            print(f"board: closed an outdated usage limit menu in {name}", flush=True)
+    return closed
 
 
 def agent_started(

@@ -27,18 +27,37 @@ class Watch:
     errors: dict[str, account_moves.TurnError] = field(default_factory=dict)
     # When each session owed a move was last seen waiting on an answer, in epoch seconds.
     asked_at: dict[str, float] = field(default_factory=dict)
+    # When the process table was last read for a limit menu, in epoch seconds.
+    menus_checked_at: float = 0.0
+    # When the accounts were last checked early for a limit menu, in epoch seconds.
+    menu_check_at: float = 0.0
+
+
+def _providers(server) -> list[dict]:
+    """Returns the accounts the page last fetched, so a poll never waits on a check."""
+    entry = server.board.cache.peek("accounts") if server.board.accounts is not None else None
+    return entry.value["providers"] if entry is not None and entry.ok else []
+
+
+def has_room(server, agent: str, since: float) -> bool | None:
+    """Whether the account in use for `agent` is below its limits, by a check made after `since`.
+
+    Returns None when no check is that recent.
+    """
+    provider = next((p for p in _providers(server) if p["id"] == agent), None)
+    if provider is None:
+        return None
+    rows, in_use = provider["accounts"], provider["in_use"]
+    usage = next((row["usage"] for row in rows if row["id"] == in_use), None) or {}
+    if not usage.get("limits") or (usage.get("updated_at") or 0.0) <= since:
+        return None
+    return offer(rows, in_use, False, time.time()) is None
 
 
 def _offers(server) -> list[dict]:
-    """Returns the account to offer instead of the one in use, for each provider that needs one.
-
-    Reads the accounts the page last fetched, so a poll never waits on a check.
-    """
-    entry = server.board.cache.peek("accounts") if server.board.accounts is not None else None
-    if entry is None or not entry.ok:
-        return []
+    """Returns the account to offer instead of the one in use, for each provider that needs one."""
     found = []
-    for provider in entry.value["providers"]:
+    for provider in _providers(server):
         kind, in_use = provider["id"], provider["in_use"]
         ran_out = _ran_out(server.account_watch, provider)
         offered = offer(provider["accounts"], in_use, ran_out, time.time())
