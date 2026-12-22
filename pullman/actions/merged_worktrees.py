@@ -195,8 +195,14 @@ def remove_clean(board, number: str) -> list[str]:
     """Removes only our unchanged checkouts, once Remove has ended the PR's sessions."""
     home = todos.main_checkout(board.cfg.repo_root)
     kept = []
+    # `.git` is a file in a submodule or with a separate git directory.
+    find = ["git", "-C", str(home), "rev-parse", "--path-format=absolute", "--git-common-dir"]
+    try:
+        shared = Path(run(find).strip())
+    except RuntimeError:
+        return kept
     with _lock:
-        for marker in (home / ".git/worktrees").glob(f"*/pullman-merged-{number}"):
+        for marker in (shared / "worktrees").glob(f"*/pullman-merged-{number}"):
             try:
                 oid = marker.read_text("ascii")
                 path = Path((marker.parent / "gitdir").read_text().strip()).parent
