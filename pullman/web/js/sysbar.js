@@ -782,6 +782,7 @@ function waitForNavigation(choice) {
   const box = el("switching");
   const cancel = document.createElement("button");
   cancel.type = "button";
+  cancel.className = "rbtn";
   cancel.textContent = "Cancel";
   cancel.addEventListener("click", () => cancelRepoSwitch());
   const cover = () => {
