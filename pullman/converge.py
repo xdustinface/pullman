@@ -44,6 +44,8 @@ RESTARTED = "Board restarted during Converge. Check the worktree and start a fre
 MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
 MOVED = "The worktree changed before the result was reported. Start a fresh Converge."
 MARK = "PULLMAN_CONVERGE "
+# How long the check for conflicts with the base may take, which fetches the base.
+CONFLICT_WAIT = 60
 REPORTED = "Pullman's Converge workflow returned."
 COMMANDS = ("/converge", "/pullman:converge", "$converge", "$pullman:converge")
 
@@ -389,6 +391,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 or self.saved["tree"] != tree_hash(self.root)
             ):
                 raise AgentError("The tree changed. Start a fresh Converge from the PR card.")
+            self.refuse_conflict(args["base"])
             return args
         base, wanted = request.get("base"), self.saved.get("base")
         if not wanted:
@@ -419,6 +422,32 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 },
             )
         return args
+
+    def refuse_conflict(self, base):
+        """Raises `AgentError` when the branch conflicts with `base`.
+
+        A check that fails or times out refuses nothing.
+        """
+        script = str(PLUGIN / "scripts/converge-base-check")
+        try:
+            proc = subprocess.run(  # noqa: S603 - bundled script, an argv list
+                ["bash", script, "--root", str(self.root), "--base", base],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=CONFLICT_WAIT,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return
+        if proc.returncode != 1:
+            return
+        mark = "conflict: "
+        lines = proc.stdout.decode("utf-8", "replace").splitlines()
+        files = ", ".join(line.removeprefix(mark) for line in lines if line.startswith(mark))
+        raise AgentError(
+            f"The branch conflicts with {base} in {files or 'some files'}. "
+            "Rebase it, then start a fresh Converge from the PR card."
+        )
 
     def answered(self):
         """Whether the user wrote, or answered a question card, since the last run reported."""

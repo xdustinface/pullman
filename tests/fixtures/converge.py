@@ -326,6 +326,7 @@ def refused(host, request, reason):
 
 
 def controls():
+    import subprocess
     import threading
     from types import SimpleNamespace
     from unittest.mock import Mock, patch
@@ -415,6 +416,23 @@ def controls():
         assert second["escalations"] == [asked, {"title": "And this?"}]
         assert second["decisions"] == {"Keep this?": "yes", "And this?": "no"}
     refused(host, {"decisions": {"Keep this?": "yes"}}, "tree changed")
+    # A stopped run got no report, so the board itself checks for a conflict with the base.
+    host.saved = {"args": args, "stop": "stopped", "tree": "same"}
+    found = b"base-check: CONFLICT\nconflict: a.py\nconflict: b.py\n"
+    late = subprocess.TimeoutExpired("bash", converge.CONFLICT_WAIT)
+    with (
+        patch("pullman.converge.tree_hash", return_value="same"),
+        patch("pullman.converge.subprocess.run") as check,
+    ):
+        check.return_value = SimpleNamespace(returncode=1, stdout=found)
+        refused(host, {}, "conflicts with origin/dev in a.py, b.py. Rebase it")
+        assert check.call_args.args[0][2:] == ["--root", str(root), "--base", "origin/dev"]
+        assert Path(check.call_args.args[0][1]).is_file()
+        for code in (0, 2):
+            check.return_value = SimpleNamespace(returncode=code, stdout=b"")
+            assert host.arguments({}) == args
+        check.side_effect = late
+        assert host.arguments({}) == args
 
     def fake_git(argv):
         if "nope" in argv[-1]:
