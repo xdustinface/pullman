@@ -218,7 +218,7 @@ Success is `200` with:
 {"ok": true, "message": "converge on #412", "session": "rocket-pr-412-converge"}
 ```
 
-A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for three kinds of `409`. A zmx failure can come after the session was restarted and its review verdict cleared. A `text` that did not reach a running terminal session may still sit in its input box. An agent of a crashed Converge that cannot be stopped is found only after the sessions in the worktree were parked.
+A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for three kinds of `409`. A zmx failure can come after the session was restarted and its review verdict cleared. A `text` that did not reach a running terminal session may still sit in its input box. An agent of a crashed Converge that cannot be stopped is found only after the board ended the pull request's converge session, if that ran in Agent view. The other sessions in the worktree keep running.
 
 | Status | Why |
 |--------|-----|
