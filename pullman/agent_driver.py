@@ -190,16 +190,22 @@ class AgentDriver(Protocol):
     def state(self) -> str: ...
 
 
-def deliver(driver: AgentDriver, text: str) -> dict | None:
+def deliver(
+    driver: AgentDriver, text: str, skill: str | None = None, steer: bool | None = None
+) -> dict | None:
     """Sends `text`, or adds it to the turn that runs, and returns what `send` did.
 
-    A turn can start or end between the look at the state and the command, so a refusal for that
+    `steer` says which to try first, or None to go by the driver's state. A turn can start or end between the look at the state and the command, so a refusal for that
     reason tries the other command.
     """
-    steer = driver.state() in BUSY_STATES
+    if steer is None:
+        steer = driver.state() in BUSY_STATES
+    added = f"/{skill} {text}".rstrip() if skill else text
     for last in (False, False, True):
         try:
-            return driver.steer(text) if steer else driver.send(text)
+            if steer:
+                return driver.steer(added)
+            return driver.send(text, skill) if skill else driver.send(text)
         except WrongTurn:
             if last:
                 raise

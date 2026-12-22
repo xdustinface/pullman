@@ -25,6 +25,7 @@ from .agent_driver import (
     JsonLines,
     Listener,
     Pipe,
+    WrongTurn,
     board_env_pairs,
     checked_session,
     drain,
@@ -326,7 +327,7 @@ class AntigravityDriver(Emitter):
         ):
             try:
                 self._update(params["update"])
-            except (KeyError, TypeError, AttributeError, ValueError):
+            except (KeyError, TypeError, AttributeError, ValueError, OSError):
                 text = "Pullman could not read an Antigravity update."
                 self._emit("notice", level="error", text=text)
 
@@ -470,6 +471,11 @@ class AntigravityDriver(Emitter):
                 raise
             return {"turn": self._turn}
 
+    def steer(self, text: str) -> None:  # noqa: ARG002 - refused either way
+        if self._state == "idle":
+            raise WrongTurn("no turn is running to steer")
+        raise AgentError("Antigravity takes no message during a turn. Send it once it is idle")
+
     def interrupt(self) -> None:
         with self._lock:
             if self._turn and not self._cancelling:
@@ -525,5 +531,5 @@ class AntigravityDriver(Emitter):
     def _unsupported(self, *args) -> None:  # noqa: ARG002
         raise AgentError("Antigravity does not support that session command")
 
-    steer = unqueue = background = stop_workflow = stop_task = _unsupported
+    unqueue = background = stop_workflow = stop_task = _unsupported
     set_model = set_effort = set_mode = _unsupported

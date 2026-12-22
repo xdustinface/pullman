@@ -570,6 +570,38 @@ driver.steer("and this")
 first.join(5)
 if steered != ["new"]:
     raise SystemExit("steered into " + repr(steered))
+# A prompt from elsewhere, sent while the state still reads idle.
+driver.turn = None
+starting.clear()
+first = threading.Thread(target=driver.send, args=("hello",))
+first.start()
+starting.wait(5)
+agent_driver.deliver(driver, "a button")
+first.join(5)
+if steered != ["new", "new"]:
+    raise SystemExit("a prompt beside a starting turn went to " + repr(steered))
+# A turn that ends while a message for it is under way leaves that message to start the next one.
+class Refusing:
+    """Answers each request by its method, with an error when the answer is one."""
+    def __init__(self, ends): self.ends, self.asked = ends, []
+    def __call__(self, method, params, on_result=None, **kwargs):
+        self.asked.append(method)
+        if method == "turn/steer":
+            if self.ends:
+                driver.turn = None
+            raise codex_driver._Refused("no active turn to steer")
+        return {"turn": {"id": "next"}}
+driver._state = "working"
+for ends, want in ((True, ["turn/steer", "turn/start"]), (False, ["turn/steer"])):
+    driver.turn, driver._request = "old", Refusing(ends)
+    try:
+        agent_driver.deliver(driver, "late")
+        refused_too = False
+    except AgentError:
+        refused_too = True
+    if driver._request.asked != want or refused_too == ends:
+        raise SystemExit("a refused message went on as " + repr((driver._request.asked, refused_too)))
+driver._state = "idle"
 driver.turn = None
 row = {"processId": "7", "itemId": "build", "command": "x" * 5000}
 for page in ({}, {"data": None}, {"data": 2}, {"data": ["bad"]}, {"data": [{}]},
@@ -2336,7 +2368,7 @@ time.sleep(0.2)
 gate.touch()
 for t in waiting:
     t.join(60)
-if sorted(calls) != [("send", "notes", "plan"), ("steer", "hello")]:
+if sorted(calls) != [("steer", "/plan notes"), ("steer", "hello")]:
     raise SystemExit("a message sent while the start ran reached a working agent as " + repr(calls))
 calls.clear()
 board.command("rocket-pr-34", {"command": "send", "text": "more"})
@@ -3057,7 +3089,7 @@ for command in commands:
     status, answer = post({"session": "rocket-pr-3", **command})
     if status != 200:
         raise SystemExit(repr(command) + " answered " + repr(answer))
-if [c[0] for c in stub.calls] != [c["command"] for c in commands] or stub.calls[0] != ("send", "go", "check"):
+if [c[0] for c in stub.calls] != ["steer"] + [c["command"] for c in commands[1:]] or stub.calls[0] != ("steer", "/check go"):
     raise SystemExit("the driver got " + repr(stub.calls))
 for body, want in (({"session": "rocket-pr-3", "command": "open", "cwd": "/"}, 409), ({"session": "rocket-pr-3", "command": "history"}, 409),
                    ({"session": "rocket-pr-9", "command": "stop"}, 409), ({"session": "../x", "command": "stop"}, 400),

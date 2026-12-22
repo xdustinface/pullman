@@ -485,8 +485,9 @@ class ClaudeSession(Emitter):
 
     def steer(self, text: str) -> None:
         """Queues `text`, which Claude takes between two steps or once the running turn ends."""
-        if not self.turn and self._starting is None:
-            raise WrongTurn("no turn is running to steer")
+        with self._turn_lock:
+            if self.turn is None and self._starting is None:
+                raise WrongTurn("no turn is running to steer")
         item = str(uuid.uuid4())
         # Held before it is sent, since Claude can report on it before this thread goes on.
         self._steered[item] = text

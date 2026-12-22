@@ -10,8 +10,9 @@ from pathlib import Path
 from pullman import sessions, state
 from pullman.drivers import Drivers
 from pullman.agent_driver import log_path, save_meta, EventLog
-from pullman.agent_driver import AgentDriver, AgentError
+from pullman.agent_driver import AgentDriver, AgentError, WrongTurn, deliver
 from pullman.antigravity_driver import AntigravityDriver
+from unittest.mock import patch
 
 home = Path.home().resolve()
 state.adopt(home / "state")

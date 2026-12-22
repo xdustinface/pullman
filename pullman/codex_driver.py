@@ -490,7 +490,11 @@ def check_mode(mode: dict) -> dict:
     return {key: value for key, value in mode.items() if value is not None}
 
 
-class _MethodMissing(AgentError):
+class _Refused(AgentError):
+    """Codex answered a request with an error."""
+
+
+class _MethodMissing(_Refused):
     """The server does not implement this RPC."""
 
 
@@ -749,7 +753,7 @@ class CodexDriver(Emitter):
     def send(self, text: str, skill: str | None = None) -> dict:
         """Starts a turn. Refused while one runs or starts, since Codex would add to that one."""
         if not self._sending.acquire(blocking=False):
-            raise AgentError("Codex is already starting a turn")
+            raise WrongTurn("Codex is already starting a turn")
         try:
             if self.turn:
                 raise WrongTurn("Codex is already working on a turn")
@@ -790,16 +794,21 @@ class CodexDriver(Emitter):
         if not self.turn and self._sending.acquire(timeout=self.timeout):
             self._sending.release()
         self.adopt_turn()
-        if not self.turn:
+        turn = self.turn
+        if not turn:
             raise WrongTurn("no turn is running to steer")
-        self._request(
-            "turn/steer",
-            {
-                "threadId": self._thread(),
-                "expectedTurnId": self.turn,
-                "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
-            },
-        )
+        params = {
+            "threadId": self._thread(),
+            "expectedTurnId": turn,
+            "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
+        }
+        try:
+            self._request("turn/steer", params)
+        except _Refused as exc:
+            # Codex reports the end of a turn before it refuses a message meant for it.
+            if self.turn != turn:
+                raise WrongTurn(str(exc)) from exc
+            raise
 
     def unqueue(self, item: str) -> None:
         raise AgentError(f"Codex queues no message {item}")
@@ -1485,7 +1494,10 @@ class CodexDriver(Emitter):
             raise AgentError(f"Codex did not answer {method} in time")
         if "error" in reply:
             error = reply["error"] if isinstance(reply["error"], dict) else {}
-            refusal = _MethodMissing if error.get("code") == -32601 else AgentError
+            refusal = _MethodMissing if error.get("code") == -32601 else _Refused
+            if "code" not in error:
+                # Pullman's own answer to a lost connection, so Codex may have taken the request.
+                refusal = AgentError
             raise refusal(f"Codex refused {method}: {error.get('message') or 'no reason given'}")
         result = reply.get("result")
         return result if isinstance(result, dict) else {}

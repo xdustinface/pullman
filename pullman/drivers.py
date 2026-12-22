@@ -23,6 +23,7 @@ from .agent_driver import (
     AgentError,
     LogTail,
     agents_dir,
+    deliver,
     dispatch,
     last_state,
     load_meta,
@@ -572,23 +573,17 @@ class Drivers:
             raise AgentError("that session has no agent running")
         if isinstance(driver, Starting):
             driver = driver.started()
-        # The page can send before it has read that a turn runs. A session can wait on a request
-        # between turns, when it takes no steer. Antigravity never takes one.
-        state = driver.state()
-        if driver.agent != agents.ANTIGRAVITY and state in BUSY_STATES:
+        if command["command"] in ("send", "steer"):
+            text = command.get("text")
+            if not isinstance(text, str) or not text:
+                raise AgentError(f"{command['command']} needs text")
             # Only for a message, so a failed lookup never blocks an answer or a stop.
-            if state != "working" and command["command"] in ("send", "steer"):
+            if driver.state() != "working":
                 self.adopt_turn(session)
-            # Codex can hold a turn before its start is logged, and `ClaudeDriver` holds no turn.
-            running = (
-                state == "working"
-                or getattr(driver, "turn", None) is not None
-                or self.runs_turn(session)
-            )
-            if command["command"] == "send" and not command.get("skill") and running:
-                command = {"command": "steer", "text": command.get("text")}
-            elif command["command"] == "steer" and not running:
-                command = {"command": "send", "text": command.get("text")}
+            # The page picks one from a state that may be old, so a turn can have begun or ended.
+            # It has no use for the receipt.
+            deliver(driver, text, command.get("skill") or None, self._in_turn(session, driver))
+            return None
         host = converge.of(driver)
         if host and (
             command["command"] == "stop_workflow"
@@ -599,9 +594,7 @@ class Drivers:
             if not isinstance(driver, CodexDriver) or "item" in command:
                 raise AgentError("This request needs a Codex list of tool calls")
             return driver.stop_tasks(command["items"])
-        result = dispatch(driver, command)
-        # Only backlog sends consume the driver receipt. Page sends still answer null.
-        return None if command["command"] == "send" else result
+        return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:
         """Returns `(state, quiet)` per session whose agent runs.
@@ -623,6 +616,16 @@ class Drivers:
             quiet = 0.0 if state == "working" else max(0.0, now - last.get(session, now))
             found[session] = (state, quiet)
         return found
+
+    def _in_turn(self, session: str, driver: AgentDriver) -> bool:
+        """Whether `driver` runs a turn. It can also wait on a request between turns."""
+        state = driver.state()
+        # Codex can hold a turn before its start is logged, and `ClaudeDriver` holds no turn.
+        return state in BUSY_STATES and (
+            state == "working"
+            or getattr(driver, "turn", None) is not None
+            or self.runs_turn(session)
+        )
 
     def runs_turn(self, session: str) -> bool:
         """Whether the log of `session` holds a turn that has not ended."""
