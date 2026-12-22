@@ -80,6 +80,9 @@ UNLOAD_DELAY = 5
 # How long a handover waits for the daemon to let go, and how often it asks.
 UNLOAD_TIMEOUT = 30.0
 UNLOAD_POLL = 0.25
+# How often the board lists the background commands, and how long it waits after a failed read.
+TASK_POLL_SECONDS = 3
+TASK_RETRY_SECONDS = 30
 # How far back a reattach reads the turns it missed.
 BACKFILL_PAGE = 20
 BACKFILL_PAGES = 5
@@ -1161,7 +1164,7 @@ class CodexDriver(Emitter):
             return
         if time.monotonic() < self._next_task_poll or not self._tasks_lock.acquire(blocking=False):
             return
-        self._next_task_poll = time.monotonic() + 3
+        self._next_task_poll = time.monotonic() + TASK_POLL_SECONDS
         self._tasks_due = False
 
         def refresh() -> None:
@@ -1189,7 +1192,7 @@ class CodexDriver(Emitter):
 
     def _retry_tasks(self) -> None:
         self._tasks_due = True
-        self._next_task_poll = time.monotonic() + 30
+        self._next_task_poll = time.monotonic() + TASK_RETRY_SECONDS
 
     def _remember_tasks(self, items) -> None:
         # Recent calls may finish between a page render and a Stop request.
