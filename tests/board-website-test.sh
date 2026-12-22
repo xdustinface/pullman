@@ -11,6 +11,32 @@ if have node "the site scripts cannot be checked"; then
         node --check "$script"
     done
     pass "the site scripts parse"
+    node --input-type=module - "$website/worker.mjs" <<'JS'
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+
+const { default: worker } = await import(pathToFileURL(process.argv[2]));
+const film = new Uint8Array(6_000_000).map((_, i) => i % 251);
+const ASSETS = { fetch: async () => new Response(film, { headers: { ETag: '"new"', "Content-Type": "video/mp4" } }) };
+const ask = async headers => {
+  const answer = await worker.fetch(new Request("https://example.org/media/tour.mp4", { headers }), { ASSETS });
+  const body = new Uint8Array(await answer.arrayBuffer());
+  return [answer.status, answer.headers.get("Content-Range"), body.length, body[0]];
+};
+for (const [headers, answer] of [
+  [{}, [200, null, 6_000_000, 0]],
+  [{ Range: "bytes=0-1" }, [206, "bytes 0-1/6000000", 2, 0]],
+  [{ Range: "bytes=1000-1999" }, [206, "bytes 1000-1999/6000000", 1000, 1000 % 251]],
+  [{ Range: "bytes=0-" }, [206, "bytes 0-4194303/6000000", 4194304, 0]],
+  [{ Range: "bytes=4194304-9999999" }, [206, "bytes 4194304-5999999/6000000", 1805696, 4194304 % 251]],
+  [{ Range: "bytes=-500" }, [206, "bytes 5999500-5999999/6000000", 500, 5999500 % 251]],
+  [{ Range: "bytes=6000000-" }, [416, "bytes */6000000", 0, undefined]],
+  [{ Range: "bytes=0-1,4-5" }, [200, null, 6_000_000, 0]],
+  [{ Range: "bytes=0-1", "If-Range": '"new"' }, [206, "bytes 0-1/6000000", 2, 0]],
+  [{ Range: "bytes=0-1", "If-Range": '"old"' }, [200, null, 6_000_000, 0]],
+]) assert.deepEqual(await ask(headers), answer, JSON.stringify(headers));
+JS
+    pass "the film can be asked for in parts"
 fi
 python3 - "$website" <<'PY'
 import gzip
@@ -32,7 +58,8 @@ class Page(HTMLParser):
         self.feed((site / name).read_text())
         assert not self.targets - self.ids, f"Missing destinations: {self.targets - self.ids}"
         for asset in self.assets:
-            path = (site / asset).resolve()
+            path = (site / asset.removeprefix("/")).resolve()
+            path = path / "index.html" if path == site else path
             assert path.is_relative_to(site) and path.is_file() and path.stat().st_size, asset
 
     def handle_starttag(self, tag, attrs):
@@ -62,6 +89,7 @@ class Page(HTMLParser):
                 self.targets.add(ref.fragment)
 
 
+Page("404.html")
 page = Page("index.html")
 assert page.downloads == {
     f"https://github.com/xdustinface/pullman/releases/{channel}/{asset}"
