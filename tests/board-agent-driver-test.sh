@@ -572,21 +572,30 @@ reply = json.loads(lines[missed])
 turn, before = reply["msg"]["result"]["data"]
 turn.update(status="inProgress", completedAt=None)
 reply["msg"]["result"]["data"] = [turn, dict(turn, id="skipped", status="completed", items=[]), before]
-# The running turn is heard live before the history arrives, and the skipped one once more after it.
-late = json.loads(lines[listed + 1])
-late["msg"]["params"]["turnId"] = "skipped"
+def item_of(name):
+    heard = json.loads(lines[listed + 1])
+    heard["msg"]["params"]["turnId"] = name
+    return json.dumps(heard)
 script = home / "reattach-skipped.ndjson"
-script.write_text("\n".join(lines[: listed + 2] + [json.dumps(reply)] + lines[limits : limits + 2] + [json.dumps(late)]) + "\n")
-session = "rocket-pr-101"
-left_by_a_board(session)
-seen = agent_driver.EventLog(agent_driver.log_path(session)).seq
-board = Drivers({"codex": argvs(script)})
-driver = board.reattach(session)
-wait_for(driver, "the late item", lambda e: e["type"] == "message" and e["turn"] == "skipped")
-logged = [(e["type"], e["turn"]) for e in driver.history(after=seen) if e["type"] in ("turn.start", "turn.end")]
-if logged != [("turn.start", turn["id"]), ("turn.end", "skipped")] or board.pause_facts(session) != (turn["id"], "", set()):
-    raise SystemExit("logged " + repr(logged) + " and reads " + repr(board.pause_facts(session)))
-driver.stop()
+running, ended = ("turn.start", turn["id"]), ("turn.end", "skipped")
+# An item of `early` is heard before the history arrives, and one of the skipped turn after it.
+for session, early, want in (
+    ("rocket-pr-101", turn["id"], [running, ended]),
+    # A late item of a turn whose end is logged, and one of an ended turn the log never saw.
+    ("rocket-pr-102", T1, [("turn.start", "skipped"), ended, running]),
+    ("rocket-pr-103", "skipped", [("turn.start", "skipped"), ended, running]),
+):
+    script.write_text("\n".join(lines[: listed + 1] + [item_of(early), json.dumps(reply)] + lines[limits : limits + 2] + [item_of("skipped")]) + "\n")
+    left_by_a_board(session)
+    seen = agent_driver.EventLog(agent_driver.log_path(session)).seq
+    board = Drivers({"codex": argvs(script)})
+    driver = board.reattach(session)
+    heard = [early, "skipped"]
+    wait_for(driver, "the late item", lambda e: [m["turn"] for m in of(driver, "message", seen) if not m.get("backfill")] == heard)
+    logged = [(e["type"], e["turn"]) for e in driver.history(after=seen) if e["type"] in ("turn.start", "turn.end")]
+    if logged != want or board.pause_facts(session) != (turn["id"], "", set()):
+        raise SystemExit(session + " logged " + repr(logged) + " and reads " + repr(board.pause_facts(session)))
+    driver.stop()
 print("ok")'
 
 probe "a turn still running after its history could not be read is interrupted once an item of it arrives" '

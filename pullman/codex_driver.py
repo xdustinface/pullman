@@ -1411,7 +1411,9 @@ class CodexDriver(Emitter):
         if not turn:
             return
         with self._begin_lock:
-            self._begun = turn
+            # A late event of an ended turn must not hide the turn that runs now.
+            if turn not in self._ended:
+                self._begun = turn
             if turn not in self._started:
                 self._started.add(turn)
                 when = {} if at is None else {"at": at}
@@ -1429,11 +1431,12 @@ class CodexDriver(Emitter):
     def _begin_missed(self, turn: dict, before: str | None) -> str | None:
         """Logs the start of a turn read from history, and returns the turn begun last.
 
-        Skipped once `_begun` is no longer `before`, the missed turn begun last. The other turn was
-        heard live and is newer, and an older start after it would read as the latest turn.
+        Skipped while `_begun` is neither `before`, the missed turn begun last, nor `turn` itself.
+        `_begun` was then heard live and is newer than `turn`. An older start logged after it would
+        read as the latest turn. The turns after `_begun` in the history still get their start.
         """
         with self._begin_lock:
-            if self._begun != before:
+            if self._begun not in (before, turn.get("id")):
                 # A late event of the skipped turn must not log its start after its end.
                 self._started.add(turn.get("id"))
                 return before
