@@ -405,6 +405,12 @@ def started_in(**fields):
     with patch.object(server, "session_action", return_value=result) as start:
         handler._session({"pr": number, "action": "reopen-converge", **fields})
     return start.call_args.kwargs["cwd"]
+def reopen_refused():
+    try:
+        handler._session({"pr": number, "action": "reopen-converge"})
+    except ActionError as exc:
+        return str(exc)
+    raise SystemExit("reopened a conversation without its worktree")
 def refused():
     before = len(sent), len(launched)
     try:
@@ -429,9 +435,11 @@ for agent in ("codex", "claude"):
     pull["state"] = "CLOSED"
     assert not resumable()
     assert started_in() is None, "a closed PR without its worktree starts normally"
+    assert "conversation is gone" in reopen_refused()
     pull["state"] = "OPEN"
     assert not resumable()
     assert started_in() is None, "an open PR without its worktree starts normally"
+    assert "conversation is gone" in reopen_refused()
     with patch.object(github, "view", unreachable):
         assert started_in() is None, "an open PR starts normally when GitHub cannot be reached"
     why = refused()

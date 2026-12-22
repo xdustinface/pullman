@@ -31,6 +31,7 @@ from .claude import (
     _brief,
     _conversation_path,
     _terminal_line,
+    conversation_cwd,
     launch_driver,
     mark_fresh,
     never_asks,
@@ -505,6 +506,16 @@ def session_action(
     if action in REOPEN_ACTIONS and not resumable_conversation(
         pr, spec["kind"], where, home, wanted_cid
     ):
+        # A waiting Codex launch is newer than the recorded conversation.
+        waiting = not wanted_cid and workflow.codex_launch(pr, spec["kind"])
+        cid = None if waiting else wanted_cid or workflow.claude_id(pr, spec["kind"])
+        ran_in = conversation_cwd(cid, existing_only=False) if cid else None
+        if ran_in and not ran_in.is_dir():
+            raise ActionError(
+                f"the worktree of #{pr}'s conversation is gone, so it cannot continue. "
+                "Start a new session from its card",
+                409,
+            )
         raise PermanentRefusal("there is no saved conversation to bring back", 409)
     if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
         raise ActionError(
