@@ -412,6 +412,7 @@ labels = ["fast", "full"]
 script = "scripts/trunk-red.py"
 
 [converge]
+model = "codex:gpt-5"
 push = "ready"
 EOF
 CTX_OVERLAY="$HOME/.config/pullman/probe.toml"
@@ -436,6 +437,7 @@ review_bot.check: Manki
 review_bot.also:
 review_bot.ci_skip: PR Hygiene
 review_bot.request: /manki review
+converge.model: codex:gpt-5
 converge.push: ready
 sources: $CTX_ROOT/.pullman.toml, $CTX_OVERLAY"
 [ "$out" = "$want" ] && pass "from a linked worktree, key: value lines naming the main checkout" ||
@@ -457,7 +459,7 @@ assert got == {
     "gate": {"run": "just gate --all", "labels": ["fast", "full"]},
     "trunk_red": {"script": "scripts/trunk-red.py"},
     "review_bot": {"repo": "acme/rocket", "login": "manki-review", "check": "Manki", "also": [], "ci_skip": ["PR Hygiene"], "request": "/manki review"},
-    "converge": {"push": "ready"},
+    "converge": {"model": "codex:gpt-5", "push": "ready"},
     "sources": [root + "/.pullman.toml", overlay],
 }, got
 ' "$CTX_ROOT" "$CTX_OVERLAY" "$T/ctx-state" && pass "--json takes --config and --state-dir" ||
@@ -473,7 +475,7 @@ assert got["trunk"] is None and got["trunk_patterns"] == [], got
 assert got["gate"] == {"run": None, "labels": []} and got["trunk_red"] == {"script": None}, got
 assert got["review_bot"] is None, got
 assert got["required_checks"] == got["required_approvers"] == [], got
-assert got["converge"] == {"push": "each-fix"}, got
+assert got["converge"] == {"model": None, "push": "each-fix"}, got
 ' && pass "an unconfigured section reads as null or empty, never a made-up default" ||
     fail "context --json bare: $out"
 out="$(cd "$CTX" && pullman context 2>&1)"

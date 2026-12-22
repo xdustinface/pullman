@@ -286,7 +286,7 @@ A task session starts in the main checkout, so a prefix that creates its own wor
 
 ## `[converge]`
 
-How Converge runs on this repo. The board selects the model and `pullman context` reports the push policy.
+How Converge runs on this repo. The board selects the model, and `pullman context` reports the configured `model` and `push`.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
