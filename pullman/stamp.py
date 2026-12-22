@@ -122,6 +122,11 @@ def write_record(
     `result` is the workflow's result when the caller holds it rather than a file.
     """
     paths = prruns.record_paths(root, branch)
+    # A branch can commit its run directory as a symlink to anywhere the board can write.
+    if paths[0].parent.is_symlink():
+        _say(f"{paths[0].parent} is a symlink, not stamping")
+        return 1
+    paths = [path for path in paths if not path.parent.is_symlink()]
     if args.clear:
         try:
             for path in paths:
