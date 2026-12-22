@@ -692,6 +692,9 @@ function viewFieldsMissing() {
 }
 const viewMissing = () => viewDetail(PRVIEW)?.error ? `<div class="empty">${esc(PR_DETAIL.error)}</div>` : NO_PULL;
 
+// Whether a PR on neither list can still open here. The sample data holds only some.
+const readsPull = number => feature("github") && /^\d+$/.test(number) && (!FIXTURE || !!FIXTURE_STATE?.pr_detail?.[number]);
+
 async function readPRDetail(number) {
   if (FIXTURE) return FIXTURE_STATE.pr_detail[number];
   const res = await fetchWithin(`${API}pr-detail?number=${number}`, { cache: "no-store" }, PR_CONV_TIMEOUT_MS);
@@ -703,9 +706,7 @@ async function readPRDetail(number) {
 
 async function refreshPRDetail() {
   const number = String(PRVIEW);
-  const listed = prByNumber(number);
-  if (listed || (FIXTURE && !FIXTURE_STATE?.pr_detail?.[number])
-    || !feature("github") || !/^\d+$/.test(number)) {
+  if (prByNumber(number) || !readsPull(number)) {
     PR_DETAIL = null;
     return;
   }
@@ -1054,7 +1055,7 @@ function openMention(ev) {
   // A merged pull request can leave the board while its view is open.
   const known = a.dataset.ref && refState(a.dataset.ref);
   const pull = !!prByNumber(number) || PRVIEW === number
-    || (feature("github") && ["open", "draft", "closed", "merged"].includes(known));
+    || (readsPull(number) && ["open", "draft", "closed", "merged"].includes(known));
   if (!pull && !isIssue(number)) return false;
   ev.preventDefault();
   if (!pull) { openIssue(number); return true; }
@@ -1088,7 +1089,7 @@ function openBoardLink(href) {
   if (issue) { openIssue(issue); return true; }
   const [, pr, tab] = PR_HASH.exec(hash) || [];
   if (pr && PRVIEW === pr) { closeIssue(); showPRTab(tab || "session"); return true; }
-  if (pr && !feature("github") && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
+  if (pr && !readsPull(pr) && !prByNumber(pr)) { toast(`Pull request #${pr} is not on this board.`, null, true); return true; }
   // A tab of the main panel lies under every view, so they all close and leave no way back.
   if (DECK_HASHES.includes(hash)) showBoard();
   openViewForHash(hash, false);
@@ -2185,7 +2186,7 @@ function renderPRView() {
       <button class="rbtn pvtrash" aria-label="Remove pull request from board" id="pv-dismiss" data-pr-dismiss="${PRVIEW}" hidden
         title="Remove this pull request from the board and end its sessions">${BIN_GLYPH}</button>
       <button class="rbtn" id="pv-park" data-pr-park="${PRVIEW}" hidden
-        title="Close this pull request's sessions and free their memory. The card stays, and opening it resumes each conversation where it stopped.">Park</button>`;
+        title="Close this pull request's sessions and free their memory. Opening the pull request again resumes each conversation where it stopped.">Park</button>`;
     PR_TAB = "session";
     PR_COMMIT_COUNT = null;
     const tabs = el("pv-tabs");
@@ -2275,7 +2276,7 @@ function renderPRView() {
   renderPRFiles();
   // Withheld while a session still prints, like the card's own exit: Remove ends
   // every session, and a merge run keeps working after the merge.
-  if (el("pv-park")) el("pv-park").hidden = !listed;
+  if (el("pv-park")) el("pv-park").hidden = !listed && !PRVIEW_LIVE.length;
   const pvDismiss = el("pv-dismiss");
   if (pvDismiss) pvDismiss.hidden = !listed || !gone || exitWithheld(PRVIEW);
   // A button with no configured command is not drawn. Converge also needs the

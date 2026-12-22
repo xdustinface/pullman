@@ -535,6 +535,11 @@ const checks = () => el("pv-checks-list").innerHTML;
   console.log("fields", review.title.includes("1645") && !review.title.includes("{pr}"),
     flowFindingHTML({ run: "r", status: "done" }, finding).includes("Show in Files changed"));
   console.log("card actions", el("pv-park").hidden, el("pv-editor").hidden, el("pv-dismiss").hidden);
+  // The stand-in page draws the start card in use, which holds a new session back.
+  el("start-cmd").hidden = true;
+  mountTerminal = () => {};
+  const parks = live => { takePRSessions({ 1645: live }, Infinity); return !el("pv-park").hidden; };
+  console.log("park", parks(["review"]), parks([]));
   PRVIEW = "1646";
   renderPRView();
   PRVIEW = "1647";
@@ -649,7 +654,8 @@ expect "details last 2 words" "nor read it again when they arrive after it"
 expect "pushed 3 true" "a push still reads the conversation again"
 expect "pushed twice 4" "also one that lands during that read"
 expect "fields true true" "button hints and review findings know a PR opened by number"
-expect "card actions true true true" "Park, Open in editor and Remove require a listed PR"
+expect "card actions true true true" "without a session, Park, Open in editor and Remove require a listed PR"
+expect "park true false" "a PR on neither list can be parked while it has a session"
 expect "failed true true true" "a failure is distinct from no checks and an earlier PR cannot overwrite it"
 expect "empty true true true" "an empty check list is real and a direct visit also loads commits and files"
 expect "listed Listed true 0" "the board takes precedence as soon as the PR is listed"
@@ -670,5 +676,29 @@ if have node "the tab cannot be driven"; then
         fail "tab: $(echo "$OUT" | grep -A1 FAIL | head -12 | tr '\n' ' ')"
     fi
 fi
+
+section "pull requests the sample board has no details of"
+
+out=$(page_js - --search '?fixture=1' 2>&1 <<'JS'
+STATE = FIXTURE_STATE = makeFixture(false);
+const opened = [], said = [];
+openPRView = n => opened.push(String(n));
+openViewForHash = h => opened.push(h);
+toast = text => said.push(text);
+for (const key in FIXTURE_STATE.refs) knowRef(key, FIXTURE_STATE.refs[key]);
+for (const n of [416, 366, 362]) knowRef(`acme/rocket#${n}`, "merged");
+const mention = n => openMention({ target: { closest: () => ({ dataset: { ref: `acme/rocket#${n}`, mention: String(n) }, hash: "" }) }, preventDefault() {} });
+console.log("mentions", ...[371, 355, 366, 362].map(mention), mention(416), opened.join());
+for (const n of [371, 416]) openBoardLink(`http://${location.hostname}:${location.port}/#pr=${n}`);
+console.log("links", opened.join(), said.join());
+// Every pull request the sample data opens in the board has something to show.
+const dead = Object.entries(FIXTURE_STATE.refs).filter(([key, state]) => key.startsWith("acme/rocket#") && !state.startsWith("issue"))
+  .map(([key]) => key.split("#")[1]).filter(n => mention(n) && !prByNumber(n) && !FIXTURE_STATE.pr_detail[n]);
+console.log("dead", dead.length);
+JS
+)
+expect "mentions false false false false true 416" "a mention without details follows its link to GitHub, and one with them opens here"
+expect "links 416,pr=416 Pull request #371 is not on this board." "so does a link to the board, which says when there is nothing to open"
+expect "dead 0" "no sample mention opens an empty view"
 
 finish
