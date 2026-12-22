@@ -488,10 +488,15 @@ try:
         # A session and a card whose start finished after the last poll show over its answer.
         cached = {"pins":["9"],"workflow":{"2":{"gate":"passed"}},"agent_sessions":{},"pr_sessions":{},
                   "work_cards":{"card1":{"stage":"kept"}},"work_waits":{"card1":{"verdict":"failed"}},
-                  "work_background":["card1"]}
+                  "work_background":["card1"],"work_attention":{},"work_choosing":{}}
         httpd.last_workflow = json.loads(json.dumps(cached))
         with patch.object(board,"work_cards",return_value=cards):
             seen = call("workflow")
+            # An agent that stopped for the pause does not change what the cards wait on.
+            with patch.object(httpd.drivers,"facts",return_value={task:("waiting_approval",90.0)}), \
+                 patch.object(httpd.attention,"waiting_since",return_value=5.0):
+                waits = call("workflow")
+        assert waits["work_attention"] == waits["work_choosing"] == {}, waits
         assert seen["agent_sessions"][name]["agent"] == "claude", seen
         assert seen["pr_sessions"] == {"2":["main"]}, seen
         assert seen["work_cards"]["card1"] == {"stage":"kept"} and "card3" in seen["work_cards"], seen

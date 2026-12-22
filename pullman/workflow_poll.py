@@ -219,9 +219,12 @@ def over_cached(cached: dict, local: dict) -> dict:
     """Returns the last poll's answer with the session fields of `local`, a `paused` reading.
 
     `paused` knows no gate, review or GitHub facts. The entries that need them stay as `cached`
-    has them, and `local` only adds the ids `cached` lacks.
+    has them, and `local` only adds the ids `cached` lacks. What cards wait on stays as `cached`
+    too, since an agent the pause interrupted would read as waiting on the reader.
     """
     merged = {**cached, **local}
+    for key in ("work_attention", "work_choosing"):
+        merged[key] = cached.get(key, local[key])
     for key in ("workflow", "work_cards", "work_waits"):
         merged[key] = {**local[key], **(cached.get(key) or {})}
     merged["pins"] = sorted({*(cached.get("pins") or []), *local["pins"]})
