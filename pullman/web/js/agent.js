@@ -1719,8 +1719,8 @@ function agentUnhold(v, text) {
 }
 
 /* Takes events from the driver. One already held, by `seq`, is skipped, so history
-   and the live stream may overlap. */
-function agentEvents(list) {
+   and the live stream may overlap. `held` marks the history a new view held back. */
+function agentEvents(list, held) {
   const v = AGENT_VIEW;
   if (!v) return;
   const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
@@ -1730,22 +1730,28 @@ function agentEvents(list) {
   // A queued message leaves the composer once the agent takes it. A sent one stands in
   // as the prompt until the agent echoes it, a turn ends without the echo, or the agent stops.
   let listed = v.m.queued;
+  // The reader can send while the history is held, and what it logged before that settles nothing.
+  const settleSent = ev => { if (!held || !v.sent || ev.at >= v.sent.at) v.sent = null; };
   for (const ev of fresh) {
     // History logged while the agent starts is older than the message sent.
     if (ev.backfill) continue;
     if (ev.type === "message" && ev.role === "user") {
       agentUnhold(v, ev.text);
-      v.sent = null;
+      settleSent(ev);
     } else if (ev.type === "queued") {
       // The agent's own list takes over from the copy the view held meanwhile.
       for (const q of ev.messages) if (!listed.some(old => old.item === q.item)) agentUnhold(v, q.text);
       listed = ev.messages;
-    } else if (ev.type === "turn.end") v.sent = null;
+      // The board steers a message sent into a running turn, and Claude then lists it as queued.
+      if (v.sent && listed.some(q => q.item != null && q.text === v.sent.text)) settleSent(ev);
+    } else if (ev.type === "turn.end") settleSent(ev);
     else if (ev.type === "state" && (ev.state === "exited" || ev.state === "error")) {
-      v.sent = null;
+      settleSent(ev);
       v.queued = [];
     }
   }
+  // `after` was counted while the view held no turns yet.
+  if (held && v.sent) v.sent.after = agentFold(v.events).turns.filter(t => t.at < v.sent.at).length;
   v.m = agentFold(v.events, v.sent);
   // A caret the view put in the composer, with nothing typed since, gives way to a request,
   // so the request bar's single keys answer it.
@@ -2126,7 +2132,7 @@ function agentFollow(v) {
 function agentRelease() {
   if (!AGENT_HOLD) return;
   AGENT_HOLD = false;
-  agentDrain();
+  agentDrain(true);
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.classList.remove("loading");
   clearMoveWait();
@@ -2152,10 +2158,11 @@ function agentShowLatest() {
   if (above < 0) tx.scrollTop += above;
 }
 
-function agentDrain() {
+/* Draws the events that wait in the inbox. `held` marks them as the history a new view held back. */
+function agentDrain(held) {
   const list = AGENT_INBOX;
   AGENT_INBOX = [];
-  if (list.length) agentEvents(list);
+  if (list.length) agentEvents(list, held);
 }
 
 function agentUnfollow() {

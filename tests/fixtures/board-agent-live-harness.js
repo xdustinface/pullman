@@ -35,7 +35,7 @@ const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, ses
 const deliver = (stream, ...events) => events.forEach(ev => stream.onmessage({ data: JSON.stringify(ev) }));
 let draws = 0;
 const drawEvents = agentEvents;
-agentEvents = list => { draws++; drawEvents(list); };
+agentEvents = (...args) => { draws++; drawEvents(...args); };
 
 (async () => {
   // --- the setting ------------------------------------------------------------
@@ -452,6 +452,43 @@ agentEvents = list => { draws++; drawEvents(list); };
   mountAgentSession("rocket-pr-8");
   closeTerminal();
   check("closing a view whose history is held drops the hold", !AGENT_HOLD && !pane.classList.contains("loading"), [AGENT_HOLD, pane.className]);
+
+  // --- a message sent while the history loads ------------------------------------------
+  const words = "Also the docs";
+  const shown = () => AGENT_VIEW.m.turns.filter(t => t.prompt && t.prompt.text === words).map(t => t.id);
+  const sendHeld = () => {
+    mountAgentSession("rocket-pr-8");
+    const held = streams[streams.length - 1];
+    agentSubmit(words);
+    deliver(held, slowEvent("state", { state: "working" }), slowEvent("turn.start", { turn: "o1" }),
+      slowEvent("message", { turn: "o1", item: "uo1", role: "user", text: "Go on" }),
+      slowEvent("turn.end", { turn: "o1", status: "completed" }), slowEvent("state", { state: "exited" }), slowEvent("state", { state: "idle" }));
+    return held;
+  };
+  const afterSend = () => Date.now() / 1000 + 5;
+  const echo = () => [slowEvent("turn.start", { turn: "o2", at: afterSend() }),
+    slowEvent("message", { turn: "o2", item: "uo2", role: "user", text: words, at: afterSend() })];
+  let loading = sendHeld();
+  loading.listeners.ready();
+  check("a message sent while the history loads still shows once older messages and turn ends are drawn",
+    shown().length === 1 && AGENT_VIEW.m.turns.length === 2 && AGENT_VIEW.sent.after === 1, [shown(), AGENT_VIEW.sent]);
+  deliver(loading, ...echo());
+  await later(5);
+  check("and its echo takes its place", JSON.stringify(shown()) === '["o2"]' && AGENT_VIEW.m.turns.length === 2 && !AGENT_VIEW.sent,
+    [shown(), AGENT_VIEW.sent]);
+  closeTerminal();
+  loading = sendHeld();
+  deliver(loading, ...echo());
+  loading.listeners.ready();
+  check("an echo inside the held history takes its place too", JSON.stringify(shown()) === '["o2"]' && AGENT_VIEW.m.turns.length === 2
+    && !AGENT_VIEW.sent, [shown(), AGENT_VIEW.sent]);
+  closeTerminal();
+  loading = sendHeld();
+  deliver(loading, slowEvent("turn.start", { turn: "o3" }), slowEvent("queued", { messages: [{ item: "q1", text: words }], at: afterSend() }));
+  loading.listeners.ready();
+  check("a message Claude queued meanwhile shows in the queue alone", !shown().length && !AGENT_VIEW.sent && AGENT_VIEW.m.queued.length === 1,
+    [shown(), AGENT_VIEW.m.queued]);
+  closeTerminal();
   AUTO_READY = true;
 
   // --- a request in the history takes the caret back from the composer ---------------
