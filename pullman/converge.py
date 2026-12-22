@@ -251,7 +251,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 if not isinstance(decisions, dict) or not decisions:
                     raise AgentError("Converge needs answers before it can resume.")
                 args["decisions"] = {**args.get("decisions", {}), **decisions}
-                args["escalations"] = self.saved["questions"]
+                args["escalations"] = [*args.get("escalations", []), *self.saved["questions"]]
             elif stop not in ("stopped", "gate-blocked", "failed"):
                 raise AgentError("Start a fresh Converge from the PR card.")
             if (

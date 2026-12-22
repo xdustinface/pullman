@@ -326,10 +326,12 @@ def controls():
         parent._emit("approval.request", request="q1", kind="question")
         refused(host, {"decisions": {"Keep this?": "yes"}}, "Reply to its report")
         parent._emit("approval.resolved", request="q1", decision="accept")
-        assert (
-            host.arguments({"decisions": {"Keep this?": "yes"}})["escalations"]
-            == host.saved["questions"]
-        )
+        first = host.arguments({"decisions": {"Keep this?": "yes"}})
+        assert first["escalations"] == host.saved["questions"]
+        host.saved.update(args=first, questions=[{"title": "And this?"}])
+        second = host.arguments({"decisions": {"And this?": "no"}})
+        assert second["escalations"] == [{"title": "Keep this?"}, {"title": "And this?"}]
+        assert second["decisions"] == {"Keep this?": "yes", "And this?": "no"}
     refused(host, {"decisions": {"Keep this?": "yes"}}, "tree changed")
 
     def fake_git(argv):
