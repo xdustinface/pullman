@@ -457,8 +457,7 @@ function linkPaths(html) {
   }).join("");
 }
 
-// `rows` is `mdInline`'s.
-const agentInline = (text, rows) => linkPaths(mdInline(text, true, rows));
+const agentInline = text => linkPaths(mdInline(text));
 
 // `.agquiet` is a flex row, so the span keeps text and links wrapping as one run.
 const agentNotice = note => `<div class="agquiet ${esc(note.level || "")}"><span>${agentInline(note.text)}</span></div>`;
@@ -489,7 +488,7 @@ function agentSubRow(tl, m, dflt) {
     : { failed: "failed", declined: "skipped" }[tl.status] || (tl.background ? "background" : "passed");
   const steps = tl.sub.length > 1 ? agentGroup(tl.sub, `${tl.id}:steps`, m, false, running)
     : tl.sub.map(s => agentToolRow(s, m, false)).join("");
-  const answer = tl.output ? `<div class="am">${linkPaths(prMarkdown(tl.output))}</div>` : "";
+  const answer = tl.output ? `<div class="am">${linkPaths(mdBlocks(tl.output))}</div>` : "";
   return `<div class="tl k-agent${open ? " open" : ""}">`
     + `<button class="tlh" data-agact="fold" data-key="${esc(tl.id)}" data-open="${open ? 1 : 0}">`
     + `${checkGlyph(state)}<span class="t">${esc(tl.title)}</span>${running && !open ? agentStepNow(tl.sub, m) : ""}`
@@ -701,7 +700,7 @@ function agentAnswerRow(it, spec, full, meta = "", below = "") {
   const start = it.text.slice(0, AGENT_ANSWER_CUT);
   const text = all ? it.text : start.slice(0, start.lastIndexOf(" ") + 1 || AGENT_ANSWER_CUT);
   const more = long ? `<button class="agmore" data-agact="fold" data-key="${esc(key)}" data-open="${all ? 1 : 0}">${all ? "Show less" : "Show all"}</button>` : "";
-  return agentRow("rep", spec.name, it.at, `<div class="agrep${all ? "" : " cut"}"><div class="am${it.live ? " live" : ""}">${linkPaths(prMarkdown(text))}</div></div>`
+  return agentRow("rep", spec.name, it.at, `<div class="agrep${all ? "" : " cut"}"><div class="am${it.live ? " live" : ""}">${linkPaths(mdBlocks(text))}</div></div>`
     + (more || meta ? `<div class="agmeta">${more}${meta}</div>` : "") + below);
 }
 
@@ -1239,10 +1238,10 @@ function agentNumbered(text, mark = AGENT_NUMBERED) {
   return items.length > 1 && nums.every(counts) ? { lead, items } : null;
 }
 
-function agentAskProse(text, rows) {
+function agentAskProse(text) {
   const run = agentNumbered(text);
-  if (!run) return `<p>${agentInline(text, rows)}</p>`;
-  return `${run.lead ? `<p>${agentInline(run.lead, rows)}</p>` : ""}<ol>${run.items.map(x => `<li>${agentInline(x, rows)}</li>`).join("")}</ol>`;
+  if (!run) return `<p>${agentInline(text)}</p>`;
+  return `${run.lead ? `<p>${agentInline(run.lead)}</p>` : ""}<ol>${run.items.map(x => `<li>${agentInline(x)}</li>`).join("")}</ol>`;
 }
 
 const agentKeycap = k => `<span class="kbd">${esc(k)}</span>`;
@@ -1415,7 +1414,7 @@ function agentApprovalCard(m, spec) {
    option and its description, and a last row for the reader's own words. */
 function agentAskBody(r, qi) {
   const q = r.questions[qi], a = agentAsk(r);
-  const asked = q.question || r.title, rows = numberedRows(asked);
+  const asked = q.question || r.title;
   const { ctx, ask } = agentAskSplit(asked);
   const picked = a.pick[q.id] || [];
   const req = esc(r.request);
@@ -1424,8 +1423,8 @@ function agentAskBody(r, qi) {
     const lead = AGENT_RECOMMENDED_LEAD.test(said), note = lead ? agentCap(said.replace(AGENT_RECOMMENDED_LEAD, "")) : said;
     const rec = lead || AGENT_RECOMMENDED.test(label) ? `<span class="rec">Recommended</span>` : "";
     return `<button class="agopt${picked.includes(label) ? " on" : ""}" data-agact="pick" data-req="${req}" data-q="${qi}" data-opt="${k}">`
-      + `<span class="mk">${q.multiple ? `<i class="box"></i>` : key}</span><span class="tx"><span class="l">${mdInline(label.replace(AGENT_RECOMMENDED, ""), true, rows)}</span>`
-      + `${note ? `<span class="d">${mdInline(note, true, rows)}</span>` : ""}</span><span class="end">${rec}${q.multiple ? key : ""}</span></button>`;
+      + `<span class="mk">${q.multiple ? `<i class="box"></i>` : key}</span><span class="tx"><span class="l">${mdInline(label.replace(AGENT_RECOMMENDED, ""))}</span>`
+      + `${note ? `<span class="d">${mdInline(note)}</span>` : ""}</span><span class="end">${rec}${q.multiple ? key : ""}</span></button>`;
   }).join("");
   const none = !(q.options || []).length;
   const val = a.own[q.id] || "";
@@ -1433,8 +1432,8 @@ function agentAskBody(r, qi) {
     + `<span class="mk">${agentKeycap("o")}</span><span class="tx"><input data-agown="${req}" data-q="${qi}" type="${q.secret ? "password" : "text"}"`
     + ` value="${esc(val)}" placeholder="${none ? "Your answer" : "Write your own answer"}"></span>`
     + `<span class="end">${val.trim() ? `${agentKeycap("↩")} ${r.questions.length > 1 ? "next" : "send"}` : ""}</span></label>`;
-  return `<div class="ask">${agentInline(ask, rows)}${q.multiple ? ` <span class="any">Pick any</span>` : ""}</div>`
-    + `${ctx.length ? `<div class="ctx">${ctx.map(x => agentAskProse(x, rows)).join("")}</div>` : ""}`
+  return `<div class="ask">${agentInline(ask)}${q.multiple ? ` <span class="any">Pick any</span>` : ""}</div>`
+    + `${ctx.length ? `<div class="ctx">${ctx.map(x => agentAskProse(x)).join("")}</div>` : ""}`
     + `<div class="opts">${opts}${own}</div>`;
 }
 

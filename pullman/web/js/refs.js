@@ -147,13 +147,17 @@ function numberedRows(text) {
   return last;
 }
 
+// Only text with a known repository (e.g. a GitHub comment) can resolve a bare number.
+// A conversation can span repositories, even when the board holds a PR with that number.
+const boardRefs = text => ({ repo: refBoardRepo(), rows: numberedRows(text) });
+
 /* Links every mention in `html`, as GitHub does: outside code, and a word of its own. `html`
    must be built from `esc`-ed text, so that every `<…>` in it is a tag. A bare `#3` up to
    `rows`, from `numberedRows`, means that row unless the words before it name a reference. */
-function markRefs(html, rows = 0) {
+function markRefs(html, { repo: defaultRepo = "", rows = 0 } = {}) {
   // `&#39;` is an escaped quote, not a mention.
   if (!/(^|[^&])#\d|github\.com\//i.test(html)) return html;
-  const board = refBoardRepo().split("/");
+  const board = defaultRepo.split("/");
   let code = 0, before = "", named = false;
   return html.split(/(<a\b[^>]*>[\s\S]*?<\/a>|<[^>]*>)/).map((part, i) => {
     if (i % 2) {

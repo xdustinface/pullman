@@ -1278,7 +1278,7 @@ v = mount("claude", [
 ]);
 const mentioned = html => Array.from(html.matchAll(/data-ref="[^"#]*#(\d+)"/g), x => x[1]).join(" ");
 const card = open().slice(open().indexOf('class="agask"'));
-check("a question and its options keep a row's number as text", mentioned(card) === "9 9 9 9" && text(card).includes("Fix #2 before"), card);
+check("a question and its options leave bare numbers as text", !mentioned(card) && text(card).includes("Fix #2 before #9"), card);
 
 // The question leads wherever it stands in its text, and the rest follows it.
 for (const [what, question, ask, ctx] of [

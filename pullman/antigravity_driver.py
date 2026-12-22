@@ -104,11 +104,13 @@ class AntigravityDriver(Emitter):
         *,
         argv: list[str] | None = None,
         env: dict[str, str] | None = None,
+        instructions: str | None = None,
         listener: Listener | None = None,
         timeout: float = 30,
     ):
         self.session = checked_session(session)
         self.listener = listener
+        self._instructions = instructions
         self.argv = argv if argv is not None else ["agy", "acp"]
         self.env, self.timeout = env, timeout
         self.log = EventLog(log_path(self.session))
@@ -431,11 +433,17 @@ class AntigravityDriver(Emitter):
             self._set_state("working")
             self._emit("turn.start", turn=self._turn)
             self._emit("message", turn=self._turn, item=uuid.uuid4().hex, role="user", text=text)
+            # ACP carries the task brief as a separate block on the first prompt.
+            # Only the reader's own text belongs in the transcript.
+            prompt = [{"type": "text", "text": text}]
+            if self._instructions:
+                prompt.insert(0, {"type": "text", "text": self._instructions})
+                self._instructions = None
             try:
                 self._write(
                     id=self._prompt,
                     method="session/prompt",
-                    params={"sessionId": self._sid, "prompt": [{"type": "text", "text": text}]},
+                    params={"sessionId": self._sid, "prompt": prompt},
                 )
             except AgentError:
                 self._finish("failed", DISCONNECTED, exited=True)

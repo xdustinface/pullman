@@ -970,9 +970,9 @@ const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:
 // code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
 // every construct is built from escaped text, so a body cannot inject markup.
 // `mdInline` is the part inside one line. Pass `links` false for text placed
-// inside a button, which cannot hold one. `rows` is the numbering of the whole message
-// when `t` is only a part of it.
-function mdInline(t, links = true, rows = numberedRows(t)) {
+// inside a button, which cannot hold one. Pass `boardRefs` of the whole body only
+// when the text belongs to the board's repository.
+function mdInline(t, links = true, refs) {
   const html = esc(t)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -983,7 +983,7 @@ function mdInline(t, links = true, rows = numberedRows(t)) {
     })
     .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (link, text, href) => safeHref(href)
       ? `<a href="${href}" target="_blank" rel="noopener">${text}</a>` : text);
-  return links ? markRefs(html, rows) : html.replace(/<\/?a\b[^>]*>/g, "");
+  return links ? markRefs(html, refs) : html.replace(/<\/?a\b[^>]*>/g, "");
 }
 
 // Whether a click on a mention of this repo opened that pull request's or issue's view, at the
@@ -1069,10 +1069,12 @@ function mdTableColumns(head, rule = "") {
 // A line without a `|` ends the table, so a sentence right after one is no row.
 const MD_TABLE_ROW = /^(?!\s*(?:```|[-*]\s|#{1,3}\s)).*\|/;
 
-function prMarkdown(src) {
+// GitHub bodies without rendered HTML still have a repository. Agent messages do not.
+const prMarkdown = src => mdBlocks(src, boardRefs(src));
+
+function mdBlocks(src, refs) {
   const lines = String(src || "").split("\n");
-  const rows = numberedRows(src);
-  const inline = t => mdInline(t, true, rows);
+  const inline = t => mdInline(t, true, refs);
   const out = [];
   let list = false, fence = false, buf = [];
   const closeList = () => { if (list) { out.push("</ul>"); list = false; } };

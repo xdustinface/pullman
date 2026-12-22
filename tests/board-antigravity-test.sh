@@ -244,6 +244,7 @@ assert not (home/"unexpected-agy").exists()
 assert any(c["agent"] == key for c in settings.model_choices())
 board = Drivers()
 with patch.object(todos, "main_checkout", return_value=home):
+    os.environ["AGY_CASE"] = "brief"
     result, name = work.todo_action(home, {"action":"add","model":"antigravity:neon",
         "prompt":"test","start":True}, prefix="/pr ", drivers=board)
     driver = board.get(name)

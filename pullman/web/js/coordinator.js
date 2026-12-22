@@ -77,9 +77,10 @@ function renderCoordView() {
   loadCoordLog(c);
 }
 
-/* Names the board's own pull requests by number alone, since every one on this page is the board's. */
+/* The coordinator's report and wake lines describe this board's queue. Keep their
+   local shorthand separate from free-form messages and questions. */
 const coordShort = html => html.replaceAll(`>${esc(refBoardRepo().split("/").pop())}#`, ">#");
-const coordMd = (text, mentions = true) => coordShort(mdInline(text, mentions));
+const coordMd = (text, mentions = true) => coordShort(mdInline(text, mentions, boardRefs(text)));
 const coordRef = pr => coordMd(`#${pr}`);
 const coordPRTitle = pr => esc((prByNumber(pr) || {}).title || "");
 const coordHead = (title, count = "", note = "") => `<div class="cvhead"><h3>${title}</h3>`
@@ -228,8 +229,8 @@ function coordNeeds(c) {
   }).join("")}</div>`;
   const about = n.pr ? `${coordRef(n.pr)} <span>${coordPRTitle(n.pr)}</span>` : "Not about one pull request";
   const { ask, ctx } = coordQuestion(n.question);
-  const words = `<div><div class="ask">${coordMd(ask)}</div>`
-    + `${ctx.length ? `<div class="ctx">${coordShort(ctx.map(x => agentAskProse(x)).join(""))}</div>` : ""}</div>`;
+  const words = `<div><div class="ask">${mdInline(ask)}</div>`
+    + `${ctx.length ? `<div class="ctx">${ctx.map(x => agentAskProse(x)).join("")}</div>` : ""}</div>`;
   const sent = COORD_ANSWERED.get(coordKey(n));
   return coordHead("Needs you", waiting || "", waiting ? "" : "All answered")
     + `<div class="agask cvask" data-q="${i}">${tabs}<div class="cvabout">${about}</div><div class="cvsplit">${words}`
@@ -240,7 +241,7 @@ function coordNeeds(c) {
 function coordAnswers(n, i) {
   const options = n.options || [], kept = COORD_KEEP.has(coordKey(n));
   const opts = options.map((o, k) => `<button class="agopt" data-coact="answer" data-q="${i}" data-opt="${k}">`
-    + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${coordMd(o, false)}</span></span>`
+    + `<span class="mk">${k < 9 ? agentKeycap(k + 1) : ""}</span><span class="tx"><span class="l">${mdInline(o, false)}</span></span>`
     + `<span class="end">${k === 0 && options.length > 1 ? `<span class="rec">Recommended</span>` : ""}</span></button>`).join("");
   const own = `<label class="agopt own"><span class="mk">${agentKeycap("o")}</span><span class="tx">`
     + `<input data-coown="${i}" data-cokey="${esc(coordKey(n))}" type="text" placeholder="${options.length ? "Write your own answer" : "Your answer"}"></span>`
@@ -292,8 +293,8 @@ function coordPasses() {
       + `<span class="what">${p.kind === "message" ? "<em>You</em> " : ""}${coordMd(coordPassTitle(p), false)}</span>`
       + `<span class="n">${n ? `${n} action${n === 1 ? "" : "s"}` : ""}</span></button>`;
     if (!open) return row;
-    const said = p.kind === "message" ? `<div class="cvyou">${coordMd(p.woke[0] || "")}</div>` : "";
-    const reply = p.reply ? `<div class="agrep cvreply"><div class="am">${coordShort(prMarkdown(p.reply))}</div></div>` : "";
+    const said = p.kind === "message" ? `<div class="cvyou">${mdInline(p.woke[0] || "")}</div>` : "";
+    const reply = p.reply ? `<div class="agrep cvreply"><div class="am">${mdBlocks(p.reply)}</div></div>` : "";
     // A pass woken by one change already names it in its title.
     const listed = p.kind === "start" || (p.kind === "pass" && p.woke.length > 1) ? p.woke : [];
     const woke = listed.length ? `<ul class="cvwoke">${listed.map(w => `<li>${coordMd(w)}</li>`).join("")}</ul>` : "";

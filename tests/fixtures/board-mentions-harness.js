@@ -19,13 +19,27 @@ STATE = { project: { repo: "Acme/rocket" }, features: { github: true }, pulls: [
   { number: 9, state: "MERGED", draft: true }], review_pulls: [{ number: 10 }] };
 const link = (text, url) => `[${text}](${url})`;
 
+// The board has its own #7, even though the agent is discussing another repo.
+const ambiguous = "Web #7 failed. Merge only #7? PR **#7** and issue #7.";
+const chatRow = agentAnswerRow({ text: ambiguous }, { name: "Agent" }, true);
+check("a reply keeps both mentions as written, without a local status or link",
+  [chatRow.includes("Web #7 failed. Merge only #7? PR <strong>#7</strong> and issue #7."), chatRow.includes("data-ref")], [true, false]);
+check("the same number can name two repos and still be ambiguous on its own",
+  seen(agentInline(`acme/web#7, #7, ${link("#7", GH + "/acme/rocket/pull/7")} and #7`)),
+  "[pending|web#7|acme/web#7], #7, [open|rocket#7|acme/rocket#7|opens here] and #7");
+check("Chat leaves a bare number alone even beside an explicit GitHub link",
+  seen(askRow({ question: "Why?", answer: `#7 and ${GH}/acme/web/pull/7` })).includes("#7 and [pending|web#7|acme/web#7]"), true);
+check("a board-owned PR row still opens locally", coordRef(7).includes('data-mention="7"'), true);
+check("a GitHub comment without rendered HTML still has a repo",
+  seen(pvBody({ body: "See #7" })), '<div class="md gh"><p>See [open|rocket#7|acme/rocket#7|opens here]</p></div>');
+
 for (const [name, body, want] of [
-  ["a bare number names the repo", "see #7.", "see [open|rocket#7|acme/rocket#7|opens here]."],
-  ["a draft, a merged draft and one to review show the board's own status", "#8 #9 #10",
+  ["a bare number has no repo in chat", "see #7.", "see #7."],
+  ["a draft, a merged draft and one to review show the board's own status", "acme/rocket#8 acme/rocket#9 acme/rocket#10",
     "[draft|rocket#8|acme/rocket#8|opens here] [merged|rocket#9|acme/rocket#9|opens here] [open|rocket#10|acme/rocket#10|opens here]"],
   ["another repo of the same owner leaves the owner out", "acme/web#3", "[pending|web#3|acme/web#3]"],
   ["another owner is named", "(Up-Stream/a.b_c#12)", "([pending|Up-Stream/a.b_c#12|up-stream/a.b_c#12])"],
-  ["numbers in a list are each a mention", "#1,#2", "[pending|rocket#1|acme/rocket#1|opens here],[pending|rocket#2|acme/rocket#2|opens here]"],
+  ["a list of bare numbers is plain text", "#1,#2", "#1,#2"],
   ["a bare URL is shortened, its full stop left out", `at ${GH}/acme/rocket/pull/7.`, "at [open|rocket#7|acme/rocket#7|opens here]."],
   ["a comment's URL says so, and opens GitHub", `${GH}/acme/rocket/pull/7#issuecomment-12`, "[open|rocket#7 (comment)|acme/rocket#7]"],
   ["a review thread's opens here", `${GH}/acme/rocket/pull/7#discussion_r12`, "[open|rocket#7 (comment)|acme/rocket#7|opens here]"],
@@ -50,7 +64,7 @@ for (const [name, body] of [
 ]) check(`${name} is no mention`, mdInline(body).includes("ghref"), false);
 const numbers = html => Array.from(html.matchAll(/data-ref="[^"#]*#(\d+)"/g), m => Number(m[1]));
 const table = "| # | Headline |\n|---|---|\n" + Array.from({ length: 10 }, (_, i) => `| ${i + 1} | Nugget |\n`).join("") + "\n";
-for (const [name, body, want] of [
+for (const [name, body, want, chat = []] of [
   ["a row of the message's own table", `${table}My favourite is **#3**, possibly with #5 or #10.`, []],
   ["one named before the table", `#3 wins.\n\n${table}`, []],
   ["a row of a numbered list, but not one past its end", "1. a\n2) b\n\n#1 #2 #3", [3]],
@@ -61,13 +75,13 @@ for (const [name, body, want] of [
   ["but a fixed finding", `${table}I fixed #1 and #3`, []],
   ["a row after code", `${table}This fixes \`parse\` (#3)`, []],
   ["a row after a link", `${table}This fixes ${link("the parser", "https://example.test/parser")} (#3)`, []],
-  ["but another repo's number or a URL", `${table}up/x#3 ${GH}/acme/rocket/pull/4`, [3, 4]],
+  ["but another repo's number or a URL", `${table}up/x#3 ${GH}/acme/rocket/pull/4`, [3, 4], [3, 4]],
   ["a decimal is no row", "1.5 ms\n#1", [1]],
   ["nor is a pull request's own number", "| #1 | a |\n- #2: b\n| 7 | c |\n#1 #2 #7", [1, 2, 1, 2, 7]],
   ["a pasted picture", "[Image #1] like #7", [7]],
 ]) {
-  check(`${name}, in a message`, numbers(prMarkdown(body)), want);
-  check(`${name}, in a prompt`, numbers(mdInline(body)), want);
+  check(`${name}, in a GitHub body`, numbers(prMarkdown(body)), want);
+  check(`${name}, in a prompt`, numbers(mdInline(body)), chat);
 }
 check("the numbering ends with its message", [prMarkdown(table), prMarkdown("#3")].map(numbers), [[], [3]]);
 for (const [name, body] of [["newlines", "\n".repeat(1e5) + "#1"], ["spaces", " ".repeat(1e5) + "#1"],

@@ -304,6 +304,7 @@ COORD_FOLD.set(690, true);
 const replied = coordPasses();
 console.log("reply", /cvyou.*cvreply.*cvyou/s.test(replied), (replied.match(/cvreply/g) || []).length, replied.includes("<strong>Held</strong>"),
   replied.includes("<li>one</li>"), replied.includes("<img"), text(replied).includes("Held for #7."));
+console.log("chat-refs", replied.includes("<strong>Held</strong> for #7."), coordRef(7).includes('data-mention="7"'));
 console.log("scope", coordScopeLine({ in_scope: 4, left_alone: { draft: 2, stacked: 1 } }), "|", coordScopeLine({}) || "none");
 console.log("short", text(coordMd("#7 and other/repo#7")));
 PAGEJS
@@ -333,6 +334,7 @@ expect "passes 1 true A pass,2 passes true" "only the newest pass that did somet
 expect "folded 1 false" "the reader can fold the newest and open an older one"
 expect "fresh-start true" "a start that a change caused lists that change"
 expect "reply true 1 true true false true" "a message shows what the coordinator replied under it, as markdown with its HTML escaped, also with no log line, and one without a reply shows none"
+expect "chat-refs true true" "free-form replies leave numbers alone while a queue row still links locally"
 expect "scope 4 in scope. Left alone: 2 in draft, 1 stacked on another branch. | none" "the tooltip says what it watches and what it leaves alone, and nothing before the first read"
 expect "short #7 and other/repo#7" "the board's own pull requests are named by number alone, another repo's in full"
 

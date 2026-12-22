@@ -1,1 +1,3 @@
 The board opened this session from the card of pull request #{pr} in this repository. When the operator says "this PR", "the PR" or "this branch" without naming one, they mean #{pr}. Read it with `gh pr view {pr}` (`--comments` adds the discussion, `gh pr diff {pr}` shows the change) before you answer anything about it.
+
+In replies and questions, write each GitHub issue or pull request as owner/repo#123 or a full GitHub link, even for the current repository. Use plain text outside code spans so Pullman can link it. If the repository is uncertain, leave the number as written and ask before acting.
