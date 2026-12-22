@@ -25,7 +25,18 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 
-from . import accounts, agents, checkouts, commands, config, github_login, restart, server, state
+from . import (
+    accounts,
+    agents,
+    checkouts,
+    commands,
+    config,
+    github_app,
+    github_login,
+    restart,
+    server,
+    state,
+)
 from .accounts.sign_ins import SignIns
 from .actions.accounts import account_action
 from .actions.common import ActionError, ActionResult
@@ -40,10 +51,7 @@ REPO_PAGE_SIZE = 100
 MAX_PICKED = 20
 CLONE_SECONDS = 1800.0
 START_SECONDS = 60.0
-REPO_QUERY = (
-    "user/repos?affiliation=owner,collaborator,organization_member&sort=pushed"
-    f"&per_page={REPO_PAGE_SIZE}&page="
-)
+REPO_QUERY = "user/repos?affiliation=owner,collaborator,organization_member&sort=pushed&"
 REPO_FIELDS = (
     "[.[] | {repo: .full_name, private, archived, trunk: .default_branch, pushed_at: .pushed_at}]"
 )
@@ -71,6 +79,15 @@ def shown(path: Path | str) -> str:
     return "~" + text[len(home) :] if text == home or text.startswith(home + os.sep) else text
 
 
+def _pages(query: str, fields: str):
+    for page in range(1, REPO_PAGES + 1):
+        endpoint = f"{query}per_page={REPO_PAGE_SIZE}&page={page}"
+        rows = json.loads(run(["gh", "api", endpoint, "--jq", fields]))
+        yield from rows
+        if len(rows) < REPO_PAGE_SIZE:
+            return
+
+
 class Welcome:
     """What the page shows, read in the background, and what it asks for."""
 
@@ -78,7 +95,8 @@ class Welcome:
         self._here = here
         self._lock = threading.Lock()
         self._github: dict = {"state": LOADING}
-        self._login: github_login.Login | None = None
+        self._login: github_login.Login | github_app.Login | None = None
+        self._cli = False
         self._repos: dict = {"state": LOADING, "list": []}
         self._checkouts: list[checkouts.Checkout] | None = None
         main = checkouts.main_of(here)
@@ -101,22 +119,40 @@ class Welcome:
     # -- reading -------------------------------------------------------------
 
     def read_github(self) -> None:
-        found = github_login.check()
+        try:
+            app = github_app.registration()
+            if app and not self._cli and not github_app.active() and shutil.which("gh"):
+                found = {"state": "choose", "app": app.slug}
+            else:
+                found = github_login.check()
+                if app and github_app.active():
+                    found.update(app=app.slug, selected=True)
+        except RuntimeError as exc:
+            found = {"state": github_login.ERROR, "error": str(exc)}
         with self._lock:
             self._github = found
             if found["state"] == github_login.OK:
-                self._repos = {"state": LOADING, "list": self._repos["list"]}
+                self._repos = {"state": LOADING, "list": []}
         if found["state"] == github_login.OK:
             self._read_repos()
 
     def _read_repos(self) -> None:
         listed: list[dict] = []
         try:
-            for page in range(1, REPO_PAGES + 1):
-                read = json.loads(run(["gh", "api", f"{REPO_QUERY}{page}", "--jq", REPO_FIELDS]))
-                listed += read
-                if len(read) < REPO_PAGE_SIZE:
-                    break
+            if github_app.active():
+                app = github_app.registration()
+                fields = "[.installations[] | {id, app_slug}]"
+                for installation in _pages("user/installations?", fields):
+                    if not app or installation.get("app_slug") != app.slug:
+                        raise ValueError("Check that the GitHub App slug matches its client ID.")
+                    number = installation.get("id")
+                    if type(number) is not int:
+                        raise ValueError("Unexpected GitHub installation ID")
+                    endpoint = f"user/installations/{number}/repositories?"
+                    listed.extend(_pages(endpoint, ".repositories | " + REPO_FIELDS))
+                listed.sort(key=lambda row: row["pushed_at"] or "", reverse=True)
+            else:
+                listed.extend(_pages(REPO_QUERY, REPO_FIELDS))
         except (RuntimeError, ValueError) as exc:
             with self._lock:
                 self._repos = {"state": FAILED, "list": listed, "error": str(exc)}
@@ -158,6 +194,8 @@ class Welcome:
             reports, setups = self._reports, [asdict(one) for one in self._setups.values()]
         if login is not None:
             github = {"state": github_login.WAITING, "code": login.code, "url": login.url}
+            if isinstance(login, github_app.Login):
+                github["app"] = login.app.slug
         return {
             "github": github,
             "repos": {**repos, "list": self._rows(repos["list"], found or [])},
@@ -184,6 +222,9 @@ class Welcome:
             for repo in checkout.repos:
                 at.setdefault(repo.lower(), []).append(checkout)
         known = {entry["repo"].lower() for entry in listed}
+        # In app mode only enrich installation rows with paths from this machine.
+        if self._github.get("app"):
+            found = []
         others = {
             c.repos[0].lower(): {
                 "repo": c.repos[0],
@@ -217,19 +258,34 @@ class Welcome:
             if login is not None:
                 login.cancel()
             return _done("stopped the login")
+        if op == "cli":
+            if github_app.active() or self._login:
+                raise ActionError("A GitHub App connection is already active.", 409)
+            self._cli = True
+            _background(self.read_github)
+            return _done("checking the GitHub CLI")
         if op == "refresh":
             _background(self.read_github)
             return _done("asking GitHub again")
-        if op != "login":
+        if op not in ("login", "app"):
             raise ActionError("unknown GitHub action")
         with self._lock:
             if self._login is not None:
                 return _done("a login is already waiting")
-            login = self._login = github_login.Login()
+            if op == "app":
+                app = github_app.registration()
+                if not app:
+                    raise ActionError("No GitHub App configured")
+                login = github_app.Login(app)
+            elif github_app.active():
+                raise ActionError("A GitHub App connection is already active.", 409)
+            else:
+                login = github_login.Login()
+            self._login = login
         _background(lambda: self._log_in(login))
         return _done("asked GitHub for a code")
 
-    def _log_in(self, login: github_login.Login) -> None:
+    def _log_in(self, login: github_login.Login | github_app.Login) -> None:
         logged_in = login.run()
         if logged_in:
             self.read_github()
@@ -238,7 +294,10 @@ class Welcome:
                 return
             self._login = None
             if not logged_in:
-                self._github = {"state": github_login.OUT, "error": login.error}
+                if isinstance(login, github_app.Login):
+                    self._github["error"] = login.error
+                else:
+                    self._github = {"state": github_login.OUT, "error": login.error}
 
     def account(self, payload: dict) -> ActionResult:
         if payload.get("op") == "refresh":
@@ -279,6 +338,10 @@ class Welcome:
             if not isinstance(entry, dict):
                 raise ActionError("each repo needs its name and folder")
             repo = _repo(entry.get("repo"))
+            if github_app.active() and not any(
+                row["repo"] == repo and not row["archived"] for row in self._repos["list"]
+            ):
+                raise ActionError("Choose a repository listed by the GitHub App.", 409)
             placed.append((repo, *_placed(repo, _folder(entry.get("path")))))
         if len({path for _, path, _ in placed}) < len(placed):
             raise ActionError("two repos cannot share one folder", 409)
@@ -440,13 +503,29 @@ def _clone(repo: str, path: Path) -> None:
         dir=path.parent, prefix=f".{path.name}.", ignore_cleanup_errors=True
     ) as tmp:
         made = Path(tmp) / path.name
-        argv = ["gh", "repo", "clone", repo, str(made), "--", "--quiet"]
+        scoped = github_app.active()
+        if scoped:
+            # Restrict authentication to this HTTPS clone. Never persist a helper
+            # that could subsequently use a different login.
+            argv = [
+                "git",
+                "-c",
+                "credential.helper=",
+                "-c",
+                "credential.https://github.com.helper=!gh auth git-credential",
+                "clone",
+                "--quiet",
+                f"https://github.com/{repo}.git",
+                str(made),
+            ]
+        else:
+            argv = ["gh", "repo", "clone", repo, str(made), "--", "--quiet"]
         try:
-            run(argv, timeout=CLONE_SECONDS, env=env)
+            run(argv, timeout=CLONE_SECONDS, env=env, github_auth=scoped)
         except CommandFailed as exc:
             raise RuntimeError(str(exc).removeprefix("gh repo clone: ")) from exc
         url = run(["git", "-C", str(made), "remote", "get-url", "origin"]).strip()
-        if url.startswith("https://github.com/"):
+        if not scoped and url.startswith("https://github.com/"):
             # Only in this checkout, so a push from it works where git knows no other login.
             key = "credential.https://github.com.helper"
             run(["git", "-C", str(made), "config", "--add", key, "!gh auth git-credential"])

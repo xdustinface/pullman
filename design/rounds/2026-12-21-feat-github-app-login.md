@@ -1,0 +1,1 @@
+- 2026-12-21, no mockups, following the GitHub CLI consent screenshot. Chose the GitHub App as the primary action for configured installs, with a quieter option to use the CLI. Kept the one-time code screen from the welcome flow. GitHub controls the repository grant, so setup links there before the local board picker.

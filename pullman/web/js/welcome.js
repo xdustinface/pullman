@@ -91,7 +91,15 @@ function githubScreen() {
   const g = data.github;
   const head = title("Connect GitHub", "Your pull requests, issues and checks come from there.");
   if (g.state === "loading") return head + `<div class="waits">${BUSY}Looking for your login</div>`;
+  const install = g.app ? `<a class="btn primary big" href="https://github.com/apps/${encodeURIComponent(g.app)}/installations/new" target="_blank" rel="noreferrer">Choose repositories on GitHub</a>` : "";
   if (g.state === "ok") {
+    if (g.app) {
+      const empty = data.repos.state === "ready" && !repos().length;
+      return head + `<div class="mid"><div class="box"><div class="row">${DONE}<div class="two"><b>Connected as ${esc(g.login)}</b>`
+        + `<small>Through the ${esc(g.app)} GitHub App</small></div></div></div>`
+        + (empty ? `<p class="note">No repositories yet. Install the app on the repositories you want, then refresh here.</p>` : "")
+        + install + `<button class="quiet" data-act="github" data-op="refresh">Refresh repositories</button></div>`;
+    }
     return head + `<div class="box"><div class="row">${DONE}<div class="two"><b>Connected as ${esc(g.login)}</b>`
       + `<small>The GitHub CLI may have access beyond the repositories you choose here.</small></div></div></div>`;
   }
@@ -104,11 +112,20 @@ function githubScreen() {
     if (!g.code || !g.url) return head + `<div class="waits">${BUSY}Asking GitHub for a code</div>`;
     const code = [...g.code].map(c => (c === "-" ? `<i class="dash">-</i>` : `<i>${esc(c)}</i>`)).join("");
     return head + `<div class="mid"><div class="code" role="img" aria-label="Code ${esc(g.code)}">${code}</div>`
-      + `<p class="note">Enter this code on GitHub. “Existing access” lists permissions you already granted the GitHub CLI. Pullman requests no extra permissions.</p>`
+      + (g.app ? `<p class="note">Enter this code on GitHub to authorize the ${esc(g.app)} app. Only use a code from your own setup.</p>`
+        : `<p class="note">Enter this code on GitHub. “Existing access” lists permissions you already granted the GitHub CLI. Pullman requests no extra permissions.</p>`)
       + `<a class="btn primary big" data-act="copy" data-code="${esc(g.code)}" href="${esc(g.url)}" target="_blank" rel="noreferrer">Copy the code and open GitHub</a>`
       + `<div class="waits">${BUSY}Waiting for GitHub</div><button class="quiet" data-act="github" data-op="cancel">Cancel</button></div>`;
   }
   const failed = g.error ? `<p class="note bad">${esc(g.error)}</p>` : "";
+  if (g.app) {
+    return head + `<div class="mid">${failed}<button class="btn primary big" data-act="github" data-op="app">${GITHUB_ICON}`
+      + (g.selected ? "Reconnect GitHub App" : "Connect with GitHub App") + `</button>`
+      + `<p class="note">Recommended. This changes the GitHub login for all your Pullman boards. Authorize ${esc(g.app)}, then choose repositories on GitHub. Local agents and Git keep their own credentials.</p>`
+      + (g.selected ? `<button class="quiet" data-act="github" data-op="refresh">Try again</button>`
+        : `<button class="quiet" data-act="github" data-op="cli">Use GitHub CLI instead</button>`
+        + `<p class="note">The CLI may have access beyond the repositories you select.</p>`) + `</div>`;
+  }
   if (g.state === "error") {
     return head + `<div class="mid">${failed}<button class="btn big" data-act="github" data-op="refresh">Try again</button></div>`;
   }
@@ -215,7 +232,7 @@ function doneScreen() {
 
 const SCREENS = { hello: helloScreen, github: githubScreen, repos: reposScreen, folders: foldersScreen, accounts: accountsScreen, done: doneScreen };
 const ready = {
-  github: () => data.github.state === "ok",
+  github: () => data.github.state === "ok" && (!data.github.app || Boolean(repos().length) || data.repos.state === "failed"),
   repos: () => picks().length > 0,
   folders: () => true,
   accounts: () => Boolean(data.accounts),
