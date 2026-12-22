@@ -246,6 +246,15 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   f.setSelectionRange(f.value.length, f.value.length);
   f.dispatchEvent({ type: "beforeinput", inputType: "deleteContentBackward", preventDefault() {} });
   check("Backspace after a chip takes the whole file", f.value === "see " && !f.chips().length, f.value);
+  const refused = data => {
+    let stopped = false;
+    const ev = { type: "beforeinput", inputType: "insertText", data, target: f, preventDefault() { stopped = true; } };
+    (document.listeners.beforeinput || []).forEach(fn => fn(ev));
+    return stopped;
+  };
+  const strays = ["\x00", "\x16", "\x1f", "\x7f", "\x16\x16"], typeable = ["a", "\t", "\n", "\r", "a\x16", "", null];
+  check("a control character is not typed", strays.every(refused), strays.filter(d => !refused(d)));
+  check("and anything else is", !typeable.some(refused), typeable.filter(refused));
 
   const before = inputType => f.dispatchEvent({ type: "beforeinput", inputType, preventDefault() {} });
   const typed = (text, at) => { f.childNodes[0].data = text; f.setSelectionRange(at, at); };

@@ -251,3 +251,8 @@ function showBoardKeys(show) {
     else delete tab.dataset.boardKey;
   }
 }
+
+// macOS can type a Ctrl key as an invisible character, which shows as an empty box.
+document.addEventListener("beforeinput", ev => {
+  if (/^[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+$/.test(ev.data || "")) ev.preventDefault();
+}, true);
