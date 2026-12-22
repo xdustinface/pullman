@@ -92,7 +92,7 @@ def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str |
     """Returns the live session kind to merge in, or None to open a merge session.
 
     `wanted`, the kind on screen, wins when it is live and can take a merge. Refuses while a
-    board-hosted Converge runs or its agent is busy, since a merge may remove the worktree.
+    Converge that cannot take it is busy, since a merge may remove the worktree.
     """
     live = live_kinds(pr, engine, drivers)
     if drivers is not None:
@@ -105,7 +105,13 @@ def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str |
             except AgentError:
                 driver = None
                 del held["converge"]
-        if converge.of(driver) and (driver.state() in BUSY_STATES or converge.running(driver)):
+        if (
+            "converge" in held
+            and not takes_merge(pr, "converge", driver)
+            # The process of a terminal session can be gone while its last screen is kept.
+            and (driver is not None or not engine.exited(sessions.session_name(pr, "converge")))
+            and busy_reason(pr, "converge", engine, driver)
+        ):
             raise ActionError(
                 f"Converge is running on #{pr}. Merge once it ends, or stop it first.", 409
             )
@@ -175,6 +181,24 @@ def worktree_holders(pr: str, kind: str, engine: object, where: Path, drivers=No
     return held
 
 
+def busy_reason(pr: str, kind: str, engine: object, driver) -> str | None:
+    """Returns why this session is busy, or None when it rests or does not run.
+
+    `driver` is None for a session in a terminal. `ready_for_a_prompt` is the check there, not
+    `waiting_for_a_human`, because a session mid-turn or showing a menu must not be ended either.
+    An unreadable screen or a booting session counts as busy. A driver session is busy while it
+    works, waits on a person or runs a board-hosted Converge.
+    """
+    if driver is not None:
+        why = BUSY_STATES.get(driver.state())
+        return why or ("Converge is running" if converge.running(driver) else None)
+    name = sessions.session_name(pr, kind)
+    if not engine.exists(name):
+        return None
+    ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
+    return None if ok else why
+
+
 def refuse_busy_replace(
     pr: str,
     kind: str,
@@ -185,26 +209,14 @@ def refuse_busy_replace(
 ) -> None:
     """Refuses to end this session while it is busy, unless `force` is set.
 
-    An idle session is ended silently. `ready_for_a_prompt` is the check, not
-    `waiting_for_a_human`, because a session mid-turn or showing a menu must not
-    be ended either. An unreadable screen or a booting session counts as busy.
-    A driver session is busy while it works or waits on a person. `ending` names
-    what a second press does to it.
+    An idle session is ended silently. `ending` names what a second press does to it.
     """
     if force:
         return
     name = sessions.session_name(pr, kind)
     driver = drivers.running(name) if drivers is not None else None
-    if driver is not None:
-        why = BUSY_STATES.get(driver.state())
-        if not why and converge.running(driver):
-            why = "Converge is running"
-        ok = why is None
-    elif engine.exists(name):
-        ok, why = attention.ready_for_a_prompt(engine.screen(name), session_agent(pr, kind))
-    else:
-        ok = True
-    if ok:
+    why = busy_reason(pr, kind, engine, driver)
+    if why is None:
         return
     called = "chat" if kind == sessions.ASK_KIND else kind
     who = f"the {called} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"

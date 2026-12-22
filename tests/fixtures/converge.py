@@ -647,6 +647,9 @@ def merge_host():
     hosted.state = lambda: "working"
     refuses()
     refuses(starting())
+    unhosted = Parent(agents.CODEX)
+    unhosted.state = lambda: "working"
+    refuses(unhosted)
 
     # In Terminal view there is no driver, only the conversation's id.
     name = "rocket-pr-41-converge"
@@ -659,6 +662,19 @@ def merge_host():
     ):
         workflow.set_claude_id("41", "converge", conversation)
         assert chosen() == kind, conversation
+
+    workflow.set_claude_id("41", "converge", "codex:41")
+    engine.exited.return_value = False
+    resting = "› Ask Codex to do anything\n  ? for shortcuts"
+    engine.screen.return_value = resting
+    assert chosen() is None
+    engine.screen.return_value = f"• Working (3s • esc to interrupt)\n\n{resting}"
+    try:
+        chosen()
+    except ActionError as error:
+        assert "Converge is running" in str(error), error
+    else:
+        raise AssertionError("merged beside a busy Converge in a terminal")
 
 
 merge_host()
