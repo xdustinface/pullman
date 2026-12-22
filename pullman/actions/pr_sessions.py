@@ -818,6 +818,7 @@ def switch_view(
 
     `restore` brings back the worktree of the conversation. It is called when nothing runs the
     session or its folder is gone, so a session that still has its folder moves without it.
+    Refused when something else started the session while `restore` ran.
     """
     if view not in settings.SESSION_VIEWS:
         raise ActionError(f"there is no {view!r} view", 400)
@@ -842,7 +843,13 @@ def switch_view(
         if restore is not None:
             where = _ran_in(name, engine, drivers)
             if (driver is None and not in_terminal) or (where is not None and not where.is_dir()):
+                had_terminal = engine.exists(name)
                 restore()
+                # The checkout can take minutes, and a start from the card does not hold this lock.
+                started = driver is None and drivers.running(name) is not None
+                if started or (not had_terminal and engine.exists(name)):
+                    raise ActionError("the session was started meanwhile, try again", 409)
+                refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
         launch = resume_launch(repo_root, pr, kind, engine, drivers)
         holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
         if holders:

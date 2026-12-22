@@ -550,6 +550,20 @@ with patch.object(server.merged_worktrees, "for_reply", restore_together), \
 assert len(started) == 1, "two replies at once reopened the session %d times" % len(started)
 assert sorted(sent[before:]) == [(name, "first"), (name, "second")], sent[before:]
 remove()
+started = []
+def restore_then_start(*args):
+    where = for_reply(*args)
+    pr_sessions.session_action(tree, {"pr": number, "action": "reopen-converge", "new": True}, cwd=where, drivers=drivers)
+    return where
+def launch(*args, **options):
+    started.append(SimpleNamespace(state=lambda: "idle"))
+with patch.object(server.merged_worktrees, "for_reply", restore_then_start), \
+        patch.object(settings, "session_view", lambda: "agent"), \
+        patch.object(drivers, "launch", launch), \
+        patch.object(drivers, "running", lambda s: started[-1] if started else None):
+    assert "started meanwhile" in refused(), "a reply ended a session started during the rebuild"
+assert len(started) == 1
+remove()
 git_run = server.merged_worktrees.run
 def interrupted(argv, **options):
     out = git_run(argv, **options)
