@@ -122,7 +122,7 @@ def answer(command, **_):
 claude_levels.list_efforts = answer
 same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 1], "one version")
 same([efforts.offered()["opus"], efforts.defaults()["opus"]], [["low"], "low"], "kept")
-if asked[0][-2:] != [str(installed), "--safe-mode"]:
+if asked[0][-4:] != [str(installed), "--safe-mode", "--setting-sources", "user"]:
     raise SystemExit("asked " + repr(asked[0]))
 os.utime(installed, (1, 1))
 fail.append(True)

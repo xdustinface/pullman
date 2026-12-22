@@ -52,8 +52,10 @@ def refresh() -> bool:
         if efforts.claude_source() == source:
             return True
         unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
-        # `--safe-mode` keeps the user's hooks and MCP servers from starting for this.
-        asked = ["env", *unset, *account_words(), *command, "--safe-mode"]
+        # `--safe-mode` keeps the user's hooks and MCP servers from starting for this. Only the
+        # user's settings are read, since a project's must not decide the default levels.
+        flags = ["--safe-mode", "--setting-sources", "user"]
+        asked = ["env", *unset, *account_words(), *command, *flags]
         listed, defaults = list_efforts(asked)
         efforts.remember_claude(source, listed, defaults)
     except (ActionError, AgentError, OSError, UnreadableState) as exc:
