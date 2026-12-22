@@ -789,6 +789,15 @@ def _open_in_terminal(
     return name, send
 
 
+# Two replies to an ended session must not both reopen it, since the second would end the
+# agent the first one started. Restoring the worktree can hold a lock for minutes.
+_view_locks: dict[str, threading.Lock] = {}
+
+
+def _view_lock(name: str) -> threading.Lock:
+    return _view_locks.setdefault(name, threading.Lock())
+
+
 def switch_view(
     repo_root: Path,
     name: str,
@@ -818,30 +827,31 @@ def switch_view(
     pr, kind = parsed
     if kind == sessions.QUESTION_KIND:
         raise ActionError("Questions stay in Chat", 409)
-    driver = drivers.running(name)
-    in_terminal = driver is None and engine.exists(name)
-    already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)
-    if already and not restart:
-        return
-    if account_moves.is_moving(name) or awaits_rejoin(name, drivers):
-        raise ActionError("the session is restarting, try again shortly", 409)
-    if view == "terminal":
-        refuse_without_terminals(engine)
-    ending = "restart it" if restart else "move it"
-    refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
-    if restore is not None:
-        where = _ran_in(name, engine, drivers)
-        if (driver is None and not in_terminal) or (where is not None and not where.is_dir()):
-            restore()
-    launch = resume_launch(repo_root, pr, kind, engine, drivers)
-    holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
-    if holders:
-        raise ActionError(
-            f"#{pr}'s {', '.join(holders)} session works in that worktree, "
-            "so this one stays where it is",
-            409,
-        )
-    reopen(launch, view, engine, drivers)
+    with _view_lock(name):
+        driver = drivers.running(name)
+        in_terminal = driver is None and engine.exists(name)
+        already = (view == "agent" and driver is not None) or (view == "terminal" and in_terminal)
+        if already and not restart:
+            return
+        if account_moves.is_moving(name) or awaits_rejoin(name, drivers):
+            raise ActionError("the session is restarting, try again shortly", 409)
+        if view == "terminal":
+            refuse_without_terminals(engine)
+        ending = "restart it" if restart else "move it"
+        refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+        if restore is not None:
+            where = _ran_in(name, engine, drivers)
+            if (driver is None and not in_terminal) or (where is not None and not where.is_dir()):
+                restore()
+        launch = resume_launch(repo_root, pr, kind, engine, drivers)
+        holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
+        if holders:
+            raise ActionError(
+                f"#{pr}'s {', '.join(holders)} session works in that worktree, "
+                "so this one stays where it is",
+                409,
+            )
+        reopen(launch, view, engine, drivers)
 
 
 def _ran_in(name: str, engine: object, drivers) -> Path | None:

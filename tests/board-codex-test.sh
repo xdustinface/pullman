@@ -343,7 +343,7 @@ if workflow.claude_id("c0c0c0c0c0c0", "work") or workflow.codex_launch("c0c0c0c0
 print("ok")'
 
 probe "a reply after merge resumes the saved agent in an isolated worktree until Remove" '
-import shutil, threading
+import contextlib, shutil, threading
 from types import SimpleNamespace
 from unittest.mock import patch
 from pullman import server
@@ -529,6 +529,26 @@ with server.merged_worktrees._lock_for(old.parent / "elsewhere"):
     replying.join(30)
     assert not replying.is_alive(), "a checkout for another PR holds up this reply"
 assert git(old, "rev-parse", "HEAD") == merged
+remove()
+started, both = [], threading.Barrier(2)
+for_reply = server.merged_worktrees.for_reply
+def restore_together(*args):
+    # Replies that restore at the same time meet here. A lone one goes on after the timeout.
+    with contextlib.suppress(threading.BrokenBarrierError):
+        both.wait(1)
+    return for_reply(*args)
+before = len(sent)
+with patch.object(server.merged_worktrees, "for_reply", restore_together), \
+        patch.object(drivers, "running", lambda s: started[-1] if started else None), \
+        patch.object(pr_sessions, "reopen", lambda *args: started.append(SimpleNamespace(state=lambda: "idle"))):
+    replies = [threading.Thread(target=handler._agent_command, args=({**payload, "text": text},), daemon=True)
+        for text in ("first", "second")]
+    for reply in replies:
+        reply.start()
+    for reply in replies:
+        reply.join(30)
+assert len(started) == 1, "two replies at once reopened the session %d times" % len(started)
+assert sorted(sent[before:]) == [(name, "first"), (name, "second")], sent[before:]
 remove()
 git_run = server.merged_worktrees.run
 def interrupted(argv, **options):
