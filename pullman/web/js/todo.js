@@ -558,11 +558,13 @@ function restoreCompose() {
 }
 
 /* Opens the sheet for a new prompt. The other repo its draft goes to is read first, since
-   the sheet can only point at a repo it has read. */
+   the sheet can only point at a repo it has read. It stays shut when the reader has opened
+   something else by then. */
 async function openCompose() {
+  const opening = BOARD_OPEN;
   const { repo } = composeDraft() || {};
   if (HOSTED && repo && !REPO_READS.has(repo)) await readRepo(repo);
-  todoAction("open");
+  if (opening === BOARD_OPEN) todoAction("open");
 }
 
 /* --- the command a prompt is typed after ------------------------------------ */

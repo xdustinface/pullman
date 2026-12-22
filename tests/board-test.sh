@@ -6708,6 +6708,15 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
     await new Promise(done => setTimeout(done));
     console.log(`read for the ${how}`, sheet());
   }
+  let answered = () => {};
+  readRepo = name => new Promise(done => { answered = () => done(readAgain(name)); });
+  reload();
+  const late = openCompose();
+  navigate("");
+  answered();
+  await late;
+  console.log("late", sheet());
+  readRepo = readAgain;
   await todoAction("close");
   reload();
   await openCompose();
@@ -6777,6 +6786,7 @@ expect_bar "reloaded acme-web /review opus c1 half a thought" "a reload brings t
 expect_bar "unread - /pr - - half a thought" "while its repo cannot be read the prompt opens on this one"
 expect_bar "read for the key acme-web /review opus c1 half a thought" "and the draft still names its own repo and picks, for the New task key once the repo is read"
 expect_bar "read for the button acme-web /review opus c1 half a thought" "and for the button"
+expect_bar "late shut" "a slow read does not open the prompt over what the reader opened meanwhile"
 expect_bar "closed first acme-web /review opus c1 half a thought" "and so it does once the sheet was closed on it"
 expect_bar "shut and opened acme-web /review opus c1 half a thought" "and without a reload"
 expect_bar "unlisted retired true" "a model the board no longer lists stays picked, shown as not available"
