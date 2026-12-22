@@ -445,6 +445,7 @@ def snapshot(
     attention_since: dict[str, float] | None = None,
     choosing: dict[str, dict] | None = None,
     errors: dict[str, dict] | None = None,
+    working: set[str] | None = None,
 ) -> dict:
     """Returns workflow state per pull request number, for the page.
 
@@ -452,7 +453,8 @@ def snapshot(
     `work_sessions` map a number to its session's state (`running`, `idle`, `stalled` or
     `ended`). `choosing` maps a number with a session waiting on a choice, such as a menu, to
     what `Drivers.asked` says of it and the `session` kind. `errors` maps a number with a
-    session an API error stopped to what `error_retry` reports about it.
+    session an API error stopped to what `error_retry` reports about it. `working` holds the
+    numbers with a session of any kind at work.
     A pull request with nothing going on is absent.
     """
     converge_sessions = converge_sessions or {}
@@ -460,6 +462,7 @@ def snapshot(
     work_sessions = work_sessions or {}
     attention_since = attention_since or {}
     choosing = choosing or {}
+    working = working or set()
     out: dict[str, dict] = {}
     for pull in pulls:
         pr = str(pull.get("number") or "")
@@ -516,13 +519,13 @@ def snapshot(
                 cid: at[cid] for ids in replaced.values() for cid in ids if cid in at
             }
 
-        session_state = converge_sessions.get(pr)
-        if session_state:
-            entry["converge_session"] = session_state
-
-        work_state = work_sessions.get(pr)
-        if work_state:
-            entry["work_session"] = work_state
+        for key, value in (
+            ("converge_session", converge_sessions.get(pr)),
+            ("work_session", work_sessions.get(pr)),
+            ("working", pr in working),
+        ):
+            if value:
+                entry[key] = value
 
         # A timestamp, not a duration, so the payload stays identical between polls and the
         # page can skip a redraw.

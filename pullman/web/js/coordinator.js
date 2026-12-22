@@ -35,12 +35,12 @@ const capFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 const coordKey = need => `${need.pr}|${need.question}`;
 
 /* Whether a question passes on what its pull request's own session asks, while that session still
-   asks it or works on the answer. */
+   asks it or works on the answer. A quiet converge can still run, which only `converge_session` says. */
 function coordRepeats(need) {
   const pr = need.from_session && need.pr && prByNumber(need.pr);
   if (!pr) return false;
   const ask = prNeed(pr), wf = WFLOW[String(need.pr)] || {};
-  return (!!ask && ask.kind !== "merge") || wf.converge_session === "running" || wf.review === "running";
+  return (!!ask && ask.kind !== "merge") || !!wf.working || wf.converge_session === "running" || wf.review === "running";
 }
 
 /* The questions that only the coordinator asks, and those of them not answered yet. */
