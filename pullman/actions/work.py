@@ -519,8 +519,12 @@ class BacklogAutosend:
 
     def _send(self, subject: str) -> None:
         name = backlog_session(subject)
+        # Read before `running`, since a session gets its driver before it stops `rejoining`.
+        rejoining = self.drivers.rejoining(name)
         # Only a driven session, since the terminal's screen says too little to type into safely.
         if self.drivers.running(name) is None:
+            if rejoining:
+                self.arm(subject)
             return
         try:
             if backlog.load(subject)["held"]:
