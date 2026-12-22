@@ -6814,6 +6814,17 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   STATE = FIXTURE_STATE;
   renderModels();
   console.log("before the first snapshot", sheet());
+  const openAt = async root => {
+    reload();
+    STATE = { ...FIXTURE_STATE, project: { ...FIXTURE_STATE.project, repo: null, root } };
+    await openCompose();
+    return box.value || "-";
+  };
+  await openAt("/one");
+  type("for one");
+  const other = await openAt("/two");
+  type("for two");
+  console.log("no repo", other, "/", await openAt("/one"), "/", await openAt("/two"));
 })();
 '
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -6843,6 +6854,7 @@ expect_bar "draft after it null - /pr - - for this repo" "which leaves the new p
 expect_bar "card gone null - /pr - - a card, rewritten" "a card gone meanwhile gives its text back as a new prompt"
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
+expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "reloaded - /review opus c1 half a thought" "a board on its own keeps the draft too"
 

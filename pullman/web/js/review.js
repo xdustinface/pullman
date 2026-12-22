@@ -32,8 +32,12 @@ const onLine = at => `${at.side === "LEFT" ? "L" : "R"}${at.line}`;
 function storedIn(key) {
   try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (e) { return {}; }
 }
-// A later board of another repo can get this one's port, and so its storage.
-const repoKey = id => `${(STATE && STATE.project && STATE.project.repo) || ""}#${id}`;
+/* Returns `id` under this board's project. Boards under one host share storage, and so can a
+   later board on the same port. One without a GitHub repo is told apart by its root. */
+const repoKey = id => {
+  const project = (STATE && STATE.project) || {};
+  return `${project.repo || project.root || ""}#${id}`;
+};
 
 /* Keeps `text` as the draft of box `key`, or drops the draft when it is empty. */
 function keepReviewDraft(key, text) {
