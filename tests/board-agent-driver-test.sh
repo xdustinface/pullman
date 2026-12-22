@@ -2165,19 +2165,22 @@ for line in sys.stdin:
     if asked["type"] == "user":
         if asked["message"]["content"] == "work":
             print(json.dumps({"type": "system", "subtype": "init", "uuid": "t1"}), flush=True)
+        if asked["message"]["content"] == "nested":
+            print(json.dumps({"type": "system", "subtype": "init", "uuid": "t2"}) + chr(10) + "[" * 200000, flush=True)
+            continue
         sys.exit("out of memory")
     answer = {"subtype": "success", "request_id": asked["request_id"], "response": {}}
     print(json.dumps({"type": "control_response", "response": answer}), flush=True)
 """
 session = ClaudeSession("rocket-cl-dies", claude=[sys.executable, "-c", CHILD], timeout=5)
-for text in ("not taken", "work"):
+for text in ("not taken", "work", "nested"):
     session.exited.clear()
     session.open(WORK)
     session.send(text)
     if not session.exited.wait(10):
         raise SystemExit("never noticed the exit")
 ends = [(e["turn"], e["status"], e["error"]) for e in session.log.read() if e["type"] == "turn.end"]
-if ends != [("t1", "failed", "out of memory")] or session.state() != "exited":
+if ends != [("t1", "failed", "out of memory"), ("t2", "failed", "Claude sent a message nested too deeply")] or session.state() != "exited":
     raise SystemExit("ended with " + repr(ends))
 print("ok")'
 

@@ -695,7 +695,10 @@ class ClaudeSession(Emitter):
                 break
             try:
                 message = json.loads(text)
-            except (ValueError, RecursionError):
+            except RecursionError:
+                failure = "Claude sent a message nested too deeply"
+                break
+            except ValueError:
                 continue
             if not isinstance(message, dict):
                 continue
