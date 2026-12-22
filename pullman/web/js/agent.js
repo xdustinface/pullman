@@ -1743,7 +1743,8 @@ function agentRenderEffort(v) {
   if (v.rest && v.rest.age == null) restEffort("agv-effort", v.rest);
   else {
     // A saved conversation that names no level can come back on another one than its model's own.
-    const unknown = v.rest && !v.effort && v.rest.picks.effort === undefined;
+    // A running Codex thread that names none can be a resumed one, which keeps its last level.
+    const unknown = !v.effort && (v.rest ? v.rest.picks.effort === undefined : v.agent === "codex" && !v.effortSet);
     drawEffort("agv-effort", agentEfforts(v), v.effort, unknown ? null : modelDefaultEffort(agentModelKey(v)));
   }
 }
@@ -2373,7 +2374,14 @@ async function switchView(session, view, restart = false) {
 async function agentSwitch(key, value, command) {
   const v = AGENT_VIEW;
   v[key] = value;
-  if (await agentCommand(command)) { v.inForce[key] = value; return; }
+  if (await agentCommand(command)) {
+    v.inForce[key] = value;
+    if (key === "effort") {
+      v.effortSet = true;
+      if (AGENT_VIEW === v) agentRenderEffort(v);
+    }
+    return;
+  }
   // A later pick is still being answered, and the view can be gone by now.
   if (v[key] !== value) return;
   v[key] = v.inForce[key];

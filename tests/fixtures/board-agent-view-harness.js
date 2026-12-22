@@ -1623,8 +1623,12 @@ const withoutLevels = STATE.settings;
 STATE.settings = { ...withoutLevels, efforts: { m1: ["low", "ultra"], m2: ["low", "high"], codex: ["low"] },
   effort: "low", effort_defaults: { m2: "high" } };
 agentRender();
-check("the effort list holds the levels of the session's model and names its own default, not the board's", !el("agv-effort-chip").hidden
-  && text(el("agv-effort").innerHTML) === "Default · High Low High", el("agv-effort").innerHTML);
+check("the effort list holds the levels of the session's model, and names none for a Codex thread that reports none", !el("agv-effort-chip").hidden
+  && text(el("agv-effort").innerHTML) === "Default Low High", el("agv-effort").innerHTML);
+v.agent = "claude";
+agentRender();
+check("a Claude session names its model's own default, not the board's", text(el("agv-effort").innerHTML) === "Default · High Low High", el("agv-effort").innerHTML);
+v.agent = "codex";
 agentAct("effort", { value: "high" });
 check("the effort picker sends set_effort", JSON.stringify(sent.pop()) === '{"command":"set_effort","effort":"high"}');
 AGENT_SESSIONS = { [v.session]: { commands: ["set_model"] } };
@@ -2040,6 +2044,12 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   const settings = STATE.settings, said = [], realToast = toast;
   toast = message => said.push(message);
   STATE.settings = { ...settings, efforts: { m1: ["low", "ultra"], m2: ["low", "high"] } };
+  STATE.settings.effort_defaults = { m2: "high" };
+  const list = () => text(el("agv-effort").innerHTML);
+  mount("codex", [E("state", { state: "idle" })], { model: "m2" });
+  check("a running Codex thread that reports no effort names none, since a resumed one keeps its last", list() === "Default Low High", list());
+  await agentSwitch("effort", "", { command: "set_effort", effort: null });
+  check("clearing it puts the thread on the model's own level, which the list then names", list() === "Default · High Low High", list());
   mount("codex", [E("state", { state: "idle" })], { model: "m2", effort: "high" });
   check("a session opens on its own effort", el("agv-effort").value === "high", el("agv-effort").innerHTML);
   await agentSwitchModel("m1");
