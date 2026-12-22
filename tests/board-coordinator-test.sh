@@ -282,7 +282,7 @@ console.log("card", text(needs));
 COORD_TAB = coordKey(c.report.needs_you[1]);
 console.log("second", text(coordNeeds(c)).includes("Not about one pull request Start #12"));
 COORD_TAB = null;
-COORD_ANSWERED.set(coordKey(c.report.needs_you[0]), "Yes");
+COORD_ANSWERED.set(coordKey(c.report.needs_you[0]), { text: "Yes", after: 0 });
 console.log("next", text(coordNeeds(c)).startsWith("Needs you 1 ✓ #6 2 General Not about one pull request"));
 COORD_TAB = coordKey(c.report.needs_you[0]);
 console.log("answered", text(coordNeeds(c)).includes("✓ You answered: Yes"), coordNeeds(c).includes('data-coact="answer"'));
@@ -290,7 +290,7 @@ COORD_TAB = null;
 const twin = { report: { needs_you: [{ pr: 7, question: c.report.needs_you[0].question, options: [] }, ...c.report.needs_you] } };
 console.log("twin", text(coordNeeds(twin)).startsWith("Needs you 2 "));
 c.report.needs_you = c.report.needs_you.slice(1);
-console.log("alone", coordNeeds(c).includes('class="tabs"'), COORD_ANSWERED.size);
+console.log("alone", coordNeeds(c).includes('class="tabs"'));
 console.log("elsewhere", text(coordNeeds({ report: { needs_you: [{ pr: 6, question: "Fix it?", options: ["Yes"], answered: "Yes" }] } })).endsWith("All answered #6 Six Fix it? ✓ You answered: Yes"));
 console.log("answer", JSON.stringify(coordAnswerText({ pr: 8, question: "Fix it first?" }, "Yes", true)));
 console.log("plain-answer", JSON.stringify(coordAnswerText({ pr: null, question: "Start #12?" }, "Leave it", false)));
@@ -333,7 +333,7 @@ expect "second true" "a click on a tab opens its question"
 expect "next true" "an answered question stops counting as waiting, and the next one opens"
 expect "answered true false" "and its tab shows the answer it was given"
 expect "twin true" "the same question about another pull request still waits"
-expect "alone false 0" "a single question has no tabs, and an answer is forgotten once the coordinator drops its question"
+expect "alone false" "a single question has no tabs"
 expect "elsewhere true" "an answer sent from another page shows as given"
 expect 'answer "Answer to your question on #8: \"Fix it first?\"\nMy answer: Yes\nKeep this as a standing ruling."' "an answer carries its question, and a kept one asks for a standing ruling"
 expect 'plain-answer "Answer to your question: \"Start #12?\"\nMy answer: Leave it"' "and one about no pull request says so by naming none"
@@ -506,18 +506,28 @@ STATE.coordinator.report.needs_you = [own, repeat, general];
   console.log("answered", rows(), el("coord-count").textContent);
   const other = { ...STATE, pulls: [], coordinator: { report: { needs_you: [own, { ...general, answered: "Yes" }] } } };
   console.log("other repo", goingOnIn("cursors", { state: other, workflow: {} }).items.map(i => i.need.coord).join(" & "), COORD_ANSWERED.size);
+  STATE.content_version = "v1";
+  refreshWorkflow = () => {};
+  let meanwhile = null;
+  for (const status of [200, 304]) {
+    fetchWithin = async () => {
+      if (meanwhile) await meanwhile();
+      return { ok: status === 200, status, headers: { get: () => "tag" }, json: async () => STATE };
+    };
+    await pollOnce();
+    meanwhile = () => answerCoordinator(0, "Yes");
+    await pollOnce();
+    const sending = `${el("coord-count").textContent} ${rows().includes(coordKey(own))}`;
+    meanwhile = null;
+    await pollOnce();
+    console.log("let go", status, sending, "|", el("coord-count").textContent, rows().includes(coordKey(own)));
+  }
   STATE.coordinator.report.needs_you = [{ ...own, answered: "Yes" }, general];
   renderCoordinator();
   const held = el("coord-count").textContent;
   STATE.coordinator.report.needs_you = [own, general];
   renderCoordinator();
   console.log("expired", held, el("coord-count").textContent);
-  COORD_ANSWERED.set(coordKey(own), "Yes");
-  STATE.coordinator.report.needs_you = [general];
-  renderCoordinator();
-  STATE.coordinator.report.needs_you = [own, general];
-  renderCoordinator();
-  console.log("again", el("coord-count").textContent);
   let opened = 0;
   openCoordinator = () => { opened += 1; };
   const row = { dataset: { needCoord: coordKey(general) } };
@@ -565,7 +575,8 @@ expect "answered null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? 1" "an answe
 expect 'sent {"pr":405,"question":"Split #405?","text":"Yes"}' "the answer goes to the board with the question it answers, for the other pages"
 expect "other repo 405|Split #405? 1" "an answer given here hides no other repo's question, and one given on that repo's page does"
 expect "expired 1 2" "an answer the board carried and then let go of waits again on the page that sent it"
-expect "again 2" "and one asked again after the report dropped it shows again"
+expect "let go 200 1 false | 2 true" "a poll issued before the send keeps the question answered, and the next one without the answer brings it back"
+expect "let go 304 1 false | 2 true" "also when that poll finds the snapshot unchanged"
 expect "click 1 true" "a row opens the coordinator on its question"
 expect "arrows 2 0" "the arrow keys step over a hidden question"
 expect "polled 3 2" "and the count follows what the pull request's session asks at each poll"

@@ -138,7 +138,6 @@ function coordLine(c, now) {
   return { tone, text: bits.join(" · "), title: lines.join("\n") };
 }
 function renderCoordinator() {
-  coordForgetAnswers(coordState());
   const node = el("coordbtn");
   const line = coordLine(STATE && STATE.coordinator, now());
   node.hidden = !line;

@@ -113,6 +113,7 @@ async function pollOnce() {
     if (res.status === 304) {
       POLL_TAKEN = Math.max(POLL_TAKEN, seq);
       settleConfirmed(seq);
+      if (!CONTENT_VERSION) drawState();
       connection(true, "up to date", "");
       return;
     }

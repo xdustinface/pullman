@@ -12,8 +12,9 @@ let COORD_LOG = null;
 let COORD_LOG_KEY = null;
 // Passes the reader folded or unfolded, by start time. Only the newest starts open.
 const COORD_FOLD = new Map();
-// Answers sent from this page, by `coordKey`. They bridge the time until the snapshot carries
-// them as `answered`, and from then on the board decides how long they hold.
+// Answers sent from this page, by `coordKey`, each as `{ text, after }`. `after` is the last poll
+// issued before the board confirmed the send. A later poll drops the answer, and from then on
+// the question's own `answered` decides.
 let COORD_ANSWERED = new Map();
 // Sends still waiting on the board, by `coordKey`, or `COORD_MSG` for the message box.
 // The board answers only once the paste shows on screen, so a second click would send twice.
@@ -47,18 +48,11 @@ function coordRepeats(need) {
 }
 
 /* The answer a question got, here or on another page, or undefined. */
-const coordAnswered = need => COORD_ANSWERED.get(coordKey(need)) ?? need.answered;
+const coordAnswered = need => COORD_ANSWERED.get(coordKey(need))?.text ?? need.answered;
 
 /* The questions that only the coordinator asks, and those of them not answered yet. */
 const coordShown = c => (((c || {}).report || {}).needs_you || []).filter(n => !coordRepeats(n));
 const coordWaiting = c => coordShown(c).filter(n => coordAnswered(n) == null);
-
-/* Forgets each answer the snapshot carries itself, or whose question the report no longer holds. */
-function coordForgetAnswers(c) {
-  const needs = ((c || {}).report || {}).needs_you || [];
-  const kept = new Set(needs.filter(n => n.answered == null).map(coordKey));
-  for (const key of [...COORD_ANSWERED.keys()]) if (!kept.has(key)) COORD_ANSWERED.delete(key);
-}
 
 /* The waiting questions as items of Needs you. A search, whose `scores` go by pull request,
    leaves out those about none. They carry no time, since a report does not say when each was
@@ -253,7 +247,6 @@ function coordOpenAsk(needs) {
 }
 
 function coordNeeds(c) {
-  coordForgetAnswers(c);
   const needs = coordShown(c);
   if (!needs.length) return "";
   const waiting = coordWaiting(c).length;
@@ -414,7 +407,7 @@ async function answerCoordinator(index, answer) {
   } finally {
     COORD_SENDING.delete(key);
   }
-  COORD_ANSWERED.set(key, answer.trim());
+  COORD_ANSWERED.set(key, { text: answer.trim(), after: POLL_SEQ });
   COORD_OWN.delete(key);
   COORD_KEEP.delete(key);
   // On to the next question still waiting.
