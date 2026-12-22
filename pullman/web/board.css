@@ -3662,6 +3662,9 @@ a.pvsha:hover { color: var(--accent); }
 .folded > .relrow svg:first-child { align-self: center; color: inherit; margin: 0; }
 .folded > .relrow span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .folded .relhead { background: var(--surf3); justify-content: center; }
+.relhead.relmore { justify-content: center; color: var(--accent); font-size: 13px; background: var(--surf3); }
+.relhead.relmore:hover { text-decoration: underline; }
+.folded .relmore { padding: 8px 2px; margin-bottom: 8px; font-size: 12px; }
 .folded .relhead:hover { color: var(--accent); }
 .folded .relhead[aria-expanded="true"] svg { transform: none; }
 .folded .rellist { position: absolute; right: 98px; top: 10px; z-index: 5; width: min(350px, calc(100vw - 112px));

@@ -4,6 +4,7 @@
 // Keep the same width when following a link in either direction.
 let RELATED_FOLDED = innerWidth <= 900;
 let RELATED = null;
+const RELATED_PULL_LIMIT = 5;
 
 function relatedPRs(card) {
   const prs = new Map(((WORK_CARDS[card.id] || {}).prs || []).map(p => [String(p.number), p]));
@@ -69,13 +70,19 @@ function relatedArtifacts({ cards, numbers, files }) {
 
 function relatedGroup(key, label, rows) {
   if (!rows.length) return "";
-  if (RELATED_FOLDED && key === "links") return rows.join("");
+  let list = rows.join("");
+  if (key === "links" && RELATED.pulls && rows.length > RELATED_PULL_LIMIT) {
+    const all = !!RELATED.allPulls;
+    if (!all) list = rows.slice(0, RELATED_PULL_LIMIT).join("");
+    list += `<button class="relhead relmore" data-rel="pulls" aria-expanded="${all}">${all ? "Show less" : "Show all " + rows.length}</button>`;
+  }
+  if (RELATED_FOLDED && key === "links") return list;
   const rail = RELATED_FOLDED && key === "files";
   const open = rail ? !!RELATED.peek : !RELATED.closed.has(key);
   const head = rail ? CHIP_FILE_SVG : CHEVRON_ICON + label;
   return `<section><button class="relhead" data-rel="${key}" aria-label="${label} (${rows.length})" aria-expanded="${open}">
     ${head}<span class="pvcount">${rows.length}</span></button>
-    <div class="rellist" ${open ? "" : "hidden"}>${rows.join("")}</div></section>`;
+    <div class="rellist" ${open ? "" : "hidden"}>${list}</div></section>`;
 }
 
 function drawRelated() {
@@ -120,7 +127,8 @@ function renderRelated(work, card) {
   const key = PRVIEW + "?" + query;
   if (RELATED?.key !== key) {
     const same = RELATED?.view === PRVIEW;
-    RELATED = { key, query, view: PRVIEW, closed: same ? RELATED.closed : new Set(), files: [], next: 0 };
+    RELATED = { key, query, view: PRVIEW, closed: same ? RELATED.closed : new Set(),
+      allPulls: same && RELATED.allPulls, files: [], next: 0 };
     el("pv-related").scrollTop = 0;
   }
   Object.assign(RELATED, { pulls, cards, numbers });
@@ -137,6 +145,15 @@ el("pv-fold").addEventListener("click", () => {
 
 el("pv-related").addEventListener("click", async ev => {
   const group = ev.target.closest("[data-rel]")?.dataset.rel;
+  if (group === "pulls") {
+    RELATED.allPulls = !RELATED.allPulls;
+    drawRelated();
+    const box = el("pv-related");
+    const target = RELATED.allPulls ? box.querySelectorAll("a[data-mention]")[RELATED_PULL_LIMIT]
+      : box.querySelector(".relmore");
+    target?.focus();
+    return;
+  }
   if (group) {
     if (RELATED_FOLDED) RELATED.peek = !RELATED.peek;
     else if (!RELATED.closed.delete(group)) RELATED.closed.add(group);
