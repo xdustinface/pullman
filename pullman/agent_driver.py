@@ -798,6 +798,8 @@ MESSAGE_LIMIT = 64 * 1024 * 1024
 WRITE_TIMEOUT = 15.0
 # How often a blocked write looks whether its input is being closed.
 CLOSE_CHECK = 0.1
+# How often a waiting read looks whether the agent has exited.
+EXIT_CHECK = 0.5
 
 
 class WriteCut(TimeoutError):
@@ -871,9 +873,13 @@ class ChildInput:
 
 
 class Pipe:
-    """A child's stdin and stdout as bytes, with a deadline on reads and writes."""
+    """A child's stdin and stdout as bytes, with a deadline on reads and writes.
+
+    A read ends when the child exits, even while a process it started holds the output open.
+    """
 
     def __init__(self, proc: subprocess.Popen):
+        self._proc = proc
         # Kept on the process, so whoever closes its stdin goes through `ChildInput.close`.
         proc.stdin = self._stdin = ChildInput(proc.stdin)
         self._out = proc.stdout.fileno()
@@ -883,8 +889,19 @@ class Pipe:
         self._stdin.write(data, deadline)
 
     def _fill(self, deadline: float | None) -> None:
-        if deadline is not None and not ready(self._out, select.POLLIN, deadline):
-            raise TimeoutError
+        while True:
+            # Looked at before the output, which then holds everything the child wrote.
+            exited = self._proc.poll() is not None
+            now = time.monotonic()
+            until = now if exited else now + EXIT_CHECK
+            if deadline is not None:
+                until = min(until, deadline)
+            if ready(self._out, select.POLLIN, until):
+                break
+            if exited:
+                raise EOFError
+            if deadline is not None and time.monotonic() >= deadline:
+                raise TimeoutError
         chunk = os.read(self._out, 65536)
         if not chunk:
             raise EOFError
