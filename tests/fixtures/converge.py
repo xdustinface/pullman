@@ -583,6 +583,44 @@ def reopened():
 reopened()
 
 
+def merge_host():
+    """A merge never goes into a hosted Converge or Antigravity, nor starts beside a running one."""
+    from unittest.mock import Mock
+
+    from pullman import drivers
+    from pullman.actions import pr_sessions
+    from pullman.actions.common import ActionError
+
+    engine = Mock()
+    engine.live.return_value = []
+
+    def chosen(*held, wanted="converge"):
+        board = drivers.Drivers()
+        for kind, parent in held:
+            parent.session = f"rocket-pr-41-{kind}"
+            board.add(parent.session, parent)
+        return pr_sessions.merge_host_kind("41", wanted, engine, board)
+
+    hosted = Parent(agents.CODEX)
+    host = hosted.converge = converge.Host(hosted, root, "41", None, None)
+    assert chosen(("converge", hosted)) is None
+    assert chosen(("converge", hosted), wanted="") is None
+    assert chosen(("converge", hosted), ("review", Parent(agents.CLAUDE))) == "review"
+    assert chosen(("review", Parent(agents.ANTIGRAVITY)), wanted="review") is None
+    assert chosen(("converge", Parent(agents.CLAUDE))) == "converge"
+    host.proc = Mock()
+    for wanted in ("converge", "review"):
+        try:
+            chosen(("converge", hosted), ("review", Parent(agents.CLAUDE)), wanted=wanted)
+        except ActionError as error:
+            assert "Converge is running" in str(error), error
+        else:
+            raise AssertionError("merged beside a running Converge")
+
+
+merge_host()
+
+
 def shut_down():
     """A run cut off by a clean board restart cannot repeat its half-done fixer."""
     import threading

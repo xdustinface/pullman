@@ -84,6 +84,12 @@ def of(driver) -> Host | None:
     return getattr(driver, "converge", None) if isinstance(driver, Emitter) else None
 
 
+def running(driver) -> bool:
+    """Whether the board runs a workflow for `driver` now, which its own state does not show."""
+    host = of(driver)
+    return bool(host and host.proc)
+
+
 def closing_line(text: str) -> str:
     """Returns the last line of an agent's message, without the backticks around it."""
     return text.strip().strip("`").strip().split("\n")[-1].strip().strip("`")

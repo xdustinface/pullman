@@ -91,12 +91,39 @@ TERMINAL_ONLY = frozenset(sessions.FIXED) - {sessions.ASK_KIND}
 def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str | None:
     """Returns the live session kind to merge in, or None to open a merge session.
 
-    `wanted`, the kind on screen, wins when it is live.
+    `wanted`, the kind on screen, wins when it is live and can take a merge. Refuses while a
+    board-hosted Converge runs, since a merge may remove the worktree it edits.
     """
     live = live_kinds(pr, engine, drivers)
+    if drivers is not None:
+        if converge.running(drivers.running(sessions.session_name(pr, "converge"))):
+            raise ActionError(
+                f"Converge is running on #{pr}. Merge once it ends, or stop it first.", 409
+            )
+        live = {kind for kind in live if takes_merge(pr, kind, drivers)}
     if wanted in live:
         return wanted
     return next((kind for kind in MERGE_HOSTS if kind in live), None)
+
+
+def takes_merge(pr: str, kind: str, drivers) -> bool:
+    """Whether the live session of `kind` can be sent the merge command.
+
+    Antigravity and a board-hosted Converge may not have the merge skill, and an agent
+    without it could merge without its approval and head checks.
+    """
+    driver = drivers.running(sessions.session_name(pr, kind))
+    if driver is None:
+        return True
+    if driver.agent == agents.ANTIGRAVITY:
+        return False
+    if kind == "converge" and isinstance(driver, Starting):
+        # The workflow is bound only once the agent has started.
+        try:
+            driver = driver.started()
+        except AgentError:
+            return False
+    return converge.of(driver) is None
 
 
 def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:
@@ -168,7 +195,7 @@ def refuse_busy_replace(
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
         why = BUSY_STATES.get(driver.state())
-        if not why and converge.of(driver) and driver.converge.proc:
+        if not why and converge.running(driver):
             why = "Converge is running"
         ok = why is None
     elif engine.exists(name):
