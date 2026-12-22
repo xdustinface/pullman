@@ -73,6 +73,8 @@ function zoom(level, repo = shownRepo) {
   caption.textContent = levels[level].dataset.caption;
   document.querySelectorAll("[data-shows]").forEach(frame => { frame.hidden = frame.dataset.shows !== repo; });
   [...stage.children].forEach((layer, i) => { layer.inert = i !== level; });
+  // A button that zooms sits in a layer that just turned inert, which would drop focus to the page.
+  if (document.activeElement?.closest(".stage [inert]")) levels[level].focus();
 }
 // The single change on show belongs to acme/rocket, so stepping into it returns there.
 levels.forEach((button, i) => button.addEventListener("click", () => zoom(i, i === 2 ? "rocket" : shownRepo)));
