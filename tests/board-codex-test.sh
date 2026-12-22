@@ -564,6 +564,34 @@ with patch.object(server.merged_worktrees, "for_reply", restore_then_start), \
     assert "started meanwhile" in refused(), "a reply ended a session started during the rebuild"
 assert len(started) == 1
 remove()
+send()
+def start(text):
+    pr_sessions.session_action(tree, {"pr": number, "action": "reopen-converge", "text": text}, cwd=old, drivers=drivers)
+def reply(text):
+    # Refused when the start wins after this reply found nothing running.
+    with contextlib.suppress(ActionError):
+        handler._agent_command({**payload, "text": text})
+for rival in (start, reply):
+    started, told, both = [], [], threading.Barrier(2)
+    def launch_together(*args, **options):
+        # Launches that both found nothing running meet here. A lone one goes on after the timeout.
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(1)
+        started.append(SimpleNamespace(state=lambda: "idle", send=told.append))
+    with patch.object(settings, "session_view", lambda: "agent"), \
+            patch.object(drivers, "launch", launch_together), \
+            patch.object(pr_sessions, "reopen", launch_together), \
+            patch.object(drivers, "running", lambda s: started[-1] if started else None):
+        starts = [threading.Thread(target=act, args=(text,), daemon=True)
+            for act, text in ((start, "first"), (rival, "second"))]
+        for thread in starts:
+            thread.start()
+        for thread in starts:
+            thread.join(30)
+    assert len(started) == 1, "a start beside a %s launched the session %d times" % (rival.__name__, len(started))
+    if rival is start:
+        assert told in (["first"], ["second"]), told
+remove()
 git_run = server.merged_worktrees.run
 def interrupted(argv, **options):
     out = git_run(argv, **options)

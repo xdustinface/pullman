@@ -429,6 +429,15 @@ def converge_launch(
     return model, portable
 
 
+# Held from the check that nothing runs a session until its launch is registered. Without it two
+# starts could both pass the check, and the second would end the agent the first one started.
+_launch_locks: dict[str, threading.Lock] = {}
+
+
+def _launch_lock(name: str) -> threading.Lock:
+    return _launch_locks.setdefault(name, threading.Lock())
+
+
 def session_action(
     repo_root: Path,
     payload: dict,
@@ -525,64 +534,65 @@ def session_action(
             409,
         )
 
-    # During an account move the session's name is briefly gone, so opening it
-    # would create a duplicate.
     name = sessions.session_name(pr, spec["kind"])
-    refuse_restarting(name, drivers, bool(send or text), f"#{pr}'s session")
-    replacing = spec["fresh"] or bool(wanted_cid)
-    model, portable = converge_launch(pr, action, model, send, wanted_cid, drivers)
-    driven = opens_in_driver(name, replacing, engine, drivers, require_driver=portable)
-    if not driven:
-        refuse_without_terminals(engine)
-    # A terminal session whose process ended does not count. `ensure` relaunches it on the picks.
-    running = not replacing and (
-        drivers.running(name) is not None
-        if driven
-        else engine.exists(name) and not engine.exited(name)
-    )
-    paste = False
-    if running:
-        # The session already runs, so the first message is a message to it.
-        paste = bool(text)
-        send, text, model, mode, effort = text or send, "", None, None, None
-    launch = None
-    if not driven or replacing or drivers.running(name) is None:
-        keep = drivers if driven else None
-        picks = (model, mode, effort)
-        launch = picked_launch(pr, spec, where, home, wanted_cid, text, *picks, keep)
-    line = "" if driven else _terminal_line(launch)
-    try:
-        if replacing:
-            refuse_replace(pr, spec, engine, bool(payload.get("force")), where, drivers)
-        # Parked only once nothing can refuse.
-        park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
-        # The recorded verdict belongs to the review being replaced.
-        if replacing and spec["fresh"] and not spec.get("keeps_review"):
-            workflow.clear_review(pr)
-        if driven:
-            base = (find_pull(pulls or [], pr) or {}).get("base")
-            _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)
-        else:
-            if replacing and drivers is not None:
-                drivers.end(name)
-            name, send = _open_in_terminal(
-                pr,
-                spec["kind"],
-                launch.cwd,
-                line,
-                launch.record,
-                replacing,
-                wanted_cid,
-                send,
-                engine,
-                paste,
-            )
-    except sessions.SessionError as exc:
-        raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
-    except converge.RolesLeft as exc:
-        raise ActionError(str(exc), 409, retry=True) from exc
-    except AgentError as exc:
-        raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
+    with _launch_lock(name):
+        # During an account move the session's name is briefly gone, so opening it
+        # would create a duplicate.
+        refuse_restarting(name, drivers, bool(send or text), f"#{pr}'s session")
+        replacing = spec["fresh"] or bool(wanted_cid)
+        model, portable = converge_launch(pr, action, model, send, wanted_cid, drivers)
+        driven = opens_in_driver(name, replacing, engine, drivers, require_driver=portable)
+        if not driven:
+            refuse_without_terminals(engine)
+        # A terminal session whose process ended does not count. `ensure` relaunches it on the picks.
+        running = not replacing and (
+            drivers.running(name) is not None
+            if driven
+            else engine.exists(name) and not engine.exited(name)
+        )
+        paste = False
+        if running:
+            # The session already runs, so the first message is a message to it.
+            paste = bool(text)
+            send, text, model, mode, effort = text or send, "", None, None, None
+        launch = None
+        if not driven or replacing or drivers.running(name) is None:
+            keep = drivers if driven else None
+            picks = (model, mode, effort)
+            launch = picked_launch(pr, spec, where, home, wanted_cid, text, *picks, keep)
+        line = "" if driven else _terminal_line(launch)
+        try:
+            if replacing:
+                refuse_replace(pr, spec, engine, bool(payload.get("force")), where, drivers)
+            # Parked only once nothing can refuse.
+            park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
+            # The recorded verdict belongs to the review being replaced.
+            if replacing and spec["fresh"] and not spec.get("keeps_review"):
+                workflow.clear_review(pr)
+            if driven:
+                base = (find_pull(pulls or [], pr) or {}).get("base")
+                _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)
+            else:
+                if replacing and drivers is not None:
+                    drivers.end(name)
+                name, send = _open_in_terminal(
+                    pr,
+                    spec["kind"],
+                    launch.cwd,
+                    line,
+                    launch.record,
+                    replacing,
+                    wanted_cid,
+                    send,
+                    engine,
+                    paste,
+                )
+        except sessions.SessionError as exc:
+            raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
+        except converge.RolesLeft as exc:
+            raise ActionError(str(exc), 409, retry=True) from exc
+        except AgentError as exc:
+            raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
 
     return ActionResult(
         ok=True,
@@ -818,7 +828,7 @@ def switch_view(
 
     `restore` brings back the worktree of the conversation. It is called when nothing runs the
     session or its folder is gone, so a session that still has its folder moves without it.
-    Refused when something else started the session while `restore` ran.
+    Refused when something else started the session meanwhile.
     """
     if view not in settings.SESSION_VIEWS:
         raise ActionError(f"there is no {view!r} view", 400)
@@ -840,25 +850,26 @@ def switch_view(
             refuse_without_terminals(engine)
         ending = "restart it" if restart else "move it"
         refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+        had_terminal = engine.exists(name)
         if restore is not None:
             where = _ran_in(name, engine, drivers)
             if (driver is None and not in_terminal) or (where is not None and not where.is_dir()):
-                had_terminal = engine.exists(name)
                 restore()
-                # The checkout can take minutes, and a start from the card does not hold this lock.
-                started = driver is None and drivers.running(name) is not None
-                if started or (not had_terminal and engine.exists(name)):
-                    raise ActionError("the session was started meanwhile, try again", 409)
-                refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
-        launch = resume_launch(repo_root, pr, kind, engine, drivers)
-        holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
-        if holders:
-            raise ActionError(
-                f"#{pr}'s {', '.join(holders)} session works in that worktree, "
-                "so this one stays where it is",
-                409,
-            )
-        reopen(launch, view, engine, drivers)
+        # `restore` can take minutes, so it runs outside this lock, which every start takes.
+        with _launch_lock(name):
+            started = driver is None and drivers.running(name) is not None
+            if started or (not had_terminal and engine.exists(name)):
+                raise ActionError("the session was started meanwhile, try again", 409)
+            refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+            launch = resume_launch(repo_root, pr, kind, engine, drivers)
+            holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
+            if holders:
+                raise ActionError(
+                    f"#{pr}'s {', '.join(holders)} session works in that worktree, "
+                    "so this one stays where it is",
+                    409,
+                )
+            reopen(launch, view, engine, drivers)
 
 
 def _ran_in(name: str, engine: object, drivers) -> Path | None:
