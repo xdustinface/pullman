@@ -111,7 +111,7 @@ Each command is one JSON object with `command` naming it. `dispatch` in `agent_d
 | `unqueue` | `item` | Withdraws one message of the last `queued` event, so it never runs. Refused once the agent has taken it. Codex refuses it. |
 | `interrupt` | | Stops the running turn. |
 | `background` | | Moves the running turn's commands and subagents to the background, as Ctrl+B does in Claude's terminal. The turn goes on, and each call ends with a result saying it was moved. Codex refuses it. |
-| `stop_workflow` | `item` | Stops the background workflow the tool call `item` started. What its agents had in hand is lost. Does nothing once the run has ended. Codex refuses it. |
+| `stop_workflow` | `item` | Stops the background workflow the tool call `item` started. What its agents had in hand is lost. Does nothing once the run has ended. Codex and Antigravity take it only for a board-hosted Converge run. |
 | `stop_task` | `item` | Stops the background command, subagent or workflow the tool call `item` started. `item` can also be `task:<task_id>`, for a task whose tool call is not known yet. What it had done is lost. Does nothing once it has ended. Codex refuses it. |
 | `approve` | `request`, `decision`, `answers`? | Answers an `approval.request` with `accept`, `accept_session`, `decline` or `cancel`. A question takes `answers` as `{question id: answer or list of answers}`. |
 | `set_model` | `model` | Picks the model for the next turn, as the board names models (`codex`, `codex:<model>`, or a Claude model). |
