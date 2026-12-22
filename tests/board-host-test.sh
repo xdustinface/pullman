@@ -765,7 +765,13 @@ expect "stopped 0" "the host stops cleanly"
 section "signing in through the host"
 # The host runs the page's sign-ins as a board does, against the same stand-ins. Codex's page is
 # opened by the host, and this notes it. Claude opens its own.
-printf '#!/bin/sh\necho "$@" >>"$HOME/opened"\n' >"$HOME/bin/browser"
+cat >"$HOME/bin/browser" <<'PY'
+#!/usr/bin/env python3
+import json, os, pathlib, sys
+
+with (pathlib.Path.home() / "opened").open("a") as log:
+    log.write(json.dumps([sys.argv[1:], os.getpgrp() == os.getpid()]) + "\n")
+PY
 chmod +x "$HOME/bin/browser"
 out=$(HOST_BIN="$HOST_BIN" PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import json, os, pathlib, shutil, stat, subprocess, time, urllib.error, urllib.request
@@ -777,9 +783,9 @@ heard = []
 
 
 class Host:
-    def __init__(self, sign_in_as):
+    def __init__(self, sign_in_as, browser=str(home / "bin/browser")):
         env = {**os.environ, "PULLMAN_PYTHON": "python3", "FAKE": "browser",
-               "SIGN_IN_AS": sign_in_as, "BROWSER": str(home / "bin/browser")}
+               "SIGN_IN_AS": sign_in_as, "BROWSER": browser}
         self.proc = subprocess.Popen([os.environ["HOST_BIN"], "--port", "0", "--no-open"],
                                      stderr=subprocess.PIPE, text=True, env=env)
         first = self.proc.stderr.readline()
@@ -884,6 +890,24 @@ host = Host("page@example.org")
 opened = home / "opened"
 
 
+def launches(count):
+    # The page can appear before its opener runs. Wait for complete records only.
+    text = None
+
+    def records():
+        nonlocal text
+        text = opened.read_text() if opened.exists() else None
+        if text and text.endswith("\n") and text.count("\n") >= count:
+            return [json.loads(line) for line in text.splitlines()]
+
+    try:
+        return until(records, f"browser launch {count}")
+    except (SystemExit, OSError, ValueError):
+        print(f"browser launch {count} failed, last record file contents {text!r}")
+        host.stop()
+        raise
+
+
 def finish(error):
     # Renamed into place, since the stand-in would take a file not written yet for a success.
     (home / "finishing").write_text(error)
@@ -892,12 +916,16 @@ def finish(error):
 
 host.said(op="add", provider="codex")
 at = until(lambda: (s := host.shown()) and s["url"] and s, "the page")
-print("codex page", at["url"], at["takes_code"], until(lambda: opened.exists() and opened.read_text(), "opened").strip())
+print("codex page", at["url"], at["takes_code"], launches(1))
 print("no code", host.said(op="code", code="right"))
 finish("")
 added = host.step("done")["signed"]
+print("stopped before template", host.stop())
+# Look up the stand-in on PATH so a space in the sandbox path stays out of the template.
+host = Host("page@example.org", browser=":browser --new %s")
 host.said(op="sign_in", provider="codex", account=added)
 until(lambda: (s := host.shown()) and s["account"] == added and s["url"], "the page again")
+print("browser launches", launches(2))
 finish("access denied")
 print("again", host.step("failed")["error"])
 print("gone", host.said(op="remove", provider="codex", account=added),
@@ -972,7 +1000,11 @@ expect "refused That code was not accepted." "a refused code says why"
 expect "repeated [sign-in code] ([sign-in code]) was not accepted. False" "a code Claude repeats in its error is masked"
 expect "already work@example.org is already added True" "a login already listed adds nothing and leaves no folder"
 expect "stopped mid sign-in 0 True" "a host that stops during a sign-in leaves no folder behind"
-expect "codex page https://chatgpt.example/sign-in False https://chatgpt.example/sign-in" "Codex's page is opened by the host and shown on the page"
+expect "codex page https://chatgpt.example/sign-in False [[['https://chatgpt.example/sign-in'], True]]" \
+    "the host opens Codex's page in a separate process group and shows the URL"
+expect "stopped before template 0" "the host stops before changing BROWSER"
+expect "browser launches [[['https://chatgpt.example/sign-in'], True], [['--new', 'https://chatgpt.example/sign-in'], True]]" \
+    "the template passes the flag and URL separately and the second opener leads its own process group"
 expect "no code 409 no sign-in is waiting for a code" "a page that takes no code takes none"
 expect "again access denied" "an account signs in again in place, and a refusal says why"
 expect "gone 200 removed page@example.org 409 that account is not in the list any more 409 that account is not in the list any more 409 that agent is not installed 400 unknown account action" \
