@@ -67,6 +67,31 @@ let SHELL_POPPED = new Set();
 const repoUrl = (name, query = "") => `${HOSTED.root}b/${encodeURIComponent(name)}/${query}`;
 const windowName = name => `pullman-${name}`;
 
+// The main window behind a pinned one, or null when none can be reached. A pinned window can be
+// opened from another, and two that opened each other have no main window behind them.
+function mainWindow() {
+  const seen = new Set();
+  let win = window;
+  do {
+    seen.add(win);
+    win = win.opener;
+    if (!win || win.closed || seen.has(win)) return null;
+  } while (showsPinned(win));
+  return win;
+}
+
+function showsPinned(win) {
+  try { return new URLSearchParams(win.location.search).get("window") === "pinned"; } catch { return false; /* it left this host */ }
+}
+
+function openPopup(name) {
+  const main = PINNED ? mainWindow() : null;
+  const win = window.open("", windowName(name), "popup");
+  // The browser makes this page the opener even of a window that was already open.
+  if (win && main) win.opener = main;
+  return win;
+}
+
 // The desktop app's commands, when it shows this host. It opens each repo's window itself,
 // since its windows share no storage and a page cannot reach another window there.
 function shellWindows() {
@@ -742,15 +767,11 @@ let PICK_IN_OPENER = null;
 // A pinned browser can retract its own pick. Popping out a repo from any
 // window instead cancels whichever pick currently targets that repo.
 function cancelInOpener(name) {
-  cancelBrowserPick(PICK_IN_OPENER, name);
+  try { mainWindow()?.cancelBrowserPick?.(PICK_IN_OPENER, name); } catch { /* it left this host */ }
   if (!name || PICK_IN_OPENER?.name === name) PICK_IN_OPENER = null;
 }
 
 function cancelBrowserPick(pick, name) {
-  // A pinned window can itself be opened from a pinned one, so the main page may be further up.
-  if (PINNED) {
-    try { window.opener?.cancelBrowserPick?.(pick, name); } catch { /* opener left the host */ }
-  }
   const pending = OPENING_REPO || REPO_NAVIGATION;
   if (pending && (name ? pending.name === name : pick && pending.pick === pick)) cancelRepoSwitch();
 }
@@ -832,18 +853,16 @@ function drawRepoWait(name) {
 async function openRepo(name, hash = "", pick = null) {
   const board = HOST_BOARDS.find(b => b.name === name);
   const shell = shellWindows();
-  // Let a same-origin opener own the wait from the click, including any
+  const main = PINNED && !shell ? mainWindow() : null;
+  // Let a same-origin main window own the wait from the click, including any
   // stopped-board start. Its current tab and pop-out controls can then stop it.
-  if (PINNED && !shell && window.opener && !window.opener.closed) {
-    const main = window.opener;
+  if (main) {
     let switchInMain;
-    try { switchInMain = main.openRepo; } catch { /* The opener left this host. */ }
+    try { switchInMain = main.openRepo; } catch { /* The main window left this host. */ }
     if (typeof switchInMain === "function") {
       main.focus();
-      // A pick passed on for another window stays that window's to cancel.
-      const own = pick || { name };
-      if (!pick) PICK_IN_OPENER = own;
-      return switchInMain(name, hash, own);
+      PICK_IN_OPENER = { name };
+      return switchInMain(name, hash, PICK_IN_OPENER);
     }
   }
   if (pick && name === HOSTED.name) {
@@ -890,7 +909,6 @@ async function openRepo(name, hash = "", pick = null) {
     const url = scope => repoUrl(name, `${scope === "all" ? "?needs=all" : ""}${choice.hash && `#${choice.hash}`}`);
     if (PINNED) {
       // The main window shows it, so this one keeps its own repo.
-      const main = window.opener && !window.opener.closed ? window.opener : null;
       if (main) { main.location.href = url(windowNeedsScope(main)); main.focus(); } else window.open(url("this"), "_blank");
       return;
     }
@@ -1003,7 +1021,7 @@ function popOut(name, hash = "", selection, keepPick) {
     // A pending tab in another window must stop before this board starts.
     cancelPick();
     // A browser opens a window only during the click, so it opens now and loads the board once it runs.
-    const win = shell ? null : window.open("", windowName(name), "popup");
+    const win = shell ? null : openPopup(name);
     POPPING.set(name, hash);
     return whenRunning(name, () => {
       const view = POPPING.get(name);
@@ -1021,7 +1039,7 @@ function popOut(name, hash = "", selection, keepPick) {
     shell.invoke("pop_out", { name, hash, selection, keepPick }).then(readShellPopped, () => {}).then(drawSysbar);
     return;
   }
-  const win = window.open("", windowName(name), "popup");
+  const win = openPopup(name);
   if (!win) return;
   if (win.location.href === "about:blank") win.location.href = repoUrl(name, `?window=pinned${hash && `#${hash}`}`);
   // An open page is told the view directly. One whose scripts have not run yet reads it from its

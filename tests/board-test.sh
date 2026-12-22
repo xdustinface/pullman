@@ -4719,6 +4719,45 @@ else
     fail "browser cancellation: $OUT"
 fi
 
+# A browser points `opener` at whichever page last opened a named window.
+OUT=$(page_js - --search 'b/a/?window=pinned' 2>&1 <<'JS'
+const { loadPage, runHarness } = require("./load-page.js");
+const main = loadPage({ search: "b/main/" });
+const other = loadPage({ search: "b/b/?window=pinned" });
+main.focus = main.stop = () => {};
+main.location = { href: "here" };
+runHarness(main, 'HOST_BOARDS = [{name:"slow", running:true}]');
+other.open = () => { window.opener = other; return window; };
+window.focus = () => {};
+const opened = [];
+window.open = (url, target) => { opened.push(`${url} ${target}`); return null; };
+(async () => {
+  window.opener = main;
+  other.opener = window;
+  other.popOut("a");
+  await openRepo("slow", "issues");
+  console.log("popped again", main.location.href, opened.length);
+  returnToBoard();
+  await other.openRepo("slow", "pulls");
+  console.log("other", main.location.href, opened.length);
+  other.returnToBoard();
+  window.opener = other;
+  main.location.href = "here";
+  await openRepo("slow", "runner");
+  returnToBoard();
+  popOut("slow");
+  console.log("circle", main.location.href, opened.join(", "));
+})().catch(err => console.log(err.message));
+JS
+)
+if [ "$OUT" = 'popped again /b/slow/#issues 0
+other /b/slow/#pulls 0
+circle here /b/slow/#runner _blank,  pullman-slow' ]; then
+    pass "pinned browsers that opened each other still reach the main window, or open a tab without one"
+else
+    fail "pinned windows that opened each other: $OUT"
+fi
+
 OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
 window.__pullmanPrepareRepo = true;
 let ticket = 0, finish;
