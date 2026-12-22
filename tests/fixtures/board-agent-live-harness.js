@@ -201,8 +201,12 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
 
   // --- the top bar moves the shown session to the other view --------------------------------
   // The button sits in the PR view's top bar and is labelled on every render.
-  labelViewSwitch();
   const button = el("pv-switch");
+  AGENT_SESSIONS["rocket-pr-7"].hosted = true;
+  labelViewSwitch();
+  check("a Converge the board hosts is offered no terminal", button.hidden, button.hidden);
+  delete AGENT_SESSIONS["rocket-pr-7"].hosted;
+  labelViewSwitch();
   check("the header offers the terminal for a session in the agent view", !button.hidden
     && button.textContent === "Terminal" && el("pv-current").textContent === "Agent" && button.dataset.view === "terminal", [button.hidden, button.textContent]);
   const mounted = [];

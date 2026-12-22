@@ -859,6 +859,14 @@ def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | Non
     if view == "terminal" and launch.agent == agents.ANTIGRAVITY:
         raise ActionError("Google Antigravity runs in Agent view only", 409)
     name = sessions.session_name(launch.pr, launch.kind)
+    # Only the agent view hears the line that starts or resumes a board-hosted run.
+    if view == "terminal" and launch.agent == agents.CODEX:
+        try:
+            hosted = converge.hosted(name, launch.conversation)
+        except AgentError as exc:
+            raise ActionError(str(exc), 409) from exc
+        if hosted:
+            raise ActionError("This Converge runs in Agent view only", 409)
     try:
         drivers.end(name, hand_over=True)
         # Also a terminal left under the name of a conversation the driver ran.

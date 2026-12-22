@@ -475,7 +475,8 @@ class Drivers:
     def describe(self, session: str) -> dict:
         """Returns the view `session` shows in, and for a running driver its agent, model,
         effort and mode, as the page reads them. `outdated` marks a Claude host on older code, and
-        `commands` names the page's commands a Claude host takes."""
+        `commands` names the page's commands a Claude host takes. `hosted` marks a session whose
+        Converge the board runs."""
         driver = self.running(session)
         if driver is None:
             return {"view": "terminal"}
@@ -504,6 +505,8 @@ class Drivers:
             commands = driver.host_commands()
             if commands is not None:
                 found["commands"] = commands
+        if converge.of(driver):
+            found["hosted"] = True
         return found
 
     def outdated(self, session: str) -> bool:

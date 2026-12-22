@@ -3539,6 +3539,26 @@ for mode, want in (({"approval_policy": "on-request", "sandbox": "read-only"}, "
         raise SystemExit("the terminal ran " + line)
     if want not in line or ("bypass" in line) != ("bypass" in want):
         raise SystemExit("in " + repr(mode) + " the terminal ran " + line)
+from pullman import converge
+name, cid = "rocket-pr-7-converge", agents.CODEX_PREFIX + thread
+term.held = {name: WORK}
+workflow.set_claude_id("7", "converge", cid)
+pr_sessions.switch_view(WORK, name, "agent", term, board, force=True)
+hosting = board.running(name)
+record = converge.record_path(name)
+record.parent.mkdir(parents=True, exist_ok=True)
+for saved in (json.dumps({"conversation": cid}), "{damaged"):
+    record.write_text(saved)
+    try:
+        pr_sessions.switch_view(WORK, name, "terminal", term, board, force=True)
+        raise SystemExit("a hosted Converge moved to a terminal with the record " + saved)
+    except ActionError as exc:
+        if exc.status != 409 or hosting is None or board.running(name) is not hosting or name in term.held:
+            raise SystemExit("the refused move left " + repr((str(exc), board.running(name), term.held)))
+record.unlink()
+pr_sessions.switch_view(WORK, name, "terminal", term, board, force=True)
+if board.running(name) or name not in term.held:
+    raise SystemExit("a Converge the board never hosted stayed in the agent view")
 print("ok")'
 
 probe "a running session stays in its view, and a new one follows Settings" "$LAUNCH"'

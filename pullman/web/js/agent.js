@@ -2286,7 +2286,7 @@ function labelViewSwitch() {
   const session = shownSession();
   const fixed = isCoordSession(session) || session === (panel("trunk_red").data || {}).lead_session;
   b.hidden = FIXTURE || fixed || !session || !!(AGENT_VIEW && AGENT_VIEW.rest)
-    || AGENT_SESSIONS[session]?.agent === "antigravity";
+    || AGENT_SESSIONS[session]?.agent === "antigravity" || !!AGENT_SESSIONS[session]?.hosted;
   if (b.hidden) return;
   const shows = VIEW_MOVES.get(session) || (AGENT_SESSIONS[session] ? "agent" : "terminal");
   const view = shows === "agent" ? "terminal" : "agent";

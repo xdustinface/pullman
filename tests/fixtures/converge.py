@@ -789,6 +789,7 @@ def shut_down():
     host.model = "codex:gpt-5"
     host.stamp = lambda *_args, **_kwargs: None
     host.attach("c2", fresh=True)
+    assert board.describe(parent.session)["hosted"]
     args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
     host.thread = threading.Thread(target=host.run, args=(args, "t"))
     host.thread.start()
