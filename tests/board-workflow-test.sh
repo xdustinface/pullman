@@ -1516,11 +1516,24 @@ server.BoardHandler._restore_pr(handler, {'pr': '601'})
 print('reopened', opened)
 
 # A merged pull request outside the merged list draws no card, so it reopens a session.
-Board.github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED'})
+Board.github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED'}, view=lambda n: {'state': 'MERGED'})
 workflow.remember_dismissed('602', 'old merge', [], '')
 opened.clear()
 server.BoardHandler._restore_pr(handler, {'pr': '602'})
 print('unlisted', opened, [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '602'])
+
+# A merged card whose folder outside the worktree directory is gone still comes back.
+sibling = pathlib.Path('$WORK/h5/sibling')
+cid3 = 'sibling-cid'
+t3 = actions.claude._conversation_path(sibling, cid3); t3.parent.mkdir(parents=True, exist_ok=True)
+t3.write_text(json.dumps({'type': 'user', 'cwd': str(sibling)}) + chr(10))
+workflow.set_claude_id('600', 'converge', cid3)
+workflow.remember_dismissed('600', 'ran beside the repo', ['converge'], '')
+workflow.set_merged_removed('600', True)
+opened.clear()
+server.BoardHandler._restore_pr(handler, {'pr': '600'})
+print('sibling', opened, workflow.merged_cards()[1], [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '600'],
+    'Start a new session from its card' in replies[-1]['message'], sibling.exists())
 
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
@@ -1540,6 +1553,7 @@ expect "shown [] [] [] #600 is back" "putting back a merged card with no session
 expect "swept [(['converge'], 'fix/swept')]" "removing a merged card after its sessions were swept keeps them in the trash"
 expect "reopened ['reopen-converge']" "and putting it back reopens the swept sessions"
 expect "unlisted ['open'] []" "a merged pull request the merged list does not hold reopens its main session, so its card is drawn"
+expect "sibling [] [] [] True False" "a merged card whose sessions cannot reopen still comes back, and says why"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 

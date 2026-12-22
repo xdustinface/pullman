@@ -129,7 +129,9 @@ def for_reply(
                 return path if tree and _on_pull(number, tree, pull) else None
             if not _under_worktrees(home, path):
                 raise ActionError(
-                    f"Cannot reopen #{number} at {path} outside this repo's worktrees", 409
+                    f"Cannot reopen #{number} at {path} outside this repo's worktrees. "
+                    "Start a new session from its card",
+                    409,
                 )
             if not missing:
                 if tree is None:

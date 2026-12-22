@@ -1592,7 +1592,7 @@ in <code>{path}</code>.</p></main>
         """Brings back a dismissed pull request's card by reopening its sessions.
 
         Each session resumes its conversation. A kind that fails to reopen is
-        reported, not fatal. A merged card with no session to reopen only shows again.
+        reported, not fatal. A listed merged card shows again even when no session reopens.
         """
         number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
@@ -1600,11 +1600,15 @@ in <code>{path}</code>.</p></main>
             raise ActionError(f"#{number} is not in the list of removed pull requests", 404)
 
         board = self.server.board
-        if not entry.get("kinds") and board.listed_merged(number):
+
+        def show_card(note: str = "") -> None:
             workflow.set_merged_removed(number, False)
             workflow.forget_dismissed(number)
             board.forget_sessions()
-            self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back"})
+            self._json(HTTPStatus.OK, {"ok": True, "message": f"#{number} is back{note}"})
+
+        if not entry.get("kinds") and board.listed_merged(number):
+            show_card()
             return
         tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
 
@@ -1635,6 +1639,9 @@ in <code>{path}</code>.</p></main>
                     drivers=self.server.drivers,
                 )
                 opened.append("main")
+            elif board.listed_merged(number):
+                show_card(f". Its sessions did not reopen: {'; '.join(refused)}")
+                return
             else:
                 raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
 
