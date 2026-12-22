@@ -18,10 +18,10 @@ grep -qF 'function openTranscriptLink(' "$HTML" ||
 grep -qF 'linkHandler: { activate:' "$HTML" ||
   fail "no linkHandler is set, so OSC 8 hyperlinks fall back to xterm's own handler and cannot open in this window"
 
-grep -qF 'linkHandler: { activate: (ev, uri) => openTranscriptLink(uri) }' "$HTML" ||
+grep -qF 'linkHandler: { activate: (ev, uri) => openTranscriptLink(uri, ev) }' "$HTML" ||
   fail "the linkHandler does not route through the shared opener"
 
-grep -qF 'new window.WebLinksAddon.WebLinksAddon((ev, uri) => openTranscriptLink(uri))' "$HTML" ||
+grep -qF 'new window.WebLinksAddon.WebLinksAddon((ev, uri) => openTranscriptLink(uri, ev))' "$HTML" ||
   fail "the web-links addon does not route through the shared opener"
 
 # A program can print any URL, and a `javascript:` one would run in the board.

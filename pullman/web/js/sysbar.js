@@ -745,7 +745,11 @@ function openRepo(name, hash = "") {
   if (PINNED) {
     // The main window shows it, so this one keeps its own repo.
     const main = window.opener && !window.opener.closed ? window.opener : null;
-    if (main) { main.location.href = url(windowNeedsScope(main)); main.focus(); } else window.open(url("this"), "_blank");
+    if (!main) { window.open(url("this"), "_blank"); return; }
+    // An open page reads its hash only when it loads, so it is told the view directly.
+    if (hash && windowShows(main, name)) main.openViewForHash(hash);
+    else main.location.href = url(windowNeedsScope(main));
+    main.focus();
     return;
   }
   handOff(name);
@@ -753,9 +757,33 @@ function openRepo(name, hash = "") {
   location.href = url(NEEDS_SCOPE);
 }
 
+/* Opens the pull request or issue a GitHub link names in the board of its repo, and returns whether
+   another repo on the bar has it. A link to a comment or a page under it is left to GitHub.
+   `written` is whether the link's author chose its address. A mention such as `web#3` gets an
+   issue's address either way, so its status has to say which one it is. */
+function openInOtherRepo(href, written = false) {
+  const [, owner, repo, number, rest = ""] = (HOSTED && REF_HREF.exec(href)) || [];
+  if (!number || !/^\/?$/.test(rest)) return false;
+  const slug = `${owner}/${repo}`;
+  if (sameName(slug, refBoardRepo())) return false;
+  const boards = barOrder().filter(b => b.name !== HOSTED.name && sameName(repoSlug(b), slug));
+  const board = boards.find(b => b.running) || boards[0];
+  if (!board) return false;
+  const state = refState(refKey({ owner, repo, number }));
+  const issue = state ? state.startsWith("issue_") : !/\/pull\/\d+\/?$/i.test(href);
+  if (issue && !state && !written) return false;
+  openRepo(board.name, `${issue ? "issue" : "pr"}=${number}`);
+  return true;
+}
+
 /* What Needs you lists in window `win`, or `this` when it left the host and cannot be read. */
 function windowNeedsScope(win) {
   try { return addressNeedsScope(win.location.search); } catch { return "this"; }
+}
+
+/* Whether window `win` has repo `name`'s page open. */
+function windowShows(win, name) {
+  try { return win.location.pathname === repoUrl(name) && typeof win.openViewForHash === "function"; } catch { return false; }
 }
 
 function keptViews() {

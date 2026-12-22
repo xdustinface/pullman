@@ -80,7 +80,7 @@ _REF = "__typename number title url state"
 ISSUE_QUERY = f"""
 query($owner: String!, $name: String!, $number: Int!) {{
   repository(owner: $owner, name: $name) {{
-    issue(number: $number) {{
+    issue: issueOrPullRequest(number: $number) {{ __typename ... on Issue {{
       {_ROW} {_WRITTEN}
       parent {{ {_REF} stateReason }}
       subIssues(first: 100) {{ nodes {{ {_REF} stateReason }} }}
@@ -112,7 +112,7 @@ query($owner: String!, $name: String!, $number: Int!) {{
           }}
         }}
       }}
-    }}
+    }} }}
   }}
 }}
 """
@@ -443,7 +443,8 @@ class IssueProvider:
     def issue(self, number: str) -> dict | None:
         """Returns one issue with its description, timeline and links, or None on failure.
 
-        Cached for as long as `ConversationWatch` says it stands. A failure caches nothing.
+        A pull request's number answers only `is_pull`. An issue is cached for as long as
+        `ConversationWatch` says it stands. A failure caches nothing.
         """
         now = time.time()
         hit = self._issues.get(number)
@@ -456,6 +457,8 @@ class IssueProvider:
         page = self._page(number)
         try:
             node = self._ask(ISSUE_QUERY, number=int(number))["issue"]
+            if node["__typename"] == "PullRequest":
+                return {"is_pull": True}
             out = {
                 **to_row(node),
                 "description": written(node, page),

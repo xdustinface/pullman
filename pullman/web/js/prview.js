@@ -1065,6 +1065,16 @@ function openMention(ev) {
   return true;
 }
 
+// Whether a click on a mention of another repo opened it in that repo's board. A click asking for a
+// new tab follows the link to GitHub.
+function otherRepoClick(ev) {
+  const a = ev.target.closest("a[data-ref]");
+  if (!a || ev.button || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return false;
+  if (!openInOtherRepo(a.href)) return false;
+  ev.preventDefault();
+  return true;
+}
+
 const LOOPBACK = /^(127\.0\.0\.1|localhost)$/;
 
 /* Opens what a link to this board names, as a click on its card would, and returns whether the
