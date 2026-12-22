@@ -480,6 +480,13 @@ STATE.coordinator.report.needs_you = [own, repeat, general];
   console.log("answered", rows(), el("coord-count").textContent);
   const other = { ...STATE, pulls: [], coordinator: { report: { needs_you: [own, { ...general, answered: "Yes" }] } } };
   console.log("other repo", goingOnIn("cursors", { state: other, workflow: {} }).items.map(i => i.need.coord).join(" & "), COORD_ANSWERED.size);
+  STATE.coordinator.report.needs_you = [{ ...own, answered: "Yes" }, general];
+  renderCoordinator();
+  const held = el("coord-count").textContent;
+  STATE.coordinator.report.needs_you = [own, general];
+  renderCoordinator();
+  console.log("expired", held, el("coord-count").textContent);
+  COORD_ANSWERED.set(coordKey(own), "Yes");
   STATE.coordinator.report.needs_you = [general];
   renderCoordinator();
   STATE.coordinator.report.needs_you = [own, general];
@@ -530,6 +537,7 @@ expect "elsewhere true" "another repo's question opens that repo's coordinator"
 expect "answered null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? 1" "an answered question leaves the column and the count at once"
 expect 'sent {"pr":405,"question":"Split #405?","text":"Yes"}' "the answer goes to the board with the question it answers, for the other pages"
 expect "other repo 405|Split #405? 1" "an answer given here hides no other repo's question, and one given on that repo's page does"
+expect "expired 1 2" "an answer the board carried and then let go of waits again on the page that sent it"
 expect "again 2" "and one asked again after the report dropped it shows again"
 expect "click 1 true" "a row opens the coordinator on its question"
 expect "arrows 2 0" "the arrow keys step over a hidden question"
@@ -1104,8 +1112,8 @@ expect "died-large spawn 3 restart 1" "and starts fresh on one a pass would repl
 
 echo "== its report =="
 OUT=$(py <<'PY'
-import json, pathlib, sys
-from pullman import coordinator, state
+import json, pathlib, sys, time
+from pullman import conversations, coordinator, sessions, state, workflow
 work = pathlib.Path(sys.argv[1])
 state.adopt(work / "state-report")
 print("none", coordinator.read_report())
@@ -1132,7 +1140,7 @@ class Engine:
 def answer(lands=True, **given):
     engine = Engine(); engine.lands = lands
     try:
-        coordinator.tell("My answer", engine=engine, answer=given)
+        coordinator.tell(f"My answer: {given.get('text')}", engine=engine, answer=given)
     except common.ActionError as exc:
         return exc.status
 def answered():
@@ -1148,6 +1156,38 @@ ask(two)
 coordinator.read_report()
 ask(one, two)
 print("asked again", answered(), coordinator._answers())
+
+# An answer holds its question back until the turn that read it ended, or it was lost.
+OLD, NEW = (f"{n}0000000-0000-4000-8000-000000000000" for n in "89")
+typed = lambda text: {"type": "user", "message": {"content": text}}
+said = lambda text, stop="end_turn": {"type": "assistant", "message": {"content": [{"type": "text", "text": text}], "stop_reason": stop}}
+def write(*rows):
+    path = conversations.PROJECTS_DIR / "-checkout" / f"{OLD}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+def started(at):
+    memory = coordinator.load()
+    coordinator.remember_pass(memory, at, "start")
+    coordinator.store(memory)
+talks = lambda cid: workflow.set_claude_id(sessions.COORD_ID, sessions.COORD_KIND, cid)
+ask(one)
+talks(OLD)
+started(time.time() - 60)
+answer(**one, text="Why?")
+write(typed("A pass"), said("Pass done."))
+unread = answered()
+write(typed("A pass"), said("Pass done."), typed("My answer: Why?"), said("looking", "tool_use"))
+print("unread", unread, "reading", answered())
+write(typed("A pass"), said("Pass done."), typed("My answer: Why?"), said("Because it is wide."))
+print("read", answered(), coordinator._answers())
+answer(**one, text="Maybe")
+held = answered()
+talks(NEW)
+print("replaced", held, answered())
+answer(**one, text="No")
+held = answered()
+started(time.time() + 1)
+print("restarted", held, answered())
 (coordinator.directory() / coordinator.REPORT).write_text("[1, 2]")
 print("not-a-report", coordinator.read_report())
 PY
@@ -1158,6 +1198,10 @@ expect "notes {'8002': 'Goes first.'}" "and a note only for a pull request numbe
 expect "lost 502 400 400 [None, None]" "an answer that never landed, or names no question or text, is not recorded"
 expect "answered ['Yes', None] ['Yes', None]" "an answer shows on its question for every page, and not on the same words about something else"
 expect "asked again [None, None] []" "and is forgotten once the report drops the question, so one asked again waits"
+expect "unread ['Why?'] reading ['Why?']" "an answer holds while the coordinator has not read it, or its turn still runs"
+expect "read [None] []" "a question kept after the turn that read its answer waits again"
+expect "replaced ['Maybe'] [None]" "so does one whose answer went to a conversation since replaced"
+expect "restarted ['No'] [None]" "or was sent before the session started again"
 expect "not-a-report None" "and a file that is not one is no report"
 
 # The session name depends on the board, so the first message gives it.

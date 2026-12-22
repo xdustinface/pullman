@@ -12,8 +12,8 @@ let COORD_LOG = null;
 let COORD_LOG_KEY = null;
 // Passes the reader folded or unfolded, by start time. Only the newest starts open.
 const COORD_FOLD = new Map();
-// Answers sent from this page, by `coordKey`, until the coordinator's report drops the question.
-// They bridge the time until the snapshot carries them as `answered`.
+// Answers sent from this page, by `coordKey`. They bridge the time until the snapshot carries
+// them as `answered`, and from then on the board decides how long they hold.
 let COORD_ANSWERED = new Map();
 // Sends still waiting on the board, by `coordKey`, or `COORD_MSG` for the message box.
 // The board answers only once the paste shows on screen, so a second click would send twice.
@@ -51,9 +51,10 @@ const coordAnswered = need => COORD_ANSWERED.get(coordKey(need)) ?? need.answere
 const coordShown = c => (((c || {}).report || {}).needs_you || []).filter(n => !coordRepeats(n));
 const coordWaiting = c => coordShown(c).filter(n => coordAnswered(n) == null);
 
-/* Forgets each answer whose question the report no longer holds. */
+/* Forgets each answer the snapshot carries itself, or whose question the report no longer holds. */
 function coordForgetAnswers(c) {
-  const kept = new Set((((c || {}).report || {}).needs_you || []).map(coordKey));
+  const needs = ((c || {}).report || {}).needs_you || [];
+  const kept = new Set(needs.filter(n => n.answered == null).map(coordKey));
   for (const key of [...COORD_ANSWERED.keys()]) if (!kept.has(key)) COORD_ANSWERED.delete(key);
 }
 

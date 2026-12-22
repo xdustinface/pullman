@@ -58,7 +58,7 @@ REPORT = "report.json"
 LOG = "actions.log"
 # What the operator sent the session from the board, one JSON object per line.
 MESSAGES = "messages.jsonl"
-# The operator's answer to each question the report still holds, as a JSON list.
+# The operator's answers that hold back a question the report still asks, as a JSON list.
 ANSWERS = "answers.json"
 # How many recent passes the board keeps and shows, and how much of the log it reads for them.
 PASS_HISTORY = 20
@@ -351,7 +351,7 @@ def store(record: dict) -> None:
 
 
 def _answers() -> list[dict]:
-    """The operator's answers as `{pr, question, text}`."""
+    """The operator's answers as `{pr, question, text, at, cid}`, as `tell` stored them."""
     try:
         held = json.loads((directory() / ANSWERS).read_text("utf-8"))
     except (OSError, ValueError):
@@ -379,15 +379,41 @@ def _checked_answer(raw: object) -> dict:
     return {"pr": pr, "question": question, "text": text.strip()}
 
 
+def _unsettled(answers: list[dict]) -> list[dict]:
+    """The answers the coordinator may still act on.
+
+    One is settled once the turn that read it ended. One is lost once the session started
+    again or moved to another conversation. This reads transcripts, so call it only with
+    answers held.
+    """
+    starts = [p["at"] for p in load().get("passes") or [] if p["kind"] == "start"]
+    started = max(starts, default=0.0)
+    try:
+        current = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
+    except UnreadableState:
+        current = None
+    live = [
+        a
+        for a in answers
+        if (a.get("at") or 0.0) > started and (not current or a.get("cid") in (None, current))
+    ]
+    if not live:
+        return []
+    replied = {m["at"] for m in _with_replies(_messages()) if m.get("reply")}
+    return [a for a in live if a["at"] not in replied]
+
+
 def _with_answers(needs: list[dict]) -> list[dict]:
     """The questions, each one the operator answered with that answer as `answered`.
 
-    An answer whose question is gone is forgotten, so the same one asked again later waits.
+    An answer is forgotten once its question is gone, so the same one asked again later waits.
+    A question kept after its answer was read or lost waits again too.
     """
     asked = [_asked(need) for need in needs]
     with _answers_lock:
         held = _answers()
         kept = [a for a in held if _asked(a) in asked]
+        kept = _unsettled(kept) if kept else kept
         if len(kept) != len(held):
             _store_answers(kept)
     given = {_asked(a): a.get("text") for a in kept}
@@ -658,10 +684,6 @@ def tell(
             raise common.ActionError("the message did not reach the coordinator", 502)
         path = directory() / MESSAGES
         path.parent.mkdir(parents=True, exist_ok=True)
-        if given:
-            with _answers_lock:
-                others = [a for a in _answers() if _asked(a) != _asked(given)]
-                _store_answers([*others, given])
         try:
             kept = path.read_text("utf-8").splitlines()[1 - PASS_HISTORY :]
         except OSError:
@@ -671,6 +693,11 @@ def tell(
         with contextlib.suppress(UnreadableState):
             entry["cid"] = workflow.claude_id(sessions.COORD_ID, sessions.COORD_KIND)
         path.write_text("".join(f"{row}\n" for row in [*kept, json.dumps(entry)]), "utf-8")
+        if given:
+            given.update(at=entry["at"], cid=entry.get("cid"))
+            with _answers_lock:
+                others = [a for a in _answers() if _asked(a) != _asked(given)]
+                _store_answers([*others, given])
     return common.ActionResult(True, 0, "sent to the coordinator", [])
 
 
