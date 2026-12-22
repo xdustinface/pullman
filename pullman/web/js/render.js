@@ -152,12 +152,13 @@ let LAST_TYPED = -Infinity;
 document.addEventListener("input", () => { LAST_TYPED = performance.now(); }, true);
 // These boxes bring their text back after a reload by themselves.
 const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
+const WRITING_BOXES = "textarea, prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";
 
 /* Whether a reload now would interrupt typing, stop an upload or empty an open form. */
 function isWriting() {
   if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
   if ([...CHIPS.values()].some(c => c.state === "sending")) return true;
-  return [...document.querySelectorAll("textarea, prompt-field, input.askinput")].some(box =>
+  return [...document.querySelectorAll(WRITING_BOXES)].some(box =>
     box.value.trim() && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
 }
 

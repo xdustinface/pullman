@@ -6783,8 +6783,12 @@ const ask = async () => {
   await poll();
   return reloads;
 };
-let boxes = [];
-document.querySelectorAll = wanted => (wanted.includes("prompt-field") ? boxes : []);
+let boxes = [], looked = "";
+document.querySelectorAll = wanted => {
+  if (!wanted.includes("prompt-field")) return [];
+  looked = wanted;
+  return boxes;
+};
 const field = (value, { shown = true, drafts = false } = {}) => ({ value, getClientRects: () => (shown ? [1] : []),
   matches: () => drafts, closest: () => null });
 (async () => {
@@ -6792,6 +6796,7 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   version = "two";
   boxes = [field("half a thought")];
   console.log("written", await ask());
+  console.log("answers", ["input[data-agown]", "input[data-coown]", "#acct-code"].every(box => looked.split(", ").includes(box)));
   boxes = [];
   LAST_TYPED = performance.now();
   console.log("typing", await ask());
@@ -6807,6 +6812,7 @@ JS
 )
 expect_bar "first 0" "the first snapshot reloads nothing"
 expect_bar "written 0" "a page with text in an open form does not reload under it"
+expect_bar "answers true" "which counts an own answer to an agent or the coordinator, and a sign-in code"
 expect_bar "typing 0" "nor one typed in a moment ago"
 expect_bar "uploading 0" "nor one with a file on its way"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
