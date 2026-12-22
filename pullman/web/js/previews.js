@@ -35,7 +35,7 @@ const shownSide = path => FILES_UI.side.get(path) || "after";
 const versionUrl = v => v.url || `${API}pr-file?${new URLSearchParams({ number: PR_FILES.number, path: v.path, blob: v.blob })}`;
 
 function filesOnGitHub() {
-  const pr = prByNumber(PRVIEW);
+  const pr = viewPull(PRVIEW);
   return extLink(pr && safeHref(pr.url) ? `${pr.url}/files` : "", "", "Open it on GitHub ↗");
 }
 

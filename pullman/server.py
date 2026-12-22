@@ -104,10 +104,23 @@ from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
 from .agent_driver import AgentError, LogTail, log_path
-from .commits import HISTORY_LIMIT, SHA, branch_history, commit_files, project_name
+from .commits import (
+    HISTORY_LIMIT,
+    SHA,
+    HistoryTimeout,
+    HistoryTooLarge,
+    branch_history,
+    commit_files,
+    has_commit,
+    history_budget,
+    history_slot,
+    history_tip,
+    project_name,
+    target_tip,
+)
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
-from .providers import UnreadableState, file_stamp, run
+from .providers import ReadBusy, UnreadableState, file_stamp, run
 from .providers.github import (
     HIDE_REASONS,
     MENTION_TYPED,
@@ -431,6 +444,74 @@ def set_text(provider, number: str, payload: dict) -> dict:
     return text
 
 
+def github_pr_number(raw: object) -> str:
+    """Match the nine-digit references the page opens for reading and review."""
+    value = str(raw or "").strip().removeprefix("#")
+    if not re.fullmatch(r"[0-9]{1,9}", value) or not int(value):
+        raise ActionError("pr must be a pull request number")
+    return str(int(value))
+
+
+def read_detail(board, number: str) -> dict:
+    """Expose the outcome without sending command output to the page."""
+    try:
+        pull = board.pull_detail(number)
+    except ReadBusy:
+        raise
+    except (RuntimeError, OSError, ValueError) as exc:
+        raise ActionError(
+            f"GitHub unavailable for pull request #{number}. Check gh access and try again.",
+            HTTPStatus.BAD_GATEWAY,
+        ) from exc
+    if pull is None:
+        raise ActionError(f"GitHub could not find pull request #{number}", HTTPStatus.NOT_FOUND)
+    return pull
+
+
+def history_pull(board, number: str) -> dict | None:
+    """Use one range for both the list and its membership check."""
+    pull = board.pull(number)
+    if not board.cfg.github:
+        return pull
+    pull = pull or read_detail(board, number)
+    try:
+        base, head = pull.get("base_sha"), pull.get("head_sha")
+        root = board.cfg.repo_root
+        tip = history_tip(pull)
+        with history_slot():
+            if not tip or not has_commit(root, tip):
+                return pull
+            fetched = bool(base) and has_commit(root, base)
+            if tip != head:
+                # The worktree can be rebased past the base GitHub recorded, or that base may
+                # not be fetched yet. A merged target can hold the worktree's own commits.
+                merged = pull.get("state") == "MERGED" and fetched
+                target = None if merged else target_tip(root, pull)
+                bases = [sha for sha in (base if fetched else None, target) if sha]
+                if not bases:
+                    raise ActionError(
+                        "Fetch the target branch to compare the local worktree with it.",
+                        HTTPStatus.CONFLICT,
+                    )
+                return {**pull, "history_bases": bases}
+        if base and not fetched:
+            if not head or not SHA.fullmatch(head) or not SHA.fullmatch(base):
+                raise RuntimeError("The comparison base is unavailable")
+            bases = board.history_bases(base, head)
+            with history_slot():
+                if not all(has_commit(root, sha) for sha in bases):
+                    raise RuntimeError("A common ancestor is missing from the local repository")
+            return {**pull, "history_bases": bases}
+        return pull
+    except (ReadBusy, HistoryTimeout, HistoryTooLarge):
+        raise
+    except (RuntimeError, OSError, ValueError) as exc:
+        raise ActionError(
+            f"The comparison base for pull request #{number} is unavailable.",
+            HTTPStatus.BAD_GATEWAY,
+        ) from exc
+
+
 class BoardHandler(BaseHTTPRequestHandler):
     server_version = "pullman"
     # The page served at `/`.
@@ -579,6 +660,12 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         try:
             self._get_route(route, query)
+        except ReadBusy as exc:
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
+        except HistoryTimeout as exc:
+            self._error(HTTPStatus.GATEWAY_TIMEOUT, str(exc))
+        except HistoryTooLarge as exc:
+            self._error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, str(exc))
         except ActionError as exc:
             self._error(exc.status, str(exc), exc.retry)
         except (sessions.SessionError, UnreadableState) as exc:
@@ -601,7 +688,12 @@ class BoardHandler(BaseHTTPRequestHandler):
     def _get_route(self, route: str, query: dict) -> None:
         handler = self.GET_ROUTES.get(route)
         if handler is not None:
-            if not self._refused_feature(route):
+            if self._refused_feature(route):
+                return
+            if route not in ("/api/pr-commits", "/api/pr-commit"):
+                handler(self, query)
+                return
+            with history_budget():
                 handler(self, query)
         elif route.endswith(tuple(ASSET_TYPES)):
             self._asset(route)
@@ -1077,7 +1169,7 @@ in <code>{path}</code>.</p></main>
 
     def _pr_viewed(self, payload: dict) -> None:
         """Marks or unmarks one file of a pull request as viewed, on GitHub."""
-        number = pr_number(payload.get("pr"))
+        number = github_pr_number(payload.get("pr"))
         path = str(payload.get("path") or "")
         if not path:
             raise ActionError("no file was named", 400)
@@ -1094,7 +1186,7 @@ in <code>{path}</code>.</p></main>
 
     def _review_write(self, kind: str, payload: dict) -> None:
         """Makes one write of `kind` on a pull request, as `review_write` checks it."""
-        number = pr_number(payload.get("pr"))
+        number = github_pr_number(payload.get("pr"))
         board = self.server.board
         if board.github is None:
             raise ActionError("this board reads no GitHub repository", 409)
@@ -1126,12 +1218,12 @@ in <code>{path}</code>.</p></main>
 
     def _pr_task(self, payload: dict) -> None:
         """Ticks or clears one task box of a pull request's text on GitHub, and returns the text."""
-        text = tick_task(self.server.board.github, pr_number(payload.get("pr")), payload)
+        text = tick_task(self.server.board.github, github_pr_number(payload.get("pr")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _pr_text(self, payload: dict) -> None:
         """Changes one text of a pull request on GitHub, as `set_text`."""
-        text = set_text(self.server.board.github, pr_number(payload.get("pr")), payload)
+        text = set_text(self.server.board.github, github_pr_number(payload.get("pr")), payload)
         self._json(HTTPStatus.OK, {"ok": True, "text": text})
 
     def _pr_rerun(self, payload: dict) -> None:
@@ -1525,12 +1617,18 @@ in <code>{path}</code>.</p></main>
             return
         self._json(HTTPStatus.OK, {**pairing.view(), "svg": pairing.svg})
 
+    def _pr_detail(self, query: dict) -> None:
+        """Read one PR from GitHub independently of the board's author filter."""
+        number = github_pr_number((query.get("number") or [""])[0])
+        pull = read_detail(self.server.board, number)
+        self._json(HTTPStatus.OK, {"ok": True, "pull": pull})
+
     def _pr_opening(self, query: dict) -> None:
         """Returns a pull request's description, reviewers and linked issues.
 
         With `held=1` it answers at once with the last conversation read, timeline included, if any.
         """
-        number = pr_number((query.get("number") or [""])[0])
+        number = github_pr_number((query.get("number") or [""])[0])
         held = (query.get("held") or [""])[0] == "1"
         provider = self.server.board.github
         found = provider.opening(number, held) if provider is not None else None
@@ -1541,14 +1639,15 @@ in <code>{path}</code>.</p></main>
 
     def _pr_conversation(self, query: dict) -> None:
         """Returns a pull request's description, reviewers and timeline, read from GitHub."""
-        number = pr_number((query.get("number") or [""])[0])
+        number = github_pr_number((query.get("number") or [""])[0])
         board = self.server.board
         provider = board.github
         if provider is None:
             self._error(HTTPStatus.CONFLICT, "this board reads no GitHub repository")
             return
         # A pushed head re-reads at once, rather than waiting out the cache.
-        head = str((board.pull(number) or {}).get("head_sha") or "")
+        pull = board.pull(number) or board.held_detail(number) or {}
+        head = str(pull.get("head_sha") or "")
         found = provider.conversation(number, head)
         if found is None:
             self._error(HTTPStatus.BAD_GATEWAY, "GitHub did not answer")
@@ -1558,19 +1657,26 @@ in <code>{path}</code>.</p></main>
     def _pr_files(self, query: dict) -> None:
         """Returns a pull request's changed files from GitHub, at its pushed head."""
         # Validated as a number because it reaches a `gh` argument.
-        number = pr_number((query.get("number") or [""])[0])
+        number = github_pr_number((query.get("number") or [""])[0])
         board = self.server.board
-        pull = board.pull(number) or {}
+        pull = board.pull(number) or board.held_detail(number) or {}
         fresh = (query.get("fresh") or [""])[0] == "1"
-        files = board.github.files(number, pull.get("head_sha"), fresh) if board.github else None
+        files = (
+            board.github.files(number, pull.get("head_sha"), fresh, pull.get("base_sha"))
+            if board.github
+            else None
+        )
         if files is None:
             self._error(HTTPStatus.BAD_GATEWAY, f"GitHub did not list the files of #{number}")
             return
-        self._json(HTTPStatus.OK, {"ok": True, "head": files["head"], "files": files["files"]})
+        self._json(
+            HTTPStatus.OK,
+            {"ok": True, "head": files["head"], "base": files.get("base"), "files": files["files"]},
+        )
 
     def _pr_file(self, query: dict) -> None:
         """Serves one version of a file a pull request changes, whole or the range asked for."""
-        number = pr_number((query.get("number") or [""])[0])
+        number = github_pr_number((query.get("number") or [""])[0])
         path, blob = ((query.get(name) or [""])[0] for name in ("path", "blob"))
         content_type = PREVIEW_TYPES.get(Path(path).suffix.lower())
         github = self.server.board.github
@@ -1608,9 +1714,9 @@ in <code>{path}</code>.</p></main>
 
     def _pr_commits(self, query: dict) -> None:
         """Returns a pull request's recent commits from local git, uncached."""
-        number = (query.get("number") or [""])[0].strip()
+        number = github_pr_number((query.get("number") or [""])[0])
         board = self.server.board
-        pull = board.pull(number)
+        pull = history_pull(board, number)
         if pull is None:
             self._error(
                 HTTPStatus.NOT_FOUND, "that pull request is not in the board's current read"
@@ -1618,19 +1724,23 @@ in <code>{path}</code>.</p></main>
             return
         github = board.cfg.github
         project = project_name(github.repo if github else None, board.cfg.repo_root)
-        commits = branch_history(board.cfg.repo_root, pull, project=project)
+        with history_slot():
+            commits = branch_history(board.cfg.repo_root, pull, project=project)
         self._json(HTTPStatus.OK, {"commits": commits, "limit": HISTORY_LIMIT})
 
     def _pr_commit(self, query: dict) -> None:
         """Returns the files one of a pull request's commits changed, from local git, uncached."""
-        number = (query.get("number") or [""])[0].strip()
+        number = github_pr_number((query.get("number") or [""])[0])
         sha = (query.get("sha") or [""])[0]
         if not SHA.fullmatch(sha):
             self._error(HTTPStatus.BAD_REQUEST, "sha must be a commit's full hash")
             return
         board = self.server.board
-        pull = board.pull(number)
-        files = commit_files(board.cfg.repo_root, pull, sha) if pull is not None else None
+        pull = history_pull(board, number)
+        files = None
+        if pull is not None:
+            with history_slot():
+                files = commit_files(board.cfg.repo_root, pull, sha)
         if files is None:
             self._error(HTTPStatus.NOT_FOUND, "that commit is not one of this pull request's")
             return
@@ -2357,6 +2467,7 @@ in <code>{path}</code>.</p></main>
         "/api/backlog": _backlog,
         "/api/pr-commits": _pr_commits,
         "/api/pr-commit": _pr_commit,
+        "/api/pr-detail": _pr_detail,
         "/api/pr-opening": _pr_opening,
         "/api/pr-conversation": _pr_conversation,
         "/api/pr-files": _pr_files,

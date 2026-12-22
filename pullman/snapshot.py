@@ -12,6 +12,8 @@ import functools
 import subprocess
 import threading
 import time
+from collections import OrderedDict
+from collections.abc import Callable
 from pathlib import Path
 
 from . import (
@@ -35,7 +37,7 @@ from . import (
 )
 from .actions import claude
 from .agent_driver import offered_skills
-from .cache import Cache
+from .cache import Cache, Entry
 from .config import BoardConfig
 from .model import (
     LaneActivity,
@@ -44,10 +46,11 @@ from .model import (
     find_pull,
     jsonable,
 )
-from .providers import UnreadableState, prruns
+from .providers import CommandFailed, UnreadableState, prruns, read_slot
 from .providers.accounts import TTL as ACCOUNTS_TTL
 from .providers.accounts import AccountsProvider
 from .providers.appruns import AppRunProvider
+from .providers.blobs import SharedReads
 from .providers.exec_provider import ExecProvider
 from .providers.github import GitHubPRProvider, to_pull_request
 from .providers.issues import IssueProvider
@@ -102,6 +105,10 @@ CONVERSATION_FOLLOW_SECONDS = 10.0
 # free thread serves its stale value until one frees up.
 BACKGROUND_WORKERS = 10
 
+# Unlike panel names, PR numbers are supplied by the caller.
+DETAIL_LIMIT = 64
+DETAIL_READERS = 4
+
 
 class Board:
     """Owns the providers and the cache, and produces snapshots."""
@@ -116,6 +123,11 @@ class Board:
         sessions.adopt(cfg.name)
         claude.adopt(cfg.claude, cfg.trunk_red.session_env if cfg.trunk_red else (), cfg.codex)
         self.cache = Cache(name=cfg.name, workers=BACKGROUND_WORKERS)
+        self._details: OrderedDict[str, Entry] = OrderedDict()
+        self._detail_lock = threading.Lock()
+        self._detail_reads = SharedReads()
+        self._detail_slots = threading.BoundedSemaphore(DETAIL_READERS)
+        self._detail_requests = threading.BoundedSemaphore(4 * DETAIL_READERS)
         self._memo: tuple[float, int, dict] | None = None
         self._memo_lock = threading.Lock()
         # Held by the request that builds, so the others of one page poll share its answer.
@@ -308,6 +320,80 @@ class Board:
             snap.get("review_pulls") or [], number
         )
 
+    def pull_detail(self, number: str) -> dict | None:
+        """Read a PR for display only, without making it a target of board actions.
+
+        Use view, since a closed PR outside the author filter can reopen without ever
+        coming back through the queue. Share the result with the two commit routes.
+        """
+        if self.github is None:
+            return None
+
+        def read() -> dict:
+            raw = self.github.view(number)
+            # The queue holds out a pending self-review and ignores short failures.
+            # The detail view should show all reported jobs, including those two.
+            display = dataclasses.replace(self.cfg.github, self_review=None, check_noise_seconds=0)
+            pull = to_pull_request(raw, display)
+            if pull is None or str(pull.number) != number:
+                raise RuntimeError(f"GitHub did not return pull request #{number}")
+            # Only the pushed head is relevant. Even a matching branch may be unrelated.
+            detail = jsonable(attach_worktree(pull, None, self.cfg.github, time.time()))
+            if pull.head_sha:
+                detail["remote_head"] = {"sha": pull.head_sha}
+            # Re-running a job requires a failed check in the board's snapshot.
+            for check in [*detail["check_list"], *(detail["display_checks"] or [])]:
+                check["rerun"] = None
+            return detail
+
+        try:
+            return self._detail_read(number, read)
+        except CommandFailed as exc:
+            reason = str(exc).lower()
+            if "could not resolve to a pullrequest" in reason or "no pull requests found" in reason:
+                return None
+            raise
+
+    def held_detail(self, number: str) -> dict | None:
+        """A head hint for independent file and conversation reads. Never waits for GitHub."""
+        with self._detail_lock:
+            held = self._details.get(number)
+            return held.value if held and held.ok else None
+
+    def history_bases(self, base: str, head: str) -> list[str]:
+        """Share the comparison between the history and individual commit routes."""
+        return self._detail_read(f"{base}...{head}", lambda: self.github.shared_bases(base, head))
+
+    def _detail_read(self, key: str, read: Callable):
+        def fresh() -> Entry | None:
+            ttl = min(30, self.cfg.github.cache_seconds)
+            with self._detail_lock:
+                held = self._details.get(key)
+                if held and time.monotonic() - held.ts < ttl:
+                    self._details.move_to_end(key)
+                    return held
+            return None
+
+        def cached() -> Entry:
+            if held := fresh():
+                return held
+            with read_slot(self._detail_slots, "Too many pull request lookups. Try again shortly."):
+                entry = Entry(read(), time.monotonic())
+            with self._detail_lock:
+                self._details[key] = entry
+                self._details.move_to_end(key)
+                if len(self._details) > DETAIL_LIMIT:
+                    self._details.popitem(last=False)
+            return entry
+
+        if held := fresh():
+            return held.value
+        # Bound followers as well as producers before any HTTP thread can wait.
+        with read_slot(
+            self._detail_requests, "Too many readers waiting for GitHub. Try again shortly."
+        ):
+            return self._detail_reads.get(key, cached).value
+
     def snapshot(self, *, blocking: bool = False) -> dict:
         """Returns the whole board, assembled from the panel caches.
 
@@ -428,8 +514,8 @@ class Board:
         panels["worktrees"] = wt_panel
 
         pulls, gh_panel = self._github_panel(gh_entry, worktrees, now)
-        pulls.extend(self._session_held_pulls(pulls, blocking=blocking))
         pulls.extend(self._merged_pulls(pulls, blocking=blocking))
+        pulls.extend(self._session_held_pulls(pulls, blocking=blocking))
         pulls.sort(key=lambda p: -p.number)
         open_pulls = [p for p in pulls if p.state == "OPEN"]
         panels["github"] = gh_panel
@@ -1016,7 +1102,7 @@ class Board:
         """
         if self.github is None:
             return []
-        open_numbers = {str(p.number) for p in pulls}
+        listed_numbers = {str(p.number) for p in pulls}
         out: list = []
         seen: set[str] = set()
         for sess in self._sessions_live():
@@ -1025,7 +1111,7 @@ class Board:
             # they are excluded by kind rather than by the shape of the id.
             if sess.kind == sessions.WORK_KIND:
                 continue
-            if not number or not number.isdigit() or number in open_numbers or number in seen:
+            if not number or not number.isdigit() or number in listed_numbers or number in seen:
                 continue
             seen.add(number)
             # In the background, so a restart with many merged cards does not hold the first poll.
@@ -1034,7 +1120,7 @@ class Board:
             entry = self.cache.get(
                 f"held-pr-{number}",
                 self.cfg.github.cache_seconds,
-                lambda number=number: self._held_pull(number),
+                lambda number=number: self.github.view(number),
                 background=True,
                 blocking=blocking,
             )
@@ -1082,13 +1168,6 @@ class Board:
         """Whether the last list of merged pull requests holds `number`, removed or not."""
         entry = self.cache.peek("merged")
         return str(number) in {str(raw.get("number")) for raw in (entry and entry.value) or []}
-
-    def _held_pull(self, number: str) -> dict:
-        """Returns a session-held pull request's fields, or raises so the next poll asks again."""
-        raw = self.github.lookup(number)
-        if not raw:
-            raise RuntimeError(f"gh could not read #{number}")
-        return raw
 
     def _state_view(self) -> dict:
         """Returns where the durable state lives and whether it is empty."""

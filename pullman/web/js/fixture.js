@@ -1405,6 +1405,11 @@ function fixturePulls(ago) {
       && (!q || `#${r.number} ${r.title}`.toLowerCase().includes(q)));
   };
   return {
+    pr_detail: Object.fromEntries(rows.map(r => [r.number, {
+      ...r, state: r.state.toUpperCase(), branch: r.head, labels: r.labels.map(l => l.name),
+      check_list: Object.entries(r.check_counts || {}).flatMap(([state, count]) =>
+        Array.from({ length: count }, (_, i) => ({ name: `Test ${state} ${i + 1}`, state, workflow: "CI" }))),
+    }])),
     pull_list: (f, page) => {
       const found = matching(f);
       return { ok: true, total: found.length, page, pages: Math.max(1, Math.ceil(found.length / 10)),

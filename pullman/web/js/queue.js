@@ -439,13 +439,22 @@ function isStacked(p) {
   return !!p.base && !isTrunk(p.base);
 }
 
+// Include review requests without duplicating a card that also appears in the queue.
+function stackPulls(pull) {
+  const cards = [...(STATE?.review_pulls || []), ...(STATE?.pulls || []), pull];
+  const byNumber = new Map(cards.filter(Boolean).map(p => [String(p.number), p]));
+  return [...byNumber.values()].filter(p => p.branch && !finishedPull(p));
+}
+
 /* The whole stack a pull request belongs to, as a tree from the bottom. Rooted at
    the pull that lands on the trunk, so siblings based on the same branch are shown:
    they decide merge order. Built from `base` and `branch` alone, so a base that is
    nobody's branch is the bottom whether it is the trunk or a merged branch. */
 function stackAround(pull) {
-  const pulls = ((STATE && STATE.pulls) || []).filter(p => p.branch);
-  const byBranch = new Map(pulls.map(p => [p.branch, p]));
+  if (finishedPull(pull)) return { root: pull, tree: { pull, children: [] }, depthOf: 0 };
+  const pulls = stackPulls(pull);
+  // A fork can target a branch here, but its own branch belongs to a different repo.
+  const byBranch = new Map(pulls.filter(p => !p.fork && !isTrunk(p.branch)).map(p => [p.branch, p]));
 
   // Guarded against a `base` cycle, which would otherwise hang.
   const walked = new Set([pull.number]);
@@ -464,7 +473,7 @@ function stackAround(pull) {
   const node = (p) => ({
     pull: p,
     children: pulls
-      .filter(c => c.base === p.branch && !placed.has(c.number))
+      .filter(c => !p.fork && !isTrunk(p.branch) && c.base === p.branch && !placed.has(c.number))
       .map((c) => { placed.add(c.number); return c; })
       .map(node),
   });
@@ -507,11 +516,11 @@ function renderHeads(pr) {
 }
 
 function renderStack(number) {
-  const pull = pullByNumber(number);
+  const pull = viewPull(number);
   const host = el("pv-stack");
   if (!host) return;
   if (!pull) {
-    host.innerHTML = pullsPending() ? waitLine("Reading") : NO_PULL;
+    host.innerHTML = viewPending() ? waitLine("Reading") : viewMissing();
     return;
   }
   const { root, tree, depthOf } = stackAround(pull);

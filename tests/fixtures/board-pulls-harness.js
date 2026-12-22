@@ -104,6 +104,7 @@ document.querySelectorAll = sel => sel === "[data-pull-count]" ? [tab] : [];
   await settle();
   check("the description is drawn as GitHub rendered it, its task boxes off",
     list().includes(text.replace('data-ghtask="0"', "disabled")), list());
+  check("the preview opens Files changed for review", list().includes('data-review-open="1"'));
   stagePullRow("1", true);
   check("a row converted to a draft says so at once, and stays unfolded",
     PULLS.rows[0].draft === true && list().includes('data-state="draft"') && list().includes("the body 1"));

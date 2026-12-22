@@ -179,6 +179,7 @@ class PullRequest:
     mergeable: str = "UNKNOWN"
     merge_state: str | None = None
     head_sha: str | None = None
+    base_sha: str | None = None
     behind_trunk: int | None = None
     worktree: str | None = None
     verdict: str = "no_worktree"
@@ -195,6 +196,11 @@ class PullRequest:
     checks_failing: tuple[str, ...] = ()
     # Every check on the head commit, each `{name, workflow, state, started, completed, url}`.
     check_list: tuple[dict, ...] = ()
+    # The complete display list when the verdict filters out reported jobs.
+    display_checks: tuple[dict, ...] | None = None
+    # Older persisted PR summaries omitted both fields.
+    checks_known: bool = True
+    labels_known: bool = True
     # The state of each check a `[[github.steps]]` step reads, by check name, as `check_list`
     # words it. Read before the self-review check is held out, so a step can show that one too.
     step_checks: dict[str, str] | None = None

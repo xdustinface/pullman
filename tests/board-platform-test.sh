@@ -538,10 +538,10 @@ JS
         *) [ -n "$line" ] && fail "unexpected output: $line" ;;
         esac
     done <<<"$OUT"
-    grep -qF 'el("pv-editor").hidden = !editor || !pr;' "$PAGE_SRC" \
+    grep -qF 'el("pv-editor").hidden = !editor || !listed;' "$PAGE_SRC" \
         && grep -qF '"Checks the branch out into a new worktree, then opens it"' "$PAGE_SRC" \
-        && pass "the pull request view offers Open in on every pull request, and says when it checks the branch out first" \
-        || fail "the editor button is withheld from a pull request with no worktree"
+        && pass "the pull request view offers Open in on every listed pull request, and says when it checks the branch out first" \
+        || fail "the editor button should be available even on a listed pull request with no worktree"
     [ "$(grep -c 'id="pv-editor" data-pv-editor' "$PAGE_SRC")" -eq 1 ] \
         && grep -B2 'id="pv-gh"' "$PAGE_SRC" | contains 'id="pv-editor" data-pv-editor' \
         && pass "the editor button sits once in the top bar, beside the GitHub link" \

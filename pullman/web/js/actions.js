@@ -233,7 +233,7 @@ async function runButton(id, number) {
 async function pressPRButton(id) {
   const spec = prActions().find(a => a.id === id) || {};
   if (spec.run) return runButton(id, PRVIEW);
-  if (spec.confirm && !await askConfirm(fillTemplate(spec.confirm, prByNumber(PRVIEW)), { ok: spec.label })) return;
+  if (spec.confirm && !await askConfirm(fillTemplate(spec.confirm, viewPull(PRVIEW)), { ok: spec.label })) return;
   return prAction(id);
 }
 

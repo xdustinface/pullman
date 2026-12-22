@@ -10,6 +10,8 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -129,6 +131,21 @@ class CommandFailed(RuntimeError):
         self.stdout = stdout
 
 
+class ReadBusy(RuntimeError):
+    """Every slot for this kind of read is taken."""
+
+
+@contextmanager
+def read_slot(slots: threading.Semaphore, busy: str):
+    """Holds one of `slots`, or raises ReadBusy with the message `busy` at once."""
+    if not slots.acquire(blocking=False):
+        raise ReadBusy(busy)
+    try:
+        yield
+    finally:
+        slots.release()
+
+
 def run(
     argv: list[str],
     *,
@@ -138,17 +155,21 @@ def run(
     stdin: str | None = None,
     env: dict[str, str] | None = None,
     exact: bool = False,
+    limit: int | None = None,
 ) -> str:
     """Run a command and return stdout, raising a readable error on failure.
 
     `check` false returns stdout whatever the exit status, for a command that says
     more there than in its status. `stdin` is written to the command's input, and
     `env` is added to the environment. `exact` keeps the line endings of stdout and
-    replaces bytes that are not UTF-8, for output that quotes file contents.
+    replaces bytes that are not UTF-8, for output that quotes file contents. `limit`
+    fails a command that prints more bytes than that. It needs `exact` and takes no
+    `cwd`, `stdin` or `env`.
     """
     proc = _execute(
         argv,
         timeout,
+        limit,
         cwd=str(cwd) if cwd else None,
         input=stdin.encode() if exact and stdin is not None else stdin,
         env={**os.environ, **env} if env else None,
@@ -171,8 +192,15 @@ def run_bytes(argv: list[str], *, timeout: float = 30.0) -> bytes:
     return proc.stdout
 
 
-def _execute(argv: list[str], timeout: float, **options) -> subprocess.CompletedProcess:
+def _execute(
+    argv: list[str], timeout: float, limit: int | None = None, **options
+) -> subprocess.CompletedProcess:
     try:
+        if limit is not None:
+            status, out, err = read_capped(argv, limit, timeout)
+            if len(out) > limit:
+                raise RuntimeError(f"{' '.join(argv[:3])} answered more than {limit} bytes")
+            return subprocess.CompletedProcess(argv, status, out, err)
         return subprocess.run(  # noqa: S603 - an argv list, never a shell
             argv, capture_output=True, timeout=timeout, check=False, **options
         )
@@ -180,6 +208,39 @@ def _execute(argv: list[str], timeout: float, **options) -> subprocess.Completed
         raise RuntimeError(f"{argv[0]} is not on PATH") from exc
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{' '.join(argv[:3])} timed out after {timeout:g}s") from exc
+
+
+def read_capped(argv: list[str], limit: int, timeout: float) -> tuple[int, bytes, bytes]:
+    """Returns a command's exit status, stdout and stderr, holding at most `limit` + 1 bytes.
+
+    A longer stdout means the command was stopped at the limit. Raises
+    subprocess.TimeoutExpired when `timeout` stopped it, and OSError when it cannot start.
+    """
+    expired = threading.Event()
+    with (
+        tempfile.TemporaryFile() as err,
+        subprocess.Popen(  # noqa: S603 - an argv list, never a shell
+            argv, stdout=subprocess.PIPE, stderr=err
+        ) as proc,
+    ):
+
+        def stop() -> None:
+            expired.set()
+            proc.kill()
+
+        timer = threading.Timer(timeout, stop)
+        timer.start()
+        try:
+            out = proc.stdout.read(limit + 1)
+            if len(out) > limit:
+                proc.kill()
+            status = proc.wait()
+        finally:
+            timer.cancel()
+        if expired.is_set() and len(out) <= limit:
+            raise subprocess.TimeoutExpired(argv, timeout)
+        err.seek(0)
+        return status, out, err.read(limit)
 
 
 def _failure(argv: list[str], status: int, out: str, err: str) -> CommandFailed:

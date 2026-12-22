@@ -62,7 +62,7 @@ grep -qF '"busy": sorted(busy)' "$POLL" ||
 grep -qF 'const leave = exitWithheld(pr.number)' "$HTML" ||
   fail "the card offers its exit without asking whether a session is still printing"
 
-grep -qF 'pvDismiss.hidden = !gone || exitWithheld(PRVIEW)' "$HTML" ||
+grep -qF 'pvDismiss.hidden = !listed || !gone || exitWithheld(PRVIEW)' "$HTML" ||
   fail "the pull request view still offers Remove while the deck refuses it"
 
 grep -qF 'body.busy || []' "$HTML" ||

@@ -59,7 +59,7 @@ function relatedArtifacts({ cards, numbers, files }) {
     for (const { path } of attachedIn(t.prompt || "")) add(path, "Your upload");
   }
   for (const number of numbers) {
-    for (const c of prByNumber(number)?.check_list || []) {
+    for (const c of viewPull(number)?.check_list || []) {
       if (c.state !== "failed" || !safeHref(c.url)) continue;
       rows.set(c.url, extLink(c.url, 'class="relrow relfile rel-bad"',
         `${CHIP_FILE_SVG}<span>${esc(checkLabel(c))}<small>#${number} · Failed check log ↗</small></span>`));

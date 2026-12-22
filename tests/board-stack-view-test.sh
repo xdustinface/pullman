@@ -13,8 +13,8 @@ cat >"$WORK/test.js" <<'JS'
 const failures = [];
 
 // The tree as [number, [children…]], the root's base and the viewed pull's depth.
-function check(name, pulls, current, expected) {
-  STATE = { pulls, project: { trunk: "dev" } };
+function check(name, pulls, current, expected, review_pulls = []) {
+  STATE = { pulls, review_pulls, project: { trunk: "dev" } };
   const pull = pulls.find(p => p.number === current);
   const got = stackAround(pull);
   const flat = (n) => [n.pull.number, n.children.map(flat)];
@@ -35,6 +35,26 @@ check("a chain is drawn whole from the bottom", chain, 1,
   { foot: "dev", tree: chainTree, depth: 0 });
 check("a chain is drawn whole from the top", chain, 3,
   { foot: "dev", tree: chainTree, depth: 2 });
+
+const fork = [{ ...p(1, "shared", "dev"), fork: true }, p(2, "topic", "shared")];
+check("a fork with a local branch name cannot acquire children", fork, 1,
+  { foot: "dev", tree: [1, []], depth: 0 });
+check("a local base cannot make a fork the parent", fork, 2,
+  { foot: "shared", tree: [2, []], depth: 0 });
+
+for (const state of ["CLOSED", "MERGED"]) {
+  const cards = [{ ...p(1, "a", "dev"), state }, p(2, "b", "a")];
+  check(state + " cannot acquire children", cards, 1, { foot: "dev", tree: [1, []], depth: 0 });
+  check(state + " supersedes an open review copy", cards, 2,
+    { foot: "a", tree: [2, []], depth: 0 }, [p(1, "a", "dev")]);
+  check(state + " cannot be a live parent", cards, 2, { foot: "a", tree: [2, []], depth: 0 });
+}
+
+const release = [p(1, "dev", "release"), p(2, "topic", "dev")];
+check("landing trunk on a release does not pull in other work", release, 1,
+  { foot: "release", tree: [1, []], depth: 0 });
+check("a PR landing on trunk has no parent", release, 2,
+  { foot: "dev", tree: [2, []], depth: 0 });
 
 // A sibling based on the same branch is drawn too.
 check("a sibling on the same base is shown, not hidden",

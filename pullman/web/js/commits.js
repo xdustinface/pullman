@@ -35,39 +35,44 @@ function resetCommits() {
 }
 
 /* Reads the commits of `pr`, again only once a head or the base moves. Read while the tab
-   is hidden too, since the tab row shows their count. */
+   is hidden too, since the tab row shows their count. Retry when a fetch could supply missing objects. */
 async function refreshCommits(pr) {
   if (!pr) {
     if (!PR_COMMITS) drawCommits();
     return;
   }
   const number = String(pr.number);
-  const key = [number, (pr.local_head || {}).sha || "", (pr.remote_head || {}).sha || "", pr.base || ""].join(":");
-  if (PR_COMMITS && PR_COMMITS.key === key) return;
-  // The list read before stays up while the next one is read.
-  PR_COMMITS = { ...(PR_COMMITS && PR_COMMITS.number === number ? PR_COMMITS : {}), key, number, error: null };
+  const key = [number, (pr.local_head || {}).sha || "", (pr.remote_head || {}).sha || pr.head_sha || "", pr.base || "", pr.base_sha || ""].join(":");
+  if (PR_COMMITS?.key === key && (PR_COMMITS.retryAt ?? Infinity) > Date.now()) return;
+  // A previous range no longer describes this pull request.
+  const request = PR_COMMITS = { key, number, retryAt: Infinity, error: null };
+  PR_COMMIT_COUNT = null;
+  renderPRTabs(pr);
   drawCommits();
-  let body;
+  let body, tooLarge = false;
   try {
     if (FIXTURE) body = { commits: ((FIXTURE_STATE && FIXTURE_STATE.pr_commits) || {})[number] || null, limit: 100 };
     else {
       const res = await fetchWithin(`${API}pr-commits?number=${encodeURIComponent(number)}`, { cache: "no-store" }, PR_FILES_TIMEOUT_MS);
       body = await res.json().catch(() => ({}));
+      tooLarge = res.status === 413;
       if (!res.ok) throw new Error(body.error || `the commits could not be read (${res.status})`);
     }
   } catch (err) {
-    // A null key makes the next poll ask again.
-    if (PR_COMMITS && PR_COMMITS.key === key) PR_COMMITS = { ...PR_COMMITS, key: null, error: String(err.message || err) };
+    if (PR_COMMITS !== request) return;
+    // Retry transient failures on the next poll. A 413 needs a different range.
+    PR_COMMITS = { key: tooLarge ? key : null, number, error: String(err.message || err) };
     drawCommits();
     return;
   }
   // The reader may have moved to another pull request, or a head may have moved, meanwhile.
-  if (!PR_COMMITS || PR_COMMITS.key !== key) return;
+  if (PR_COMMITS !== request) return;
   PR_COMMITS = { key, number, commits: body.commits, limit: body.limit, error: null };
+  if (body.commits === null && !FIXTURE) PR_COMMITS.retryAt = Date.now() + 30000;
   if (String(PRVIEW) !== number) return;
   const n = body.commits ? body.commits.length : null;
   PR_COMMIT_COUNT = n == null ? null : n >= body.limit ? `${n}+` : n;
-  renderPRTabs(pr);
+  renderPRTabs(viewPull(number));
   drawCommits();
 }
 
@@ -75,7 +80,8 @@ async function refreshCommits(pr) {
 async function readCommitFiles(c) {
   if (c.merge || COMMIT_FILES.has(c.sha)) return;
   const number = PR_COMMITS.number;
-  COMMIT_FILES.set(c.sha, { loading: true });
+  const request = { loading: true };
+  COMMIT_FILES.set(c.sha, request);
   let entry;
   try {
     let body;
@@ -91,7 +97,7 @@ async function readCommitFiles(c) {
     entry = { error: String(err.message || err) };
   }
   // Another pull request may have opened meanwhile, which emptied the map.
-  if (!PR_COMMITS || PR_COMMITS.number !== number) return;
+  if (COMMIT_FILES.get(c.sha) !== request) return;
   COMMIT_FILES.set(c.sha, entry);
   if (COMMITS_UI.sel === c.sha) drawCommits();
 }
@@ -275,10 +281,10 @@ function drawCommits() {
   if (!pane || PR_TAB !== "commits") return;
   const held = PR_COMMITS && PR_COMMITS.number === String(PRVIEW) ? PR_COMMITS : null;
   const list = held ? held.commits : undefined;
-  const pr = prByNumber(PRVIEW);
+  const pr = viewPull(PRVIEW);
   let blank = "";
-  if (list === undefined && held && held.error) blank = `<div class="empty">${esc(held.error)}</div>`;
-  else if (list === undefined) blank = held || pr || pullsPending() ? "wait" : NO_PULL;
+  if (list == null && held?.error) blank = `<div class="empty">${esc(held.error)}</div>`;
+  else if (list === undefined) blank = held || pr || viewPending() ? "wait" : viewMissing();
   else if (list === null) blank = `<div class="empty">This branch's commits are not in this repository yet.</div>`;
   else if (!list.length) blank = `<div class="empty">No commits on this branch beyond ${esc((pr && pr.base) || "its base")}.</div>`;
   if (blank) {

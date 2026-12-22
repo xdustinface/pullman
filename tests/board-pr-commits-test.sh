@@ -179,11 +179,11 @@ const commit = (sha, over = {}) => ({ sha, subject: `fix: ${sha[0]}`, body: "", 
 const patch = "@@ -1,2 +1,2 @@\n-a\n+b\n c";
 const urls = [];
 let commits = [commit(A), commit(B), commit(C)];
-let listDown = false, listError = "", filesDown = false, held = null, timeline = [{ kind: "commit", sha: A, subject: "", author: "octo", checks: "failed", at: 1 }];
+let listStatus = 502, listDown = false, listError = "", filesDown = false, held = null, timeline = [{ kind: "commit", sha: A, subject: "", author: "octo", checks: "failed", at: 1 }];
 fetch = async url => {
   urls.push(url);
   const json = body => ({ ok: true, status: 200, json: async () => body });
-  if (url.startsWith("/api/pr-commits?")) return listDown ? { ok: false, status: 502, json: async () => (listError ? { error: listError } : {}) } : json({ commits, limit: 100 });
+  if (url.startsWith("/api/pr-commits?")) return listDown ? { ok: false, status: listStatus, json: async () => (listError ? { error: listError } : {}) } : json({ commits, limit: 100 });
   if (url.startsWith("/api/pr-commit?")) {
     if (held) await held;
     return filesDown ? { ok: false, status: 404, json: async () => ({ error: "that commit is not one of this pull request's" }) }
@@ -261,16 +261,16 @@ const pane = () => text(el("pv-commits").innerHTML);
   await settle();
   console.log("tried again", /src\/f\.rs/.test(el("cm-diffs").innerHTML), /not pushed/.test(el("cm-rows").innerHTML));
 
-  // A failed read of the list keeps the list, and the next poll asks again.
+  // A changed range drops the old list and count, even if the next read fails.
   listDown = true;
   pr.local_head = { sha: "0".repeat(40) };
   let before = urls.length;
   renderPRView();
   await settle();
-  const kept = COMMITS_UI.built && /cmit/.test(el("cm-rows").innerHTML);
+  const cleared = !COMMITS_UI.built && !el("pv-count-commits").textContent && pane().includes("(502)");
   renderPRView();
   await settle();
-  console.log("list failed", kept, urls.slice(before).filter(u => u.startsWith("/api/pr-commits?")).length);
+  console.log("list failed", cleared, urls.slice(before).filter(u => u.startsWith("/api/pr-commits?")).length);
   // Without a list to keep, the failure is said.
   resetCommits();
   renderPRView();
@@ -281,6 +281,15 @@ const pane = () => text(el("pv-commits").innerHTML);
   renderPRView();
   await settle();
   console.log("board's reason", pane());
+  listStatus = 413;
+  listError = "history too large";
+  resetCommits();
+  before = urls.length;
+  renderPRView();
+  await settle();
+  renderPRView();
+  await settle();
+  console.log("oversize", pane(), urls.slice(before).filter(u => u.startsWith("/api/pr-commits?")).length);
   // A poll that changes nothing writes nothing, not even the wait block again.
   let written = 0;
   const real = Object.getOwnPropertyDescriptor(el("pv-commits"), "innerHTML");
@@ -300,6 +309,16 @@ const pane = () => text(el("pv-commits").innerHTML);
     await settle();
     console.log("none", pane(), JSON.stringify(el("pv-count-commits").textContent));
   }
+  commits = null;
+  resetCommits();
+  renderPRView();
+  await settle();
+  commits = [commit("a".repeat(40))];
+  const beforeRetry = Date.now();
+  Date.now = () => beforeRetry + 31000;
+  renderPRView();
+  await settle();
+  console.log("fetched", el("pv-count-commits").textContent);
   // The newest hundred are all the board lists.
   commits = Array.from({ length: 100 }, (_, i) => commit(String(i).padStart(40, "0")));
   resetCommits();
@@ -326,12 +345,14 @@ expect "head moved 2 4 true a,b,c" "a moved head reads the list again and keeps 
 expect "rebased 3 true 1" "a changed base reads it again too, and a commit that is gone gives way to the newest"
 expect "files failed that commit is not one of this pull request&#39;s Try again The first commit of this branch." "a failed read of the files says why and offers another try"
 expect "tried again true false" "which reads them"
-expect "list failed true 2" "a failed read of the list keeps the list and is tried again on the next poll"
+expect "list failed true 2" "a failed read clears the old range, shows the error and retries on the next poll"
 expect "unread the commits could not be read (502)" "with no list to keep, the failure is said"
 expect "board's reason git did not answer" "in the board's own words when it gave any"
 expect "waits 1" "a redraw while the commits are still being read leaves the wait block alone"
 expect 'none This branch'"'"'s commits are not in this repository yet. ""' "a head this repository lacks is said, and not counted"
 expect 'none No commits on this branch beyond release. "0"' "a branch without commits of its own says so"
+expect "oversize history too large 1" "a rejected history range is not retried on the next poll"
+expect "fetched 1" "missing commits are read again after a fetch without reopening the view"
 expect "capped 100+ true" "a list cut at the limit says so in the pill and under the list"
 expect "other true 0 null" "another pull request starts from nothing"
 
