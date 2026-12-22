@@ -1367,13 +1367,20 @@ for n, (model, level) in enumerate(applied):
         lines.append(json.dumps({"dir": "in", "msg": {"type": "control_response", "response": {**reply, "request_id": rid}}}))
         if refused:
             break
-own = claude_driver.list_efforts(asking())[1]
-if own != {"": "medium", "opus": "medium", "claude-opus-5-5": "medium", "haiku": "high", "claude-haiku-5-5": "high"}:
-    raise SystemExit("the default levels read " + repr(own))
+# Before the first switch Claude is on the model the user picked, whose level can differ from the "default" entry.
+lines[2:2] = [
+    json.dumps({"dir": "out", "msg": {"type": "control_request", "request_id": "start", "request": {"subtype": "get_settings"}}}),
+    "",
+]
+for start, mine in ((None, {}), ("low", {"": "low"})):
+    lines[3] = json.dumps({"dir": "in", "msg": {"type": "control_response", "response": {"subtype": "success", "request_id": "start", "response": {"applied": {"effort": start}}}}})
+    own = claude_driver.list_efforts(asking())[1]
+    if own != {**mine, "opus": "medium", "claude-opus-5-5": "medium", "haiku": "high", "claude-haiku-5-5": "high"}:
+        raise SystemExit("the default levels read " + repr(own) + " with the level " + repr(start) + " at the start")
 if [c["model"] for c in controls("set_model")] != [model for model, _ in applied]:
     raise SystemExit("switched to " + repr(controls("set_model")))
 # The first model has told its level by then.
-del lines[6:]
+del lines[8:]
 partway = claude_driver.list_efforts(asking("--then-die", "gone"))
 if partway != (named, None):
     raise SystemExit("a Claude that exits partway gave " + repr(partway))

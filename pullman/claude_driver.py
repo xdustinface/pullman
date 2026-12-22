@@ -1431,19 +1431,32 @@ def _default_efforts(ask: Callable[[dict], dict], info: dict) -> dict[str, str]:
     """Switches Claude to each model of its `initialize` answer and reads the level it applies.
 
     The model decides that level together with the user's settings, so neither tells it alone.
+    The empty name holds the level of the model the user's settings pick, which a launch without
+    `--model` runs. The `default` entry can be another model.
     """
-    found: dict[str, str] = {}
+
+    def level() -> str | None:
+        try:
+            applied = ask({"subtype": "get_settings"}).get("applied")
+        except _RefusedError:
+            return None
+        named = efforts.levels([applied.get("effort")]) if isinstance(applied, dict) else []
+        return named[0] if named else None
+
+    # Claude is on the model the user's settings pick only until the first `set_model`.
+    own = level()
+    found = {"": own} if own else {}
     for model in info.get("models") or ():
         if not isinstance(model, dict) or not efforts.levels(model.get("supportedEffortLevels")):
             continue
         try:
             ask({"subtype": "set_model", "model": model.get("value")})
-            applied = ask({"subtype": "get_settings"}).get("applied")
         except _RefusedError:
             continue
-        level = applied.get("effort") if isinstance(applied, dict) else None
-        for name in _model_names(model) if efforts.levels([level]) else ():
-            found.setdefault(name, level)
+        value = level()
+        for name in _model_names(model):
+            if name and value:
+                found.setdefault(name, value)
     return found
 
 
