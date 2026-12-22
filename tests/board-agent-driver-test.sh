@@ -530,7 +530,9 @@ if driver.state() != "exited" or proc.poll() is None or of(driver, "state")[-1][
 print("ok")'
 
 probe "a turn that started unheard is the one a pause reads, while it runs and once it ended" '
+from pullman import sessions
 from pullman.drivers import Drivers
+sessions.adopt("rocket")
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
 missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
@@ -563,7 +565,9 @@ for session, status, end, dropped in (
 print("ok")'
 
 probe "a missed turn skipped for a newer live one never reads as running after its end" '
+from pullman import sessions
 from pullman.drivers import Drivers
+sessions.adopt("rocket")
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
 missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
