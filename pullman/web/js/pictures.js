@@ -71,6 +71,9 @@ async function loadText(url) {
   return res.ok ? res.text() : null;
 }
 
+// Whether `text` is quick to draw as Markdown. The link patterns take quadratic time on a line.
+const drawable = text => text.split("\n").reduce((sum, line) => sum + line.length ** 2, 0) < 1e8;
+
 /* What the stage holds for a file of `kind`. `loaded` is a picture's size in pixels or a text,
    and null when it could not be read. */
 function viewerBody(kind, url, name, look, loaded) {
@@ -84,7 +87,7 @@ function viewerBody(kind, url, name, look, loaded) {
   if (loaded === null) return `<p>${kind === "image" ? PICTURE_UNSHOWN : FILE_UNREAD}</p>`;
   if (kind === "image") return `<img src="${src}" alt="${title}" draggable="false">`;
   if (!loaded) return "<p>This file is empty.</p>";
-  return kind === "markdown" ? `<article class="picfile sheet md" tabindex="0">${mdBlocks(loaded)}</article>`
+  return kind === "markdown" && drawable(loaded) ? `<article class="picfile sheet md" tabindex="0">${mdBlocks(loaded)}</article>`
     : `<pre class="picfile sheet" tabindex="0">${esc(loaded)}</pre>`;
 }
 
