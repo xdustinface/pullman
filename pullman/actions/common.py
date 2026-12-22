@@ -50,14 +50,19 @@ class Adopted:
 
     def __init__(self, pid: int) -> None:
         self.pid = pid
+        self._exit: int | None = None
+        # Reaped at once, since a zombie reads as running and no page may be open to poll it.
+        threading.Thread(target=self._reap, daemon=True).start()
+
+    def _reap(self) -> None:
+        code = 0
+        with contextlib.suppress(ChildProcessError):
+            code = os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
+        self._exit = code
 
     def poll(self) -> int | None:
-        """Reaps the build once it exited. Returns None while it runs, as `Popen.poll` does."""
-        try:
-            pid, status = os.waitpid(self.pid, os.WNOHANG)
-        except ChildProcessError:
-            return 0
-        return os.waitstatus_to_exitcode(status) if pid else None
+        """Returns the exit code, or None while the build runs, as `Popen.poll` does."""
+        return self._exit
 
 
 def running_builds() -> list[dict]:
