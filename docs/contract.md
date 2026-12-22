@@ -503,7 +503,7 @@ Asks the running board to start a converge on a pull request, exactly as its Con
 
 ```
 pullman request converge --pr <n> [--root <worktree>] [--base <branch>]
-                         [--max-lines 20] [--max-files 3] [--force] [--dry-run]
+                         [--model <model>] [--max-lines 20] [--max-files 3] [--force] [--dry-run]
 ```
 
 It finds the board through `PULLMAN_STATE_DIR` first, then from the config in `--root`. It reads the pull request with `gh`, and requires `--root` (default: the current directory) to be on the pull request's branch. Then it skips the pull request when:
@@ -513,7 +513,7 @@ It finds the board through `PULLMAN_STATE_DIR` first, then from the config in `-
 - its base is the branch of another open pull request, so it is stacked (even with `--force`),
 - its diff against `origin/<base>` only moves files, only touches documentation, or changes at most `--max-lines` lines across at most `--max-files` files (unless `--force`).
 
-Otherwise it posts to [`/api/session`](#post-apisession) with `"attach": false` and `from` set to the asking session's name (`$PULLMAN_SESSION`, else `$ZMX_SESSION`), so a session of the pull request that asks from its worktree is parked to make way. Every `gh` call reads the repo at `--root`, even when the caller sets `GH_REPO`. `--dry-run` decides and reports, and posts nothing. Run from inside that pull request's own converge session, it refuses, since the board would answer by restarting that same session.
+Otherwise it posts to [`/api/session`](#post-apisession) with `"attach": false` and `from` set to the asking session's name (`$PULLMAN_SESSION`, else `$ZMX_SESSION`), so a session of the pull request that asks from its worktree is parked to make way. A `--model` is posted as `model` and overrides `[converge] model` for that run. Every `gh` call reads the repo at `--root`, even when the caller sets `GH_REPO`. `--dry-run` decides and reports, and posts nothing. Run from inside that pull request's own converge session, it refuses, since the board would answer by restarting that same session.
 
 | Exit | Meaning |
 |------|---------|
