@@ -93,7 +93,11 @@ def _project_picks() -> set[str]:
             held = parse((_ROOT / path).read_text("utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(held, dict) and held.get("model"):
+        if not isinstance(held, dict):
+            continue
+        # Claude also takes its model from this variable, which its settings can set.
+        env = held.get("env") if name == "" else None
+        if held.get("model") or (isinstance(env, dict) and env.get("ANTHROPIC_MODEL")):
             found.add(name)
     return found
 

@@ -88,6 +88,8 @@ named = efforts.defaults()
 level = lambda: [launching._chosen_effort(None, model) for model in (None, "codex", "opus", "codex:gpt-6-terra")]
 same(level(), ["high", "high", "max", "high"], "a project without a config of its own")
 for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", ""), (".claude/settings.local.json", "{\"model\": \"haiku\"}", ""),
+        (".claude/settings.json", "{\"env\": {\"ANTHROPIC_MODEL\": \"haiku\"}}", ""), (".claude/settings.local.json", "{\"env\": {\"ANTHROPIC_MODEL\": \"haiku\"}}", ""),
+        (".claude/settings.json", "{\"env\": []}", None),
         (".codex/config.toml", "model = \"gpt-6-luna\"\n", "codex"), (".codex/config.toml", "model_reasoning_effort = \"low\"\n", None),
         (".claude/settings.json", "not json", None), (".claude/settings.json", "[]", None)):
     own = repo / path
