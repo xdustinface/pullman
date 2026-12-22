@@ -1473,7 +1473,8 @@ def fake_session_action(root, payload, cwd=None, **_):
 server.session_action = fake_session_action
 
 class Board:
-    github = types.SimpleNamespace(lookup=lambda n: {'state': 'MERGED', 'mergeCommit': {'oid': merged}})
+    github = types.SimpleNamespace(lookup=lambda n: None,
+        view=lambda n: {'state': 'MERGED', 'mergeCommit': {'oid': merged}})
     cfg = types.SimpleNamespace(repo_root=root)
     cache = types.SimpleNamespace(expire=lambda key: None)
     pull = server.Board.pull

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import threading
 from pathlib import Path
@@ -30,16 +31,33 @@ def _private_dir(path: Path) -> Path:
     return Path(run(["git", "-C", str(path), "rev-parse", "--absolute-git-dir"]).strip())
 
 
+def _read_pull(board, number: str, *, fresh: bool = False) -> dict:
+    """Returns the PR's fields as the snapshot names them, plus GitHub's `mergeCommit`.
+
+    The snapshot answers for a listed open or merged PR unless `fresh` asks GitHub first.
+    `lookup` is not used, since its cached closed state would outlive a reopen and a merge.
+    """
+    held = board.pull(number) or {}
+    raw = None
+    if board.github and (fresh or held.get("state") not in ("OPEN", "MERGED")):
+        with contextlib.suppress(OSError, RuntimeError):
+            raw = board.github.view(number)
+    if not raw:
+        return held
+    return {
+        "state": raw.get("state"),
+        "branch": raw.get("headRefName"),
+        "fork": raw.get("isCrossRepository"),
+        "head_sha": raw.get("headRefOid"),
+        "mergeCommit": raw.get("mergeCommit"),
+    }
+
+
 def _check_existing(board, number: str, path: Path, tree: dict) -> None:
     """A removed card is absent from the snapshot when Restore checks its old folder."""
-    pull = board.pull(number)
-    if pull:
-        state, branch, fork = pull.get("state"), pull.get("branch"), pull.get("fork")
-        head = pull.get("head_sha")
-    else:
-        raw = (board.github.lookup(number) if board.github else None) or {}
-        state, branch, fork = raw.get("state"), raw.get("headRefName"), raw.get("isCrossRepository")
-        head = raw.get("headRefOid")
+    pull = _read_pull(board, number)
+    state, branch, fork = pull.get("state"), pull.get("branch"), pull.get("fork")
+    head = pull.get("head_sha")
     if state in ("OPEN", "CLOSED"):
         return
     # Match detached and manually named fork checkouts as the open card does.
@@ -84,11 +102,7 @@ def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path 
         with _lock:
             pull = {}
             if not path.exists():
-                pull = (
-                    (board.github.lookup(number) if board.github else None)
-                    or board.pull(number)
-                    or {}
-                )
+                pull = _read_pull(board, number, fresh=True)
                 if pull.get("state") in ("OPEN", "CLOSED"):
                     if starting:
                         return None

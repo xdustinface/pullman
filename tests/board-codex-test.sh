@@ -370,7 +370,14 @@ number = "42"
 name = sessions.session_name(number, "converge")
 payload = {"session": name, "command": "send", "text": "continue"}
 pull = {"number": 42, "state": "MERGED", "branch": "topic", "mergeCommit": {"oid": merged}}
-board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=None), snapshot=dict, github=SimpleNamespace(lookup=lambda n: pull),
+def view(n):
+    return {"state": pull["state"], "headRefName": pull["branch"], "headRefOid": pull.get("head_sha"),
+        "isCrossRepository": pull.get("fork"), "mergeCommit": pull["mergeCommit"]}
+def unreachable(n):
+    raise RuntimeError("GitHub cannot be reached")
+# The PR was looked up while closed, and `lookup` keeps that answer.
+github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"})
+board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=None), snapshot=dict, github=github,
     pull=lambda n: pull, forget_sessions=lambda: None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
 drivers = server.drivers.Drivers()
@@ -424,14 +431,15 @@ for agent in ("codex", "claude"):
     pull["state"] = "OPEN"
     assert not resumable()
     assert started_in() is None, "an open PR without its worktree starts normally"
-    with patch.object(board.github, "lookup", return_value=None):
+    with patch.object(github, "view", unreachable):
         assert started_in() is None, "an open PR starts normally when GitHub cannot be reached"
     why = refused()
     assert "worktree is gone" in why and "merge commit" not in why, why
     assert not old.exists()
     pull["state"] = "MERGED"
     before = len(sent)
-    send()
+    with patch.object(board, "pull", return_value={"state": "CLOSED"}):
+        send()
     assert sent[before:] == [(name, "continue")]
     launch = launched[-1]
     assert launch.resume and (launch.agent, launch.conversation, launch.cwd) == (agent, cid, old)
@@ -481,15 +489,15 @@ remove()
 assert old.is_dir()
 pull["fork"] = False
 board.pull = lambda n: None
-board.github.lookup = lambda n: {"state": "MERGED", "headRefOid": local, "isCrossRepository": True}
+github.view = lambda n: {"state": "MERGED", "headRefOid": local, "isCrossRepository": True}
 send()
-board.github.lookup = lambda n: {"state": "MERGED", "headRefName": "topic"}
+github.view = lambda n: {"state": "MERGED", "headRefName": "topic"}
 refused()
 git(old, "switch", "-q", "topic")
 send()
-board.github.lookup = lambda n: None
+github.view = unreachable
 refused()
-board.pull = board.github.lookup = lambda n: pull
+board.pull, github.view = lambda n: pull, view
 git(tree, "worktree", "remove", str(old))
 old.symlink_to(tree, target_is_directory=True)
 refused()
