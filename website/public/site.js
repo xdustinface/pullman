@@ -21,6 +21,7 @@ const film = cinema.querySelector("video");
 $("#watch").addEventListener("click", event => {
   event.preventDefault();
   cinema.showModal();
+  $("#film video").pause();
   film.play().catch(() => {}); // The player has its own button.
 });
 cinema.addEventListener("click", event => { if (event.target === cinema) cinema.close(); });
