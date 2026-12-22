@@ -350,6 +350,16 @@ const picks = () => [...el("issue-side").innerHTML.matchAll(/<button class="fpic
   check("an issue that cannot be read says so", el("iv-tl").innerHTML.includes("GitHub did not return issue #13"));
   closeInnermostView();
   check("closing lands back on the list", el("issueview").hidden && location.hash === "#issues", location.hash);
+  const openPull = openPRView, pullsOpened = [];
+  openPRView = number => { pullsOpened.push(number); enterView(`pr=${number}`); };
+  reply = url => (url === "/api/issue?number=90" ? { ok: true, is_pull: true } : full);
+  openIssue(12); openIssue(90); await settle();
+  check("a pull request's number switches to the pull request", pullsOpened.join() === "90" && el("issueview").hidden
+    && location.hash === "#pr=90" && !ISSUE_READS.has("90"), `${pullsOpened.join()} ${location.hash}`);
+  check("which takes the issue view's place", viewsUnder().join() === "issue=12", viewsUnder().join());
+  openPRView = openPull;
+  leaveView("pr=90"); await settle();
+  closeInnermostView();
   reply = url => (url === "/api/issue/state" ? { ok: true }
     : url.startsWith("/api/issues") ? { issues: ROWS, version: "5", reading: false, complete: true, total: 4, closed: 7, error: null }
     : { ...full, state: "issue_completed" });
