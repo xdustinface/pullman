@@ -2117,6 +2117,9 @@ if agent_driver.load_meta("rocket-pr-4").get("folder") != saved_in:
 if board.get(question) is None or "folder" in agent_driver.load_meta(question):
     raise SystemExit("a Chat question was not rejoined, or got a folder: " + repr(agent_driver.load_meta(question)))
 board.get(question).stop()
+# Later probes share this state and list every question left in it.
+agent_driver.log_path(question).unlink()
+agent_driver.meta_path(question).unlink()
 if board.get("rocket-cl-8") is not None or agent_driver.last_state(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))) != "exited":
     raise SystemExit("the dead host reads as " + repr(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))[-1]))
 logged = len(agent_driver.read_events(agent_driver.log_path("rocket-cl-8")))
