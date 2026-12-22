@@ -233,7 +233,7 @@ header {
 }
 .asks { position: absolute; right: 0; top: 6%; width: 32%; max-height: 88%; transform: rotate(1.2deg); box-shadow: 0 22px 60px -12px #0008; }
 /* Sits over pull request #412's card in the board picture. */
-.open { position: absolute; left: 33.6%; top: 17.4%; width: 32.5%; height: 21.6%; border-radius: 10px; }
+.open { position: absolute; left: 34.35%; top: 22.4%; width: 31.2%; height: 20.4%; border-radius: 10px; }
 .open span {
   padding: 8px 16px;
   border-radius: 30px;
