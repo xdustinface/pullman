@@ -639,10 +639,11 @@ def _send_top(subject: str, item: dict, force: bool, drivers=None) -> ActionResu
     refuse_restarting(name, drivers, True, "that session")
     driver = drivers.running(name) if drivers is not None else None
     if driver is not None:
-        if not force and driver.state() in BUSY_STATES:
-            raise ActionError(f"the session is busy: {BUSY_STATES[driver.state()]}", 409)
+        state = driver.state()
+        if not force and state in BUSY_STATES:
+            raise ActionError(f"the session is busy: {BUSY_STATES[state]}", 409)
         try:
-            receipt = send_to_driver(driver, item["prompt"])
+            receipt = send_to_driver(driver, item["prompt"], steer=force)
         except AgentError as exc:
             raise ActionError(
                 f"the prompt did not reach the session, so it stays queued: {exc}", 409
