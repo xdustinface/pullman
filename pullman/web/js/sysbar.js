@@ -298,7 +298,7 @@ function takeRepoNeeds() {
 function goingOn(repo) {
   const open = (STATE.pulls || []).filter(p => !p.state || p.state === "OPEN");
   const todos = STATE.todos || [];
-  const items = needItems(open, todos).map(i => (repo ? { ...i, repo, html: needRow({ ...i, repo }) } : i));
+  const items = needItems(open, todos, coordItems()).map(i => (repo ? { ...i, repo, html: needRow({ ...i, repo }) } : i));
   const working = [
     ...todos.filter(todo => workState(todo).tone === "run")
       .map(todo => ({ todo, need: { kind: "working", ask: workFacts(todo).said || "" } })),

@@ -273,24 +273,26 @@ function needLine(need, work, pr) {
     more ? `<span class="more">+${more} more</span>` : ""}</span>`;
 }
 
-/* The view another repo's page opens on for a row of its Needs you: the task card's session, or
-   the pull request. */
-function otherView(pr, work) {
+/* The view another repo's page opens on for a row of its Needs you: the coordinator that asks,
+   the task card's session, or the pull request. */
+function otherView(pr, work, need) {
+  if (need.coord) return `work=${sessionNames().coordinator}`;
   const card = work && ((STATE && STATE.todos) || []).find(t => t.id === work);
   return card && card.session ? `work=${card.session}` : `pr=${pr.number}`;
 }
 
 /* One row of Needs you. All of it is the button that opens the session that asks, or the pull
-   request to merge. A row from another repo opens it on that repo's page. A converge question
+   request to merge. A coordinator's question opens on its page. A row from another repo opens it on that repo's page. A converge question
    no session asks any more carries `data-reask`, so the click has it asked again. */
 function needRow({ pr, todo, need, repo }) {
   const work = todo ? todo.id : need.todo;
   const reask = need.reask ? ` data-reask="${pr.number}"` : "";
-  const opens = (repo ? `data-other-repo="${esc(repo)}" data-other-view="${esc(otherView(pr, work))}"`
+  const opens = (repo ? `data-other-repo="${esc(repo)}" data-other-view="${esc(otherView(pr, work, need))}"`
+    : need.coord ? `data-need-coord="${esc(need.coord)}"`
     : work ? `data-todo="opensession" data-id="${esc(work)}"`
     : `data-need-pr="${pr.number}" data-need-session="${esc(need.session)}"`) + reask;
   // Only a plain word is capitalised, so a name like `iOS` keeps its own spelling.
-  const title = pr ? `${esc(bareTitle(pr.title).replace(/^[a-z]+(?=[\s-])/, w => w[0].toUpperCase() + w.slice(1)))} <span class="num">#${pr.number}</span>` : esc(cardName(todo));
+  const title = pr ? `${esc(bareTitle(pr.title).replace(/^[a-z]+(?=[\s-])/, w => w[0].toUpperCase() + w.slice(1)))} <span class="num">#${pr.number}</span>` : todo ? esc(cardName(todo)) : "Coordinator";
   const hint = [need.kind === "merge" ? mergeHolds(pr) || need.ask : need.ask, need.reason].filter(Boolean).join("\n");
   return `<button class="nyrow" ${opens} title="${esc(hint)}"><span class="tx"><span class="nm">${title}</span>${needLine(need, work, pr)}</span>`
     + (need.since ? `<span class="age" title="How long it has waited for you">${ageSpan(need.since, "", true)}</span>` : "")
@@ -316,18 +318,20 @@ async function askAgain(api, pr) {
   }
 }
 
-/* What of `pulls` and the task cards `todos` waits on the reader: `{ pr }` or `{ todo }`, each
-   with its `need`. */
-function needItems(pulls, todos) {
+/* What of `pulls` and the task cards `todos` waits on the reader, then the coordinator's own
+   questions `asks`: `{ pr }` or `{ todo }`, each with its `need`. A question about no pull request
+   has neither. */
+function needItems(pulls, todos, asks) {
   return [
     ...pulls.map(pr => ({ pr, need: prNeed(pr) })).filter(i => i.need),
     ...todos.map(todo => ({ todo, need: workNeed(todo) })).filter(i => i.need),
+    ...asks,
   ];
 }
 
-/* The Needs you column: every open pull request and task card waiting on the reader, in a group
-   per kind of ask with the longest waiting first. An ask with no clock goes last. `items` are
-   `{ pr }` or `{ todo }`, each with its `need`. */
+/* The Needs you column: every open pull request, task card and coordinator's question waiting on
+   the reader, in a group per kind of ask with the longest waiting first. An ask with no clock goes
+   last. `items` come from `needItems`. */
 function needsColumn(items) {
   if (!items.length) {
     return `<div class="empty"><b>Nothing needs you.</b><br>A question, a permission prompt,

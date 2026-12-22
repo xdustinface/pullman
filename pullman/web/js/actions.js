@@ -477,6 +477,12 @@ document.addEventListener("click", ev => {
     else openPRView(needPr, needSession);
     return;
   }
+  const coordAsk = ev.target.closest("[data-need-coord]");
+  if (coordAsk) {
+    COORD_TAB = coordAsk.dataset.needCoord;
+    openCoordinator(false);
+    return;
+  }
   // Another repo's row opens that repo, and a question is asked again there through the host.
   const elsewhere = ev.target.closest("[data-other-repo][data-reask]");
   if (elsewhere) {

@@ -430,6 +430,69 @@ expect "dialog none none" "nothing is picked or sent while a dialog is open"
 expect "behind none none" "or while another view is in front"
 expect "terminal none" "or while the terminal shows instead of the briefing"
 
+JS="$WORK/coord-asks.js"
+cat >"$JS" <<'PAGEJS'
+STATE = makeFixture(false);
+FETCHED_AT = Date.now() / 1000;
+const repeat = { pr: 405, question: "Keep the redirect?", options: ["Yes"], from_session: true };
+const own = { pr: 405, question: "Split #405?", options: ["Yes", "No"], from_session: false };
+const general = { pr: null, question: "Swap is full. Stop <b>Docker</b>?", options: ["Yes"], from_session: false };
+STATE.coordinator = { report: { needs_you: [own, repeat, general] } };
+STATE.todos = [];
+const asks = { converge: { stop: "needs-input", questions: ["Keep the redirect?"] }, choosing: { session: "converge", kind: "question", text: "Keep the redirect?" } };
+const flows = { asks, answered: { ...asks, choosing: null, converge_session: "running" }, reviewing: { review: "running" },
+  "ready to merge": { review: "ready", gate: "passed" }, gone: {} };
+for (const [name, flow] of Object.entries(flows)) {
+  WFLOW = { 405: flow };
+  console.log(name, coordShown(coordState()).map(n => n.question.split("?")[0]).join(", "));
+}
+WFLOW = { 405: asks };
+renderCoordinator();
+console.log("count", el("coord-count").textContent);
+const tabs = coordNeeds(coordState());
+console.log("tabs", [...tabs.matchAll(/data-coact="tab" data-q="(\d)"><span class="mk">(\d)/g)].map(m => `${m[2]}->${m[1]}`).join(" "));
+renderMergeQueue();
+const column = () => el("b-needs").innerHTML;
+const rows = () => [...column().matchAll(/data-need-coord="([^"]*)"/g)].map(m => m[1]).join(" & ") || "none";
+console.log("rows", rows(), "|", (column().match(/data-need-pr="405"/g) || []).length, column().includes("<b>Docker"));
+console.log("title", column().includes('<span class="nm">Coordinator</span>'));
+el("mqq").value = "settings"; renderMergeQueue();
+console.log("search", rows());
+el("mqq").value = ""; renderMergeQueue();
+console.log("elsewhere", needRow({ ...coordItems()[0], repo: "cursors" }).includes(`data-other-repo="cursors" data-other-view="work=${sessionNames().coordinator}"`));
+(async () => {
+  tellCoordinator = async () => true;
+  await answerCoordinator(0, "Yes");
+  console.log("answered", rows(), el("coord-count").textContent);
+  STATE.coordinator.report.needs_you = [general];
+  renderCoordinator();
+  STATE.coordinator.report.needs_you = [own, general];
+  renderCoordinator();
+  console.log("again", el("coord-count").textContent);
+  let opened = 0;
+  openCoordinator = () => { opened += 1; };
+  const row = { dataset: { needCoord: coordKey(general) } };
+  const target = { dataset: {}, closest: sel => (sel === "[data-need-coord]" ? row : null) };
+  document.listeners.click.find(fn => String(fn).includes("needCoord"))({ target });
+  console.log("click", opened, COORD_TAB === coordKey(general));
+})();
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect "asks Split #405, Swap is full. Stop <b>Docker</b>" "a question the pull request's session asks itself is not asked twice, while another on the same pull request stays"
+expect "answered Split #405, Swap is full. Stop <b>Docker</b>" "nor while the session works on the answer"
+expect "reviewing Split #405, Swap is full. Stop <b>Docker</b>" "or its review runs"
+expect "ready to merge Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "a pull request ready to merge asks nothing itself, so its question shows"
+expect "gone Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "and so does one whose session no longer asks"
+expect "count 2" "the Coordinator tab counts only what it asks itself"
+expect "tabs 1->0 2->2" "each tab keeps its question's place in the report, so an answer goes to the right one"
+expect "rows 405|Split #405? & null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? | 1 false" "Needs you lists the coordinator's own questions, escaped, beside the session's own ask"
+expect "title true" "and one about no pull request is titled as the coordinator's"
+expect "search 405|Split #405?" "a search leaves out the questions about no pull request"
+expect "elsewhere true" "another repo's question opens that repo's coordinator"
+expect "answered null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? 1" "an answered question leaves the column and the count at once"
+expect "again 2" "and one asked again after the report dropped it shows again"
+expect "click 1 true" "a row opens the coordinator on its question"
+
 JS="$WORK/coord-open.js"
 cat >"$JS" <<'PAGEJS'
 STATE = makeFixture(false);
@@ -1007,8 +1070,8 @@ print("none", coordinator.read_report())
 coordinator.directory().mkdir(parents=True, exist_ok=True)
 (coordinator.directory() / coordinator.REPORT).write_text(json.dumps({
     "at": 5, "merge_ready": [8002, "x", True, 7990], "merge_order": [7990, 8002],
-    "needs_you": [{"pr": 8011, "question": "Widen it?", "options": ["Yes", " ", 3, "No", "c", "d", "e"]},
-                  {"question": "Lane cap?", "options": "Yes"}, {"pr": 1}, "junk"],
+    "needs_you": [{"pr": 8011, "question": "Widen it?", "options": ["Yes", " ", 3, "No", "c", "d", "e"], "from_session": True},
+                  {"question": "Lane cap?", "options": "Yes", "from_session": "no"}, {"pr": 1}, "junk"],
     "notes": {"8002": "Goes first.", "x": "junk", "7990": 4, "8011": " "},
     "summary": 3}))
 r = coordinator.read_report()
@@ -1021,7 +1084,7 @@ print("not-a-report", coordinator.read_report())
 PY
 )
 expect "none None" "no report yet reads as none"
-expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?', 'options': ['Yes', 'No', 'c', 'd']}, {'pr': None, 'question': 'Lane cap?', 'options': []}] ''" "a report keeps only fields of the right shape, and at most four answers to a question"
+expect "report 5.0 [8002, 7990] [7990, 8002] [{'pr': 8011, 'question': 'Widen it?', 'options': ['Yes', 'No', 'c', 'd'], 'from_session': True}, {'pr': None, 'question': 'Lane cap?', 'options': [], 'from_session': False}] ''" "a report keeps only fields of the right shape, and at most four answers to a question"
 expect "notes {'8002': 'Goes first.'}" "and a note only for a pull request number that says something"
 expect "not-a-report None" "and a file that is not one is no report"
 

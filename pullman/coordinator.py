@@ -77,6 +77,9 @@ MERGING = "Merging is on for this pass (see Merging in your brief)."
 REPORT_FIELDS = (
     "In the report, every `needs_you` entry, also one kept from an earlier pass, has "
     '`"options": ["...", "..."]`: two to four short answers, the one you recommend first. '
+    "Leave out what a pull request's own session or its stopped converge already asks, since "
+    "the board shows that itself, and put what helps to answer it in that pull request's note. "
+    'One you still have to pass on has `"from_session": true`. '
     '`"notes": {"<pr>": "..."}` says in one plain sentence per pull request in scope why a '
     "merge-ready one sits where it does in the order, or what another one waits on. "
     "Each question names what to decide in one short sentence ending in a question mark, "
@@ -377,6 +380,7 @@ def read_report(ready: set[int] | None = None) -> dict | None:
                     "pr": pr if isinstance(pr, int) and not isinstance(pr, bool) else None,
                     "question": entry["question"],
                     "options": words(entry.get("options"))[:MAX_OPTIONS],
+                    "from_session": entry.get("from_session") is True,
                 }
             )
     notes = raw.get("notes")

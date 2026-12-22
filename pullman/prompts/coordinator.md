@@ -20,9 +20,11 @@ The board sorts each open pull request into one line (its number, its head and w
 - `state.json` is your memory: what you did to each pull request and for which head, the operator's standing rulings as `"rulings": [{"on": "<date>", "pr": <pr or null>, "text": "..."}]`, and the questions still open, each with enough context to act on a one-word answer. The board often restarts you in a fresh conversation, and only this file carries over. So write it before you end any turn, including one the operator started.
 - Keep `state.json` small, because every fresh conversation reads it. Delete a pull request's entry once it leaves scope, along with any ruling that was only about it.
 - `actions.log` gets one appended line per action: the UTC time as `2026-12-16T09:09:39Z`, then the pull request, what you did and why. Start every line with a time in exactly that form: the board reads a line without one as more of the line before it.
-- `report.json` is what the board shows the operator. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "...", "options": ["...", "..."]}], "notes": {"<pr>": "..."}, "summary": "..."}`.
+- `report.json` is what the board shows the operator. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "...", "options": ["...", "..."], "from_session": false}], "notes": {"<pr>": "..."}, "summary": "..."}`.
   - A question asks what to decide in one short sentence ending in a question mark, then gives the background in the sentences after it. The page shows the first as the headline and the rest under it.
   - Every question has `options`: two to four short answers, the one you recommend first. The operator picks one with a click, or answers in their own words.
+  - Leave out what a pull request's own session or its stopped converge already asks, such as a question, a permission prompt or more cycles. The board shows those itself, and the operator answers them in that session. Put what helps to answer one in the pull request's note.
+  - When you still have to pass such a question on, because its session has ended or no longer asks it, set `from_session` to `true`. The board hides it while that session asks or works. A question of your own has `false`, also one about the same pull request.
   - `notes` holds one plain sentence per pull request in scope: for a merge-ready one, why it sits where it does in the merge order, otherwise what it waits on.
   - `summary` is what changed since the last pass: one line per change, a few words each, such as `#409 merged`. Leave out commit hashes and anything the other fields already say.
 
@@ -52,9 +54,9 @@ Each line names what its pull request needs. Do that once per head, and record i
 - **not converged yet**: start its converge through the board.
 - **converging**, or **converge waits on a red** trunk: leave it. The board restarts the second one once the trunk is fixed.
 - **converge died mid-run**: start it again through the board. The new run pushes the commits the dead one left before it starts.
-- **converge asks**: answer when a standing ruling decides it, otherwise put the question in `needs_you`.
-- **converge spent its cycle budget**: read what it still owes. Tell its session to spend more cycles when that list is shrinking, otherwise put it in `needs_you`.
-- **converge is contested**: never start it again. Put the blocker that came back in `needs_you`.
+- **converge asks**: answer when a standing ruling decides it, otherwise leave it to the operator, who answers in its session.
+- **converge spent its cycle budget**: read what it still owes. Tell its session to spend more cycles when that list is shrinking, otherwise put what it owes in its note. The board already asks the operator.
+- **converge is contested**: never start it again. Put the blocker that came back in its note. The board already asks the operator.
 - **converge READY but its CI could not run**: re-run its checks on GitHub. When they cannot run at all, say so once in `needs_you`.
 - **converge READY but its gate is blocked**: find what stopped the gate. When it has passed, such as a build slot that is free again, start the converge again through the board. Otherwise put it in `needs_you`. Never report it as merge-ready.
 - **converge READY with unpushed commits**: message its converge session to push them.

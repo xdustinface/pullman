@@ -34,6 +34,35 @@ const capFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 // A question's key. The same wording can be asked about two pull requests.
 const coordKey = need => `${need.pr}|${need.question}`;
 
+/* Whether a question passes on what its pull request's own session asks, while that session still
+   asks it or works on the answer. */
+function coordRepeats(need) {
+  const pr = need.from_session && need.pr && prByNumber(need.pr);
+  if (!pr) return false;
+  const ask = prNeed(pr), wf = WFLOW[String(need.pr)] || {};
+  return (!!ask && ask.kind !== "merge") || wf.converge_session === "running" || wf.review === "running";
+}
+
+/* The questions that only the coordinator asks, and those of them not answered yet. */
+const coordShown = c => (((c || {}).report || {}).needs_you || []).filter(n => !coordRepeats(n));
+const coordWaiting = c => coordShown(c).filter(n => !COORD_ANSWERED.has(coordKey(n)));
+
+/* Forgets each answer whose question the report no longer holds. */
+function coordForgetAnswers(c) {
+  const kept = new Set((((c || {}).report || {}).needs_you || []).map(coordKey));
+  for (const key of [...COORD_ANSWERED.keys()]) if (!kept.has(key)) COORD_ANSWERED.delete(key);
+}
+
+/* The waiting questions as items of Needs you. A search, whose `scores` go by pull request,
+   leaves out those about none. They carry no time, since a report does not say when each was
+   first asked. */
+function coordItems(scores = null) {
+  return coordWaiting(coordState()).filter(n => !scores || scores.has(n.pr)).map(n => ({
+    pr: n.pr ? prByNumber(n.pr) || { number: n.pr, title: "" } : null,
+    need: { kind: "question", since: null, ask: coordQuestion(n.question).ask, coord: coordKey(n) },
+  }));
+}
+
 /* The view's body: the briefing, and the terminal it hides until asked for. */
 function coordViewHTML() {
   for (const id of Object.keys(COORD_DRAWN)) delete COORD_DRAWN[id];
@@ -195,7 +224,7 @@ function coordUnderWay(c) {
   const ready = coordReadyNums(c).map(String);
   const notes = (c.report || {}).notes || {};
   const held = coordHeld(c);
-  const asked = ((c.report || {}).needs_you || []).filter(n => n.pr && !COORD_ANSWERED.has(coordKey(n))).map(n => String(n.pr));
+  const asked = coordWaiting(c).filter(n => n.pr).map(n => String(n.pr));
   const nums = [...new Set([...held.keys(), ...Object.keys(notes), ...((STATE && STATE.coordinated) || []).map(String)])]
     .filter(n => !ready.includes(n));
   if (!nums.length) return "";
@@ -217,14 +246,16 @@ function coordOpenAsk(needs) {
 }
 
 function coordNeeds(c) {
-  const needs = (c.report || {}).needs_you || [];
-  for (const k of [...COORD_ANSWERED.keys()]) if (!needs.some(n => coordKey(n) === k)) COORD_ANSWERED.delete(k);
+  coordForgetAnswers(c);
+  const needs = coordShown(c);
   if (!needs.length) return "";
-  const waiting = needs.filter(n => !COORD_ANSWERED.has(coordKey(n))).length;
-  const i = coordOpenAsk(needs), n = needs[i];
+  const waiting = coordWaiting(c).length;
+  // A click names its question by its place in the report, which holds the hidden ones too.
+  const place = need => c.report.needs_you.indexOf(need);
+  const n = needs[coordOpenAsk(needs)], i = place(n);
   const tabs = needs.length < 2 ? "" : `<div class="tabs" role="tablist">${needs.map((q, k) => {
     const done = COORD_ANSWERED.has(coordKey(q));
-    return `<button class="tab${k === i ? " cur" : ""}${done ? " done" : ""}" role="tab" aria-selected="${k === i}" data-coact="tab" data-q="${k}">`
+    return `<button class="tab${q === n ? " cur" : ""}${done ? " done" : ""}" role="tab" aria-selected="${q === n}" data-coact="tab" data-q="${place(q)}">`
       + `<span class="mk">${done ? "✓" : k + 1}</span>${q.pr ? `#${q.pr}` : "General"}</button>`;
   }).join("")}</div>`;
   const about = n.pr ? `${coordRef(n.pr)} <span>${coordPRTitle(n.pr)}</span>` : "Not about one pull request";
@@ -380,6 +411,8 @@ async function answerCoordinator(index, answer) {
   // On to the next question still waiting.
   COORD_TAB = null;
   renderCoordView();
+  renderCoordinator();
+  renderMergeQueue();
 }
 
 async function sendCoordMessage() {
@@ -502,7 +535,8 @@ function coordKeydown(ev) {
     if (own) { ev.preventDefault(); own.focus(); }
   } else if (ev.key === "ArrowLeft" || ev.key === "ArrowRight") {
     ev.preventDefault();
-    openCoordAsk(+card.dataset.q + (ev.key === "ArrowRight" ? 1 : -1));
+    const c = coordState(), places = coordShown(c).map(n => c.report.needs_you.indexOf(n));
+    openCoordAsk(places[places.indexOf(+card.dataset.q) + (ev.key === "ArrowRight" ? 1 : -1)]);
   }
 }
 document.addEventListener("keydown", coordKeydown);
