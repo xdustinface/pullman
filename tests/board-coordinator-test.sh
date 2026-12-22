@@ -488,6 +488,26 @@ console.log("elsewhere", needRow({ ...coordItems()[0], repo: "cursors" }).includ
   const target = { dataset: {}, closest: sel => (sel === "[data-need-coord]" ? row : null) };
   document.listeners.click.find(fn => String(fn).includes("needCoord"))({ target });
   console.log("click", opened, COORD_TAB === coordKey(general));
+
+  STATE.coordinator.report.needs_you = [own, repeat, general];
+  for (const [, id] of FRONT_VIEWS) el(id).hidden = id !== "prview";
+  el("askdim").hidden = true; el("pairdim").hidden = true;
+  const moved = [];
+  openCoordAsk = i => moved.push(i);
+  const card = { dataset: { q: "0" } };
+  el("pv-coord").querySelector = sel => (sel === ".cvask" ? card : null);
+  const press = key => coordKeydown({ key, target: { dataset: {}, closest: () => null }, preventDefault() {} });
+  press("ArrowRight");
+  card.dataset.q = "2";
+  press("ArrowLeft");
+  console.log("arrows", moved.join(" "));
+
+  renderMergeQueue = renderPRView = renderAccounts = renderSettings = () => {};
+  const counts = [{}, asks].map(flow => {
+    applyWorkflow({ workflow: { 405: flow } }, null);
+    return el("coord-count").textContent;
+  });
+  console.log("polled", counts.join(" "));
 })();
 PAGEJS
 OUT=$(page_js "$JS" 2>&1)
@@ -508,6 +528,8 @@ expect 'sent {"pr":405,"question":"Split #405?","text":"Yes"}' "the answer goes 
 expect "other repo 405|Split #405? 1" "an answer given here hides no other repo's question, and one given on that repo's page does"
 expect "again 2" "and one asked again after the report dropped it shows again"
 expect "click 1 true" "a row opens the coordinator on its question"
+expect "arrows 2 0" "the arrow keys step over a hidden question"
+expect "polled 3 2" "and the count follows what the pull request's session asks at each poll"
 
 JS="$WORK/coord-open.js"
 cat >"$JS" <<'PAGEJS'
