@@ -553,7 +553,16 @@ class ClaudeSession(Emitter):
         # in between, and this thread would then set the idle session back to working.
         self._settle()
         response = {"subtype": "success", "request_id": request, "response": answer}
-        self._send({"type": "control_response", "response": response})
+        try:
+            self._send({"type": "control_response", "response": response})
+        except AgentError:
+            # Claude still waits, so the answer can be given again unless Claude is gone.
+            self._pending[request] = asked
+            if self._channel is None:
+                self._drop_pending()
+            else:
+                self._settle()
+            raise
         self._emit("approval.resolved", request=request, decision=decision)
 
     def set_model(self, model: str | None) -> None:

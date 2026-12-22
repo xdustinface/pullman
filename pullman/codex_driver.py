@@ -993,7 +993,14 @@ class CodexDriver(Emitter):
         rpc_id, method, params = held
         result = _answer(method, params, decision, answers)
         self._pending.pop(request, None)
-        self._send({"id": rpc_id, "result": result})
+        try:
+            self._send({"id": rpc_id, "result": result})
+        except AgentError:
+            # Codex still waits, so the answer can be given again unless the connection is gone.
+            self._pending[request] = held
+            if self._channel is None:
+                self._drop_pending()
+            raise
         self._emit("approval.resolved", request=request, decision=decision)
 
     def set_model(self, model: str | None) -> None:
