@@ -116,10 +116,10 @@ def for_reply(
     An open or closed PR gets its folder only while that still belongs to it. If the
     folder is gone, a reply is refused, but with `starting` it gets None, since a
     start can begin a new conversation. `rebuild` checks out that PR's head commit
-    there instead, so its conversation can resume. A missing folder outside this repo's
-    worktrees is never recreated, so `rebuild` raises `PermanentRefusal` for it. `cid`
-    names an earlier conversation to bring back, and one the session never replaced
-    gets None.
+    there instead, so its conversation can resume. An existing folder outside this repo's
+    worktrees gets None, or with `rebuild` the folder itself. A missing one is never
+    recreated, so `rebuild` raises `PermanentRefusal` for it. `cid` names an earlier
+    conversation to bring back, and one the session never replaced gets None.
     """
     if cid:
         cid = cid if cid in workflow.superseded_ids(number, kind) else None
@@ -133,7 +133,7 @@ def for_reply(
         return None
     home = todos.main_checkout(board.cfg.repo_root)
     if path.is_dir() and path.parent != home / ".claude" / "worktrees":
-        return None
+        return path if rebuild else None
     try:
         with _lock_for(path):
             exists = path.exists()

@@ -176,7 +176,7 @@ class ActionError(Exception):
 
 
 class PermanentRefusal(ActionError):
-    """A refusal no retry can clear, such as a conversation that no longer exists."""
+    """A refusal no retry can clear, such as a deleted conversation or a missing worktree."""
 
 
 @dataclass(frozen=True)

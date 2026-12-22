@@ -518,7 +518,7 @@ def session_action(
             )
         raise PermanentRefusal("there is no saved conversation to bring back", 409)
     if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
-        raise ActionError(
+        raise PermanentRefusal(
             "converge needs the branch's worktree and this pull request has none — "
             "it will not create one",
             409,

@@ -1446,6 +1446,8 @@ import json, pathlib, subprocess, sys, types
 sys.argv = ['board']
 import pullman.actions.claude
 import pullman.actions.common
+import pullman.actions.pr_sessions
+import pullman.sessions
 from pullman import actions, server, state, workflow
 state.adopt(pathlib.Path('$WORK/h5/state'))
 root = pathlib.Path('$WORK/h5').resolve()
@@ -1605,6 +1607,27 @@ for number, state in (('605', 'CLOSED'), ('606', 'OPEN')):
         print(state.lower(), 'sibling', kinds, opened, removed(number), 'main (new conversation)' in told,
             all(kind + ' (Cannot reopen' in told for kind in kinds), sibling.exists())
     print(state.lower(), 'start', actions.merged_worktrees.for_reply(handler.server.board, number, 'converge', starting=True))
+
+# A folder still on disk is resumed in when it lies outside the worktree directory. One inside
+# that holds something else is left alone. Only the launch itself is replaced here.
+pullman.sessions.adopt('rocket')
+actions.pr_sessions.opens_in_driver = lambda *a, **k: True
+actions.pr_sessions.picked_launch = lambda pr, spec, where, *a: where
+actions.pr_sessions._open_in_driver = lambda name, where, *a: opened.append((name, where))
+sibling.mkdir()
+taken = root / '.claude/worktrees/taken'
+taken.mkdir(); (taken / 'note.txt').write_text('mine')
+t4 = actions.claude._conversation_path(taken, 'taken-cid'); t4.parent.mkdir(parents=True, exist_ok=True)
+t4.write_text(json.dumps({'type': 'user', 'cwd': str(taken)}) + chr(10))
+for number, cid4 in (('607', cid3), ('608', 'taken-cid')):
+    workflow.set_claude_id(number, 'converge', cid4)
+    workflow.remember_dismissed(number, 'folder still there', ['converge'], '')
+    opened.clear()
+    server.BoardHandler._restore_pr(handler, {'pr': number})
+    if number == '607':
+        print('outside', opened == [('rocket-pr-607-converge', sibling)], removed(number))
+    else:
+        print('taken', opened, removed(number), 'converge needs the branch' in replies[-1]['message'], (taken / 'note.txt').read_text())
 Board.github = answering
 
 # A folder that is already there is used as it is, never emptied.
@@ -1638,6 +1661,8 @@ for state in closed open; do
 	done
 	expect "$state start None" "and opening a session of that $state pull request is planned normally"
 done
+expect "outside True []" "a conversation whose folder outside the worktree directory still exists resumes there"
+expect "taken [('open', True)] [] True mine" "and one whose worktree folder holds something else gets a new main session"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 
