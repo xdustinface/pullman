@@ -2353,6 +2353,17 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentEvents([E("turn.start", { turn: "t2" }), E("message", { turn: "t2", item: "u2", role: "user", text: "go on" })]);
   check("then as its turn's prompt", !text(stack()).includes("Once Claude runs") && AGENT_VIEW.m.turns.at(-1).prompt.text === "go on", text(stack()));
 
+  const recorded = saved;
+  saved = { ...recorded, model: "opus", effort: null };
+  await shut();
+  check("a saved conversation without a recorded effort names no level", levels("agv-effort") === "Default Low High = none", levels("agv-effort"));
+  agentAct("model", { value: "haiku" });
+  check("nor does it on another model", levels("agv-effort") === "Default Low = none", levels("agv-effort"));
+  agentAct("effort", { value: "low" });
+  agentAct("effort", { value: "" });
+  check("picking the default names the model's own level", levels("agv-effort") === "Default · Low Low = none", levels("agv-effort"));
+  saved = recorded;
+
   review = { modes, resumable: { main: 260000, converge: 90000 } };
   reply = { error: "the worktree is busy" };
   await shut();
