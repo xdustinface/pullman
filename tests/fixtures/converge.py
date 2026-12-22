@@ -41,6 +41,11 @@ class Worker:
         self.asked.append(text)
         # A list holds the raw text of each reply, in order.
         listed = isinstance(self.answer, list)
+        if listed and isinstance(self.answer[0], dict):
+            # Events in place of a reply, for a turn that fails or never ends.
+            for event in self.answer:
+                self.listener(event)
+            return
         said = self.answer.pop(0) if listed else json.dumps(self.answer)
         self.listener({"type": "tool.start", "title": "git diff"})
         self.listener({"type": "message", "role": "assistant", "text": said})
@@ -469,6 +474,17 @@ def dead_roles():
 
     parent, host, last = drive(triage, list(dead))
     assert last["status"] == "failed" and not parent.sent, last
+
+    limit = {"type": "turn.end", "status": "failed", "error": "You hit your usage limit."}
+    signed_out = [
+        {"type": "notice", "level": "error", "text": "Sign in again."},
+        {"type": "state", "state": "exited"},
+    ]
+    for events, reason in (([limit], "usage limit."), (signed_out, "Sign in again.")):
+        parent, host, last = drive(triage, events)
+        notices = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
+        assert last["status"] == "failed"
+        assert any(text.endswith(reason) for text in notices), notices
 
 
 dead_roles()

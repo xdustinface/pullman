@@ -529,6 +529,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         done = threading.Event()
         text = ""
         status = ""
+        error = ""
         prefix = f"flow-{self.flow.item}-{msg['id']}-"
 
         def reply():
@@ -537,14 +538,14 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 if self.cancel.is_set() or self.proc.poll() is not None:
                     raise AgentError("Stopped")
             if status != "completed":
-                raise AgentError(status or "Disconnected")
+                raise AgentError(error or status or "Disconnected")
             answer = json.loads(re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", text.strip()))
             if not _check(answer, msg["schema"]):
                 raise ValueError("Answer does not match the requested schema")
             return answer
 
         def heard(event):
-            nonlocal text, status
+            nonlocal text, status, error
             kind = event["type"]
             if kind == "message" and event.get("role") == "assistant":
                 text = event["text"]
@@ -572,7 +573,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 self.parent._emit(kind, turn=self.flow.turn, request=key, **fields)
             elif kind == "turn.end":
                 status = event["status"]
+                error = event.get("error") or error
                 done.set()
+            elif kind == "notice" and event.get("level") == "error":
+                error = event["text"]
             elif kind == "state" and event["state"] == "exited":
                 done.set()
 
@@ -591,7 +595,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             except ValueError as exc:
                 # The same conversation corrects itself. A fresh fixer would edit twice.
                 done.clear()
-                text = status = ""
+                text = status = error = ""
                 worker.send(
                     f"Pullman could not read that answer: {exc}\n"
                     "Return only the JSON object matching the schema. Do not repeat any work.\n"
