@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import agents, stamp
-from .agent_driver import AgentError, Emitter, agents_dir, dispatch
+from .agent_driver import BUSY_STATES, AgentError, Emitter, agents_dir, dispatch
 from .providers import run_bytes, write_json
 from .providers.worktrees import tree_hash
 from .workflow_run import (
@@ -139,10 +139,13 @@ class Host:
                 return
         else:
             self.path.parent.mkdir(exist_ok=True)
+            # A reattach that failed never stopped the roles of the run this one replaces.
+            self.stop_roles(read_json(self.path))
             self.saved = {"conversation": conversation, "run": uuid.uuid4().hex}
             write_json(self.path, self.saved)
         if self.saved.get("stop") == "running":
             # A board restart loses the JS process. Never rerun a fixer on reconnect.
+            self.saved["roles"] = self.stop_roles(self.saved)
             self.saved["stop"] = "interrupted"
             write_json(self.path, self.saved)
             self.close_lost()
@@ -164,6 +167,37 @@ class Host:
             if self.saved.get("report"):
                 self.thread = threading.Thread(target=self._report_saved, daemon=True)
                 self.thread.start()
+
+    def stop_roles(self, saved):
+        """Stops the role turns that outlived a crashed board in Codex's shared server.
+
+        Returns the roles that may still run. Each of them gets a notice.
+        """
+        left = []
+        for role in saved.get("roles") or []:
+            try:
+                if role["home"] != getattr(self.parent, "home", None):
+                    raise AgentError("it ran on another account")
+                worker = self.worker(lambda _event: None)
+                try:
+                    worker.open(self.root, role["conversation"])
+                    if worker.state() in BUSY_STATES and not worker.turn:
+                        raise AgentError("its running turn could not be read")
+                    # `stop` hides an interrupt that failed.
+                    worker.interrupt()
+                finally:
+                    worker.stop()
+            except Exception as exc:  # noqa: BLE001 - one lost role must not keep the session out
+                left.append(role)
+                self.notice(f"An agent of the last run may still be editing the worktree: {exc}")
+        return left
+
+    def record_role(self, role, *, running):
+        """Saves whether `role` runs, so the next board can stop it after a crash."""
+        with self.lock:
+            roles = self.saved.setdefault("roles", [])
+            (roles.append if running else roles.remove)(role)
+            write_json(self.path, self.saved)
 
     def catch_up(self, seen=None):
         """Reads what the agent said before this host listened.
@@ -654,8 +688,13 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 done.set()
 
         worker = self.worker(heard)
+        role = None
         try:
-            worker.open(self.root, None, self.model, self.mode, self.effort)
+            cid = worker.open(self.root, None, self.model, self.mode, self.effort)
+            # An Antigravity role is a child process, which ends with the board.
+            if self.saved and self.parent.agent == agents.CODEX:
+                role = {"conversation": cid, "home": getattr(self.parent, "home", None)}
+                self.record_role(role, running=True)
             if self.cancel.is_set():
                 raise AgentError("Stopped")
             worker.send(
@@ -677,6 +716,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 return reply()
         finally:
             worker.stop()
+            if role:
+                # The end of the run saves the record again.
+                with contextlib.suppress(OSError):
+                    self.record_role(role, running=False)
             for key in list(self.pending):
                 if key.startswith(prefix) and self.pending.pop(key, None):
                     self.parent._emit("approval.resolved", request=key, decision=None)

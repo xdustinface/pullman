@@ -37,6 +37,7 @@ class Worker:
         assert cwd == root and conversation is None and not mode
         assert effort == ("high" if model == "codex:gpt-5" else None)
         assert model in (agents.NEON, "codex:gpt-5")
+        return f"{model}:role"
 
     def send(self, text):
         assert "JSON" in text
@@ -90,10 +91,17 @@ def exercise(provider, gate):
 
     def worker(listener):
         w = Worker(listener, answers.pop(0))
+        w.send = lambda text: sent(w, text)
         workers.append(w)
         return w
 
     host = converge.Host(parent, root, "41", worker, None)
+    recorded = []
+
+    def sent(role, text, send=Worker.send):
+        recorded.append(json.loads(host.path.read_text()).get("roles"))
+        send(role, text)
+
     host.stamp = lambda *_args, **_kwargs: None
     host.model = agents.NEON if provider == agents.ANTIGRAVITY else "codex:gpt-5"
     host.saved = {"conversation": "test", "run": provider}
@@ -108,6 +116,11 @@ def exercise(provider, gate):
         },
         "t1",
     )
+    # A crash during any role leaves its conversation on disk, and an ended role leaves nothing.
+    codex = provider == agents.CODEX
+    open_role = [{"conversation": "codex:gpt-5:role", "home": None}] if codex else None
+    assert recorded and all(roles == open_role for roles in recorded), recorded
+    assert not host.saved.get("roles")
     events = parent.log.read()
     runs = [e for e in events if e["type"] == "workflow"]
     assert runs and not answers and all(w.closed for w in workers), events[-3:]
@@ -373,14 +386,46 @@ def rejoined(parent):
     return seen
 
 
+class Orphan:
+    """A role whose turn still runs in the shared server after its board crashed."""
+
+    def __init__(self, calls):
+        self.calls, self.turn = calls, None
+
+    def open(self, cwd, conversation):
+        assert cwd == root
+        if conversation == "codex:gone":
+            raise AgentError("no such thread")
+        self.calls.append(conversation)
+        self.turn = None if conversation == "codex:unread" else "t"
+
+    def state(self):
+        return "working"
+
+    def interrupt(self):
+        self.calls.append("interrupt")
+
+    def stop(self):
+        self.calls.append("stop")
+
+
+ORPHANS = [
+    {"conversation": "codex:gone", "home": None},
+    {"conversation": "codex:unread", "home": None},
+    {"conversation": "codex:elsewhere", "home": "/other"},
+    {"conversation": "codex:fixer", "home": None},
+]
+
+
 def crashed(provider):
     """A board that died mid-run leaves a log whose run and request nobody can answer."""
     parent = Parent(provider)
-    host = converge.Host(parent, root, "41", None, None)
+    calls = []
+    host = converge.Host(parent, root, "41", lambda _listener: Orphan(calls), None)
     host.path.parent.mkdir(exist_ok=True)
-    host.path.write_text(
-        json.dumps({"conversation": "c1", "stop": "running", "args": {"cwd": str(root)}})
-    )
+    roles = ORPHANS if provider == agents.CODEX else []
+    record = {"conversation": "c1", "stop": "running", "args": {"cwd": str(root)}, "roles": roles}
+    host.path.write_text(json.dumps(record))
     before = parent.log.seq
     for run in ("older", "lost"):
         parent._emit(
@@ -397,6 +442,13 @@ def crashed(provider):
     parent._emit("approval.request", turn="t", request="own", kind="command")
     host.attach("c1", seen=rejoined(parent) if provider == agents.ANTIGRAVITY else None)
     events = parent.log.read(before)
+    # The roles that could not be stopped stay recorded, each with a notice.
+    assert host.saved["roles"] == roles[:-1]
+    stopped = ["stop", "codex:unread", "stop", "codex:fixer", "interrupt", "stop"]
+    assert calls == (stopped if roles else []), calls
+    texts = [e["text"] for e in events if e["type"] == "notice"]
+    assert sum("may still be editing" in text for text in texts) == len(roles[:-1]), texts
+    assert texts[-1].endswith(converge.RESTARTED), texts
     assert [e["request"] for e in events if e["type"] == "approval.resolved"] == ["flow-i-1-7"]
     runs = [e for e in events if e["type"] == "workflow"]
     assert [r["run"] for r in runs] == ["older", "lost", "lost"], runs
@@ -406,6 +458,13 @@ def crashed(provider):
     assert [s["state"] for s in last["steps"]] == ["done", "stopped"]
     assert [f["state"] for f in last["findings"]] == ["open", "fixed"]
     refused(host, {}, "Start a fresh Converge")
+    # A fresh run also stops the roles of a run whose session never came back.
+    calls.clear()
+    host.path.write_text(json.dumps({**record, "roles": roles[-1:]}))
+    fresh = converge.Host(Parent(provider), root, "41", lambda _listener: Orphan(calls), None)
+    fresh.attach("c1b", fresh=True)
+    assert calls == (stopped[-3:] if roles else []), calls
+    assert not converge.hosted(parent.session, "c1b").get("roles")
 
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):
