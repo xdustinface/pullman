@@ -705,6 +705,10 @@ class CodexDriver(Emitter):
         if self.turn:
             self._request("turn/interrupt", {"threadId": self._thread(), "turnId": self.turn})
 
+    def main_working(self) -> bool:
+        """Whether the main thread works, even while `state` reports a subagent that waits."""
+        return self._main_state == "working"
+
     def interrupt_children(self, pending: set) -> bool:
         """Interrupt only active turns in this session's subagent threads, even when
         the parent has gone idle. Check again after Codex acknowledges the request.

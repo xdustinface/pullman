@@ -222,7 +222,7 @@ class Controller:
                         self.stopping.add((name, item))
                     except AgentError as exc:
                         pending.append(f"{name}: {exc}")
-            if status != "working":
+            if status != "working" and not drivers.main_working(name):
                 try:
                     if drivers.stop_commands(name, self.stopping):
                         pending.append(f"{name} background task")

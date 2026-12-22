@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from pullman import pause, state
 from pullman.codex_driver import AgentError, CodexDriver
+from pullman.drivers import Drivers
 import threading
 from pullman.actions.common import ActionError
 
@@ -34,6 +35,7 @@ def make(name, agents):
     drivers = Mock()
     drivers.unjoined.return_value = []
     drivers.rejoining.return_value = False
+    drivers.main_working.return_value = False
     drivers.interrupt_children.return_value = False
     drivers.stop_commands.return_value = False
     drivers.facts.side_effect = lambda now: {n:(d.status,0) for n,d in agents.items()}
@@ -229,6 +231,29 @@ with patch.object(pause.backends, "current") as engine:
     for phase, detail in (("pausing","agent background task"),("pausing","agent: timed out"),("paused","")):
         leftover.tick()
         assert (leftover.report()["phase"],leftover.report()["detail"]) == (phase,detail)
+    # A main turn that works while its subagent waits for an answer is interrupted, and its
+    # commands are left alone until it ended.
+    child._set_state = Mock()
+    child._child_states = {"sub":"waiting_approval"}
+    child._settle("working")
+    child._set_state.assert_called_once_with("waiting_approval")
+    parent = Agent()
+    parent.status = "waiting_approval"
+    split = make("split",{"agent":parent})
+    codex = SimpleNamespace(running=lambda name: child)
+    split.server.drivers.main_working.side_effect = lambda name: Drivers.main_working(codex,name)
+    split.set("repo",True)
+    for _ in range(2):
+        split.tick()
+        assert split.report()["phase"] == "pausing"
+    assert parent.calls == ["interrupt"] and split.saved["turns"] == {"agent":"a"}
+    split.server.drivers.stop_commands.assert_not_called()
+    # A main thread that itself waits for an answer is left alone.
+    child._settle("waiting_input")
+    parent.end = "interrupted"
+    split.tick()
+    assert parent.calls == ["interrupt"] and split.report()["phase"] == "paused"
+    split.server.drivers.stop_commands.assert_called_once()
     # A running turn the log lacks is looked up, then interrupted and continued like any other.
     lost = Agent()
     lost.turn, lost.end = "before", "completed"

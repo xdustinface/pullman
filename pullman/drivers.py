@@ -553,6 +553,11 @@ class Drivers:
         if isinstance(driver, CodexDriver):
             driver.adopt_turn()
 
+    def main_working(self, session: str) -> bool:
+        """Whether the main thread of a Codex session works, even while a subagent waits."""
+        driver = self.running(session)
+        return isinstance(driver, CodexDriver) and driver.main_working()
+
     def interrupt_children(self, session: str, pending: set) -> bool:
         """Interrupts the running subagents of a Codex session. Returns whether any still runs."""
         driver = self.running(session)
