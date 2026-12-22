@@ -82,8 +82,10 @@ REPORT_FIELDS = (
     "In the report, every `needs_you` entry, also one kept from an earlier pass, has "
     '`"options": ["...", "..."]`: two to four short answers, the one you recommend first. '
     "Leave out what the board shows itself: a menu, question dialog or permission prompt open in "
-    "a pull request's own session, its stopped converge, and an API error that stopped it. Put "
-    "what helps to answer one in that pull request's note. The board does not show a question a "
+    "a pull request's own session, an API error that stopped it, and its converge stopped on a "
+    "question, a spent cycle budget or a contested blocker. Put what helps to answer one in that "
+    "pull request's note. The board does not ask about any other converge stop, so ask here "
+    "when one needs the operator. The board does not show a question a "
     "session wrote in its reply before ending its turn, so pass that one on. "
     "The board stops asking for a converge once `.pr_run.stale` is true, so ask that yourself. "
     'A question you pass on for a session has `"from_session": true`. '
