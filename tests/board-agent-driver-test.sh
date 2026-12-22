@@ -603,6 +603,9 @@ for session, early, want in (
 print("ok")'
 
 probe "a turn still running after its history could not be read is interrupted or steered: heard live, quiet, or waiting for an answer" '
+from pullman import sessions
+from pullman.drivers import Drivers
+sessions.adopt("rocket")
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
 limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
@@ -625,12 +628,14 @@ for session, logged, then in (
     ("rocket-pr-105", False, (*latest, *stop)),
     ("rocket-pr-106", False, (asks, *latest, *stop)),
     ("rocket-pr-107", False, (*latest, *steer, *stop)),
+    ("rocket-pr-108", False, (asks, *latest, *steer, *stop)),
 ):
     script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2] + [json.dumps(m) for m in then]) + "\n")
     left_by_a_board(session)
     log = agent_driver.EventLog(agent_driver.log_path(session))
     seen = log.append(session, *(("turn.start", {"turn": turn}) if logged else ("state", {"state": "idle"})))["seq"]
-    driver = CodexDriver.reattach(session, **argvs(script))
+    board = Drivers({"codex": argvs(script)})
+    driver = board.reattach(session)
     if asks in then:
         wait_for(driver, "the approval", lambda e: e["type"] == "state" and e["state"] == "waiting_approval" and e["seq"] > seen)
     if live in then:
@@ -638,7 +643,8 @@ for session, logged, then in (
     if not any("earlier history is missing" in e["text"] for e in of(driver, "notice", seen)):
         raise SystemExit("the history was read")
     if steer[0] in then:
-        driver.steer("Keep it short.")
+        # A message from the page joins the turn too, also while the turn waits for an answer.
+        board.command(session, {"command": "send", "text": "Keep it short."})
         if [s["expectedTurnId"] for s in asked("turn/steer")] != [turn]:
             raise SystemExit(session + " steered " + repr(asked("turn/steer")))
     driver.interrupt()
