@@ -210,8 +210,7 @@ function renderModels(editModel = null) {
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
     if (TODO_CMD === null && STATE) {
       TODO_CMD = workPrefixCommand();
-      const draft = !el("todo-prompt").value && composeDraft();
-      if (draft) fillCompose(draft); else renderCompose();
+      restoreCompose();
     } else { renderComposeModel(); renderComposeEffort(); }
   }
 }
@@ -529,15 +528,18 @@ function composeDraft() {
 }
 
 /* Keeps what the open sheet holds as the draft, or drops the draft once the prompt is empty.
-   An edited card is no draft, since the card still has its text. */
+   An edited card is no draft, since the card still has its text. Never called by a redraw, which
+   can fall back to this page's repo while the draft's own is not read. */
 function keepComposeDraft() {
   if (!STATE || TODO_EDITING || el("compose").hidden) return;
-  const drafts = storedIn(COMPOSE_DRAFT_KEY), text = el("todo-prompt").value;
+  storeComposeDraft({ repo: COMPOSE_REPO, text: el("todo-prompt").value, cmd: TODO_CMD, model: el("todo-model").value,
+    effort: el("todo-effort").value, category: el("todo-category").value });
+}
+
+function storeComposeDraft(draft) {
+  const drafts = storedIn(COMPOSE_DRAFT_KEY);
   delete drafts[repoKey("new")];
-  if (text.trim()) {
-    drafts[repoKey("new")] = { repo: COMPOSE_REPO, text, cmd: TODO_CMD, model: el("todo-model").value,
-      effort: el("todo-effort").value, category: el("todo-category").value };
-  }
+  if (draft.text.trim()) drafts[repoKey("new")] = draft;
   try { localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts)); } catch (e) { /* forgotten on reload */ }
 }
 
@@ -546,9 +548,18 @@ function unsentPrompt() {
   return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text;
 }
 
-/* Opens the sheet a reload found open. The other repo its draft goes to is read first, since
+/* Fills the sheet just opened with the draft, unless it already holds a prompt, which then
+   becomes the draft. */
+function restoreCompose() {
+  const draft = !el("todo-prompt").value && composeDraft();
+  if (draft) { fillCompose(draft); return; }
+  renderCompose();
+  keepComposeDraft();
+}
+
+/* Opens the sheet for a new prompt. The other repo its draft goes to is read first, since
    the sheet can only point at a repo it has read. */
-async function reopenCompose() {
+async function openCompose() {
   const { repo } = composeDraft() || {};
   if (HOSTED && repo && !REPO_READS.has(repo)) await readRepo(repo);
   todoAction("open");
@@ -725,6 +736,7 @@ function pickComposeRepo(name) {
 function reopenPrompt(kept) {
   todoAction("open");
   fillCompose(kept);
+  storeComposeDraft(kept);
 }
 
 /* Puts `kept`, a prompt with its repo and picks, in the open sheet. */
@@ -767,7 +779,6 @@ function renderCompose() {
   renderComposeModel();
   renderComposeEffort();
   renderComposeSkills();
-  keepComposeDraft();
 }
 
 const COMPOSE_CMD_ACTS = {
@@ -790,21 +801,24 @@ const COMPOSE_CMD_ACTS = {
     TODO_CMD = `/${name}`;
     TODO_SKILLS_ALL = false;
     renderCompose();
+    keepComposeDraft();
     el("todo-prompt").focus();
   },
   cmdclear() {
     TODO_CMD = "";
     TODO_SKILLS_ALL = false;
     renderCompose();
+    keepComposeDraft();
     el("todo-prompt").focus();
   },
   cmdadd() {
     TODO_CMD = workPrefixCommand();
     renderCompose();
+    keepComposeDraft();
     el("todo-prompt").focus();
   },
   repo(name) {
-    if (name !== (COMPOSE_REPO || HOSTED.name)) pickComposeRepo(name);
+    if (name !== (COMPOSE_REPO || HOSTED.name)) { pickComposeRepo(name); keepComposeDraft(); }
     el("todo-prompt").focus();
   },
 };
@@ -879,8 +893,7 @@ async function todoAction(kind, id, confirmed = null) {
     if (el("todo-category")) el("todo-category").value = "";
     renderModels();
     setComposePicks();
-    const draft = !el("todo-prompt").value && composeDraft();
-    if (draft) fillCompose(draft); else renderCompose();
+    restoreCompose();
     el("todo-prompt").focus();
     return;
   }

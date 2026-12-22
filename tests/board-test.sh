@@ -6690,16 +6690,32 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   el("todo-category").value = "c1";
   type("half a thought");
   reload();
-  await reopenCompose();
+  await openCompose();
   console.log("reloaded", sheet());
+  const readAgain = readRepo;
+  readRepo = async () => {};
+  reload();
+  await openCompose();
+  console.log("unread", sheet());
+  readRepo = readAgain;
+  const pressNew = document.listeners.keydown.find(fn => String(fn).includes("shortcutIs(\"new\", ev)"));
+  const clickNew = document.listeners.click.find(fn => String(fn).includes("openMention"));
+  const button = { closest: sel => (sel === "[data-todo]" ? { dataset: { todo: "open" } } : null) };
+  for (const [how, open] of [["key", () => pressNew({ key: "n", metaKey: true, target: box, preventDefault() {} })],
+    ["button", () => clickNew({ target: button, stopPropagation() {} })]]) {
+    reload();
+    open();
+    await new Promise(done => setTimeout(done));
+    console.log(`read for the ${how}`, sheet());
+  }
   await todoAction("close");
   reload();
-  await reopenCompose();
+  await openCompose();
   console.log("closed first", sheet());
   answer(200, { ok: true, message: "Saved" });
   await todoAction("add");
   reload();
-  await reopenCompose();
+  await openCompose();
   console.log("sent", `${sheet()}|`);
   type("for this repo");
   await todoAction("close");
@@ -6711,9 +6727,12 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   fetch = async () => { throw new Error("gone"); };
   await todoAction("addstart");
   console.log("unanswered", sheet(), "/", el("toast-text").textContent);
+  reload();
+  await openCompose();
+  console.log("given back", sheet());
   type("");
   reload();
-  await reopenCompose();
+  await openCompose();
   console.log("emptied", `${sheet()}|`);
   type("early"); reload();
   STATE = null;
@@ -6725,10 +6744,14 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
 '
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
 expect_bar "reloaded acme-web /review opus c1 half a thought" "a reload brings the prompt back with its repo, command, model and category"
+expect_bar "unread - /pr - - half a thought" "while its repo cannot be read the prompt opens on this one"
+expect_bar "read for the key acme-web /review opus c1 half a thought" "and the draft still names its own repo and picks, for the New task key once the repo is read"
+expect_bar "read for the button acme-web /review opus c1 half a thought" "and for the button"
 expect_bar "closed first acme-web /review opus c1 half a thought" "and so it does once the sheet was closed on it"
 expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
 expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
 expect_bar "unanswered - /pr - - for this repo / the board did not answer" "a prompt this repo's board did not take is given back"
+expect_bar "given back - /pr - - for this repo" "and the prompt given back outlives a reload too"
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)

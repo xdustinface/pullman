@@ -897,6 +897,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await ASK_TAB.act("work", { question: "My question", answer: "My answer" });
   check("the handoff only opens an editable new task prompt", !el("compose").hidden
     && el("todo-prompt").value.includes("My answer") && posts.length === before, el("todo-prompt").value);
+  check("and keeps it as the draft", composeDraft().text === el("todo-prompt").value, composeDraft());
   await todoAction("close");
   check("canceling keeps Chat open and starts nothing", !log.hidden && posts.length === before, posts);
   closeTerminal();
