@@ -1765,9 +1765,9 @@ function agentEvents(list) {
    a reader further up. */
 function agentPinned(box, draw, hold, still) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  const top = box.scrollTop, edge = box.offsetTop, seen = box.clientHeight;
+  const top = box.scrollTop, edge = box.getBoundingClientRect().top, seen = box.clientHeight;
   draw();
-  const moved = atEnd && !still ? seen - box.clientHeight : box.offsetTop - edge;
+  const moved = atEnd && !still ? seen - box.clientHeight : box.getBoundingClientRect().top - edge;
   box.scrollTop = atEnd && !hold && !still ? box.scrollHeight : top + (moved || 0);
 }
 
