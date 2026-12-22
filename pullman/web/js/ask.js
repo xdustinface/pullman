@@ -39,7 +39,24 @@ function askRow(row) {
 
 let ASK_TAB = null;
 let QUICK_ASK = null;
-const ASK_DRAFTS = new Map();
+const ASK_DRAFT_KEY = "board.askdrafts";
+// What each question's box holds unsent and the model picked for it, by `repoKey` of its
+// session. The copy in this browser brings it back after a reload.
+const ASK_DRAFTS = new Map(Object.entries(storedIn(ASK_DRAFT_KEY)));
+const askDraft = session => ASK_DRAFTS.get(repoKey(session));
+
+/* Keeps `draft` as what the box of `session` holds, or forgets that when none is given. A model
+   picked for an empty box is kept only until the page reloads. */
+function keepAskDraft(session, draft = null) {
+  const id = repoKey(session), drafts = storedIn(ASK_DRAFT_KEY);
+  delete drafts[id];
+  if (draft) ASK_DRAFTS.set(id, draft); else ASK_DRAFTS.delete(id);
+  if (draft && draft.text.trim()) drafts[id] = draft;
+  // The latest draft goes last, so the ones dropped first are the longest untouched.
+  const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
+  try { localStorage.setItem(ASK_DRAFT_KEY, JSON.stringify(kept)); } catch (e) { /* forgotten on reload */ }
+}
+
 const askNew = () => `${sessionNames().ask}-new`;
 
 function isAskSession(name) {
@@ -143,10 +160,10 @@ class AskPane {
     this.stopButton = find('[data-ask="stop"]');
     // A draft holds a model only once the reader picks one, so typing never pins the default.
     this.field.oninput = () => {
-      ASK_DRAFTS.set(this.key, { ...ASK_DRAFTS.get(this.key), text: this.field.value });
+      keepAskDraft(this.key, { text: this.field.value, model: askDraft(this.key)?.model });
     };
     this.select.onchange = () => {
-      ASK_DRAFTS.set(this.key, { text: this.field.value, model: this.select.value });
+      keepAskDraft(this.key, { text: this.field.value, model: this.select.value });
     };
     this.search.oninput = () => {
       clearTimeout(this.debounce);
@@ -197,7 +214,7 @@ class AskPane {
     this.host.querySelector(".askrecent").setAttribute("aria-expanded", "false");
     this.questions = questions;
     this.drawList(questions);
-    const saved = ASK_DRAFTS.get(key);
+    const saved = askDraft(key);
     this.drawModel();
     this.field.release();
     this.field.value = saved?.text || "";
@@ -214,7 +231,7 @@ class AskPane {
 
   /* The model picked for this question, else the conversation's own or the Chat default. */
   wantedModel() {
-    const picked = ASK_DRAFTS.get(this.key)?.model ?? this.questions.find(q => q.session === this.key)?.model;
+    const picked = askDraft(this.key)?.model ?? this.questions.find(q => q.session === this.key)?.model;
     return picked ?? (this.session ? "" : personalValues()["job_chat-question"] || "");
   }
 
@@ -318,7 +335,7 @@ class AskPane {
       if (!await askConfirm(`Delete “${label}” and all its replies from Pullman? This stops any running answer. Provider history stays intact.`,
         { ok: "Delete question", danger: true })) return;
       await askRequest("delete", { session });
-      ASK_DRAFTS.delete(session);
+      keepAskDraft(session);
       if (!this.mounted) return;
       if (this.key === session) return openAsk(false);
       return this.refresh();
@@ -351,7 +368,7 @@ class AskPane {
         session: this.session, text, model: this.select.value,
         files: [...this.field.querySelectorAll("[data-file]")].map(n => n.dataset.file).filter(Boolean),
       });
-      if (ASK_DRAFTS.get(key)?.text.trim() === text) ASK_DRAFTS.delete(key);
+      if (askDraft(key)?.text.trim() === text) keepAskDraft(key);
       if (!this.mounted || this.key !== key) return;
       if (this.quick && !this.session) this.show(session, questions);
       else if (!this.session) openWorkSession(session, questions);
@@ -417,7 +434,7 @@ function closeQuickAsk() {
   QUICK_ASK.dispose();
   QUICK_ASK = null;
   if (ASK_TAB) {
-    const draft = ASK_DRAFTS.get(ASK_TAB.key);
+    const draft = askDraft(ASK_TAB.key);
     if (!ASK_TAB.field.files?.("sending").length && ASK_TAB.field.value !== (draft?.text || "")) {
       ASK_TAB.field.value = draft?.text || "";
     }

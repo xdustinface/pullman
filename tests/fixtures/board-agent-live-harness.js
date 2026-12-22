@@ -884,12 +884,24 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     check(`a picked ${model || "Claude default"} stays when the Chat default changes`, picked.value === model, picked.value);
     chatDefault("sonnet");
   }
-  ASK_DRAFTS.delete(askNew());
+  keepAskDraft(askNew());
   ASK_TAB.show(ask, [question]);
   chatDefault("opus");
   check("an existing conversation keeps its model", picked.value === "sonnet", picked.value);
   setBoardSetting = recordSetting;
 
+  // What a new page has: the storage alone.
+  const storedDrafts = () => Object.entries(JSON.parse(localStorage.getItem("board.askdrafts")));
+  ASK_DRAFTS.clear();
+  for (const [id, draft] of storedDrafts()) ASK_DRAFTS.set(id, draft);
+  ASK_TAB.show(askNew(), [question]);
+  ASK_TAB.show(ask, [question]);
+  check("a reload brings the reply back", ASK_TAB.field.value === "Draft reply", ASK_TAB.field.value);
+  ASK_TAB.sendButton.disabled = false;
+  answer = { ok: true, status: 200, body: { ...listed, session: ask } };
+  await ASK_TAB.send();
+  check("a sent reply leaves no draft in this browser", posts.some(([, sent]) => sent.text === "Draft reply") && !askDraft(ask)
+    && !storedDrafts().length, storedDrafts());
   ASK_TAB.show(sessionNames().ask, []);
   check("the old shared conversation opens read only", ASK_TAB.archive && log.querySelector(".askbox").hidden);
   ASK_TAB.show(ask, [question]);
