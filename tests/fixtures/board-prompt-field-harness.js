@@ -526,11 +526,15 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   pointer("pointerup", stage, 60);
   pointer("click", stage, 60);
   check("a drag of the zoomed picture let go beside it pans and keeps the viewer open", box.open && stage.scrollLeft === 40, stage.scrollLeft);
-  const sheet = { closest: sel => (sel === ".picfile" ? sheet : null) };
-  pointer("pointerdown", sheet, 100);
-  pointer("pointerup", stage, 60);
-  pointer("click", stage, 60);
-  check("so does a text selection let go beside the sheet", box.open);
+  for (const text of [".picfile", ".picnone"]) {
+    const sheet = { closest: sel => (sel.split(", ").includes(text) ? sheet : null), matches: () => false };
+    for (const end of [stage, sheet]) {
+      pointer("pointerdown", sheet, 100);
+      pointer("pointerup", end, 60);
+      pointer("click", end, 60);
+      check(`so does a text selection begun in ${text} and let go ${end === stage ? "beside" : "inside"} it`, box.open);
+    }
+  }
   pointer("pointerdown", stage, 60);
   pointer("pointerup", stage, 60);
   pointer("click", stage, 60);
@@ -591,7 +595,7 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("a long text shows its start and says so", asks[1] === "bytes=0-999999" && parts[".picstage"].innerHTML.includes("start") && parts[".piccap"].innerHTML.includes("only the first 1.0 MB"), parts[".piccap"].innerHTML);
   const boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
   const link = { getAttribute: () => "http://127.0.0.1:1/#pr=12" };
-  const inFile = { closest: sel => (sel === "a[href]" ? link : sel.split(", ").includes(".picfile") ? sheet : null), matches: () => false };
+  const inFile = { closest: sel => (sel === "a[href]" ? link : sel.split(", ").includes(".picfile") ? inFile : null), matches: () => false };
   openBoardLink = () => true;
   pointer("click", inFile, 0);
   const kept = box.open;

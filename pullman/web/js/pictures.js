@@ -181,7 +181,8 @@ function closePicture() {
 }
 
 // The end of a drag is a click too, so `PICTURE.dragged` keeps it from zooming or closing. A press
-// begun in a file counts as one, since selected text can be let go beside the sheet.
+// begun in a file, or in the text shown when it has no preview, counts as one, since selected text
+// can be let go beside it.
 el("picview").addEventListener("click", ev => {
   const b = ev.target.closest("[data-pic]"), act = b && b.dataset.pic;
   if (act === "close") closePicture();
@@ -196,11 +197,11 @@ el("picview").addEventListener("click", ev => {
     revealPath(path);
   } else if (ev.target.matches(".picstage img")) {
     if (!PICTURE.dragged) zoomPicture({ x: ev.offsetX / ev.target.offsetWidth, y: ev.offsetY / ev.target.offsetHeight });
-  } else if (!PICTURE.dragged && !ev.target.closest(".picfile, .picdock, .pictools")) closePicture();
+  } else if (!PICTURE.dragged && !ev.target.closest(".picfile, .picnone, .picdock, .pictools")) closePicture();
 });
 
 el("picview").addEventListener("pointerdown", ev => {
-  PICTURE.dragged = !!ev.target.closest(".picfile");
+  PICTURE.dragged = !!ev.target.closest(".picfile, .picnone");
   const stage = ev.target.closest(".picstage.zoomed");
   if (stage && ev.pointerType === "mouse" && ev.target.tagName === "IMG") PICTURE.drag = { stage, x: ev.clientX, y: ev.clientY, left: stage.scrollLeft, top: stage.scrollTop };
 });
