@@ -117,7 +117,7 @@ python3 ~/pullman host
 
 Drag tabs to reorder repositories. Each tab keeps your place, even if you leave a diff open while you answer a question elsewhere. Switch **Needs you** between the current repository and all repositories, or choose a destination repo when creating a new task.
 
-The host [shares settings](docs/configuration.md#settings-every-repo-shares) such as the default model, editor, and keyboard shortcuts. Each board keeps its own theme, permission prompts, and coordinator settings.
+The host [shares settings](docs/configuration.md#settings-every-repo-shares) such as the default model and effort, editor, and keyboard shortcuts. Each board keeps its own theme, permission prompts, and coordinator settings.
 
 ## Project settings
 

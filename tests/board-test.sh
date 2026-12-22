@@ -2036,14 +2036,23 @@ workflow.set_claude_id('999998', 'main', '$SAVED_CID')"
     PYTHONPATH="$BOARD" python3 -c "from pathlib import Path
 from pullman import agent_driver, state
 state.adopt(Path('$SERVE_STATE'))
-agent_driver.save_meta('$SAVED_NAME', {'conversation': '$SAVED_CID', 'mode': {'permission_mode': 'plan'}, 'model': 'opus', 'model_picked': True})"
+agent_driver.save_meta('$SAVED_NAME', {'conversation': '$SAVED_CID', 'mode': {'permission_mode': 'plan'}, 'model': 'opus', 'model_picked': True, 'effort': 'high', 'effort_picked': True})"
     BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main")
     TERMINAL=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main&cols=80")
     NONE=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=review")
     case "$BODY|$TERMINAL|$NONE" in
-        *'"events":['*'Why does it stall?'*'"state":"exited"'*'"model":"opus","mode":{"permission_mode":"plan"}'*'|{"agent":"claude","text":'*'Why does it stall?'*'|{"error":"there is no saved conversation"}')
-            pass "a saved conversation is served as events, with the model and mode it comes back on, or as terminal text, and one that is not there is refused" ;;
+        *'"events":['*'Why does it stall?'*'"state":"exited"'*'"model":"opus","effort":"high","mode":{"permission_mode":"plan"}'*'|{"agent":"claude","text":'*'Why does it stall?'*'|{"error":"there is no saved conversation"}')
+            pass "a saved conversation is served as events, with the model, effort and mode it comes back on, or as terminal text, and one that is not there is refused" ;;
         *) fail "the saved conversation came back wrong (got: $BODY | $TERMINAL | $NONE)" ;;
+    esac
+    PYTHONPATH="$BOARD" python3 -c "from pathlib import Path
+from pullman import agent_driver, state
+state.adopt(Path('$SERVE_STATE'))
+agent_driver.save_meta('$SAVED_NAME', {**agent_driver.load_meta('$SAVED_NAME'), 'effort': None})"
+    BODY=$(body -H "X-Board-Token: $TOKEN" "$URL/api/saved?pr=999998&kind=main")
+    case "$BODY" in
+        *'"effort":null'*) pass "a saved conversation put back to the agent's own effort names no level" ;;
+        *) fail "the agent's own effort came back wrong (got: $BODY)" ;;
     esac
 
     HIST=$(body -H "X-Board-Token: $TOKEN" "$URL/api/history?n=20")
@@ -2974,7 +2983,7 @@ print('cap', len(todos.recently_removed()) <= todos.RECOVERABLE)
 echo "== the new prompt dialog's model is a one-prompt override =="
 # A model picked for one prompt is never remembered for later ones.
 ! grep -q 'board.workmodel' "$PAGE" && ! grep -q 'WORK_MODEL' "$PAGE" &&
-    grep -q 'if (el("todo-model")) el("todo-model").value = "";' "$PAGE" \
+    grep -q '^    setComposePicks();' "$PAGE" \
     && pass "a new prompt opens on the board default and nothing stores the pick" \
     || fail "the new prompt dialog still remembers its model"
 
@@ -3075,6 +3084,41 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
     { id: "c", plain: false, prompt: "do it" }, { id: "d", plain: true, prompt: "/pr\nsplit lines" }];
   for (const id of ["a", "b", "c", "d"]) { await todoAction("edit", id); console.log("edit", id, cmd(), JSON.stringify(box.value)); }
   await todoAction("close");
+  const picks = async (model, effort) => {
+    for (const [id, value] of [["todo-model", model], ["todo-effort", effort]]) {
+      if (value === undefined) continue;
+      el(id).value = value; el(id).dispatchEvent({ type: "change" });
+    }
+    return `${el("todo-effort-chip").hidden ? "hidden" : el("todo-effort").innerHTML.replace(/<[^>]*>/g, " ").trim().replace(/ {2,}/g, ", ")} = ${el("todo-effort").value || "none"}`;
+  };
+  Object.assign(STATE.settings, { effort: "high", efforts: { "": ["low", "high"], opus: ["low", "high", "xhigh"], codex: ["low", "ultra"] } });
+  await todoAction("open");
+  console.log("levels", await picks(), "|", await picks("codex"), "|", await picks("opus", "xhigh"));
+  // Reads the markup back as a browser does, which spells out an empty attribute.
+  const list = el("todo-effort");
+  let html = list.innerHTML, sets = 0;
+  Object.defineProperty(list, "innerHTML", { get: () => html.replace(/ selected(?!=)/g, ' selected=""'), set: v => { html = v; sets++; } });
+  renderComposeEffort(); renderComposeEffort();
+  console.log("redrawn", sets, html.includes("selected"), list.value);
+  const before = toasts.length;
+  console.log("dropped", await picks("codex"), toasts.slice(before).join());
+  await picks("codex", "ultra"); await save("x");
+  console.log("sent", posted[0].model, posted[0].effort);
+  STATE.todos = [{ id: "a", plain: false, prompt: "x", model: "opus", effort: "low" }];
+  await todoAction("edit", "a");
+  console.log("edited", await picks());
+  await todoAction("close"); await todoAction("open");
+  console.log("reopened", await picks());
+  STATE.settings.efforts = {}; renderModels();
+  console.log("unknown", await picks());
+  await todoAction("edit", "a"); await save("y");
+  console.log("kept", posted[0].model, posted[0].effort);
+  await todoAction("edit", "a"); toasts.length = 0;
+  console.log("moved", await picks("codex"), toasts.length);
+  await save("y");
+  console.log("moved card", posted[0].model, posted[0].effort);
+  await todoAction("edit", "a"); await picks(undefined, ""); await save("y");
+  console.log("cleared", posted[0].model, posted[0].effort);
   STATE.project.work_prefix = null;
   await todoAction("open");
   console.log("no prefix", cmd(), el("todo-cmd-add").hidden, await save("ship it"));
@@ -3089,6 +3133,19 @@ JS
     expect 'opens /pr true shut' "a new prompt opens typed after the work prefix, with the command list shut"
     expect 'default Board default · Opus true' "the board default names the model it stands for, beside its agent's logo"
     expect 'default Board default' "and only Board default when the board sets no model"
+    expect 'levels Default · High, Low, High = none | Default effort, Low, Ultra = none | Default · High, Low, High, Extra high = xhigh' \
+        "the effort list holds the levels of the model picked, and names the board's default where the model takes it"
+    expect 'redrawn 0 false xhigh' "drawing the same effort list again leaves its options alone"
+    expect 'dropped Default effort, Low, Ultra = none Codex default has no Extra high effort, so the level is back on the default' \
+        "a model without the level picked puts it back to the default and says so"
+    expect 'sent codex ultra' "a card is saved with its model and effort"
+    expect 'edited Default · High, Low, High, Extra high = low' "editing a card opens on its own level"
+    expect 'reopened Default · High, Low, High = none' "and the next new prompt starts on the default again"
+    expect 'unknown hidden = none' "a model with no known levels offers none"
+    expect 'kept opus low' "an edit then keeps the card's own level"
+    expect 'moved Default effort, Low = low 0' "and a switch to another model that is not listed keeps the level in sight and says nothing"
+    expect 'moved card codex low' "and saves it"
+    expect 'cleared opus null' "unless the level is cleared"
     grep -qF '#todo-model-logo { display: contents; }' "$PKG/web/board.css" \
         && pass "and the chip centres that logo itself, not a line of text around it" \
         || fail "the model chip's logo sits in a box of its own, which puts it above the chip's middle"
@@ -5289,7 +5346,7 @@ expect_bar "names acme/acme-web⌘1 upstream/cursors⌘2 acme/rocket⌘3 lumen-l
 expect_bar "reserved acme-web cursors rocket rocket" "every tab reserves the bold width of just the repo name"
 expect_bar "keyed acme-web acme-web cursors - view=" "the tabs' keys pick them while the prompt is open, a stopped repo's does nothing, and no view changes under it"
 expect_bar "cursors nord true /create true" "with its own accent and command"
-expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null}' \
+expect_bar 'posted /b/cursors/api/todo {"action":"add","prompt":"decode faster","start":true,"plain":false,"category":null,"model":null,"effort":null}' \
     "and the card goes to that repo's board"
 expect_bar "toast cursors: Saved" "saying which repo it went to"
 KEPT="[acme-web] cursors rocket rocket-lumen umber false /review opus c1 fix the cart |"

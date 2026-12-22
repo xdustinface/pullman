@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import math
 import os
 import re
 import shutil
@@ -27,6 +28,8 @@ NEON = ANTIGRAVITY_PREFIX + "neon"
 
 # A Codex model as its catalog names it. Matched in full because it reaches `bash -lc`.
 CODEX_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+# A model the user's own Codex config names, such as another provider's `openai/gpt-oss-120b`.
+CONFIG_MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}")
 CODEX_ID_RE = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 # A skill's name and nothing else, so a path such as `/var/log/run.log` is none.
 SKILL_CALL_RE = re.compile(r"[/$][^\W_][\w:-]*(?!\S)")
@@ -62,7 +65,7 @@ CODEX_HOME = _own_codex_home()
 
 _COMMANDS = {CLAUDE: "claude", CODEX: "codex", ANTIGRAVITY: "agy"}
 
-# `installed` and `codex_models` run on every snapshot, and neither answer changes often.
+# `installed` and `_catalog` run on every snapshot, and neither answer changes often.
 CACHE_SECONDS = 60.0
 _CACHE: dict[str, tuple[float, object]] = {}
 
@@ -151,16 +154,61 @@ def codex_label(slug: str, display: str) -> str:
 
 
 def codex_models() -> list[tuple[str, str]]:
-    """Returns the Codex models its catalog lists, as model values and labels.
+    """Returns the Codex models its catalog lists, as model values and labels."""
+    return [
+        (CODEX_PREFIX + m["slug"], codex_label(m["slug"], str(m.get("display_name") or "")))
+        for m in _catalog()
+    ]
+
+
+def codex_default_model() -> str | None:
+    """Returns the name of the model Codex starts a thread on by itself, or None when unknown.
+
+    The user's own pick in Codex's config, else the first model of `_catalog`.
+    """
+    own = _codex_config().get("model")
+    if own:
+        return own if isinstance(own, str) and CONFIG_MODEL_RE.fullmatch(own) else None
+    return next((model["slug"] for model in _catalog()), None)
+
+
+def codex_default_effort() -> object:
+    """Returns the effort level Codex's own config names, unchecked, or None without one."""
+    return _codex_config().get("model_reasoning_effort")
+
+
+def codex_efforts() -> dict[str, list]:
+    """Returns the effort levels the catalog lists, by model value.
+
+    `codex` holds those of Codex's default model, and is missing when the catalog does not list
+    that model.
+    """
+    return _cached("codex_efforts", _read_codex_efforts)
+
+
+def _read_codex_efforts() -> dict[str, list]:
+    found = {}
+    for model in _catalog():
+        listed = model.get("supported_reasoning_levels")
+        listed = listed if isinstance(listed, list) else []
+        found[CODEX_PREFIX + model["slug"]] = [
+            level.get("effort") for level in listed if isinstance(level, dict)
+        ]
+    own = f"{CODEX_PREFIX}{codex_default_model()}"
+    return {CODEX: found[own], **found} if own in found else found
+
+
+def _catalog() -> list[dict]:
+    """Returns the catalog entries of the models Codex offers.
 
     Read from Codex's own cache of the catalog, so the list follows Codex without a board
     release. An unreadable cache offers only Codex's default. A cache a newer Codex wrote
     offers only the models the launched CLI ships.
     """
-    return _cached("codex_models", _read_codex_models)
+    return _cached("codex_catalog", _read_catalog)
 
 
-def _read_codex_models() -> list[tuple[str, str]]:
+def _read_catalog() -> list[dict]:
     try:
         catalog = json.loads((CODEX_HOME / "models_cache.json").read_text("utf-8"))
     except (OSError, ValueError):
@@ -185,10 +233,15 @@ def _read_codex_models() -> list[tuple[str, str]]:
         if not isinstance(slug, str) or not CODEX_MODEL_RE.fullmatch(slug):
             continue
         if shipped is None or slug in shipped:
-            found.append(
-                (CODEX_PREFIX + slug, codex_label(slug, str(entry.get("display_name") or "")))
-            )
-    return found
+            found.append(entry)
+    # Codex defaults to the listed model with the lowest priority, whatever the file's order.
+    return sorted(found, key=_priority)
+
+
+def _priority(entry: dict) -> float:
+    """Returns the catalog entry's priority, or infinity when it names no whole number."""
+    priority = entry.get("priority")
+    return priority if isinstance(priority, int) else math.inf
 
 
 def _slugs(text: str) -> frozenset[str] | None:
@@ -265,13 +318,17 @@ def codex_helper(command: str) -> bool:
     return False
 
 
+def _codex_config() -> dict:
+    """Returns the user's own Codex config, or an empty one when it cannot be read."""
+    try:
+        return tomllib.loads((CODEX_HOME / "config.toml").read_text("utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 def _mcp_servers() -> list[dict]:
     """Returns the MCP servers Codex's config starts as a process of their own."""
-    try:
-        config = tomllib.loads((CODEX_HOME / "config.toml").read_text("utf-8"))
-    except (OSError, ValueError):
-        return []
-    servers = config.get("mcp_servers")
+    servers = _codex_config().get("mcp_servers")
     if not isinstance(servers, dict):
         return []
     return [s for s in servers.values() if isinstance(s, dict) and s.get("command")]

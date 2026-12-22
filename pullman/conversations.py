@@ -196,8 +196,14 @@ def entry_model(obj: object) -> str | None:
     return model if isinstance(model, str) and model and model != "<synthetic>" else None
 
 
-def last_model(cid: str | None) -> str | None:
-    """Returns the model the conversation itself last answered with, or None."""
+def entry_effort(obj: dict) -> str | None:
+    """Returns the effort level of the reply or turn `entry_model` names the model of, or None."""
+    effort = (obj.get("payload") or {} if obj.get("type") == "turn_context" else obj).get("effort")
+    return effort if isinstance(effort, str) and effort else None
+
+
+def last_answered(cid: str | None) -> tuple[str | None, str | None]:
+    """Returns the model the conversation itself last answered with and its effort, or Nones."""
     for line in reversed(_tail(cid).splitlines()):
         if '"model"' not in line:
             continue
@@ -208,8 +214,8 @@ def last_model(cid: str | None) -> str | None:
         if isinstance(entry, dict) and not entry.get("isSidechain"):
             model = entry_model(entry)
             if model:
-                return model
-    return None
+                return model, entry_effort(entry)
+    return None, None
 
 
 def context_tokens(cid: str | None) -> int | None:

@@ -28,6 +28,73 @@ function sessionModelName(agent, id) {
   return modelName(id);
 }
 
+/* The effort levels model `id` takes, in its agent's order. An empty id is Claude's default
+   model and `codex` is Codex's. */
+function modelEfforts(id, state = STATE) {
+  return ((state && state.settings && state.settings.efforts) || {})[id || ""] || [];
+}
+
+/* Whether model `id` is listed without the effort `level`. False for a model its agent has not
+   listed, since nothing is known about its levels. */
+function modelLacksEffort(id, level, state = STATE) {
+  const efforts = (state && state.settings && state.settings.efforts) || {};
+  return (id || "") in efforts && !modelEfforts(id, state).includes(level);
+}
+
+function effortLabel(level) {
+  return level === "xhigh" ? "Extra high" : level[0].toUpperCase() + level.slice(1);
+}
+
+/* A model's name with the effort level beside it, when there is one. */
+function withEffort(name, level) {
+  return level ? `${name} · ${effortLabel(level)}` : name;
+}
+
+/* Fills the effort list `id` with `levels`, with `pick` chosen when it is one of them. The first
+   option names `standard`, the default level, where the model takes it. A model without levels
+   hides the list's chip. */
+function drawEffort(id, levels, pick, standard = null) {
+  const sel = el(id), level = levels.includes(pick) ? pick : "";
+  // No option is marked `selected`, since a browser reads that back as `selected=""`. The markup
+  // would never match and each redraw would replace an open list.
+  const wanted = effortOptions(levels, null, levels.includes(standard) ? `Default · ${effortLabel(standard)}` : "Default effort");
+  if (sel.innerHTML !== wanted) sel.innerHTML = wanted;
+  if (sel.value !== level) sel.value = level;
+  el(`${id}-chip`).hidden = !levels.length;
+}
+
+/* Fills the effort list `id` for a session that would start on `model`. A `pick` stays in the list
+   while the model is not listed, so it can be seen and cleared. The board's default level never
+   applies to such a model. */
+function drawStartEffort(id, model, pick, standard, state = STATE) {
+  const levels = modelEfforts(model, state);
+  if (pick && !levels.length && !modelLacksEffort(model, pick, state)) drawEffort(id, [pick], pick);
+  else drawEffort(id, levels, pick, standard);
+}
+
+/* The options of an effort list. The first one, `emptyLabel`, leaves the level to the default. */
+function effortOptions(levels, selected, emptyLabel) {
+  return ["", ...levels].map(level =>
+    `<option value="${esc(level)}"${level === selected ? " selected" : ""}>${esc(level ? effortLabel(level) : emptyLabel)}</option>`).join("");
+}
+
+/* Says that a pick of `level` was dropped, since the model called `name` does not take it. */
+function noEffortText(name, level) {
+  return `${name || "This model"} has no ${effortLabel(level)} effort, so the level is back on the default`;
+}
+
+/* The model sessions start on when nothing else names one, or "" for Claude's own default. */
+function defaultModel(settings) {
+  return settings.model || settings.config_model || "";
+}
+
+/* The model and effort a card asks for, or "" when it leaves both to the board. */
+function cardPick(t) {
+  if (!t.model && !t.effort) return "";
+  const s = (STATE && STATE.settings) || {}, id = t.model || defaultModel(s);
+  return withEffort(id ? modelName(id) : s.default_model_label || "Claude default", t.effort);
+}
+
 // The empty value means the installed agent's default on the board and "the board's default"
 // on a card. It is the first option in both, ahead of each agent's models under its name.
 function modelOptions(selected, emptyLabel, models = boardModels().filter(m => !m.work_only)) {
@@ -120,7 +187,7 @@ function renderModels(editModel = null) {
       wanted += `<option value="${esc(selected)}" selected disabled>${label}</option>`;
     }
     if (cardSel.innerHTML !== wanted) cardSel.innerHTML = wanted;
-    if (TODO_CMD === null && STATE) { TODO_CMD = workPrefixCommand(); renderCompose(); } else renderComposeModel();
+    if (TODO_CMD === null && STATE) { TODO_CMD = workPrefixCommand(); renderCompose(); } else { renderComposeModel(); renderComposeEffort(); }
   }
 }
 
@@ -340,7 +407,7 @@ function renderTrash() {
           ${t.removed_at ? `removed ${ageSpan(t.removed_at)}` : ""}
           ${keeps}
           ${t.plain ? `<span class="mono" title="Saved to run in a plain Claude session.">plain</span>` : ""}
-          ${t.model ? `<span class="mono">${esc(modelName(t.model))}</span>` : ""}
+          ${cardPick(t) ? `<span class="mono">${esc(cardPick(t))}</span>` : ""}
         </div>
       </div>
       <button class="rbtn tiny go" data-todo="unremove" data-id="${esc(t.id)}">Put back</button>
@@ -459,6 +526,10 @@ function modelAgent(id, models = boardModels(), standard = boardSetting("model")
   return id === "antigravity:neon" ? "antigravity" : /^codex(:|$)/.test(id || "") ? "codex" : "claude";
 }
 
+/* The model the sheet's prompt would run on, or "" for Claude's own default. */
+const composeModel = () => (el("todo-model") || { value: "" }).value
+  || defaultModel({ model: composeSetting("model"), config_model: composeSetting("config_model") });
+
 /* The agent the sheet's model runs on. */
 const composeAgent = () => modelAgent((el("todo-model") || { value: "" }).value,
   boardModels(composeState()), composeSetting("model"));
@@ -522,6 +593,17 @@ function renderComposeModel() {
   if (logo.innerHTML !== wanted) logo.innerHTML = wanted;
 }
 
+/* Offers the levels the sheet's model takes, with `pick` chosen unless the model lacks it. */
+function renderComposeEffort(pick = el("todo-effort").value) {
+  drawStartEffort("todo-effort", composeModel(), pick, composeSetting("effort"), composeState());
+}
+
+/* Puts a prompt's own model and effort in the sheet, or the board's defaults for none. */
+function setComposePicks(model, effort) {
+  el("todo-model").value = model || "";
+  renderComposeEffort(effort || "");
+}
+
 /* Moves the command with the prompt's first line as the box scrolls, and cuts off the part
    that has scrolled past the box's top edge. */
 function placeComposeCmd() {
@@ -565,7 +647,7 @@ function pickComposeRepo(name) {
   TODO_CMD = STATE ? workPrefixCommand() : null;
   TODO_SKILLS_ALL = false;
   renderModels();
-  el("todo-model").value = "";
+  setComposePicks();
   el("todo-category").value = "";
   renderCompose();
 }
@@ -578,7 +660,7 @@ function reopenPrompt(kept) {
   // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
   if (COMPOSE_REPO !== kept.repo) return;
   TODO_CMD = kept.cmd;
-  el("todo-model").value = kept.model || "";
+  setComposePicks(kept.model, kept.effort);
   el("todo-category").value = kept.category || "";
   renderCompose();
 }
@@ -606,6 +688,7 @@ function renderCompose() {
   el("todo-prompt").style.textIndent = cmd ? `${(el("todo-cmd").offsetWidth || 0) + 6}px` : "";
   placeComposeCmd();
   renderComposeModel();
+  renderComposeEffort();
   renderComposeSkills();
 }
 
@@ -677,7 +760,11 @@ el("todo-prompt").addEventListener("input", () => {
   TODO_SKILLS_ALL = false;
   renderComposeSkills();
 });
-el("todo-model").addEventListener("change", renderCompose);
+el("todo-model").addEventListener("change", () => {
+  const level = el("todo-effort").value, state = composeState();
+  renderCompose();
+  if (level && modelLacksEffort(composeModel(), level, state)) toast(noEffortText(modelName(composeModel(), boardModels(state)), level));
+});
 // A click anywhere else in the sheet shuts the full list.
 el("compose").addEventListener("click", ev => {
   if (!TODO_SKILLS_ALL || ev.target.closest("#todo-skills, #todo-cmd-name")) return;
@@ -710,7 +797,7 @@ async function todoAction(kind, id, confirmed = null) {
     // Rebuilt here too, for a dialog opened before the first snapshot.
     if (el("todo-category")) el("todo-category").value = "";
     renderModels();
-    if (el("todo-model")) el("todo-model").value = "";
+    setComposePicks();
     renderCompose();
     el("todo-prompt").focus();
     return;
@@ -722,7 +809,7 @@ async function todoAction(kind, id, confirmed = null) {
     el("compose-head").textContent = "Edit task";
     el("todo-save").textContent = "Save";
     renderModels(item.model || "");
-    if (el("todo-model")) el("todo-model").value = item.model || "";
+    setComposePicks(item.model, item.effort);
     [TODO_CMD, el("todo-prompt").value] = composeSplit(item);
     const note = el("compose-note");
     if (note) {
@@ -769,18 +856,19 @@ async function todoAction(kind, id, confirmed = null) {
     const { prompt, plain } = composePrompt(box.value || "");
     if (!prompt) { toast("write the prompt first", null, true); return; }
     const model = (el("todo-model") || { value: "" }).value || null;
+    const effort = el("todo-effort").value || null;
     if (TODO_EDITING) {
-      payload = { action: "edit", id: TODO_EDITING, prompt, plain, model };
+      payload = { action: "edit", id: TODO_EDITING, prompt, plain, model, effort };
     } else {
       payload = { action: "add", prompt, start: kind === "addstart",
         plain, category: (el("todo-category") || { value: "" }).value || null,
         // Empty follows the board's default, resolved at start rather than copied now.
-        model };
+        model, effort };
     }
     // Kept before the reset clears them: Start while editing saves, then starts this card.
     editedId = TODO_EDITING;
     repo = TODO_EDITING ? null : COMPOSE_REPO;
-    if (repo) kept = { repo, text: box.value, cmd: TODO_CMD, model, category: payload.category };
+    if (repo) kept = { repo, text: box.value, cmd: TODO_CMD, model, effort, category: payload.category };
     box.value = "";
     el("compose").hidden = true;
     composeReset();

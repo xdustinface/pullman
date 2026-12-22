@@ -1,7 +1,7 @@
 """The host process of one Claude session: runs its `claude -p` and serves a unix socket.
 
   python3 -m pullman.agenthost --state-dir DIR --session NAME --cwd DIR [--conversation ID]
-      [--model MODEL] [--mode JSON] [--claude JSON] [--timeout SECONDS]
+      [--model MODEL] [--effort LEVEL] [--mode JSON] [--claude JSON] [--timeout SECONDS]
 
 The board starts one host per session and talks to it over `agents/<session>.sock`, so the
 conversation goes on while the board restarts. The host logs every event itself. It prints one
@@ -128,6 +128,7 @@ class Host:
             "state": session.state(),
             "cwd": str(session.cwd),
             "model": session.model,
+            "effort": session.effort,
             "mode": session.mode,
             "seq": session.log.seq,
             "pid": os.getpid(),
@@ -218,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cwd", required=True)
     parser.add_argument("--conversation")
     parser.add_argument("--model")
+    parser.add_argument("--effort")
     parser.add_argument("--mode", type=json.loads)
     parser.add_argument("--claude", type=json.loads, default=list(CLAUDE_ARGV))
     parser.add_argument("--timeout", type=float, default=REQUEST_TIMEOUT)
@@ -232,7 +234,9 @@ def main(argv: list[str] | None = None) -> int:
             raise AgentError(f"a Claude host already runs for {args.session}")
         session = ClaudeSession(args.session, claude=args.claude, timeout=args.timeout)
         host = Host(session, path)
-        conversation = session.open(Path(args.cwd), args.conversation, args.model, args.mode)
+        conversation = session.open(
+            Path(args.cwd), args.conversation, args.model, args.mode, args.effort
+        )
         host.listen()
     except (AgentError, OSError) as exc:
         print(f"error: {exc}", flush=True)

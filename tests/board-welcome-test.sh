@@ -141,9 +141,10 @@ served() {
     return 1
 }
 # start <folder> [argument...]: runs pullman there from a terminal
+# Appends, since an earlier board still writes here and would leave null bytes in an emptied log.
 start() {
     : >"$BOARD_LOG"
-    (cd "$1" && shift && exec python3 "$T/in-terminal.py" python3 "$BOARD" "$@" --no-open --port 0 2>"$BOARD_LOG") &
+    (cd "$1" && shift && exec python3 "$T/in-terminal.py" python3 "$BOARD" "$@" --no-open --port 0 2>>"$BOARD_LOG") &
     BOARD_PID=$!
     served "$BOARD_LOG" && return 0
     fail "nothing served: $(cat "$BOARD_LOG")"

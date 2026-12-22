@@ -13,6 +13,7 @@ from .. import (
     attention,
     backends,
     backlog,
+    efforts,
     sessions,
     settings,
     todos,
@@ -24,6 +25,7 @@ from . import categories, titles
 from .claude import (
     CLAUDE_BOOT_TIMEOUT,
     _brief,
+    _chosen_model,
     _claude_command,
     _launch_command,
     launch_driver,
@@ -56,6 +58,16 @@ def _refuse_long_prompt(prompt: str) -> None:
         )
 
 
+def _picks(payload: dict) -> dict[str, str | None]:
+    """Returns the model and effort a card asks for. One the board cannot launch is dropped.
+
+    A level stays while its model is not listed. The launch checks it again.
+    """
+    model = settings.work_model(payload.get("model"))
+    effort = efforts.kept(payload.get("effort"), model or _chosen_model(None))
+    return {"model": model, "effort": effort}
+
+
 def todo_action(
     repo_root: Path, payload: dict, prefix: str | None = None, drivers=None
 ) -> tuple[ActionResult, str | None]:
@@ -73,7 +85,7 @@ def todo_action(
         item = todos.add(
             prompt,
             plain=bool(payload.get("plain")),
-            model=settings.work_model(payload.get("model")),
+            **_picks(payload),
             issues=payload.get("issues"),
             auto_title=payload.get("title"),
             category=_category(payload),
@@ -96,7 +108,7 @@ def todo_action(
             str(payload.get("id", "")),
             prompt,
             plain=bool(payload.get("plain")),
-            model=settings.work_model(payload.get("model")),
+            **_picks(payload),
         )
         if item is None:
             raise ActionError("no saved prompt with that id")
@@ -240,6 +252,7 @@ def _todo_start(
     # Without `fresh`, a launch always resumes a recorded Antigravity conversation.
     held = workflow.claude_id(item["id"], "work")
     fresh = not resuming and agents.of_conversation(held) == agents.ANTIGRAVITY
+    picks = {"model": item.get("model"), "effort": item.get("effort")}
     try:
         if google and drivers is None:
             raise ActionError("Google Antigravity requires Agent view", 409)
@@ -249,8 +262,7 @@ def _todo_start(
         if opens_in_driver(name, False, engine, drivers, require_driver=google):
             started = drivers.running(name) is None
             if started:
-                model = item.get("model")
-                launch = plan_launch(item["id"], "work", home, fresh, model=model, prompt=prompt)
+                launch = plan_launch(item["id"], "work", home, fresh, prompt=prompt, **picks)
                 launch_driver(drivers, keep_settings(launch, drivers) if resuming else launch)
         elif google:
             # A terminal still runs under this name, with the agent the card had before.
@@ -259,7 +271,7 @@ def _todo_start(
         else:
             refuse_without_terminals(engine)
             work_command, work_home, record = _launch_command(
-                item["id"], "work", home, fresh=fresh, model=item.get("model"), prompt=prompt
+                item["id"], "work", home, fresh=fresh, prompt=prompt, **picks
             )
             name, started = engine.ensure(item["id"], work_home, work_command, "work")
             if started:

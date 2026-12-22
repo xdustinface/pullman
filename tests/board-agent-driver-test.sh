@@ -23,7 +23,7 @@ $script" 2>&1)
 # Every probe shares one state directory, so a later probe is a board restarted on it.
 HARNESS='
 import contextlib, io, json, os, pathlib, subprocess, sys, time
-from pullman import agent_driver, agents, codex_driver, state
+from pullman import agent_driver, agents, claude_driver, codex_driver, efforts, state
 from pullman.agent_driver import AgentError, DECISIONS
 from pullman.claude_driver import ClaudeDriver
 from pullman.codex_driver import CodexDriver
@@ -168,8 +168,9 @@ for command in (
     {"command": "steer", "text": "faster"}, {"command": "unqueue", "item": "m1"},
     {"command": "approve", "request": "0", "decision": "accept_session", "answers": {"q": "yes"}},
     {"command": "open", "cwd": "/work/rocket", "conversation": "codex:x"},
+    {"command": "open", "cwd": "/work/rocket", "conversation": "codex:x", "effort": ""},
     {"command": "history", "after": 4},
-    {"command": "set_model", "model": "codex"},
+    {"command": "set_model", "model": "codex"}, {"command": "set_effort", "effort": "high"}, {"command": "set_effort"},
     {"command": "set_mode", "mode": {"sandbox": "read-only"}},
     {"command": "interrupt"}, {"command": "background"}, {"command": "stop_workflow", "item": "toolu_1"},
     {"command": "stop_task", "item": "toolu_2"}, {"command": "detach"}, {"command": "stop"},
@@ -177,7 +178,9 @@ for command in (
     agent_driver.dispatch(stub, command)
 want = [
     ("send", "fix it", "check"), ("steer", "faster"), ("unqueue", "m1"), ("approve", "0", "accept_session", {"q": "yes"}),
-    ("open", pathlib.Path("/work/rocket"), "codex:x", None, None), ("history", 4), ("set_model", "codex"),
+    ("open", pathlib.Path("/work/rocket"), "codex:x", None, None, None),
+    ("open", pathlib.Path("/work/rocket"), "codex:x", None, None, ""), ("history", 4), ("set_model", "codex"),
+    ("set_effort", "high"), ("set_effort", None),
     ("set_mode", {"sandbox": "read-only"}), ("interrupt",), ("background",), ("stop_workflow", "toolu_1"), ("stop_task", "toolu_2"),
     ("detach",), ("stop",),
 ]
@@ -220,7 +223,7 @@ section "the Codex driver against a fake app-server"
 
 probe "a turn through the shared daemon reports its events, an approval and the usage" '
 driver = CodexDriver("rocket-pr-7", **argvs("turn"))
-cid = driver.open(pathlib.Path("/work/rocket"), model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"})
+cid = driver.open(pathlib.Path("/work/rocket"), model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"}, effort="high")
 if cid != "codex:" + TH or driver.transport != "proxy":
     raise SystemExit("opened " + cid + " over " + str(driver.transport))
 driver.send("7", skill="check")
@@ -258,9 +261,9 @@ if [e["status"] for e in of(driver, "turn.end")] != ["completed"] or driver.turn
 if [e["seq"] for e in driver.history()] != list(range(1, len(driver.history()) + 1)):
     raise SystemExit("the log is not numbered in order")
 start_params, turn_params = request("thread/start")["params"], request("turn/start")["params"]
-if start_params != {"cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": UNLOADS}:
+if start_params != {"cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
     raise SystemExit("thread/start " + repr(start_params))
-if turn_params["input"][0]["text"] != "$check 7" or turn_params["sandboxPolicy"] != {"type": "workspaceWrite"}:
+if turn_params["input"][0]["text"] != "$check 7" or turn_params["effort"] != "high" or turn_params["sandboxPolicy"] != {"type": "workspaceWrite"}:
     raise SystemExit("turn/start " + repr(turn_params))
 if answer(0) != {"id": 0, "result": {"decision": "accept"}} or {"pong": "are you there"} not in sent():
     raise SystemExit("sent " + repr(sent()))
@@ -269,8 +272,64 @@ driver.detach()
 if proc.poll() is None or driver.state() == "exited":
     raise SystemExit("a detach left the proxy running or ended the conversation")
 meta = agent_driver.load_meta("rocket-pr-7")
-if abs(meta.pop("opened_at") - time.time()) > 60 or meta.pop("home", "") != str(ACCOUNT) or meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
+if abs(meta.pop("opened_at") - time.time()) > 60 or meta.pop("home", "") != str(ACCOUNT) or meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "effort": "high", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
     raise SystemExit("meta " + repr(meta))
+print("ok")'
+
+probe "a level cleared on Codex becomes the one its config or else the model starts at, sent like any other" '
+lines = (SCRIPTS / "models.ndjson").read_text().splitlines()
+hello = next(i for i, line in enumerate(lines) if json.loads(line)["msg"].get("method") == "model/list")
+def listed():
+    """Returns the steps that list the models, with two malformed entries ahead of the real ones."""
+    steps = [json.loads(line) for line in lines[hello : hello + 4]]
+    steps[1]["msg"]["result"]["data"][:0] = ["gpt-6-luna", {"model": 6}]
+    return steps
+def script_of(*configs):
+    """Writes a script that answers config/read with each of `configs`. It lists the models after an empty one and at the end."""
+    steps = [json.loads(line) for line in lines[:hello]]
+    for n, config in enumerate(configs):
+        steps += [{"dir": "out", "msg": {"id": 50 + n, "method": "config/read", "params": {}}},
+                  {"dir": "in", "msg": {"id": 50 + n, "result": {"config": config, "origins": {}}}}]
+        steps += [] if config.get("model_reasoning_effort") else listed()
+    steps += listed()
+    path = home / "own-effort.ndjson"
+    path.write_text("\n".join(json.dumps(s) for s in steps) + "\n")
+    return path
+driver = CodexDriver("rocket-ef-1", **argvs(script_of({"model_reasoning_effort": "high"}, {"model": "gpt-6-terra"}, {}, {"model_reasoning_effort": "High"})))
+driver._connect(None)
+for want in ("high", "low", "low"):
+    driver.set_effort("max")
+    driver.set_effort(None)
+    if driver.effort != want or driver._settings(False).get("effort") != want:
+        raise SystemExit("cleared to " + repr(driver.effort) + ", not " + want)
+try:
+    driver.set_effort(None)
+    raise SystemExit("took a level a reattach would refuse: " + repr(driver.effort))
+except AgentError as exc:
+    if "High" not in str(exc) or driver.effort != "low":
+        raise SystemExit("refused with " + str(exc) + " at " + repr(driver.effort))
+found = [model["id"] for model in driver.models()]
+if found != ["codex:gpt-6-luna", "codex:gpt-6-terra"]:
+    raise SystemExit("listed " + repr(found) + " beside malformed entries")
+driver.stop()
+print("ok")'
+
+probe "a thread still opens, at its last level, when the default one cannot be read" '
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+opened = next(i for i, line in enumerate(lines) if json.loads(line)["msg"].get("method") == "thread/resume")
+refusal = [{"dir": "out", "msg": {"id": 50, "method": "config/read", "params": {}}},
+           {"dir": "in", "msg": {"id": 50, "error": {"code": -32600, "message": "bad config"}}}]
+script = home / "no-own-effort.ndjson"
+script.write_text("\n".join([*lines[:opened], *map(json.dumps, refusal), *lines[opened:]]) + "\n")
+left_by_a_board("rocket-ef-2")
+driver = CodexDriver("rocket-ef-2", **argvs(script))
+if driver.open(pathlib.Path("/work/rocket"), "codex:" + TH, effort="") != "codex:" + TH:
+    raise SystemExit("opened " + repr(driver.thread))
+if request("thread/resume")["params"]["config"] != UNLOADS or driver.effort is not None:
+    raise SystemExit("resumed with " + repr(request("thread/resume")))
+if not any("bad config" in e["text"] and "keeps its last one" in e["text"] for e in of(driver, "notice")):
+    raise SystemExit("the kept level went unexplained: " + repr(of(driver, "notice")))
+driver.stop()
 print("ok")'
 
 probe "a handover returns once the shared daemon let go of the conversation, and a plain stop does not wait" '
@@ -349,11 +408,26 @@ if agent_driver.offered_skills() != {"codex": second}:
 driver.stop()
 print("ok")'
 
-probe "a restarted board reattaches, logs what it missed once, and answers every kind of request" '
+probe "a restarted board reattaches with its picks, logs what it missed once, and answers every kind of request" '
+from pullman import sessions
+from pullman.actions import claude as launching, pr_sessions
+sessions.adopt("rocket")
+picked = lambda: [agent_driver.load_meta("rocket-pr-7").get(key) for key in ("model_picked", "effort_picked")]
+def relaunched():
+    """Returns the model and effort a relaunch takes for a conversation whose last turn ran on others."""
+    last = launching.Launch("7", "main", "codex", WORK, "codex:" + TH, True, "codex:gpt-6-terra", "low")
+    launch = pr_sessions.keep_settings(last, None)
+    return launch.model, launch.effort
+if picked() != [None, None] or relaunched() != ("codex:gpt-6-terra", "low"):
+    raise SystemExit("a model and effort nobody switched to count as picked")
+# This is what picking both on the page leaves.
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "model_picked": True, "effort_picked": True})
 seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-7")).seq
 driver = CodexDriver.reattach("rocket-pr-7", **argvs("resume"))
-if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": UNLOADS}:
+if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
     raise SystemExit("resumed with " + repr(request("thread/resume")))
+if picked() != [True, True] or relaunched() != ("codex:gpt-6-luna", "high"):
+    raise SystemExit("a reattach forgot the picks: " + repr((picked(), relaunched())))
 if [m["method"] for m in sent() if m.get("method") == "thread/turns/list"] != ["thread/turns/list"]:
     raise SystemExit("read the history past the last turn the log saw end")
 fresh = driver.history(after=seen)
@@ -371,6 +445,8 @@ if ends != [("0b9e6a52-5e3f-7061-9c4d-7e0f9a8b3c42", "completed", False)]:
     raise SystemExit("logged the missed turn ends as " + repr(ends))
 live_ends = lambda: [e for e in of(driver, "turn.end", seen) if not e.get("backfill")]
 driver.send("Rename the flag to --fast.")
+if picked() != [None, None]:
+    raise SystemExit("a model and effort a turn started with still read as only picked")
 asks = lambda: of(driver, "approval.request", seen)
 wait_for(driver, "the file approval", lambda e: e["type"] == "approval.request" and e["seq"] > seen)
 change = asks()[0]
@@ -433,7 +509,12 @@ except AgentError:
 else:
     raise SystemExit("steered a turn that had ended")
 driver.set_model("codex")
+if picked() != [True, None]:
+    raise SystemExit("a picked model was saved as " + repr(picked()))
+driver.set_effort("max")
 driver.set_mode({"sandbox": "read-only"})
+if picked() != [True, True] or relaunched() != ("codex", "max"):
+    raise SystemExit("a relaunch before the next turn takes " + repr(relaunched()))
 meta = agent_driver.load_meta("rocket-pr-7")
 if (meta["model"], meta["mode"], meta["conversation"]) != ("codex", {"sandbox": "read-only"}, "codex:" + TH):
     raise SystemExit("a setting change was not saved: " + repr(meta))
@@ -486,7 +567,15 @@ if models != want or driver.transport != "stdio":
     raise SystemExit("models " + repr(models) + " over " + str(driver.transport))
 if not any("control socket" in e["text"] for e in of(driver, "notice")):
     raise SystemExit("the fallback went unexplained: " + repr(of(driver, "notice")))
-for bad in (lambda: driver.set_model("opus"), lambda: driver.set_mode({"sandbox": "everywhere"}),
+driver.set_effort("ultra")
+agents.CODEX_HOME = home / "listing"
+agents.CODEX_HOME.mkdir()
+(agents.CODEX_HOME / "models_cache.json").write_text(json.dumps({"models": [
+    {"slug": "gpt-6-luna", "visibility": "list", "supported_reasoning_levels": [{"effort": "low"}, {"effort": "high"}]}]}))
+agents.forget()
+driver.set_effort("high")
+for bad in (lambda: driver.set_model("opus"), lambda: driver.set_effort("high; rm"), lambda: driver.set_effort(3), lambda: driver.set_effort("ultra"),
+            lambda: driver.open(pathlib.Path("/work/rocket"), effort="high; rm"), lambda: driver.set_mode({"sandbox": "everywhere"}),
             lambda: driver.set_mode({"permission_mode": "plan"}), lambda: driver.open(pathlib.Path("/work/rocket"), "codex:not-an-id")):
     try:
         bad()
@@ -494,7 +583,7 @@ for bad in (lambda: driver.set_model("opus"), lambda: driver.set_mode({"sandbox"
         continue
     raise SystemExit("accepted a bad setting")
 try:
-    driver.open(pathlib.Path("/work/rocket"), "codex:7f000000-0000-7000-8000-000000000000")
+    driver.open(pathlib.Path("/work/rocket"), "codex:7f000000-0000-7000-8000-000000000000", effort="ultra")
 except AgentError as exc:
     if "no rollout found" not in str(exc):
         raise SystemExit("refused with " + str(exc))
@@ -703,7 +792,7 @@ if user["message"] != {"role": "user", "content": "/check 7"}:
 if answered(ask["request"]) != {"behavior": "allow", "updatedInput": {"command": "touch made.txt", "description": "Create empty file made.txt in current directory"}}:
     raise SystemExit("answered " + repr(answered(ask["request"])))
 meta = agent_driver.load_meta("rocket-cl-1")
-if meta != {"agent": "claude", "conversation": cid, "cwd": str(WORK), "model": "haiku", "mode": {"permission_mode": "default"}}:
+if meta != {"agent": "claude", "conversation": cid, "cwd": str(WORK), "model": "haiku", "effort": None, "mode": {"permission_mode": "default"}}:
     raise SystemExit("meta " + repr(meta))
 # The board goes away with the next prompt still in flight.
 seen = driver.history()[-1]["seq"]
@@ -770,8 +859,25 @@ heard = []
 driver.listener = heard.append
 driver.detach()
 heard.clear()
-driver = ClaudeDriver.reattach("rocket-cl-1", **fake("turn"))
 pid = driver._info["pid"]
+made = []
+class Kept(ClaudeDriver):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        made.append(self)
+meta = agent_driver.load_meta("rocket-cl-1")
+agent_driver.save_meta("rocket-cl-1", {**meta, "effort": "high"})
+try:
+    Kept.reattach("rocket-cl-1", **fake("turn"))
+except AgentError as exc:
+    if "no effort level" not in str(exc) or made[0]._info.get("pid") != pid or made[0]._sock is not None:
+        raise SystemExit("a refused reattach kept its connection: " + repr((str(exc), made[0]._info, made[0]._sock)))
+else:
+    raise SystemExit("reattached at a level the host refuses")
+agent_driver.save_meta("rocket-cl-1", meta)
+driver = ClaudeDriver.reattach("rocket-cl-1", **fake("turn"))
+if driver._info["pid"] != pid:
+    raise SystemExit("a refused reattach ended the host " + repr((pid, driver._info["pid"])))
 driver.stop()
 if driver.state() != "exited" or of(driver, "state")[-1]["state"] != "exited" or not gone("rocket-cl-1", pid):
     raise SystemExit("stop left " + driver.state() + " with the host " + str(pid))
@@ -1018,10 +1124,10 @@ if "interrupt_receipt_v1" not in notices or "elicitation" not in notices:
 driver.stop()
 print("ok")'
 
-probe "set_model and set_mode reach Claude, a steer waits for the running turn and an interrupt ends it" '
+probe "set_model, set_effort and set_mode reach Claude, a steer waits for the running turn and an interrupt ends it" '
 driver = ClaudeDriver("rocket-cl-3", **fake("interrupt"))
 driver.open(WORK)
-for bad in (lambda: driver.set_model("codex"), lambda: driver.set_model("gpt-6-luna"), lambda: driver.set_mode({"sandbox": "read-only"}),
+for bad in (lambda: driver.set_model("codex"), lambda: driver.set_model("gpt-6-luna"), lambda: driver.set_effort("ultra"), lambda: driver.set_mode({"sandbox": "read-only"}),
             lambda: driver.set_mode({"permission_mode": "yolo"}), lambda: driver.steer("no turn runs")):
     try:
         bad()
@@ -1029,19 +1135,21 @@ for bad in (lambda: driver.set_model("codex"), lambda: driver.set_model("gpt-6-l
         continue
     raise SystemExit("accepted a bad setting or a steer with no turn")
 driver.set_model("sonnet")
+driver.set_effort("high")
 driver.set_mode({"permission_mode": "plan"})
 driver.set_mode({"permission_mode": "default"})
-if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
-    raise SystemExit("a model no turn ran on yet is not saved as picked")
+picked = lambda: [agent_driver.load_meta("rocket-cl-3").get(key) for key in ("model_picked", "effort_picked")]
+if picked() != [True, True]:
+    raise SystemExit("a model and effort no turn ran on yet are not saved as picked")
 driver.send("Count slowly from 1 to 200, one number per line.")
 wait_for(driver, "the partial reply", lambda e: e["type"] == "message.delta")
-if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
-    raise SystemExit("a picked model was forgotten before it replied")
+if picked() != [True, True]:
+    raise SystemExit("a picked model or effort was forgotten before it replied")
 driver.steer("Then say queued.")
 driver.interrupt()
 wait_for(driver, "the interrupted turn", lambda e: e["type"] == "turn.end")
-if "model_picked" in agent_driver.load_meta("rocket-cl-3"):
-    raise SystemExit("a model that replied still reads as only picked")
+if picked() != [None, None]:
+    raise SystemExit("a model and effort that replied still read as only picked")
 driver.send("Say ok.")
 end = time.time() + 60
 while len(of(driver, "turn.end")) < 3 and time.time() < end:
@@ -1052,23 +1160,25 @@ if [e["status"] for e in ends] != ["interrupted", "completed", "completed"] or s
 users = [(e["text"], e["turn"]) for e in of(driver, "message") if e["role"] == "user"]
 if users != [("Count slowly from 1 to 200, one number per line.", ends[0]["turn"]), ("Then say queued.", ends[1]["turn"]), ("Say ok.", ends[2]["turn"])]:
     raise SystemExit("the prompts ran as " + repr(users))
-if [c.get("model") for c in controls("set_model")] != ["sonnet"] or [c["mode"] for c in controls("set_permission_mode")] != ["plan", "default"] or len(controls("interrupt")) != 1:
+if [c.get("model") for c in controls("set_model")] != ["sonnet"] or [c["settings"] for c in controls("apply_flag_settings")] != [{"effortLevel": "high"}] or [c["mode"] for c in controls("set_permission_mode")] != ["plan", "default"] or len(controls("interrupt")) != 1:
     raise SystemExit("sent " + repr(sent()))
 costs = [e["cost_usd"] for e in of(driver, "usage") if "cost_usd" in e]
 if costs != [0.0303625, 0.095292, 0.0038532]:
     raise SystemExit("cost per turn " + repr(costs))
 meta = agent_driver.load_meta("rocket-cl-3")
-if (meta["model"], meta["mode"]) != ("sonnet", {"permission_mode": "default"}):
+if (meta["model"], meta["effort"], meta["mode"]) != ("sonnet", "high", {"permission_mode": "default"}):
     raise SystemExit("meta " + repr(meta))
 driver.stop(True)
 transcript(meta["conversation"])
-agent_driver.save_meta("rocket-cl-3", {**meta, "model_picked": True})
+agent_driver.save_meta("rocket-cl-3", {**meta, "model_picked": True, "effort_picked": True})
 driver = ClaudeDriver("rocket-cl-3", **fake("limit"))
-driver.open(WORK, conversation=meta["conversation"], model="sonnet")
+driver.open(WORK, conversation=meta["conversation"], model="sonnet", effort="high")
+if flag(argv(), "--effort") != "high":
+    raise SystemExit("opened with " + repr(argv()))
 driver.send("What word did I ask you to say last time? One word.")
 wait_for(driver, "the turn the limit ended", lambda e: e["type"] == "turn.end" and e["status"] == "failed")
-if agent_driver.load_meta("rocket-cl-3").get("model_picked") is not True:
-    raise SystemExit("a picked model was forgotten by a turn it never replied in")
+if picked() != [True, True]:
+    raise SystemExit("a picked model or effort was forgotten by a turn it never replied in")
 driver.stop()
 print("ok")'
 
@@ -1211,14 +1321,15 @@ assert [m["label"] for m in models] == ["Haiku 4.5", "Sonnet", "Opus 5"], models
 print("ok")'
 
 probe "a resume passes --resume, the models come from Claude, and a Claude that dies reads as exited" '
+LEVELS = ["low", "medium", "high", "xhigh", "max"]
 transcript(SID)
 driver = ClaudeDriver("rocket-cl-4", **fake("resume", "--then-die", "API Error: the connection broke"))
 if driver.open(WORK, conversation=SID) != SID or flag(argv(), "--resume") != SID or "--session-id" in argv():
     raise SystemExit("resumed with " + repr(argv()))
 want = [
-    {"id": "opus", "label": "Opus 5.5", "default": True}, {"id": "fable", "label": "Fable 5.2", "default": False},
-    {"id": "sonnet", "label": "Sonnet 5.5", "default": False}, {"id": "haiku", "label": "Haiku 5.5", "default": False},
-    {"id": "claude-opus-4-8", "label": "Opus 4.8", "default": False},
+    {"id": "opus", "label": "Opus 5.5", "default": True, "efforts": LEVELS}, {"id": "fable", "label": "Fable 5.2", "default": False, "efforts": LEVELS},
+    {"id": "sonnet", "label": "Sonnet 5.5", "default": False, "efforts": LEVELS}, {"id": "haiku", "label": "Haiku 5.5", "default": False, "efforts": LEVELS},
+    {"id": "claude-opus-4-8", "label": "Opus 4.8", "default": False, "efforts": []},
 ]
 if driver.models() != want:
     raise SystemExit("models " + repr(driver.models()))
@@ -1234,6 +1345,9 @@ if not gone("rocket-cl-4", pid) or settled(driver, "exited") != "exited":
 idle = ClaudeDriver("rocket-cl-9", **fake("resume"))
 if idle.models() != want or "--no-session-persistence" not in argv() or "--session-id" in argv() or agent_driver.socket_path("rocket-cl-9").exists():
     raise SystemExit("listed the models with " + repr(argv()))
+named = claude_driver.list_efforts(idle.claude)
+if [named.get(name) for name in ("", "opus", "claude-opus-5-5", "claude-opus-4-8", "gpt-6-luna")] != [LEVELS, LEVELS, LEVELS, [], None]:
+    raise SystemExit("the levels read " + repr(named))
 print("ok")'
 
 probe "a resume logs the turns of the transcript the log lacks, once, as backfill before the live turn" '
@@ -1352,11 +1466,13 @@ else:
 if agent_driver.socket_path("rocket-cl-5").exists() or agent_driver.load_meta("rocket-cl-5") or driver.state() != "exited":
     raise SystemExit("a refused open left a host behind")
 for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.open(WORK, model="codex"),
-            lambda: driver.open(WORK, mode={"approval_policy": "never"}), lambda: driver.send("hi")):
+            lambda: driver.open(WORK, effort="high; rm"), lambda: driver.open(WORK, mode={"approval_policy": "never"}), lambda: driver.send("hi")):
     try:
         bad()
-    except AgentError:
-        continue
+    except AgentError as exc:
+        # The fake refuses every start, so its own words mean a bad setting reached it.
+        if "No conversation found" not in str(exc):
+            continue
     raise SystemExit("accepted a bad open")
 print("ok")'
 
@@ -1416,7 +1532,7 @@ if [e.get("messages") for e in events] != [None, [{"item": None, "text": "first 
     raise SystemExit("the prompt of a held start was logged as " + repr(events))
 if pending.state() != "starting" or board.running("rocket-pr-31") is not pending or logged != "starting":
     raise SystemExit("a held start read " + pending.state() + " and logged " + repr(logged))
-if board.describe("rocket-pr-31") != {"view": "agent", "agent": "claude", "model": None, "mode": {}}:
+if board.describe("rocket-pr-31") != {"view": "agent", "agent": "claude", "model": None, "effort": None, "mode": {}}:
     raise SystemExit("a held start was described as " + repr(board.describe("rocket-pr-31")))
 if [s.name for s in board.live()] != ["rocket-pr-31"] or board.launched("rocket-pr-31") != WORK:
     raise SystemExit("a held start was left out of the live sessions")
@@ -2118,7 +2234,7 @@ commands = [
     {"command": "send", "text": "go", "skill": "check"}, {"command": "steer", "text": "faster"}, {"command": "unqueue", "item": "m1"}, {"command": "interrupt"}, {"command": "background"},
     {"command": "stop_workflow", "item": "toolu_1"}, {"command": "stop_task", "item": "toolu_2"},
     {"command": "approve", "request": "r1", "decision": "decline"}, {"command": "set_model", "model": "codex"},
-    {"command": "set_mode", "mode": {"sandbox": "read-only"}}, {"command": "stop"},
+    {"command": "set_effort", "effort": "high"}, {"command": "set_mode", "mode": {"sandbox": "read-only"}}, {"command": "stop"},
 ]
 for command in commands:
     status, answer = post({"session": "rocket-pr-3", **command})
@@ -2180,7 +2296,7 @@ backends.ZmxBackend.live = lambda self: [sessions.Session(name=name, pr="5", kin
 polled = workflow_poll.poll(httpd)
 if polled["workflow"].get("5", {}).get("review") != "running":
     raise SystemExit("an older turn or a user message gave a verdict: " + repr(polled["workflow"].get("5")))
-if polled["agent_sessions"] != {name: {"view": "agent", "agent": "claude", "model": "haiku", "mode": {}}}:
+if polled["agent_sessions"] != {name: {"view": "agent", "agent": "claude", "model": "haiku", "effort": None, "mode": {}}}:
     raise SystemExit("the page is told " + repr(polled["agent_sessions"]))
 if polled["pr_sessions"] != {"5": ["review"]}:
     raise SystemExit("the live sessions by pull request are " + repr(polled["pr_sessions"]))
@@ -2341,8 +2457,9 @@ working.backends.current = lambda: engine
 toolbox = config.ActionsConfig(config.ACTION_PRESETS["claude-toolbox"])
 pulls = [{"number": 7, "branch": "feat/x", "base": "dev", "state": "OPEN"}]
 settings.set_session_view("agent")
-# Settings are kept in the state directory, so a model an earlier probe chose is dropped.
+# Settings are kept in the state directory, so a model or effort an earlier probe chose is dropped.
 settings.set_model(None)
+settings.set_effort(None)
 
 def press(action, force=False, board=None, cwd=WORK):
     payload = {"pr": "7", "action": action, "force": force}
@@ -2614,7 +2731,8 @@ if len(started()) != before + 1:
     raise SystemExit("a session already in the agent view was started again")
 host = back.host_pid()
 # The fake Claude takes no such switch, so this is what picking both on the page leaves.
-agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "mode": {"permission_mode": "plan"}, "model": "claude-haiku-5-5", "model_picked": True})
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "mode": {"permission_mode": "plan"}, "model": "claude-haiku-5-5", "model_picked": True, "effort": "max", "effort_picked": True})
+efforts.remember_claude([], {"claude-haiku-5-5": ["low", "max"]})
 settings.set_prompts("on")
 pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
 back = board.running("rocket-pr-7")
@@ -2622,8 +2740,8 @@ if len(started()) != before + 2 or back is None or back.host_pid() in (None, hos
     raise SystemExit("the restart left " + repr((host, back and back.host_pid(), back and back.conversation)))
 if flag(started()[-1]["argv"], "--resume") != cid or term.order[-1][0] != "ended":
     raise SystemExit("the restart resumed " + repr(started()[-1]["argv"]))
-if flag(started()[-1]["argv"], "--permission-mode") != "plan" or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5":
-    raise SystemExit("the restart dropped the picked mode or model: " + repr(started()[-1]["argv"]))
+if flag(started()[-1]["argv"], "--permission-mode") != "plan" or flag(started()[-1]["argv"], "--model") != "claude-haiku-5-5" or flag(started()[-1]["argv"], "--effort") != "max":
+    raise SystemExit("the restart dropped the picked mode, model or effort: " + repr(started()[-1]["argv"]))
 allow = "--allow-dangerously-skip-permissions"
 if allow not in started()[-1]["argv"]:
     raise SystemExit("with prompts on, the restart cannot switch to never asking: " + repr(started()[-1]["argv"]))
@@ -2634,6 +2752,13 @@ if len(started()) != before + 3 or flag(started()[-1]["argv"], "--model") != "cl
     raise SystemExit("a second restart before any turn dropped the picked model: " + repr(started()[-1]["argv"]))
 if flag(started()[-1]["argv"], "--permission-mode") != "plan" or allow not in started()[-1]["argv"]:
     raise SystemExit("with prompts off, the restart cannot go back to never asking: " + repr(started()[-1]["argv"]))
+# This is what picking the default effort on the page leaves. The board default must not replace it.
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "effort": None, "effort_picked": True})
+settings.set_effort("low")
+pr_sessions.switch_view(WORK, "rocket-pr-7", "agent", term, board, restart=True)
+back = board.running("rocket-pr-7")
+if back.conversation != cid or len(started()) != before + 4 or "--effort" in started()[-1]["argv"]:
+    raise SystemExit("the restart replaced the picked default effort: " + repr(started()[-1]["argv"]))
 for name, view in (("rocket-pr-9", "agent"), ("rocket-coordinator", "agent"), ("rocket-trunk-red-lead", "agent"), ("rocket-pr-7", "tui")):
     try:
         pr_sessions.switch_view(WORK, name, view, term, board)
@@ -2648,6 +2773,8 @@ if [step[0] for step in term.order] != ["ended", "started"]:
     raise SystemExit("the move left the old shell in place: " + repr(term.order))
 if f"{allow} --permission-mode plan " not in term.lines[-1] or "bypassPermissions" in term.lines[-1]:
     raise SystemExit("the terminal dropped the picked mode: " + term.lines[-1])
+if "--effort" in term.lines[-1]:
+    raise SystemExit("the terminal replaced the picked default effort: " + term.lines[-1])
 print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
@@ -3168,7 +3295,7 @@ if started() or engine.killed or any(board.get(name) for name in names):
     raise SystemExit("a refused button started or ended something: " + repr((started(), engine.killed)))
 print("ok")'
 
-probe "open starts a session on a first message, with the model and mode picked for it, and can start a new conversation" "$LAUNCH"'
+probe "open starts a session on a first message, with the model, effort and mode picked for it, and can start a new conversation" "$LAUNCH"'
 launching.adopt(config.ClaudeConfig(command=" ".join(fake("skills")["claude"])))
 settings.set_model("haiku")
 settings.set_prompts("off")
@@ -3202,11 +3329,14 @@ refused(400, model="x; rm -rf /")
 refused(400, mode={"permission_mode": "yolo"})
 refused(400, mode={"sandbox": "read-only"})
 refused(400, mode="plan")
+efforts.remember_claude([], {"opus": ["low", "high"], "claude-sonnet-5-5": ["low", "high"], "haiku": []})
+refused(400, effort="higher")
+refused(400, action="rebase", effort="")
 if started() or workflow.claude_id("21", "main"):
     raise SystemExit("a refused start left something behind")
-res = start(board, text="$check the diff ", model="opus", mode={"permission_mode": "plan"})
+res = start(board, text="$check the diff ", model="opus", effort="high", mode={"permission_mode": "plan"})
 argv = started()[0]["argv"]
-if (flag(argv, "--model"), flag(argv, "--permission-mode")) != ("opus", "plan") or said(1) != ["/check the diff"]:
+if (flag(argv, "--model"), flag(argv, "--effort"), flag(argv, "--permission-mode")) != ("opus", "high", "plan") or said(1) != ["/check the diff"]:
     raise SystemExit("started with " + repr(argv) + " and said " + repr(said()))
 first = workflow.claude_id("21", "main")
 ended(1)
@@ -3221,16 +3351,22 @@ board.end("rocket-pr-21")
 cid = workflow.claude_id("21", "main")
 saved = launching._conversation_path(WORK, cid)
 saved.parent.mkdir(parents=True, exist_ok=True)
-saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n" + json.dumps({"type": "assistant", "message": {"id": "m", "model": "claude-sonnet-5-5", "content": []}}) + "\n")
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n" + json.dumps({"type": "assistant", "effort": "low", "message": {"id": "m", "model": "claude-sonnet-5-5", "content": []}}) + "\n")
 refused(409, model="codex:gpt-6-luna")
 start(board, text="go on")
 argv = started()[-1]["argv"]
-if flag(argv, "--resume") != cid or flag(argv, "--model") != "claude-sonnet-5-5" or said(4)[-1] != "go on":
+if flag(argv, "--resume") != cid or flag(argv, "--model") != "claude-sonnet-5-5" or flag(argv, "--effort") != "low" or said(4)[-1] != "go on":
     raise SystemExit("carried on with " + repr(argv) + " and said " + repr(said()))
 board.end("rocket-pr-21")
 start(board, text="faster", model="haiku")
-if flag(started()[-1]["argv"], "--model") != "haiku":
-    raise SystemExit("a picked model did not win over the one it ran on: " + repr(started()[-1]["argv"]))
+if flag(started()[-1]["argv"], "--model") != "haiku" or "--effort" in started()[-1]["argv"]:
+    raise SystemExit("a picked model did not win over the one it ran on, or kept a level it lacks: " + repr(started()[-1]["argv"]))
+board.end("rocket-pr-21")
+settings.set_effort("high")
+start(board, text="think less", model="opus", effort="")
+if "--effort" in started()[-1]["argv"]:
+    raise SystemExit("a level put back to the agent default was kept, or became the board default: " + repr(started()[-1]["argv"]))
+settings.set_effort(None)
 board.end("rocket-pr-21")
 def shown():
     saved = launching.saved_conversation("21", "main", WORK)

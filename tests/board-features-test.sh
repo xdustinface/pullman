@@ -2206,9 +2206,9 @@ console.log("says", card("1").includes("Plan to approve.</b> The plan has <stron
   card("3").includes('<div class="ws">Columns are in.'), /Now:|Running/.test(card("2")), card("4").includes("gate failed</span>, the `lint` gate"));
 console.log("facts", card("2").includes("feat/health-check"), card("3").includes("feat/web-invoice-export"),
   card("6").includes("conversation not found"), html().includes("k tokens"));
-console.log("model", /class="wst">[^]*?class="plogo claude[^]*?<\/svg><\/span><span class="mn">Opus 5\.5<\/span>/.test(card("1")),
-  /class="plogo codex[^]*?<\/svg><\/span><span class="mn">gpt-6-luna</.test(card("2")), card("3").includes("Sonnet 5.5"),
-  card("5").includes(">Opus 5.5</span>"), card("6").includes("plogo"), sessionModelName("claude", "claude-haiku-4-5-20251001"));
+console.log("model", /class="wst">[^]*?class="plogo claude[^]*?<\/svg><\/span><span class="mn">Opus 5\.5 · High<\/span>/.test(card("1")),
+  /class="plogo codex[^]*?<\/svg><\/span><span class="mn">gpt-6-luna · Ultra</.test(card("2")), card("3").includes("Sonnet 5.5 · Medium"),
+  card("5").includes(">Opus 5.5 · Max</span>"), card("6").includes("plogo"), sessionModelName("claude", "claude-haiku-4-5-20251001"));
 console.log("answer", /class="ws ask"><div class="tx">[^]*?data-todo="opensession" data-id="1a2b3c4d5e6f">Review plan</.test(card("1")),
   card("3").includes("ws ask"));
 console.log("act", card("1").includes('data-todo="park"'), card("5").includes('data-todo="start"'), card("5").startsWith('" data-todo="edit"'));
@@ -2364,7 +2364,7 @@ JS
 	expect "says true true false true" "a card says what it asks, what a busy session does, and a failed gate, and an idle one is not called busy"
 	expect "answer true false" "what a session asks sits in a box with the button that answers it"
 	expect "facts true false true false" "it names its branch until a pull request is open, and a lost conversation, and no size until asked to"
-	expect "model true true true true false Haiku 4.5" "a card names the provider and model that last answered, or the model it overrides before that"
+	expect "model true true true true false Haiku 4.5" "a card names the provider, model and effort that last answered, or those it overrides before that"
 	expect "act false true true" "a card has no Park button, and one not started can be started or opens its prompt"
 	expect "prompt true true false" "a card with an automatic title quotes its prompt under it, with a button to show it all, and one named by its prompt does not"
 	expect "repeated false" "nor does one whose prompt only repeats its title"

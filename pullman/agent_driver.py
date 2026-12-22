@@ -24,7 +24,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from . import sessions, todos
+from . import efforts, sessions, todos
 from .providers import UnreadableState, file_stamp, read_state, write_json
 
 STATES = ("starting", "working", "waiting_approval", "waiting_input", "idle", "exited", "error")
@@ -64,6 +64,7 @@ COMMANDS = (
     "stop_task",
     "approve",
     "set_model",
+    "set_effort",
     "set_mode",
     "open",
     "detach",
@@ -82,6 +83,7 @@ PAGE_COMMANDS = (
     "stop_task",
     "approve",
     "set_model",
+    "set_effort",
     "set_mode",
     "stop",
 )
@@ -116,8 +118,13 @@ class AgentDriver(Protocol):
         conversation: str | None = None,
         model: str | None = None,
         mode: dict | None = None,
+        effort: str | None = None,
     ) -> str:
-        """Starts a conversation in `cwd`, or resumes `conversation`, and returns its id."""
+        """Starts a conversation in `cwd`, or resumes `conversation`, and returns its id.
+
+        A resumed conversation keeps its effort level for None. An empty one asks for the
+        agent's own.
+        """
 
     def send(self, text: str, skill: str | None = None) -> None:
         """Starts a turn on `text`, called as `skill` when one is named."""
@@ -154,10 +161,13 @@ class AgentDriver(Protocol):
 
     def set_model(self, model: str | None) -> None: ...
 
+    def set_effort(self, effort: str | None) -> None:
+        """Picks the effort level for the next turn, or the agent's own for None."""
+
     def set_mode(self, mode: dict) -> None: ...
 
     def models(self) -> list[dict]:
-        """Returns the models this agent offers, as `{id, label, default}`."""
+        """Returns the models this agent offers, as `{id, label, default, efforts}`."""
 
     def detach(self) -> None:
         """Stops listening and leaves the conversation where it is, to reattach to later."""
@@ -207,6 +217,8 @@ def dispatch(driver: AgentDriver, command: dict) -> object:
         return driver.approve(arg("request"), decision, command.get("answers"))
     if name == "set_model":
         return driver.set_model(command.get("model") or None)
+    if name == "set_effort":
+        return driver.set_effort(command.get("effort") or None)
     if name == "set_mode":
         return driver.set_mode(command.get("mode") or {})
     if name == "open":
@@ -215,6 +227,7 @@ def dispatch(driver: AgentDriver, command: dict) -> object:
             command.get("conversation") or None,
             command.get("model") or None,
             command.get("mode") or None,
+            command.get("effort"),
         )
     if name == "history":
         after = command.get("after", 0)
@@ -248,6 +261,12 @@ def checked_session(session: str) -> str:
     if not SESSION_RE.fullmatch(session or ""):
         raise AgentError(f"not a session name: {session!r}")
     return session
+
+
+def check_level(effort: object) -> None:
+    """Raises `AgentError` for an effort level that is not shaped like one."""
+    if not isinstance(effort, str) or not efforts.LEVEL_RE.fullmatch(effort):
+        raise AgentError(f"{effort!r} is not an effort level")
 
 
 def code_stamps() -> dict[str, str]:
@@ -324,7 +343,8 @@ def meta_path(session: str) -> Path:
 
 
 def save_meta(session: str, meta: dict) -> None:
-    """Records what a reattach needs: the agent, its conversation, directory, model and mode."""
+    """Records what a reattach needs: the agent, its conversation, directory, model, effort and
+    mode."""
     path = meta_path(session)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_json(path, meta, pretty=True)

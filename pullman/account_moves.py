@@ -572,19 +572,20 @@ def _last_codex_error(path: Path) -> TurnError | None:
     return None
 
 
-def conversation_model(path: Path) -> str | None:
-    """Returns the exact model the conversation last answered with, or None.
+def conversation_model(path: Path) -> tuple[str | None, str | None]:
+    """Returns the exact model the conversation last answered with and its effort, or Nones.
 
-    The launch `--model` misses `/model` switches, and an alias would pick the newest model.
+    The launch flags miss `/model` and `/effort` switches, and an alias would pick the newest
+    model.
     """
     try:
         for entry in entries_from_end(path):
             model = conversations.entry_model(entry)
             if model:
-                return model
+                return model, conversations.entry_effort(entry)
     except OSError:
-        return None
-    return None
+        pass
+    return None, None
 
 
 def still_at_rest(path: Path, size: int, stuck: bool = False, agent: str = agents.CLAUDE) -> bool:
@@ -727,13 +728,14 @@ def agent_under(
     return outer, busy
 
 
-def model_of(command: str) -> str | None:
-    """The `--model` a running Claude was launched with, so a move keeps it."""
+def flag_of(command: str, flag: str) -> str | None:
+    """Returns the `flag`, such as `--model`, a running Claude was launched with, so a move
+    keeps it."""
     words = command.split()
     for i, word in enumerate(words):
-        if word == "--model" and i + 1 < len(words):
+        if word == flag and i + 1 < len(words):
             return words[i + 1]
-        if word.startswith("--model="):
+        if word.startswith(f"{flag}="):
             return word.split("=", 1)[1]
     return None
 

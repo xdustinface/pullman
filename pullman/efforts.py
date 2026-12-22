@@ -1,0 +1,102 @@
+"""The effort levels each model takes, as its agent lists them.
+
+Neither Claude nor Codex refuses a level it does not know: Claude ignores it and Codex passes it
+on. So a pick is checked here before it reaches one. Codex lists its levels in its catalog on disk.
+Claude only tells them when asked, so `actions/claude_levels.py` asks it and its answer is kept
+here. Antigravity has no levels to pick.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+
+from . import agents, todos
+from .providers import UnreadableState, read_state, write_json
+
+# Matched in full because a level reaches `bash -lc`.
+LEVEL_RE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+# Stands in a launch for a picked "agent's own level", which the board default must not replace.
+# `LEVEL_RE` never matches it, so it cannot reach an agent as a level.
+OWN = "<own>"
+CLAUDE_FILE = "claude-efforts.json"
+# A launcher such as `npx` can run an updated Claude while no file the board checks changes.
+ASK_AGAIN_SECONDS = 86400.0
+
+
+def levels(value: object) -> list[str]:
+    """Returns the levels in an agent's list, in its order, without any the board cannot pass on."""
+    found = value if isinstance(value, list) else []
+    return [x for x in found if isinstance(x, str) and LEVEL_RE.fullmatch(x)]
+
+
+def offered() -> dict[str, list[str]]:
+    """Returns the levels of every model its agent lists, by the board's name for the model.
+
+    The list is empty for a model without levels. The empty name is Claude's own default model,
+    and `codex` is Codex's. Claude's models are missing until it has answered once on this board.
+    """
+    return {name: levels(value) for name, value in _answers().items()}
+
+
+def listed(model: str | None) -> list[str] | None:
+    """Returns the levels of `model`, or of Claude's default model for None.
+
+    None when the agent has not listed the model, so nothing is known about its levels. An empty
+    list when it listed the model without any.
+    """
+    found, name = _answers(), model or ""
+    return levels(found[name]) if name in found else None
+
+
+def known(value: object) -> bool:
+    """Returns whether any model its agent lists takes the level `value`."""
+    return any(value in found for found in offered().values())
+
+
+def clean(value: object, model: str | None) -> str | None:
+    """Returns the level `value` when `model`, or Claude's default model for None, takes it."""
+    text = str(value or "").strip().lower()
+    return text if text in (listed(model) or ()) else None
+
+
+def kept(value: object, model: str | None) -> str | None:
+    """Returns the level `value`, unless `model` is listed without it.
+
+    A model its agent does not list keeps any level the board can pass on.
+    """
+    if listed(model) is None:
+        return value if isinstance(value, str) and LEVEL_RE.fullmatch(value) else None
+    return clean(value, model)
+
+
+def claude_source() -> list | None:
+    """Returns which installed Claude the kept levels came from, as `remember_claude` was told.
+
+    None when Claude's last answer is older than `ASK_AGAIN_SECONDS`, or when there is none.
+    """
+    held = _claude()
+    fresh = time.time() - held.get("asked", 0) < ASK_AGAIN_SECONDS
+    return held.get("source") if fresh else None
+
+
+def remember_claude(source: list, efforts: dict[str, list[str]]) -> None:
+    """Keeps what the Claude `source` answered, and when, until a later answer replaces it."""
+    held = {"source": source, "asked": time.time(), "efforts": efforts}
+    write_json(todos.state_dir() / CLAUDE_FILE, held)
+
+
+def _answers() -> dict[str, object]:
+    """Returns what each agent listed, by the board's name for the model."""
+    found = {agents.NEON: [], **_claude().get("efforts", {})}
+    if agents.CODEX in agents.installed():
+        found |= agents.codex_efforts()
+    return found
+
+
+def _claude() -> dict:
+    try:
+        held = read_state(todos.state_dir() / CLAUDE_FILE, dict)
+    except UnreadableState:
+        return {}
+    return held if isinstance(held.get("efforts"), dict) else {}

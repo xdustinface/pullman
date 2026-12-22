@@ -201,6 +201,56 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     pane().includes('data-setting="model"') && pane().includes("Sonnet 5.5, from <code class=\"cfg\">[claude] model</code>"), null);
   check("an exact saved model stays selected with its own version",
     modelRow(STATE.settings, { model: "claude-opus-4-8" }).includes('value="claude-opus-4-8" selected>Opus 4.8</option>'), null);
+  const efforts = () => (/data-setting="effort">(.*?)<\/select>/.exec(pane()) || ["", ""])[1].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+  const { efforts: levels, effort: storedEffort } = STATE.settings;
+  STATE.settings.effort = "";
+  STATE.settings.efforts = { opus: ["low", "xhigh"] };
+  renderSettings();
+  check("the default effort offers the levels of the default model", efforts() === "Default Low Extra high", efforts());
+  STATE.settings.efforts = {};
+  renderSettings();
+  check("and says why when that model lists none", !efforts() && pane().includes("The default model lists no effort levels."), efforts());
+  STATE.settings.effort = "high";
+  STATE.settings.efforts = { opus: ["low", "xhigh"] };
+  renderSettings();
+  check("a stored level the default model lacks stays picked, with Default offered to clear it",
+    efforts() === "Default Low Extra high High" && pane().includes('<option value="high" selected>')
+      && pane().includes("the default model does not take this level"), efforts());
+  STATE.settings.efforts = { opus: [] };
+  renderSettings();
+  check("also when that model lists no levels", efforts() === "Default High"
+    && !pane().includes("The default model lists no effort levels."), efforts());
+  const settle = () => new Promise(r => setTimeout(r, 0));
+  const last = () => JSON.stringify(posted.pop());
+  STATE.settings.efforts = { opus: ["low", "high"], haiku: ["low"], sonnet: ["high"] };
+  act("pick", { key: "model", value: "haiku" });
+  await settle();
+  const clearing = last();
+  // The board cleared the level with the model.
+  STATE.settings.effort = null;
+  undoFn();
+  await settle();
+  const restored = last();
+  check("undoing a model that lacks the default effort restores both",
+    clearing === '{"model":"haiku"}' && restored === '{"model":"opus","effort":"high"}', [clearing, restored]);
+  undoFn();
+  await settle();
+  const redone = last();
+  STATE.settings.effort = null;
+  undoFn();
+  await settle();
+  const again = last();
+  check("also after that undo is undone", redone === clearing && again === restored, [redone, again]);
+  act("pick", { key: "model", value: "sonnet" });
+  await settle();
+  posted.pop();
+  undoFn();
+  await settle();
+  const kept = last();
+  check("undoing a model that takes it leaves the effort alone", kept === '{"model":"opus"}', kept);
+  STATE.settings.efforts = levels;
+  STATE.settings.effort = storedEffort;
+  renderSettings();
   act("pick", { key: "prompts", value: "off" });
   check("turning prompts off asks first, under its row, and saves nothing yet",
     SETTINGS_FOLD.kind === "prompts" && pane().includes("Turn prompts off?") && posted.length === 0, posted);

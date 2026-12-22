@@ -14,7 +14,7 @@ use crate::accounts::files;
 use crate::boards;
 
 // `settings.py` names the same keys, files and lock.
-const SHARED: [&str; 5] = [MODE, "keys", "editor", "model", "session_view"];
+const SHARED: [&str; 6] = [MODE, "keys", "editor", "model", "effort", "session_view"];
 const MODE: &str = "mode";
 const SETTINGS_FILE: &str = "settings.json";
 const LOCK_FILE: &str = "settings.lock";
@@ -177,7 +177,7 @@ mod tests {
         s.board("acme", Some(r#"{"model": "opus", "keys": {"ask": "meta+j"}, "editor": "zed", "palette": "moss", "lanes": 2}"#), 10);
         s.board(
             "gizmo",
-            Some(r#"{"model": "haiku", "editor": "zed", "prompts": "off"}"#),
+            Some(r#"{"model": "haiku", "effort": "low", "editor": "zed", "prompts": "off"}"#),
             30,
         );
         s.board("rocket", Some(r#"{"model": "opus", "editor": "zed"}"#), 20);
@@ -188,9 +188,10 @@ mod tests {
         assert_eq!(
             s.shared(),
             json!({
-                "model": "haiku", "keys": {"ask": "meta+j"}, "editor": "zed",
+                "model": "haiku", "effort": "low", "keys": {"ask": "meta+j"}, "editor": "zed",
                 "moved": {
                     "model": {"from": "gizmo", "others": {"acme": "opus", "rocket": "opus"}},
+                    "effort": {"from": "gizmo", "others": {}},
                     "keys": {"from": "acme", "others": {}},
                 },
             }),

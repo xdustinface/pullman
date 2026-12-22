@@ -1169,7 +1169,7 @@ prompt-field [data-caret="before"]::after { left: -3px; }
 /* The slot a script fills takes no box, so the chip centres the logo itself and not a line of text around it. */
 #todo-model-logo { display: contents; }
 .composechip select { appearance: none; -webkit-appearance: none; border: 0; background: transparent; color: inherit;
-  font: inherit; padding: 0 14px 0 0; cursor: pointer; outline: none; }
+  font: inherit; padding: 0 14px 0 0; cursor: pointer; outline: none; field-sizing: content; }
 /* The select's own arrow is gone with its look, so the chip draws one that lets clicks through. */
 .composechip::after { content: ""; width: 5px; height: 5px; margin-left: -11px; border: solid currentColor;
   border-width: 0 1.4px 1.4px 0; transform: translateY(-2px) rotate(45deg); opacity: .7; pointer-events: none; }
@@ -1903,7 +1903,7 @@ div.agworkh:hover { background: none; }
 /* Together on the next line when the row is too narrow for them. */
 .agview .cpacts { display: flex; gap: 8px; margin-left: auto; }
 /* As wide as the pick rather than the longest option. */
-.agview .cpbar select { field-sizing: content; max-width: 190px; text-overflow: ellipsis; }
+.agview .cpbar select { max-width: 190px; text-overflow: ellipsis; }
 .agview .cpbar .rbtn:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; font-size: 12.5px; white-space: nowrap; }
 .agview .cpq { padding: 0 0 8px; display: grid; gap: 3px; }
 /* Up next: everything waiting to reach the agent, above the message box. */
@@ -2066,7 +2066,6 @@ div.agworkh:hover { background: none; }
 .startcard .composehead { display: block; }
 .startcard .composehead span { display: block; margin-top: 2px; font: 400 12.5px/1.5 var(--ui); color: var(--mut); }
 .startcard .composechip > span { display: inline-grid; }
-.startcard .composechip select { field-sizing: content; }
 .startcard .composefield textarea { display: block; border: 0; background-color: transparent; min-height: 110px; resize: none; }
 .startcard .composecmd b { display: inline-flex; align-items: center; }
 .agscroll { position: relative; }

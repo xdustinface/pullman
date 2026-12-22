@@ -216,9 +216,9 @@ class AntigravityDriver(Emitter):
         self._confirmed = True
         return agents.ANTIGRAVITY_PREFIX + sid
 
-    def open(self, cwd: Path, conversation=None, model=None, mode=None) -> str:
-        if model not in (None, MODEL) or mode:
-            raise AgentError("Choose Gemini Neon with Antigravity's own permission settings")
+    def open(self, cwd: Path, conversation=None, model=None, mode=None, effort=None) -> str:
+        if model not in (None, MODEL) or mode or effort:
+            raise AgentError("Choose Gemini Neon with Antigravity's own effort and permissions")
         if conversation and not (
             conversation.startswith(agents.ANTIGRAVITY_PREFIX)
             and SESSION_ID.fullmatch(conversation[len(agents.ANTIGRAVITY_PREFIX) :])
@@ -486,9 +486,10 @@ class AntigravityDriver(Emitter):
     def models(self) -> list[dict]:
         if not self._confirmed:
             return []
-        return [{"id": MODEL, "label": "Gemini 4 Neon", "default": True}]
+        return [{"id": MODEL, "label": "Gemini 4 Neon", "default": True, "efforts": []}]
 
     def _unsupported(self, *args) -> None:  # noqa: ARG002
         raise AgentError("Antigravity does not support that session command")
 
-    steer = unqueue = background = stop_workflow = stop_task = set_model = set_mode = _unsupported
+    steer = unqueue = background = stop_workflow = stop_task = _unsupported
+    set_model = set_effort = set_mode = _unsupported

@@ -47,6 +47,7 @@ function repoSettingsNow(repo) {
 function settingsNow() {
   return {
     model: boardSetting("model") || "",
+    effort: boardSetting("effort") || "",
     session_view: boardSetting("session_view") === "agent" ? "agent" : "terminal",
     editor: boardSetting("editor") || "",
     lanes: boardSetting("lanes") || null,
@@ -162,6 +163,25 @@ function modelRow(s, now) {
       + `${modelOptions(now.model, s.default_model_label || "Claude default", models)}</select>`,
     meta: [...sharedMeta("model", "next session", modelName), unset],
     reset: resetTo("model", v => (v ? modelName(v) : s.default_model_label || "Claude default")),
+  });
+}
+
+function effortRow(s, now) {
+  const model = defaultModel({ ...s, model: now.model });
+  const levels = modelEfforts(model);
+  // A stored level stays in the list, since it still applies to every model that takes it.
+  const shown = now.effort && !levels.includes(now.effort) ? [...levels, now.effort] : levels;
+  const lacks = now.effort && modelLacksEffort(model, now.effort);
+  const label = v => (v ? effortLabel(v) : "Default");
+  return settingRow({
+    id: "effort", label: "Default effort",
+    help: "How long the model thinks before it answers. Used when a task names no level.",
+    control: `<select class="rbtn tiny" data-setting="effort">${effortOptions(shown, now.effort, "Default")}</select>`,
+    meta: [...sharedMeta("effort", "next session", label),
+      ...(lacks ? ["the default model does not take this level and runs at its agent's own"] : []),
+      "with nothing set: the agent's own default"],
+    reset: resetTo("effort", label),
+    off: shown.length ? null : { why: "The default model lists no effort levels." },
   });
 }
 
@@ -401,7 +421,7 @@ function settingsSections() {
     { id: "agents", label: "Agents",
       blurb: alone ? "What the board's sessions run on, and how much they may do without asking."
         : "What sessions run on. How much they may do without asking is on each repo's page.",
-      rows: [modelRow(s, now), ...(alone ? [promptsRow(null, s, now)] : [])] },
+      rows: [modelRow(s, now), effortRow(s, now), ...(alone ? [promptsRow(null, s, now)] : [])] },
     { id: "sessions", label: "Sessions", blurb: "How a session shows, and where a pull request's worktree opens.",
       rows: sessionsRows(s, now) },
     { id: "lanes", label: "Build lanes", blurb: "How many builds may run at once on this machine.", rows: lanesRows() },
@@ -544,10 +564,21 @@ function pickCoordinatorMerge(key, value) {
     { undo: () => pickCoordinatorMerge(key, value === "on" ? "off" : "on") });
 }
 
+/* Saves the default model. The board clears a default effort the new model lacks, so Undo then
+   restores both. */
+function pickModel(value) {
+  const before = boardSetting("model") || "", effort = boardSetting("effort");
+  const clears = effort && modelLacksEffort(defaultModel({ ...STATE.settings, model: value }), effort);
+  return setBoardSetting("model", value, renderSettings, clears ? {
+    undo: () => setBoardSetting("model", before, renderSettings, { extra: { effort }, undo: () => pickModel(value) }),
+  } : {});
+}
+
 /* Saves `value` for the setting `key`, asking first where its setting asks. */
 function pickSetting(key, value) {
   const { name } = settingAt(key);
   if (name === "prompts") { if (value === "off") askPromptsOff(key); else setPrompts(key, value); }
+  else if (name === "model") pickModel(value);
   else if (name === "mode") pickMode(value);
   else if (name === "palette") pickPalette(key, value);
   else if (name === "work_view") pickWorkColumns(key, value);
@@ -637,7 +668,7 @@ document.addEventListener("click", ev => {
 document.addEventListener("change", ev => {
   const t = ev.target;
   if (!(t instanceof Element)) return;
-  if (t.matches("select[data-setting]")) setBoardSetting(t.dataset.setting, t.value, renderSettings);
+  if (t.matches("select[data-setting]")) pickSetting(t.dataset.setting, t.value);
   else if (t.matches("[data-settings-lane]") && SETTINGS_FOLD && SETTINGS_FOLD.kind === "lanes") {
     const lane = Number(t.dataset.settingsLane);
     if (t.checked) SETTINGS_FOLD.picks.add(lane); else SETTINGS_FOLD.picks.delete(lane);

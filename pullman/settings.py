@@ -1,5 +1,5 @@
-"""Preferences set on the page: session model, permission prompts, session view, lane count,
-editor, mode, palette, shortcuts, what the Tasks tab shows and its categories.
+"""Preferences set on the page: session model and effort, permission prompts, session view, lane
+count, editor, mode, palette, shortcuts, what the Tasks tab shows and its categories.
 
 Those in `SHARED` belong to the person or the machine. Once a host has run on the machine they
 sit in one file that every board reads and writes, whether or not a host runs. The rest belong
@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import accounts, agents, backends, lanes, platforms, state, todos
+from . import accounts, agents, backends, efforts, lanes, platforms, state, todos
 from .providers import UnreadableState, read_state, write_json
 
 # Claude CLI model aliases. An allow-list because the chosen value is interpolated
@@ -35,7 +35,7 @@ _MODEL_ID = re.compile(r"claude-(?:fable|opus|sonnet|haiku)(?:-[0-9]+)+")
 
 SETTINGS_FILE = "settings.json"
 # The host's `settings.rs` names the same keys, file and lock.
-SHARED = ("mode", "keys", "editor", "model", "session_view")
+SHARED = ("mode", "keys", "editor", "model", "effort", "session_view")
 SHARED_LOCK = "settings.lock"
 # Where each shared value came from, until it is next changed.
 MOVED = "moved"
@@ -189,6 +189,20 @@ def set_model(value: object) -> str | None:
     chosen = clean_model(value)
     store("model", chosen)
     return chosen
+
+
+def effort() -> str | None:
+    """The board's default effort level, or `None` to leave it to the agent.
+
+    A session whose model does not take the level starts without it.
+    """
+    value = load().get("effort")
+    return value if isinstance(value, str) and efforts.LEVEL_RE.fullmatch(value) else None
+
+
+def set_effort(value: str | None) -> None:
+    """Stores a level that `efforts.known` accepts, or none."""
+    store("effort", value)
 
 
 # Whether sessions ask before acting. Overrides `[claude] permission_mode` once set.

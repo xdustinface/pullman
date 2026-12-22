@@ -7,7 +7,17 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 
-from .. import account_moves, agents, attention, backends, sessions, settings, todos, workflow
+from .. import (
+    account_moves,
+    agents,
+    attention,
+    backends,
+    efforts,
+    sessions,
+    settings,
+    todos,
+    workflow,
+)
 from ..agent_driver import BUSY_STATES, AgentError, load_meta
 from ..config import ActionsConfig, expand, template_fields
 from ..drivers import CHECK_MODES, Starting
@@ -240,24 +250,27 @@ def typed_command(action: str, pr: str, actions: ActionsConfig, pulls: list[dict
     return expand(command, values)
 
 
-def start_picks(payload: dict, action: str) -> tuple[str, str | None, dict | None]:
-    """Returns the first message, the model and the permission mode `payload` picks.
+def start_picks(payload: dict, action: str) -> tuple[str, str | None, dict | None, str | None]:
+    """Returns the first message, the model, the permission mode and the effort `payload` picks.
 
-    Refused on an action that types its own command, and for a model the board does not know.
+    An empty effort asks for the default level, where None picks nothing. Refused on an action
+    that types its own command, and for a model or level the board does not know.
     """
     text = str(payload.get("text") or "").strip()
-    asked, mode = payload.get("model"), payload.get("mode")
+    asked, mode, effort = payload.get("model"), payload.get("mode"), payload.get("effort")
     fresh = payload.get("new")
-    if (text or asked or mode or fresh) and action not in STARTS:
+    if (text or asked or mode or fresh or effort is not None) and action not in STARTS:
         raise ActionError(f"{action} starts with its own command, so it takes no picks", 400)
     if fresh and action != "open":
         raise ActionError("only open starts a new conversation", 400)
     model = settings.clean_model(asked)
     if asked and model is None:
         raise ActionError(f"{asked!r} is not a model the board knows", 400)
+    if effort and not efforts.known(effort):
+        raise ActionError(f"{effort!r} is not an effort level the board knows", 400)
     if mode and not (isinstance(mode, dict) and all(isinstance(v, str) for v in mode.values())):
         raise ActionError("mode must be an object of strings", 400)
-    return text, model, mode or None
+    return text, model, mode or None, effort
 
 
 def refuse_restarting(name: str, drivers, sending: bool, label: str) -> None:
@@ -281,11 +294,14 @@ def picked_launch(
     text: str,
     model: str | None,
     mode: dict | None,
+    effort: str | None,
     drivers=None,
 ) -> Launch:
     """Returns the launch of a pull request's session on the picks `start_picks` read.
 
-    With `drivers`, a resumed conversation takes what is not picked from `keep_settings`.
+    With `drivers`, a resumed conversation takes what is not picked from `keep_settings`. An empty
+    `effort` is the agent's own level there, as in a running session, and the board's default in a
+    new conversation.
     """
     plan = (pr, spec["kind"], where, spec["fresh"], home, model, cid)
     launch = plan_launch(*plan)
@@ -301,8 +317,15 @@ def picked_launch(
             raise ActionError(str(exc), 400) from exc
     if drivers is not None and not (spec["fresh"] or cid):
         launch = keep_settings(launch, drivers)
-    # A resumed conversation keeps its own model and mode only while none is picked.
-    return replace(launch, model=model or launch.model, mode=mode or launch.mode)
+    if effort == "" and launch.resume:
+        effort = efforts.OWN
+    # A resumed conversation keeps its own model, mode and effort only while none is picked.
+    return replace(
+        launch,
+        model=model or launch.model,
+        mode=mode or launch.mode,
+        effort=launch.effort if effort is None else effort,
+    )
 
 
 def session_action(
@@ -328,7 +351,7 @@ def session_action(
     action = str(payload.get("action", "open")).strip()
     actions = actions or ActionsConfig()
     spec = action_spec(action, actions, bool(payload.get("new")))
-    text, model, mode = start_picks(payload, action)
+    text, model, mode, effort = start_picks(payload, action)
     send = typed_command(action, pr, actions, pulls or []) or prompt
     # A stacked pull request's base keeps moving, so it converges only once it
     # targets the trunk. Reopening a saved converge conversation stays allowed.
@@ -409,11 +432,12 @@ def session_action(
     if running:
         # The session already runs, so the first message is a message to it.
         paste = bool(text)
-        send, text, model, mode = text or send, "", None, None
+        send, text, model, mode, effort = text or send, "", None, None, None
     launch = None
     if not driven or replacing or drivers.running(name) is None:
         keep = drivers if driven else None
-        launch = picked_launch(pr, spec, where, home, wanted_cid, text, model, mode, keep)
+        picks = (model, mode, effort)
+        launch = picked_launch(pr, spec, where, home, wanted_cid, text, *picks, keep)
     line = "" if driven else _terminal_line(launch)
     try:
         if replacing:
@@ -710,9 +734,10 @@ def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) 
 
 def keep_settings(launch: Launch, drivers) -> Launch:
     """Returns `launch` with the permission mode its conversation last had in the agent view, and
-    with a picked model that has not replied yet.
+    with a picked model or effort that has not replied yet.
 
-    A session that ended keeps no mode that never asks, since prompts may be on by now.
+    A picked effort that is the agent's own level becomes `efforts.OWN`. A session that ended keeps
+    no mode that never asks, since prompts may be on by now.
     """
     name = sessions.session_name(launch.pr, launch.kind)
     try:
@@ -722,11 +747,12 @@ def keep_settings(launch: Launch, drivers) -> Launch:
     if meta.get("conversation") != launch.conversation:
         return launch
     model = meta.get("model") if meta.get("model_picked") else launch.model
+    effort = (meta.get("effort") or efforts.OWN) if meta.get("effort_picked") else launch.effort
     mode = meta.get("mode")
     if mode and never_asks(mode) and drivers.running(name) is None:
         # Without a mode of its own, the launch follows the prompts setting.
         mode = None
-    return replace(launch, model=model, mode=mode)
+    return replace(launch, model=model, effort=effort, mode=mode)
 
 
 def reopen(launch: Launch, view: str, engine: object, drivers) -> Starting | None:

@@ -97,6 +97,9 @@
         <!-- Opens on the board default every time, so a pick never outlives its prompt. -->
         <label class="composechip" title="Which model this prompt's session runs on. Board default follows the default model in Settings.">
           <span id="todo-model-logo"></span><select id="todo-model" aria-label="Model"></select></label>
+        <label class="composechip" id="todo-effort-chip" title="Effort: how long the model thinks before it answers. The default follows Settings." hidden><svg
+          viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"
+          aria-hidden="true"><path d="M2.6 12a6.2 6.2 0 1 1 10.8 0M8 9.4l2.8-3.2"/></svg><select id="todo-effort" aria-label="Effort"></select></label>
         <!-- Only for a new prompt on a board with categories. -->
         <label class="composechip" id="todo-category-chip" title="Which category this card goes in" hidden><svg
           viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path
