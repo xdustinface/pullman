@@ -1240,6 +1240,8 @@ console.log('\n39. Pairing is the only thing that removes the second finder')
     yes.logs.some((l) => l.includes('standard/opus/paired')),
     yes.logs.join(' | ')
   )
+  const hosted = await paired_({ trivial: false, subtle: true, paired: true, why: 'w', nature: 'n' }, { hostModel: 'Codex' })
+  check('a hosted scope says paired when two finders ran', hosted.result.reviewScope === 'standard (triaged) on Codex (paired)', hosted.result.reviewScope)
 }
 
 console.log('\n40. Pairing cannot promote a sonnet run to two identical checklist scans')
@@ -1248,6 +1250,18 @@ console.log('\n40. Pairing cannot promote a sonnet run to two identical checklis
   const finders = modelsOf(calls, 'scan:')
   check('still one finder', finders.length === 1, 'finders=' + finders.join(','))
   check('still sonnet', finders[0] === 'sonnet', 'finders=' + finders.join(','))
+  const hosted = await paired_({ trivial: false, subtle: false, paired: true, why: 'w', nature: 'n' }, { hostModel: 'Codex' })
+  check('a hosted sonnet scope claims no pairing', hosted.result.reviewScope === 'standard (triaged) on Codex', hosted.result.reviewScope)
+  const quick = await run({
+    args: { ...BASE_ARGS, depth: 'quick', strength: 'opus', paired: true, hostModel: 'Codex' },
+    answer: (label) => {
+      if (label.startsWith('scan:')) return { findings: [] }
+      if (label.startsWith('verdict:')) return READY_VERDICT
+      if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+      return undefined
+    },
+  })
+  check('a hosted quick scope claims no pairing', quick.result.reviewScope === 'quick on Codex', quick.result.reviewScope)
 }
 
 console.log('\n41. An unpaired judge is told it is the only other read, not that two agreed')

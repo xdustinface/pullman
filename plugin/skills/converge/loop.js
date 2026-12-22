@@ -994,8 +994,11 @@ const excluded = (classification && classification.areas ? classification.areas 
 // leave triage to answer the other, and reporting that run as fully forced would hide who chose.
 const autoNote = !needsTriage ? '' : triage ? ' (triaged)' : ' (triage unavailable)'
 
+const twoReads =
+  depth === 'deep' ? CORRECTNESS_MODELS.length > 1 : depth === 'standard' && strength === 'opus' && paired
+
 const reviewScope = !BOT && A.hostModel
-  ? depth + autoNote + ' on ' + A.hostModel + (paired ? ' (paired)' : '')
+  ? depth + autoNote + ' on ' + A.hostModel + (twoReads ? ' (paired)' : '')
   : BOT
   ? 'review by ' + BOT.login + ' on GitHub' + (BOT.also.length ? ', also reading ' + BOT.also.join(', ') : '')
   : depth === 'quick'
