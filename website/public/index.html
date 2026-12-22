@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pullman: everything you build, in one window</title>
+  <meta name="description" content="Pullman is the all-in-one AI development environment. Every repo, every agent, every session and all of GitHub, together. Free and open source.">
+  <link rel="canonical" href="https://pullman.dustinface.me/">
+  <meta property="og:site_name" content="Pullman">
+  <meta property="og:title" content="Everything you build, in one window">
+  <meta property="og:description" content="The all-in-one AI development environment. Every repo, every agent, every session and all of GitHub, together.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://pullman.dustinface.me/">
+  <meta property="og:image" content="https://pullman.dustinface.me/media/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Everything you build, in one window. Below it, a wall of Pullman boards.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="media/apple-touch-icon.png" sizes="180x180">
+  <link rel="icon" href="media/pullman.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" href="media/apple-touch-icon.png">
+  <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="screens.pack" as="fetch" crossorigin>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="site.css">
+  <script src="screen.js" defer></script>
+  <script src="dive.js" defer></script>
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#github">Skip to what is inside</a>
+  <header id="bar">
+    <a class="brand" href="#top"><img src="media/pullman.svg" width="34" height="34" alt="">Pullman</a>
+    <nav aria-label="Main">
+      <a href="#github">What is inside</a>
+      <a href="#film">Film</a>
+      <a href="https://github.com/xdustinface/pullman">Source</a>
+    </nav>
+    <button id="theme" type="button" aria-label="Use the dark theme"></button>
+    <a class="btn small" href="#get">Get Pullman</a>
+  </header>
+
+  <main id="top">
+    <section id="dive" aria-label="From every repo down to one line">
+      <div id="stage">
+        <div id="wall" aria-hidden="true"></div>
+        <div id="ring"></div>
+
+        <div id="hero">
+          <h1>Everything you build, in one window.</h1>
+          <p>Pullman is the all-in-one AI development environment. Every repo, every agent, every session and all of GitHub, together.</p>
+          <div class="actions">
+            <a class="btn" href="#get">Get Pullman</a>
+            <a class="btn quiet" id="watch" href="#film">Watch the film</a>
+          </div>
+          <ul class="runs">
+            <li><img src="media/claude.svg" width="16" height="16" alt="">Claude Code</li>
+            <li><img class="mono" src="media/codex.svg" width="16" height="16" alt="">Codex</li>
+            <li><img src="media/antigravity.svg" width="16" height="16" alt="">Google Antigravity</li>
+            <li>Free and open source</li>
+          </ul>
+        </div>
+
+        <div id="end">
+          <h2>Now bring your own repos.</h2>
+          <p>Pullman is free and open source. It runs on your own machine, with the agents you already use.</p>
+          <div class="actions">
+            <a class="btn" href="#get">Get Pullman</a>
+            <a class="btn quiet" href="#github">See what else is inside</a>
+          </div>
+        </div>
+
+        <div id="band">
+          <p id="level" aria-hidden="true">One repo.</p>
+          <div id="says">
+            <p data-say="tasks">Line up your tasks the way you think: by stage, by category, or by when you last looked at them.</p>
+            <p data-say="needs">What needs you comes first. Questions, plans and permissions from every repo wait in one list.</p>
+            <p data-say="pulls">Every pull request says where it stands, from first review to ready to merge.</p>
+            <p data-say="session">Each one keeps its own session. The agent looking after it knows the whole change and answers when you ask.</p>
+            <p data-say="conversation">The conversation, the commits and the checks from GitHub are all here. Reply without leaving.</p>
+            <p data-say="diff">Review it line by line. Comment, approve or ask for changes. Nothing sends you back to a browser tab.</p>
+            <p data-say="task">And beside it, the task it came from. One click takes you to the session that wrote the code.</p>
+            <p data-say="alive">There it is, still alive in the background, with everything it was asked and everything it did.</p>
+            <p data-say="views">Read it in the terminal or as a conversation. It is the same session either way.</p>
+            <p data-say="links">It links back to every pull request it opened, and to every file it touched.</p>
+            <p data-say="files">Every branch and every file is here too, with search, an outline and the history of each line.</p>
+            <p data-say="line">From everything you build, down to line 33. You never left the window.</p>
+          </div>
+          <nav id="rail" aria-label="How deep you are">
+            <button type="button">Every repo</button>
+            <button type="button">One repo</button>
+            <button type="button">One pull request</button>
+            <button type="button">One session</button>
+            <button type="button">One line</button>
+          </nav>
+        </div>
+      </div>
+    </section>
+
+    <section class="part" id="github">
+      <h2>All of GitHub lives in here.</h2>
+      <p class="lede">Everything you open browser tabs for, right next to your agents.</p>
+      <div id="hub">
+        <div role="tablist" aria-label="GitHub in Pullman">
+          <button role="tab" type="button" id="tab-pulls" aria-controls="hub-pulls" aria-selected="true">Pull requests</button>
+          <button role="tab" type="button" id="tab-review" aria-controls="hub-review" aria-selected="false" tabindex="-1">Code review</button>
+          <button role="tab" type="button" id="tab-conversation" aria-controls="hub-conversation" aria-selected="false" tabindex="-1">Conversation</button>
+          <button role="tab" type="button" id="tab-checks" aria-controls="hub-checks" aria-selected="false" tabindex="-1">Checks</button>
+          <button role="tab" type="button" id="tab-issues" aria-controls="hub-issues" aria-selected="false" tabindex="-1">Issues</button>
+          <button role="tab" type="button" id="tab-branches" aria-controls="hub-branches" aria-selected="false" tabindex="-1">Branches</button>
+          <button role="tab" type="button" id="tab-files" aria-controls="hub-files" aria-selected="false" tabindex="-1">Files</button>
+          <button role="tab" type="button" id="tab-blame" aria-controls="hub-blame" aria-selected="false" tabindex="-1">Blame</button>
+        </div>
+        <div role="tabpanel" id="hub-pulls" aria-labelledby="tab-pulls">
+          <p>Search, filter and sort every one, open, merged or closed, with its review and checks in view.</p>
+          <app-screen class="win" name="pulls" crop="0 42 1100 680" phone="0 42 620 674" aria-label="The list of pull requests with its filters"></app-screen>
+        </div>
+        <div role="tabpanel" id="hub-review" aria-labelledby="tab-review" hidden>
+          <p>Comment on a line, settle a thread, then approve or ask for changes.</p>
+          <app-screen class="win" name="diff" crop="0 116 1100 680" phone="300 116 620 674" aria-label="A changed file with a review comment on one of its lines"></app-screen>
+        </div>
+        <div role="tabpanel" id="hub-conversation" aria-labelledby="tab-conversation" hidden>
+          <p>Reply, react and resolve threads without a browser tab.</p>
+          <app-screen class="win" name="conversation" crop="0 116 1100 680" phone="0 116 620 674" aria-label="The conversation of a pull request"></app-screen>
+        </div>
+        <div role="tabpanel" id="hub-checks" aria-labelledby="tab-checks" hidden>
+          <p>See every job, open its log and run a failed one again.</p>
+          <app-screen class="win" name="checks" crop="0 42 1100 680" phone="0 42 620 674" aria-label="The checks of a pull request"></app-screen>
+        </div>
+        <div role="tabpanel" id="hub-issues" aria-labelledby="tab-issues" hidden>
+          <p>Read, answer and label them, and turn one into a task.</p>
+          <app-screen class="win" name="issues" crop="0 42 1100 680" phone="0 42 620 674" aria-label="The list of issues with its filters"></app-screen>
+        </div>
+        <div role="tabpanel" id="hub-branches" aria-labelledby="tab-branches" hidden>
+          <p>See how far each one has moved, what changed on it and which pull request it feeds.</p>
+          <app-screen class="win" name="branches" crop="0 42 1100 680" phone="0 42 620 674" aria-label="The branches of a repo"></app-screen>
+        </div>
+        <div role="tabpanel" id="hub-files" aria-labelledby="tab-files" hidden>
+          <p>Browse any branch with search, an outline and jump to definition.</p>
+          <app-screen class="win" name="file" crop="0 42 1100 680" phone="0 42 620 674" aria-label="A source file with the folders beside it"></app-screen>
+        </div>
+        <div role="tabpanel" id="hub-blame" aria-labelledby="tab-blame" hidden>
+          <p>See which change last touched each line, and why.</p>
+          <app-screen class="win" name="blame" crop="300 160 1100 680" phone="300 160 620 674" aria-label="A source file with the change that last touched each line"></app-screen>
+        </div>
+      </div>
+    </section>
+
+    <section class="part agents">
+      <div>
+        <h2>Bring the agents you already use.</h2>
+        <ul class="names">
+          <li><img src="media/claude.svg" width="24" height="24" alt="">Claude Code</li>
+          <li><img class="mono" src="media/codex.svg" width="24" height="24" alt="">Codex</li>
+          <li><img src="media/antigravity.svg" width="24" height="24" alt="">Google Antigravity</li>
+          <li>and more to come</li>
+        </ul>
+        <p class="lede">Choose the agent, the model and the effort for every task. Pullman uses the accounts you add and shows what is left of each plan.</p>
+      </div>
+      <app-screen class="win" name="compose" crop="300 206 840 488" phone="324 226 560 448" aria-label="Writing a new task and choosing the agent for it"></app-screen>
+    </section>
+
+    <section class="part dark">
+      <h2>Close the window. They keep working.</h2>
+      <p class="lede">Every session lives in the background. <span class="try">Go on, press the red button.</span></p>
+      <div id="desk">
+        <div class="window">
+          <div class="title"><button type="button" id="close" aria-label="Close the window"></button><i></i><i></i><span>Pullman</span></div>
+          <app-screen id="shot" name="terminal" theme="night" crop="0 42 1440 822" phone="0 42 620 858" aria-label="A session at work in the terminal view"></app-screen>
+        </div>
+        <div class="running">
+          <h3>The window is gone. The work is not.</h3>
+          <ol></ol>
+          <button class="btn" type="button" id="open">Open Pullman again</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="part">
+      <h2>Let it do the rounds.</h2>
+      <p class="lede">Three helpers for the work between the work. They run on Claude Code for now.</p>
+      <div class="legs">
+        <div class="leg">
+          <div>
+            <h3>Converge gets a pull request ready.</h3>
+            <p>It reviews the change, fixes what it finds and checks again until nothing is left. You read the verdict and press Merge.</p>
+          </div>
+          <app-screen class="win" name="review" crop="8 164 1051 692" phone="8 164 620 674" aria-label="A finished Converge run on a pull request"></app-screen>
+        </div>
+        <div class="leg">
+          <div>
+            <h3>The coordinator keeps the queue moving.</h3>
+            <p>It watches every pull request you hand over, keeps branches up to date and tells you what comes next.</p>
+          </div>
+          <app-screen class="win" name="coordinator" crop="10 52 1050 700" phone="10 52 620 674" aria-label="The coordinator’s report"></app-screen>
+        </div>
+        <div class="leg">
+          <div>
+            <h3>Chat knows the whole repo.</h3>
+            <p>Ask why something works the way it does. If the answer calls for work, turn it into a task.</p>
+          </div>
+          <app-screen class="win" name="chat" crop="390 100 1050 700" phone="390 100 620 674" aria-label="An answer in Chat"></app-screen>
+        </div>
+      </div>
+    </section>
+
+    <section class="part film" id="film">
+      <h2>Watch a change go all the way.</h2>
+      <video controls playsinline preload="none" width="1600" height="1200" poster="media/poster.webp" src="media/tour.mp4" aria-label="The Pullman film, 45 seconds with on-screen titles and music"></video>
+      <details>
+        <summary>Read the film as text</summary>
+        <p><b>The problem.</b> “Agents here. PRs there. You, everywhere.” Notices pile up on screen: agents waiting, failed checks, review requests and merge conflicts. They are all pulled into the Pullman icon. “Meet Pullman.”</p>
+        <p><b>The board.</b> “Every agent. Every PR. One board.” The camera flies over the merge queue for acme/rocket, and its pull request cards lift off the page.</p>
+        <p><b>Chat.</b> “Just ask.” Someone types “Why is search slow on large accounts?” The answer suggests returning one page at a time. “Make it a task.” They choose Turn into a task. “Hand it off.” The prompt asks for the fix and a test. They press Start.</p>
+        <p><b>Agents and tasks.</b> “It asks. You answer. It keeps going.” The agent wants a page size, and the answer is 50 results. “Any repo.” A second task starts in another repo. “All your agents. All at once.” A wall of sessions works in parallel. “Every task. In its place.” A card moves from Building to In review on the task board.</p>
+        <p><b>GitHub.</b> “GitHub, built in.” The pull request list turns over to show the issues. “Catch the bug.” A review thread suggests a fix. “Read every line.” A split diff compares the old and new code. “All green.” Eleven checks pass and one is skipped.</p>
+        <p><b>The coordinator.</b> “Your coordinator lines up merges.” It asks which pull request goes first and lists the one that is ready. “Approved. Gated. Green. Ready.” They press Merge. Six pull requests turn purple, one after another. “Everything on track.” The film ends on the Pullman logo and “Parallel agents. One clear queue.”</p>
+      </details>
+    </section>
+
+    <section class="part get" id="get">
+      <h2>Put your own work in the window.</h2>
+      <div class="ways">
+        <div>
+          <h3>Run it from source</h3>
+          <div class="code">
+            <pre id="commands">git clone https://github.com/xdustinface/pullman.git ~/pullman
+python3 ~/pullman setup</pre>
+            <button type="button" id="copy">Copy</button>
+          </div>
+          <p>You need macOS or Linux with Python 3.11 or newer, Git and the <a href="https://cli.github.com/">GitHub CLI</a>. Setup opens in your browser and asks one question at a time.</p>
+          <p>That gives every repo a board. With <a href="https://rustup.rs/">Rust</a> installed, <code>python3 ~/pullman host</code> puts them all in one window.</p>
+        </div>
+        <div>
+          <h3>Or take the app</h3>
+          <div class="actions" id="stable" hidden>
+            <a class="btn" href="https://github.com/xdustinface/pullman/releases/latest/download/Pullman-macOS-arm64.dmg">Download for macOS</a>
+            <a class="btn" href="https://github.com/xdustinface/pullman/releases/latest/download/Pullman-linux-x86_64.AppImage">Download for Linux</a>
+          </div>
+          <p id="nightly" hidden>Nightly, with the newest changes: <a href="https://github.com/xdustinface/pullman/releases/download/nightly/Pullman-macOS-arm64.dmg">macOS</a> or <a href="https://github.com/xdustinface/pullman/releases/download/nightly/Pullman-linux-x86_64.AppImage">Linux</a>.</p>
+          <p id="soon">The first downloads are on their way. They appear here and among the <a href="https://github.com/xdustinface/pullman/releases">releases on GitHub</a>.</p>
+          <p>Every repo in one window from the start, with Python built in. For Macs with Apple silicon and macOS 13 or newer, and for Linux on x86-64.</p>
+          <p>For sessions, install at least one of the agents above. The terminal view and the coordinator also need <a href="https://github.com/neurosnap/zmx">zmx</a>, which keeps terminals alive.</p>
+        </div>
+      </div>
+      <p class="promise">Pullman runs on your machine. No Pullman account, no telemetry.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p aria-hidden="true"><span>Every repo.</span> <span>One pull request.</span> <span>One line.</span></p>
+    <nav aria-label="More">
+      <a href="https://github.com/xdustinface/pullman">Source on GitHub</a>
+      <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md">Getting started</a>
+      <a href="https://github.com/xdustinface/pullman/blob/main/docs/faq.md">Questions and answers</a>
+      <a href="https://github.com/xdustinface/pullman/blob/main/docs/security.md">Security</a>
+      <a href="https://github.com/xdustinface/pullman/blob/main/LICENSE">Apache 2.0 licence</a>
+    </nav>
+  </footer>
+
+  <dialog id="cinema" aria-label="The Pullman film">
+    <video controls playsinline preload="none" width="1600" height="1200" poster="media/poster.webp" src="media/tour.mp4"></video>
+    <form method="dialog"><button aria-label="Close the film"></button></form>
+  </dialog>
+</body>
+</html>
