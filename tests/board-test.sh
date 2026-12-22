@@ -5439,6 +5439,14 @@ const settle = () => new Promise(r => setTimeout(r, 0));
     await Promise.all([pop, openRepo("sandbox", "pr=5")]);
     await settle();
     console.log("popping", calls.filter(c => c !== "popped_repos").join(" | "));
+    calls.length = 0;
+    listed[2].running = false;
+    await readBoards();
+    const first = popOut("sandbox");
+    popOut("sandbox");
+    await first;
+    await settle();
+    console.log("again", calls.filter(c => c !== "popped_repos").join(" | "));
   }
   console.log("opened", opened.length, JSON.stringify(location.href));
 })();
@@ -5451,8 +5459,10 @@ expect_bar 'started select_repo {"name":"sandbox"} | popped_repos | show_repo {"
     "it asks the app to show that repo's page, once a stopped one runs"
 expect_bar 'calls select_repo {"name":"acme-web"} | pop_out {"name":"acme-web","hash":"pr=7","selection":1} | popped_repos | pop_out {"name":"rocket","hash":""} | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
-expect_bar 'popping select_repo {"cancel":"sandbox"} | select_repo | pop_out {"name":"sandbox","hash":"pr=5","keepPick":true}' \
+expect_bar 'popping select_repo {"cancel":"sandbox"} | select_repo | select_repo {"cancel":"sandbox"} | pop_out {"name":"sandbox","hash":"pr=5","keepPick":true}' \
     "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"
+expect_bar 'again select_repo {"cancel":"sandbox"} | select_repo {"cancel":"sandbox"} | pop_out {"name":"sandbox","hash":"","keepPick":true}' \
+    "and popping it out again during the start cancels a pick made meanwhile in another window"
 expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)
 expect_bar 'calls select_repo {"name":"sandbox"} | popped_repos | show_repo {"name":"sandbox","hash":"pr=3","selection":1}' \

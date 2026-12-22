@@ -984,13 +984,22 @@ function popOut(name, hash = "", selection, keepPick) {
     if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch();
   }
   const shell = shellWindows();
+  // A direct pop-out replaces a pick of this repo made earlier in any window.
+  const cancelPick = () => {
+    if (keepPick || selection !== undefined || !shell || !window.__pullmanPrepareRepo) return;
+    shell.invoke("select_repo", { cancel: name }).catch(() => {});
+  };
   // The window on its way takes the last view asked for.
-  if (POPPING.has(name)) { if (hash) POPPING.set(name, hash); return; }
+  if (POPPING.has(name)) {
+    cancelPick();
+    if (hash) POPPING.set(name, hash);
+    return;
+  }
   const board = HOST_BOARDS.find(b => b.name === name);
   if (!FIXTURE && board && !board.running) {
-    // A browser opens a window only during the click, so it opens now and loads the board once it runs.
     // A pending tab in another window must stop before this board starts.
-    if (shell && window.__pullmanPrepareRepo) shell.invoke("select_repo", { cancel: name }).catch(() => {});
+    cancelPick();
+    // A browser opens a window only during the click, so it opens now and loads the board once it runs.
     const win = shell ? null : window.open("", windowName(name), "popup");
     POPPING.set(name, hash);
     return whenRunning(name, () => {
