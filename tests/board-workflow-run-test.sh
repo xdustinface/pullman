@@ -102,6 +102,7 @@ probe "a judge folds a duplicate into the finding it names, and regrades one bel
 many = ("scan:all:opus", found(finding("One"), finding("Same as one", file="b.rs"), finding("Small")))
 e = run(many, ("judge", ruled({}, {"duplicateOf": 1}, {"severity": "nitpick"})), ("fix:review:1", None))
 same("folded", states(e), {"One": "fixing", "Small": "later"})
+same("the same id after the fold", ids(e)["Small"], ids(run(many, ("judge", None)))["Small"])
 pair = ("scan:all:opus", found(finding("One"))), ("scan:all:sonnet", found(finding("Copy", file="b.rs")))
 for first, second, want in (
     ({"refuted": True}, {}, ("Copy", "fixing", "warning")),
@@ -112,7 +113,6 @@ for first, second, want in (
 ):
     e = run(*pair, ("judge", ruled(first, {"duplicateOf": 1, **second})), ("fix:review:1", None))
     same("a split fold", [(f["title"], f["state"], f["severity"], f["by"]) for f in e["findings"]], [(*want, ["Opus 5.5", "Sonnet"])])
-same("the same id after the fold", ids(e)["Small"], ids(run(many, ("judge", None)))["Small"])
 e = run(("scan:correctness:opus", found(finding("One"))), ("scan:security", found(finding("Two", file="b.rs"))),
         ("verify:correctness", ruled({})), ("verify:security", ruled({"refuted": True})), ("fix:review:1", None))
 same("each area its own judge", states(e), {"One": "fixing", "Two": "rejected"})
