@@ -158,6 +158,7 @@ with patch.object(pause.backends, "current") as engine:
     assert one.report()["phase"] == "running" and not one.blocked()
     # A turn that starts and fails after its countdown was saved leaves the queue alone.
     from pullman.actions import work
+    work.sessions.adopt("rocket")
     agent_name = work.backlog_session("pr-9")
     turn = [{"type":"turn.start"},{"type":"turn.end","status":"failed"}]
     completed = {"type":"turn.end","status":"completed"}
