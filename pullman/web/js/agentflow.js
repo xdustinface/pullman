@@ -211,7 +211,8 @@ function flowButtons(r, v) {
         + `<button class="rbtn tiny" data-agact="flowkeep">Keep going</button>`
       : `<button class="rbtn tiny stop" data-agact="flowstop" ${id}>Stop</button>`;
   }
-  return (r.status === "stopped" || r.status === "lost") && !flowReplaced(r, v.m)
+  // The board never resumes a run its own restart interrupted.
+  return (r.status === "stopped" || r.status === "lost") && r.outcome !== "interrupted" && !flowReplaced(r, v.m)
     ? `<button class="rbtn tiny" data-agact="flowagain" data-run="${esc(r.run)}" title="Resume this run where it stopped">Carry on</button>` : "";
 }
 

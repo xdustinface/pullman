@@ -258,4 +258,7 @@ for (const agent of ["codex", "antigravity"]) {
   agentAct("flowagain", { run: "wf_1" });
   check(agent + " is asked to resume the board's run", pin().includes('data-agact="flowagain"') && sent.length === 1
     && sent[0].command === "send" && sent[0].text.endsWith("PULLMAN_CONVERGE {}."), sent);
+  agentEvents([run([step(4, "Gate", "stopped")], [], { status: "stopped", outcome: "interrupted", ended: 1600 })]);
+  check(agent + " offers no Carry on for a run a board restart cut off", card(pin()).includes("Stopped")
+    && !pin().includes('data-agact="flowagain"'), card(pin()));
 }

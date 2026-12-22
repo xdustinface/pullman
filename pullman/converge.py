@@ -25,7 +25,14 @@ from . import agents, stamp
 from .agent_driver import AgentError, Emitter, agents_dir, dispatch
 from .providers import write_json
 from .providers.worktrees import tree_hash
-from .workflow_run import CONVERGE_BUDGET, CONVERGE_PHASES, WorkflowRun, read_json
+from .workflow_run import (
+    CONVERGE_BUDGET,
+    CONVERGE_PHASES,
+    INTERRUPTED,
+    STOPPED_BY_USER,
+    WorkflowRun,
+    read_json,
+)
 
 HERE = Path(__file__).resolve().parent
 PLUGIN = HERE / "plugin" if (HERE / "plugin").is_dir() else HERE.parent / "plugin"
@@ -152,6 +159,7 @@ class Host:
             fields = {k: v for k, v in run.items() if k not in ("type", "session", "seq", "at")}
             fields.update(
                 status="stopped",
+                outcome=INTERRUPTED,
                 ended=round(time.time(), 3),
                 steps=[
                     {**s, "state": "stopped"} if s["state"] == "running" else s
@@ -404,8 +412,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 status = "stopped"
             self.flow.finish(status, time.time())
             interrupted = status == "stopped" and self.interrupted
-            by_user = status == "stopped" and not interrupted
-            self.flow.outcome = result["stop"] if result else "user" if by_user else None
+            if result:
+                self.flow.outcome = result["stop"]
+            elif status == "stopped":
+                self.flow.outcome = INTERRUPTED if interrupted else STOPPED_BY_USER
             self.draw()
             if interrupted:
                 self.notice(RESTARTED)

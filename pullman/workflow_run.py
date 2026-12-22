@@ -15,8 +15,10 @@ from pathlib import Path
 
 from .agents import claude_label
 
-# The outcome of a run stopped from the page. Every other one is the script's own word.
+# The outcomes of a run stopped from the page and of one a board restart cut off. Every other
+# one is the script's own word.
 STOPPED_BY_USER = "user"
+INTERRUPTED = "interrupted"
 CONVERGE = "converge"
 CONVERGE_PHASES = ["Review", "Verify", "Fix", "Verdict", "Gate"]
 CONVERGE_BUDGET = 5

@@ -382,6 +382,7 @@ def crashed():
     assert not held.runs and list(held.requests) == ["own"], held.requests
     last = [e for e in parent.log.read() if e["type"] == "workflow"][-1]
     assert last["status"] == "stopped" and last["ended"], last
+    assert last["outcome"] == "interrupted", last
     assert [s["state"] for s in last["steps"]] == ["done", "stopped"]
     assert [f["state"] for f in last["findings"]] == ["open", "fixed"]
     refused(host, {}, "Start a fresh Converge")
@@ -543,7 +544,7 @@ def shut_down():
     board.stop_workflows()
     events = parent.log.read()
     last = [e for e in events if e["type"] == "workflow"][-1]
-    assert last["status"] == "stopped" and last["outcome"] is None, last
+    assert last["status"] == "stopped" and last["outcome"] == "interrupted", last
     assert events[-1]["text"].endswith(converge.RESTARTED), events[-1]
     assert converge.hosted(parent.session, "c2")["stop"] == "interrupted"
     refused(host, {}, "Start a fresh Converge")
