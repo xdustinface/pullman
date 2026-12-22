@@ -30,7 +30,7 @@ function askRow(row) {
     <div class="askmine">${chipPaths(esc(row.question), true)}</div>
     <div class="askreply">
       <div class="askwho">Chat ${row.at ? `<span>${agentStamp(row.at)}</span>` : ""}</div>
-      ${row.answer ? prMarkdown(row.answer) : ""}
+      ${row.answer ? mdBlocks(row.answer) : ""}
       ${row.status || !row.answer ? `<p class="t-mut">${esc(row.status || "No reply recorded.")}</p>` : ""}
       ${row.answer && !row.status ? `<div class="askactions"><button class="btn" data-ask="copy">Copy</button>
         <button class="btn" data-ask="work">Turn into a task →</button></div>` : ""}
