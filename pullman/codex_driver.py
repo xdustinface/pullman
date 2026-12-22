@@ -224,8 +224,11 @@ class _WebSocket:
         self.pipe.write(ws_frame(0x1, text.encode()), deadline)
 
     def recv(self) -> str | None:
+        """Returns the next text message, or None once the daemon closed. Raises `ValueError`."""
         message = bytearray()
-        for _ in range(FRAME_LIMIT):
+        # The frames of the message under way. Control frames can come between them.
+        frames = 0
+        while frames < FRAME_LIMIT:
             try:
                 first, second = self.pipe.exact(2)
             except EOFError:
@@ -239,6 +242,8 @@ class _WebSocket:
             if opcode >= 8:
                 if opcode not in (8, 9, 10) or not first & 0x80 or size > 125:
                     raise ValueError("Invalid Codex control frame")
+            elif opcode != (0x0 if frames else 0x1):
+                raise ValueError("Codex sent a frame out of order")
             elif len(message) + size > MESSAGE_LIMIT:
                 raise ValueError("Codex message too large")
             key = self.pipe.exact(4) if second & 0x80 else b""
@@ -252,6 +257,7 @@ class _WebSocket:
                 continue
             if opcode == 0xA:
                 continue
+            frames += 1
             message.extend(payload)
             if first & 0x80:
                 return message.decode()
