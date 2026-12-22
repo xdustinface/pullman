@@ -242,7 +242,7 @@ else
 fi
 
 if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import json, os, threading, time, urllib.request, urllib.error
+import http.client, json, os, threading, time, urllib.request, urllib.error
 from unittest.mock import patch
 from pullman import config, server, state
 from pullman.snapshot import Board
@@ -323,6 +323,16 @@ try:
     with patch.object(httpd,"last_state",{**httpd.last_state,"now":5.0}):
         later = call("state")
     assert abs(later["now"] - time.time()) < 60 and later["panels"] == held["panels"]
+    # One kept connection, so an upload left unread would break the request after it.
+    kept = http.client.HTTPConnection("127.0.0.1",httpd.server_address[1],timeout=5)
+    token = {"X-Board-Token":httpd.token}
+    kept.request("POST","/api/drop?name=a.png",b"x"*200000,{**token,"Content-Type":"application/octet-stream"})
+    reply = kept.getresponse()
+    assert (reply.status,reply.getheader("Connection")) == (409,"close"), reply.read()
+    reply.read()
+    kept.request("GET","/api/state",headers=token)
+    assert kept.getresponse().status == 200
+    kept.close()
     name = sessions.session_name(2)
     session = sessions.Session(name=name,pr="2",kind="main",touched=0)
     with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \

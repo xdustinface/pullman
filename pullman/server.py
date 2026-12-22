@@ -151,6 +151,8 @@ MOVE_ATTACH_WAIT = 15.0
 # How long a key waits for a pty attached on its behalf to print.
 INPUT_ATTACH_WAIT = 1.0
 MAX_BODY_BYTES = 64 * 1024
+# How much of an upload refused by the pause is read, so the browser gets to see the refusal.
+MAX_DISCARD_BYTES = 16 * 1024 * 1024
 # Below the body cap, so an oversized paste gets its own refusal message.
 MAX_PASTE_CHARS = 32 * 1024
 # How often an agent's event stream rereads its log without being woken, and how long it stays
@@ -569,6 +571,8 @@ class BoardHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         for key, value in {"Cache-Control": "no-store", **(extra or {})}.items():
             self.send_header(key, value)
         self.end_headers()
@@ -740,8 +744,21 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         with self.server.pause.activity() as admitted:
             if not admitted:
+                if route in self.RAW_POST_ROUTES:
+                    self._discard_upload()
                 raise ActionError("This repo is paused. Resume it to continue.", 409)
             yield
+
+    def _discard_upload(self) -> None:
+        """Reads and drops an upload, up to `MAX_DISCARD_BYTES`, and closes after the reply.
+
+        Bytes left unread on a kept connection would be parsed as the next request.
+        """
+        self.close_connection = True
+        length = self.headers.get("Content-Length") or ""
+        left = min(int(length), MAX_DISCARD_BYTES) if length.isdecimal() else 0
+        while left and (chunk := self.rfile.read(min(left, MAX_BODY_BYTES))):
+            left -= len(chunk)
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
