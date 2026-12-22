@@ -1547,7 +1547,7 @@ function mountAgentView(host, opts) {
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
-    rest: opts.rest || null, partial: false,
+    rest: opts.rest || null, partial: false, unshown: false,
   };
   AGENT_VIEW.inForce = { model: AGENT_VIEW.model, effort: AGENT_VIEW.effort, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
@@ -2131,6 +2131,8 @@ function agentRelease() {
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.classList.remove("loading");
   clearMoveWait();
+  // Behind another tab the transcript has no height and takes no scroll.
+  AGENT_VIEW.unshown = !AGENT_VIEW.host.clientHeight;
   agentShowLatest();
 }
 

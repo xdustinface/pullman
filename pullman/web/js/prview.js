@@ -1137,7 +1137,13 @@ function showPRTab(tab) {
   document.querySelectorAll("#prviewbody [data-pv-pane]").forEach(pane => {
     pane.hidden = pane.dataset.pvPane !== tab;
   });
-  if (tab === "session") agentFitComposer();
+  if (tab === "session") {
+    agentFitComposer();
+    if (AGENT_VIEW && AGENT_VIEW.unshown) {
+      AGENT_VIEW.unshown = false;
+      agentShowLatest();
+    }
+  }
   renderPRView();
   // Drawn after the view asked for a newer read, so it can say one is under way.
   if (tab === "conversation") renderConversation(String(PRVIEW));
