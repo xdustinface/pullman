@@ -603,9 +603,12 @@ refused()
 git(old, "switch", "-q", "topic")
 send()
 github.view = unreachable
-refused()
-board.pull, github.view = lambda n: pull, view
+why = refused()
+assert "Could not verify" in why and "GitHub cannot be reached" in why, why
 git(tree, "worktree", "remove", str(old))
+why = refused()
+assert "merge commit" in why and "GitHub cannot be reached" in why, why
+board.pull, github.view = lambda n: pull, view
 old.symlink_to(tree, target_is_directory=True)
 refused()
 old.unlink()

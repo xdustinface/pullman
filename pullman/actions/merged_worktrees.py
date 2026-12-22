@@ -41,12 +41,15 @@ def _read_pull(board, number: str, *, fresh: bool = False) -> dict:
 
     The snapshot answers for a listed open or merged PR unless `fresh` asks GitHub first.
     `lookup` is not used, since its cached closed state would outlive a reopen and a merge.
+    `error` says why GitHub could not be read.
     """
     held = board.pull(number) or {}
     raw = None
     if board.github and (fresh or held.get("state") not in ("OPEN", "MERGED")):
-        with contextlib.suppress(OSError, RuntimeError):
+        try:
             raw = board.github.view(number)
+        except (OSError, RuntimeError) as exc:
+            return {**held, "error": str(exc)}
     if not raw:
         return held
     return {
@@ -56,6 +59,11 @@ def _read_pull(board, number: str, *, fresh: bool = False) -> dict:
         "head_sha": raw.get("headRefOid"),
         "mergeCommit": raw.get("mergeCommit"),
     }
+
+
+def _because(pull: dict) -> str:
+    """Returns the GitHub error in `pull` as the end of a refusal, or an empty string."""
+    return f". {pull['error']}" if pull.get("error") else ""
 
 
 def _on_pull(number: str, path: Path, tree: dict, pull: dict) -> bool:
@@ -84,7 +92,7 @@ def _check_merged(board, number: str, path: Path, tree: dict, pull: dict) -> Non
     if head and head in log:
         return
     if not pull.get("state"):
-        raise ActionError(f"Could not verify #{number}'s worktree at {path}", 409)
+        raise ActionError(f"Could not verify #{number}'s worktree at {path}{_because(pull)}", 409)
     # The final head may never have reached this checkout, such as after "Update branch"
     # on GitHub. Ancestry would not do, since every newer branch contains the merge.
     if board.github and not set(log).isdisjoint(board.github.commits(number)):
@@ -166,7 +174,8 @@ def for_reply(
             if not (at_head or state == "MERGED") or not re.fullmatch("[0-9a-f]{40}", oid or ""):
                 commit = "its head commit" if at_head else "a merge commit"
                 raise ActionError(
-                    f"#{number}'s worktree is gone and the board could not verify {commit}",
+                    f"#{number}'s worktree is gone and the board could not verify {commit}"
+                    f"{_because(pull)}",
                     409,
                 )
             git = ["git", "-C", str(home)]
