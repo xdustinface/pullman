@@ -234,6 +234,14 @@ toggle(folder);
 assert.doesNotMatch(side(), /&lt;mac&gt;.dmg/);
 toggle(folder);
 assert.match(side(), /&lt;mac&gt;.dmg/);
+card.title = "Release builds";
+PRVIEW = "415";
+renderRelated(false);
+assert.deepEqual(RELATED.cards.map(t => t.id), [card.id]);
+RELATED.files = [{ work: card.id, folder, path, size: 1200 }];
+drawRelated();
+assert.match(side(), /<span class="nm">Release builds<\/span>/);
+assert.doesNotMatch(side(), /Session files/);
 JS
     pass "saved files have collapsible folders, escaped names and sizes without duplicate links"
     page_js - <<'JS'

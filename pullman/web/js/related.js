@@ -59,7 +59,7 @@ function relatedFolder(folder, files, label) {
     </div><div class="relbranches">${tree}</div></div>`;
 }
 
-function relatedArtifacts({ cards, numbers, files }) {
+function relatedArtifacts({ pulls, cards, numbers, files }) {
   const rows = new Map(), folders = new Map(), saved = new Set();
   for (const f of files) {
     if (!f.folder || saved.has(f.path)) continue;
@@ -71,7 +71,7 @@ function relatedArtifacts({ cards, numbers, files }) {
     const { pr, work, kind } = entries[0];
     const card = cards.find(t => t.id === work);
     const label = pr ? `PR #${pr}${kind === "main" ? "" : " · " + kind}`
-      : card && cards.length > 1 ? cardName(card) : "Session files";
+      : card && !pulls ? cardName(card) : "Session files";
     rows.set(folder, relatedFolder(folder, entries, label));
   }
   const add = (path, source) => {
