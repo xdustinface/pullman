@@ -1653,12 +1653,16 @@ expect "cutkeeps wait wait wait" "but still waits for a typed prompt, work runni
 WATCHER='/bin/sh -c exec 3<&0; "$@" & watcher=$!; wait $watcher sh /opt/homebrew/bin/git -c core.fsmonitor= fsmonitor--daemon run'
 out=$(LIMIT_MENU="$LIMIT_MENU" WATCHER="$WATCHER" py "
 import os
-from pullman import account_moves as m
+from pullman import account_moves as m, attention
 print('empty', m.typed_but_not_sent('────' + chr(10) + '❯ ' + chr(10) + '────'))
 print('typed', m.typed_but_not_sent('❯ run the gate'))
 print('scrolled', m.typed_but_not_sent('───── ↑ 1 more ──' + chr(10) + '  the rest' + chr(10) + '────'))
 print('bare caret', m.typed_but_not_sent(chr(10).join(['────', '❯ Run this:', '  ❯', '────'])))
 print('menu', m.typed_but_not_sent(os.environ['LIMIT_MENU']))
+quoted = ['  ❯ 1. Yes', '    2. No', '  Enter to select · Esc to cancel', '────', '  ⏵⏵ on']
+for label, top in (('whole', ['a reply', '────', '❯ What is this:']), ('scrolled', ['a reply', '─── ↑ 1 more ──'])):
+    screen = chr(10).join([*top, *quoted])
+    print('quoted menu', label, m.typed_but_not_sent(screen), attention.choosing(screen, skip_limit=True))
 rows = [
     {'pid': 1, 'ppid': 0, 'command': 'bash -lc claude'},
     {'pid': 2, 'ppid': 1, 'command': 'claude --permission-mode bypassPermissions --model opus --resume abc'},
@@ -1691,6 +1695,8 @@ expect "empty False" "an empty input box is not a draft"
 expect "typed True" "and text left in it is"
 expect "scrolled True" "as is text that scrolled the caret out of the box"
 expect "bare caret True" "as is a draft whose last row is only a caret"
+expect "quoted menu whole True False" "as is a draft that quotes a menu, which is not a choice"
+expect "quoted menu scrolled True False" "even when that draft scrolled the box"
 expect "menu False" "a menu's highlighted option is not a draft, since a menu has no input box"
 expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"

@@ -83,10 +83,11 @@ def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = Fals
         return _reading(screen, agent) == CHOOSING
     if agent != agents.CLAUDE:
         return False
-    rows = [row.strip() for row in screen.splitlines() if row.strip()]
+    rows = [row for row in screen.splitlines() if row.strip()]
     footer = _claude_menu_footer(rows)
     if footer is None:
         return False
+    rows = [row.strip() for row in rows]
     # A transcript can still end in a limit error after another picker opens.
     # Options can wrap. Stop at this menu's first option or a previous footer.
     for i in reversed(range(footer)):
@@ -143,9 +144,12 @@ def _claude_menu_footer(rows: list[str]) -> int | None:
     if bottom is not None:
         return bottom
 
+    # A scrolled box always holds a draft, and the draft can quote a menu.
+    if sessions.scrolled_border(rows) is not None:
+        return None
     # Status lines below the box are user-configurable. Anchor to the last input
     # box instead, and never look above a draft or a wrapped input.
-    caret = max((i for i, row in enumerate(rows) if row.lstrip().startswith(CARET)), default=None)
+    caret = sessions.caret_row(rows, CARET)
     if caret is not None and caret > 1 and not rows[caret - 1].strip().strip("─"):
         if (
             rows[caret].strip() != CARET

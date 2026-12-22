@@ -46,7 +46,8 @@ READY_POLL_SECONDS = 0.25
 # The input box's caret, Claude's then Codex's. A typed line still on that row means the
 # submit did not take.
 PROMPT_CARET = "❯"
-PROMPT_CARETS = (PROMPT_CARET, "›")
+CODEX_PROMPT_CARET = "›"
+PROMPT_CARETS = (PROMPT_CARET, CODEX_PROMPT_CARET)
 # The rule drawn above and below the input box.
 BOX_BORDER = "─"
 # The top border of a box too tall for its frame, which hides its first rows and the caret.
@@ -91,10 +92,12 @@ def scrolled_border(rows: list[str]) -> int | None:
 
 
 def caret_row(rows: list[str], carets: str | tuple[str, ...] = PROMPT_CARETS) -> int | None:
-    """Returns the row of the input box's caret, or the last caret row when no box is drawn.
+    """Returns the row of the input box's caret, or the last caret row when no box is found.
 
     The box's caret is at column 0, right under its top border. A caret further down the box
     belongs to the message. An echoed prompt has no border above it, so it is not the box.
+    Codex draws no border, so its box starts at the `›` at column 0 above the indented rows of
+    the message. A blank row ends that search, since one separates an echoed prompt from a menu.
     """
     last = max((i for i, row in enumerate(rows) if row.strip().startswith(carets)), default=None)
     if last is None:
@@ -104,6 +107,12 @@ def caret_row(rows: list[str], carets: str | tuple[str, ...] = PROMPT_CARETS) ->
             break
         if rows[i].startswith(carets) and rows[i - 1].startswith(BOX_BORDER):
             return i
+    if CODEX_PROMPT_CARET in carets:
+        for i in range(last, -1, -1):
+            if rows[i].startswith(CODEX_PROMPT_CARET):
+                return i
+            if not rows[i].strip() or not rows[i][0].isspace():
+                break
     return last
 
 
