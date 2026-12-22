@@ -154,10 +154,21 @@ document.addEventListener("input", () => { LAST_TYPED = performance.now(); }, tr
 const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
 const WRITING_BOXES = "textarea, prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";
 
+/* Whether a question still waiting has an own answer typed. A card draws only its open tab's
+   box, so the answers on its other tabs are looked up where they are kept. */
+function holdsOwnAnswer() {
+  const typed = text => !!String(text || "").trim();
+  const requests = AGENT_VIEW ? agentPending(AGENT_VIEW.m) : [];
+  if (requests.some(r => Object.values((AGENT_VIEW.asks[r.request] || {}).own || {}).some(typed))) return true;
+  const needs = ((coordState() || {}).report || {}).needs_you || [];
+  return needs.some(n => !COORD_ANSWERED.has(coordKey(n)) && typed(COORD_OWN.get(coordKey(n))));
+}
+
 /* Whether a reload now would interrupt typing, stop an upload or empty an open form. */
 function isWriting() {
   if (performance.now() - LAST_TYPED < TYPING_PAUSE_MS) return true;
   if (document.querySelector("[data-attaching]") || [...CHIPS.values()].some(c => c.state === "sending")) return true;
+  if (holdsOwnAnswer()) return true;
   return [...document.querySelectorAll(WRITING_BOXES)].some(box =>
     box.value.trim() && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
 }
