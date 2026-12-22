@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import agents, stamp
 from .agent_driver import AgentError, Emitter, agents_dir, dispatch
-from .providers import write_json
+from .providers import run_bytes, write_json
 from .providers.worktrees import tree_hash
 from .workflow_run import (
     CONVERGE_BUDGET,
@@ -70,12 +70,9 @@ def _check(value, schema):
 
 def _git(root, *args):
     try:
-        out = subprocess.check_output(  # noqa: S603
-            ["git", *args], cwd=root, timeout=30, stderr=subprocess.PIPE
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        said = os.fsdecode(getattr(exc, "stderr", None) or b"").strip()
-        raise AgentError(f"git {args[0]} failed: {said or exc}") from exc
+        out = run_bytes(["git", "-C", str(root), *args])
+    except RuntimeError as exc:
+        raise AgentError(f"git {args[0]} failed: {exc}") from exc
     # A file name can hold any bytes, which decoding as text would refuse or change.
     return os.fsdecode(out).rstrip("\n")
 

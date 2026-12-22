@@ -249,12 +249,12 @@ def refused(host, request, reason):
 
 
 def controls():
-    import subprocess
     import threading
     from types import SimpleNamespace
     from unittest.mock import Mock, patch
 
     from pullman import account_mover
+    from pullman.providers import CommandFailed
 
     parent = Parent(agents.CODEX)
     entered = threading.Event()
@@ -330,20 +330,20 @@ def controls():
         )
     refused(host, {"decisions": {"Keep this?": "yes"}}, "tree changed")
 
-    def fake_git(argv, **_kwargs):
+    def fake_git(argv):
         if "nope" in argv[-1]:
-            raise subprocess.CalledProcessError(128, argv, stderr=b"fatal: bad revision\n")
+            raise CommandFailed("git -C root: fatal: bad revision")
         return b"a\r.py\0b\xff.py\0"
 
     cfg = SimpleNamespace(github=None, gate=None, converge=SimpleNamespace(push="ready"))
     host = converge.Host(parent, root, "41", make, cfg)
-    with patch("pullman.converge.subprocess.check_output", side_effect=fake_git):
+    with patch("pullman.converge.run_bytes", side_effect=fake_git):
         host.launch()
         refused(host, {"base": "origin/main"}, "could not read this PR's base")
         host.launch("main")
         assert host.arguments({"base": "origin/main"})["branchFiles"] == ["a\r.py", "b\udcff.py"]
         host.launch("nope")
-        refused(host, {"base": "origin/nope"}, "git diff failed: fatal: bad revision")
+        refused(host, {"base": "origin/nope"}, "git diff failed: git -C root: fatal: bad revision")
         host.launch("release@2")
         assert host.arguments({"base": "origin/release@2"})["base"] == "origin/release@2"
         host.launch("release/2")
