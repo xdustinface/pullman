@@ -1304,6 +1304,13 @@ rules on: a missing or weak test is \`suggestion\`, because the table puts test 
 is duplicated code or a code-quality point. \`critical\` needs one of the consequences the table names
 for it. Omit \`severity\` only when you agree with the reviewer's grade.`
 
+// Returns the finding numbers that verdicts refute and none upholds. Verdicts that disagree about a
+// finding keep it, because dropping a real defect costs more than a needless fix.
+const refutedIn = (verdicts) => {
+  const upheld = new Set(verdicts.filter((v) => v && !v.refuted).map((v) => v.index))
+  return new Set(verdicts.filter((v) => v && v.refuted && !upheld.has(v.index)).map((v) => v.index))
+}
+
 // Carries each verdict's re-grade onto the finding it numbers, in place, and returns how many moved.
 // A verdict naming no grade, or one outside the enum, keeps the reviewer's. The caller re-applies
 // `isBlocker`, which is what drops a finding the judge moved below the bar.
@@ -1896,7 +1903,7 @@ const refute = (items, model, area) => {
     model,
   }).then((res) => {
     const verdicts = (res && res.verdicts) || []
-    const killed = new Set(verdicts.filter((v) => v && v.refuted).map((v) => v.index))
+    const killed = refutedIn(verdicts)
     regrade(items, verdicts)
     return items.filter((f, i) => !killed.has(i + 1) && isBlocker(f))
   })
@@ -2010,7 +2017,7 @@ const runJudged = async () => {
   // judge failed to answer is the one outcome this stage must never produce, and an ungrouped
   // duplicate only costs a redundant fix.
   const verdicts = (res && res.verdicts) || []
-  const killed = new Set(verdicts.filter((v) => v && v.refuted).map((v) => v.index))
+  const killed = refutedIn(verdicts)
 
   // Fold each duplicate into the finding it names, so the fixer gets one work item per defect
   // instead of one per reviewer. Walk to the root, since 3 -> 2 -> 1 is a chain the judge may

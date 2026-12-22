@@ -302,6 +302,38 @@ console.log('\n6. A dead judge keeps every finding and folds nothing')
   check('a dead judge keeps both', items === 2, 'items=' + items)
 }
 
+console.log('\n6a. Verdicts that disagree about one finding keep it')
+for (const [name, args, by] of [
+  ['the judge', {}, 'judge'],
+  ['a refuter', { depth: 'deep', areas: ['spec'] }, 'verify:'],
+]) {
+  const said = (...refuted) => refuted.map((r) => ({ index: 1, refuted: r, reason: 'r' }))
+  const fixes = async (verdicts) => {
+    let found = false
+    const { labels } = await run({
+      args: { ...BASE_ARGS, ...args },
+      answer: (label) => {
+        if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
+        if (label.startsWith('scan:')) {
+          const findings = found ? [] : [finding({ title: 'one' })]
+          found = true
+          return { findings }
+        }
+        if (label.startsWith(by)) return { verdicts }
+        if (label.startsWith('fix:review:')) return fixed({ addressed: ['one'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+        if (label.startsWith('verdict:')) return READY_VERDICT
+        if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+        return undefined
+      },
+    })
+    check(name + ' was asked', labels.some((x) => x.startsWith(by)), labels.join(','))
+    return labels.some((x) => x.startsWith('fix:review:'))
+  }
+  check(name + ': refuted, then upheld', await fixes(said(true, false)))
+  check(name + ': upheld, then refuted', await fixes(said(false, true)))
+  check(name + ': refuted twice is still dropped', !(await fixes(said(true, true))))
+}
+
 console.log('\n7. An identical gate failure twice still stops as not-converging')
 {
   const { result } = await run({
