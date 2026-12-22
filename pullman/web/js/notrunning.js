@@ -177,7 +177,7 @@ function refreshStarterAgents() {
   el("start-model")?.refreshAgent?.();
   const v = AGENT_VIEW;
   const rest = v?.rest;
-  if (!rest || rest.age != null || rest.starting || rest.picks.model) return;
+  if (!rest || !el("agv-model") || rest.age != null || rest.starting || rest.picks.model) return;
   if (restPickModel(rest, "")) restChangeAgent(v); else agentRenderEffort(v);
 }
 

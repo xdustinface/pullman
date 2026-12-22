@@ -2399,6 +2399,15 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   STATE.settings.model = "opus";
   renderModels();
   check("switching back restores the starting mode", el("agv-mode").value === "plan", el("agv-mode").value);
+  const modelPicker = el("agv-model");
+  document.byId.set("agv-model", null);
+  STATE.settings.model = "codex";
+  let refreshError = null;
+  try { renderModels(); } catch (error) { refreshError = error; }
+  check("a starter whose markup is gone is left alone", !refreshError && AGENT_VIEW.agent === "claude", refreshError);
+  document.byId.set("agv-model", modelPicker);
+  STATE.settings.model = "opus";
+  renderModels();
   agentAct("effort", { value: "high" });
   const toastBefore = toast;
   said.length = 0;
