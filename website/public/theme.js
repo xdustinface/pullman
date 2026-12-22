@@ -1,5 +1,8 @@
 "use strict";
 
+// The domain also answers without encryption.
+if (location.origin === "http://pullman.dustinface.me") location.protocol = "https:";
+
 // Loaded without `defer`, so the page never paints in the wrong theme first.
 const systemNight = matchMedia("(prefers-color-scheme: dark)");
 
