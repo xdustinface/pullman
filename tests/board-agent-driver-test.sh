@@ -1080,7 +1080,7 @@ try:
     raise SystemExit("accepted too many fragments")
 except ValueError:
     pass
-with ws.pipe._write_lock:
+with proc.stdin._lock:
     try:
         ws.send("busy", time.monotonic() + 0.02)
         raise SystemExit("waited beyond deadline")

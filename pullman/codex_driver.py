@@ -40,11 +40,13 @@ from .agent_driver import (
     Listener,
     Pipe,
     Replies,
+    WriteCut,
     check_level,
     checked_session,
     counted_change,
     drain,
     end_child,
+    end_child_later,
     is_number,
     last_words,
     load_meta,
@@ -1370,6 +1372,10 @@ class CodexDriver(Emitter):
             raise AgentError("Codex is not connected")
         try:
             channel.send(json.dumps(message, separators=(",", ":")), deadline)
+        except WriteCut as exc:
+            reason = "Codex stopped reading in the middle of a message"
+            self._lost(channel, reason)
+            raise AgentError(reason) from exc
         except TimeoutError as exc:
             raise AgentError("Timed out writing to Codex") from exc
         except OSError as exc:
@@ -1406,6 +1412,9 @@ class CodexDriver(Emitter):
             except ValueError as exc:
                 failure = f"Invalid Codex frame: {exc}"
                 break
+            except TimeoutError:
+                failure = "Codex stopped reading"
+                break
             except (EOFError, OSError):
                 text = None
             if text is None:
@@ -1423,23 +1432,25 @@ class CodexDriver(Emitter):
                 self._on_message(message)
             except Exception as exc:  # noqa: BLE001 - one odd message must not end the session
                 self._emit("notice", level="error", text=f"Pullman could not read Codex: {exc}")
-        if proc is self._proc:
-            if failure:
-                end_child(proc)
-            reason = failure or self._gone(proc, "Codex's app-server exited")
-            with self._task_publication:
-                if proc is not self._proc:
-                    return
-                self._proc = self._channel = None
-            self._fail_waiting(reason)
-            self._drop_pending()
-            if self.transport == "stdio" and self.turn:
-                self._emit("turn.end", turn=self.turn, status="failed", error=reason)
-            self.turn = None
-            # Before a conversation opens, the failed request reports the exit itself.
-            if self.thread is not None:
-                self._emit("notice", level="error", text=self._exit_notice(reason))
-                self._settle("exited")
+        if channel is self._channel:
+            self._lost(channel, failure or self._gone(proc, "Codex's app-server exited"))
+
+    def _lost(self, channel, reason: str) -> None:
+        """Ends the connection over `channel` once, whichever thread first finds it broken."""
+        with self._task_publication:
+            if channel is not self._channel:
+                return
+            proc, self._proc, self._channel = self._proc, None, None
+            turn, self.turn = self.turn, None
+        end_child_later(proc)
+        self._fail_waiting(reason)
+        self._drop_pending()
+        if self.transport == "stdio" and turn:
+            self._emit("turn.end", turn=turn, status="failed", error=reason)
+        # Before a conversation opens, the failed request reports the exit itself.
+        if self.thread is not None:
+            self._emit("notice", level="error", text=self._exit_notice(reason))
+            self._settle("exited")
 
     def _exit_notice(self, reason: str) -> str:
         if self.transport != "proxy":

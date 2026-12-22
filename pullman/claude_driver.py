@@ -37,6 +37,7 @@ from .agent_driver import (
     Listener,
     Pipe,
     Replies,
+    WriteCut,
     check_level,
     checked_session,
     code_changed,
@@ -51,6 +52,7 @@ from .agent_driver import (
     log_path,
     question_option,
     read_events,
+    ready,
     save_meta,
     settle_exited,
     skill_entry,
@@ -634,6 +636,12 @@ class ClaudeSession(Emitter):
             raise _NotSent("Claude is not running")
         try:
             channel.send(json.dumps(message, separators=(",", ":")))
+        except WriteCut as exc:
+            reason = "Claude stopped reading in the middle of a message"
+            self._lost(channel, reason)
+            raise _NotSent(reason) from exc
+        except TimeoutError as exc:
+            raise _NotSent("Claude did not take the message in time") from exc
         except OSError as exc:
             raise _NotSent("Claude is gone") from exc
 
@@ -685,12 +693,17 @@ class ClaudeSession(Emitter):
                 self._on_message(message)
             except Exception as exc:  # noqa: BLE001 - one odd message must not end the session
                 self._emit("notice", level="error", text=f"Pullman could not read Claude: {exc}")
-        if proc is not self._proc:
-            return
-        if failure:
-            end_child(proc)
-        reason = failure or last_words(proc, self._stderr, "Claude exited")
-        self._proc = self._channel = None
+        if channel is self._channel:
+            self._lost(channel, failure or last_words(proc, self._stderr, "Claude exited"))
+
+    def _lost(self, channel: JsonLines, reason: str) -> None:
+        """Ends the session once, whichever thread first finds Claude gone."""
+        with self._turn_lock:
+            if channel is not self._channel:
+                return
+            proc, self._proc, self._channel = self._proc, None, None
+        # The host exits once `exited` is set, so Claude has to be gone by then.
+        end_child(proc)
         self._replies.fail_all({"subtype": "error", "error": reason, "gone": True})
         self._drop_pending()
         self.turn = None
@@ -1913,8 +1926,7 @@ def _first_line(stream, timeout: float) -> str:
     deadline = time.monotonic() + timeout
     fd, data = stream.fileno(), b""
     while b"\n" not in data:
-        left = deadline - time.monotonic()
-        if left <= 0 or not select.select([fd], [], [], left)[0]:
+        if not ready(fd, select.POLLIN, deadline):
             break
         chunk = os.read(fd, 4096)
         if not chunk:

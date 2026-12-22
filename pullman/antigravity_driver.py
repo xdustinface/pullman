@@ -29,6 +29,7 @@ from .agent_driver import (
     checked_session,
     drain,
     end_child,
+    end_child_later,
     last_words,
     load_meta,
     log_path,
@@ -95,6 +96,10 @@ def neon_option(result: dict) -> tuple[dict, str]:
     raise AgentError("Gemini Neon is unavailable. Check the models listed by agy models.")
 
 
+# How long `stop` waits for a command under way before it ends the process without cancelling.
+LOCK_WAIT = 1.0
+
+
 class AntigravityDriver(Emitter):
     agent = agents.ANTIGRAVITY
 
@@ -152,13 +157,19 @@ class AntigravityDriver(Emitter):
         try:
             self._lines.send(json.dumps({"jsonrpc": "2.0", **fields}))
         except (OSError, ValueError) as exc:
+            if isinstance(exc, TimeoutError):
+                # The reader then sees the exit and ends the turn.
+                end_child_later(self._proc)
             raise Disconnected(DISCONNECTED) from exc
 
     def _read(self, deadline=None) -> dict:
         line = self._lines.recv(deadline)
         if line is None:
             raise Disconnected(DISCONNECTED)
-        msg = json.loads(line)
+        try:
+            msg = json.loads(line)
+        except RecursionError:
+            raise AgentError("Antigravity sent a reply nested too deeply") from None
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             raise AgentError("Invalid Antigravity reply")
         return msg
@@ -482,8 +493,13 @@ class AntigravityDriver(Emitter):
 
     def stop(self, hand_over: bool = False) -> None:  # noqa: ARG002
         if self._reader is not None:
-            with contextlib.suppress(AgentError):
-                self.interrupt()
+            # A blocked `send` holds the lock. Closing stdin below ends it.
+            if self._lock.acquire(timeout=LOCK_WAIT):
+                try:
+                    with contextlib.suppress(AgentError):
+                        self.interrupt()
+                finally:
+                    self._lock.release()
             if self._reader.is_alive():
                 with contextlib.suppress(OSError):
                     self._proc.stdin.close()

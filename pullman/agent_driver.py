@@ -13,6 +13,7 @@ import contextlib
 import difflib
 import fcntl
 import json
+import math
 import os
 import re
 import select
@@ -765,54 +766,97 @@ class Replies:
 MESSAGE_LIMIT = 64 * 1024 * 1024
 
 
-class Pipe:
-    """A child's stdin and stdout as bytes, with a deadline on reads and one writer at a time."""
+# How long writing a message to an agent may take when its sender sets no deadline.
+WRITE_TIMEOUT = 15.0
+# How often a blocked write looks whether its input is being closed.
+CLOSE_CHECK = 0.1
 
-    def __init__(self, proc: subprocess.Popen):
-        self._stdin = proc.stdin
-        self._in = proc.stdin.fileno()
-        self._out = proc.stdout.fileno()
-        self._buf = bytearray()
-        self._write_lock = threading.Lock()
+
+class WriteCut(TimeoutError):
+    """A write timed out partway through a message, so the agent's input was closed."""
+
+
+def ready(fd: int, event: int, deadline: float | None) -> bool:
+    """Whether `fd` is ready for `event` by `deadline`. Unlike `select`, takes any descriptor."""
+    poll = select.poll()
+    poll.register(fd, event)
+    if deadline is None:
+        return bool(poll.poll())
+    return bool(poll.poll(max(0, math.ceil((deadline - time.monotonic()) * 1000))))
+
+
+class ChildInput:
+    """A child's stdin, written by one thread at a time and always within a deadline.
+
+    `close` ends a blocked write before it closes the stream. The descriptor number can then
+    never be reused while a writer still holds it.
+    """
+
+    def __init__(self, stream):
+        self._stream = stream
+        self._lock = threading.Lock()
+        self._closing = False
+        os.set_blocking(stream.fileno(), False)
+
+    @property
+    def closed(self) -> bool:
+        return self._closing or self._stream.closed
 
     def write(self, data: bytes, deadline: float | None = None) -> None:
-        timeout = -1 if deadline is None else max(0, deadline - time.monotonic())
-        if not self._write_lock.acquire(timeout=timeout):
+        """Writes all of `data`. Raises `WriteCut` when only part of it went out in time."""
+        if deadline is None:
+            deadline = time.monotonic() + WRITE_TIMEOUT
+        if not self._lock.acquire(timeout=max(0, deadline - time.monotonic())):
             raise TimeoutError("agent writer busy")
         try:
-            if self._stdin.closed:
-                raise BrokenPipeError
             view = memoryview(data)
-            if deadline is None:
-                while view:
-                    view = view[os.write(self._in, view) :]
-                return
-            os.set_blocking(self._in, False)
             try:
                 while view:
-                    left = deadline - time.monotonic()
-                    if left <= 0 or not select.select([], [self._in], [], left)[1]:
-                        raise TimeoutError("agent write timed out")
-                    try:
-                        view = view[os.write(self._in, view) :]
-                    except BlockingIOError:
-                        continue
-            except OSError:
+                    self._wait(deadline)
+                    with contextlib.suppress(BlockingIOError):
+                        view = view[os.write(self._stream.fileno(), view) :]
+            except OSError as exc:
+                if len(view) == len(data):
+                    raise
                 # No following request may be written into a partial frame.
-                if len(view) != len(data):
-                    self._stdin.close()
+                self._closing = True
+                self._stream.close()
+                if isinstance(exc, TimeoutError):
+                    raise WriteCut(str(exc)) from exc
                 raise
-            finally:
-                if not self._stdin.closed:
-                    os.set_blocking(self._in, True)
         finally:
-            self._write_lock.release()
+            self._lock.release()
+
+    def _wait(self, deadline: float) -> None:
+        while not self.closed:
+            now = time.monotonic()
+            if now >= deadline:
+                raise TimeoutError("agent write timed out")
+            if ready(self._stream.fileno(), select.POLLOUT, min(deadline, now + CLOSE_CHECK)):
+                return
+        raise BrokenPipeError("agent input closed")
+
+    def close(self) -> None:
+        self._closing = True
+        with self._lock:
+            self._stream.close()
+
+
+class Pipe:
+    """A child's stdin and stdout as bytes, with a deadline on reads and writes."""
+
+    def __init__(self, proc: subprocess.Popen):
+        # Kept on the process, so whoever closes its stdin goes through `ChildInput.close`.
+        proc.stdin = self._stdin = ChildInput(proc.stdin)
+        self._out = proc.stdout.fileno()
+        self._buf = bytearray()
+
+    def write(self, data: bytes, deadline: float | None = None) -> None:
+        self._stdin.write(data, deadline)
 
     def _fill(self, deadline: float | None) -> None:
-        if deadline is not None:
-            left = deadline - time.monotonic()
-            if left <= 0 or not select.select([self._out], [], [], left)[0]:
-                raise TimeoutError
+        if deadline is not None and not ready(self._out, select.POLLIN, deadline):
+            raise TimeoutError
         chunk = os.read(self._out, 65536)
         if not chunk:
             raise EOFError
@@ -907,6 +951,11 @@ def last_words(proc: subprocess.Popen, lines: collections.deque, fallback: str) 
         causes = [re.sub(r"^\d+: ", "", line) for line in said[at + 1 :]]
         return ": ".join([said[at - 1].removeprefix("Error: "), *causes])
     return said[-1] if said else fallback
+
+
+def end_child_later(proc: subprocess.Popen) -> None:
+    """Ends `proc` on a thread of its own, for a caller that must not wait for the exit."""
+    threading.Thread(target=end_child, args=(proc,), daemon=True).start()
 
 
 def end_child(proc: subprocess.Popen, grace: float = 0.0) -> None:
