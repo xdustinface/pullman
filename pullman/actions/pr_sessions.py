@@ -350,9 +350,10 @@ def converge_launch(pr, action, model, send, wanted_cid, drivers):
             except AgentError as exc:
                 raise ActionError(str(exc), 409) from exc
     elif action == "reopen-converge":
-        portable = (
-            agents.of_conversation(wanted_cid or workflow.claude_id(pr, "converge"))
-            != agents.CLAUDE
+        # A Codex Converge the board never hosted opens in the view Settings chose.
+        cid = wanted_cid or workflow.claude_id(pr, "converge")
+        portable = agents.of_conversation(cid) == agents.ANTIGRAVITY or bool(
+            converge.hosted(sessions.session_name(pr, "converge"), cid)
         )
     return model, portable
 

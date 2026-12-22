@@ -76,6 +76,16 @@ def of(driver) -> Host | None:
     return getattr(driver, "converge", None) if isinstance(driver, Emitter) else None
 
 
+def record_path(session) -> Path:
+    return agents_dir() / "converge" / f"{session}.json"
+
+
+def hosted(session, conversation) -> dict:
+    """Returns the saved record of the workflow bound to `conversation` in `session`, or {}."""
+    saved = read_json(record_path(session))
+    return saved if saved.get("conversation") == conversation else {}
+
+
 class Host:
     def __init__(self, parent, root, pr, worker, cfg):
         self.parent, self.root, self.pr = parent, root, pr
@@ -91,13 +101,13 @@ class Host:
         self.thread = None
         self.last = ""
         self.turn = None
-        self.path = agents_dir() / "converge" / (parent.session + ".json")
+        self.path = record_path(parent.session)
         self.saved = {}
 
     def attach(self, conversation, fresh=False):
         if not fresh:
-            self.saved = read_json(self.path)
-            if not self.saved or self.saved.get("conversation") != conversation:
+            self.saved = hosted(self.parent.session, conversation)
+            if not self.saved:
                 return
         else:
             self.path.parent.mkdir(exist_ok=True)

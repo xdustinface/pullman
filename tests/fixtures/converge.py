@@ -426,3 +426,29 @@ def dead_roles():
 
 
 dead_roles()
+
+
+def reopened():
+    """Only a Codex Converge the board hosted forces the agent view when it is reopened."""
+    from unittest.mock import patch
+
+    from pullman import drivers, workflow
+    from pullman.actions import pr_sessions
+
+    name, cid = "rocket-pr-48-converge", "codex:" + "0" * 8 + "-0000-0000-0000-" + "0" * 12
+    workflow.set_claude_id("48", "converge", cid)
+    board = drivers.Drivers()
+
+    def in_driver():
+        _, forced = pr_sessions.converge_launch("48", "reopen-converge", None, None, None, board)
+        return pr_sessions.opens_in_driver(name, True, None, board, require_driver=forced)
+
+    with patch("pullman.settings.session_view", return_value="terminal"):
+        assert not in_driver()
+        converge.record_path(name).write_text(json.dumps({"conversation": "codex:another"}))
+        assert not in_driver()
+        converge.record_path(name).write_text(json.dumps({"conversation": cid}))
+        assert in_driver()
+
+
+reopened()
