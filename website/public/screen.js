@@ -15,6 +15,9 @@ const FRAME_STYLES = `
   app-html { position: relative; overflow: hidden; width: 100%; height: 100% }
   app-html * { scrollbar-width: none }
   app-html ::-webkit-scrollbar { display: none }
+  @media (prefers-reduced-motion: reduce) {
+    .frame *, .frame ::before, .frame ::after { animation: none !important; transition: none !important }
+  }
 `;
 
 const screenPack = fetch("screens.pack").then(async response => {
