@@ -1641,7 +1641,8 @@ in <code>{path}</code>.</p></main>
 
     def _saved(self, query: dict) -> None:
         """Returns a conversation no agent runs: rendered for a terminal of `cols` columns, or
-        without `cols` as the agent view's events. Starts nothing."""
+        without `cols` as the agent view's events. Antigravity runs only in the agent view, so
+        it always gets the events. Starts nothing."""
         pr = pr_number((query.get("pr") or [""])[0])
         kind = (query.get("kind") or [""])[0]
         if kind not in RESUMABLE_KINDS:
@@ -1651,7 +1652,7 @@ in <code>{path}</code>.</p></main>
             raise ActionError("there is no saved conversation", HTTPStatus.NOT_FOUND)
         found = {"agent": launch.agent}
         cols = (query.get("cols") or [""])[0]
-        if cols:
+        if cols and launch.agent != agents.ANTIGRAVITY:
             width = min(int(cols), 500) if cols.isdecimal() else 0
             found["text"] = conversations.transcript_text(
                 launch.conversation, width=width, live=False

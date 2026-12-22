@@ -305,6 +305,9 @@ def saved_antigravity(board, cwd, number, name):
     assert (saved["agent"], saved["session"]) == (agents.ANTIGRAVITY, name), saved
     assert saved["events"] == logged
     assert any(e.get("text") == "Reported." for e in saved["events"])
+    # It has no terminal view, so a terminal's request gets the same events.
+    server.BoardHandler._saved(handler, {"pr": [number], "kind": ["converge"], "cols": ["80"]})
+    assert replies[-1] == saved, replies[-1]
 
     missing = workflow.claude_id(number, "converge")
     save_meta(name, {**load_meta(name), "missing": missing})
