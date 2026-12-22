@@ -177,13 +177,24 @@ function modelsPane() {
     <p>${claudeJob(job) ? "This job currently requires Claude." : job === "work" ? "Google requires Agent view and a linked account." : "Providers installed on this machine."}</p></aside></div>`;
 }
 
+/* Sets one text size over the native ones, or goes back to them for null. Its attribute on the
+   root turns on the stylesheet's rules for it. */
+function applyTextSize(key, size) {
+  const root = document.documentElement, name = key.replace("_", "-");
+  if (size) {
+    root.style.setProperty("--" + name, size + "px");
+    root.setAttribute("data-" + name, "");
+  } else {
+    root.style.removeProperty("--" + name);
+    root.removeAttribute("data-" + name);
+  }
+}
+
 function applyAppearance(p) {
   const root = document.documentElement, style = root.style;
   root.setAttribute("data-labels", p.labels || "themed");
   root.setAttribute("data-density", p.density || "roomy");
-  for (const [key, [, , , normal]] of Object.entries(TEXT_SIZES)) {
-    style.setProperty("--" + key.replace("_", "-"), (p[key] ?? normal) + "px");
-  }
+  for (const key of Object.keys(TEXT_SIZES)) applyTextSize(key, p[key]);
   const fonts = {
     ui: { humanist: "Optima, Candara, sans-serif", serif: "Georgia, serif", mono: "var(--mono)" }[p.font],
     mono: p.mono && p.mono !== "system" && p.mono + ", monospace",
@@ -232,7 +243,7 @@ document.addEventListener("input", ev => {
   const t = ev.target;
   if (t.type === "range" && t.dataset.appearance) {
     t.nextElementSibling.querySelector("output").textContent = t.value + " px";
-    document.documentElement.style.setProperty("--" + t.dataset.appearance.replace("_","-"), t.value + "px");
+    applyTextSize(t.dataset.appearance, t.value);
   }
 });
 document.addEventListener("change", ev => {

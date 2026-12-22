@@ -4095,14 +4095,13 @@ button.step { cursor: pointer; } button.step:hover { background: var(--surf3); }
 body { font-size: var(--ui-size, 13.5px); }
 :root[data-density=compact] :is(.prcard,.gonecard,.workcard) { padding: 7px 9px; margin-bottom: 5px; }
 :root[data-density=compact] .prcard .foot { margin-top: 5px; }
-:root[data-density] :is(.prcard h5,.workcard h5,.srow .lbl,.snav button,.samples h3,.ilrow .l1) { font-size: var(--ui-size); }
-:root[data-density] :is(.agview .am,.agview .um,.askmine,.askreply,.agview .cp textarea,.sample-reading) {
+:root[data-ui-size] :is(.prcard h5,.workcard h5,.srow .lbl,.snav button,.ilrow .l1) { font-size: var(--ui-size); }
+:root[data-reading-size] :is(.agview .am,.agview .um,.askmine,.askreply,.agview .cp textarea) {
   font-size: var(--reading-size); line-height: 1.55;
 }
-:root[data-density] :is(.pvdiff,.pvexcerpt,.agview .am pre,.askreply pre,.filepeek pre,.samples code) {
+:root[data-code-size] :is(.pvdiff,.pvexcerpt,.agview .am pre,.askreply pre,.filepeek pre) {
   font-size: var(--code-size); line-height: 1.55;
 }
-:root[data-density] .samples .sample-terminal { font-size: var(--term-size); }
 :root[data-labels=themed] [data-tone=ok] { --label-tone: var(--ok); }
 :root[data-labels=themed] [data-tone=accent] { --label-tone: var(--accent); }
 :root[data-labels=themed] [data-tone=bad] { --label-tone: var(--bad); }
@@ -4158,9 +4157,12 @@ body { font-size: var(--ui-size, 13.5px); }
 .samples,.studio .model-picker { position: sticky; top: 15px; align-self: start; border-radius: 15px; padding: 18px; max-height: calc(100vh - 160px); overflow: auto; }
 .samples { background: var(--surf3); border: 1px solid var(--line); }
 .samples > div { background: var(--surf); padding: 16px; border-radius: 11px; margin-top: 12px; overflow-wrap: anywhere; }
-.samples h3 { margin: 12px 0; }
-.samples code { display: block; font-family: var(--mono); margin-top: 12px; }
-.samples strong,.samples div:nth-child(4) code { color: var(--ok); font-size: 12px; }
+.samples h3 { margin: 12px 0; font-size: var(--ui-size, 14px); }
+.samples .sample-reading { font-size: var(--reading-size, 15px); line-height: 1.55; }
+.samples code { display: block; font-family: var(--mono); font-size: var(--code-size, 13px); line-height: 1.55; margin-top: 12px; }
+.samples .sample-terminal { font-size: var(--term-size, 12px); }
+.samples strong,.samples div:nth-child(4) code { color: var(--ok); }
+.samples strong { font-size: 12px; }
 .samples p { background: var(--accent-wash); padding: 6px 10px; border-radius: 8px; margin: 10px 0; width: fit-content; }
 .samples > div:last-child { background: var(--surf2); }
 .spane .jobs { padding: 6px; }

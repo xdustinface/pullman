@@ -315,6 +315,20 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("a configured accent is set over the palette's", document.documentElement.style["--accent"] === "#123456",
     { ...document.documentElement.style });
 
+  const root = document.documentElement;
+  const sized = () => Object.keys(TEXT_SIZES).map(k => k.replace("_", "-"))
+    .filter(name => root.hasAttribute("data-" + name) || "--" + name in root.style);
+  check("no text size is set until one is chosen", !sized().length, sized());
+  const slider = Object.assign(document.createElement("input"), { type: "range", value: "18",
+    dataset: { appearance: "code_size" }, nextElementSibling: { querySelector: () => ({}) } });
+  for (const fn of document.listeners.input) fn({ target: slider });
+  check("dragging a size previews it before it is saved",
+    root.hasAttribute("data-code-size") && root.style["--code-size"] === "18px", sized());
+  await savePersonal({ code_size: 18 });
+  await savePersonal({ code_size: null });
+  check("resetting a size goes back to the native ones", !sized().length, sized());
+  posted.length = 0;
+
   await savePersonal({ palette: "lagoon", reading_size: 16.5, labels: "flat" });
   await savePersonal({ palette: "nord", job_review: "codex", job_coordinator: "haiku" }, "all");
   check("a repo can keep a theme while my default changes", THEME_PALETTE === "lagoon" &&
