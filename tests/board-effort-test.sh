@@ -357,6 +357,11 @@ same((settings.palette(),settings.job_model("review"),settings.job_model("conver
 same(launching.next_agent("12","review",None), "claude", "specialised agent")
 same(launching.next_agent("12","main",None), "codex", "PR agent")
 same(launching.next_agent("12","main","opus"), "claude", "explicit model")
+settings.set_model("opus")
+workflow.set_codex_launch("12", "main", 0.0, tree, "x")
+waiting = launching.plan_launch("12", "main", tree, False)
+same((waiting.agent, waiting.model, waiting.resume), (agents.CODEX, "codex", False), "a Codex launch that wrote no conversation")
+settings.set_model(None)
 for bad in ({"job_coordinator":"codex"},{"job_review":agents.NEON},{"job_work":"$(bad)"},{"ui_size":14.1},{"labels":"red"},{"prompts":"off"}):
     try:
         pick("repo", **bad)

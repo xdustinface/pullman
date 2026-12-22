@@ -801,7 +801,8 @@ def _plan_conversation(
                 workflow.set_claude_id(pr, kind, found)
         elif new_agent(kind, model) == agents.CODEX:
             # Codex never wrote it, so it starts again under the same launch record.
-            return plan(agents.CODEX, cwd, model=model, effort=effort)
+            picked = model or settings.job_model(kind)
+            return plan(agents.CODEX, cwd, model=picked, effort=effort)
         else:
             # Claude is picked now. The id recorded before that launch is older than the
             # launch, so a new Claude conversation starts instead of resuming it.
