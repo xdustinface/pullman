@@ -79,7 +79,7 @@ def exchange(cid: str, ended_only: bool = False) -> list[tuple[str, str]]:
     """Returns what the person said and what the agent reported at the end of each turn.
 
     With `ended_only`, a Claude turn still running reports nothing, and one that ended
-    without words reports "". Raises OSError when the transcript cannot be read.
+    without words or on an API error reports "". Raises OSError when the transcript cannot be read.
     """
     if agents.of_conversation(cid) == agents.CODEX:
         said = []
@@ -99,8 +99,13 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
     # The agent's newest words in a turn that has not ended, and its unanswered questions.
     unclosed = ""
     asked: dict[str, str] = {}
+    # Whether the agent's newest record ended its turn, also when it holds no text.
+    closed = False
     for rec in conversations.records(cid):
-        if rec.get("isSidechain") or rec.get("isApiErrorMessage"):
+        if rec.get("isSidechain"):
+            continue
+        if rec.get("isApiErrorMessage"):
+            closed = True
             continue
         sent = opened_prs.sent_mid_turn(rec)
         text = opened_prs.typed(sent or rec)
@@ -111,6 +116,7 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
             elif ended_only and not sent and said and said[-1][0] == USER:
                 said.append((REPORT, ""))
             said.append((USER, text))
+            closed = False
             continue
         message = rec.get("message")
         content = message.get("content") if isinstance(message, dict) else None
@@ -124,6 +130,8 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
                 and asked.pop(str(block.get("tool_use_id")), None) is not None
             ):
                 said += [(USER, answer) for answer in _answers(rec.get("toolUseResult"))]
+        if rec.get("type") == "assistant" and isinstance(message, dict):
+            closed = message.get("stop_reason") in TURN_CLOSED
         role, text = conversations.entry_text(rec) or ("", "")
         if role != "assistant":
             continue
@@ -133,6 +141,9 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
         else:
             unclosed = text
     if ended_only:
+        # Only here, since a textless record can carry the stop reason just before the text does.
+        if closed and said and said[-1][0] == USER:
+            said.append((REPORT, ""))
         return said
     if unclosed:
         said.append((REPORT, unclosed))

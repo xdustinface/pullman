@@ -1207,12 +1207,14 @@ write(typed("A pass"), said("Pass done."), typed("My answer: Why?"), said("looki
 print("unread", unread, "reading", answered())
 write(typed("A pass"), said("Pass done."), typed("My answer: Why?"), said("Because it is wide."))
 print("read", answered(), coordinator._answers())
-answer(**one, text="Later")
-rows = [typed("My answer: Later"), said("", "tool_use")]
-write(*rows)
-held = answered()
-write(*rows, typed("Next pass"))
-print("wordless", held, answered())
+failed = {**said("API Error: 500", "stop_sequence"), "isApiErrorMessage": True}
+for text, last in ("Later", typed("Next pass")), ("Soon", said("")), ("Never", failed):
+    answer(**one, text=text)
+    rows = [typed(f"My answer: {text}"), said("", "tool_use")]
+    write(*rows)
+    held = answered()
+    write(*rows, last)
+    print("wordless", held, answered())
 answer(**one, text="Maybe")
 held = answered()
 talks(NEW)
@@ -1234,6 +1236,8 @@ expect "asked again [None, None] []" "and is forgotten once the report drops the
 expect "unread ['Why?'] reading ['Why?']" "an answer holds while the coordinator has not read it, or its turn still runs"
 expect "read [None] []" "a question kept after the turn that read its answer waits again"
 expect "wordless ['Later'] [None]" "also when that turn ended without words"
+expect "wordless ['Soon'] [None]" "before anything else is typed"
+expect "wordless ['Never'] [None]" "or when an API error ended it"
 expect "replaced ['Maybe'] [None]" "so does one whose answer went to a conversation since replaced"
 expect "restarted ['No'] [None]" "or was sent before the session started again"
 expect "not-a-report None" "and a file that is not one is no report"
