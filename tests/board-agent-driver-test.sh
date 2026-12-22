@@ -4385,20 +4385,32 @@ back = board.running(name)
 if back is None or back.host_pid() in (None, host) or back.conversation != cid:
     raise SystemExit("the second press left " + repr((host, back and back.host_pid())))
 settled(back, "idle")
-pr_sessions.refuse_busy_replace("7", "main", term, False, drivers=board)
-board.end(name)
-
-# Only the Codex server knows of the commands a Codex session left running.
-def unreadable(): raise AgentError("no answer")
-for commands, free in ((lambda: 0, True), (lambda: 1, False), (unreadable, False)):
-    board.add(name, types.SimpleNamespace(agent="codex", session=name, listener=None, state=lambda: "idle", background_commands=commands))
+def check_free(what, free):
     try:
         pr_sessions.refuse_busy_replace("7", "main", term, False, drivers=board)
         refused = False
     except ActionError as exc:
         refused = exc.retry and "something in the background" in str(exc)
     if refused is free:
-        raise SystemExit("a Codex session read as " + ("refused" if refused else "free to end"))
+        raise SystemExit(what + " read as " + ("refused" if refused else "free to end"))
+check_free("a session that runs nothing", True)
+
+# A host on older code logs no background command, so only its processes show one.
+from pullman import account_moves
+root = back.host_pid()
+rows = [{"pid": root, "ppid": 1, "command": "python3 -m pullman.agenthost"}, {"pid": root + 100000, "ppid": root, "command": "claude -p"}]
+shell = {"pid": root + 100001, "ppid": root + 100000, "command": "/bin/zsh -c npm run dev"}
+for table, free in ((rows, True), ([*rows, shell], False), (None, False)):
+    account_moves.process_table = lambda: table
+    check_free("a Claude session with the processes " + repr(table), free)
+board.end(name)
+
+# Only the Codex server knows of the commands a Codex session left running, and Antigravity
+# has no processes to read.
+def unreadable(): raise AgentError("no answer")
+for agent, commands, free in (("codex", lambda: 0, True), ("codex", lambda: 1, False), ("codex", unreadable, False), ("antigravity", None, True)):
+    board.add(name, types.SimpleNamespace(agent=agent, session=name, listener=None, state=lambda: "idle", background_commands=commands))
+    check_free("a session of " + agent, free)
 print("ok")'
 
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'

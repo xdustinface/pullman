@@ -219,7 +219,13 @@ def runs_behind(name: str, driver, drivers) -> bool:
     """Whether the driver session `name`, at rest, may still run something in the background."""
     if driver.agent == agents.CODEX:
         return left_running(driver)
-    return drivers.runs_background(name)
+    if drivers.runs_background(name):
+        return True
+    if driver.agent != agents.CLAUDE:
+        return False
+    # A Claude host on older code may not log its background commands, but its processes show them.
+    rows, root = account_moves.process_table(), drivers.root(name)
+    return rows is None or root is None or account_moves.agent_under(rows, root, driver.agent)[1]
 
 
 def refuse_busy_replace(
