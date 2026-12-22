@@ -527,7 +527,7 @@ function segment(tab, popped) {
   const { n, stopped: asks, working } = needCount(board.name);
   const pause = board.running ? pauseButton(board.name) : "";
   const held = PAUSES.get(board.name);
-  const dot = working && (!held || held.phase === "running") ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
+  const dot = working && (!held?.phase || held.phase === "running") ? `<span class="sdot run" title="${working} session${working === 1 ? "" : "s"} at work"><i></i></span>` : "";
   const count = n ? `<span class="c ${asks ? "warn" : "ok"}">${n}</span>` : "";
   const label = dot + tabName(tab), kbd = tabKey(tab);
   const drag = here && PINNED ? "" : ` draggable="true" data-tab="${name}"`;
