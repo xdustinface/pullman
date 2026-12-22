@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from . import agents, conversations, opened_prs
 from .account_moves import TURN_CLOSED
+from .claude_driver import INTERRUPTED
 
 USER = "user"
 REPORT = "agent"
@@ -79,7 +80,8 @@ def exchange(cid: str, ended_only: bool = False) -> list[tuple[str, str]]:
     """Returns what the person said and what the agent reported at the end of each turn.
 
     With `ended_only`, a Claude turn still running reports nothing, and one that ended
-    without words or on an API error reports "". Raises OSError when the transcript cannot be read.
+    without words, on an API error or by an interrupt reports "". Raises OSError when the
+    transcript cannot be read.
     """
     if agents.of_conversation(cid) == agents.CODEX:
         said = []
@@ -99,7 +101,7 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
     # The agent's newest words in a turn that has not ended, and its unanswered questions.
     unclosed = ""
     asked: dict[str, str] = {}
-    # Whether the agent's newest record ended its turn, also when it holds no text.
+    # Whether the newest turn ended, also when its last record holds no text.
     closed = False
     for rec in conversations.records(cid):
         if rec.get("isSidechain"):
@@ -134,6 +136,8 @@ def _claude_exchange(cid: str, ended_only: bool) -> list[tuple[str, str]]:
             closed = message.get("stop_reason") in TURN_CLOSED
         role, text = conversations.entry_text(rec) or ("", "")
         if role != "assistant":
+            if text.startswith(INTERRUPTED):
+                closed = True
             continue
         if message.get("stop_reason") in TURN_CLOSED:
             said.append((REPORT, text))

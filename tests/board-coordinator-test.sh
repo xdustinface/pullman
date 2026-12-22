@@ -1219,7 +1219,8 @@ print("unread", unread, "reading", answered())
 write(typed("A pass"), said("Pass done."), typed("My answer: Why?"), said("Because it is wide."))
 print("read", answered(), coordinator._answers())
 failed = {**said("API Error: 500", "stop_sequence"), "isApiErrorMessage": True}
-for text, last in ("Later", typed("Next pass")), ("Soon", said("")), ("Never", failed):
+stopped = typed([{"type": "text", "text": "[Request interrupted by user for tool use]"}])
+for text, last in ("Later", typed("Next pass")), ("Soon", said("")), ("Never", failed), ("Stop", stopped):
     answer(**one, text=text)
     rows = [typed(f"My answer: {text}"), said("", "tool_use")]
     write(*rows)
@@ -1249,6 +1250,7 @@ expect "read [None] []" "a question kept after the turn that read its answer wai
 expect "wordless ['Later'] [None]" "also when that turn ended without words"
 expect "wordless ['Soon'] [None]" "before anything else is typed"
 expect "wordless ['Never'] [None]" "or when an API error ended it"
+expect "wordless ['Stop'] [None]" "or the reader interrupted it"
 expect "replaced ['Maybe'] [None]" "so does one whose answer went to a conversation since replaced"
 expect "restarted ['No'] [None]" "or was sent before the session started again"
 expect "not-a-report None" "and a file that is not one is no report"
