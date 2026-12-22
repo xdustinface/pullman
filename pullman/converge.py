@@ -40,6 +40,7 @@ SKILL = PLUGIN / "skills/converge/SKILL.md"
 RUNNER = HERE / "converge.mjs"
 RESTARTED = "Board restarted during Converge. Check the worktree and start a fresh run."
 MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
+MOVED = "The worktree changed before the result was reported. Start a fresh Converge."
 MARK = "PULLMAN_CONVERGE "
 REPORTED = "Pullman's Converge workflow returned."
 COMMANDS = ("/converge", "/pullman:converge", "$converge", "$pullman:converge")
@@ -156,6 +157,9 @@ class Host:
         self.parent.listener = heard
         if not fresh:
             self.catch_up(seen)
+            if self.saved.get("report"):
+                self.thread = threading.Thread(target=self._report_saved, daemon=True)
+                self.thread.start()
 
     def catch_up(self, seen=None):
         """Reads what the agent said before this host listened.
@@ -415,7 +419,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         self.cache = self.saved.get("cache", [])
         if self.saved:
             # Written first, so a run that could not be saved never blocks the next attempt.
-            saved = {**self.saved, "args": args, "stop": "running"}
+            saved = {**self.saved, "args": args, "stop": "running", "report": None}
             write_json(self.path, saved)
             self.saved = saved
         self.current = []
@@ -478,6 +482,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 tree=tree_hash(self.root),
                 stop=result["stop"] if result else "interrupted" if interrupted else status,
                 questions=(result or {}).get("needsInput", []),
+                # Kept until the agent has it, so a board restart does not lose the result.
+                report=result if status == "completed" else None,
             )
             write_json(self.path, self.saved)
         if status == "completed":
@@ -665,6 +671,24 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 if key.startswith(prefix) and self.pending.pop(key, None):
                     self.parent._emit("approval.resolved", request=key, decision=None)
 
+    def _report_saved(self):
+        """Sends the result a stopped board left unsent, unless the worktree moved since."""
+        try:
+            tree = self.saved.get("tree")
+            if tree and tree == tree_hash(self.root):
+                self.report(self.saved["report"])
+            else:
+                self.notice(MOVED)
+                self.reported()
+        except Exception as exc:  # noqa: BLE001 - surface a failed report on the card
+            self.notice(str(exc))
+
+    def reported(self):
+        """Forgets the saved result once the agent has it, or it no longer applies."""
+        if self.saved:
+            self.saved["report"] = None
+            write_json(self.path, self.saved)
+
     def report(self, result):
         while self.parent.state() != "idle":
             if self.parent.state() == "exited" or self.cancel.wait(0.2):
@@ -682,3 +706,4 @@ The board refuses to resume before the user replies. It takes at most {CONVERGE_
 cycles at a time.
 The board keeps the escalations, branchFiles and prior answers.
 {json.dumps(result)}""")
+        self.reported()

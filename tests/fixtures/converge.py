@@ -655,3 +655,62 @@ def shut_down():
 
 
 shut_down()
+
+
+def unsent_report():
+    """A result still waiting for a busy agent when the board stops is sent once it is back."""
+    import threading
+    import time
+    from unittest.mock import patch
+
+    class Busy(Parent):
+        def state(self):
+            return "working"
+
+    answers = [
+        {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
+        {"findings": []},
+        {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+    ]
+    parent = Busy(agents.CODEX)
+    host = converge.Host(
+        parent, root, "41", lambda listener: Worker(listener, answers.pop(0)), None
+    )
+    host.model = "codex:gpt-5"
+    host.stamp = lambda *_args, **_kwargs: None
+    host.attach("c5", fresh=True)
+    args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
+
+    def attached():
+        parent = Parent(agents.CODEX)
+        host = converge.Host(parent, root, "41", None, None)
+        host.attach("c5")
+        if host.thread:
+            host.thread.join(10)
+        return parent
+
+    with patch("pullman.converge.tree_hash", return_value="same"):
+        host.thread = threading.Thread(target=host.run, args=(args, "t"))
+        host.thread.start()
+        since = time.monotonic()
+        while not converge.hosted(parent.session, "c5").get("report"):
+            assert time.monotonic() - since < 10, host.saved
+            time.sleep(0.02)
+        host.stop(interrupted=True)
+        host.thread.join(10)
+        assert not host.thread.is_alive() and not parent.sent
+        unsent = converge.hosted(parent.session, "c5")
+        assert unsent["stop"] == "ready", unsent
+        sent = attached().sent
+        assert len(sent) == 1 and sent[0].startswith(converge.REPORTED), sent
+        assert not attached().sent
+    host.path.write_text(json.dumps(unsent))
+    with patch("pullman.converge.tree_hash", return_value="moved"):
+        for _ in range(2):
+            parent = attached()
+            assert not parent.sent
+    texts = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
+    assert texts.count(f"Converge: {converge.MOVED}") == 1, texts
+
+
+unsent_report()
