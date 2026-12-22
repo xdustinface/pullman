@@ -4350,6 +4350,57 @@ settings.set_personal("repo", {"job_main": None})
 board.end("rocket-pr-7")
 print("ok")'
 
+probe "a session at rest that still runs something in the background is ended only on a second press" "$LAUNCH$TERMINALS"'
+import types
+steps = [json.loads(line) for line in (CLAUDE / "wake.ndjson").read_text().splitlines()]
+cut = next(i for i, s in enumerate(steps) if s["msg"].get("type") == "result") + 1
+script = home / "left-running.ndjson"
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:cut]))
+command = fake("wake")["claude"]
+command[2] = str(script)
+launching.adopt(config.ClaudeConfig(command=" ".join(command)))
+board, term, name = Drivers({"claude": {"timeout": 5}}), Term(), "rocket-pr-7"
+press("open", board=board)
+cid = workflow.claude_id("7", "main")
+saved = launching._conversation_path(WORK, cid)
+saved.parent.mkdir(parents=True, exist_ok=True)
+saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
+driver = board.running(name)
+settled(driver, "idle")
+driver.send("Run it in the background.")
+wait_for(driver, "the task with its call", lambda e: e["type"] == "tasks" and e["tasks"] and e["tasks"][0]["item"])
+settled(driver, "idle")
+host = driver.host_pid()
+for view, restart, ending in (("agent", True, "restart it"), ("terminal", False, "move it")):
+    try:
+        pr_sessions.switch_view(WORK, name, view, term, board, restart=restart)
+        raise SystemExit("background work was ended without asking to " + ending)
+    except ActionError as exc:
+        if not exc.retry or "something in the background" not in str(exc) or "Press again to " + ending not in str(exc):
+            raise SystemExit("the refusal was " + str(exc))
+    if board.running(name) is not driver or driver.host_pid() != host or term.order:
+        raise SystemExit("the refused press to " + ending + " ended the session")
+pr_sessions.switch_view(WORK, name, "agent", term, board, force=True, restart=True)
+back = board.running(name)
+if back is None or back.host_pid() in (None, host) or back.conversation != cid:
+    raise SystemExit("the second press left " + repr((host, back and back.host_pid())))
+settled(back, "idle")
+pr_sessions.refuse_busy_replace("7", "main", term, False, drivers=board)
+board.end(name)
+
+# Only the Codex server knows of the commands a Codex session left running.
+def unreadable(): raise AgentError("no answer")
+for commands, free in ((lambda: 0, True), (lambda: 1, False), (unreadable, False)):
+    board.add(name, types.SimpleNamespace(agent="codex", session=name, listener=None, state=lambda: "idle", background_commands=commands))
+    try:
+        pr_sessions.refuse_busy_replace("7", "main", term, False, drivers=board)
+        refused = False
+    except ActionError as exc:
+        refused = exc.retry and "something in the background" in str(exc)
+    if refused is free:
+        raise SystemExit("a Codex session read as " + ("refused" if refused else "free to end"))
+print("ok")'
+
 probe "an account switch ends a cut-off Claude host, waits for it, and resumes the conversation in a new one told to carry on" "$LAUNCH"'
 import types
 from pullman import account_mover, account_moves, account_watch

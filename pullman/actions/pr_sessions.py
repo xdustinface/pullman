@@ -215,6 +215,13 @@ def left_running(driver) -> bool:
         return True
 
 
+def runs_behind(name: str, driver, drivers) -> bool:
+    """Whether the driver session `name`, at rest, may still run something in the background."""
+    if driver.agent == agents.CODEX:
+        return left_running(driver)
+    return drivers.runs_background(name)
+
+
 def refuse_busy_replace(
     pr: str,
     kind: str,
@@ -225,13 +232,16 @@ def refuse_busy_replace(
 ) -> None:
     """Refuses to end this session while it is busy, unless `force` is set.
 
-    An idle session is ended silently. `ending` names what a second press does to it.
+    An idle session is ended silently, unless a driver session still runs something in the
+    background, which ends with its process. `ending` names what a second press does to it.
     """
     if force:
         return
     name = sessions.session_name(pr, kind)
     driver = drivers.running(name) if drivers is not None else None
     why = busy_reason(pr, kind, engine, driver)
+    if why is None and driver is not None and runs_behind(name, driver, drivers):
+        why = "it still runs something in the background, which would stop"
     if why is None:
         return
     called = "chat" if kind == sessions.ASK_KIND else kind
