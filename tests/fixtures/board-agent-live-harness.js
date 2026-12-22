@@ -455,6 +455,24 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   pane.clientHeight = 0;
   renderPRView = renderReal;
   closeTerminal();
+  const sessionBefore = AGENT_SESSIONS["rocket-pr-7"];
+  AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "antigravity" };
+  BACKLOG_SUBJECT = "pr-7";
+  BACKLOG_DATA = { items: [{ id: "a", prompt: "update the docs" }], sent: [], held: false, sends_at: null };
+  const upnext = () => el("agv-upnext").innerHTML;
+  const offersNow = () => upnext().includes('data-agact="up-now"');
+  for (const [what, history] of [["an empty history", []], ["an idle session's history", [E("state", { state: "idle" })]]]) {
+    mountAgentSession("rocket-pr-7");
+    const held = streams[streams.length - 1];
+    deliver(held, ...history);
+    check(`Antigravity's Send and Up next's Send now wait for ${what}`, AGENT_HOLD && el("agv-send").disabled
+      && upnext().includes("update the docs") && !offersNow(), [el("agv-send").disabled, upnext()]);
+    held.listeners.ready();
+    check(`and both are offered after ${what}`, !el("agv-send").disabled && offersNow(), [el("agv-send").disabled, upnext()]);
+    closeTerminal();
+  }
+  BACKLOG_DATA = null;
+  AGENT_SESSIONS["rocket-pr-7"] = sessionBefore;
   mountAgentSession("rocket-pr-8");
   closeTerminal();
   check("closing a view whose history is held drops the hold", !AGENT_HOLD && !pane.classList.contains("loading"), [AGENT_HOLD, pane.className]);

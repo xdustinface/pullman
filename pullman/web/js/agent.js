@@ -1707,11 +1707,12 @@ function agentCanBackground(v) {
 /* Whether a turn may run in view `v`. A held history does not say yet. */
 const agentMayRun = v => AGENT_HOLD || AGENT_BUSY.has(v.m.state);
 
-/* Offers to interrupt while a turn may run. */
-function agentRenderStop(v) {
+/* Offers to interrupt while a turn may run, and disables Antigravity's Send for as long. */
+function agentRenderMayRun(v) {
   // The view outlives its markup while another pull request view mounts.
-  const stop = el("agv-stop");
+  const stop = el("agv-stop"), send = el("agv-send");
   if (stop) stop.hidden = !agentMayRun(v);
+  if (send && v.agent === "antigravity") send.disabled = agentMayRun(v);
 }
 
 /* Whether the view is mounted and in front, so its keys may answer. */
@@ -1870,8 +1871,7 @@ function agentDraw(v) {
   el("agv-note").innerHTML += agentTasksPill(v);
   agentFollowStatus(v, !v.rest && !reqs.length && !flow);
   agentDrawTasks(v);
-  agentRenderStop(v);
-  if (v.agent === "antigravity") el("agv-send").disabled = busy;
+  agentRenderMayRun(v);
   agentRenderHost(v);
   const held = el("agv-in").held;
   if (!held || held.button !== el("agv-send")) el("agv-send").textContent = busy ? spec.busySend : "Send";
@@ -2121,7 +2121,8 @@ function agentFollow(v) {
   if (!v.events.length) {
     v.host.classList.add("loading");
     AGENT_HOLD = true;
-    agentRenderStop(v);
+    agentRenderMayRun(v);
+    upnextRefresh();
   }
   stream.addEventListener("ready", () => {
     if (AGENT_STREAM !== stream) return;
@@ -2148,7 +2149,8 @@ function agentRelease() {
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.classList.remove("loading");
   // An empty history draws nothing.
-  agentRenderStop(AGENT_VIEW);
+  agentRenderMayRun(AGENT_VIEW);
+  upnextRefresh();
   clearMoveWait();
   // Behind another tab the transcript has no height and takes no scroll.
   AGENT_VIEW.unshown = !AGENT_VIEW.host.clientHeight;
