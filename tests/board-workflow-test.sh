@@ -3320,7 +3320,6 @@ import re, subprocess, os
 import pullman.actions.claude
 from pullman import actions
 from pathlib import Path
-actions.claude.CLAUDE_ENV_GUARD = ''
 tree = Path('$WORK/replay/tree'); tree.mkdir(exist_ok=True)
 line, where = actions.claude._claude_command('66', 'converge', tree, fresh=False)
 cid = re.search(r'--session-id ([0-9a-f-]+)', line).group(1)

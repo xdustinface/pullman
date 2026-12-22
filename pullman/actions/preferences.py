@@ -83,7 +83,7 @@ def _effort_action(payload: dict) -> ActionResult:
     """Picks the effort level sessions start at."""
     wanted = _picked_effort(payload)
     settings.set_effort(wanted)
-    said = f"at {wanted} effort" if wanted else "at their agent's own effort"
+    said = f"at {wanted} effort" if wanted else "at their model's default effort"
     return ActionResult(True, 0, f"new sessions will run {said}", [])
 
 

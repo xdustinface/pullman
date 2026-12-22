@@ -60,6 +60,32 @@ if actions.claude.conversation_home(CID, WORKTREE, None) is not None:
 print('ok')
 "
 
+# The line is typed into the login shell. zsh ends a line whose glob matches nothing, as bash does under `failglob`.
+probe "the launch line starts a new conversation, and resumes it once replayed, in bash and zsh" "
+$HARNESS
+import shutil, subprocess, sys
+from pullman.config import ClaudeConfig
+bin = tmp / 'bin'
+bin.mkdir()
+(bin / 'claude').write_text('#!' + sys.executable + chr(10) + 'import sys; print(*sys.argv[1:])')
+(bin / 'claude').chmod(0o755)
+actions.claude.adopt(ClaudeConfig(command=str(bin / 'claude')))
+line = actions.claude._launch_command('7', 'main', tmp, True)[0]
+cid = re.search(r'--session-id ([0-9a-f-]+)', line)[1]
+store = pathlib.Path.home() / '.claude/projects/a-worktree'
+store.mkdir(parents=True, exist_ok=True)
+shells = [['bash', '-O', 'failglob', '-c']] + [['zsh', '-f', '-c']] * bool(shutil.which('zsh'))
+for shell in shells:
+    for held, want in ((False, '--session-id ' + cid), (True, '--resume ' + cid)):
+        if held:
+            (store / (cid + '.jsonl')).write_text('{}')
+        ran = subprocess.run([*shell, line], capture_output=True, text=True)
+        if want not in ran.stdout:
+            raise SystemExit(shell[0] + ' ran ' + repr((ran.stdout, ran.stderr)) + ' from ' + line)
+    (store / (cid + '.jsonl')).unlink()
+print('ok')
+"
+
 probe "the worktree still wins when it holds the conversation" "
 $HARNESS
 file_conversation(WORKTREE, CID)

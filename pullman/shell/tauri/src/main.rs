@@ -33,7 +33,7 @@ use tauri::utils::config::WindowConfig;
 use tauri::webview::{NewWindowResponse, WebviewBuilder};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, RunEvent, Url, Webview, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, Wry,
+    WebviewWindowBuilder, Window, WindowEvent, Wry,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -308,6 +308,15 @@ fn page_script() -> String {
     script
 }
 
+/// Tells `page` whether its window is fullscreen, where no window controls float over it.
+fn mark_fullscreen(page: &Webview) {
+    if let Ok(full) = page.window().is_fullscreen() {
+        let _ = page.eval(format!(
+            "document.documentElement?.classList.toggle('fullscreen', {full})"
+        ));
+    }
+}
+
 /// The page shown in the window in front, which menu actions and the quit hold act on.
 #[cfg(target_os = "macos")]
 pub(crate) fn front_page(app: &AppHandle) -> Option<Webview> {
@@ -450,6 +459,14 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
+        // A page loaded while its window is already fullscreen sees no resize.
+        .on_page_load(|page, _| mark_fullscreen(page))
+        .on_window_event(|window, event| {
+            // Entering and leaving fullscreen both end in a resize.
+            if let WindowEvent::Resized(_) = event {
+                window.webviews().iter().for_each(mark_fullscreen);
+            }
+        })
         .manage(Server::default())
         .manage(host::HostUrl::default())
         .manage(host::Closing::default())

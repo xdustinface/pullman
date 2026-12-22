@@ -136,6 +136,12 @@ v = mount([...turn("a", "/converge"), run([step(1, "Review", "done", "Nothing fo
 pressPin();
 check("a gate run again needed no new verdict", card(pin()).includes("The gate could not run") && card(pin()).includes("Verdict not needed ! Gate Could not run")
   && !card(pin()).includes("not reached"), card(pin()));
+const failed = (cycle, why) => step(cycle, "Gate", "done", "Failed", { hold: true, why });
+v = mount([...turn("a", "/converge"), run([review, failed(1, ["Old <b>reason</b>"]), failed(2, ["`a.rs` broke", "No simulator"])], [], { ...ended, outcome: "gate-blocked" })]);
+pressPin();
+check("a failed gate says why under the steps", card(pin()).includes("Gate Failed a.rs broke No simulator") && !card(pin()).includes("Old"), card(pin()));
+fold("wf_1:past");
+check("an earlier cycle says why its gate failed", pin().includes("Old &lt;b&gt;reason") && !pin().includes("<b>reason"), pin());
 v = mount([...turn("a", "/converge"), run([review], [], { ...ended, outcome: "some-new-word" })]);
 check("an ending the page does not know still reads", card(pin()).startsWith("Converge Finished"), card(pin()));
 

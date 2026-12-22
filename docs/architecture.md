@@ -93,12 +93,13 @@ Everything the board must not lose sits in one directory, `~/.local/state/pullma
 | `backlog/` | Prompts queued behind a running session |
 | `workflow/` | Review verdicts, gate runs, conversation ids and who has it (the coordinator or the operator) per pull request, the pull requests each task card opened in `workflow/opened-prs.json`, the last `pullman stamp` of each task card's session in `workflow/stamps/`, and the coordinator's report and state in `workflow/coordinator/` |
 | `launch-prompts/` | The prompt each session was started with |
-| `briefs/` | The brief each pull request's session starts with, which names its pull request |
+| `briefs/` | The briefs sessions start with: one per task or pull request session, which names its artifacts folder and, for a pull request's session, the pull request, and one each for Chat and the coordinator |
+| `artifacts/` | The finished files each task and pull request session saved, one folder per session. Never removed automatically |
 | `drops/` | Files dropped or pasted into a prompt or a session's terminal, removed again after a while |
 | `settings.json` | Settings changed on the page, such as permission prompts, the theme, what the Tasks tab shows and its categories. Also the [shared settings](configuration.md#settings-every-repo-shares) while no host has run on the machine |
 | `account-*.json` | Account switches in progress |
 | `skills-*.json` | The commands and skills each agent last listed, offered by the New task dialog. Kept here rather than in the temp directory so the list survives a reboot |
-| `claude-efforts.json` | The effort levels each Claude model takes, as the installed Claude listed them. The board asks again after an update, and once the answer is a day old |
+| `claude-efforts.json` | The effort levels each Claude model takes and the one it runs at by itself, as the installed Claude told them. The board asks again after an update or a change of the `[claude]` `command` or of Claude's account or settings, and once the answer is a day old |
 | `zmx-size.json` | The terminal size the browser last reported |
 
 Settings live on the server, not in the browser, so the page, the app and every tab see one value. The ones that belong to the person or the machine sit in one file for every repo, `.host/settings.json` under the state root, once a host has made it. `settings.py` reads and writes that file in each board and checks every value it reads, since the model reaches a shell. The host only makes the file (`pullman/host/src/settings.rs`), so a page saves through its board, under a host too.

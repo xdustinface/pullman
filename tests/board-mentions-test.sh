@@ -114,6 +114,7 @@ class CardCfg(Cfg):
 CARD = {"__typename": "PullRequest", "state": "OPEN", "isDraft": False, "title": "feat: <b>",
         "bodyHTML": "<h2>Summary</h2><p>Says <code>a</code>.</p>", "createdAt": "2026-01-01T00:00:00Z",
         "closedAt": None, "mergedAt": None, "additions": 3, "deletions": 1,
+        "headRefName": "feat/a", "baseRefName": "main", "isCrossRepository": False, "headRepositoryOwner": {"login": "Acme"},
         "author": {"__typename": "User", "login": "ann", "avatarUrl": "https://avatars.githubusercontent.com/u/1"},
         "repository": {"nameWithOwner": "Acme/Web"}, "labels": {"nodes": [{"name": "api"}]},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
@@ -125,7 +126,10 @@ def card(ref="acme/web#1", errors=(), **change):
     return gh.GitHubPRProvider(CardCfg()).ref_card(ref)[ref]
 
 got = card()
-print("card", {k: got[k] for k in ("state", "repo", "title", "opening", "event", "at", "labels", "additions", "deletions")})
+print("card", {k: got[k] for k in ("state", "repo", "title", "opening", "event", "at", "labels", "head", "base", "additions", "deletions")})
+print("card asks", all(name in SAW.read_text() for name in ("headRefName", "baseRefName", "isCrossRepository", "headRepositoryOwner")))
+print("card fork", card(isCrossRepository=True, headRepositoryOwner={"login": "ann"})["head"],
+      "/", card(isCrossRepository=True, headRepositoryOwner=None)["head"])
 print("card author", got["author"], got["bot"], got["avatars"])
 bot = card(author={"__typename": "Bot", "login": "renovate", "avatarUrl": "https://evil.test/a.png"})
 print("card bot", bot["author"], bot["bot"], bot["avatars"])
@@ -140,7 +144,7 @@ print("card bare", bare["opening"] == "", bare["labels"], bare["check_list"])
 says({"q0": {"issueOrPullRequest": {"__typename": "Issue", "state": "CLOSED", "stateReason": "NOT_PLANNED", "title": "t",
       "createdAt": DAY, "closedAt": DAY, "comments": {"totalCount": 2}, "author": None}}})
 got = gh.GitHubPRProvider(CardCfg()).ref_card("acme/web#2")["acme/web#2"]
-print("card issue", got["state"], got["repo"], got["event"], got["comments"], "additions" in got, got["author"], got["avatars"])
+print("card issue", got["state"], got["repo"], got["event"], got["comments"], "additions" in got, "head" in got, got["author"], got["avatars"])
 says({"q0": None}, [{"type": "NOT_FOUND", "path": ["q0"]}])
 print("card hidden", gh.GitHubPRProvider(CardCfg()).ref_card("acme/web#3"))
 SAYS.write_text("")
@@ -171,8 +175,10 @@ for name in limit login list silent; do
     expect "$name {} {}" "no usable answer ($name) caches nothing"
 done
 expect "bounded 1" "the cache is emptied once it is full"
-expect "card {'state': 'open', 'repo': 'Acme/Web', 'title': 'feat: <b>', 'opening': 'Says <code>a</code>.', 'event': 'opened', 'at': 1767225600.0, 'labels': ['api'], 'additions': 3, 'deletions': 1}" \
-    "a popup gets the title, the opening, the age, the size and the labels"
+expect "card {'state': 'open', 'repo': 'Acme/Web', 'title': 'feat: <b>', 'opening': 'Says <code>a</code>.', 'event': 'opened', 'at': 1767225600.0, 'labels': ['api'], 'head': 'feat/a', 'base': 'main', 'additions': 3, 'deletions': 1}" \
+    "a popup gets the title, the opening, the age, the size, the labels and the branches"
+expect "card asks True" "GitHub is asked for the branches"
+expect "card fork ann:feat/a / unknown fork:feat/a" "a fork's branch names its owner, or says the fork is gone"
 expect "card author ann False {'ann': 'https://avatars.githubusercontent.com/u/1'}" "and who opened it, with their picture"
 expect "card bot renovate True {}" "a bot is marked, and a picture off GitHub's hosts is dropped"
 expect "card checks [('unit', 'ci', 'passed'), ('lint', 'ci', 'failed'), ('deploy', None, 'pending')]" \
@@ -180,7 +186,7 @@ expect "card checks [('unit', 'ci', 'passed'), ('lint', 'ci', 'failed'), ('deplo
 expect "card own ['pending']" "a required check is missing only from the board's own repo"
 expect "card dates ['merged', 'closed'] 86400.0" "the age is of the merge or the close once there is one"
 expect "card bare True [] []" "a part GitHub withholds is left empty, and the rest still shows"
-expect "card issue issue_skipped acme/web closed 2 False ghost {}" "an issue has comments and no size, and a deleted author is ghost"
+expect "card issue issue_skipped acme/web closed 2 False False ghost {}" "an issue has comments, no size and no branches, and a deleted author is ghost"
 expect "card hidden {'acme/web#3': None}" "a hidden reference has no popup"
 expect "card silent {}" "which is told apart from no answer"
 rm -rf "$BIN"

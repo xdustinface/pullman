@@ -3088,7 +3088,8 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
     }
     return `${el("todo-effort-chip").hidden ? "hidden" : el("todo-effort").innerHTML.replace(/<[^>]*>/g, " ").trim().replace(/ {2,}/g, ", ")} = ${el("todo-effort").value || "none"}`;
   };
-  Object.assign(STATE.settings, { effort: "high", efforts: { "": ["low", "high"], opus: ["low", "high", "xhigh"], codex: ["low", "ultra"] } });
+  Object.assign(STATE.settings, { effort: "high", efforts: { "": ["low", "high"], opus: ["low", "high", "xhigh"], codex: ["low", "ultra"] },
+    effort_defaults: { "": "low", opus: "low", codex: "low" } });
   await todoAction("open");
   console.log("levels", await picks(), "|", await picks("codex"), "|", await picks("opus", "xhigh"));
   // Reads the markup back as a browser does, which spells out an empty attribute.
@@ -3106,6 +3107,8 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   console.log("edited", await picks());
   await todoAction("close"); await todoAction("open");
   console.log("reopened", await picks());
+  STATE.settings.effort = null; renderModels();
+  console.log("agent's own", await picks());
   STATE.settings.efforts = {}; renderModels();
   console.log("unknown", await picks());
   await todoAction("edit", "a"); await save("y");
@@ -3130,17 +3133,18 @@ JS
     expect 'opens /pr true shut' "a new prompt opens typed after the work prefix, with the command list shut"
     expect 'default Default · Opus true' "the board default names the model it stands for, beside its agent's logo"
     expect 'default Default' "and only Default when the board sets no model"
-    expect 'levels Default · High, Low, High = none | Default effort, Low, Ultra = none | Default · High, Low, High, Extra high = xhigh' \
-        "the effort list holds the levels of the model picked, and names the board's default where the model takes it"
+    expect 'levels Default · High, Low, High = none | Default · Low, Low, Ultra = none | Default · High, Low, High, Extra high = xhigh' \
+        "the effort list holds the levels of the model picked, and names the board's default where the model takes it, else the model's own"
     expect 'redrawn 0 false xhigh' "drawing the same effort list again leaves its options alone"
-    expect 'dropped Default effort, Low, Ultra = none Codex default has no Extra high effort, so the level is back on the default' \
+    expect 'dropped Default · Low, Low, Ultra = none Codex default has no Extra high effort, so the level is back on the default' \
         "a model without the level picked puts it back to the default and says so"
     expect 'sent codex ultra' "a card is saved with its model and effort"
     expect 'edited Default · High, Low, High, Extra high = low' "editing a card opens on its own level"
     expect 'reopened Default · High, Low, High = none' "and the next new prompt starts on the default again"
+    expect "agent's own Default · Low, Low, High = none" "without a board default the list names the level the model runs at by itself"
     expect 'unknown hidden = none' "a model with no known levels offers none"
     expect 'kept opus low' "an edit then keeps the card's own level"
-    expect 'moved Default effort, Low = low 0' "and a switch to another model that is not listed keeps the level in sight and says nothing"
+    expect 'moved Default, Low = low 0' "and a switch to another model that is not listed keeps the level in sight and says nothing"
     expect 'moved card codex low' "and saves it"
     expect 'cleared opus null' "unless the level is cleared"
     grep -qF '#todo-model-logo { display: contents; }' "$PKG/web/board.css" \
@@ -3217,7 +3221,7 @@ print('override', flag(actions.claude._claude_command('4', 'main', here, False, 
 cmd = actions.claude._claude_command('5', 'main', here, False, model='x; rm -rf /')[0]
 print('junk', flag(cmd), 'rm -rf' not in cmd)
 launches = cmd.count(' claude ')
-print('guard', launches > 0 and cmd.count(actions.claude.CLAUDE_ENV_GUARD + ' sh ') == launches)
+print('guard', launches > 0 and cmd.count('/claude-session.sh ') == launches)
 " 2>&1)
 [ "$(echo "$OUT" | sed -n 1p)" = "bare none" ] \
     && pass "a board with no model set launches exactly the command it always did" || fail "bare: $OUT"
@@ -4241,6 +4245,7 @@ fetchWithin = async () => ({ ok: true, json: async () => ({ boards: [
   { name: "other", running: true }, { name: "rocket", running: ++reads === 2 },
 ] }) });
 setTimeout = fn => fn();
+SPLASH_HELD = Promise.resolve();
 location = { reload() { console.log("ready", reads); } };
 (async () => {
   await waitForBoard(box, "rocket");
@@ -4299,6 +4304,16 @@ const report = name => console.log(name, held().length, box.hidden, !!STATE);
   launch("?launch=1", "navigate", 401);
   await pollOnce();
   report(`error ${box.textContent.includes("token")}`);
+  let reloads = 0;
+  location = { href: "", reload() { reloads++; } };
+  fetchWithin = async () => ({ ok: true, json: async () => ({ boards: [{ name: "rocket", running: true }] }) });
+  box.setAttribute("data-starting", "");
+  launch("?launch=1");
+  await settle();
+  console.log("starting", reloads);
+  held()[0].fn();
+  await settle();
+  console.log("started", reloads);
 })();
 JS
 )
@@ -4307,8 +4322,10 @@ lifted 1 true true
 slow 1 true true
 started by the host 0 true true
 tab 0 true true
-error true 1 false false" ]; then
-    pass "a quick launch keeps the splash for its minimum, and a slow one, a board the host started, a tab and an error wait for nothing"
+error true 1 false false
+starting 0
+started 1" ]; then
+    pass "a quick launch and a quickly started board keep the splash for its minimum, and a slow one, the reload after a start, a tab and an error wait for nothing"
 else
     fail "splash minimum: $OUT"
 fi
@@ -4901,9 +4918,17 @@ expect_bar 'calls popped_repos | show_repo {"name":"sandbox","hash":"pr=3"}' \
     "a repo's own window asks the app to show another repo in the main window, once a stopped one runs"
 expect_bar 'opened 0 ""' "without opening one itself"
 grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
-    grep -qF 'html.shell .deck.hosted { padding-top: 10px; }' "$PKG/web/board.css" &&
+    grep -qF 'html.shell:not(.fullscreen) .deck.hosted { padding-top: 10px; }' "$PKG/web/board.css" &&
     pass "in the app the system bar is the title bar row, and drags the window" ||
     fail "the system bar does not take the title bar row in the app"
+grep -q '^html\.shell:not(\.fullscreen) \.sysbar { padding-left: ' "$PKG/web/board.css" &&
+    ! grep -qE '^html\.shell [^{]*\{[^}]*padding' "$PKG/web/board.css" &&
+    grep -qF "classList.toggle('fullscreen', {full})" "$PKG/shell/tauri/src/main.rs" &&
+    grep -qF '.on_page_load(|page, _| mark_fullscreen(page))' "$PKG/shell/tauri/src/main.rs" &&
+    grep -A1 -F 'let WindowEvent::Resized(_) = event' "$PKG/shell/tauri/src/main.rs" |
+        grep -qF 'for_each(mark_fullscreen)' &&
+    pass "in fullscreen, which hides the window buttons, no page keeps room for them" ||
+    fail "a fullscreen window still leaves room for the window buttons"
 # A remote page may call only the commands the app declares and grants its origin.
 ungranted=""
 for cmd in $(grep -oE 'invoke\("[a-z_]+"' "$PKG/web/js/sysbar.js" | sed 's/invoke("//; s/"//' | sort -u); do
@@ -7482,16 +7507,19 @@ transcript(workflow.claude_id('7', 'main'))
 pr_moved = actions.accounts.move_command(sessions.Session('rocket-pr-7', '7', 'main', 1.0), home, home, None)
 codex_line = actions.claude._claude_command('7', 'review', home, fresh=True, model='codex:gpt-6-luna')[0]
 word = actions.claude._state_word(pr_brief)
+review_word = actions.claude._state_word(actions.claude._brief('review', '7'))
 print('pr brief', f'--append-system-prompt-file {word}' in pr_line, 'they mean #7.' in pr_brief.read_text(),
       f'--append-system-prompt-file {word}' in pr_moved[0],
-      f'-c \"developer_instructions=\$(cat {word})\"' in codex_line,
-      all('owner/repo#123' in actions.claude._brief(kind, '7').read_text() for kind in ('work', 'main', 'ask', 'coordinator')))
+      f'-c \"developer_instructions=\$(cat {review_word})\"' in codex_line,
+      'rocket-work-a1b2c3' in actions.claude._brief('work', 'a1b2c3').read_text()
+      and all('owner/repo#123' in actions.claude._brief(kind, pr).read_text()
+              for kind, pr in (('work', 'a1b2c3'), ('main', '7'), ('ask', ''), ('coordinator', ''))))
 " 2>&1)
 echo "$OUT" | contains -x "named True True True" \
     && pass "Chat starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
 echo "$OUT" | contains -x "pr brief True True True True True" \
-    && pass "PR sessions know their number and the board asks agents to qualify GitHub references" \
+    && pass "PR sessions know their number, tasks get their artifact folder and the board asks agents to qualify GitHub references" \
     || fail "pr brief: $OUT"
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
@@ -7517,11 +7545,11 @@ cmd, _ = actions.claude._claude_command('ask', 'ask', pathlib.Path('/Users/someo
 print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
-# The longest usual line: an added account, prompts off, a long home and worktree name, and the long paths of a pipx install.
+# The longest usual line: an added account, a default effort level, prompts off, a long home and worktree name, and the long paths of a pipx install.
 OUT=$(HOME=/Users/christopher PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 import pullman.actions.claude as launch
-from pullman import accounts, agents, backends, config, sessions, state, todos
+from pullman import accounts, agents, backends, config, efforts, sessions, state, todos
 from pullman.accounts import store
 home = pathlib.Path('/Users/christopher')
 package = home / '.local/pipx/venvs/pullman-board/lib/python3.13/site-packages/pullman'
@@ -7532,20 +7560,24 @@ sessions.adopt('rocket')
 launch.adopt(config.ClaudeConfig(model='claude-opus-5-5', permission_mode=launch.PROMPTS_OFF_MODE))
 accounts.in_use = lambda provider: store.InUse(store.Account(provider, 'claude-0a1b2c'))
 accounts.prepare = lambda account: None
-for kind in sessions.FIXED:
-    line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
-    assert 'claude-account.sh claude-0a1b2c claude ' in line, line
-    backends.ZmxBackend()._check_typed_length(line)
+efforts.defaults = lambda: {'claude-opus-5-5': 'medium'}
 # The pipx and state folders do not exist, so the brief and the prompt are only named, never read or written.
 launch._read_brief = lambda path: ''
 launch._save_prompt = lambda name, text, folder=launch.LAUNCH_PROMPTS_SUBDIR: todos.state_dir() / folder / f'{name}.txt'
-tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap'
-line = launch._launch_command('15750', 'converge', tree, True, prompt='/converge 15750')[0]
-assert '--append-system-prompt-file' in line, line
-backends.ZmxBackend()._check_typed_length(line)
+for kind in sessions.FIXED:
+    line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
+    assert 'claude-session.sh claude-0a1b2c claude ' in line, line
+    backends.ZmxBackend()._check_typed_length(line)
+# The artifacts folder is only named too, never made.
+launch.session_outputs.artifact_folder = lambda kind, pr: todos.state_dir() / 'artifacts' / sessions.session_name(pr, kind)
+tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap' / ('and-a-branch-name-without-end' * 8)
+for pr, kind, where, prompt in (('15750', 'converge', tree, '/converge 15750'), ('0a1b2c3d4e5f', 'work', home / 'src/rocket', 'Fix the login')):
+    line = launch._launch_command(pr, kind, where, True, prompt=prompt)[0]
+    assert '--append-system-prompt-file' in line and '--add-dir' in line and ' --effort medium ' in line, line
+    backends.ZmxBackend()._check_typed_length(line)
 print('ok')
 " 2>&1)
-[ "$OUT" = ok ] && pass "and so does every board-kept session's, and a briefed pull request's, on an added account in a pipx install" ||
+[ "$OUT" = ok ] && pass "and so does every board-kept session's, a briefed pull request's and a prompted task's, on an added account in a pipx install" ||
     fail "added account line: $OUT"
 
 # The page reads this board's session names from the snapshot, never its own.

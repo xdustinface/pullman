@@ -164,6 +164,13 @@ same("a retry that answered", gate(*lost[:2], ("gate:wait:ios:1:retry", {"ending
 same("failed", [gate(("gate:1", {"passed": False}))[k] for k in ("result", "hold")], ["Failed", True])
 same("blocked", gate(("gate:1:retry", {"passed": False, "environment": True}))["result"], "Could not run")
 same("held by a base conflict", gate(("gate:1", {"passed": False, "baseConflict": True}))["result"], "Could not run")
+why = lambda **answer: gate(("gate:1", answer))["why"]
+same("its failures", why(passed=False, summary="Two broke.", failures=["a.rs:3 fails", " ", "b.rs:9 fails"]), ["a.rs:3 fails", "b.rs:9 fails"])
+same("its summary without any", why(passed=False, summary="The base is broken.", failures=[]), ["The base is broken."])
+same("no reason given", why(passed=False), [])
+same("why it could not run", why(passed=False, environment=True, summary="No simulator was free."), ["No simulator was free."])
+same("a pass needs none", why(passed=True, summary="All green."), [])
+same("a retry clears it", gate(("gate:1", {"passed": False, "summary": "Busy."}), ("gate:1:retry", None))["why"], [])
 print("ok")'
 
 probe "a run reviewed by a bot on GitHub shows what the bot raised" '

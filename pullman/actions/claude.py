@@ -17,7 +17,17 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .. import account_moves, accounts, agents, efforts, sessions, settings, todos, workflow
+from .. import (
+    account_moves,
+    accounts,
+    agents,
+    efforts,
+    session_outputs,
+    sessions,
+    settings,
+    todos,
+    workflow,
+)
 from ..agent_driver import AgentDriver, AgentError, board_env_pairs
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
@@ -88,7 +98,7 @@ def never_asks(mode: dict) -> bool:
     return (mode.get("approval_policy"), mode.get("sandbox")) == ("never", "danger-full-access")
 
 
-# Prefixed to every Claude launch, because sessions inherit the zmx daemon's
+# Applied to every Claude launch, because sessions inherit the zmx daemon's
 # environment, not the board's. An inherited CLAUDE_CODE_CHILD_SESSION turns off
 # transcript saving, so the conversation could never be resumed.
 #
@@ -113,18 +123,6 @@ CLAUDE_ENV_SET = (
     ("CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT", "1"),
     ("CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG", "1"),
 )
-
-
-def _env_guard(unset: tuple[str, ...]) -> str:
-    return " ".join(
-        ["env", *(f"-u {name}" for name in unset)]
-        + [f"{name}={value}" for name, value in CLAUDE_ENV_SET]
-    )
-
-
-# `claude-account.sh` sets the account's variables itself. Leaving them out keeps the typed line
-# under the terminal's 1024-byte limit.
-CLAUDE_ENV_GUARD = _env_guard(SESSION_ENV_UNSET)
 
 
 def _conversation_path(cwd: Path, cid: str) -> Path:
@@ -278,13 +276,26 @@ def _claude_model(model: object) -> str | None:
     return chosen if agents.of_model(chosen) == agents.CLAUDE else _CLAUDE.model
 
 
-def _chosen_effort(effort: object, model: str | None) -> str | None:
-    """Returns the level a session on `model` runs at, or None for the agent's own.
+def _chosen_effort(effort: object, model: str | None, resumed: bool = False) -> str | None:
+    """Returns the level a session on `model` starts at, or None to leave it to the agent.
 
-    The card wins, then the board default. Only a level the model takes is used, since the value
-    reaches a shell and neither Claude nor Codex refuses another one. A model its agent does not
-    list keeps the level given, such as the one a resumed conversation ran at, and never takes the
-    default. `efforts.OWN` never takes it either.
+    Without a level from the card or the board it is the model's default. The pickers name that
+    one, so it is sent for the session to run at it whatever the project's own config says. A
+    resumed conversation is left to the agent instead, since the pickers name no level for it.
+    """
+    if effort == efforts.OWN:
+        return None
+    level = _requested_effort(effort, model)
+    return level if level or resumed else efforts.defaults().get(model or "")
+
+
+def _requested_effort(effort: object, model: str | None) -> str | None:
+    """Returns the level the card or else the board sets for a session on `model`, or None.
+
+    Only a level the model takes is used, since the value reaches a shell and neither Claude nor
+    Codex refuses another one. A model its agent does not list keeps the level given, such as the
+    one a resumed conversation ran at, and never takes the board's. `efforts.OWN` never takes it
+    either.
     """
     if effort == efforts.OWN:
         return None
@@ -306,7 +317,7 @@ def _codex_picks(model: object, effort: object, resumed: bool) -> tuple[str | No
         return None, None
     if effort is None:
         return chosen, None
-    return chosen, _chosen_effort(effort, chosen or agents.CODEX) or ""
+    return chosen, _requested_effort(effort, chosen or agents.CODEX) or ""
 
 
 def session_agent(pr: str, kind: str) -> str:
@@ -358,6 +369,8 @@ def _codex_launch(
     brief: Path | None = None,
     before: str = "",
     effort: object = None,
+    folder: Path | None = None,
+    cwd: Path = Path(),
 ) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
@@ -369,6 +382,8 @@ def _codex_launch(
     Codex runs inline, as Claude does, because the page shows the saved conversation only above a
     normal screen. A `brief` becomes the new thread's developer instructions, read from its file to
     keep the line short. `before` runs first, once `board_env` has exported the board's environment.
+    A workspace sandbox may also write to `folder`, unless a project or system config that applies
+    in `cwd` sets the folders it may write to.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home)
@@ -392,6 +407,14 @@ def _codex_launch(
         words += ["-m", chosen]
     if level:
         words += ["-c", f"model_reasoning_effort={level}"]
+    own_roots = agents.codex_writable_roots(home, cwd) if folder else None
+    if folder and own_roots is not None:
+        # `--add-dir` ends Codex at once in a read-only sandbox, and this key does nothing there.
+        # The key replaces the list in Codex's config, so the line repeats that list.
+        # A long list would push the typed line past the terminal's 1024-byte limit.
+        roots = json.dumps([*own_roots, str(folder)], ensure_ascii=False)
+        path = _state_word(_save_prompt(f"{folder.name}-roots", roots, BRIEFS_SUBDIR))
+        words.append(f'-c "sandbox_workspace_write.writable_roots=$(cat {path})"')
     if brief:
         words.append(f'-c "developer_instructions=$(cat {_state_word(brief)})"')
     if resume:
@@ -406,26 +429,29 @@ def _claude_launch(
     mode: dict | None = None,
     before: str = "",
     effort: object = None,
+    folder: Path | None = None,
+    resumed: bool = False,
 ) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
 
     `mode` is the mode it keeps, or None for the board's prompts setting. `before` runs
-    first, once `board_env` has exported the board's environment.
+    first, once `board_env` has exported the board's environment. A `resumed` conversation is not
+    sent the model's default level.
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
-    could push the typed line past the terminal's 1024-byte limit.
+    could push the typed line past the terminal's 1024-byte limit. Claude may also work in `folder`.
+    `claude-session.sh` applies `SESSION_ENV_UNSET` and `CLAUDE_ENV_SET`, for the same reason.
     """
     extra = shlex.join(_claude_args(kind, None))
+    if folder:
+        extra = f"--add-dir {_state_word(folder)} {extra}".rstrip()
     if brief:
         extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
-    env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
-    env += "".join(f" {shlex.quote(word)}" for word in account_words())
-    level = _chosen_effort(effort, _claude_model(model))
+    env = "".join(f"{name}={shlex.quote(value)} " for name, value in _session_env(kind))
+    env += shlex.join(agents.account_words(agents.CLAUDE, _account_home(agents.CLAUDE), "session"))
+    level = _chosen_effort(effort, _claude_model(model), resumed)
     flags = _model_flag(model) + (f" --effort {level}" if level else "")
-    return (
-        f"{board_env()} {before}{CLAUDE_ENV_GUARD}{env} {claude_cmd(mode)}{flags}"
-        f"{' ' + extra if extra else ''}"
-    )
+    return f"{board_env()} {before}{env} {claude_cmd(mode)}{flags}{' ' + extra if extra else ''}"
 
 
 def chat_directory(session: str) -> Path:
@@ -433,12 +459,15 @@ def chat_directory(session: str) -> Path:
     return todos.state_dir() / "chat-files" / session
 
 
-def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
+def claude_argv(
+    kind: str, brief: Path | None, session: str, folder: Path | None = None
+) -> list[str]:
     """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
     The model, the effort, the permission mode and the conversation are the driver's to add.
     """
     env = [*CLAUDE_ENV_SET, *board_env_pairs(session), *_session_env(kind)]
+    directory = chat_directory(session) if kind == sessions.QUESTION_KIND else folder
     return [
         "env",
         *(word for name in CLAUDE_ENV_UNSET for word in ("-u", name)),
@@ -446,7 +475,7 @@ def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
         *account_words(),
         *shlex.split(_CLAUDE.command),
         *_claude_args(kind, brief),
-        *(["--add-dir", str(chat_directory(session))] if kind == sessions.QUESTION_KIND else []),
+        *(["--add-dir", str(directory)] if directory else []),
     ]
 
 
@@ -565,7 +594,7 @@ def _state_word(path: Path) -> str:
     Naming the state dir once keeps the launch line under the terminal's 1024-byte limit.
     """
     try:
-        rest = path.relative_to(todos.state_dir())
+        rest = path.resolve().relative_to(todos.state_dir().resolve())
     except ValueError:
         return shlex.quote(str(path))
     return f'"$PULLMAN_STATE_DIR"/{shlex.quote(str(rest))}'
@@ -843,17 +872,18 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.kind == sessions.QUESTION_KIND and launch.agent != agents.CLAUDE:
         raise ActionError("That provider does not support restricted questions", 409)
+    folder = session_outputs.artifact_folder(launch.kind, launch.pr)
     args: dict
     if launch.agent == agents.ANTIGRAVITY:
-        model, effort, args = agents.NEON, None, {}
+        model, effort, args = agents.NEON, None, {"folder": folder}
     elif launch.agent == agents.CODEX:
         model, effort = _codex_picks(launch.model, launch.effort, bool(launch.conversation))
         home = _account_home(agents.CODEX)
-        args = {"env": dict(board_env_pairs(name)), "home": str(home)}
+        args = {"env": dict(board_env_pairs(name)), "home": str(home), "folder": folder}
     else:
         model = _claude_model(launch.model)
-        effort = _chosen_effort(launch.effort, model)
-        args = {"claude": claude_argv(launch.kind, launch.brief, name)}
+        effort = _chosen_effort(launch.effort, model, launch.resume)
+        args = {"claude": claude_argv(launch.kind, launch.brief, name, folder)}
     # Only new threads need the instructions. Claude takes its file on every launch.
     if (
         launch.agent in (agents.CODEX, agents.ANTIGRAVITY)
@@ -893,6 +923,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
 def _terminal_line(launch: Launch) -> str:
     """Returns the line that runs `launch` in a terminal."""
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
+    folder = session_outputs.artifact_folder(kind, pr)
     if launch.agent == agents.ANTIGRAVITY:
         raise ActionError("Google Antigravity runs in Agent view only", 409)
     if launch.agent == agents.CODEX or launch.resume:
@@ -902,19 +933,41 @@ def _terminal_line(launch: Launch) -> str:
             # A resumed thread already holds its developer instructions.
             brief = None if cid else launch.brief
             thread = agents.codex_id(cid)
-            line = _codex_launch(launch.model, thread, launch.mode, brief, before, launch.effort)
+            line = _codex_launch(
+                launch.model,
+                thread,
+                launch.mode,
+                brief,
+                before,
+                launch.effort,
+                folder,
+                launch.cwd,
+            )
             return f"{line}{args}"
-        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
+        cmd = _claude_launch(
+            kind,
+            launch.model,
+            launch.brief,
+            launch.mode,
+            before,
+            launch.effort,
+            folder,
+            resumed=True,
+        )
         return f"{cmd} --resume {cid}{args}"
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
-    path = shlex.quote(str(_conversation_path(launch.cwd, cid)))
+    # The transcript is found by its id, since its folder is named after the working directory,
+    # which can be long. A glob would end the line in zsh when it matches nothing.
     first = _prompt_words(pr, kind, prompt)
     before = (
-        f"if [ -e {path} ]; then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
+        f'if [ "$(find ~/.claude/projects/ -maxdepth 2 -name {cid}.jsonl 2>/dev/null)" ]; '
+        f"then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
     )
-    cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
+    cmd = _claude_launch(
+        kind, launch.model, launch.brief, launch.mode, before, launch.effort, folder
+    )
     return f'{cmd} "$@"'
 
 
@@ -970,20 +1023,24 @@ def _brief(kind: str, pr: str = "") -> Path | None:
 
     A session on a pull request's card gets `PR_BRIEF` with the number filled in, so
     "this PR" means that pull request. A system prompt survives compaction, unlike a
-    first message.
+    first message. Every brief is saved in the state dir, which `_state_word` names briefly.
     """
     name = {
         sessions.QUESTION_KIND: ASK_BRIEF,
         sessions.ASK_KIND: ASK_BRIEF,
         sessions.COORD_KIND: COORD_BRIEF,
-        sessions.WORK_KIND: TASK_BRIEF,
     }.get(kind)
     if name:
-        return brief_file(name)
+        return _save_prompt(Path(name).stem, _read_brief(brief_file(name)), BRIEFS_SUBDIR)
     if kind in sessions.FIXED or not pr:
         return None
-    text = _read_brief(brief_file(PR_BRIEF)).replace("{pr}", pr)
-    return _save_prompt(pr, text, BRIEFS_SUBDIR)
+    source = TASK_BRIEF if kind == sessions.WORK_KIND else PR_BRIEF
+    text = _read_brief(brief_file(source)).replace("{pr}", pr) + "\n\n"
+    folder = session_outputs.artifact_folder(kind, pr)
+    if folder:
+        text += session_outputs.instructions(folder)
+    name = pr if kind == "main" else f"{pr}-{kind}"
+    return _save_prompt(name, text, BRIEFS_SUBDIR)
 
 
 def _read_brief(path: Path) -> str:
