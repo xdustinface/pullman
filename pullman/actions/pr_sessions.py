@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -796,6 +797,7 @@ def switch_view(
     drivers,
     force: bool = False,
     restart: bool = False,
+    restore: Callable[[], object] | None = None,
 ) -> None:
     """Moves the session `name` to `view`, `terminal` or `agent`, on the same conversation.
 
@@ -804,6 +806,9 @@ def switch_view(
     is, unless `restart` asks for a new process there, which runs the board's current code. A
     busy session is refused unless `force` is set, and so is a move into a worktree another
     session of the pull request works in, before anything is ended.
+
+    `restore` brings back the worktree of the conversation. It is called when nothing runs the
+    session or its folder is gone, so a session that still has its folder moves without it.
     """
     if view not in settings.SESSION_VIEWS:
         raise ActionError(f"there is no {view!r} view", 400)
@@ -824,6 +829,10 @@ def switch_view(
         refuse_without_terminals(engine)
     ending = "restart it" if restart else "move it"
     refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+    if restore is not None:
+        where = _ran_in(name, engine, drivers)
+        if (driver is None and not in_terminal) or (where is not None and not where.is_dir()):
+            restore()
     launch = resume_launch(repo_root, pr, kind, engine, drivers)
     holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
     if holders:
@@ -833,6 +842,14 @@ def switch_view(
             409,
         )
     reopen(launch, view, engine, drivers)
+
+
+def _ran_in(name: str, engine: object, drivers) -> Path | None:
+    """Returns the folder the session `name` runs in, or ran in last, or None when unknown."""
+    if drivers.running(name) is None and engine.exists(name):
+        return engine.launched(name)[0]
+    # A driver's saved directory outlives its process, so an exited driver still resumes there.
+    return drivers.launched(name)
 
 
 def resume_launch(repo_root: Path, pr: str, kind: str, engine: object, drivers) -> Launch:

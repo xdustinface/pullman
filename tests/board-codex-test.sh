@@ -464,6 +464,23 @@ for agent in ("codex", "claude"):
     (old / "notes").unlink()
     remove()
     assert not old.exists()
+    move = {"session": name, "command": "move", "view": "agent"}
+    before = len(launched)
+    with patch.object(drivers, "running", return_value=SimpleNamespace(state=lambda: "idle")):
+        handler._agent_command(move)
+    assert len(launched) == before and not old.exists(), "a move to the same view made a checkout"
+    handler._agent_command(move)
+    assert (launched[-1].conversation, launched[-1].cwd) == (cid, old)
+    assert git(old, "rev-parse", "HEAD") == merged, "a move rebuilds the missing worktree"
+    terminal = SimpleNamespace(live=lambda: [], exists=lambda n: True, launched=lambda n: (old, None))
+    before = len(launched)
+    with patch.object(server.backends, "current", lambda: terminal), \
+            patch.object(server.merged_worktrees, "for_reply") as restore:
+        handler._agent_command({**move, "force": True})
+        restore.assert_not_called()
+    assert len(launched) == before + 1 and launched[-1].conversation == cid
+    remove()
+    assert not old.exists()
 pull["state"] = "OPEN"
 old.mkdir()
 (old / "notes").write_text("mine")

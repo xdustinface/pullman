@@ -2347,10 +2347,14 @@ in <code>{path}</code>.</p></main>
             raise ActionError("The earlier shared conversation is read only", 409)
         drivers, engine, board = self.server.drivers, backends.current(), self.server.board
         command = payload.get("command")
+        restore = None
+        if number.isdecimal() and kind != sessions.WORK_KIND:
+            restore = partial(merged_worktrees.for_reply, board, number, kind)
         if command in ("move", "restart"):
             view = "agent" if command == "restart" else str(payload.get("view") or "")
             force, restart = bool(payload.get("force")), command == "restart"
-            switch_view(board.cfg.repo_root, name, view, engine, drivers, force, restart)
+            root = board.cfg.repo_root
+            switch_view(root, name, view, engine, drivers, force, restart, restore)
             board.forget_sessions()
             self._json(HTTPStatus.OK, {"ok": True, "session": name, **drivers.describe(name)})
             return
@@ -2364,9 +2368,7 @@ in <code>{path}</code>.</p></main>
         if command == "send" and drivers.running(name) is None:
             if engine.exists(name):
                 raise ActionError("that session runs in a terminal now, open it there", 409)
-            if number.isdecimal() and kind != sessions.WORK_KIND:
-                merged_worktrees.for_reply(board, number, kind)
-            switch_view(board.cfg.repo_root, name, "agent", engine, drivers)
+            switch_view(board.cfg.repo_root, name, "agent", engine, drivers, restore=restore)
             board.forget_sessions()
         subject = backlog_subject(name) if command in ("send", "steer") else None
         if subject is not None:
