@@ -300,6 +300,8 @@ check(
     "Linux opens the parent folder, never the file, so a path can never execute",
     shown.read_text().strip() == str(target.parent),
 )
+platforms.reveal(target.parent)
+check("Linux opens a folder itself, not its parent", shown.read_text().strip() == str(target.parent))
 platforms.SYSTEM = "darwin"
 platforms.reveal(target)
 check("macOS selects the file itself with open -R", shown.read_text().strip() == f"-R {target}")

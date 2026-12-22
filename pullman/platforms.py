@@ -416,14 +416,15 @@ def reveal_argv(path: Path) -> list[str] | None:
 
     It must never be able to execute the path. macOS `open -R` only selects it in
     Finder. `xdg-open` has no such mode and would launch a file with whatever
-    claims it, so on Linux it is given the parent directory, never the path.
+    claims it, so on Linux it is only ever given a directory: `path` when it is
+    one, its parent otherwise.
     """
     if is_darwin():
         found = shutil.which("open")
         return [found, "-R", str(path)] if found else None
     if is_linux():
         found = shutil.which("xdg-open")
-        return [found, str(path.parent)] if found else None
+        return [found, str(path if path.is_dir() else path.parent)] if found else None
     return None
 
 
