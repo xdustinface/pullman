@@ -85,6 +85,8 @@ same([sent, sent.get("opus")], [efforts.defaults(), "max"], "the snapshot sends 
 answered = todos.state_dir() / efforts.CLAUDE_FILE
 answered.write_text(json.dumps({k: v for k, v in json.loads(answered.read_text()).items() if k != "defaults"}))
 same([efforts.claude_source(), efforts.offered()["opus"]], [None, CLAUDE["opus"]], "an answer kept without them is asked for again")
+answered.write_text(json.dumps({**json.loads(answered.read_text()), "defaults": None}))
+same(efforts.defaults().get("opus"), None, "a damaged answer")
 print("ok")'
 
 probe "the Codex default takes the levels of the model its own config names, none when that is not listed, and no Codex offers none" '

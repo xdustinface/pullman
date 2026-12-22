@@ -54,7 +54,8 @@ def defaults() -> dict[str, str]:
 
     A model is missing while its agent has not named one of the model's levels.
     """
-    named = dict(_claude().get("defaults", {}))
+    held = _claude().get("defaults")
+    named = dict(held) if isinstance(held, dict) else {}
     if agents.CODEX in agents.installed():
         named |= agents.codex_default_efforts()
     return {name: named[name] for name, found in offered().items() if named.get(name) in found}
