@@ -72,7 +72,7 @@ Typing `@` in a comment box makes the board ask GitHub who can be mentioned in t
 
 A mention such as `owner/repo#123` makes the board ask GitHub for that pull request's or issue's status with your `gh` login, whoever wrote the text. The names are checked against a strict pattern first, and only the status comes back.
 
-Resting on a mention, or reaching it with the keyboard, asks for its title, the first paragraph of its description, its labels, its size and its checks. Your login may reach a private repository, so these can be private too. They are drawn as escaped text with no link and no picture, stay in the page's memory, and are never sent to a session. A mention you only pass over asks for nothing more than its status.
+Resting on a mention, or reaching it with the keyboard, asks for its title, its author and their avatar, the first paragraph of its description, its source and target branches, the owner of the fork it comes from, its labels, its size and its checks. Your login may reach a private repository, so these can be private too. They are drawn as escaped text with no link and no picture but the author's avatar, stay in the page's memory, and are never sent to a session. A mention you only pass over asks for nothing more than its status.
 
 ## Files on disk
 

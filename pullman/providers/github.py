@@ -142,6 +142,7 @@ REF_CARD_FIELDS = """{ issueOrPullRequest(number: %s) {
     __typename
     ... on PullRequest {
       state isDraft title bodyHTML createdAt closedAt mergedAt additions deletions
+      headRefName baseRefName isCrossRepository headRepositoryOwner { login }
       author { __typename login avatarUrl(size: 72) }
       repository { nameWithOwner }
       labels(first: 4) { nodes { name } }
@@ -744,8 +745,15 @@ class GitHubPRProvider:
             self.cfg.check_noise_seconds,
             self.cfg.required_checks if own else (),
         )
+        head = str(node.get("headRefName") or "")
+        if head and node.get("isCrossRepository"):
+            # GitHub names no owner once the fork is deleted.
+            owner = (node.get("headRepositoryOwner") or {}).get("login") or "unknown fork"
+            head = f"{owner}:{head}"
         return {
             **card,
+            "head": head,
+            "base": str(node.get("baseRefName") or ""),
             "additions": int(node.get("additions") or 0),
             "deletions": int(node.get("deletions") or 0),
             "check_list": list(checks),
