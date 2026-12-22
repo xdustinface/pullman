@@ -1658,6 +1658,7 @@ print('empty', m.typed_but_not_sent('────' + chr(10) + '❯ ' + chr(10) 
 print('typed', m.typed_but_not_sent('❯ run the gate'))
 print('scrolled', m.typed_but_not_sent('───── ↑ 1 more ──' + chr(10) + '  the rest' + chr(10) + '────'))
 print('bare caret', m.typed_but_not_sent(chr(10).join(['────', '❯ Run this:', '  ❯', '────'])))
+print('codex bare caret', m.typed_but_not_sent(chr(10).join(['› Run this:', '', '  ›']), m.agents.CODEX))
 print('menu', m.typed_but_not_sent(os.environ['LIMIT_MENU']))
 quoted = ['  ❯ 1. Yes', '    2. No', '  Enter to select · Esc to cancel', '────', '  ⏵⏵ on']
 for label, top in (('whole', ['a reply', '────', '❯ What is this:']), ('scrolled', ['a reply', '─── ↑ 1 more ──'])):
@@ -1695,6 +1696,7 @@ expect "empty False" "an empty input box is not a draft"
 expect "typed True" "and text left in it is"
 expect "scrolled True" "as is text that scrolled the caret out of the box"
 expect "bare caret True" "as is a draft whose last row is only a caret"
+expect "codex bare caret True" "even after a blank line in a Codex box"
 expect "quoted menu whole True False" "as is a draft that quotes a menu, which is not a choice"
 expect "quoted menu scrolled True False" "even when that draft scrolled the box"
 expect "menu False" "a menu's highlighted option is not a draft, since a menu has no input box"

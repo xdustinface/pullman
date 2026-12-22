@@ -48,6 +48,18 @@ READY_POLL_SECONDS = 0.25
 PROMPT_CARET = "❯"
 CODEX_PROMPT_CARET = "›"
 PROMPT_CARETS = (PROMPT_CARET, CODEX_PROMPT_CARET)
+# Codex replaces its input row with a view while it waits on an answer, and the view's caret
+# marks the chosen option. The view's last row is a footer naming it: an approval or a popup, a
+# question or a tool's form, a picker, and the folder-trust screen. Only the start of that row is
+# read. Without the alternate screen the last row can be the status line, which starts with the
+# model name and carries the thread title, the user's own text.
+CODEX_MENU_FOOTERS = (
+    "Press enter to confirm or",
+    "tab to add notes | enter to submit",
+    "enter to submit",
+    "enter select",
+    "enter continue",
+)
 # The rule drawn above and below the input box.
 BOX_BORDER = "─"
 # The top border of a box too tall for its frame, which hides its first rows and the caret.
@@ -97,7 +109,8 @@ def caret_row(rows: list[str], carets: str | tuple[str, ...] = PROMPT_CARETS) ->
     The box's caret is at column 0, right under its top border. A caret further down the box
     belongs to the message. An echoed prompt has no border above it, so it is not the box.
     Codex draws no border, so its box starts at the `›` at column 0 above the indented rows of
-    the message. A blank row ends that search, since one separates an echoed prompt from a menu.
+    the message, blank ones included. Under a menu's footer the last caret row is the chosen
+    option, and a `›` at column 0 above it is an echoed prompt.
     """
     last = max((i for i, row in enumerate(rows) if row.strip().startswith(carets)), default=None)
     if last is None:
@@ -107,11 +120,12 @@ def caret_row(rows: list[str], carets: str | tuple[str, ...] = PROMPT_CARETS) ->
             break
         if rows[i].startswith(carets) and rows[i - 1].startswith(BOX_BORDER):
             return i
-    if CODEX_PROMPT_CARET in carets:
+    footer = next((row.lstrip() for row in reversed(rows) if row.strip()), "")
+    if CODEX_PROMPT_CARET in carets and not footer.startswith(CODEX_MENU_FOOTERS):
         for i in range(last, -1, -1):
             if rows[i].startswith(CODEX_PROMPT_CARET):
                 return i
-            if not rows[i].strip() or not rows[i][0].isspace():
+            if rows[i].strip() and not rows[i][0].isspace():
                 break
     return last
 

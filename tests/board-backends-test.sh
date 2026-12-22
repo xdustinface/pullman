@@ -864,7 +864,10 @@ class Codex(Inline):
         return chr(10).join(['› an earlier prompt', '', '• its reply', '', '› ' + self.buf.replace(chr(10), chr(10) + '  ')])
 codex = Codex()
 print('codex caret', codex.send_prompt('s', listed), codex.ran == [listed])
-question = ['› prompt', '', '  Pick a colour', '', '  › 1. Red', '    2. Blue']
+spaced = 'Try this:' + chr(10) * 2 + '❯ make test'
+codex = Codex()
+print('codex blank row', codex.send_prompt('s', spaced), codex.ran == [spaced])
+question = ['› prompt', '', '  Pick a colour', '', '  › 1. Red', '    2. Blue', '', '  tab to add notes | enter to submit']
 print('echo above question', repr(sessions.input_line(chr(10).join(question))))
 gone = Scrolled(lands=False)
 gone.paste = lambda name, text: None
@@ -892,6 +895,7 @@ expect_line "scrolled caret True True" "nor a caret inside it for the caret of t
 expect_line "unscrolled caret True True" "nor is one inside a message short enough to show whole"
 expect_line "echo above menu '❯ 1. Yes'" "a menu is read by its own caret, not by the prompt echoed above it"
 expect_line "codex caret True True" "a caret inside a message is not taken for the caret of a Codex box, which has no border"
+expect_line "codex blank row True True" "nor is one that follows a blank line in the message"
 expect_line "echo above question '› 1. Red'" "a Codex question is read by its own caret, not by the prompt echoed above it"
 expect_line "scrolled split True True" "a path the box wrapped mid-word is seen to land, and runs once"
 expect_line "scrolled above '❯'" "a scrolled border above a newer caret is not read as the box"
