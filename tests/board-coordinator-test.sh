@@ -438,6 +438,32 @@ expect "dialog none none" "nothing is picked or sent while a dialog is open"
 expect "behind none none" "or while another view is in front"
 expect "terminal none" "or while the terminal shows instead of the briefing"
 
+# The answer's way to `coordinator.tell`: the page's request, then the board's route.
+JS="$WORK/coord-tell.js"
+cat >"$JS" <<'PAGEJS'
+toast = () => {};
+let asked = null;
+fetch = async (url, options) => { asked = [url.replace(API, ""), JSON.parse(options.body)]; return { ok: true, json: async () => ({ ok: true }) }; };
+(async () => {
+  const told = await tellCoordinator("x", { pr: 7, question: "Widen it?", text: "Yes" });
+  console.log("posted", told, JSON.stringify(asked));
+})();
+PAGEJS
+OUT=$(page_js "$JS" 2>&1)
+expect 'posted true ["coordinator/message",{"text":"x","answer":{"pr":7,"question":"Widen it?","text":"Yes"}}]' "the page posts the answer beside the message"
+
+OUT=$(py <<'PY'
+from types import SimpleNamespace
+from pullman import coordinator, server
+told, replies = [], []
+coordinator.tell = lambda text, answer=None: told.append((text, answer)) or "sent"
+payload = {"text": "x", "answer": {"pr": 7, "question": "Widen it?", "text": "Yes"}}
+server.BoardHandler._coordinator_message(SimpleNamespace(_reply=replies.append), payload)
+print("routed", told == [("x", payload["answer"])], replies)
+PY
+)
+expect "routed True ['sent']" "and the board hands both to the coordinator"
+
 JS="$WORK/coord-asks.js"
 cat >"$JS" <<'PAGEJS'
 STATE = makeFixture(false);
