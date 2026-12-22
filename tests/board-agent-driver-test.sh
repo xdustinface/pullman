@@ -3627,7 +3627,8 @@ if use_real codex "the fixtures cannot be checked against its schema"; then
 
     probe "Codex lists the shared pull request workflow as the checkout skill pr" '
 root = pathlib.Path(os.environ["BOARD"]).resolve()
-trust = f"projects.{json.dumps(str(root))}.trust_level=\"trusted\""
+# An inline table, since `-c` splits a dotted key at every dot, also one inside quotes.
+trust = f"projects={{{json.dumps(str(root))}={{trust_level=\"trusted\"}}}}"
 driver = CodexDriver("rocket-repo-skills", home=str(ACCOUNT), timeout=10)
 try:
     driver._spawn(["codex", "-c", trust, "app-server"], codex_driver.JsonLines, root)
