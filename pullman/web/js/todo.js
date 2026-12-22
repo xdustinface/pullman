@@ -522,9 +522,10 @@ function workPrefixCommand() {
 /* The agent model `id` runs on, the board's default model without one. No model is Claude,
    as on the board. `models` and `standard` are another repo's list and default. */
 function modelAgent(id, models = boardModels(), standard = boardSetting("model")) {
-  const found = models.find(m => m.id === (id || standard || ""));
+  const wanted = id || standard || "";
+  const found = models.find(m => m.id === wanted);
   if (found) return found.agent;
-  return id === "antigravity:neon" ? "antigravity" : /^codex(:|$)/.test(id || "") ? "codex" : "claude";
+  return wanted === "antigravity:neon" ? "antigravity" : /^codex(:|$)/.test(wanted) ? "codex" : "claude";
 }
 
 /* The model the sheet's prompt would run on, or "" for Claude's own default. */

@@ -2392,6 +2392,10 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("a new default changes the agent and permissions without losing the draft",
     note().includes("Sending starts Codex") && el("agv-mode").value === "on-request|workspace-write"
     && mark.outerHTML.includes('class="plogo codex') && box.value === "keep this draft" && box.placeholder.includes("$ for a skill"), note());
+  STATE.settings.model = "codex:gpt-unlisted";
+  renderModels();
+  check("a Codex default missing from the model list still starts Codex",
+    note().includes("Sending starts Codex") && box.placeholder.includes("$ for a skill"), [note(), box.placeholder]);
   STATE.settings.model = "opus";
   renderModels();
   check("switching back restores the starting mode", el("agv-mode").value === "plan", el("agv-mode").value);
