@@ -30,6 +30,7 @@ from . import agents, config, conversations, efforts, restart, settings, todos
 from .agent_driver import (
     DECISIONS,
     LIMIT_WINDOWS,
+    MESSAGE_LIMIT,
     AgentError,
     Emitter,
     EventLog,
@@ -63,6 +64,8 @@ from .agent_driver import (
 from .workflow_run import STOPPED_BY_USER, WorkflowRun
 
 CLAUDE_ARGV = ("claude",)
+# The longest line that goes over the host's socket. The host shortens what is longer.
+WIRE_LIMIT = MESSAGE_LIMIT
 # `--bare` is never passed, because it drops the user's hooks and skills.
 STREAM_FLAGS = (
     "-p",
@@ -394,7 +397,8 @@ class ClaudeSession(Emitter):
         # The messages sent while a turn ran, by uuid, and the uuids of those Claude has queued.
         self._steered: dict[str, str] = {}
         self._turn_lock = threading.Lock()
-        self._starting_turn = False
+        # The prompt `send` gave Claude, as `(uuid, text)`, until Claude has taken it.
+        self._starting: tuple[str, str] | None = None
         self._queued: list[str] = []
 
     # -- the contract ---------------------------------------------------------
@@ -459,19 +463,24 @@ class ClaudeSession(Emitter):
     def send(self, text: str, skill: str | None = None) -> dict | None:
         if skill:
             text = f"/{skill} {text}".rstrip()
-        # The host accepts concurrent clients. Reserve the turn until Claude starts it.
-        with self._turn_lock:
-            if self._starting_turn or self.turn is not None:
-                raise AgentError("Claude is already working on a turn")
-            self._starting_turn = True
         item = str(uuid.uuid4())
+        # The host accepts concurrent clients. Reserve the turn until Claude takes the prompt.
+        with self._turn_lock:
+            if self._starting is not None or self.turn is not None:
+                raise AgentError("Claude is already working on a turn")
+            self._starting = item, text
         try:
             self._say(text, uuid=item)
         except AgentError:
-            with self._turn_lock:
-                self._starting_turn = False
+            self._took(item)
             raise
         return {"message": item}
+
+    def _took(self, item: str | None) -> None:
+        """Lets the next `send` through once the prompt `item` no longer waits on Claude."""
+        with self._turn_lock:
+            if self._starting is not None and self._starting[0] == item:
+                self._starting = None
 
     def steer(self, text: str) -> None:
         """Queues `text`, which Claude takes between two steps or once the running turn ends."""
@@ -587,7 +596,7 @@ class ClaudeSession(Emitter):
             with contextlib.suppress(AgentError):
                 self.interrupt()
         self._close()
-        self.turn = None
+        self._end_turn("interrupted")
         self._set_state("exited")
         self.exited.set()
 
@@ -706,13 +715,24 @@ class ClaudeSession(Emitter):
         end_child(proc)
         self._replies.fail_all({"subtype": "error", "error": reason, "gone": True})
         self._drop_pending()
-        self.turn = None
+        if self._interrupted:
+            self._end_turn("interrupted")
+        else:
+            self._end_turn("failed", reason)
         # Before the conversation opens, the failed `initialize` reports the exit itself.
         if self.conversation is not None:
             if not self._stopping:
                 self._emit("notice", level="error", text=reason)
             self._set_state("exited")
         self.exited.set()
+
+    def _end_turn(self, status: str, error: str | None = None) -> None:
+        """Ends the turn Claude left open as it exited, unless its result ended it already."""
+        with self._turn_lock:
+            turn, self.turn = self.turn, None
+            self._starting = None
+        if turn is not None:
+            self._emit("turn.end", turn=turn, status=status, **({"error": error} if error else {}))
 
     def _still_picked(self, conversation: str, key: str, value: str | None) -> bool:
         """Whether the last host of `conversation` saved `value` as the picked `key`, with no
@@ -917,6 +937,13 @@ class ClaudeSession(Emitter):
         Claude joins the messages it takes together into one prompt, so a message's replay
         cannot tell which of them left the queue.
         """
+        starting = self._starting
+        if starting is not None and item == starting[0]:
+            if state == "queued" and self.turn is not None:
+                # A turn of a background task got ahead of the prompt, which can be recalled now.
+                self._steered.setdefault(item, starting[1])
+            elif state in ("cancelled", "completed"):
+                self._took(item)
         if item not in self._steered:
             return
         if state != "queued":
@@ -943,9 +970,7 @@ class ClaudeSession(Emitter):
 
     def _start_turn(self, turn: str | None) -> None:
         if self.turn is None:
-            with self._turn_lock:
-                self.turn = turn or str(uuid.uuid4())
-                self._starting_turn = False
+            self.turn = turn or str(uuid.uuid4())
             self._interrupted = False
             self._begun = False
             self._pick_runs = self._picked
@@ -1162,6 +1187,7 @@ class ClaudeSession(Emitter):
             if self.turn is None and message.get("uuid") in self._queued:
                 return
             self._start_turn(message.get("uuid"))
+            self._took(message.get("uuid"))
             entry = conversations.entry_text(message)
             if entry is not None:
                 item = message.get("uuid")
@@ -1211,7 +1237,9 @@ class ClaudeSession(Emitter):
             error = message.get("result") or (errors[0] if errors else message.get("subtype"))
         with self._turn_lock:
             turn, self.turn = self.turn, None
-            self._starting_turn = False
+            # A prompt Claude still has queued starts the next turn.
+            if self._starting is not None and self._starting[0] not in self._queued:
+                self._starting = None
         self._blocks.clear()
         # The state settles first, so a reader woken by `turn.end` already sees the session idle.
         self._settle()
@@ -1888,21 +1916,25 @@ class ClaudeDriver:
         return reply.get("result")
 
     def _read(self, sock: socket.socket) -> None:
+        reason = "the Claude host exited"
         with sock.makefile("rb") as lines:
             try:
-                for line in lines:
+                while line := lines.readline(WIRE_LIMIT + 1):
+                    if len(line) > WIRE_LIMIT:
+                        reason = "the Claude host sent more at once than the board reads"
+                        break
                     try:
                         message = json.loads(line)
-                    except ValueError:
+                    except (ValueError, RecursionError):
                         continue
                     if isinstance(message, dict):
                         self._on_message(sock, message)
             except OSError:
                 pass
         if sock is self._sock:
-            # The host closes a connection only as it exits.
             self._sock = None
-            self._replies.fail_all({"error": "the Claude host exited"})
+            sock.close()
+            self._replies.fail_all({"error": reason})
             self._state = "exited"
 
     def _on_message(self, sock: socket.socket, message: dict) -> None:
@@ -1917,7 +1949,7 @@ class ClaudeDriver:
                 # A listener's failure is its own.
                 with contextlib.suppress(Exception):
                     self.listener(event)
-        elif "id" in message:
+        elif isinstance(message.get("id"), int):
             self._replies.deliver(message["id"], message)
 
 

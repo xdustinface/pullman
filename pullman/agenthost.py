@@ -35,7 +35,13 @@ from .agent_driver import (
     lock_path,
     socket_path,
 )
-from .claude_driver import CLAUDE_ARGV, HOST_PYTHONPATH, REQUEST_TIMEOUT, ClaudeSession
+from .claude_driver import (
+    CLAUDE_ARGV,
+    HOST_PYTHONPATH,
+    REQUEST_TIMEOUT,
+    WIRE_LIMIT,
+    ClaudeSession,
+)
 
 # Events held for a connection that reads too slowly, before it is dropped.
 BACKLOG = 10000
@@ -43,6 +49,18 @@ BACKLOG = 10000
 DRAIN_TIMEOUT = 10.0
 # What `Host._run` returns for an answer it has already queued itself.
 _QUEUED = object()
+
+
+def _line(message: dict) -> bytes:
+    """Returns `message` as sent on the socket, with a stand-in for one over `WIRE_LIMIT`."""
+    line = json.dumps(message, separators=(",", ":")).encode() + b"\n"
+    if len(line) <= WIRE_LIMIT:
+        return line
+    if "event" not in message:
+        return _line({"id": message.get("id"), "error": "the answer is too large to send"})
+    event = {key: message["event"].get(key) for key in ("seq", "at", "session")}
+    text = "An event was too large to show live. Reopen the session to read it."
+    return _line({"event": {**event, "type": "notice", "level": "warning", "text": text}})
 
 
 class _Client:
@@ -65,7 +83,7 @@ class _Client:
     def _write(self) -> None:
         while (message := self.outbox.get()) is not None:
             try:
-                self.conn.sendall((json.dumps(message, separators=(",", ":")) + "\n").encode())
+                self.conn.sendall(_line(message))
             except OSError:
                 break
         self.close()
