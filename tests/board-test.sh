@@ -4918,9 +4918,17 @@ expect_bar 'calls popped_repos | show_repo {"name":"sandbox","hash":"pr=3"}' \
     "a repo's own window asks the app to show another repo in the main window, once a stopped one runs"
 expect_bar 'opened 0 ""' "without opening one itself"
 grep -q '^const WINDOW_DRAG_BARS = "\.sysbar, ' "$PKG/web/js/terminal.js" &&
-    grep -qF 'html.shell .deck.hosted { padding-top: 10px; }' "$PKG/web/board.css" &&
+    grep -qF 'html.shell:not(.fullscreen) .deck.hosted { padding-top: 10px; }' "$PKG/web/board.css" &&
     pass "in the app the system bar is the title bar row, and drags the window" ||
     fail "the system bar does not take the title bar row in the app"
+grep -q '^html\.shell:not(\.fullscreen) \.sysbar { padding-left: ' "$PKG/web/board.css" &&
+    ! grep -qE '^html\.shell [^{]*\{[^}]*padding' "$PKG/web/board.css" &&
+    grep -qF "classList.toggle('fullscreen', {full})" "$PKG/shell/tauri/src/main.rs" &&
+    grep -qF '.on_page_load(|page, _| mark_fullscreen(page))' "$PKG/shell/tauri/src/main.rs" &&
+    grep -A1 -F 'let WindowEvent::Resized(_) = event' "$PKG/shell/tauri/src/main.rs" |
+        grep -qF 'for_each(mark_fullscreen)' &&
+    pass "in fullscreen, which hides the window buttons, no page keeps room for them" ||
+    fail "a fullscreen window still leaves room for the window buttons"
 # A remote page may call only the commands the app declares and grants its origin.
 ungranted=""
 for cmd in $(grep -oE 'invoke\("[a-z_]+"' "$PKG/web/js/sysbar.js" | sed 's/invoke("//; s/"//' | sort -u); do

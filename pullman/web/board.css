@@ -706,15 +706,15 @@ body {
 }
 /* Clears the native shell's title bar, where the window controls float over the
    page. Qualified with `html.shell` so it wins over the padding each surface sets
-   further down, which a variable would not. */
-html.shell .deck { padding-top: 38px; }
-html.shell .runner { padding-top: 28px; }
-html.shell .composedim { padding-top: 52px; }
-html.shell .palette { padding-top: calc(11vh + 28px); }
+   further down, which a variable would not. Fullscreen has no window controls. */
+html.shell:not(.fullscreen) .deck { padding-top: 38px; }
+html.shell:not(.fullscreen) .runner { padding-top: 28px; }
+html.shell:not(.fullscreen) .composedim { padding-top: 52px; }
+html.shell:not(.fullscreen) .palette { padding-top: calc(11vh + 28px); }
 /* Under a host the system bar is the title bar row instead, with the window buttons at its left. */
-html.shell .deck.hosted { padding-top: 10px; }
-html.shell .deck.hosted .runner { padding-top: 0; }
-html.shell .sysbar { padding-left: 84px; }
+html.shell:not(.fullscreen) .deck.hosted { padding-top: 10px; }
+html.shell:not(.fullscreen) .deck.hosted .runner { padding-top: 0; }
+html.shell:not(.fullscreen) .sysbar { padding-left: 84px; }
 a { color: inherit; }
 button { font: inherit; color: inherit; }
 
