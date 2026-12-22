@@ -6724,6 +6724,19 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   await todoAction("close");
   await openCompose();
   console.log("shut and opened", sheet());
+  // As in the real field, writing the text takes out a file still on its way.
+  let text = box.value, written = 0;
+  Object.defineProperty(box, "value", { configurable: true, get: () => text, set: t => { text = t; written++; } });
+  await todoAction("close");
+  await openCompose();
+  console.log("file on its way", written, sheet());
+  await todoAction("close");
+  text = "half a thought /tmp/a.png";
+  box.dispatchEvent({ type: "input" });
+  Object.defineProperty(box, "value", { configurable: true, writable: true, enumerable: true, value: text });
+  console.log("landed", composeDraft().text);
+  await openCompose();
+  console.log("landed and opened", sheet());
   el("todo-model").value = "retired";
   el("compose").dispatchEvent({ type: "change" });
   reload();
@@ -6789,6 +6802,9 @@ expect_bar "read for the button acme-web /review opus c1 half a thought" "and fo
 expect_bar "late shut" "a slow read does not open the prompt over what the reader opened meanwhile"
 expect_bar "closed first acme-web /review opus c1 half a thought" "and so it does once the sheet was closed on it"
 expect_bar "shut and opened acme-web /review opus c1 half a thought" "and without a reload"
+expect_bar "file on its way 0 acme-web /review opus c1 half a thought" "nor does opening it again write the box, which would stop a file on its way"
+expect_bar "landed half a thought /tmp/a.png" "a file that lands while the sheet is closed joins the draft"
+expect_bar "landed and opened acme-web /review opus c1 half a thought /tmp/a.png" "which keeps its repo, command, model and category"
 expect_bar "unlisted retired true" "a model the board no longer lists stays picked, shown as not available"
 expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
 expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"

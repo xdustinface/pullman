@@ -753,7 +753,9 @@ function reopenPrompt(kept) {
 
 /* Puts `kept`, a prompt with its repo and picks, in the open sheet. */
 function fillCompose(kept) {
-  el("todo-prompt").value = kept.text;
+  const box = el("todo-prompt");
+  // Writing the same text again would drop a file still on its way into the box.
+  if (box.value !== kept.text) box.value = kept.text;
   // An edited card stays on this page's repo.
   if (!TODO_EDITING) pickComposeRepo(kept.repo);
   // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
@@ -868,7 +870,10 @@ el("todo-prompt").addEventListener("input", () => {
   TODO_SKILL = 0;
   TODO_SKILLS_ALL = false;
   renderComposeSkills();
-  keepComposeDraft();
+  // A file can land after the sheet was closed, when only the draft still has the prompt's picks.
+  const shut = el("compose").hidden && !TODO_EDITING && composeDraft();
+  if (shut) storeComposeDraft({ ...shut, text: el("todo-prompt").value });
+  else keepComposeDraft();
 });
 el("compose").addEventListener("change", keepComposeDraft);
 el("todo-model").addEventListener("change", () => {
