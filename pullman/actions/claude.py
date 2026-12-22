@@ -6,6 +6,7 @@ coordinator and trunk-red lead) always run Claude, since their briefs are writte
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import shlex
@@ -1012,11 +1013,9 @@ def _brief(kind: str, pr: str = "") -> Path | None:
         return None
     source = TASK_BRIEF if kind == sessions.WORK_KIND else PR_BRIEF
     text = _read_brief(brief_file(source)).replace("{pr}", pr) + "\n\n"
-    try:
+    # A missing or inaccessible artifact store must not prevent a session starting.
+    with contextlib.suppress(OSError):
         text += session_outputs.instructions(sessions.session_name(pr, kind))
-    except OSError:
-        # A missing or inaccessible artifact store must not prevent a session starting.
-        pass
     name = pr if kind == "main" else f"{pr}-{kind}"
     return _save_prompt(name, text, BRIEFS_SUBDIR)
 

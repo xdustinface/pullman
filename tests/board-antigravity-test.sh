@@ -151,7 +151,7 @@ for case in ("change", "unknown"):
             ends = [e["status"] for e in d.history() if e["type"] == "turn.end"]
             assert ends == ["completed", "completed"], ends
             sent = [[p["text"] for p in json.loads(x)] for x in prompts.read_text().splitlines()]
-            assert sent == [["test", "the brief"], ["again"]], sent
+            assert sent == [["the brief", "test"], ["again"]], sent
             asked = [e["text"] for e in d.history() if e.get("role") == "user"]
             assert asked == ["test", "again"], asked
         if case == "change":
@@ -264,7 +264,7 @@ with patch.object(todos, "main_checkout", return_value=home):
     until(lambda: driver.state() == "waiting_approval")
     assert board.describe(name)["agent"] == key
     assert [e["text"] for e in driver.history() if e["type"]=="message"][0] == "test"
-    [[asked, brief]] = prompted()
+    [[brief, asked]] = prompted()
     assert asked == "test" and str(home / "google" / "artifacts" / name) in brief, brief
     item = next(t for t in todos.load() if t.get("session") == name)
     assert workflow.claude_id(item["id"], "work") == "antigravity:conv-17"

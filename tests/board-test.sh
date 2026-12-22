@@ -7491,7 +7491,8 @@ print('pr brief', f'--append-system-prompt-file {word}' in pr_line, 'they mean #
       f'--append-system-prompt-file {word}' in pr_moved[0],
       f'-c \"developer_instructions=\$(cat {review_word})\"' in codex_line,
       'rocket-work-a1b2c3' in actions.claude._brief('work', 'a1b2c3').read_text()
-      and all('owner/repo#123' in actions.claude._brief(kind, '7').read_text() for kind in ('work', 'main', 'ask', 'coordinator')))
+      and all('owner/repo#123' in actions.claude._brief(kind, pr).read_text()
+              for kind, pr in (('work', 'a1b2c3'), ('main', '7'), ('ask', ''), ('coordinator', ''))))
 " 2>&1)
 echo "$OUT" | contains -x "named True True True" \
     && pass "Chat starts and moves under the name its replies are addressed to, a pull request's session under none" \
