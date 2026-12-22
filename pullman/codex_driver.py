@@ -1089,7 +1089,7 @@ class CodexDriver(Emitter):
 
     def detach(self) -> None:
         self._close()
-        self.turn = None
+        self._end_turn()
         # A private app-server runs the conversation itself, so closing it ends the conversation.
         if self.transport == "stdio":
             self._settle("exited")
@@ -1108,8 +1108,15 @@ class CodexDriver(Emitter):
             except AgentError:
                 pass
         self._close()
-        self.turn = None
+        self._end_turn()
         self._settle("exited")
+
+    def _end_turn(self) -> None:
+        """Lets go of the running turn, and logs its end when it ended with a private app-server."""
+        with self._task_publication:
+            turn, self.turn = self.turn, None
+        if turn and self.transport == "stdio":
+            self._emit("turn.end", turn=turn, status="interrupted")
 
     def _wait_unloaded(self) -> None:
         """Waits until the daemon unloaded the conversation, or `UNLOAD_TIMEOUT` passed."""

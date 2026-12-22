@@ -465,6 +465,60 @@ assert of(driver, "tasks")[-1]["reset"] and not driver._tasks and "old" not in d
 driver.detach()
 print("ok")'
 
+probe "a private Codex that never confirms an interrupt still leaves its turn ended in the log" '
+def silent(*args, **kwargs): raise AgentError("Codex did not answer in time")
+for transport, end, want in (("stdio", "stop", [("t", "interrupted")]), ("stdio", "detach", [("t", "interrupted")]),
+                             ("proxy", "stop", []), ("proxy", "detach", [])):
+    driver = CodexDriver("rocket-end-" + transport + "-" + end, **argvs("turn"))
+    driver.open(WORK)
+    driver.transport, driver.turn, driver._request = transport, "t", silent
+    getattr(driver, end)()
+    ends = [(e["turn"], e["status"]) for e in of(driver, "turn.end")]
+    if ends != want or driver.turn:
+        raise SystemExit(end + " over " + transport + " left " + repr((ends, driver.turn)))
+print("ok")'
+
+probe "an answer Codex or Claude did not take in time can be given again, and one to a lost agent is resolved" '
+from unittest.mock import patch
+from pullman.claude_driver import ClaudeSession
+class Stuck:
+    """A connection that takes nothing, or that breaks and so ends the session."""
+    def __init__(self, driver, cut): self.driver, self.cut = driver, cut
+    def send(self, *args):
+        raise agent_driver.WriteCut("cut") if self.cut else TimeoutError("full")
+for agent in ("codex", "claude"):
+    for cut in (False, True):
+        name = "rocket-answer-" + agent + str(int(cut))
+        if agent == "codex":
+            driver = CodexDriver(name, **argvs("turn"))
+            driver.thread, held = TH, (7, "item/commandExecution/requestApproval", {"threadId": TH})
+        else:
+            driver = ClaudeSession(name, **fake("turn"))
+            driver.conversation, held = "c", {"tool_name": "Bash", "input": {"command": "ls"}}
+            driver.turn = "t"
+        driver._state = "waiting_approval"
+        driver._pending["r"] = held
+        driver._channel = stuck = Stuck(driver, cut)
+        resolved = lambda: [(e["request"], e["decision"]) for e in driver.log.read() if e["type"] == "approval.resolved"]
+        with patch.object(sys.modules[type(driver).__module__], "end_child"), patch.object(codex_driver, "end_child_later"):
+            try:
+                driver.approve("r", "accept")
+                raise SystemExit(agent + " took an answer it never got")
+            except AgentError:
+                pass
+        if cut:
+            if driver._pending or resolved() != [("r", None)] or driver.state() != "exited":
+                raise SystemExit(agent + " lost with an answer under way left " + repr((driver._pending, resolved(), driver.state())))
+            continue
+        if driver._pending != {"r": held} or resolved() or driver.state() != "waiting_approval":
+            raise SystemExit(agent + " no longer waits: " + repr((driver._pending, resolved(), driver.state())))
+        took = []
+        stuck.send = lambda *args: took.append(args[0])
+        driver.approve("r", "accept")
+        if len(took) != 1 or driver._pending or resolved() != [("r", "accept")]:
+            raise SystemExit(agent + " answered again with " + repr((took, driver._pending, resolved())))
+print("ok")'
+
 probe "a slow listener hears every Codex event once and in order, with few held in memory" '
 import threading
 codex_driver.PUBLICATION_LIMIT = 3
