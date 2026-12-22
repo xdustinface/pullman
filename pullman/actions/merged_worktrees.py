@@ -140,8 +140,10 @@ def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path 
                 run([*git, "cat-file", "-e", f"{oid}^{{commit}}"])
             except CommandFailed:
                 run([*git, "fetch", "--quiet", "--no-tags", "origin", oid], timeout=120)
+            # A folder deleted by hand is still registered, and only `--force` replaces that.
+            add = [*git, "worktree", "add", "--force", "--quiet", "--detach", str(path), oid]
             try:
-                run([*git, "worktree", "add", "--quiet", "--detach", str(path), oid], timeout=600)
+                run(add, timeout=600)
             except CommandFailed:
                 # Git cleaned up itself, and the path may belong to someone else.
                 raise

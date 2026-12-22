@@ -343,6 +343,7 @@ if workflow.claude_id("c0c0c0c0c0c0", "work") or workflow.codex_launch("c0c0c0c0
 print("ok")'
 
 probe "a reply after merge resumes the saved agent in an isolated worktree until Remove" '
+import shutil
 from types import SimpleNamespace
 from unittest.mock import patch
 from pullman import server
@@ -478,6 +479,11 @@ for state in ("OPEN", "CLOSED"):
 pull["state"] = "MERGED"
 git(tree, "worktree", "remove", str(old))
 git(tree, "branch", "-D", "topic")
+send()
+shutil.rmtree(old)
+send()
+assert git(old, "rev-parse", "HEAD") == merged, "a folder deleted by hand is rebuilt"
+remove()
 git_run = server.merged_worktrees.run
 def interrupted(argv, **options):
     out = git_run(argv, **options)
