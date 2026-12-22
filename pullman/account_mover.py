@@ -356,9 +356,11 @@ def close_stale_limit_menus(
             continue
         since = max(started, waiting[name])
         room = account_watch.has_room(server, agents.CLAUDE, since)
-        if room is None and server.board.accounts is not None and watch.menu_check_at < since:
+        due = room is None and watch.menu_check_at < since
+        # A check already running may have read the usage before the menu opened, so only one
+        # started here counts.
+        if due and server.board.accounts is not None and server.board.accounts.refresh():
             watch.menu_check_at = time.time()
-            server.board.accounts.refresh()
         # Read again, since a second Esc at an empty prompt can open another menu.
         if room and attention.at_limit_menu(engine.screen(name)):
             engine.write(name, ESCAPE)
