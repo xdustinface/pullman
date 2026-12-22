@@ -1345,9 +1345,32 @@ if not gone("rocket-cl-4", pid) or settled(driver, "exited") != "exited":
 idle = ClaudeDriver("rocket-cl-9", **fake("resume"))
 if idle.models() != want or "--no-session-persistence" not in argv() or "--session-id" in argv() or agent_driver.socket_path("rocket-cl-9").exists():
     raise SystemExit("listed the models with " + repr(argv()))
-named = claude_driver.list_efforts(idle.claude)
+named, own = claude_driver.list_efforts(idle.claude)
+if own:
+    raise SystemExit("a Claude that tells no default level gave " + repr(own))
 if [named.get(name) for name in ("", "opus", "claude-opus-5-5", "claude-opus-4-8", "gpt-6-luna")] != [LEVELS, LEVELS, LEVELS, [], None]:
     raise SystemExit("the levels read " + repr(named))
+# A Claude that tells the level it applies to the model it was switched to, and refuses one model.
+lines = (CLAUDE / "resume.ndjson").read_text().splitlines()[:2]
+applied = [("default", "medium"), ("opus", "medium"), ("fable", None), ("sonnet", "x; rm"), ("haiku", "high")]
+for n, (model, level) in enumerate(applied):
+    for subtype, more, answer in (("set_model", {"model": model}, {}), ("get_settings", {}, {"applied": {"effort": level}})):
+        rid = subtype + str(n)
+        refused = model == "fable"
+        reply = {"subtype": "error", "error": "no access"} if refused else {"subtype": "success", "response": answer}
+        lines.append(json.dumps({"dir": "out", "msg": {"type": "control_request", "request_id": rid, "request": {"subtype": subtype, **more}}}))
+        lines.append(json.dumps({"dir": "in", "msg": {"type": "control_response", "response": {**reply, "request_id": rid}}}))
+        if refused:
+            break
+script = home / "defaults.ndjson"
+script.write_text("\n".join(lines) + "\n")
+asking = fake("resume")["claude"]
+asking[2] = str(script)
+own = claude_driver.list_efforts(asking)[1]
+if own != {"": "medium", "opus": "medium", "claude-opus-5-5": "medium", "haiku": "high", "claude-haiku-5-5": "high"}:
+    raise SystemExit("the default levels read " + repr(own))
+if [c["model"] for c in controls("set_model")] != [model for model, _ in applied]:
+    raise SystemExit("switched to " + repr(controls("set_model")))
 print("ok")'
 
 probe "a resume logs the turns of the transcript the log lacks, once, as backfill before the live turn" '

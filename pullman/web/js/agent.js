@@ -1741,7 +1741,8 @@ function agentLacksEffort(v) {
 /* Offers the levels of the session's model, or those a session not started yet could start at. */
 function agentRenderEffort(v) {
   if (v.rest && v.rest.age == null) restEffort("agv-effort", v.rest);
-  else drawEffort("agv-effort", agentEfforts(v), v.effort);
+  // Without a pick, a conversation under way runs at the agent's own level, never the board's.
+  else drawEffort("agv-effort", agentEfforts(v), v.effort, modelDefaultEffort(agentModelKey(v)));
 }
 
 /* Whether the open turn runs a command or subagent the agent can move to the background. */

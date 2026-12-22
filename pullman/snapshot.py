@@ -665,6 +665,7 @@ class Board:
                     "models": settings.model_choices(claude.model_labels(self.cache)),
                     "effort": settings.effort(),
                     "efforts": efforts.offered(),
+                    "effort_defaults": efforts.defaults(),
                     "default_model_label": settings.default_label(),
                     **self._prompt_settings(),
                     "session_view": settings.session_view(),

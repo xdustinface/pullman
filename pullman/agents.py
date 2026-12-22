@@ -198,6 +198,23 @@ def _read_codex_efforts() -> dict[str, list]:
     return {CODEX: found[own], **found} if own in found else found
 
 
+def codex_default_efforts() -> dict[str, object]:
+    """Returns the level Codex runs each model at by itself, unchecked, by model value.
+
+    The one its config names, else the model's own. `codex` stands for Codex's default model.
+    """
+    return _cached("codex_default_efforts", _read_codex_default_efforts)
+
+
+def _read_codex_default_efforts() -> dict[str, object]:
+    named = codex_default_effort()
+    found = {
+        CODEX_PREFIX + model["slug"]: named or model.get("default_reasoning_level")
+        for model in _catalog()
+    }
+    return {CODEX: found.get(f"{CODEX_PREFIX}{codex_default_model()}"), **found}
+
+
 def _catalog() -> list[dict]:
     """Returns the catalog entries of the models Codex offers.
 

@@ -176,7 +176,7 @@ function effortRow(s, now) {
   return settingRow({
     id: "effort", label: "Default effort",
     help: "How long the model thinks before it answers. Used when a task names no level.",
-    control: `<select class="rbtn tiny" data-setting="effort">${effortOptions(shown, now.effort, "Default")}</select>`,
+    control: `<select class="rbtn tiny" data-setting="effort">${effortOptions(shown, now.effort, defaultEffortLabel(modelDefaultEffort(model)))}</select>`,
     meta: [...sharedMeta("effort", "next session", label),
       ...(lacks ? ["the default model does not take this level and runs at its agent's own"] : []),
       "with nothing set: the agent's own default"],

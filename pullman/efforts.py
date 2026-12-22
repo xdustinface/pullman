@@ -49,6 +49,17 @@ def listed(model: str | None) -> list[str] | None:
     return levels(found[name]) if name in found else None
 
 
+def defaults() -> dict[str, str]:
+    """Returns the level each model runs at when nothing picks one, by the names of `offered`.
+
+    A model is missing while its agent has not named one of the model's levels.
+    """
+    named = dict(_claude().get("defaults", {}))
+    if agents.CODEX in agents.installed():
+        named |= agents.codex_default_efforts()
+    return {name: named[name] for name, found in offered().items() if named.get(name) in found}
+
+
 def known(value: object) -> bool:
     """Returns whether any model its agent lists takes the level `value`."""
     return any(value in found for found in offered().values())
@@ -73,16 +84,27 @@ def kept(value: object, model: str | None) -> str | None:
 def claude_source() -> list | None:
     """Returns which installed Claude the kept levels came from, as `remember_claude` was told.
 
-    None when Claude's last answer is older than `ASK_AGAIN_SECONDS`, or when there is none.
+    None when Claude's last answer is older than `ASK_AGAIN_SECONDS`, when there is none, or when
+    it was kept without the default levels.
     """
     held = _claude()
-    fresh = time.time() - held.get("asked", 0) < ASK_AGAIN_SECONDS
+    fresh = "defaults" in held and time.time() - held.get("asked", 0) < ASK_AGAIN_SECONDS
     return held.get("source") if fresh else None
 
 
-def remember_claude(source: list, efforts: dict[str, list[str]]) -> None:
-    """Keeps what the Claude `source` answered, and when, until a later answer replaces it."""
-    held = {"source": source, "asked": time.time(), "efforts": efforts}
+def remember_claude(
+    source: list, efforts: dict[str, list[str]], defaults: dict[str, str] | None = None
+) -> None:
+    """Keeps what the Claude `source` answered, and when, until a later answer replaces it.
+
+    `efforts` holds the levels of each model and `defaults` the one it runs at by itself.
+    """
+    held = {
+        "source": source,
+        "asked": time.time(),
+        "efforts": efforts,
+        "defaults": defaults or {},
+    }
     write_json(todos.state_dir() / CLAUDE_FILE, held)
 
 

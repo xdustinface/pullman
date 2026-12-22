@@ -1,4 +1,7 @@
-"""Asks Claude which effort levels its models take, once a day and after an update."""
+"""Asks Claude which effort levels its models take and which one each runs at by itself.
+
+Once a day, after an update and after a change of its settings or account.
+"""
 
 from __future__ import annotations
 
@@ -28,7 +31,10 @@ def watch(closed: threading.Event) -> None:
 
 
 def refresh() -> bool:
-    """Asks Claude when it was updated or its last answer is too old. False when that failed."""
+    """Asks Claude when something its answer depends on changed or the last one is too old.
+
+    False when that failed.
+    """
     command = shlex.split(agents.command(agents.CLAUDE))
     path = shutil.which(command[0])
     if path is None:
@@ -37,14 +43,18 @@ def refresh() -> bool:
         # The command can be a wrapper, which stays the same when the `claude` it runs is updated.
         found = [path, shutil.which("claude") or path]
         source = [[name, Path(name).resolve().stat().st_mtime_ns] for name in found]
-        if efforts.claude_source() == source:
+        used = accounts.in_use(agents.CLAUDE)
+        if used is None:
             return True
-        if accounts.in_use(agents.CLAUDE) is None:
+        # The default levels depend on the account's plan and the user's settings.
+        own = used.account.home / "settings.json"
+        source.append([str(own), own.stat().st_mtime_ns if own.exists() else None])
+        if efforts.claude_source() == source:
             return True
         unset = [word for name in CLAUDE_ENV_UNSET for word in ("-u", name)]
         # `--safe-mode` keeps the user's hooks and MCP servers from starting for this.
         asked = ["env", *unset, *account_words(), *command, "--safe-mode"]
-        efforts.remember_claude(source, list_efforts(asked))
+        efforts.remember_claude(source, *list_efforts(asked))
     except (ActionError, AgentError, OSError, UnreadableState) as exc:
         # The exception's text can hold the whole command, so only its kind is printed.
         print(f"pullman: Claude's effort levels are unknown: {type(exc).__name__}", file=sys.stderr)

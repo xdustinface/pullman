@@ -3088,7 +3088,8 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
     }
     return `${el("todo-effort-chip").hidden ? "hidden" : el("todo-effort").innerHTML.replace(/<[^>]*>/g, " ").trim().replace(/ {2,}/g, ", ")} = ${el("todo-effort").value || "none"}`;
   };
-  Object.assign(STATE.settings, { effort: "high", efforts: { "": ["low", "high"], opus: ["low", "high", "xhigh"], codex: ["low", "ultra"] } });
+  Object.assign(STATE.settings, { effort: "high", efforts: { "": ["low", "high"], opus: ["low", "high", "xhigh"], codex: ["low", "ultra"] },
+    effort_defaults: { "": "low", opus: "low", codex: "low" } });
   await todoAction("open");
   console.log("levels", await picks(), "|", await picks("codex"), "|", await picks("opus", "xhigh"));
   // Reads the markup back as a browser does, which spells out an empty attribute.
@@ -3106,6 +3107,8 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   console.log("edited", await picks());
   await todoAction("close"); await todoAction("open");
   console.log("reopened", await picks());
+  STATE.settings.effort = null; renderModels();
+  console.log("agent's own", await picks());
   STATE.settings.efforts = {}; renderModels();
   console.log("unknown", await picks());
   await todoAction("edit", "a"); await save("y");
@@ -3130,17 +3133,18 @@ JS
     expect 'opens /pr true shut' "a new prompt opens typed after the work prefix, with the command list shut"
     expect 'default Default · Opus true' "the board default names the model it stands for, beside its agent's logo"
     expect 'default Default' "and only Default when the board sets no model"
-    expect 'levels Default · High, Low, High = none | Default effort, Low, Ultra = none | Default · High, Low, High, Extra high = xhigh' \
-        "the effort list holds the levels of the model picked, and names the board's default where the model takes it"
+    expect 'levels Default · High, Low, High = none | Default · Low, Low, Ultra = none | Default · High, Low, High, Extra high = xhigh' \
+        "the effort list holds the levels of the model picked, and names the board's default where the model takes it, else the model's own"
     expect 'redrawn 0 false xhigh' "drawing the same effort list again leaves its options alone"
-    expect 'dropped Default effort, Low, Ultra = none Codex default has no Extra high effort, so the level is back on the default' \
+    expect 'dropped Default · Low, Low, Ultra = none Codex default has no Extra high effort, so the level is back on the default' \
         "a model without the level picked puts it back to the default and says so"
     expect 'sent codex ultra' "a card is saved with its model and effort"
     expect 'edited Default · High, Low, High, Extra high = low' "editing a card opens on its own level"
     expect 'reopened Default · High, Low, High = none' "and the next new prompt starts on the default again"
+    expect "agent's own Default · Low, Low, High = none" "without a board default the list names the level the model runs at by itself"
     expect 'unknown hidden = none' "a model with no known levels offers none"
     expect 'kept opus low' "an edit then keeps the card's own level"
-    expect 'moved Default effort, Low = low 0' "and a switch to another model that is not listed keeps the level in sight and says nothing"
+    expect 'moved Default, Low = low 0' "and a switch to another model that is not listed keeps the level in sight and says nothing"
     expect 'moved card codex low' "and saves it"
     expect 'cleared opus null' "unless the level is cleared"
     grep -qF '#todo-model-logo { display: contents; }' "$PKG/web/board.css" \

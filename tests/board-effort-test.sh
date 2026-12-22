@@ -16,7 +16,7 @@ $script" 2>&1)
 HARNESS='
 import contextlib, io, json, os, pathlib, tempfile
 import pullman.actions.claude as launching
-from pullman import agents, conversations, efforts, sessions, settings, state, todos
+from pullman import accounts, agents, conversations, efforts, sessions, settings, state, todos
 from pullman.actions import claude_levels, titles, work
 from pullman.actions.common import ActionError
 from pullman.actions.preferences import settings_action
@@ -61,6 +61,24 @@ for value, model, want in ((" HIGH ", "opus", "high"), ("max", None, "max"), ("u
     same(efforts.clean(value, model), want, repr((value, model)))
 print("ok")'
 
+probe "each model names the level it runs at by itself, and none while its agent names none it takes" '
+efforts.remember_claude(["claude", 1], CLAUDE, {"": "high", "opus": "max", "claude-opus-5-5": "ultra", "haiku": "low", "gone": "low"})
+catalog = agents.CODEX_HOME / "models_cache.json"
+held = json.loads(catalog.read_text())
+for model, level in zip(held["models"], ("ultra", "low", "low")):
+    model["default_reasoning_level"] = level
+catalog.write_text(json.dumps(held))
+claude = {"": "high", "opus": "max"}
+same(efforts.defaults(), claude | {"codex": "ultra", "codex:gpt-6-luna": "ultra", "codex:gpt-6-terra": "low"}, "each model its own")
+(agents.CODEX_HOME / "config.toml").write_text("model = \"gpt-6-terra\"\nmodel_reasoning_effort = \"high\"\n")
+agents.forget()
+same(efforts.defaults(), claude | {"codex": "high", "codex:gpt-6-terra": "high"}, "the level in the Codex config")
+same(efforts.claude_source(), ["claude", 1], "an answer with default levels")
+answered = todos.state_dir() / efforts.CLAUDE_FILE
+answered.write_text(json.dumps({k: v for k, v in json.loads(answered.read_text()).items() if k != "defaults"}))
+same([efforts.claude_source(), efforts.offered()["opus"]], [None, CLAUDE["opus"]], "an answer kept without them is asked for again")
+print("ok")'
+
 probe "the Codex default takes the levels of the model its own config names, none when that is not listed, and no Codex offers none" '
 (agents.CODEX_HOME / "config.toml").write_text("model = \"gpt-6-terra\"\n")
 same(efforts.offered()["codex"], ["low", "high"], "with a model of its own")
@@ -80,7 +98,7 @@ agents.adopt("python3", "no-such-codex-here")
 same([name for name in efforts.offered() if name.startswith("codex")], [], "without Codex")
 print("ok")'
 
-probe "Claude is asked again after an update, after a try that failed and once its answer is a day old" '
+probe "Claude is asked again after an update, a change of its settings, after a try that failed and once its answer is a day old" '
 installed = home / "claude"
 installed.write_text("#!/bin/sh\n")
 installed.chmod(0o755)
@@ -90,10 +108,10 @@ def answer(command, **_):
     asked.append(command)
     if fail:
         raise claude_levels.AgentError("no answer")
-    return {"opus": ["low"]}
+    return {"opus": ["low"]}, {"opus": "low"}
 claude_levels.list_efforts = answer
 same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 1], "one version")
-same(efforts.offered()["opus"], ["low"], "kept")
+same([efforts.offered()["opus"], efforts.defaults()["opus"]], [["low"], "low"], "kept")
 if asked[0][-2:] != [str(installed), "--safe-mode"]:
     raise SystemExit("asked " + repr(asked[0]))
 os.utime(installed, (1, 1))
@@ -124,8 +142,10 @@ with contextlib.redirect_stderr(io.StringIO()) as said:
 same(said.getvalue(), "", "no Claude account said")
 listed.write_text(added)
 same([claude_levels.refresh(), len(asked)], [True, 7], "the first Claude account")
+(accounts.in_use(agents.CLAUDE).account.home / "settings.json").write_text("{}")
+same([claude_levels.refresh(), claude_levels.refresh(), len(asked)], [True, True, 8], "new settings")
 agents.adopt("no-such-claude-here", "python3")
-same([claude_levels.refresh(), len(asked)], [True, 7], "no Claude")
+same([claude_levels.refresh(), len(asked)], [True, 8], "no Claude")
 print("ok")'
 
 section "a launch"

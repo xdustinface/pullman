@@ -205,8 +205,13 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   const { efforts: levels, effort: storedEffort } = STATE.settings;
   STATE.settings.effort = "";
   STATE.settings.efforts = { opus: ["low", "xhigh"] };
+  STATE.settings.effort_defaults = {};
   renderSettings();
   check("the default effort offers the levels of the default model", efforts() === "Default Low Extra high", efforts());
+  STATE.settings.effort_defaults = { opus: "xhigh" };
+  renderSettings();
+  check("and names the level that model runs at by itself", efforts() === "Default · Extra high Low Extra high", efforts());
+  STATE.settings.effort_defaults = {};
   STATE.settings.efforts = {};
   renderSettings();
   check("and says why when that model lists none", !efforts() && pane().includes("The default model lists no effort levels."), efforts());
