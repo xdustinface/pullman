@@ -118,15 +118,14 @@ def merge_host_kind(pr: str, wanted: str, engine: object, drivers=None) -> str |
 def takes_merge(pr: str, kind: str, driver) -> bool:
     """Whether the live session of `kind` can be sent the merge command.
 
-    `driver` is None for a session in a terminal. Antigravity and a board-hosted Converge may
-    not have the merge skill, and an agent without it could merge without its approval and
-    head checks.
+    `driver` is None for a session in a terminal. Only Claude's Converge takes one, and
+    Antigravity never does. The others may not have the merge skill, and an agent without it
+    could merge without its approval and head checks.
     """
-    if driver is None:
-        # A hosted Converge moved to Terminal view has no driver, only its saved record.
-        name = sessions.session_name(pr, kind)
-        return kind != "converge" or not converge.hosted(name, workflow.claude_id(pr, kind))
-    return driver.agent != agents.ANTIGRAVITY and converge.of(driver) is None
+    if kind == "converge":
+        agent = session_agent(pr, kind) if driver is None else driver.agent
+        return agent == agents.CLAUDE
+    return driver is None or driver.agent != agents.ANTIGRAVITY
 
 
 def live_sessions(engine: object, drivers=None) -> list[sessions.Session]:

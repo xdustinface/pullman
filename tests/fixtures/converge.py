@@ -590,7 +590,7 @@ reopened()
 
 
 def merge_host():
-    """A merge never goes into a hosted Converge or Antigravity, nor starts beside a busy one."""
+    """A merge never goes into a Codex Converge or Antigravity, nor starts beside a busy one."""
     import threading
     from unittest.mock import Mock
 
@@ -615,6 +615,9 @@ def merge_host():
     assert chosen(("converge", hosted), ("review", Parent(agents.CLAUDE))) == "review"
     assert chosen(("review", Parent(agents.ANTIGRAVITY)), wanted="review") is None
     assert chosen(("converge", Parent(agents.CLAUDE))) == "converge"
+    # An older conversation brought back has no workflow bound to it.
+    assert chosen(("converge", Parent(agents.CODEX))) is None
+    assert chosen(("review", Parent(agents.CODEX)), wanted="review") == "review"
 
     def refuses(parent=hosted):
         for wanted in ("converge", "review"):
@@ -645,13 +648,17 @@ def merge_host():
     refuses()
     refuses(starting())
 
-    # Moved to Terminal view, where only the saved record says the board hosted it.
+    # In Terminal view there is no driver, only the conversation's id.
     name = "rocket-pr-41-converge"
     engine.live.return_value = [sessions.Session(name=name, pr="41", kind="converge", touched=0.0)]
-    workflow.set_claude_id("41", "converge", "codex:41")
-    for conversation, kind in (("codex:41", None), ("codex:another", "converge")):
-        converge.record_path(name).write_text(json.dumps({"conversation": conversation}))
-        assert chosen() == kind
+    converge.record_path(name).write_text(json.dumps({"conversation": "codex:41"}))
+    for conversation, kind in (
+        ("codex:41", None),
+        ("codex:another", None),
+        ("claude-41", "converge"),
+    ):
+        workflow.set_claude_id("41", "converge", conversation)
+        assert chosen() == kind, conversation
 
 
 merge_host()
