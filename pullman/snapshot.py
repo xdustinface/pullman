@@ -1253,12 +1253,9 @@ class Board:
             item["session_unknown"] = bool(name) and (not self._live_read_ok or rejoining)
         return items
 
-    def session_fields(self, snap: dict) -> dict[str, list[dict]]:
-        """Returns the cards and removed items of `snap` with their sessions read again."""
-        return {
-            key: self._stamp_sessions([dict(item) for item in snap.get(key) or []])
-            for key in ("todos", "trash")
-        }
+    def session_fields(self) -> dict[str, list[dict]]:
+        """Returns the snapshot's cards and removed items, read again with their sessions."""
+        return {"todos": self._todos_view(), "trash": self._trash_view()}
 
     def _backlog_counts(self) -> dict[str, int]:
         """Returns pending prompt counts per subject, or `{}` when they cannot be read."""

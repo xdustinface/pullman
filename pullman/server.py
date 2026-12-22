@@ -889,8 +889,9 @@ in <code>{path}</code>.</p></main>
                 self.server.last_state = board.snapshot()
             state = dict(self.server.last_state)
         if not admitted:
-            # Sessions rejoin and end during a pause, after the snapshot was taken.
-            state.update(board.session_fields(state))
+            # Sessions rejoin and end during a pause, and a request admitted before it can still
+            # add a card after the snapshot was taken.
+            state.update(board.session_fields())
         state["pause"] = self.server.pause.report()
         # The page never re-fetches its own HTML, so it reloads when this changes.
         state["page_version"] = page_version()
@@ -1542,8 +1543,8 @@ in <code>{path}</code>.</p></main>
             if admitted:
                 self.server.last_workflow = workflow_poll.poll(self.server)
             result = self.server.last_workflow
-            if not admitted and not result:
-                result = workflow_poll.paused(self.server)
+            if not admitted:
+                result = workflow_poll.over_cached(result, workflow_poll.paused(self.server))
         self._json(HTTPStatus.OK, result)
 
     def _read_pause(self, _query: dict) -> None:

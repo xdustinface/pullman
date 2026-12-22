@@ -395,26 +395,30 @@ try:
     # The snapshot a paused restart keeps can predate the rejoin of its sessions.
     from pullman import snapshot
     card_session = sessions.Session(name=sessions.session_name("card9","work"),pr="card9",kind="work",touched=0)
-    before = {**httpd.last_state,"todos":[{"id":"card9","session":card_session.name}],
-              "trash":[{"id":"old","session":card_session.name}]}
-    with patch.object(httpd,"last_state",before), patch.object(snapshot,"SESSIONS_LIVE_SECONDS",0):
+    # It can also predate a card that a request admitted before the pause added.
+    assert not httpd.last_state["todos"] and not httpd.last_state["trash"]
+    with patch.object(board,"work_cards",side_effect=lambda: [{"id":"card9","session":card_session.name}]), \
+         patch.object(snapshot.todos,"recently_removed",side_effect=lambda: [{"id":"old","session":card_session.name}]), \
+         patch.object(snapshot,"SESSIONS_LIVE_SECONDS",0):
         for joining, live, running, unknown in (([card_session],[],False,True),
                                                 ([],[card_session],True,False),([],[],False,False)):
             with patch.object(httpd.drivers,"unjoined",return_value=joining), \
                  patch.object(httpd.drivers,"live",return_value=live):
                 seen = call("state")
+            assert [i["id"] for i in seen["todos"] + seen["trash"]] == ["card9","old"], seen
             for item in seen["todos"] + seen["trash"]:
                 assert (item["running"],item["session_unknown"]) == (running,unknown), seen["todos"]
-    assert "running" not in before["todos"][0]
     task, lost = sessions.session_name("card1","work"), sessions.session_name("card2","work")
     review = sessions.session_name(4,"review")
     ask = {"kind":"command","at":5,"text":"Run it?"}
     workflow.set_claude_id("card1","work","conv")
     lost_path().write_text(json.dumps({lost:"gone",name:"gone",task:"gone"}))
-    saved = {"todos":[{"id":"card1","session":task}],"pulls":[{"number":3,"title":"Three"}]}
+    cards = [{"id":"card1","session":task}]
+    saved = {"pulls":[{"number":3,"title":"Three"}]}
     held = {task:("waiting_approval",90.0),review:("waiting_approval",90.0)}
     with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
          patch.object(httpd,"last_state",saved), \
+         patch.object(board,"work_cards",return_value=cards), \
          patch.object(labels,"pull_requests",return_value=["3"]), \
          patch.object(httpd.drivers,"unjoined",return_value=[session]), \
          patch.object(httpd.drivers,"asked",return_value=ask), \
@@ -435,10 +439,11 @@ try:
         stamp = work_stage.stamp_path(workflow.directory(),card_id)
         stamp.parent.mkdir(parents=True,exist_ok=True)
         stamp.write_text(json.dumps(plan))
-    saved = {"todos":[{"id":"card1","session":task},{"id":"card3","session":answered}]}
+    cards.append({"id":"card3","session":answered})
     held = {n:("waiting_input",90.0) for n in (task,answered)}
     with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
-         patch.object(httpd,"last_state",saved), \
+         patch.object(httpd,"last_state",{}), \
+         patch.object(board,"work_cards",return_value=cards), \
          patch.object(opened_prs,"counts",return_value={"card3":{"answered_at":20}}), \
          patch.object(httpd.drivers,"facts",return_value=held):
         cold = call("workflow")
@@ -452,8 +457,19 @@ try:
         assert "resumable" in call("review?pr=2")
         assert call("artifacts?pr=2") == {"files":[]}
         assert call("history")["events"] == []
-        httpd.last_workflow = {"pins":["2"]}
-        assert call("workflow") == httpd.last_workflow
+        # A session and a card whose start finished after the last poll show over its answer.
+        cached = {"pins":["9"],"workflow":{"2":{"gate":"passed"}},"agent_sessions":{},"pr_sessions":{},
+                  "work_cards":{"card1":{"stage":"kept"}},"work_waits":{"card1":{"verdict":"failed"}},
+                  "work_background":["card1"]}
+        httpd.last_workflow = json.loads(json.dumps(cached))
+        with patch.object(board,"work_cards",return_value=cards):
+            seen = call("workflow")
+        assert seen["agent_sessions"][name]["agent"] == "claude", seen
+        assert seen["pr_sessions"] == {"2":["main"]}, seen
+        assert seen["work_cards"]["card1"] == {"stage":"kept"} and "card3" in seen["work_cards"], seen
+        assert seen["work_waits"]["card1"] == {"verdict":"failed"}, seen
+        assert seen["workflow"]["2"] == {"gate":"passed"} and "9" in seen["pins"], seen
+        assert seen["work_background"] == ["card1"] and httpd.last_workflow == cached, seen
     assert not board.cache.get("network",0,lambda: 42).value
     filed = threading.Event()
     with patch.object(server.titles,"backfill"), \

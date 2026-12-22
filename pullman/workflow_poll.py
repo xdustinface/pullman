@@ -215,8 +215,21 @@ def _forget_reask(pr: str) -> None:
         workflow.set_reasked(pr, None)
 
 
+def over_cached(cached: dict, local: dict) -> dict:
+    """Returns the last poll's answer with the session fields of `local`, a `paused` reading.
+
+    `paused` knows no gate, review or GitHub facts. The entries that need them stay as `cached`
+    has them, and `local` only adds the ids `cached` lacks.
+    """
+    merged = {**cached, **local}
+    for key in ("workflow", "work_cards", "work_waits"):
+        merged[key] = {**local[key], **(cached.get(key) or {})}
+    merged["pins"] = sorted({*(cached.get("pins") or []), *local["pins"]})
+    return merged
+
+
 def paused(server) -> dict:
-    """Read local session and card state before the first normal poll after a restart.
+    """Read local session and card state while the normal poll is blocked.
 
     Drivers rejoin asynchronously. Keep reading their current descriptions until the
     board resumes, without running maintenance, prompting agents or refreshing GitHub.
@@ -233,7 +246,7 @@ def paused(server) -> dict:
         terminals = []
     live = sessions.not_driven(terminals, driven + joining) + driven + joining
     kinds = pr_sessions(live)
-    snap = server.last_state or {"todos": server.board.work_cards()}
+    snap = {**(server.last_state or {}), "todos": server.board.work_cards()}
     by_pr = {str(p["number"]): p for p in snap.get("pulls") or []}
     # Session records can outlive the in-memory GitHub snapshot.
     pulls = [*by_pr.values(), *({"number": n} for n in kinds if n not in by_pr)]
