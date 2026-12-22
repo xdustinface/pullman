@@ -97,6 +97,9 @@ stopped = "API Error: Can't reach the API server (ENOTFOUND)"
 print("erred", coordinator.classify(pull(1, pr_run={"running": True}), "dev", now, error=stopped))
 print("erred-digest", coordinator.digest([pull(1), pull(2)], "dev", now, errors={"2": stopped}))
 print("asks", line(pr_run={"stop": "needs-input", "questions": ["Widen it?"]}))
+for stop in ("needs-input", "needs-approval", "not-converging"):
+    current, stale = (line(pr_run={"stop": stop, "stale": flag}) for flag in (False, True))
+    print("unasked", stop, coordinator.UNASKED in current, stale == current + coordinator.UNASKED)
 print("red", line(pr_run={"stop": "base-broken"}))
 print("blocked", line(pr_run={"stop": "gate-blocked", "verdict": "READY"}, verdict="blocked"))
 print("blocked-ci", line(pr_run={"stop": "gate-blocked", "verdict": "READY", "gate_kind": "ci"}, verdict="unverified"))
@@ -151,6 +154,9 @@ expect "erred #1 @abcdef123 its session stopped on an API error the board gave u
 expect "erred-digest {'1': '#1 @abcdef123 not converged yet', '2': \"#2 @abcdef123 its session stopped on an API error the board gave up retrying: API Error: Can't reach the API server (ENOTFOUND)\"}" \
 	"and only the pull request whose session it stopped gets that line"
 expect "asks #1 @abcdef123 converge asks: Widen it?" "a converge's question is carried in its line"
+for stop in needs-input needs-approval not-converging; do
+	expect "unasked $stop False True" "a stale $stop stop says the board no longer asks about it"
+done
 expect "red #1 @abcdef123 converge waits on a red dev: the board restarts it once fixed" "a converge waiting on dev is left to the board"
 expect "blocked #1 @abcdef123 converge READY but its gate is blocked (blocked): re-gate it" "a blocked gate asks for a re-gate"
 expect "blocked-ci #1 @abcdef123 converge READY but its CI could not run: re-run its CI" "a blocked CI gate asks for its CI, not a local re-gate"

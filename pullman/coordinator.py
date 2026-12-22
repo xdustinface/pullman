@@ -83,6 +83,7 @@ REPORT_FIELDS = (
     '`"options": ["...", "..."]`: two to four short answers, the one you recommend first. '
     "Leave out what a pull request's own session or its stopped converge already asks, since "
     "the board shows that itself, and put what helps to answer it in that pull request's note. "
+    "The board stops asking for a converge once `.pr_run.stale` is true, so ask that yourself. "
     'One you still have to pass on has `"from_session": true`. '
     '`"notes": {"<pr>": "..."}` says in one plain sentence per pull request in scope why a '
     "merge-ready one sits where it does in the order, or what another one waits on. "
@@ -112,6 +113,8 @@ HELD = " converge READY but held"
 WAITING = " converge READY but waiting"
 PASSIVE = (" converging", ": the board restarts it once fixed", WAITING)
 MERGE_READY = " merge-ready"
+# Ends the line of a stop the page no longer lists in Needs you, as `prNeed` skips a stale run.
+UNASKED = " (the run is out of date, so the board no longer asks)"
 
 
 def passive(line: str) -> bool:
@@ -228,13 +231,14 @@ def classify(
         return f"{tag}{MERGE_READY}"
     if stop == "base-broken":
         return f"{tag} converge waits on a red {trunk}: the board restarts it once fixed"
+    unasked = UNASKED if run.get("stale") else ""
     if stop == "needs-input":
         question = (run.get("questions") or ["a decision"])[0]
-        return f"{tag} converge asks: {question}"
+        return f"{tag} converge asks: {question}{unasked}"
     if stop == "needs-approval":
-        return f"{tag} converge spent its cycle budget short of ready"
+        return f"{tag} converge spent its cycle budget short of ready{unasked}"
     if stop == "not-converging":
-        return f"{tag} converge is contested: a blocker came back unchanged"
+        return f"{tag} converge is contested: a blocker came back unchanged{unasked}"
     if stop == "gate-blocked" and run.get("gate_kind") == "ci":
         return f"{tag} converge READY but its CI could not run: re-run its CI"
     if stop == "gate-blocked":
