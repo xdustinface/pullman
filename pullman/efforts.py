@@ -85,19 +85,24 @@ def _project_picks() -> set[str]:
 
     That is an agent's default model where the config names another. It is every Claude model where
     Claude's settings set `CLAUDE_CODE_EFFORT_LEVEL`, which overrides even a level it is sent. A
-    Codex config the board refuses to read counts as naming another model.
+    config the board refuses to read counts as changing every default level it could.
     """
     if _ROOT is None:
         return set()
     found = set()
+    claude = {x for x in offered() if agents.of_model(x) == agents.CLAUDE}
     # A pull request can bring this file, and parsing a small one can exhaust the memory.
-    codex = agents.codex_config_bytes(_ROOT / ".codex")
+    codex = agents.config_bytes(_ROOT / ".codex" / "config.toml")
     if codex is None or _CODEX_MODEL_RE.search(codex):
         found.add(agents.CODEX)
     for path in (".claude/settings.json", ".claude/settings.local.json"):
+        data = agents.config_bytes(_ROOT / path)
+        if data is None:
+            found |= claude
+            continue
         try:
-            held = json.loads((_ROOT / path).read_text("utf-8"))
-        except (OSError, ValueError, RecursionError):
+            held = json.loads(data)
+        except (ValueError, RecursionError):
             continue
         if not isinstance(held, dict):
             continue
@@ -107,7 +112,7 @@ def _project_picks() -> set[str]:
         if held.get("model") or env.get("ANTHROPIC_MODEL"):
             found.add("")
         if env.get("CLAUDE_CODE_EFFORT_LEVEL"):
-            found |= {x for x in offered() if agents.of_model(x) == agents.CLAUDE}
+            found |= claude
     return found
 
 

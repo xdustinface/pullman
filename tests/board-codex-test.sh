@@ -253,7 +253,7 @@ for folder in (home / ".codex", nested.parent / ".codex", nested / ".codex", age
 deeply_nested = "x = " + "[" * 100000 + "]" * 100000
 refused = {
     "endless": lambda path: path.symlink_to("/dev/zero"),
-    "oversized": lambda path: path.write_text("#" * (agents.CODEX_CONFIG_MAX + 1)),
+    "oversized": lambda path: path.write_text("#" * (agents.CONFIG_MAX + 1)),
     "deeply nested": lambda path: path.write_text(deeply_nested),
 }
 for folder in (nested / ".codex", account, agents.CODEX_SYSTEM):

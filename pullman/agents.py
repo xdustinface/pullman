@@ -68,8 +68,8 @@ def _own_codex_home() -> Path:
 # Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
 CODEX_HOME = _own_codex_home()
 CODEX_SYSTEM = Path("/etc/codex")
-# The most bytes read of a Codex config, since a pull request can bring one of any size.
-CODEX_CONFIG_MAX = 1024 * 1024
+# The most bytes read of an agent's config, since a pull request can bring one of any size.
+CONFIG_MAX = 1024 * 1024
 # Stands for the `writable_roots` of a config the board refused to read.
 _UNREAD = object()
 
@@ -202,7 +202,7 @@ def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
     # Codex reads project configs from the git root down to `cwd`, or only in `cwd` outside git.
     depth = next((n for n, path in enumerate(above) if (path / ".git").exists()), 0)
     for path in above[: depth + 1]:
-        data = codex_config_bytes(path / ".codex")
+        data = config_bytes(path / ".codex" / "config.toml")
         # A pull request can bring this file, and parsing a small one can exhaust the memory.
         # A mention in a comment only leaves the artifacts folder off the launch line.
         if data is None or b"writable_roots" in data:
@@ -412,10 +412,10 @@ def _codex_config() -> dict:
 def _read_codex_config(folder: Path) -> dict | None:
     """Returns the Codex config in `folder`, or an empty one when it is missing or invalid.
 
-    Returns None for one that `codex_config_bytes` refuses or that nests too deeply. Only for
+    Returns None for one that `config_bytes` refuses or that nests too deeply. Only for
     trusted configs, because parsing a small one can exhaust the memory.
     """
-    data = codex_config_bytes(folder)
+    data = config_bytes(folder / "config.toml")
     if data is None:
         return None
     try:
@@ -426,24 +426,24 @@ def _read_codex_config(folder: Path) -> dict | None:
         return {}
 
 
-def codex_config_bytes(folder: Path) -> bytes | None:
-    """Returns the bytes of the Codex config in `folder`, empty when it is missing or unreadable.
+def config_bytes(path: Path) -> bytes | None:
+    """Returns the bytes of the agent config at `path`, empty when it is missing or unreadable.
 
-    Returns None for one that is no regular file or is over `CODEX_CONFIG_MAX`.
+    Returns None for one that is no regular file or is over `CONFIG_MAX`.
     """
     try:
         # Opening a named pipe would otherwise wait for a writer.
-        fd = os.open(folder / "config.toml", os.O_RDONLY | os.O_NONBLOCK)
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 return None
             with open(fd, "rb", closefd=False) as file:
-                data = file.read(CODEX_CONFIG_MAX + 1)
+                data = file.read(CONFIG_MAX + 1)
         finally:
             os.close(fd)
     except OSError:
         return b""
-    return data if len(data) <= CODEX_CONFIG_MAX else None
+    return data if len(data) <= CONFIG_MAX else None
 
 
 def _mcp_servers() -> list[dict]:

@@ -93,7 +93,7 @@ for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", "")
         (".claude/settings.json", "{\"env\": []}", None),
         (".codex/config.toml", "model = \"gpt-6-luna\"\n", "codex"), (".codex/config.toml", "model_reasoning_effort = \"low\"\n", None),
         (".codex/config.toml", "\"model\" = \"gpt-6-luna\"\nx = " + deeply_nested, "codex"), (".codex/config.toml", "x = " + deeply_nested, None),
-        (".codex/config.toml", "#" * (agents.CODEX_CONFIG_MAX + 1), "codex"), (".claude/settings.json", deeply_nested, None),
+        (".codex/config.toml", "#" * (agents.CONFIG_MAX + 1), "codex"), (".claude/settings.json", deeply_nested, None),
         (".claude/settings.json", "not json", None), (".claude/settings.json", "[]", None)):
     own = repo / path
     own.parent.mkdir(exist_ok=True)
@@ -103,10 +103,12 @@ for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", "")
     own.unlink()
 for path in (".claude/settings.json", ".claude/settings.local.json"):
     own = repo / path
-    own.write_text("{\"env\": {\"CLAUDE_CODE_EFFORT_LEVEL\": \"low\"}}")
-    same(efforts.defaults(), {name: value for name, value in named.items() if name not in claude}, "a level in " + path)
-    same(level(), [None, "high", None, "high"], "launched with a level in " + path)
-    own.unlink()
+    for what, write in (("a level", lambda: own.write_text("{\"env\": {\"CLAUDE_CODE_EFFORT_LEVEL\": \"low\"}}")),
+            ("too many bytes", lambda: own.write_text("{}" + " " * agents.CONFIG_MAX)), ("a link to a device", lambda: own.symlink_to("/dev/zero"))):
+        write()
+        same(efforts.defaults(), {name: value for name, value in named.items() if name not in claude}, what + " in " + path)
+        same(level(), [None, "high", None, "high"], "launched with " + what + " in " + path)
+        own.unlink()
 own = agents.CODEX_HOME / "config.toml"
 kept = own.read_text()
 picking = ["-p deep", "--profile deep", "--profile=deep", "-m gpt-6-luna", "--model gpt-6-luna", "--model=gpt-6-luna",
