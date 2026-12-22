@@ -927,11 +927,11 @@ def _terminal_line(launch: Launch) -> str:
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
     # The transcript is found by its id, since its folder is named after the working directory,
-    # which can be long.
+    # which can be long. A glob would end the line in zsh when it matches nothing.
     first = _prompt_words(pr, kind, prompt)
     before = (
-        f"set -- ~/.claude/projects/*/{cid}.jsonl; "
-        f'if [ -e "$1" ]; then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; '
+        f'if [ "$(find ~/.claude/projects/ -maxdepth 2 -name {cid}.jsonl 2>/dev/null)" ]; '
+        f"then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
     )
     cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
     return f'{cmd} "$@"'
