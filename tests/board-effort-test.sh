@@ -206,6 +206,22 @@ if "-m gpt-6-sol -c model_reasoning_effort=max" not in line:
     raise SystemExit("a resumed thread lost its level: " + line)
 same([claude("claude-opus-4-8", level).partition("--effort ")[2] for level in ("max", None, "x; rm")], ["max", "", ""], "a Claude model that is not listed")
 settings.set_effort(None)
+defaults = {"": "low", "opus": "max", "claude-opus-5-5": "x; rm", "haiku": "low"}
+efforts.remember_claude(["claude", 1], CLAUDE, defaults)
+(agents.CODEX_HOME / "config.toml").write_text("model_reasoning_effort = \"high\"\n")
+agents.forget()
+sent = lambda line: line.partition("--effort ")[2] or line.partition("model_reasoning_effort=")[2].split(" ")[0]
+same([sent(line) for line in (claude("opus", None), claude(None, None), claude("opus", "low"), codex("codex:gpt-6-terra", None), codex("codex:gpt-6-terra", "low"))],
+    ["max", "low", "low", "high", "low"], "with nothing set the level the picker names is sent, and a pick still wins")
+same([sent(line) for line in (claude("claude-opus-5-5", None), claude("haiku", None), claude("opus", efforts.OWN), codex("codex:gpt-6-luna", None))],
+    [""] * 4, "a default the model does not take, or a pick of the agent default, sends none")
+same([picks("codex:gpt-6-terra", level)[1] for level in (None, "")], [None, ""], "a resumed thread is not sent the default")
+settings.set_effort("high")
+same(sent(claude("opus", None)), "high", "the board default wins over the model default")
+same(picks("codex:gpt-6-terra", efforts.OWN)[1], "", "a resumed thread put back on the agent default takes no board default")
+settings.set_effort(None)
+efforts.remember_claude(["claude", 1], CLAUDE)
+agents.forget()
 flags = lambda text: [flag in " " + text for flag in (" -m ", "reasoning_effort")]
 unnamed = "model = \"x; rm\"\n"
 for config, want in (("", "-m gpt-6-luna"), ("model = \"gpt-6-terra\"\n", "-m gpt-6-terra"),

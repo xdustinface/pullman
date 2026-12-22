@@ -279,12 +279,23 @@ def _claude_model(model: object) -> str | None:
 
 
 def _chosen_effort(effort: object, model: str | None) -> str | None:
-    """Returns the level a session on `model` runs at, or None for the agent's own.
+    """Returns the level a session on `model` starts at, or None to leave it to the agent.
 
-    The card wins, then the board default. Only a level the model takes is used, since the value
-    reaches a shell and neither Claude nor Codex refuses another one. A model its agent does not
-    list keeps the level given, such as the one a resumed conversation ran at, and never takes the
-    default. `efforts.OWN` never takes it either.
+    Without a level from the card or the board it is the model's default. The pickers name that
+    one, so it is sent for the session to run at it whatever the project's own config says.
+    """
+    if effort == efforts.OWN:
+        return None
+    return _set_effort(effort, model) or efforts.defaults().get(model or "")
+
+
+def _set_effort(effort: object, model: str | None) -> str | None:
+    """Returns the level the card or else the board sets for a session on `model`, or None.
+
+    Only a level the model takes is used, since the value reaches a shell and neither Claude nor
+    Codex refuses another one. A model its agent does not list keeps the level given, such as the
+    one a resumed conversation ran at, and never takes the board's. `efforts.OWN` never takes it
+    either.
     """
     if effort == efforts.OWN:
         return None
@@ -306,7 +317,7 @@ def _codex_picks(model: object, effort: object, resumed: bool) -> tuple[str | No
         return None, None
     if effort is None:
         return chosen, None
-    return chosen, _chosen_effort(effort, chosen or agents.CODEX) or ""
+    return chosen, _set_effort(effort, chosen or agents.CODEX) or ""
 
 
 def session_agent(pr: str, kind: str) -> str:
