@@ -14,9 +14,9 @@ $script" 2>&1)
 }
 
 HARNESS='
-import contextlib, io, json, os, pathlib, tempfile
+import contextlib, io, json, os, pathlib, subprocess, tempfile
 import pullman.actions.claude as launching
-from pullman import accounts, agents, conversations, efforts, sessions, settings, state, todos
+from pullman import accounts, agents, config, conversations, efforts, sessions, settings, snapshot, state, todos
 from pullman.actions import claude_levels, titles, work
 from pullman.actions.common import ActionError
 from pullman.actions.preferences import settings_action
@@ -74,6 +74,14 @@ same(efforts.defaults(), claude | {"codex": "ultra", "codex:gpt-6-luna": "ultra"
 agents.forget()
 same(efforts.defaults(), claude | {"codex": "high", "codex:gpt-6-terra": "high"}, "the level in the Codex config")
 same(efforts.claude_source(), ["claude", 1], "an answer with default levels")
+repo = home / "repo"
+repo.mkdir()
+subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
+(repo / ".pullman.toml").write_text("name = \"rocket\"\n")
+board = snapshot.Board(config.load(str(repo / ".pullman.toml")))
+sent = board.snapshot(blocking=True)["settings"]["effort_defaults"]
+board.close()
+same([sent, sent.get("opus")], [efforts.defaults(), "max"], "the snapshot sends them")
 answered = todos.state_dir() / efforts.CLAUDE_FILE
 answered.write_text(json.dumps({k: v for k, v in json.loads(answered.read_text()).items() if k != "defaults"}))
 same([efforts.claude_source(), efforts.offered()["opus"]], [None, CLAUDE["opus"]], "an answer kept without them is asked for again")
