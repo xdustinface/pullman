@@ -202,7 +202,7 @@ def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
     # Codex reads project configs from the git root down to `cwd`, or only in `cwd` outside git.
     depth = next((n for n, path in enumerate(above) if (path / ".git").exists()), 0)
     for path in above[: depth + 1]:
-        data = _codex_config_bytes(path / ".codex")
+        data = codex_config_bytes(path / ".codex")
         # A pull request can bring this file, and parsing a small one can exhaust the memory.
         # A mention in a comment only leaves the artifacts folder off the launch line.
         if data is None or b"writable_roots" in data:
@@ -412,10 +412,10 @@ def _codex_config() -> dict:
 def _read_codex_config(folder: Path) -> dict | None:
     """Returns the Codex config in `folder`, or an empty one when it is missing or invalid.
 
-    Returns None for one that `_codex_config_bytes` refuses or that nests too deeply. Only for
+    Returns None for one that `codex_config_bytes` refuses or that nests too deeply. Only for
     trusted configs, because parsing a small one can exhaust the memory.
     """
-    data = _codex_config_bytes(folder)
+    data = codex_config_bytes(folder)
     if data is None:
         return None
     try:
@@ -426,7 +426,7 @@ def _read_codex_config(folder: Path) -> dict | None:
         return {}
 
 
-def _codex_config_bytes(folder: Path) -> bytes | None:
+def codex_config_bytes(folder: Path) -> bytes | None:
     """Returns the bytes of the Codex config in `folder`, empty when it is missing or unreadable.
 
     Returns None for one that is no regular file or is over `CODEX_CONFIG_MAX`.

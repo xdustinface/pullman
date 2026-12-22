@@ -87,16 +87,19 @@ agents.adopt("python3", "python3")
 named = efforts.defaults()
 level = lambda: [launching._chosen_effort(None, model) for model in (None, "codex", "opus", "codex:gpt-6-terra")]
 same(level(), ["high", "high", "max", "high"], "a project without a config of its own")
+deeply_nested = "[" * 100000 + "]" * 100000
 for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", ""), (".claude/settings.local.json", "{\"model\": \"haiku\"}", ""),
         (".claude/settings.json", "{\"env\": {\"ANTHROPIC_MODEL\": \"haiku\"}}", ""), (".claude/settings.local.json", "{\"env\": {\"ANTHROPIC_MODEL\": \"haiku\"}}", ""),
         (".claude/settings.json", "{\"env\": []}", None),
         (".codex/config.toml", "model = \"gpt-6-luna\"\n", "codex"), (".codex/config.toml", "model_reasoning_effort = \"low\"\n", None),
+        (".codex/config.toml", "\"model\" = \"gpt-6-luna\"\nx = " + deeply_nested, "codex"), (".codex/config.toml", "x = " + deeply_nested, None),
+        (".codex/config.toml", "#" * (agents.CODEX_CONFIG_MAX + 1), "codex"), (".claude/settings.json", deeply_nested, None),
         (".claude/settings.json", "not json", None), (".claude/settings.json", "[]", None)):
     own = repo / path
     own.parent.mkdir(exist_ok=True)
     own.write_text(text)
-    same(efforts.defaults(), {name: value for name, value in named.items() if name != lost}, path + " with " + text)
-    same(level(), [None if lost == "" else "high", None if lost == "codex" else "high", "max", "high"], "launched with " + text)
+    same(efforts.defaults(), {name: value for name, value in named.items() if name != lost}, path + " with " + text[:60])
+    same(level(), [None if lost == "" else "high", None if lost == "codex" else "high", "max", "high"], "launched with " + text[:60])
     own.unlink()
 for path in (".claude/settings.json", ".claude/settings.local.json"):
     own = repo / path
