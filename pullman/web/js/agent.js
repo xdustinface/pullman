@@ -1809,6 +1809,22 @@ function agentRender(hold) {
   }
 }
 
+/* Draws the status line. While the history is held, the session's state is not known yet. */
+function agentRenderNote(v) {
+  const { m, spec } = v, note = el("agv-note");
+  // The view outlives its markup while another pull request view mounts.
+  if (!note) return;
+  const asks = agentPending(m).length > 0, flow = flowNote(m, spec);
+  note.innerHTML = (AGENT_HOLD
+    ? "<span>Reading the history</span>"
+    : asks && el("agv-cp").hidden
+    ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
+    : asks
+    ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
+    : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`) + agentTasksPill(v);
+  agentFollowStatus(v, !AGENT_HOLD && !v.rest && !asks && !flow);
+}
+
 /* Draws the request bar, the transcript and the dock of view `v`. */
 function agentDraw(v) {
   const { m, spec } = v;
@@ -1862,14 +1878,7 @@ function agentDraw(v) {
   }
   cp.hidden = asking;
   if (shown) agentFitComposer();
-  const flow = flowNote(m, spec);
-  el("agv-note").innerHTML = asking
-    ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
-    : reqs.length
-    ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
-    : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
-  el("agv-note").innerHTML += agentTasksPill(v);
-  agentFollowStatus(v, !v.rest && !reqs.length && !flow);
+  agentRenderNote(v);
   agentDrawTasks(v);
   agentRenderMayRun(v);
   agentRenderHost(v);
@@ -2121,6 +2130,7 @@ function agentFollow(v) {
   if (!v.events.length) {
     v.host.classList.add("loading");
     AGENT_HOLD = true;
+    agentRenderNote(v);
     agentRenderMayRun(v);
     upnextRefresh();
   }
@@ -2149,6 +2159,7 @@ function agentRelease() {
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.classList.remove("loading");
   // An empty history draws nothing.
+  agentRenderNote(AGENT_VIEW);
   agentRenderMayRun(AGENT_VIEW);
   upnextRefresh();
   clearMoveWait();

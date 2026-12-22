@@ -392,6 +392,9 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await later(5);
   check("a history still arriving after seconds stays held, its transcript hidden",
     draws === 0 && pane.classList.contains("loading"), [draws, pane.className]);
+  const note = () => el("agv-note").innerHTML;
+  const reading = "<span>Reading the history</span>";
+  check("the status line claims no state while the history is held", note() === reading, note());
   AGENT_VIEW.agent = "antigravity";
   box.value = "Wait for me";
   posts.length = 0;
@@ -424,6 +427,8 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     rest = next;
     deliver(rest, slowEvent("message.delta", { turn: "t8", item: "m8", text: "On it. " }));
     await later(5);
+    agentDraw(AGENT_VIEW);
+    check(`a redraw after ${how} cut it off claims no state either`, note() === reading, note());
   }
   deliver(rest, slowEvent("approval.resolved", { request: "r8", decision: "accept" }),
     slowEvent("turn.end", { turn: "t8", status: "completed" }), slowEvent("state", { state: "idle" }));
@@ -431,6 +436,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   rest.listeners.ready();
   check("and is drawn once, at its end", draws === 1 && AGENT_VIEW.events.length === 10
     && !pane.classList.contains("loading") && tx.scrollTop === tx.scrollHeight, [draws, AGENT_VIEW.events.length, pane.className, tx.scrollTop]);
+  check("and the status line then says where the session stands", note().includes(">idle<") && note().includes("Ready for a message"), note());
   check("and an idle session then offers no interrupt", el("agv-stop").hidden && agentLeaveField(composer), el("agv-stop").hidden);
   deliver(rest, slowEvent("state", { state: "working" }));
   await later(5);
@@ -467,8 +473,10 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     deliver(held, ...history);
     check(`Antigravity's Send and Up next's Send now wait for ${what}`, AGENT_HOLD && el("agv-send").disabled
       && upnext().includes("update the docs") && !offersNow(), [el("agv-send").disabled, upnext()]);
+    check(`the status line claims no state before ${what}`, note() === reading, note());
     held.listeners.ready();
     check(`and both are offered after ${what}`, !el("agv-send").disabled && offersNow(), [el("agv-send").disabled, upnext()]);
+    check(`and says it is ready after ${what}`, note().includes("Ready for a message"), note());
     closeTerminal();
   }
   BACKLOG_DATA = null;
