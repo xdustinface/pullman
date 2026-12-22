@@ -116,7 +116,7 @@ pub(crate) fn pop_out(
         {
             return Ok(());
         }
-        switches.cancel_target(&name);
+        switches.cancel_target(&name, None);
     }
     match app.get_webview_window(&label(&name)) {
         Some(window) => {
@@ -171,11 +171,13 @@ fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
 
 /// Reserve the main window before any wait, even starting a stopped board.
 /// Selecting the current tab also advances the counter, cancelling a pending visit.
+/// A `cancel` with a `selection` spares a newer pick of the same repo.
 #[tauri::command]
 pub(crate) fn select_repo(
     app: AppHandle,
     name: Option<String>,
     cancel: Option<String>,
+    selection: Option<usize>,
 ) -> Result<usize, String> {
     if name.as_deref().is_some_and(|name| !board_name(name)) {
         return Err("invalid board name".into());
@@ -183,7 +185,7 @@ pub(crate) fn select_repo(
     let state = app.state::<Pages>();
     let mut switches = state.switches.lock().unwrap();
     if let Some(target) = cancel {
-        switches.cancel_target(&target);
+        switches.cancel_target(&target, selection);
         return Ok(switches.selection);
     }
     Ok(switches.select(name))
@@ -209,8 +211,8 @@ impl Switches {
         self.selection
     }
 
-    fn cancel_target(&mut self, name: &str) {
-        if self.target.as_deref() == Some(name) {
+    fn cancel_target(&mut self, name: &str, selection: Option<usize>) {
+        if self.target.as_deref() == Some(name) && selection.is_none_or(|id| id == self.selection) {
             self.select(None);
         }
     }
@@ -685,13 +687,18 @@ read -r code
     fn a_pop_out_cancels_only_a_matching_tab() {
         let mut switches = Switches::default();
         let ticket = switches.select(Some("rocket".into()));
-        switches.cancel_target("other");
+        switches.cancel_target("other", None);
         assert!(switches.claim(ticket, "rocket"));
-        switches.cancel_target("rocket");
+        switches.cancel_target("rocket", None);
         assert_ne!(switches.selection, ticket);
         let newer = switches.select(Some("newer".into()));
         assert!(!switches.claim(ticket, "rocket"));
         assert!(switches.claim(newer, "newer"));
+        let again = switches.select(Some("newer".into()));
+        switches.cancel_target("newer", Some(newer));
+        assert_eq!(switches.selection, again);
+        switches.cancel_target("newer", Some(again));
+        assert_ne!(switches.selection, again);
     }
 
     #[test]

@@ -4784,8 +4784,8 @@ current_tab_calls() {
 window.__pullmanPrepareRepo = true;
 const calls = [];
 window.__TAURI__ = { core: { invoke: async (cmd, args = {}) => {
-  calls.push(args.cancel ? `cancel ${args.cancel}` : args.name ? `pick ${args.name}` : "cancel any");
-  return 1;
+  calls.push(args.cancel ? `cancel ${args.cancel} ${args.selection}` : args.name ? `pick ${args.name}` : "cancel any");
+  return 7;
 } } };
 document.listeners.DOMContentLoaded.forEach(fn => fn());
 HOST_BOARDS = [{ name: "slow", running: true }];
@@ -4802,7 +4802,7 @@ JS
 }
 for age in current legacy; do
     OUT=$(current_tab_calls "$age" '?window=pinned'; current_tab_calls "$age" '')
-    if [ "$OUT" = 'pick slow, cancel slow
+    if [ "$OUT" = 'pick slow, cancel slow 7
 cancel any, pick slow, cancel any, cancel any' ]; then
         pass "on a $age page the current tab cancels a pinned window's own pick, and any pick in the main window"
     else

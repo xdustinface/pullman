@@ -797,8 +797,12 @@ function clearNavigation(stop) {
 function cancelRepoSwitch(cancelMain = false) {
   const shell = shellWindows();
   // A pinned window cancels only its own pick, never one made in another window.
-  if (cancelMain && shell && window.__pullmanPrepareRepo && (!PINNED || OPENING_REPO)) {
-    shell.invoke("select_repo", PINNED ? { cancel: OPENING_REPO.name } : undefined).catch(() => {});
+  if (cancelMain && shell && window.__pullmanPrepareRepo) {
+    if (!PINNED) shell.invoke("select_repo").catch(() => {});
+    else if (OPENING_REPO) {
+      const { name, ticket } = OPENING_REPO;
+      ticket.then(selection => shell.invoke("select_repo", { cancel: name, selection })).catch(() => {});
+    }
   }
   clearNavigation(true);
   OPENING_REPO = null;
@@ -867,7 +871,8 @@ async function openRepo(name, hash = "", pick = null) {
   try {
     const stopped = !FIXTURE && board && !board.running;
     if (stopped) showRepoWait(choice);
-    const selection = numbered ? await shell.invoke("select_repo", { name }) : undefined;
+    if (numbered) choice.ticket = shell.invoke("select_repo", { name });
+    const selection = await choice.ticket;
     if (OPENING_REPO !== choice) return;
     if (stopped) {
       if (!await whenRunning(name) || OPENING_REPO !== choice) return;

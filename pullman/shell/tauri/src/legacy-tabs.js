@@ -10,8 +10,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const back = returnToBoard, pop = popOut;
   returnToBoard = () => {
     // A pinned window cancels only its own pick, never one made in another window.
-    if (!PINNED || OPENING_REPO) {
-      shell.invoke("select_repo", PINNED ? { cancel: OPENING_REPO.name } : undefined).catch(() => {});
+    if (!PINNED) shell.invoke("select_repo").catch(() => {});
+    else if (OPENING_REPO) {
+      const { name, ticket } = OPENING_REPO;
+      ticket.then(selection => shell.invoke("select_repo", { cancel: name, selection })).catch(() => {});
     }
     if (!STATE || !shownHash()) navigate("", []);
     back();
@@ -32,14 +34,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const choice = { name, hash };
     OPENING_REPO = choice;
     try {
-      const ticket = shell.invoke("select_repo", { name });
+      choice.ticket = shell.invoke("select_repo", { name });
       const board = HOST_BOARDS.find(b => b.name === name);
       if (board && !board.running && !PINNED && !poppedRepos().has(name)) {
         const box = el("switching");
         drawLaunch(box, repoSlug(board) || name);
         box.hidden = false;
       }
-      const selection = await ticket;
+      const selection = await choice.ticket;
       if (OPENING_REPO !== choice) return;
       if (board && !board.running && !await whenRunning(name, () => {})) return;
       if (OPENING_REPO !== choice) return;
