@@ -238,9 +238,13 @@ card.title = "Release builds";
 PRVIEW = "415";
 renderRelated(false);
 assert.deepEqual(RELATED.cards.map(t => t.id), [card.id]);
-RELATED.files = [{ work: card.id, folder, path, size: 1200 }];
+RELATED.files = [
+  { work: card.id, folder, path, size: 1200 },
+  { work: card.id, path: "/tmp/notes.md", role: "assistant" },
+];
 drawRelated();
 assert.match(side(), /<span class="nm">Release builds<\/span>/);
+assert.match(side(), /Release builds · Agent reply/);
 assert.doesNotMatch(side(), /Session files/);
 JS
     pass "saved files have collapsible folders, escaped names and sizes without duplicate links"

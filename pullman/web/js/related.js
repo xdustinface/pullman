@@ -82,7 +82,7 @@ function relatedArtifacts({ pulls, cards, numbers, files }) {
   for (const f of files) {
     if (f.folder) continue;
     const source = f.work && cards.find(t => t.id === f.work);
-    const origin = f.pr ? `PR #${f.pr}` : source && cards.length > 1 ? cardName(source) : "";
+    const origin = f.pr ? `PR #${f.pr}` : source && !pulls ? cardName(source) : "";
     const speaker = f.role === "user" ? "Your upload" : "Agent reply";
     add(f.path, origin ? `${origin} · ${speaker}` : speaker);
   }
