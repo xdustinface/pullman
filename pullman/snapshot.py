@@ -1196,6 +1196,7 @@ class Board:
             OPENED_PRS_TTL,
             lambda: opened_prs.scan(github.repo if github else None),
             background=True,
+            persist=True,
         )
         return entry.value or {}
 
@@ -1206,6 +1207,7 @@ class Board:
             WORK_FACTS_TTL,
             lambda: work_facts.read(self.work_cards()),
             background=True,
+            persist=True,
         )
         return entry.value or {}
 

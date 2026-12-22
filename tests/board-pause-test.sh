@@ -758,6 +758,20 @@ try:
         assert bool((cold["workflow"].get("2") or {}).get("attention")) == waits, (state,cold)
         assert finished.call_args.args[0] == {"8"}, finished.call_args
         assert cold["work_cards"]["card1"]["prs"] == [{"number":8,"title":"Eight","state":"merged"}], cold
+    # A board restarted while paused reads what its cards opened from the last scan on disk.
+    held = {"opened-prs":{"card1":{"3":[[10,20]]}},"work-facts":{"card1":{"said":"Done."}}}
+    for key, value in held.items():
+        board.cache._save_disk(key,value,1)
+        board.cache._entries.pop(key,None)
+    with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
+         patch.object(httpd,"last_state",{"pulls":[{"number":3,"title":"Three","created_ts":15}]}), \
+         patch.object(httpd,"last_workflow",{}), \
+         patch.object(board,"work_cards",return_value=cards), \
+         patch.object(httpd.drivers,"facts",return_value={task:("idle",90.0)}):
+        cold = call("workflow")
+    assert cold["work_folded"] == {"card1":["3"]}, cold
+    assert cold["work_cards"]["card1"]["stage"] == "review", cold
+    assert cold["work_cards"]["card1"]["facts"] == {"said":"Done."}, cold
     with patch("pullman.workflow_poll.maintain", side_effect=AssertionError), \
          patch.object(httpd.drivers,"live",return_value=[session]), \
          patch.object(httpd.drivers,"facts",return_value={name:("idle",0.0)}), \

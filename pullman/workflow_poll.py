@@ -225,8 +225,7 @@ def over_cached(cached: dict, local: dict) -> dict:
     `paused` reads the recorded gates and reviews but no live session states or fresh GitHub
     facts. The entries that need them stay as `cached` has them, and `local` only adds the ids
     `cached` lacks. Only a pull request's gate result comes from `local`, since the pause itself
-    can stop a gate. What cards wait on stays as `cached` too, since an agent the pause
-    interrupted would read as waiting on the reader.
+    can stop a gate. What cards wait on stays as `cached` too, so a pause changes none of it.
     """
     merged = {**cached, **local}
     for key in ("work_attention", "work_choosing", "work_waits"):
@@ -282,7 +281,7 @@ def paused(server) -> dict:
     )
     snapshot = workflow.snapshot(pulls, {}, attention_since=attention, choosing=choosing)
     joined = [s for s in live if s not in joining]
-    # `Board.work_facts` stays empty while the pause blocks its refresh.
+    # `Board.work_facts` can be older than the last scan, since the pause blocks its refresh.
     try:
         counts = opened_prs.counts()
     except UnreadableState:
@@ -300,7 +299,7 @@ def paused(server) -> dict:
         "work_choosing": work_choosing(live, asks),
         "work_lost": lost_cards(server, joined, driver_facts),
         "work_folded": folded,
-        "work_cards": work_cards(snap, by_pr, finished, opened, {}),
+        "work_cards": work_cards(snap, by_pr, finished, opened, server.board.work_facts()),
         "work_waits": work_waits(
             snap.get("todos") or [], snap.get("worktrees") or [], by_pr, counts, working
         ),
