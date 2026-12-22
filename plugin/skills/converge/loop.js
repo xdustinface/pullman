@@ -192,6 +192,12 @@ gone when it next writes, and a finished command writes nothing more, so the pip
 every retry leaks another \`tail\`. That has already cost one run fifty minutes on a gate that had
 finished.`
 
+// The same for a role the board hosts on another provider, which has none of Claude's background tools.
+const HOST_COMMAND = `A long command can run for many minutes. Run it once with your shell tool, and keep waiting on that
+same command within this turn until it exits. If the tool returns before then, go on waiting for the
+command it started. Never start it a second time while it runs, and never end your turn on it. Judge
+it by its exit code: 0 is a pass and anything else is a failure, whatever its output says.`
+
 // ---------------------------------------------------------------------------
 // Board stamps: folded into an agent that was going to run anyway, never their own
 //
@@ -1490,7 +1496,7 @@ would invalidate the result, and the gate can retry a failure without another re
 Read your own change instead. \`apply.md\` already tells you to self-review by READING, and a fix small
 enough to make from a finding is one you can check by eye.
 
-NEVER poll a running build. A wait loop of \`echo waiting\`, \`tail\` or \`sleep\` costs a full API round
+${A.hostStamps ? HOST_COMMAND + '\nThis replaces what `apply.md` says about waiting for a build.' : `NEVER poll a running build. A wait loop of \`echo waiting\`, \`tail\` or \`sleep\` costs a full API round
 trip per poll, each carrying your whole context, and it is the single most expensive mistake
 available to you here. The sin is the polling, not the backgrounding: a build under the 10-minute
 Bash ceiling runs in the FOREGROUND and blocks, and one that could exceed it MUST use
@@ -1511,7 +1517,7 @@ wait on. Redirect stdout and the sentinel lands where this wait cannot read it, 
 on a build that already finished. \`__CONVERGE_STREAM_DECOUPLED\` is exactly that case, the wrapper
 having exited with no sentinel, so re-launch without the redirect rather than waiting again.
 
-${WAIT_RULES}
+${WAIT_RULES}`}
 
 DO NOT push until the last step below says to. DO NOT run the full gate. Something downstream runs it.
 
@@ -2281,7 +2287,7 @@ const gateRunPrompt = (cmd, note) => `Work in ${cwd}. Run exactly this command, 
 
 ${cmd}
 
-This gate runs well past the 10-minute foreground Bash ceiling, so start it with \`run_in_background\`,
+${A.hostStamps ? HOST_COMMAND : `This gate runs well past the 10-minute foreground Bash ceiling, so start it with \`run_in_background\`,
 wrapped so its exit code lands in the output as a sentinel:
 
   { ${cmd}; echo "__CONVERGE_RC=$?"; }
@@ -2311,11 +2317,11 @@ with no redirect and no trailing \`&\`. The script checks the sentinel before th
 lap, so a gate that finished during a sleep reports its code and never lands here.
 
 ${WAIT_RULES} If a hook blocks the wait anyway, say so in your report rather than falling back to a
-wait that cannot terminate.
+wait that cannot terminate.`}
 
 Run nothing beyond the bookkeeping command, the gate, and reads of its output. Do not fix anything,
 do not edit, do not commit, do not amend, do not push.
-Report whether it passed. On failure, read back enough of the output file to list the specific
+Report whether it passed. On failure, read back enough of the output${A.hostStamps ? '' : ' file'} to list the specific
 failures with file and message, enough for someone else to fix them without re-running it.
 
 Then answer a SECOND question about any failure: could this branch's code have caused it?

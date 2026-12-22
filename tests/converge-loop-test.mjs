@@ -1177,36 +1177,48 @@ console.log('\n37. Both build waits keep the sentinel in the file they poll')
   // A gate agent added its own `> log 2>&1 &` on top of run_in_background, which sent the sentinel
   // to a file the wait never read. The gate passed in 8s; the run hung for 1h43m looking like a
   // slow gate, because __CONVERGE_STILL_RUNNING covers both cases and the retry is unbounded.
-  let gatePrompt = null
-  let fixPrompt = null
-  let verdicts = 0
-  await run({
-    args: BASE_ARGS,
-    answer: (label, prompt) => {
-      if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
-      if (label.startsWith('scan:')) return { findings: [] }
-      if (label.startsWith('verdict:')) {
-        verdicts++
-        return verdicts === 1
-          ? { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', summary: 'One blocker.', blockers: ['b'] }
-          : READY_VERDICT
-      }
-      if (label.startsWith('fix:')) {
-        fixPrompt = prompt
-        return fixed({ addressed: ['it'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
-      }
-      if (label.startsWith('gate:')) {
-        gatePrompt = prompt
-        return { passed: true, summary: 'green', failures: [] }
-      }
-      return undefined
-    },
-  })
+  const prompts = async (extra = {}) => {
+    let gatePrompt = null
+    let fixPrompt = null
+    let verdicts = 0
+    await run({
+      args: { ...BASE_ARGS, ...extra },
+      answer: (label, prompt) => {
+        if (label === 'triage') return { trivial: false, subtle: true, why: 'w', nature: 'n' }
+        if (label.startsWith('scan:')) return { findings: [] }
+        if (label.startsWith('verdict:')) {
+          verdicts++
+          return verdicts === 1
+            ? { ...READY_VERDICT, verdict: 'ADDRESS_FIRST', summary: 'One blocker.', blockers: ['b'] }
+            : READY_VERDICT
+        }
+        if (label.startsWith('fix:')) {
+          fixPrompt = prompt
+          return fixed({ addressed: ['it'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+        }
+        if (label.startsWith('gate:')) {
+          gatePrompt = prompt
+          return { passed: true, summary: 'green', failures: [] }
+        }
+        return undefined
+      },
+    })
+    return [
+      ['gate', gatePrompt || ''],
+      ['fixer', fixPrompt || ''],
+    ]
+  }
+  const claudeOnly = ['run_in_background', '.output', '__CONVERGE_', 'converge-wait', 'Monitor', 'StructuredOutput']
 
-  for (const [who, p] of [
-    ['gate', gatePrompt || ''],
-    ['fixer', fixPrompt || ''],
-  ]) {
+  for (const [who, p] of await prompts({ hostStamps: true, hostModel: 'Codex' })) {
+    const named = claudeOnly.filter((tool) => p.includes(tool))
+    check('hosted ' + who + ': names no Claude-only tool', p !== '' && named.length === 0, named.join(', '))
+    check('hosted ' + who + ': waits on one run of the command', p.includes('Never start it a second time while it runs'))
+  }
+
+  for (const [who, p] of await prompts()) {
+    const missing = claudeOnly.filter((tool) => !p.includes(tool))
+    check(who + ': names the tools Claude waits with', missing.length === 0, missing.join(', '))
     check(who + ': forbids a stdout redirect', p.includes('`>` redirect'))
     check(who + ': forbids a trailing ampersand', p.includes('trailing `&`'))
     check(who + ': carries the decoupled-stream branch', p.includes('__CONVERGE_STREAM_DECOUPLED'))
