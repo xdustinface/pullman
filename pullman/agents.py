@@ -178,6 +178,18 @@ def codex_default_effort() -> object:
     return _codex_config().get("model_reasoning_effort")
 
 
+def codex_writable_roots() -> list[str]:
+    """Returns the extra folders Codex's own config lets its workspace sandbox write to."""
+    table = _codex_config().get("sandbox_workspace_write")
+    roots = table.get("writable_roots") if isinstance(table, dict) else None
+    # Codex reads a relative path in its config from the folder the config is in.
+    return [
+        str(CODEX_HOME / os.path.expanduser(root))
+        for root in (roots if isinstance(roots, list) else [])
+        if isinstance(root, str)
+    ]
+
+
 def codex_efforts() -> dict[str, list]:
     """Returns the effort levels the catalog lists, by model value.
 

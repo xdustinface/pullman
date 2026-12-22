@@ -166,6 +166,24 @@ for case in ("change", "unknown"):
 
 del os.environ["AGY_PROMPTS"]
 
+# The session's folder is granted when Antigravity takes extra folders, and again on a rejoin.
+roots = home / "roots"
+os.environ["AGY_ROOTS"] = str(roots)
+def opened(driver):
+    driver.stop()
+    return json.loads(roots.read_text().splitlines()[-1])
+def granting():
+    d = AntigravityDriver("roots", **options("allow"), folder="/work/saved")
+    d.open(home)
+    return opened(d)
+os.environ["AGY_ONE_ROOT"] = "1"
+assert granting() == ["session/new", None]
+del os.environ["AGY_ONE_ROOT"]
+assert granting() == ["session/new", ["/work/saved"]]
+again = opened(AntigravityDriver.reattach("roots", **options("resume")))
+assert again == ["session/resume", ["/work/saved"]], again
+del os.environ["AGY_ROOTS"]
+
 # Simulate a crash with a permission still open. Rejoin without a new prompt.
 log = EventLog(log_path("allow"))
 log.append("allow", "approval.request", {"request": "old"})
@@ -254,6 +272,8 @@ assert any(c["agent"] == key for c in settings.model_choices())
 board = Drivers()
 prompts = home / "card-prompts"
 os.environ["AGY_PROMPTS"] = str(prompts)
+roots = home / "card-roots"
+os.environ["AGY_ROOTS"] = str(roots)
 def prompted():
     return [[p["text"] for p in json.loads(x)] for x in prompts.read_text().splitlines()]
 with patch.object(todos, "main_checkout", return_value=home):
@@ -284,6 +304,9 @@ with patch.object(todos, "main_checkout", return_value=home):
     board.command(name, {"command":"send", "text":"next"})
     until(lambda: board.get(name).state() == "idle")
     assert prompted()[1:] == [["next"]], prompted()
+    folder = [str(home / "google" / "artifacts" / name)]
+    granted = [json.loads(x) for x in roots.read_text().splitlines()]
+    assert granted == [["session/new", folder], ["session/resume", folder]], granted
     board.end(name)
     def start(case, **extra):
         os.environ["AGY_CASE"] = case

@@ -382,6 +382,7 @@ def _codex_launch(
     brief: Path | None = None,
     before: str = "",
     effort: object = None,
+    folder: Path | None = None,
 ) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
@@ -393,6 +394,7 @@ def _codex_launch(
     Codex runs inline, as Claude does, because the page shows the saved conversation only above a
     normal screen. A `brief` becomes the new thread's developer instructions, read from its file to
     keep the line short. `before` runs first, once `board_env` has exported the board's environment.
+    A workspace sandbox may also write to `folder`.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home)
@@ -416,6 +418,11 @@ def _codex_launch(
         words += ["-m", chosen]
     if level:
         words += ["-c", f"model_reasoning_effort={level}"]
+    if folder:
+        # `--add-dir` ends Codex at once in a read-only sandbox, and this key does nothing there.
+        # The key replaces the list in Codex's config, so the line repeats that list.
+        roots = json.dumps([*agents.codex_writable_roots(), str(folder)], ensure_ascii=False)
+        words += ["-c", shlex.quote(f"sandbox_workspace_write.writable_roots={roots}")]
     if brief:
         words.append(f'-c "developer_instructions=$(cat {_state_word(brief)})"')
     if resume:
@@ -430,6 +437,7 @@ def _claude_launch(
     mode: dict | None = None,
     before: str = "",
     effort: object = None,
+    folder: Path | None = None,
     resumed: bool = False,
 ) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
@@ -439,9 +447,11 @@ def _claude_launch(
     sent the model's default level.
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
-    could push the typed line past the terminal's 1024-byte limit.
+    could push the typed line past the terminal's 1024-byte limit. Claude may also work in `folder`.
     """
     extra = shlex.join(_claude_args(kind, None))
+    if folder:
+        extra = f"--add-dir {_state_word(folder)} {extra}".rstrip()
     if brief:
         extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
@@ -459,12 +469,15 @@ def chat_directory(session: str) -> Path:
     return todos.state_dir() / "chat-files" / session
 
 
-def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
+def claude_argv(
+    kind: str, brief: Path | None, session: str, folder: Path | None = None
+) -> list[str]:
     """Returns the command a driver runs Claude with for `session`, as `_claude_launch` does.
 
     The model, the effort, the permission mode and the conversation are the driver's to add.
     """
     env = [*CLAUDE_ENV_SET, *board_env_pairs(session), *_session_env(kind)]
+    directory = chat_directory(session) if kind == sessions.QUESTION_KIND else folder
     return [
         "env",
         *(word for name in CLAUDE_ENV_UNSET for word in ("-u", name)),
@@ -472,7 +485,7 @@ def claude_argv(kind: str, brief: Path | None, session: str) -> list[str]:
         *account_words(),
         *shlex.split(_CLAUDE.command),
         *_claude_args(kind, brief),
-        *(["--add-dir", str(chat_directory(session))] if kind == sessions.QUESTION_KIND else []),
+        *(["--add-dir", str(directory)] if directory else []),
     ]
 
 
@@ -591,7 +604,7 @@ def _state_word(path: Path) -> str:
     Naming the state dir once keeps the launch line under the terminal's 1024-byte limit.
     """
     try:
-        rest = path.relative_to(todos.state_dir())
+        rest = path.resolve().relative_to(todos.state_dir().resolve())
     except ValueError:
         return shlex.quote(str(path))
     return f'"$PULLMAN_STATE_DIR"/{shlex.quote(str(rest))}'
@@ -869,17 +882,18 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.kind == sessions.QUESTION_KIND and launch.agent != agents.CLAUDE:
         raise ActionError("That provider does not support restricted questions", 409)
+    folder = artifact_folder(launch.kind, launch.pr)
     args: dict
     if launch.agent == agents.ANTIGRAVITY:
-        model, effort, args = agents.NEON, None, {}
+        model, effort, args = agents.NEON, None, {"folder": folder}
     elif launch.agent == agents.CODEX:
         model, effort = _codex_picks(launch.model, launch.effort, bool(launch.conversation))
         home = _account_home(agents.CODEX)
-        args = {"env": dict(board_env_pairs(name)), "home": str(home)}
+        args = {"env": dict(board_env_pairs(name)), "home": str(home), "folder": folder}
     else:
         model = _claude_model(launch.model)
         effort = _chosen_effort(launch.effort, model, launch.resume)
-        args = {"claude": claude_argv(launch.kind, launch.brief, name)}
+        args = {"claude": claude_argv(launch.kind, launch.brief, name, folder)}
     # Only new threads need the instructions. Claude takes its file on every launch.
     if (
         launch.agent in (agents.CODEX, agents.ANTIGRAVITY)
@@ -919,6 +933,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
 def _terminal_line(launch: Launch) -> str:
     """Returns the line that runs `launch` in a terminal."""
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
+    folder = artifact_folder(kind, pr)
     if launch.agent == agents.ANTIGRAVITY:
         raise ActionError("Google Antigravity runs in Agent view only", 409)
     if launch.agent == agents.CODEX or launch.resume:
@@ -928,10 +943,19 @@ def _terminal_line(launch: Launch) -> str:
             # A resumed thread already holds its developer instructions.
             brief = None if cid else launch.brief
             thread = agents.codex_id(cid)
-            line = _codex_launch(launch.model, thread, launch.mode, brief, before, launch.effort)
+            line = _codex_launch(
+                launch.model, thread, launch.mode, brief, before, launch.effort, folder
+            )
             return f"{line}{args}"
         cmd = _claude_launch(
-            kind, launch.model, launch.brief, launch.mode, before, launch.effort, resumed=True
+            kind,
+            launch.model,
+            launch.brief,
+            launch.mode,
+            before,
+            launch.effort,
+            folder,
+            resumed=True,
         )
         return f"{cmd} --resume {cid}{args}"
     # The line stays in the shell's history, so a replay after Claude exits must
@@ -944,7 +968,9 @@ def _terminal_line(launch: Launch) -> str:
         f'if [ "$(find ~/.claude/projects/ -maxdepth 2 -name {cid}.jsonl 2>/dev/null)" ]; '
         f"then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
     )
-    cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
+    cmd = _claude_launch(
+        kind, launch.model, launch.brief, launch.mode, before, launch.effort, folder
+    )
     return f'{cmd} "$@"'
 
 
@@ -995,6 +1021,16 @@ PR_BRIEF = "pr-session.md"
 TASK_BRIEF = "task.md"
 
 
+def artifact_folder(kind: str, pr: str) -> Path | None:
+    """Returns the folder a task or PR session saves its deliverables in, or None without one."""
+    if kind in sessions.FIXED or kind == sessions.QUESTION_KIND or not pr:
+        return None
+    # A missing or inaccessible artifact store must not prevent a session starting.
+    with contextlib.suppress(OSError):
+        return session_outputs.folder(sessions.session_name(pr, kind))
+    return None
+
+
 def _brief(kind: str, pr: str = "") -> Path | None:
     """Returns the system-prompt file a session of this kind launches with, or None.
 
@@ -1013,9 +1049,9 @@ def _brief(kind: str, pr: str = "") -> Path | None:
         return None
     source = TASK_BRIEF if kind == sessions.WORK_KIND else PR_BRIEF
     text = _read_brief(brief_file(source)).replace("{pr}", pr) + "\n\n"
-    # A missing or inaccessible artifact store must not prevent a session starting.
-    with contextlib.suppress(OSError):
-        text += session_outputs.instructions(sessions.session_name(pr, kind))
+    folder = artifact_folder(kind, pr)
+    if folder:
+        text += session_outputs.instructions(folder)
     name = pr if kind == "main" else f"{pr}-{kind}"
     return _save_prompt(name, text, BRIEFS_SUBDIR)
 

@@ -54,10 +54,15 @@ for line in sys.stdin:
         assert params["protocolVersion"] == 1
         if case == "crash":
             sys.exit("agy needs an update")
-        reply(protocolVersion=1, agentCapabilities={"sessionCapabilities": {"resume": {}}})
+        roots = {} if os.environ.get("AGY_ONE_ROOT") else {"additionalDirectories": {}}
+        reply(protocolVersion=1, agentCapabilities={"sessionCapabilities": {"resume": {}, **roots}})
     elif method in ("session/new", "session/resume"):
         assert params["cwd"] == os.getcwd() and params["mcpServers"] == []
         resumes = method == "session/resume"
+        assert roots or "additionalDirectories" not in params
+        if os.environ.get("AGY_ROOTS"):
+            with open(os.environ["AGY_ROOTS"], "a") as f:
+                f.write(json.dumps([method, params.get("additionalDirectories")]) + "\n")
         assert case == "auth" or resumes == (case in ("resume", "gone"))
         if resumes:
             assert params["sessionId"] == sid

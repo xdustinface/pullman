@@ -13,6 +13,7 @@ from .claude import (
     _claude_launch,
     _codex_launch,
     _conversation_path,
+    artifact_folder,
     conversation_cwd,
     conversation_home,
     mark_fresh,
@@ -195,10 +196,13 @@ def move_command(
     if found is None:
         return None
     cid, where = found
+    folder = artifact_folder(sess.kind, sess.pr)
     if agents.of_conversation(cid) == agents.CODEX:
-        return _codex_launch(resume=agents.codex_id(cid)), where
+        return _codex_launch(resume=agents.codex_id(cid), folder=folder), where
     brief = _brief(sess.kind, sess.pr)
-    launch = _claude_launch(sess.kind, model, brief, effort=effort, resumed=True)
+    launch = _claude_launch(
+        sess.kind, model, brief, effort=effort, folder=folder, resumed=True
+    )
     return f"{launch} --resume {cid}", where
 
 

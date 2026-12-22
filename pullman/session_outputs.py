@@ -53,16 +53,21 @@ def pr_kinds() -> dict[str, list[str]]:
     return kinds
 
 
-def instructions(session: str) -> str:
-    """Give a task or PR session the same output location on every launch."""
+def folder(session: str) -> Path:
+    """Returns the folder of a task or PR session, the same on every launch, and creates it."""
     with _folder(session, create=True) as (_, path):
-        return (
-            f"Save finished deliverables for the user in this session's folder: {path}\n"
-            "Include final builds, installers, reports and other requested files. "
-            "Copy them there if the original must stay elsewhere. Group releases by version "
-            "and platform and preserve previous builds. Skip intermediate files, caches and "
-            "secrets. Link the saved files in your reply."
-        )
+        return path
+
+
+def instructions(path: Path) -> str:
+    """Tells a session to save its deliverables in its folder `path`."""
+    return (
+        f"Save finished deliverables for the user in this session's folder: {path}\n"
+        "Include final builds, installers, reports and other requested files. "
+        "Copy them there if the original must stay elsewhere. Group releases by version "
+        "and platform and preserve previous builds. Skip intermediate files, caches and "
+        "secrets. Link the saved files in your reply."
+    )
 
 
 def outputs(session: str) -> list[dict]:

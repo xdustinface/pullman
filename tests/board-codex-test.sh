@@ -56,9 +56,14 @@ def rollout(cwd, prompt, started=None, thread=None, more=()):
 def live(pr, kind):
     return sessions.Session(sessions.session_name(pr, kind), pr, kind, 0.0)
 
+def granted(pr, kind="main", *own):
+    """Returns the words that let the Codex sandbox write to the session folder and the `own` ones."""
+    folder = (home / "state").resolve() / "artifacts" / sessions.session_name(pr, kind)
+    return ["-c", "sandbox_workspace_write.writable_roots=" + json.dumps([*own, str(folder)])]
+
 def briefed(pr, kind="main"):
-    """Returns the words a new Codex thread of pull request `pr` gets its brief as."""
-    return ["-c", "developer_instructions=" + actions.claude._brief(kind, pr).read_text().rstrip("\n")]
+    """Returns the words a new Codex thread of pull request `pr` gets its folder and its brief as."""
+    return [*granted(pr, kind), "-c", "developer_instructions=" + actions.claude._brief(kind, pr).read_text().rstrip("\n")]
 '
 
 section "a model names its agent"
@@ -200,8 +205,20 @@ if workflow.codex_launch("7", "main") is not None:
     raise SystemExit("the launch still waits after its id was found")
 settings.set_model("opus")
 line, where = actions.claude._claude_command("7", "main", home, False)
-if where != tree or run(line, where) != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]]:
+if where != tree or run(line, where) != ["codex", "resume", "--no-alt-screen", "--no-daemon", *granted("7"), cid.split(":")[1]]:
     raise SystemExit("resumed " + repr(run(line, where)) + " in " + str(where))
+import pullman.actions.accounts
+moved, _ = actions.accounts.move_command(live("7", "main"), tree, tree, None)
+if run(moved) != ["codex", "resume", "--no-alt-screen", "--no-daemon", *granted("7"), cid.split(":")[1]]:
+    raise SystemExit("an account switch resumed " + repr(run(moved)))
+# The launch line replaces the folders the user already lets Codex write to, so it names them too.
+own = agents.CODEX_HOME / "config.toml"
+own.parent.mkdir(parents=True, exist_ok=True)
+own.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/my cache\", \"near\"]\n")
+line, _ = actions.claude._claude_command("7", "main", tree, False)
+own.unlink()
+if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(agents.CODEX_HOME / "near")):
+    raise SystemExit("the folders in the Codex config were dropped: " + repr(run(line)))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
     raise SystemExit("the Codex conversation is not seen as resumable")
 print("ok")'
@@ -259,7 +276,7 @@ if run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-m", "gpt-6-luna", 
 cid = rollout(tree, "late first message")
 settings.set_model("opus")
 line, _ = actions.claude._claude_command("9", "main", tree, False)
-if run(line) != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]]:
+if run(line) != ["codex", "resume", "--no-alt-screen", "--no-daemon", *granted("9"), cid.split(":")[1]]:
     raise SystemExit("the written conversation was not resumed: " + repr(run(line)))
 print("ok")'
 
@@ -293,7 +310,7 @@ actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
 cid = rollout(tree, "open the search pull request")
 res, _ = actions.work.todo_action(tree, {"action": "start", "id": item["id"]})
 got = run(engine.cmd, engine.cwd)
-if got != ["codex", "resume", "--no-alt-screen", "--no-daemon", cid.split(":")[1]] or not res.message.startswith("brought back"):
+if got != ["codex", "resume", "--no-alt-screen", "--no-daemon", *granted(item["id"], "work"), cid.split(":")[1]] or not res.message.startswith("brought back"):
     raise SystemExit("restarted with " + repr(got) + ": " + res.message)
 print("ok")'
 

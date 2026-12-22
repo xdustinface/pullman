@@ -421,10 +421,10 @@ def relaunched():
 if picked() != [None, None] or relaunched() != ("codex:gpt-6-terra", "low"):
     raise SystemExit("a model and effort nobody switched to count as picked")
 # This is what picking both on the page leaves.
-agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "model_picked": True, "effort_picked": True})
+agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "model_picked": True, "effort_picked": True, "folder": "/work/saved"})
 seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-7")).seq
 driver = CodexDriver.reattach("rocket-pr-7", **argvs("resume"))
-if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
+if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "runtimeWorkspaceRoots": ["/work/rocket", "/work/saved"], "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
     raise SystemExit("resumed with " + repr(request("thread/resume")))
 if picked() != [True, True] or relaunched() != ("codex:gpt-6-luna", "high"):
     raise SystemExit("a reattach forgot the picks: " + repr((picked(), relaunched())))
@@ -2659,6 +2659,10 @@ if res.command[0] != "rocket-pr-7" or main is None or main.conversation != cid:
     raise SystemExit("open ran " + repr(res.command) + " holding " + repr(main and main.conversation))
 if flag(first["argv"], "--session-id") != cid or flag(first["argv"], "--model") != "haiku" or "--permission-mode" in first["argv"]:
     raise SystemExit("Claude started with " + repr(first["argv"]))
+def granted(args, session):
+    return flag(args, "--add-dir") == str(todos.state_dir().resolve() / "artifacts" / session) and args.count("--add-dir") == 1
+if not granted(first["argv"], "rocket-pr-7"):
+    raise SystemExit("Claude cannot write to its folder: " + repr(first["argv"]))
 if "they mean #7." not in pathlib.Path(flag(first["argv"], "--append-system-prompt-file")).read_text():
     raise SystemExit("Claude was not told its pull request: " + repr(first["argv"]))
 want = {"PULLMAN_BOARD": "rocket", "PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "PULLMAN_SESSION": "rocket-pr-7", "CLAUDE_CODE_CHILD_SESSION": None}
@@ -2706,6 +2710,8 @@ pr_sessions.switch_view(WORK, "rocket-pr-7-converge", "agent", engine, board)
 back = board.running("rocket-pr-7-converge")
 if back is None or back.conversation != ran or flag(started()[-1]["argv"], "--resume") != ran:
     raise SystemExit("a message to the exited converge started " + repr(started()[-1]["argv"]))
+if not granted(started()[-1]["argv"], "rocket-pr-7-converge"):
+    raise SystemExit("the resumed converge cannot write to its folder: " + repr(started()[-1]["argv"]))
 saved = launching._conversation_path(WORK, cid)
 saved.parent.mkdir(parents=True, exist_ok=True)
 saved.write_text(json.dumps({"cwd": str(WORK)}) + "\n")
@@ -2735,6 +2741,9 @@ params = request("thread/start")["params"]
 env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
 if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna" or name not in params.get("developerInstructions", ""):
     raise SystemExit("the task card opened " + repr(cid) + " with " + repr(params))
+folder = str(todos.state_dir().resolve() / "artifacts" / name)
+if params.get("runtimeWorkspaceRoots") != [str(WORK), folder] or agent_driver.load_meta(name).get("folder") != folder:
+    raise SystemExit("the task cannot write to its folder: " + repr(params))
 if "owner/repo#123" not in params.get("developerInstructions", "") or "they mean #" in params["developerInstructions"]:
     raise SystemExit("the task needs qualified references without a PR context")
 if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-access") or params["cwd"] != str(WORK):
@@ -3326,6 +3335,8 @@ driver = board.running("rocket-pr-7")
 resumed = request("thread/resume")["params"]
 if driver is None or resumed["threadId"] != thread or resumed["config"].get("shell_environment_policy.set.PULLMAN_BOARD") != "rocket":
     raise SystemExit("the agent view resumed " + repr(resumed))
+if resumed.get("runtimeWorkspaceRoots") != [str(WORK), str(todos.state_dir().resolve() / "artifacts" / "rocket-pr-7")]:
+    raise SystemExit("the resumed thread cannot write to its folder: " + repr(resumed))
 if term.order != [("ended", "rocket-pr-7", 0)] or workflow.claude_id("7", "main") != agents.CODEX_PREFIX + thread:
     raise SystemExit("the terminal was not ended first: " + repr(term.order))
 settings.set_prompts("off")

@@ -292,6 +292,12 @@ line, where = actions.claude._claude_command("a1b2c3d4e5f6", "work", tree, False
 cid = re.search(r"--session-id ([0-9a-f-]+)", line).group(1)
 if run(line)[-4:] != ["--session-id", cid, "--", "/pr " + prompt]:
     raise SystemExit("a new conversation did not start on the prompt: " + repr(run(line)))
+folder = str((home / "state").resolve() / "artifacts" / actions.claude.sessions.session_name("a1b2c3d4e5f6", "work"))
+granted = lambda args: args[args.index("--add-dir") + 1] == folder and args.count("--add-dir") == 1
+if not granted(run(line)):
+    raise SystemExit("a new conversation cannot write to its folder: " + repr(run(line)))
+if "--add-dir" in actions.claude._claude_command(actions.claude.sessions.ASK_ID, "ask", tree, True)[0]:
+    raise SystemExit("a session with no folder was granted one")
 if (tree / "pwned").exists():
     raise SystemExit("the prompt was run by the shell")
 bare, _ = actions.claude._claude_command("f6e5d4c3b2a1", "work", tree, False)
@@ -304,6 +310,8 @@ transcript.parent.mkdir(parents=True)
 transcript.write_text("x")
 if run(line)[-2:] != ["--resume", cid] or "--" in run(line):
     raise SystemExit("a replay sent the first prompt again: " + repr(run(line)))
+if not granted(run(actions.claude._claude_command("a1b2c3d4e5f6", "work", tree, False)[0])):
+    raise SystemExit("a resumed conversation cannot write to its folder")
 if len(line) > 1024:
     raise SystemExit("the prompt made the launch line too long to type")
 shutil.rmtree(home)
