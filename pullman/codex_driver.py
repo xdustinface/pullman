@@ -674,6 +674,7 @@ class CodexDriver(Emitter):
                 self._save()
 
     def steer(self, text: str) -> None:
+        self.adopt_turn()
         if not self.turn:
             raise AgentError("no turn is running to steer")
         self._request(
@@ -1042,6 +1043,7 @@ class CodexDriver(Emitter):
         with self._meta_lock:
             self._running[child] = {"turn": turn, "item": started}
             self._idle_children.discard(child)
+            self._commandless.discard(child)
             self._save()
 
     def _forget(self, child: str | None) -> None:

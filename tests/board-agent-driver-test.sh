@@ -598,7 +598,7 @@ for session, early, want in (
     driver.stop()
 print("ok")'
 
-probe "a turn still running after its history could not be read is interrupted: heard live, quiet, or waiting for an answer" '
+probe "a turn still running after its history could not be read is interrupted or steered: heard live, quiet, or waiting for an answer" '
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
 limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
@@ -609,7 +609,8 @@ turn = live["msg"]["params"]["turnId"]
 late = json.loads(lines[listed + 1])
 late["msg"]["params"]["turnId"] = T1
 stop = [{"dir": "out", "msg": {"id": 9, "method": "turn/interrupt"}}, {"dir": "in", "msg": {"id": 9, "result": {}}}]
-# With no live item, the interrupt reads the running turn from the thread.
+steer = [{"dir": "out", "msg": {"id": 7, "method": "turn/steer"}}, {"dir": "in", "msg": {"id": 7, "result": {}}}]
+# With no live item, the interrupt or steer reads the running turn from the thread.
 latest = [{"dir": "out", "msg": {"id": 8, "method": "thread/turns/list"}},
           {"dir": "in", "msg": {"id": 8, "result": {"data": [{"id": turn, "status": "inProgress", "startedAt": 5}]}}}]
 asks = {"dir": "in", "msg": {"method": "thread/status/changed", "params": {"threadId": TH, "status": {"type": "active", "activeFlags": ["waitingOnApproval"]}}}}
@@ -619,6 +620,7 @@ for session, logged, then in (
     ("rocket-pr-104", True, (*latest, *stop)),
     ("rocket-pr-105", False, (*latest, *stop)),
     ("rocket-pr-106", False, (asks, *latest, *stop)),
+    ("rocket-pr-107", False, (*latest, *steer, *stop)),
 ):
     script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2] + [json.dumps(m) for m in then]) + "\n")
     left_by_a_board(session)
@@ -631,6 +633,10 @@ for session, logged, then in (
         wait_for(driver, "the live item", lambda e: e["type"] == "message" and e["turn"] == turn and e["seq"] > seen)
     if not any("earlier history is missing" in e["text"] for e in of(driver, "notice", seen)):
         raise SystemExit("the history was read")
+    if steer[0] in then:
+        driver.steer("Keep it short.")
+        if [s["expectedTurnId"] for s in asked("turn/steer")] != [turn]:
+            raise SystemExit(session + " steered " + repr(asked("turn/steer")))
     driver.interrupt()
     if asked("turn/interrupt") != [{"threadId": TH, "turnId": turn}]:
         raise SystemExit(session + " interrupted " + repr(asked("turn/interrupt")))

@@ -161,6 +161,11 @@ left["main"] = 1
 child._on_notification("thread/name/updated", {"threadId":"main"})
 calls.clear()
 assert child.stop_commands(stopping) and calls == [("list","main"),("clean","main")], calls
+# A subagent that got a message is checked again, even when its own thread reports nothing.
+left["sub"] = 1
+child._remember("sub", "turn", {})
+calls.clear()
+assert child.stop_commands(stopping) and calls == [("list","main"),("list","sub"),("clean","sub")], calls
 # A failed read is reported and tried again. A Codex without a request does not hold the pause.
 refusals["list"] = "timed out"
 for _ in range(2):
