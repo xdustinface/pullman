@@ -327,7 +327,7 @@ class AntigravityDriver(Emitter):
         ):
             try:
                 self._update(params["update"])
-            except (KeyError, TypeError, AttributeError, ValueError, OSError):
+            except (KeyError, TypeError, AttributeError, ValueError):
                 text = "Pullman could not read an Antigravity update."
                 self._emit("notice", level="error", text=text)
 

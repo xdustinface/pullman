@@ -195,8 +195,9 @@ def deliver(
 ) -> dict | None:
     """Sends `text`, or adds it to the turn that runs, and returns what `send` did.
 
-    `steer` says which to try first, or None to go by the driver's state. A turn can start or end between the look at the state and the command, so a refusal for that
-    reason tries the other command.
+    `steer` says which to try first, or None to go by the driver's state. A turn can start or
+    end between the look at the state and the command, so a refusal for that reason tries the
+    other command.
     """
     if steer is None:
         steer = driver.state() in BUSY_STATES

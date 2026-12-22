@@ -294,6 +294,7 @@ chmod +x "$PULLMAN_TEST_HOME/bin/agy"
 if PYTHONPATH="$BOARD" GEMINI_API_KEY=unused GOOGLE_API_KEY=unused AGY_ADC_AUTH=true python3 - <<'PY'
 import json, os, time
 from pathlib import Path
+from unittest.mock import patch
 from pullman import accounts, agents, backends, sessions, settings, state, todos, workflow, work_facts
 from pullman.accounts import sign_ins
 from pullman.accounts.antigravity import usage_of
