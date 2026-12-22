@@ -235,9 +235,12 @@ def paused(server) -> dict:
     board resumes, without running maintenance, prompting agents or refreshing GitHub.
     """
     now = time.time()
+    # Read before the driven ones, so a session that joins in between is in one of them.
+    joining = server.drivers.unjoined()
     driver_facts = server.drivers.facts(now)
     driven = driven_sessions(driver_facts, now)
-    joining = server.drivers.unjoined()
+    names = {s.name for s in driven}
+    joining = [s for s in joining if s.name not in names]
     agents = {s.name: {"view": "agent"} for s in joining}
     agents.update({s.name: server.drivers.describe(s.name) for s in driven})
     try:
