@@ -562,6 +562,33 @@ for session, status, end, dropped in (
     driver.stop()
 print("ok")'
 
+probe "a missed turn skipped for a newer live one never reads as running after its end" '
+from pullman.drivers import Drivers
+lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
+listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
+missed = next(i for i, line in enumerate(lines) if line.startswith('"'"'{"dir":"in","msg":{"id":3,'"'"'))
+limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
+reply = json.loads(lines[missed])
+turn, before = reply["msg"]["result"]["data"]
+turn.update(status="inProgress", completedAt=None)
+reply["msg"]["result"]["data"] = [turn, dict(turn, id="skipped", status="completed", items=[]), before]
+# The running turn is heard live before the history arrives, and the skipped one once more after it.
+late = json.loads(lines[listed + 1])
+late["msg"]["params"]["turnId"] = "skipped"
+script = home / "reattach-skipped.ndjson"
+script.write_text("\n".join(lines[: listed + 2] + [json.dumps(reply)] + lines[limits : limits + 2] + [json.dumps(late)]) + "\n")
+session = "rocket-pr-101"
+left_by_a_board(session)
+seen = agent_driver.EventLog(agent_driver.log_path(session)).seq
+board = Drivers({"codex": argvs(script)})
+driver = board.reattach(session)
+wait_for(driver, "the late item", lambda e: e["type"] == "message" and e["turn"] == "skipped")
+logged = [(e["type"], e["turn"]) for e in driver.history(after=seen) if e["type"] in ("turn.start", "turn.end")]
+if logged != [("turn.start", turn["id"]), ("turn.end", "skipped")] or board.pause_facts(session) != (turn["id"], "", set()):
+    raise SystemExit("logged " + repr(logged) + " and reads " + repr(board.pause_facts(session)))
+driver.stop()
+print("ok")'
+
 probe "a turn still running after its history could not be read is interrupted once an item of it arrives" '
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)

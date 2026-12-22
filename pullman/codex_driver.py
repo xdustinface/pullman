@@ -1434,6 +1434,8 @@ class CodexDriver(Emitter):
         """
         with self._begin_lock:
             if self._begun != before:
+                # A late event of the skipped turn must not log its start after its end.
+                self._started.add(turn.get("id"))
                 return before
             self._begin(turn.get("id"), turn.get("startedAt"))
             return self._begun
