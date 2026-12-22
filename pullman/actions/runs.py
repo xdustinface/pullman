@@ -7,7 +7,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -16,7 +15,14 @@ from pathlib import Path
 
 from .. import platforms
 from ..config import DEVICE_ID_RE, AppRunConfig, AppRunLane
-from .common import ActionError, ActionResult, _detach, pr_number, record_run_stopped
+from .common import (
+    ActionError,
+    ActionResult,
+    _detach,
+    pr_number,
+    record_run_stopped,
+    stop_group,
+)
 
 # A ready row in `adb devices -l`. The serial can contain a space, as in
 # `adb-<serial>-<suffix> (2)._adb-tls-connect._tcp`, so it is matched up to the state.
@@ -425,7 +431,7 @@ def _end_previous_run(run_dir: Path, platform: str) -> None:
     except OSError:
         return
     with contextlib.suppress(OSError):
-        os.killpg(group, signal.SIGTERM)
+        stop_group(group)
     # Wait for it to actually go, so the two never write the same file at once.
     for _ in range(20):
         try:
@@ -448,7 +454,7 @@ def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
         raise ActionError("there is no run recorded for that device", 409)
 
     try:
-        os.killpg(os.getpgid(owner), signal.SIGTERM)
+        stop_group(os.getpgid(owner))
     except ProcessLookupError as exc:
         raise ActionError("that run has already finished", 409) from exc
     except PermissionError as exc:

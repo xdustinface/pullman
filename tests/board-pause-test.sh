@@ -77,6 +77,18 @@ for pid, (owner, _, phase) in files.items():
     lines = (runs/f"run-{pid}").read_text().splitlines()
     assert (lines[0],lines[8]) == (str(owner),phase), (pid,lines)
 
+# A run that Stop already signalled gets no second signal, and holds the pause until it exits.
+from pullman.actions.runs import stop_run
+(runs/"run-ios").write_text("\n".join(["57",*[""]*7,"running","step"])+"\n")
+proc = Mock(pid=57,poll=Mock(return_value=None))
+with patch.object(common, "_detached", {proc:common.Build(run_status=runs/"run-ios")}), \
+     patch.object(common.os, "getpgid", return_value=57), patch.object(common.os, "killpg") as stop:
+    stop_run(runs, ("ios",), {"platform":"ios"})
+    assert common.stop_builds() and common.stop_builds()
+    stop.assert_called_once_with(57, common.signal.SIGTERM)
+    proc.poll.return_value = 0
+    assert not common.stop_builds()
+
 child = CodexDriver.__new__(CodexDriver)
 child._meta_lock = threading.Lock()
 child._running = {"active":{}, "finished":{}, "waiting":{}}

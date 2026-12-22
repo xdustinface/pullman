@@ -28,7 +28,7 @@ class Build:
 
     gate_exit: Path | None = None
     run_status: Path | None = None
-    # Whether `stop_builds` signalled it. A second signal would cut off a runner's cleanup.
+    # Whether the board signalled it to stop. A second signal would cut off a runner's cleanup.
     signalled: bool = False
 
 
@@ -100,6 +100,23 @@ def record_run_stopped(status: Path, owner: int | None = None) -> None:
     status.write_text("\n".join(lines[: len(FIELDS)]) + "\n", encoding="utf-8")
 
 
+def _signal_group(group: int) -> None:
+    """`stop_group` for a caller that holds `_detached_lock`."""
+    os.killpg(group, signal.SIGTERM)
+    for proc, build in _detached.items():
+        if proc.pid == group:
+            build.signalled = True
+
+
+def stop_group(group: int) -> None:
+    """Sends SIGTERM to a process group, so `stop_builds` does not signal its build again.
+
+    Works for a group this board does not track. Raises the `OSError` of a failed signal.
+    """
+    with _detached_lock:
+        _signal_group(group)
+
+
 def stop_builds() -> bool:
     """Request termination of the app runners and gates this board launched in new sessions.
 
@@ -110,10 +127,9 @@ def stop_builds() -> bool:
         for proc, build in _detached.items():
             if not build.signalled:
                 try:
-                    os.killpg(proc.pid, signal.SIGTERM)
+                    _signal_group(proc.pid)
                 except ProcessLookupError:
                     continue
-                build.signalled = True
             # The shell can die before even installing a signal handler. Preserve a
             # real result if the gate finished just as the pause arrived.
             # A missing or unwritable directory must not spare later builds.
