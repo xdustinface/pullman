@@ -39,6 +39,7 @@ from .agent_driver import (
     Pipe,
     Replies,
     WriteCut,
+    WrongTurn,
     check_level,
     checked_session,
     code_changed,
@@ -467,7 +468,7 @@ class ClaudeSession(Emitter):
         # The host accepts concurrent clients. Reserve the turn until Claude takes the prompt.
         with self._turn_lock:
             if self._starting is not None or self.turn is not None:
-                raise AgentError("Claude is already working on a turn")
+                raise WrongTurn("Claude is already working on a turn")
             self._starting = item, text
         try:
             self._say(text, uuid=item)
@@ -484,8 +485,8 @@ class ClaudeSession(Emitter):
 
     def steer(self, text: str) -> None:
         """Queues `text`, which Claude takes between two steps or once the running turn ends."""
-        if not self.turn:
-            raise AgentError("no turn is running to steer")
+        if not self.turn and self._starting is None:
+            raise WrongTurn("no turn is running to steer")
         item = str(uuid.uuid4())
         # Held before it is sent, since Claude can report on it before this thread goes on.
         self._steered[item] = text
@@ -1912,7 +1913,8 @@ class ClaudeDriver:
         if reply is None:
             raise AgentError(f"the Claude host did not answer {command} in time")
         if "error" in reply:
-            raise AgentError(str(reply["error"]))
+            refusal = WrongTurn if reply.get("wrong_turn") else AgentError
+            raise refusal(str(reply["error"]))
         return reply.get("result")
 
     def _read(self, sock: socket.socket) -> None:

@@ -2088,6 +2088,45 @@ if busy() or queued() != [["first"], [], ["recalled"], []]:
     raise SystemExit("still held a place after " + repr(queued()))
 print("ok")'
 
+probe "a prompt reaches the agent when a turn starts or ends just before it, and is sent once" '
+from pullman.agent_driver import WrongTurn, deliver
+class Turns:
+    """Reports `state`, while `runs` says for each command in turn whether a turn runs."""
+    def __init__(self, state, *runs): self.state, self.runs, self.took = lambda: state, list(runs), []
+    def send(self, text): return self.take("send", self.runs.pop(0), text)
+    def steer(self, text): return self.take("steer", not self.runs.pop(0), text)
+    def take(self, name, refused, text):
+        if refused:
+            raise WrongTurn(name)
+        self.took.append(name)
+for turns, want in ((Turns("idle", False), "send"), (Turns("working", True), "steer"), (Turns("idle", True, True), "steer"),
+                    (Turns("working", False, False), "send"), (Turns("idle", True, False, False), "send")):
+    deliver(turns, "go")
+    if turns.took != [want] or turns.runs:
+        raise SystemExit("delivered with " + repr((turns.took, turns.runs)) + ", not " + want)
+broken = Turns("idle")
+def cut(text): raise AgentError("the Claude host is gone")
+broken.send = cut
+try:
+    deliver(broken, "go")
+    raise SystemExit("hid a lost connection")
+except AgentError as exc:
+    if broken.took or "gone" not in str(exc):
+        raise SystemExit("answered a lost connection with " + repr((broken.took, exc)))
+# The refusal keeps its kind on the way through the host.
+driver = ClaudeDriver("rocket-cl-wrong", **fake("turn"))
+driver.open(WORK)
+for command in (driver.steer, driver.send):
+    if command == driver.send:
+        driver.send("Run the tests.")
+    try:
+        command("too early or too late")
+        raise SystemExit("took a prompt in the wrong turn")
+    except WrongTurn:
+        pass
+driver.stop()
+print("ok")'
+
 probe "a Claude that dies during a turn ends that turn with its reason, and takes prompts once reopened" '
 from pullman.claude_driver import ClaudeSession
 CHILD = """

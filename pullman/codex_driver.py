@@ -41,6 +41,7 @@ from .agent_driver import (
     Pipe,
     Replies,
     WriteCut,
+    WrongTurn,
     check_level,
     checked_session,
     counted_change,
@@ -751,7 +752,7 @@ class CodexDriver(Emitter):
             raise AgentError("Codex is already starting a turn")
         try:
             if self.turn:
-                raise AgentError("Codex is already working on a turn")
+                raise WrongTurn("Codex is already working on a turn")
             return self._start_turn(text, skill)
         finally:
             self._sending.release()
@@ -787,7 +788,7 @@ class CodexDriver(Emitter):
     def steer(self, text: str) -> None:
         self.adopt_turn()
         if not self.turn:
-            raise AgentError("no turn is running to steer")
+            raise WrongTurn("no turn is running to steer")
         self._request(
             "turn/steer",
             {

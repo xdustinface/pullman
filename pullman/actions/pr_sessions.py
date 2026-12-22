@@ -19,7 +19,7 @@ from .. import (
     todos,
     workflow,
 )
-from ..agent_driver import BUSY_STATES, AgentError, load_meta
+from ..agent_driver import BUSY_STATES, AgentError, deliver, load_meta
 from ..config import ActionsConfig, expand, template_fields
 from ..drivers import CHECK_MODES, Starting
 from ..model import find_pull
@@ -915,10 +915,7 @@ def send_to_driver(driver, text: str, steer: bool = True) -> dict | None:
         raise ActionError("the session ended before the command could reach it", 409)
     if isinstance(driver, Starting):
         driver = driver.started()
-    if steer and driver.state() in BUSY_STATES:
-        driver.steer(text)
-        return None
-    return driver.send(text)
+    return deliver(driver, text) if steer else driver.send(text)
 
 
 def park_sessions(engine: object, match, drivers=None) -> list[str]:

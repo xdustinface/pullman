@@ -104,6 +104,10 @@ class AgentError(Exception):
     """A command the agent refused or could not carry out, worded for the page."""
 
 
+class WrongTurn(AgentError):
+    """A `send` refused because a turn runs, or a `steer` because none does. Nothing was sent."""
+
+
 @runtime_checkable
 class AgentDriver(Protocol):
     """Everything the board asks of an agent it drives through events rather than a screen."""
@@ -184,6 +188,23 @@ class AgentDriver(Protocol):
         """Returns the logged events whose `seq` is above `after`."""
 
     def state(self) -> str: ...
+
+
+def deliver(driver: AgentDriver, text: str) -> dict | None:
+    """Sends `text`, or adds it to the turn that runs, and returns what `send` did.
+
+    A turn can start or end between the look at the state and the command, so a refusal for that
+    reason tries the other command.
+    """
+    steer = driver.state() in BUSY_STATES
+    for last in (False, False, True):
+        try:
+            return driver.steer(text) if steer else driver.send(text)
+        except WrongTurn:
+            if last:
+                raise
+            steer = not steer
+    return None
 
 
 def dispatch(driver: AgentDriver, command: dict) -> object:

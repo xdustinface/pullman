@@ -29,6 +29,7 @@ from . import restart, state
 from .agent_driver import (
     PAGE_COMMANDS,
     AgentError,
+    WrongTurn,
     code_stamps,
     dispatch,
     hold_lock,
@@ -190,6 +191,8 @@ class Host:
             reply = None if result is _QUEUED else {"id": message.get("id"), "result": result}
         except AgentError as exc:
             reply = {"id": message.get("id"), "error": str(exc)}
+            if isinstance(exc, WrongTurn):
+                reply["wrong_turn"] = True
         except Exception as exc:  # noqa: BLE001 - the board gets every failure as an answer
             reply = {"id": message.get("id"), "error": f"the Claude host failed: {exc}"}
         if reply is not None:

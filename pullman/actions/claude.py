@@ -28,7 +28,7 @@ from .. import (
     todos,
     workflow,
 )
-from ..agent_driver import AgentDriver, AgentError, board_env_pairs, log_path
+from ..agent_driver import AgentDriver, AgentError, board_env_pairs, deliver, log_path
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
 from ..claude_driver import ALLOW_NEVER_ASKING, list_models
@@ -903,7 +903,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
             record = partial(workflow.set_claude_id, launch.pr, launch.kind, cid)
         record_launch(record)
         if launch.prompt:
-            driver.send(launch.prompt)
+            deliver(driver, launch.prompt)
         if after is not None:
             after(driver)
 
