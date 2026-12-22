@@ -8,14 +8,14 @@ exclude_paths:
 
 models:
   planner: claude-sonnet-5-5
-  judge: claude-opus-5-5
+  judge: claude-opus-5-6
   dedup: claude-sonnet-5-5
 
 review:
   groups:
     trivial: [claude-sonnet-5-5]
     solo: [claude-sonnet-5-5]
-    full: [claude-sonnet-5-5, claude-opus-5-5]
+    full: [claude-sonnet-5-5, claude-opus-5-6]
 
 instructions: |
   Pullman is a local ops board for agent-driven work on a GitHub repo: a
