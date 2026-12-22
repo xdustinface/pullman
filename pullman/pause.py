@@ -87,6 +87,11 @@ class Controller:
                 with self.lock:
                     self.active -= 1
 
+    def interrupted(self) -> set[str]:
+        """Returns the sessions whose turn this pause interrupted and has not continued yet."""
+        saved = self.saved
+        return set(saved["turns"]) if saved else set()
+
     def finish_manually(self):
         """Explicitly leave unconfirmed agent turns to the user. Never skip terminal recovery."""
         if not self.report()["manual"]:

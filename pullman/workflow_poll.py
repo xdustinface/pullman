@@ -229,9 +229,9 @@ def over_cached(cached: dict, local: dict) -> dict:
     interrupted would read as waiting on the reader.
     """
     merged = {**cached, **local}
-    for key in ("work_attention", "work_choosing"):
+    for key in ("work_attention", "work_choosing", "work_waits"):
         merged[key] = cached.get(key, local[key])
-    for key in ("workflow", "work_cards", "work_waits"):
+    for key in ("workflow", "work_cards"):
         merged[key] = {**local[key], **(cached.get(key) or {})}
     for pr, entry in local["workflow"].items():
         if entry.get("gate"):
@@ -264,10 +264,18 @@ def paused(server) -> dict:
     # Session records can outlive the in-memory GitHub snapshot.
     pulls = [*by_pr.values(), *({"number": n} for n in kinds if n not in by_pr)]
     opened = server.board.opened_prs()
-    folded = folded_cards(started_cards(snap, live), by_pr, opened)
+    started = started_cards(snap, live)
+    folded = folded_cards(started, by_pr, opened)
+    # The pause serves the saved reading of these without asking GitHub.
+    linked = {n for c in started for n in (*labelled_prs(c), *(opened.get(c) or {}))}
+    finished = server.board.finished_prs(linked, set(by_pr))
     # Only a joined driver says what it waits on without a read of its screen.
     waiting = dict.fromkeys((s.name for s in live), None)
     waiting.update(watch_driven(server, driven, driver_facts, now))
+    # A session the pause interrupted waits on Resume, unless it also asks the reader something.
+    for name in server.pause.interrupted() & driver_facts.keys():
+        if not server.attention.choosing(name, now):
+            waiting[name] = None
     asks = open_asks(server, driven, waiting, now)
     attention, choosing = pr_waits(
         live, folded, {str(p["number"]): p for p in pulls}, waiting, asks
@@ -292,7 +300,7 @@ def paused(server) -> dict:
         "work_choosing": work_choosing(live, asks),
         "work_lost": lost_cards(server, joined, driver_facts),
         "work_folded": folded,
-        "work_cards": work_cards(snap, by_pr, {}, opened, {}),
+        "work_cards": work_cards(snap, by_pr, finished, opened, {}),
         "work_waits": work_waits(
             snap.get("todos") or [], snap.get("worktrees") or [], by_pr, counts, working
         ),

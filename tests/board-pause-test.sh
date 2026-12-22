@@ -740,6 +740,23 @@ try:
          patch.object(httpd.drivers,"facts",return_value=held):
         cold = call("workflow")
     assert cold["work_waits"] == {"card1":{"plan":True}}, cold
+    # A session the pause interrupted reads as waiting only when it also asks something, and a
+    # finished pull request stays on its card.
+    merged = {"8":{"number":8,"title":"Eight","state":"MERGED"}}
+    for turns, state, waits in ((set(),"idle",True),({task,name},"idle",False),({task,name},"waiting_input",True)):
+        with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
+             patch.object(httpd,"last_state",{}), \
+             patch.object(httpd,"last_workflow",{}), \
+             patch.object(httpd.pause,"interrupted",return_value=turns), \
+             patch.object(board,"work_cards",return_value=cards), \
+             patch.object(board,"finished_prs",return_value=merged) as finished, \
+             patch.object(labels,"pull_requests",return_value=["8"]), \
+             patch.object(httpd.drivers,"facts",return_value={n:(state,90.0) for n in (task,name)}):
+            cold = call("workflow")
+        assert ("card1" in cold["work_attention"]) == ("card1" in cold["work_waits"]) == waits, (state,cold)
+        assert bool((cold["workflow"].get("2") or {}).get("attention")) == waits, (state,cold)
+        assert finished.call_args.args[0] == {"8"}, finished.call_args
+        assert cold["work_cards"]["card1"]["prs"] == [{"number":8,"title":"Eight","state":"merged"}], cold
     with patch("pullman.workflow_poll.maintain", side_effect=AssertionError), \
          patch.object(httpd.drivers,"live",return_value=[session]), \
          patch.object(httpd.drivers,"facts",return_value={name:("idle",0.0)}), \
@@ -766,7 +783,7 @@ try:
         assert seen["agent_sessions"][name]["agent"] == "claude", seen
         assert seen["pr_sessions"] == {"2":["main"]}, seen
         assert seen["work_cards"]["card1"] == {"stage":"kept"} and "card3" in seen["work_cards"], seen
-        assert seen["work_waits"]["card1"] == {"verdict":"failed"}, seen
+        assert seen["work_waits"] == {"card1":{"verdict":"failed"}}, seen
         assert seen["workflow"]["2"] == {"gate":"passed"} and "9" in seen["pins"], seen
         # The gate the pause stopped reads so, and the rest of its entry stays.
         stopped = {"gate":"stopped","gate_sha":gate.get("sha"),"gate_log":gate["log"]}
