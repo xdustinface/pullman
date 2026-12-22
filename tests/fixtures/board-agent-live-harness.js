@@ -442,6 +442,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
       && !AGENT_VIEW.events.length && el("agv-bar").hidden && pane.classList.contains("loading")
       && next.url === `/api/agent?session=rocket-pr-8&after=${SEQ}`, [next.url, draws, el("agv-bar").hidden, pane.className]);
     posts.length = 0;
+    AGENT_VIEW.sent = null;
     agentSubmit("Still there?");
     check(`a message sent after ${how} cut it off is a send`, posts.length === 1 && posts[0][1].command === "send", posts);
     rest = next;

@@ -1249,7 +1249,7 @@ if ws_accept("dGhlIHNhbXBsZSBub25jZQ==") != "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=":
     raise SystemExit("the handshake key differs from the example in RFC 6455")
 server_r, client_w = os.pipe()
 client_r, server_w = os.pipe()
-proc = types.SimpleNamespace(stdin=os.fdopen(client_w, "wb", buffering=0), stdout=os.fdopen(client_r, "rb", buffering=0))
+proc = types.SimpleNamespace(stdin=os.fdopen(client_w, "wb", buffering=0), stdout=os.fdopen(client_r, "rb", buffering=0), poll=lambda: None)
 ws = _WebSocket(Pipe(proc))
 big = json.dumps({"text": "x" * 70000}).encode()
 mid = json.dumps({"text": "y" * 300}).encode()
@@ -1307,7 +1307,7 @@ resource.setrlimit(resource.RLIMIT_NOFILE, (4096, most))
 def piped(least):
     """Returns a pipe to a child that reads nothing, on descriptors of at least `least`."""
     held, end = os.pipe()
-    ours = types.SimpleNamespace(stdin=os.fdopen(fcntl.fcntl(end, fcntl.F_DUPFD, least), "wb", buffering=0), stdout=os.fdopen(held, "rb", buffering=0))
+    ours = types.SimpleNamespace(stdin=os.fdopen(fcntl.fcntl(end, fcntl.F_DUPFD, least), "wb", buffering=0), stdout=os.fdopen(held, "rb", buffering=0), poll=lambda: None)
     return ours, Pipe(ours)
 high, pipe = piped(2000)
 pipe.write(b"above the limit of select", time.monotonic() + 5)
@@ -2297,6 +2297,29 @@ if settled(driver, "exited") != "exited" or driver._sock is not None:
     raise SystemExit("read past the limit")
 print("ok")'
 
+probe "an agent that exits while a process it started holds its output open reads as exited" '
+from pullman.claude_driver import ClaudeSession
+def held(argv):
+    return ["sh", "-c", "sleep 20 & exec \"$@\"", "sh", *argv]
+shared, private, claude = argvs("turn"), argvs("turn", refuse=True), fake("turn")
+shared["proxy_argv"], private["stdio_argv"], claude["claude"] = held(shared["proxy_argv"]), held(private["stdio_argv"]), held(claude["claude"])
+# A turn on the shared server goes on without the proxy.
+for driver, skill, ends in (
+    (CodexDriver("rocket-pr-held", **shared), None, []),
+    (CodexDriver("rocket-pr-held-own", **private), None, ["failed"]),
+    (ClaudeSession("rocket-cl-held", **claude), "check", ["failed"]),
+):
+    driver.open(WORK)
+    driver.send("7" if skill else "$check 7", *([skill] if skill else []))
+    driver.history = driver.log.read
+    wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
+    began = time.monotonic()
+    driver._proc.kill()
+    wait_for(driver, "the exit", lambda e: e["type"] == "state" and e["state"] == "exited")
+    if time.monotonic() - began > 10 or [e["status"] for e in of(driver, "turn.end")] != ends:
+        raise SystemExit("after the exit " + repr(driver.history()[-4:]))
+print("ok")'
+
 probe "a Claude that exits before the first message to it still fails the open with its reason" '
 import threading
 from pullman.claude_driver import ClaudeSession
@@ -2321,6 +2344,71 @@ for seen in (True, False):
     else:
         raise SystemExit("opened a Claude that exited")
 held.set()
+print("ok")'
+
+probe "a message sent any time before Claude reports the first turn joins it, and a late one starts the next" '
+import threading
+from pullman.drivers import Drivers
+heard, gate = home / "early-heard", home / "early-gate"
+CHILD = """
+import json, pathlib, sys, time
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked["type"] == "user":
+        with open(sys.argv[1], "a") as out:
+            out.write(json.dumps(asked["message"]["content"]) + chr(10))
+        continue
+    while not pathlib.Path(sys.argv[2]).exists():
+        time.sleep(0.02)
+    answer = {"subtype": "success", "request_id": asked["request_id"], "response": {}}
+    print(json.dumps({"type": "control_response", "response": answer}), flush=True)
+"""
+def said(count):
+    for _ in range(500):
+        lines = [json.loads(line) for line in heard.read_text().splitlines()] if heard.exists() else []
+        if len(lines) >= count:
+            break
+        time.sleep(0.02)
+    return lines
+board = Drivers({"claude": {"claude": [sys.executable, "-c", CHILD, str(heard), str(gate)], "timeout": 5}})
+def prompted(driver, cid): driver.send("first")
+pending = board.launch("rocket-pr-41", "claude", WORK, then=prompted)
+failed = []
+def page(command):
+    try:
+        board.command("rocket-pr-41", command)
+    except AgentError as exc:
+        failed.append(str(exc))
+waiting = [threading.Thread(target=page, args=(c,)) for c in
+           ({"command": "send", "text": "while starting"}, {"command": "send", "text": "notes", "skill": "plan"})]
+for t in waiting:
+    t.start()
+time.sleep(0.2)
+gate.touch()
+for t in waiting:
+    t.join(20)
+driver = pending.started()
+# Claude has yet to report the turn, so the session still reads idle.
+if driver.state() != "idle":
+    raise SystemExit("the turn began early, in " + driver.state())
+page({"command": "send", "text": "just after"})
+got = said(4)
+if failed or got[0] != "first" or got[-1] != "just after" or sorted(got[1:3]) != ["/plan notes", "while starting"]:
+    raise SystemExit("Claude heard " + repr(got) + " and the page " + repr(failed))
+board.end("rocket-pr-41")
+heard.unlink()
+board.launch("rocket-pr-42", "claude", WORK).started()
+board.command("rocket-pr-42", {"command": "steer", "text": "ahead of the first"})
+if said(1) != ["ahead of the first"]:
+    raise SystemExit("a message with no turn to join was lost: " + repr(said(1)))
+for bad in ({"command": "steer"}, {"command": "send", "text": ""}, {"command": "send", "text": 3}):
+    try:
+        board.command("rocket-pr-42", bad)
+        raise SystemExit("took " + repr(bad))
+    except AgentError as exc:
+        if "needs text" not in str(exc):
+            raise SystemExit("refused " + repr(bad) + " with " + str(exc))
+board.end("rocket-pr-42")
 print("ok")'
 
 probe "Claude starts able to switch to never asking later, except as root or where it never asks already" '
@@ -2441,7 +2529,7 @@ board.command("rocket-pr-34", {"command": "steer", "text": "steered between turn
 driver.turn = "t2"
 for kind in ("send", "steer"):
     board.command("rocket-pr-34", {"command": kind, "text": "adopted " + kind})
-if calls != [("steer", "more"), ("send", "wait", None), ("steer", "in the turn"), ("send", "between turns", None),
+if calls != [("steer", "more"), ("steer", "wait"), ("steer", "in the turn"), ("send", "between turns", None),
              ("send", "steered between turns", None), ("steer", "adopted send"), ("steer", "adopted steer")]:
     raise SystemExit("messages sent to a busy agent reached it as " + repr(calls))
 board.end("rocket-pr-34")
