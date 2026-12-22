@@ -18,7 +18,7 @@ The screens are the app's own HTML and CSS rather than pictures, so they stay sh
 uv run scripts/record-website.py
 ```
 
-Add names to record only those, such as `review diff`. The sample repositories, sessions and pull requests are made up and live in `demo/`. The recorder freezes each screen into `public/screens.pack` and takes the pictures in `public/media/wall` and the link preview `public/media/preview.png`.
+Add names to record only those, such as `review diff`. When the app's styles changed, all screens are recorded. The sample repositories, sessions and pull requests are made up and live in `demo/`. The recorder freezes each screen into `public/screens.pack` and takes the pictures in `public/media/wall` and the link preview `public/media/preview.png`.
 
 The pack is gzipped JSON, so a new recording changes one binary file instead of thousands of lines. `gunzip -c website/public/screens.pack | python3 -m json.tool` shows what is inside. The website test checks that it holds every screen the page names, and nothing that runs or loads.
 

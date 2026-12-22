@@ -4,8 +4,8 @@
 # ///
 """Run 'uv run scripts/record-website.py' with Chrome installed. Uses only the sample repositories.
 
-Add names of screens, such as 'review diff', to record only those. The pictures are 'wall' and
-'preview'.
+Add names of screens, such as 'review diff', to record only those. When the app's styles changed,
+all screens are recorded. The pictures are 'wall' and 'preview'.
 """
 
 import gzip
@@ -150,12 +150,15 @@ def shadow_styles(css: str) -> str:
 
 def record_screens(browser: Browser, address: str, names: list[str]) -> None:
     pack = json.loads(gzip.decompress(PACK.read_bytes()))
+    styles = shadow_styles((APP / "board.css").read_text())
+    if styles != pack["styles"][0]:
+        names = list(SCREENS)  # They share the styles, so the others would no longer match.
     for name in names:
         print(f"Freezing {name}", flush=True)
         page = open_screen(browser, address, SCREENS[name], "day", 1)
         pack["screens"][name] = page.evaluate("freezePage()")
         page.close()
-    pack["styles"][0] = shadow_styles((APP / "board.css").read_text())
+    pack["styles"][0] = styles
     text = json.dumps(pack, ensure_ascii=False, sort_keys=True)
     PACK.write_bytes(gzip.compress(text.encode(), 9, mtime=0))
 
@@ -197,7 +200,8 @@ if __name__ == "__main__":
     with sync_playwright() as playwright, tempfile.TemporaryDirectory() as folder:
         chrome = playwright.chromium.launch(channel="chrome")
         app = app_page(Path(folder))
-        record_screens(chrome, app, [name for name in wanted if name in SCREENS])
+        if screens := [name for name in wanted if name in SCREENS]:
+            record_screens(chrome, app, screens)
         if "wall" in wanted:
             record_wall(chrome, app)
         if "preview" in wanted:
