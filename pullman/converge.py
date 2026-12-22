@@ -98,6 +98,7 @@ class Host:
         self.cancel = threading.Event()
         self.pending = {}
         self.proc = None
+        self.flow = None
         self.thread = None
         self.last = ""
         self.turn = None
@@ -289,9 +290,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
 
     def command(self, command):
         if command["command"] == "stop_workflow":
-            if not self.proc or command.get("item") != self.flow.item:
+            if not self.flow or command.get("item") != self.flow.item:
                 raise AgentError("That workflow is no longer running.")
-            self.stop()
+            if self.flow.ended is None:
+                self.stop()
             return
         worker, key = self.pending.get(command.get("request"), (None, None))
         if worker is None:

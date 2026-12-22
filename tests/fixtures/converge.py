@@ -273,6 +273,14 @@ def controls():
     thread.join(10)
     assert not thread.is_alive() and workers[0].closed and host.flow.status == "stopped"
     host.cancel.clear()
+    host.command({"command": "stop_workflow", "item": host.flow.item})
+    assert not host.cancel.is_set()
+    try:
+        host.command({"command": "stop_workflow", "item": "unknown"})
+    except AgentError:
+        pass
+    else:
+        raise AssertionError("stopped a workflow it does not run")
     host.worker = lambda listener: Worker(listener, {"prose": True})
     host.run(args, "invalid")
     assert host.flow.status == "failed" and not parent.sent
