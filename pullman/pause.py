@@ -173,9 +173,12 @@ class Controller:
         if self.saved.get("master") != master or not self.path.exists():
             self.saved["master"] = master
             self.save()
-        queues = self.server.autosend.suspend()
-        if queues:
-            self.saved["queues"] = sorted(set(self.saved["queues"]).union(queues))
+        autosend = self.server.autosend
+        queues = set(self.saved["queues"]).union(autosend.suspend())
+        # Read after `suspend`, so a countdown cancelled in between is dropped too.
+        queues = sorted(queues - autosend.cancelled())
+        if queues != self.saved["queues"]:
+            self.saved["queues"] = queues
             self.save()
         pending = []
         # Read `active` first, since a move is claimed inside an admitted request.

@@ -43,6 +43,7 @@ def make(name, agents):
     server.board.cache.busy.return_value = False
     server.drivers = drivers
     server.autosend.suspend.return_value = []
+    server.autosend.cancelled.return_value = set()
     server.autosend.sending.return_value = False
     return pause.Controller(server)
 
@@ -155,6 +156,32 @@ with patch.object(pause.backends, "current") as engine:
     assert sorted(c.args[0] for c in auto.arm.call_args_list) == ["pr-7","pr-8"]
     assert not auto.suspend()
     assert one.report()["phase"] == "running" and not one.blocked()
+    # A turn that starts and fails after its countdown was saved leaves the queue alone.
+    from pullman.actions import work
+    agent_name = work.backlog_session("pr-9")
+    turn = [{"type":"turn.start"},{"type":"turn.end","status":"failed"}]
+    completed = {"type":"turn.end","status":"completed"}
+    with patch.object(work.backlog,"load",return_value={"held":False,"items":["next"]}):
+        for during in ("paused","resuming"):
+            queued = make(f"queued-{during}",{})
+            auto = queued.server.autosend = BacklogAutosend(queued.server.drivers,delay=60)
+            auto.heard(agent_name,completed)
+            queued.set("repo",True)
+            queued.tick()
+            assert queued.saved["queues"] == ["pr-9"] and auto.due("pr-9") is None
+            for event in turn if during == "paused" else ():
+                auto.heard(agent_name,event)
+            queued.tick()
+            saved = pause.read_state(queued.path,dict)["queues"]
+            assert saved == ([] if during == "paused" else ["pr-9"]), saved
+            queued.set("repo",False)
+            for event in turn if during == "resuming" else ():
+                auto.heard(agent_name,event)
+            queued.tick()
+            assert queued.report()["phase"] == "running" and auto.due("pr-9") is None
+            auto.heard(agent_name,completed)
+            assert auto.due("pr-9")
+            auto.cancel("pr-9")
     one.set("repo",True)
     one.tick()
     a.status, a.end = "idle", "interrupted"
