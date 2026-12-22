@@ -115,6 +115,7 @@ from .commits import (
     history_slot,
     history_tip,
     project_name,
+    target_tip,
 )
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
@@ -477,14 +478,22 @@ def history_pull(board, number: str) -> dict | None:
         root = board.cfg.repo_root
         tip = history_tip(pull)
         with history_slot():
-            unfetched = base and tip and not has_commit(root, base) and has_commit(root, tip)
-        if unfetched:
-            # A local rebase can have a different fork point from the pushed revision.
+            if not tip or not has_commit(root, tip):
+                return pull
+            fetched = bool(base) and has_commit(root, base)
             if tip != head:
-                raise ActionError(
-                    "Fetch the target branch to compare the local worktree with it.",
-                    HTTPStatus.CONFLICT,
-                )
+                # The worktree can be rebased past the base GitHub recorded, or that base may
+                # not be fetched yet. A merged target can hold the worktree's own commits.
+                merged = pull.get("state") == "MERGED" and fetched
+                target = None if merged else target_tip(root, pull)
+                bases = [sha for sha in (base if fetched else None, target) if sha]
+                if not bases:
+                    raise ActionError(
+                        "Fetch the target branch to compare the local worktree with it.",
+                        HTTPStatus.CONFLICT,
+                    )
+                return {**pull, "history_bases": bases}
+        if base and not fetched:
             if not head or not SHA.fullmatch(head) or not SHA.fullmatch(base):
                 raise RuntimeError("The comparison base is unavailable")
             bases = board.history_bases(base, head)

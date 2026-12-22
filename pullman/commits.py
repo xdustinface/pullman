@@ -102,6 +102,13 @@ def history_tip(pull: dict) -> str | None:
     )
 
 
+def target_tip(root, pull: dict, remote: str = "origin") -> str | None:
+    """Returns the commit the target branch was last fetched at, or None when it never was."""
+    ref = f"refs/remotes/{remote}/{pull.get('base')}^{{commit}}"
+    found = _git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
+    return (found or "").strip() or None
+
+
 def _ends(pull: dict, remote: str) -> tuple[str | None, list[str]]:
     """Returns the head a pull request's commits are walked from and the bases they stop at."""
     tip = history_tip(pull)

@@ -394,6 +394,27 @@ try:
     server.history_pull(worktree, "42")
 except server.ActionError as exc:
     print("local", exc.status, "Fetch" in str(exc))
+# Commits made in the worktree and not pushed, against the target as last fetched. GitHub's
+# base is newer and missing here, or older than the target the worktree was rebased onto.
+def local_history(tip, **over):
+    pull = {**listed, "local_head": {"sha": tip}, **over}
+    board.pull, kept = (lambda n: pull), board.pull
+    try:
+        status, body = ask("commits", "42")
+        return status, [c["subject"] for c in body.get("commits") or []], ask("commit", "42")[0]
+    finally:
+        board.pull = kept
+def work(name, parent):
+    return git("commit-tree", git("rev-parse", head + "^{tree}"), "-p", parent, "-m", name)
+unpushed = work("unpushed", head)
+git("update-ref", "refs/remotes/origin/dev", base)
+print("behind", *local_history(unpushed))
+target = work("target", base)
+git("update-ref", "refs/remotes/origin/dev", target)
+print("rebased", *local_history(work("rebased", target), base_sha=base)[:2])
+git("update-ref", "refs/remotes/origin/dev", unpushed)
+print("landed", *local_history(unpushed, base_sha=base, state="MERGED"))
+git("update-ref", "-d", "refs/remotes/origin/dev")
 # Two branches that merged each other share two best ancestors. Only the topic's own
 # commits are listed, though the target itself was never fetched.
 def commit(name, *parents):
@@ -454,6 +475,9 @@ expect "retained MERGED True 200" "a retained card reads the same history and di
 expect "filtered failed ['passed', 'failed', 'pending']" "the view shows self-review once alongside a distinct missing required check"
 expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits, without holding a slot"
 expect "local 409 True" "a divergent worktree needs its target before its range can be verified"
+expect "behind 200 ['unpushed', 'topic'] 200" "unpushed commits are listed though GitHub's newer base was never fetched"
+expect "rebased 200 ['rebased']" "a worktree rebased onto a newer target lists none of the target's commits"
+expect "landed 200 ['unpushed', 'topic'] 200" "a merged card keeps its commits once the target holds them"
 expect "disabled 404" "the detail route requires GitHub"
 
 have node "the PR view cannot be driven" || finish
@@ -501,6 +525,15 @@ const checks = () => el("pv-checks-list").innerHTML;
   await settle();
   console.log("found", el("pv-title").textContent, checks().includes("lint"), el("pv-count-checks").textContent,
     el("pv-labels").innerHTML.includes("new"), el("pv-merge").hidden, !prByNumber("1645"));
+  const review = Object.assign(document.createElement("button"), { dataset: { pvAct: "review" } });
+  const all = document.querySelectorAll;
+  document.querySelectorAll = sel => sel === "[data-pv-act]" ? [review] : all(sel);
+  applyPrActionBusy();
+  document.querySelectorAll = all;
+  const finding = { id: 1, file: "src/a.rs", state: "open", title: "x", why: "y" };
+  agentOpen = () => true;
+  console.log("fields", review.title.includes("1645") && !review.title.includes("{pr}"),
+    flowFindingHTML({ run: "r", status: "done" }, finding).includes("Show in Files changed"));
   console.log("card actions", el("pv-park").hidden, el("pv-editor").hidden, el("pv-dismiss").hidden);
   PRVIEW = "1646";
   renderPRView();
@@ -585,6 +618,7 @@ expect "review 0 true" "a PR awaiting review has a stack and needs no extra read
 expect "child true false" "a review request joins and leaves the open stack as it retargets"
 expect "asking 1 true true" "leaving the review list starts one lookup without doubling the number or claiming zero checks"
 expect "found Updated true 1/1 true true true" "the header, checks and labels follow the lookup without enabling Merge or joining the queue"
+expect "fields true true" "button hints and review findings know a PR opened by number"
 expect "card actions true true true" "Park, Open in editor and Remove require a listed PR"
 expect "failed true true true" "a failure is distinct from no checks and an earlier PR cannot overwrite it"
 expect "empty true true true" "an empty check list is real and a direct visit also loads commits and files"
