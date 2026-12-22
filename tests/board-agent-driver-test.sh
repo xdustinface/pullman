@@ -1609,8 +1609,14 @@ driver = board.running("rocket-pr-34")
 driver.agent = "antigravity"
 board.command("rocket-pr-34", {"command": "send", "text": "wait"})
 del driver.agent
-if calls != [("steer", "more"), ("send", "wait", None)]:
-    raise SystemExit("a message sent to a working agent reached it as " + repr(calls))
+log = agent_driver.EventLog(agent_driver.log_path("rocket-pr-34"))
+log.append("rocket-pr-34", "turn.start", {"turn": "t1"})
+driver.state = lambda: "waiting_approval"
+board.command("rocket-pr-34", {"command": "send", "text": "in the turn"})
+log.append("rocket-pr-34", "turn.end", {"turn": "t1", "status": "completed"})
+board.command("rocket-pr-34", {"command": "send", "text": "between turns"})
+if calls != [("steer", "more"), ("send", "wait", None), ("steer", "in the turn"), ("send", "between turns", None)]:
+    raise SystemExit("messages sent to a busy agent reached it as " + repr(calls))
 board.end("rocket-pr-34")
 print("ok")'
 
