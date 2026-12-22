@@ -366,6 +366,20 @@ class Controller:
                         self.save()
 
 
+def start_ticks(pid: int) -> str | None:
+    """Returns when a Linux process started, in clock ticks since boot, or None without `/proc`.
+
+    The start time `ps` prints there moves whenever the wall clock is set.
+    """
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text("utf-8", errors="replace")
+    except OSError:
+        return None
+    # The command name before the last parenthesis can hold spaces and parentheses itself.
+    fields = stat.rpartition(")")[2].split()
+    return fields[19] if len(fields) > 19 else None
+
+
 def process_tree() -> dict[int, dict] | None:
     try:
         out = subprocess.run(
@@ -388,7 +402,7 @@ def process_tree() -> dict[int, dict] | None:
         rows[int(pid)] = {
             "pid": int(pid),
             "ppid": int(parent),
-            "start": start.strip(),
+            "start": start_ticks(int(pid)) or start.strip(),
             "stopped": "T" in flags,
             "dead": "Z" in flags,
         }

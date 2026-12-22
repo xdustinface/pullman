@@ -201,6 +201,12 @@ with patch.object(pause.backends, "current") as engine:
         ps.return_value.stdout += "30 1 T Mon Dec 21 13:00:00 2026\n"
         assert list(pause.process_tree()) == [30]
         assert ps.call_args.kwargs["env"]["TZ"] == "UTC0"
+        # On Linux the start is field 22 of the process's `stat` file, after a name in parentheses.
+        stat = "30 (a) b (c d) T 1 " + " ".join(str(n) for n in range(5,25))
+        with patch.object(pause.Path, "read_text", return_value=stat):
+            assert pause.process_tree()[30]["start"] == "22"
+        with patch.object(pause.Path, "read_text", side_effect=ProcessLookupError):
+            assert pause.process_tree()[30]["start"] == "Mon Dec 21 13:00:00 2026"
     with patch.object(pause.subprocess, "run", side_effect=OSError):
         pending = []
         recovery.terminals(pending,resume=True)
