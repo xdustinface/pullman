@@ -17,6 +17,15 @@ use crate::{WINDOW, add_page, build_window, fatal, with_app_key};
 /// The label of a repo's own window is this followed by the repo's name.
 const REPO_WINDOW: &str = "repo-";
 
+/// How long a new page may take to draw its board.
+const BOARD_WAIT: Duration = Duration::from_secs(5);
+
+/// How long the page may take to answer one check of whether its board is drawn.
+const BOARD_CALL: Duration = Duration::from_millis(100);
+
+/// The pause between two of those checks.
+const BOARD_POLL: Duration = Duration::from_millis(40);
+
 /// How long a discarded main window may take to go.
 const DESTROY_WAIT: Duration = Duration::from_secs(2);
 
@@ -140,7 +149,7 @@ fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
     // null before the document arrives, false while its own launch screen is up.
     const READY: &str = "document.getElementById('boot') && (typeof repoPageReady === 'function'
         ? repoPageReady() : document.getElementById('boot').hidden)";
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + BOARD_WAIT;
     let mut loaded = false;
     while Instant::now() < until {
         if !page.state::<Pages>().current(selection) {
@@ -152,16 +161,14 @@ fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
         })
         .map_err(|e| e.to_string())?;
         match rx
-            .recv_timeout(
-                Duration::from_millis(100).min(until.saturating_duration_since(Instant::now())),
-            )
+            .recv_timeout(BOARD_CALL.min(until.saturating_duration_since(Instant::now())))
             .as_deref()
         {
             Ok("true") => return Ok(()),
             Ok("false") => loaded = true,
             _ => (),
         }
-        std::thread::sleep(Duration::from_millis(40));
+        std::thread::sleep(BOARD_POLL);
     }
     if loaded {
         Ok(())
