@@ -181,6 +181,14 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   await later(5);
   check("a refused message goes after newer typing", el("agv-in").value === "new draft\n\nrefused again", el("agv-in").value);
   AGENT_VIEW.m.state = "idle";
+  agentSubmit("refused beside the skill list");
+  el("agv-in").value = "$re";
+  agentRenderSkills();
+  const offered = !el("agv-skills").hidden;
+  await later(5);
+  check("a refused message closes the skill list it lands under", offered && el("agv-skills").hidden
+    && el("agv-in").value === "$re\n\nrefused beside the skill list", [offered, el("agv-skills").hidden, el("agv-in").value]);
+  AGENT_VIEW.m.state = "idle";
   agentSubmit("refused while browsing");
   el("agv-in").value = "an older message";
   AGENT_VIEW.recall = { draft: "my draft", at: 0 };
