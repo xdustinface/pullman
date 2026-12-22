@@ -3,11 +3,12 @@
 //! showed loaded, hidden while another one shows, so switching back is instant.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock, mpsc};
+use std::time::{Duration, Instant};
 
 use pullman_host::{APP_PARAM, Claim, Closer, TOKEN_PARAM, claim};
 use tauri::ipc::CapabilityBuilder;
-use tauri::{AppHandle, Manager, Url, Webview, Window};
+use tauri::{AppHandle, Manager, Url, Webview, Window, WindowEvent};
 
 #[cfg(target_os = "macos")]
 use crate::macos;
@@ -15,6 +16,9 @@ use crate::{WINDOW, add_page, build_window, fatal, with_app_key};
 
 /// The label of a repo's own window is this followed by the repo's name.
 const REPO_WINDOW: &str = "repo-";
+
+/// How long a discarded main window may take to go.
+const DESTROY_WAIT: Duration = Duration::from_secs(2);
 
 /// The commands the host's pages may call, as `build.rs` declares them.
 const COMMANDS: [&str; 4] = [
@@ -133,9 +137,6 @@ pub(crate) fn pop_out(
 /// board can still signal its first render by hiding the launch screen. Bound the
 /// wait so an error page or a slow board can show its own message and controls.
 fn wait_for_board(page: Webview, selection: usize) -> Result<(), String> {
-    use std::sync::mpsc;
-    use std::time::{Duration, Instant};
-
     // null before the document arrives, false while its own launch screen is up.
     const READY: &str = "document.getElementById('boot') && (typeof repoPageReady === 'function'
         ? repoPageReady() : document.getElementById('boot').hidden)";
@@ -329,7 +330,7 @@ pub(crate) async fn show_repo(
                 .map_err(|e| e.to_string())
                 .and_then(|result| result);
         if let Err(err) = result {
-            discard(&page);
+            discard(&page).await;
             return if state.current(selection) {
                 Err(err)
             } else {
@@ -353,16 +354,27 @@ pub(crate) async fn show_repo(
         Err(e) => Err(e.to_string()),
     };
     if fresh && !matches!(result, Ok(true)) {
-        discard(&page);
+        discard(&page).await;
     }
     result.map(|_| ())
 }
 
-fn discard(page: &Webview) {
-    if page.label() == WINDOW {
-        let _ = page.window().destroy();
-    } else {
+/// Drops a page that was never shown. `destroy` only queues the removal of a window, so
+/// this waits for it. Otherwise the next pick could load into the dying window.
+async fn discard(page: &Webview) {
+    if page.label() != WINDOW {
         let _ = page.close();
+        return;
+    }
+    let window = page.window();
+    let (tx, rx) = mpsc::channel();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            let _ = tx.send(());
+        }
+    });
+    if window.destroy().is_ok() {
+        let _ = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(DESTROY_WAIT)).await;
     }
 }
 
