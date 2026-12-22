@@ -297,9 +297,10 @@ agentEvents = list => { draws++; drawEvents(list); };
   AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "codex" };
   mountAgentSession("rocket-pr-7");
   pauseSessionStream();
-  check("a page hidden while a history loads does not keep the view covered", !pane.classList.contains("loading") && !AGENT_HOLD, pane.className);
+  check("a page hidden while a history loads keeps it held", pane.classList.contains("loading") && AGENT_HOLD && !AGENT_STREAM, pane.className);
   resumeSessionStream();
   streams[streams.length - 1].listeners.ready();
+  check("and uncovers the view once the resumed stream is ready", !pane.classList.contains("loading") && !AGENT_HOLD, pane.className);
   AUTO_READY = true;
   poll = pollReal;
   refreshWorkflow = workflowReal;
@@ -398,22 +399,36 @@ agentEvents = list => { draws++; drawEvents(list); };
   check("Antigravity's composer keeps its text while the history is held", !posts.length && box.value === "Wait for me", [posts, box.value]);
   AGENT_VIEW.agent = "claude";
   box.value = "";
-  // The page is hidden and shown again before the history has all arrived.
-  pauseSessionStream();
-  resumeSessionStream();
-  const rest = streams[streams.length - 1];
-  draws = 0;
-  deliver(rest, slowEvent("turn.end", { turn: "t8", status: "completed" }));
-  await later(5);
-  check("a history cut off halfway is held again until the rest is in", rest !== slow && draws === 0
-    && rest.url === `/api/agent?session=rocket-pr-8&after=${SEQ - 1}` && pane.classList.contains("loading"), [rest.url, draws, pane.className]);
+  // The history is cut off inside an old turn that waits on an approval, first by a hidden page
+  // and then by a stream the browser gives up on.
+  deliver(slow, slowEvent("state", { state: "working" }),
+    slowEvent("approval.request", { request: "r8", kind: "command", turn: "t8", item: "c8", title: "make test", choices: ["accept", "decline"] }));
+  let rest = slow;
+  for (const [how, cut] of [
+    ["a hidden page", async () => { pauseSessionStream(); resumeSessionStream(); }],
+    ["a closed stream", async () => { rest.readyState = 2; rest.onerror(); await later(AGENT_RETRY_MS + 100); }],
+  ]) {
+    await cut();
+    const next = streams[streams.length - 1];
+    check(`a history cut off by ${how} stays held, and the stream resumes after its last event`, next !== rest && draws === 0
+      && !AGENT_VIEW.events.length && el("agv-bar").hidden && pane.classList.contains("loading")
+      && next.url === `/api/agent?session=rocket-pr-8&after=${SEQ}`, [next.url, draws, el("agv-bar").hidden, pane.className]);
+    posts.length = 0;
+    agentSubmit("Still there?");
+    check(`a message sent after ${how} cut it off is a send`, posts.length === 1 && posts[0][1].command === "send", posts);
+    rest = next;
+    deliver(rest, slowEvent("message.delta", { turn: "t8", item: "m8", text: "On it. " }));
+    await later(5);
+  }
+  deliver(rest, slowEvent("approval.resolved", { request: "r8", decision: "accept" }),
+    slowEvent("turn.end", { turn: "t8", status: "completed" }), slowEvent("state", { state: "idle" }));
   tx.scrollTop = 0;
   rest.listeners.ready();
-  check("and is drawn once, at its end", draws === 1 && AGENT_VIEW.events.length === 4
+  check("and is drawn once, at its end", draws === 1 && AGENT_VIEW.events.length === 10
     && !pane.classList.contains("loading") && tx.scrollTop === tx.scrollHeight, [draws, AGENT_VIEW.events.length, pane.className, tx.scrollTop]);
   deliver(rest, slowEvent("state", { state: "working" }));
   await later(5);
-  check("then the view follows the stream", draws === 2 && AGENT_VIEW.events.length === 5, [draws, AGENT_VIEW.events.length]);
+  check("then the view follows the stream", draws === 2 && AGENT_VIEW.events.length === 11, [draws, AGENT_VIEW.events.length]);
   // The history is in while another tab is shown, so its transcript has no height.
   closeTerminal();
   mountAgentSession("rocket-pr-8");

@@ -1547,7 +1547,7 @@ function mountAgentView(host, opts) {
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
-    rest: opts.rest || null, partial: false, unshown: false,
+    rest: opts.rest || null, unshown: false,
   };
   AGENT_VIEW.inForce = { model: AGENT_VIEW.model, effort: AGENT_VIEW.effort, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
@@ -2089,25 +2089,24 @@ function agentModels(agent, model) {
 
 /* Follows the view's session from the last event it holds, once it runs. The browser reconnects a
    dropped stream by itself and resumes after the last id it got. A stream it gave up
-   on is opened again. */
+   on is opened again. A history cut off before `ready` stays held in the inbox, since half of
+   one would read as the session's current state. */
 function agentFollow(v) {
   if (FIXTURE || !v || v.rest || streamsPaused()) return;
-  agentDrain();
+  if (!AGENT_HOLD) agentDrain();
   if (AGENT_STREAM) AGENT_STREAM.close();
-  const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
+  const { seq: last } = AGENT_INBOX.at(-1) || v.events.at(-1) || { seq: 0 };
   const stream = new EventSource(`${API}agent?session=${encodeURIComponent(v.session)}&after=${last}`);
   AGENT_STREAM = stream;
   // A view without its whole history keeps its transcript hidden until the board's `ready` ends
   // the history, so the history is drawn once instead of scrolling past as it arrives. A long
   // one takes the board many seconds to send, so no timer ends the wait.
-  if (!v.events.length || v.partial) {
-    v.partial = true;
+  if (!v.events.length) {
     v.host.classList.add("loading");
     AGENT_HOLD = true;
   }
   stream.addEventListener("ready", () => {
     if (AGENT_STREAM !== stream) return;
-    v.partial = false;
     agentRelease();
   });
   stream.onmessage = ev => {
