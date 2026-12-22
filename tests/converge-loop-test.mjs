@@ -220,10 +220,11 @@ console.log('\n3. The judge folds a duplicate, so the fixer gets one work item a
 
 console.log('\n3b. A group of duplicates survives when any member is upheld')
 {
-  for (const [name, root, copy, want] of [
+  for (const [name, root, copy, want, category = 'correctness'] of [
     ['a refuted root', { refuted: true }, {}, /^1\. \[warning.*the copy/m],
     ['a root graded below the bar', { severity: 'suggestion' }, {}, /^1\. \[warning.*the root/m],
     ['a copy graded higher', {}, { severity: 'critical' }, /^1\. \[critical.*the root/m],
+    ['a root about a commit message', {}, {}, /^1\. \[warning.*the copy/m, 'commit'],
     ['a fully refuted group', { refuted: true }, { refuted: true }, null],
   ]) {
     let fixPrompt = null
@@ -231,7 +232,7 @@ console.log('\n3b. A group of duplicates survives when any member is upheld')
       args: BASE_ARGS,
       answer: (label, prompt) => {
         if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
-        if (fixPrompt === null && label === 'scan:all:opus') return { findings: [finding({ title: 'the root', severity: 'warning' })] }
+        if (fixPrompt === null && label === 'scan:all:opus') return { findings: [finding({ title: 'the root', severity: 'warning', category })] }
         if (fixPrompt === null && label === 'scan:all:sonnet') return { findings: [finding({ title: 'the copy', severity: 'warning' })] }
         if (label === 'judge')
           return {

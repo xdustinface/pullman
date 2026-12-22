@@ -103,14 +103,15 @@ many = ("scan:all:opus", found(finding("One"), finding("Same as one", file="b.rs
 e = run(many, ("judge", ruled({}, {"duplicateOf": 1}, {"severity": "nitpick"})), ("fix:review:1", None))
 same("folded", states(e), {"One": "fixing", "Small": "later"})
 same("the same id after the fold", ids(e)["Small"], ids(run(many, ("judge", None)))["Small"])
-pair = ("scan:all:opus", found(finding("One"))), ("scan:all:sonnet", found(finding("Copy", file="b.rs")))
-for first, second, want in (
-    ({"refuted": True}, {}, ("Copy", "fixing", "warning")),
-    ({"severity": "suggestion"}, {}, ("One", "fixing", "warning")),
-    ({}, {"severity": "critical"}, ("One", "fixing", "critical")),
-    ({}, {"refuted": True, "severity": "critical"}, ("One", "fixing", "warning")),
-    ({"refuted": True}, {"refuted": True}, ("One", "rejected", "warning")),
+for category, first, second, want in (
+    ("correctness", {"refuted": True}, {}, ("Copy", "fixing", "warning")),
+    ("correctness", {"severity": "suggestion"}, {}, ("One", "fixing", "warning")),
+    ("correctness", {}, {"severity": "critical"}, ("One", "fixing", "critical")),
+    ("correctness", {}, {"refuted": True, "severity": "critical"}, ("One", "fixing", "warning")),
+    ("correctness", {"refuted": True}, {"refuted": True}, ("One", "rejected", "warning")),
+    ("commit", {}, {}, ("Copy", "fixing", "warning")),
 ):
+    pair = ("scan:all:opus", found(finding("One", category=category))), ("scan:all:sonnet", found(finding("Copy", file="b.rs")))
     e = run(*pair, ("judge", ruled(first, {"duplicateOf": 1, **second})), ("fix:review:1", None))
     same("a split fold", [(f["title"], f["state"], f["severity"], f["by"]) for f in e["findings"]], [(*want, ["Opus 5.5", "Sonnet"])])
 e = run(("scan:correctness:opus", found(finding("One"))), ("scan:security", found(finding("Two", file="b.rs"))),

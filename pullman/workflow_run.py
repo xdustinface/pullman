@@ -516,7 +516,8 @@ class Converge:
         judge gets them all, and `verify:<area>` those of that area's reviewers.
 
         Of a finding and its duplicates, the first upheld one stays, with the highest grade among
-        the upheld. All of them have to be refuted for the finding to be.
+        the upheld. One that is not about a commit message goes first, since a `commit` finding
+        never blocks. All of them have to be refuted for the finding to be.
         """
         for judge in judges:
             area = judge["label"].removeprefix("verify:")
@@ -541,7 +542,10 @@ class Converge:
                     entry["finding"]["severity"] = verdict["severity"]
             for group in groups.values():
                 upheld = [entry for entry in group if not entry["refuted"]]
-                kept = (upheld or group)[0]
+                kept = next(
+                    (e for e in upheld if e["finding"].get("category") != "commit"),
+                    (upheld or group)[0],
+                )
                 if upheld:
                     grades = [entry["finding"]["severity"] for entry in upheld]
                     kept["finding"]["severity"] = min(grades, key=GRADES.index)

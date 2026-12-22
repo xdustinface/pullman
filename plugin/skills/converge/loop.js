@@ -2052,13 +2052,14 @@ const runJudged = async () => {
   })
 
   // One upheld member keeps the defect, even when the finding it points at was refuted. The fixer
-  // gets an upheld member's text, at the highest grade any upheld member has.
+  // gets an upheld member's text, at the highest grade any upheld member has. A member that is not
+  // about a commit message is preferred, because a `commit` finding never blocks.
   const moved = regrade(items, verdicts)
   const kept = []
   for (const group of groups.values()) {
     const upheld = group.filter((idx) => !killed.has(idx)).map((idx) => items[idx - 1])
     if (!upheld.length) continue
-    const f = upheld[0]
+    const f = upheld.find((u) => u.category !== 'commit') || upheld[0]
     f.severity = GRADES[Math.min(...upheld.map((u) => GRADES.indexOf(u.severity)))]
     f.foundBy = [...new Set(group.flatMap((idx) => items[idx - 1].foundBy || []))]
     if (isBlocker(f)) kept.push(f)
