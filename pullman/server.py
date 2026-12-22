@@ -544,6 +544,10 @@ PAUSE_READS = {
 }
 
 
+# These start no work, so a paused terminal can still be fitted to the window and copied from.
+PAUSE_WRITES = {"/api/pause", "/api/restart", "/api/term/resize", "/api/clipboard"}
+
+
 class BoardHandler(BaseHTTPRequestHandler):
     server_version = "pullman"
     # The page served at `/`.
@@ -740,7 +744,7 @@ class BoardHandler(BaseHTTPRequestHandler):
 
     @contextlib.contextmanager
     def _activity(self, route):
-        if not isinstance(self.server, BoardServer) or route in ("/api/pause", "/api/restart"):
+        if not isinstance(self.server, BoardServer) or route in PAUSE_WRITES:
             yield
             return
         with self.server.pause.activity() as admitted:

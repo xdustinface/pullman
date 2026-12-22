@@ -501,6 +501,10 @@ try:
         cold = call("workflow")
     assert cold["work_folded"] == {"card1":["3"]}, cold
     assert cold["work_attention"].keys() == {"card1"}, cold
+    # Neither starts work, and the terminal stays readable.
+    for route in ("term/resize","clipboard"):
+        with patch.dict(server.BoardHandler.POST_ROUTES, {"/api/"+route:stream}):
+            assert call(route,{}) == {"active":0}
     assert cold["work_choosing"] == {"card1":ask}, cold
     assert cold["work_lost"] == {"card2":"gone"}, cold
     assert json.loads(lost_path().read_text()).keys() == {lost,name}
