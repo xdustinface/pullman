@@ -281,6 +281,20 @@ for what, text in (("deeply nested", deeply_nested), ("long key", ".".join(["a"]
     if run(unparsed)[3:5] != granted("10", "main"):
         raise SystemExit(f"the {what} project config kept the folder from the session: {unparsed}")
 agents.tomllib.loads = loads
+# A list or a profile that the `command` picks would lose to the one on the line.
+for words, given in (
+    ("-c sandbox_workspace_write.writable_roots=[]", False),
+    ("--profile work", False),
+    ("-p work", False),
+    ("-c profile=work", False),
+    ("-m gpt-6-luna", True),
+    ("-c sandbox_workspace_write.network_access=true", True),
+):
+    actions.claude.adopt(ClaudeConfig(command=PRINT + " claude"), (), CodexConfig(command=PRINT + " codex " + words))
+    picked, _ = actions.claude._claude_command("10", "main", nested, True, model="codex")
+    if (granted("10", "main")[1] in run(picked)) != given:
+        raise SystemExit(f"a command with {words} got the wrong folders: {picked}")
+actions.claude.adopt(ClaudeConfig(command=PRINT + " claude"), (), CodexConfig(command=PRINT + " codex"))
 if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(account / "near")):
     raise SystemExit("the folders in the Codex config were dropped: " + repr(run(line)))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):

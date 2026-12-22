@@ -190,10 +190,14 @@ def codex_default_effort() -> object:
 def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
     """Returns the extra folders the Codex config in `home` lets its workspace sandbox write to.
 
-    Returns None when a project config for a session in `cwd` mentions `writable_roots`, when Codex
-    would use the system's list, or when the board refused to read a config that may hold one. A
-    project's config beats the one in `home`, which beats the system's.
+    Returns None when `command` selects a profile, which can hold a list of its own, or when
+    `command` or a project config for a session in `cwd` mentions `writable_roots`. Also None when
+    Codex would use the system's list, or when the board refused to read a config that may hold
+    one. A project's config beats the one in `home`, which beats the system's.
     """
+    words = shlex.split(command(CODEX))
+    if any("writable_roots" in word or _CODEX_PROFILE_RE.match(word) for word in words):
+        return None
     above = [cwd, *cwd.parents]
     # Codex reads project configs from the git root down to `cwd`, or only in `cwd` outside git.
     depth = next((n for n, path in enumerate(above) if (path / ".git").exists()), 0)
@@ -258,10 +262,12 @@ def codex_default_efforts() -> dict[str, object]:
     return _cached("codex_default_efforts", _read_codex_default_efforts)
 
 
-# A word of `command` that selects a profile or sets a level or a model. The value of a separate
-# `-c` or `--config` is a word of its own.
+# A word of `command` that selects a profile. The value of a separate `-c` or `--config` is a word
+# of its own.
+_CODEX_PROFILE_RE = re.compile(r"-p|--profile|(-c=?|--config=)?profile\s*=")
+# A word of `command` that selects a profile or sets a level or a model.
 _CODEX_PICK_RE = re.compile(
-    r"-p|--profile|-m|--model|(-c=?|--config=)?(profile|model|model_reasoning_effort)\s*="
+    _CODEX_PROFILE_RE.pattern + r"|-m|--model|(-c=?|--config=)?(model|model_reasoning_effort)\s*="
 )
 
 
