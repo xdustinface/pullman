@@ -62,6 +62,12 @@ build.write_bytes(b'build')
 (folder / 'private').symlink_to(root, target_is_directory=True)
 (folder / 'other.zip').symlink_to(path)
 (folder / '.hidden').touch()
+(folder / 'two\nlines.txt').touch()
+shot = folder / 'Screenshot 9.41.00\u202fAM.png'
+shot.touch()
+nested = folder / 'Team\u3000\U0001f469\u200d\U0001f4bb' / 'report.pdf'
+nested.parent.mkdir()
+nested.touch()
 (folder / 'Mac.app').mkdir()
 (folder / 'Mac.app' / 'Contents').touch()
 claude._brief('work', 'abcd')
@@ -71,7 +77,7 @@ pr_dir = folder.parent / 'rocket-pr-412-review'
 (pr_dir / 'notes.md').touch()
 server.BoardHandler._artifacts(h, {'work':['abcd', 'missing']})
 saved = {f['path']: f for f in h.body['files'] if 'folder' in f}
-assert set(saved) == {str(build), str(folder / 'Mac.app')}, saved
+assert set(saved) == {str(build), str(folder / 'Mac.app'), str(shot), str(nested)}, saved
 assert saved[str(build)]['size'] == 5
 server.BoardHandler._artifacts(h, {'pr':['412']})
 assert [f['path'] for f in h.body['files'] if 'folder' in f] == [str(pr_dir / 'notes.md')]

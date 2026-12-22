@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import stat
+import unicodedata
 from pathlib import Path
 
 from . import sessions, todos
@@ -77,7 +78,10 @@ def outputs(session: str) -> list[dict]:
                 if remaining <= 0:
                     break
                 remaining -= 1
-                if entry.name.startswith(".") or not entry.name.isprintable():
+                # `str.isprintable` would also reject the spaces and emoji joiners real names use.
+                if entry.name.startswith(".") or any(
+                    unicodedata.category(c) in ("Cc", "Cs") for c in entry.name
+                ):
                     continue
                 child = path / entry.name
                 with contextlib.suppress(OSError):
