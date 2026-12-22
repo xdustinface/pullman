@@ -17,6 +17,10 @@ from .common import ActionError
 _lock = threading.Lock()
 
 
+class OutsideWorktrees(ActionError):
+    """A merged PR's folder is gone and was never one the board may recreate."""
+
+
 def _under_worktrees(home: Path, path: Path) -> bool:
     """Only recreate a direct child of this checkout's worktree directory."""
     return (
@@ -145,7 +149,9 @@ def for_reply(
             if unmerged:
                 return path if tree and _on_pull(number, path, tree, pull) else None
             if not _under_worktrees(home, path):
-                raise ActionError(
+                # While GitHub does not answer, the PR may be open, and a retry can clear that.
+                refusal = OutsideWorktrees if state == "MERGED" else ActionError
+                raise refusal(
                     f"Cannot reopen #{number} at {path} outside this repo's worktrees. "
                     "Start a new session from its card",
                     409,

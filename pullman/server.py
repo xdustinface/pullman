@@ -1593,6 +1593,7 @@ in <code>{path}</code>.</p></main>
 
         Each session resumes its conversation. A kind that fails to reopen is
         reported, not fatal. A listed merged card shows again even when no session reopens.
+        An unlisted one gets a new main session when none of its folders can be recreated.
         """
         number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
@@ -1613,6 +1614,7 @@ in <code>{path}</code>.</p></main>
         tree = self._pull_worktree(board, number, str(entry.get("branch") or "").strip())
 
         opened, refused = [], []
+        permanent = True
         for kind in entry.get("kinds") or ["main"]:
             action = self._RESTORE_ACTIONS.get(kind)
             if action is None:
@@ -1630,6 +1632,7 @@ in <code>{path}</code>.</p></main>
                 opened.append(kind)
             except ActionError as err:
                 refused.append(f"{kind} ({err})")
+                permanent = permanent and isinstance(err, merged_worktrees.OutsideWorktrees)
         # Either something reopens or the entry is kept, so the undo is never spent
         # on a card that stays gone.
         if not opened:
@@ -1644,6 +1647,15 @@ in <code>{path}</code>.</p></main>
             elif board.listed_merged(number):
                 show_card(f". Its sessions did not reopen: {'; '.join(refused)}")
                 return
+            elif permanent:
+                # Only a session draws this card, and no retry brings the old ones back.
+                session_action(
+                    board.cfg.repo_root,
+                    {"pr": number, "action": "open", "new": True},
+                    cwd=tree,
+                    drivers=self.server.drivers,
+                )
+                opened.append("main (new conversation)")
             else:
                 raise ActionError(f"#{number} could not be put back: {'; '.join(refused)}", 409)
 

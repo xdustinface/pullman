@@ -1559,6 +1559,23 @@ server.BoardHandler._restore_pr(handler, {'pr': '600'})
 print('sibling', opened, workflow.merged_cards()[1], [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '600'],
     'Start a new session from its card' in replies[-1]['message'], sibling.exists())
 
+# Outside the merged list only a session draws the card, so a new main session opens.
+workflow.set_claude_id('603', 'converge', cid3)
+workflow.remember_dismissed('603', 'old merge beside the repo', ['converge'], '')
+opened.clear()
+server.session_action = lambda root, payload, cwd=None, **_: opened.append((payload['action'], payload.get('new')))
+def removed(): return [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '603']
+# Without an answer from GitHub a retry may still help, so the entry stays.
+answering = Board.github
+Board.github = types.SimpleNamespace(lookup=lambda n: None, view=lambda n: None)
+try:
+    server.BoardHandler._restore_pr(handler, {'pr': '603'})
+except actions.common.ActionError as exc:
+    print('unverified', opened, removed(), exc.status)
+Board.github = answering
+server.BoardHandler._restore_pr(handler, {'pr': '603'})
+print('unlisted sibling', opened, removed(), 'converge (Cannot reopen' in replies[-1]['message'], sibling.exists())
+
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
 cid2 = 'kept-cid'
@@ -1580,6 +1597,8 @@ expect "swept [(['converge'], 'fix/swept')]" "removing a merged card after its s
 expect "reopened ['reopen-converge']" "and putting it back reopens the swept sessions"
 expect "unlisted ['open'] []" "a merged pull request the merged list does not hold reopens its main session, so its card is drawn"
 expect "sibling [] [] [] True False" "a merged card whose sessions cannot reopen still comes back, and says why"
+expect "unverified [] ['603'] 409" "a folder outside the worktree directory keeps the removed entry while GitHub does not answer"
+expect "unlisted sibling [('open', True)] [] True False" "and an unlisted merged pull request gets a new main session, so its card is drawn"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 
