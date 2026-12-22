@@ -39,7 +39,6 @@ CLAUDE_OPTION = re.compile(rf"(?:{CARET} *)?\d+\. ")
 # It draws them while a turn runs too, so its status row above the input row is read as well:
 # the elapsed time and the key that interrupts the turn. The status line under the input row
 # also shows a spinner while a turn runs, even when a streaming reply hides that status row.
-CODEX_CARET = "›"
 CODEX_HINTS = ("? for shortcuts", "← for agents")
 CODEX_WORKING = re.compile(r"\((?:\d+h )?(?:\d+m )?\d+s • .+ to interrupt\)")
 CODEX_SPINNER = re.compile(r"· [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏](?: ·|\s*$)")
@@ -208,7 +207,8 @@ def _codex_reading(rows: list[str]) -> str | None:
     behind the same caret.
     """
     caret = max(
-        (i for i, row in enumerate(rows) if row.strip().startswith(CODEX_CARET)), default=None
+        (i for i, row in enumerate(rows) if row.strip().startswith(sessions.CODEX_PROMPT_CARET)),
+        default=None,
     )
     if caret is None:
         return None
