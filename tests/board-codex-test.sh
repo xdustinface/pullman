@@ -437,6 +437,9 @@ for agent in ("codex", "claude"):
     assert "worktree is gone" in why and "merge commit" not in why, why
     assert not old.exists()
     pull["state"] = "MERGED"
+    attached = SimpleNamespace(live=lambda: [], exists=lambda n: True, exited=lambda n: False)
+    with patch.object(server.backends, "current", lambda: attached):
+        assert started_in() is None and not old.exists(), "a running session needs no worktree"
     before = len(sent)
     with patch.object(board, "pull", return_value={"state": "CLOSED"}):
         send()
