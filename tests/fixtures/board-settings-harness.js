@@ -299,6 +299,8 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   check("Theme offers a card per palette, drawn in its own colours, apart from Mode",
     PALETTES.every(p => pane().includes(`class="swatch" role="radio" data-palette="${p.id}"`))
       && pane().includes('data-key="mode" data-value="system"'), null);
+  check("the live preview takes the page's colours, a custom accent included",
+    pane().includes('<aside class="samples">'), null);
   act("pick", { key: "mode", value: "system" });
   check("picking System paints at once, before the board answers",
     THEME_MODE === "system" && document.documentElement.getAttribute("data-theme") === "day", THEME_MODE);

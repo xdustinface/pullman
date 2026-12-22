@@ -103,7 +103,7 @@ function appearancePane() {
     <div class="studio-head"><h2>Text size</h2><button class="linkbtn" data-sizes-reset>Reset sizes</button></div>
     <div class="rows">${sizes}</div><h2>Fonts</h2><div class="rows">${fonts}</div>
     <h2>Custom accent</h2><div class="rows">${accents}</div></div>
-    <aside class="samples" data-palette="${theme}"><small>Live preview</small>
+    <aside class="samples"><small>Live preview</small>
       <div><strong>#428 · Ready to merge</strong><h3>Save filters across restarts</h3>
         ${issueLabel({name:"feature"})} ${issueLabel({name:"web"})}<code>feat/saved-filters</code></div>
       <div class="sample-reading"><small>Chat</small><p>Where do we save the filters?</p>The Issues tab keeps your sort and grouping in this browser.</div>
