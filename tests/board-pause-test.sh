@@ -528,6 +528,8 @@ try:
     assert restart.BUILDS_ENV not in os.environ
     assert {b["pid"] for b in common.running_builds()} == {app,gate["pid"]}
     assert workflow._gate_state(gate) == "running"
+    # The signalled gate still cleans up, so no second one may start beside it.
+    assert common.stop_builds() and workflow._gate_state(gate) == "running"
     for _ in range(100):
         if not common.stop_builds():
             break

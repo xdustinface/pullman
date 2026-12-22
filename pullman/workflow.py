@@ -420,7 +420,8 @@ def _gate_state(gate: dict) -> str:
     try:
         code = Path(exit_file).read_text("utf-8").strip()
         if code == "stopped":
-            return "stopped"
+            # Written with the signal, while the command can still be cleaning up.
+            return "running" if _pid_alive(int(gate.get("pid") or 0)) else "stopped"
         if code == "0":
             return "passed"
         if gate.get("blocked_exit") is not None and code == str(gate["blocked_exit"]):
