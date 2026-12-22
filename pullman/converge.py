@@ -386,7 +386,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         if self.saved:
             # A blocked gate is retried on resume, never replayed as another failure.
             if result and result["stop"] == "gate-blocked":
-                self.current = self.current[:-1]
+                while self.current and self.current[-1]["label"].startswith("gate:"):
+                    self.current.pop()
             self.saved.update(
                 elapsed=self.flow.earlier + self.flow.ended - self.flow.started,
                 args=args,
@@ -442,7 +443,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         if not cached or cached["key"] != key or "answer" not in cached:
             self.cache = []
             cached = None
-        entry = {"key": key}
+        entry = {"key": key, "label": msg["label"]}
         self.current.append(entry)
         role = {
             "label": msg["label"],

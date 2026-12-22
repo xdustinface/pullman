@@ -117,9 +117,10 @@ def exercise(provider, gate):
         ["Gate"] if gate.get("environment") else []
     )
     if gate.get("environment"):
-        answers.append({"passed": True, "summary": "recovered"})
+        # The resumed gate may be blocked once more before it passes.
+        answers.extend([gate, {"passed": True, "summary": "recovered"}])
         host.run(host.saved["args"], "resume")
-        assert host.flow.outcome == "ready" and not answers and len(workers) == 8
+        assert host.flow.outcome == "ready" and not answers and len(workers) == 9
     return last
 
 
