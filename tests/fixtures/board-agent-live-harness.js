@@ -379,20 +379,34 @@ agentEvents = list => { draws++; drawEvents(list); };
     [box.value, localStorage.getItem("board.agentdrafts")]);
   closeTerminal();
 
-  // --- a board that never says its history is all sent ---------------------------------
+  // --- a history that takes the board long to send -------------------------------------
   AUTO_READY = false;
   mountAgentSession("rocket-pr-8");
-  const silent = streams[streams.length - 1];
+  const slow = streams[streams.length - 1];
+  const slowEvent = (type, fields) => E(type, { session: "rocket-pr-8", ...fields });
   draws = 0;
-  deliver(silent, E("state", { session: "rocket-pr-8", state: "idle" }), E("turn.start", { session: "rocket-pr-8", turn: "t8" }));
+  deliver(slow, slowEvent("state", { state: "idle" }), slowEvent("turn.start", { turn: "t8" }));
+  await later(TERM_OPEN_CAP_MS + 200);
+  deliver(slow, slowEvent("message", { turn: "t8", item: "u8", role: "user", text: "Go on" }));
   await later(5);
-  check("without the board's ready the history waits", draws === 0 && pane.classList.contains("loading"), [draws, pane.className]);
-  await later(TERM_OPEN_CAP_MS);
-  check("and is drawn once at the cap, its transcript shown", draws === 1 && AGENT_VIEW.events.length === 2
-    && !pane.classList.contains("loading"), [draws, AGENT_VIEW.events.length, pane.className]);
-  deliver(silent, E("state", { session: "rocket-pr-8", state: "working" }));
+  check("a history still arriving after seconds stays held, its transcript hidden",
+    draws === 0 && pane.classList.contains("loading"), [draws, pane.className]);
+  // The page is hidden and shown again before the history has all arrived.
+  pauseSessionStream();
+  resumeSessionStream();
+  const rest = streams[streams.length - 1];
+  draws = 0;
+  deliver(rest, slowEvent("turn.end", { turn: "t8", status: "completed" }));
   await later(5);
-  check("after the cap the view keeps following the stream", draws === 2 && AGENT_VIEW.events.length === 3, [draws, AGENT_VIEW.events.length]);
+  check("a history cut off halfway is held again until the rest is in", rest !== slow && draws === 0
+    && rest.url === `/api/agent?session=rocket-pr-8&after=${SEQ - 1}` && pane.classList.contains("loading"), [rest.url, draws, pane.className]);
+  tx.scrollTop = 0;
+  rest.listeners.ready();
+  check("and is drawn once, at its end", draws === 1 && AGENT_VIEW.events.length === 4
+    && !pane.classList.contains("loading") && tx.scrollTop === tx.scrollHeight, [draws, AGENT_VIEW.events.length, pane.className, tx.scrollTop]);
+  deliver(rest, slowEvent("state", { state: "working" }));
+  await later(5);
+  check("then the view follows the stream", draws === 2 && AGENT_VIEW.events.length === 5, [draws, AGENT_VIEW.events.length]);
   mountAgentSession("rocket-pr-8");
   closeTerminal();
   check("closing a view whose history is held drops the hold", !AGENT_HOLD && !pane.classList.contains("loading"), [AGENT_HOLD, pane.className]);

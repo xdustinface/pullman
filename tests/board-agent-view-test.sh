@@ -19,6 +19,8 @@ grep -qF '<script src="js/agent.js"></script>' "$PAGE_SRC" ||
   fail "the top bar does not offer the other view once, beside the GitHub link"
 grep -qF '.pvterm.moving > :not(.pvmove) { visibility: hidden; }' "$PAGE_SRC" ||
   fail "the old view still shows and takes the caret under the loader of a move"
+grep -qE '^\.agwait \{ display: none; \}' "$PAGE_SRC" && grep -qE '\.pvterm\.loading \.agwait \{[^}]*display: grid' "$PAGE_SRC" ||
+  fail "a history still on its way shows no loader, or the loader outlives it"
 grep -qF 'switchView(viewSwitch.dataset.session, viewSwitch.dataset.view)' "$PAGE_SRC" ||
   fail "pressing the top bar's view button moves nothing"
 

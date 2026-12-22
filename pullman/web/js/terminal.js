@@ -548,7 +548,7 @@ function streamsPaused() {
    sight holds no connection to the board. */
 function pauseSessionStream() {
   if (TERM_STREAM) { TERM_STREAM.close(); TERM_STREAM = null; }
-  // A reopened stream holds back only an empty view's history, so a partly sent one is shown.
+  // The view keeps what a partly sent history holds, and hides it again until the rest is in.
   agentRelease();
   agentDrain();
   agentUnfollow();
