@@ -646,6 +646,10 @@ try:
         cold = call("workflow")
         assert cold["agent_sessions"][name]["view"] == "agent"
         assert cold["pr_sessions"]["2"] == ["main"]
+        # A failed read of the terminals is an error, never an answer without their sessions.
+        with patch("pullman.workflow_poll.backends") as engine:
+            engine.current.return_value.live.side_effect = sessions.SessionError("no answer")
+            call("workflow",code=409)
     # The snapshot a paused restart keeps can predate the rejoin of its sessions.
     from pullman import snapshot
     card_session = sessions.Session(name=sessions.session_name("card9","work"),pr="card9",kind="work",touched=0)

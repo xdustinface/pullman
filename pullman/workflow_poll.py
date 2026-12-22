@@ -247,11 +247,7 @@ def paused(server) -> dict:
     joining = [s for s in joining if s.name not in names]
     agents = {s.name: {"view": "agent"} for s in joining}
     agents.update({s.name: server.drivers.describe(s.name) for s in driven})
-    try:
-        terminals = backends.current().live()
-    except sessions.SessionError:
-        terminals = []
-    live = sessions.not_driven(terminals, driven + joining) + driven + joining
+    live = sessions.not_driven(backends.current().live(), driven + joining) + driven + joining
     kinds = pr_sessions(live)
     snap = {**(server.last_state or {}), "todos": server.board.work_cards()}
     by_pr = {str(p["number"]): p for p in snap.get("pulls") or []}
