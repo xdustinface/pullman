@@ -87,6 +87,7 @@ $("#close").addEventListener("click", () => {
 $("#open").addEventListener("click", () => {
   clearInterval(clock);
   $("#shot").setAttribute("name", "answer");
+  $("#shot").setAttribute("aria-label", "The same session, now with its answer");
   desk.classList.remove("closed");
   $("#close").focus({ preventScroll: true });
 });
