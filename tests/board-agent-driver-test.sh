@@ -476,6 +476,18 @@ for transport, end, want in (("stdio", "stop", [("t", "interrupted")]), ("stdio"
     ends = [(e["turn"], e["status"]) for e in of(driver, "turn.end")]
     if ends != want or driver.turn:
         raise SystemExit(end + " over " + transport + " left " + repr((ends, driver.turn)))
+# The daemon still lets go of a conversation whose interrupt it refused.
+driver = CodexDriver("rocket-end-refused", **argvs("turn"))
+driver.open(WORK)
+asked = []
+def refusing(method, *args, **kwargs):
+    asked.append(method)
+    if method == "turn/interrupt": raise AgentError("refused")
+    return {"data": []}
+driver.turn, driver._request = "t", refusing
+driver.stop(hand_over=True)
+if asked != ["turn/interrupt", "thread/unsubscribe", "thread/loaded/list"]:
+    raise SystemExit("a refused interrupt cut the hand-over short: " + repr(asked))
 print("ok")'
 
 probe "an answer Codex or Claude did not take in time can be given again, and one to a lost agent is resolved" '
