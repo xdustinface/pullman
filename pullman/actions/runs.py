@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .. import platforms
 from ..config import DEVICE_ID_RE, AppRunConfig, AppRunLane
-from .common import ActionError, ActionResult, _detach, pr_number
+from .common import ActionError, ActionResult, _detach, pr_number, record_run_stopped
 
 # A ready row in `adb devices -l`. The serial can contain a space, as in
 # `adb-<serial>-<suffix> (2)._adb-tls-connect._tcp`, so it is matched up to the state.
@@ -388,7 +388,8 @@ def start_run(cfg: AppRunConfig, repo_root: Path, payload: dict) -> ActionResult
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
                     env=env,
-                )
+                ),
+                run_status=run_dir / f"run-{lane.id}",
             )
     except OSError as exc:
         raise ActionError(f"the runner could not be started: {exc}", 409) from exc
@@ -455,16 +456,8 @@ def stop_run(run_dir: Path, platforms: tuple, payload: dict) -> ActionResult:
     except OSError as exc:
         raise ActionError(f"the run could not be stopped: {exc}", 409) from exc
 
-    # Recorded here because Bash defers the runner's trap until its child
-    # returns, so the runner may never record it.
-    try:
-        lines = status.read_text("utf-8", errors="replace").split("\n")
-        while len(lines) < 10:
-            lines.append("")
-        lines[8], lines[9] = "stopped", "stopped from the board"
-        status.write_text("\n".join(lines[:10]) + "\n", encoding="utf-8")
-    except OSError:
-        # The next poll reports the run as abandoned, which is accurate.
-        pass
+    # When it cannot be written, the next poll reports the run as abandoned, which is accurate.
+    with contextlib.suppress(OSError):
+        record_run_stopped(status)
 
     return ActionResult(ok=True, exit_code=0, message=f"stopped the {lane} run", command=[])

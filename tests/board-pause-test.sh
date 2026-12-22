@@ -55,12 +55,21 @@ with patch.object(pause.titles.haiku, "installed", return_value=True), \
     assert worker.return_value.start.call_count == 2
 
 from pullman.actions import common
-first, second = Mock(pid=50), Mock(pid=51)
-first.poll.return_value = second.poll.return_value = None
-with patch.object(common, "_detached", {first:state.default_dir("absent")/"gate.exit",second:None}), \
-     patch.object(common.os, "killpg") as stop:
+runs = state.default_dir("runs")
+runs.mkdir(parents=True)
+# The status file of each app run: its pid, its phase, and the phase after the stop.
+files = {52:(52,"running","stopped"), 53:(53,"building","stopped"), 54:(9,"running","running"), 55:(55,"failed","failed")}
+for pid, (owner, phase, _) in files.items():
+    (runs/f"run-{pid}").write_text("\n".join([str(owner),*[""]*7,phase,"step"])+"\n")
+tracked = {50:common.Build(gate_exit=state.default_dir("absent")/"gate.exit"), 51:common.Build(),
+           **{pid:common.Build(run_status=runs/f"run-{pid}") for pid in (56,*files)}}
+builds = {Mock(pid=pid,poll=Mock(return_value=None)):build for pid, build in tracked.items()}
+with patch.object(common, "_detached", builds), patch.object(common.os, "killpg") as stop:
     assert common.stop_builds()
-    assert [c.args[0] for c in stop.call_args_list] == [50,51]
+    assert [c.args[0] for c in stop.call_args_list] == list(tracked)
+for pid, (owner, _, phase) in files.items():
+    lines = (runs/f"run-{pid}").read_text().splitlines()
+    assert (lines[0],lines[8]) == (str(owner),phase), (pid,lines)
 
 child = CodexDriver.__new__(CodexDriver)
 child._meta_lock = threading.Lock()
@@ -389,7 +398,9 @@ root = state.default_dir("restarted")
 state.adopt(root)
 if len(sys.argv) == 1:
     app = subprocess.Popen(["sleep","30"],start_new_session=True)
-    common._detach(app)
+    status = root / "run-app"
+    status.write_text("\n".join([str(app.pid),*[""]*7,"running","step"])+"\n")
+    common._detach(app,run_status=status)
     start_gate({"pr":8}, root, config.GateConfig(run="sleep 30"))
     other = subprocess.Popen(["sleep","30"],start_new_session=True)
     os.execve(sys.executable, [sys.executable,__file__,str(app.pid),str(other.pid)], restart.environment("token"))
@@ -398,7 +409,7 @@ app, other = map(int, sys.argv[1:])
 gate = workflow._load("8")["gate"]
 try:
     assert restart.BUILDS_ENV not in os.environ
-    assert {pid for pid, _ in common.running_builds()} == {app,gate["pid"]}
+    assert {b["pid"] for b in common.running_builds()} == {app,gate["pid"]}
     assert workflow._gate_state(gate) == "running"
     for _ in range(100):
         if not common.stop_builds():
@@ -407,6 +418,7 @@ try:
     else:
         raise AssertionError("the builds still run")
     assert workflow._gate_state(gate) == "stopped"
+    assert (root / "run-app").read_text().splitlines()[8] == "stopped"
     for pid in (app,gate["pid"]):
         try:
             os.kill(pid,0)

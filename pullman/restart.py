@@ -224,7 +224,7 @@ def adopt() -> None:
     adopt_builds(builds)
     os.environ.pop(sessions.SESSION_ENV, None)
     # A build is reaped where it is tracked. A second waiter would take its exit.
-    for pid in pids - {pid for pid, _ in builds}:
+    for pid in pids - {build["pid"] for build in builds}:
         threading.Thread(target=_reap, args=(pid,), daemon=True).start()
 
 

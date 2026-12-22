@@ -11,19 +11,34 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..providers.appruns import FIELDS, TERMINAL
+
 # Detached children must be reaped, or a zombie keeps answering `kill(pid, 0)`
 # and reads as running for ever. Each is polled by pid, because a `waitpid(-1)`
 # would steal exit statuses from the board's `subprocess.run` calls.
-_detached: dict[subprocess.Popen | Adopted, Path | None] = {}
+_detached: dict[subprocess.Popen | Adopted, Build] = {}
 
 
 _detached_lock = threading.Lock()
 
 
-def _detach(proc: subprocess.Popen | Adopted, *, gate_exit: Path | None = None) -> None:
+@dataclass
+class Build:
+    """The file a detached build records its result in: a gate's exit file or a run's status."""
+
+    gate_exit: Path | None = None
+    run_status: Path | None = None
+
+
+def _detach(
+    proc: subprocess.Popen | Adopted,
+    *,
+    gate_exit: Path | None = None,
+    run_status: Path | None = None,
+) -> None:
     reap_detached()
     with _detached_lock:
-        _detached[proc] = gate_exit
+        _detached[proc] = Build(gate_exit, run_status)
 
 
 class Adopted:
@@ -41,34 +56,63 @@ class Adopted:
         return os.waitstatus_to_exitcode(status) if pid else None
 
 
-def running_builds() -> list[tuple[int, str | None]]:
-    """Returns the pid and the exit file of each build that runs, for `adopt_builds`."""
+def running_builds() -> list[dict]:
+    """Returns the pid and the `Build` fields of each build that runs, for `adopt_builds`."""
     reap_detached()
     with _detached_lock:
-        return [(proc.pid, str(path) if path else None) for proc, path in _detached.items()]
+        return [
+            {
+                "pid": proc.pid,
+                "gate_exit": str(build.gate_exit) if build.gate_exit else None,
+                "run_status": str(build.run_status) if build.run_status else None,
+            }
+            for proc, build in _detached.items()
+        ]
 
 
-def adopt_builds(builds: list[tuple[int, str | None]]) -> None:
+def adopt_builds(builds: list[dict]) -> None:
     """Tracks again the `running_builds` of the board before its restart."""
-    for pid, gate_exit in builds:
-        _detach(Adopted(pid), gate_exit=Path(gate_exit) if gate_exit else None)
+    for build in builds:
+        gate_exit, run_status = build["gate_exit"], build["run_status"]
+        _detach(
+            Adopted(build["pid"]),
+            gate_exit=Path(gate_exit) if gate_exit else None,
+            run_status=Path(run_status) if run_status else None,
+        )
+
+
+def record_run_stopped(status: Path, owner: int | None = None) -> None:
+    """Records a stop in an app run's status file, since Bash can defer the runner's own trap.
+
+    With `owner`, leaves the file alone when another run wrote it or the run already ended.
+    """
+    lines = status.read_text("utf-8", errors="replace").split("\n")
+    lines += [""] * (len(FIELDS) - len(lines))
+    pid, phase, step = (FIELDS.index(name) for name in ("pid", "phase", "step"))
+    if owner is not None and (lines[pid].strip() != str(owner) or lines[phase] in TERMINAL):
+        return
+    lines[phase], lines[step] = "stopped", "stopped from the board"
+    status.write_text("\n".join(lines[: len(FIELDS)]) + "\n", encoding="utf-8")
 
 
 def stop_builds() -> bool:
     """Request termination of the app runners and gates this board launched in new sessions."""
     reap_detached()
     with _detached_lock:
-        for proc, gate_exit in _detached.items():
+        for proc, build in _detached.items():
             try:
                 os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 continue
             # The shell can die before even installing a signal handler. Preserve a
             # real result if the gate finished just as the pause arrived.
-            if gate_exit is not None:
-                # A missing or unwritable workflow directory must not spare later builds.
-                with contextlib.suppress(OSError), gate_exit.open("x") as out:
+            # A missing or unwritable directory must not spare later builds.
+            if build.gate_exit is not None:
+                with contextlib.suppress(OSError), build.gate_exit.open("x") as out:
                     out.write("stopped\n")
+            if build.run_status is not None:
+                with contextlib.suppress(OSError):
+                    record_run_stopped(build.run_status, proc.pid)
         return bool(_detached)
 
 
