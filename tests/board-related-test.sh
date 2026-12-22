@@ -134,14 +134,15 @@ def refused(path, **view):
 linked = root.resolve() / 'linked'
 linked.mkdir()
 pages = {'notes.md': b'# Notes \xff', 'page.html': b'<script>1</script>', 'clip.mp4': b'0123456789', 'doc.pdf': b'%PDF',
-         'art.svg': b'<svg/>', 'empty.txt': b'', 'run.py': b'print(1)', 'build.zip': b'PK'}
+         'art.svg': b'<svg/>', 'empty.txt': b'', 'build.zip': b'PK'}
 for name, data in pages.items():
     (linked / name).write_bytes(data)
 (linked / 'link.txt').symlink_to(path)
 os.mkfifo(linked / 'pipe.log')
 (linked / 'folder.txt').mkdir()
 (linked / 'unlisted.txt').write_text('secret')
-names = [*pages, 'link.txt', 'pipe.log', 'folder.txt', 'missing.txt']
+(linked / 'run.py').write_text('print(1)')
+names = [*pages, 'run.py', 'link.txt', 'pipe.log', 'folder.txt', 'missing.txt']
 with path.open('a') as f:
     f.write(record('assistant', ' '.join(f'[f]({linked / name})' for name in names)))
 kinds = {}
@@ -156,13 +157,16 @@ for name, data in pages.items():
     kinds[name] = answer.headers['Content-Type'], answer.headers['Content-Security-Policy'].startswith('sandbox;')
 assert kinds == {'notes.md': ('text/plain; charset=utf-8', True), 'page.html': ('text/html; charset=utf-8', True),
                  'clip.mp4': ('video/mp4', True), 'doc.pdf': ('application/pdf', False), 'art.svg': ('image/svg+xml', True),
-                 'empty.txt': ('text/plain; charset=utf-8', True), 'run.py': ('text/plain; charset=utf-8', True)}, kinds
-for name in ('link.txt', 'pipe.log', 'folder.txt', 'missing.txt', 'unlisted.txt'):
+                 'empty.txt': ('text/plain; charset=utf-8', True)}, kinds
+for name in ('run.py', 'link.txt', 'pipe.log', 'folder.txt', 'missing.txt', 'unlisted.txt'):
     assert refused(linked / name, work='abcd'), name
 assert refused(linked / 'notes.md') and refused(linked / 'notes.md', pr='999') and refused('/etc/hosts', work='abcd')
 assert get(pr_dir / 'notes.md', pr='412')[0].status == 200 and refused(pr_dir / 'notes.md', pr='413')
-upload = state.store_drop('report.txt', [b'hello'])
-assert get(upload)[1] == b'hello'
+# A source file is shown when it was uploaded, not when a reply links it.
+answer, body = get(state.store_drop('run.py', [b'print(1)']))
+assert (answer.status, body) == (200, b'print(1)')
+assert answer.headers['Content-Type'] == 'text/plain; charset=utf-8'
+assert answer.headers['Content-Security-Policy'].startswith('sandbox;')
 answer, body = get(linked / 'clip.mp4', method='HEAD', work='abcd')
 assert (answer.status, answer.headers['Content-Length'], body) == (200, '10', b'')
 server.SEND_CHUNK = 3
@@ -179,7 +183,7 @@ assert not printed.getvalue(), printed.getvalue()
 httpd.shutdown()
 PY
 pass "only shared files from the requested conversation appear, including new complete records and excluding rolled-back turns"
-pass "the viewer reads uploads and listed files, whole or in ranges, and no link, pipe, folder or unlisted path"
+pass "the viewer reads uploads and listed files, whole or in ranges, and no linked source file, symlink, pipe, folder or unlisted path"
 
 if have node "the related panel cannot be drawn"; then
     page_js - --search '?fixture=1' <<'JS'
