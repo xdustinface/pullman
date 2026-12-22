@@ -5229,6 +5229,11 @@ const sections = () => [...el("b-needs").innerHTML.matchAll(/<section class="nyr
   main.location = { search: "" };
   openRepo("cursors", "pr=88");
   console.log("all picked", location.href || main.location.href);
+  const told = [];
+  main.openViewForHash = hash => told.push(hash);
+  main.location = { pathname: repoUrl("cursors"), search: "" };
+  openRepo("cursors", "pr=89");
+  console.log("told", told.join(), location.href || main.location.href || "-");
 })();
 '
 OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1' 2>&1)
@@ -5250,6 +5255,7 @@ OUT=$(printf '%s' "$SCOPE_JS" | page_js - --search '?fixture=1&hosted=1&window=p
 expect_bar "switch true this=true all=false" "a window of one repo starts on its own"
 expect_bar "own pick /b/cursors/?needs=all#pr=88" "a repo it shows in the main window keeps that window's pick"
 expect_bar "all picked /b/cursors/#pr=88" "and never takes its own"
+expect_bar "told pr=89 -" "a repo the main window already shows is told the view, since only its hash would change"
 OUT=$(printf '%s' "${SCOPE_JS/hosted=1/}" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "switch false " "a board on its own has no switch"
 

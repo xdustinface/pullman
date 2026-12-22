@@ -745,7 +745,11 @@ function openRepo(name, hash = "") {
   if (PINNED) {
     // The main window shows it, so this one keeps its own repo.
     const main = window.opener && !window.opener.closed ? window.opener : null;
-    if (main) { main.location.href = url(windowNeedsScope(main)); main.focus(); } else window.open(url("this"), "_blank");
+    if (!main) { window.open(url("this"), "_blank"); return; }
+    // An open page reads its hash only when it loads, so it is told the view directly.
+    if (hash && windowShows(main, name)) main.openViewForHash(hash);
+    else main.location.href = url(windowNeedsScope(main));
+    main.focus();
     return;
   }
   handOff(name);
@@ -756,6 +760,11 @@ function openRepo(name, hash = "") {
 /* What Needs you lists in window `win`, or `this` when it left the host and cannot be read. */
 function windowNeedsScope(win) {
   try { return addressNeedsScope(win.location.search); } catch { return "this"; }
+}
+
+/* Whether window `win` has repo `name`'s page open. */
+function windowShows(win, name) {
+  try { return win.location.pathname === repoUrl(name) && typeof win.openViewForHash === "function"; } catch { return false; }
 }
 
 function keptViews() {
