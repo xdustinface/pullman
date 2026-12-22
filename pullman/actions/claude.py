@@ -371,6 +371,7 @@ def _codex_launch(
     before: str = "",
     effort: object = None,
     folder: Path | None = None,
+    cwd: Path = Path(),
 ) -> str:
     """Returns the Codex launch line, resuming the thread `resume` when given.
 
@@ -382,7 +383,8 @@ def _codex_launch(
     Codex runs inline, as Claude does, because the page shows the saved conversation only above a
     normal screen. A `brief` becomes the new thread's developer instructions, read from its file to
     keep the line short. `before` runs first, once `board_env` has exported the board's environment.
-    A workspace sandbox may also write to `folder`.
+    A workspace sandbox may also write to `folder`, unless a project or system config that applies
+    in `cwd` sets the folders it may write to.
     """
     home = _account_home(agents.CODEX)
     account = agents.account_words(agents.CODEX, home)
@@ -406,11 +408,12 @@ def _codex_launch(
         words += ["-m", chosen]
     if level:
         words += ["-c", f"model_reasoning_effort={level}"]
-    if folder:
+    own_roots = agents.codex_writable_roots(home, cwd) if folder else None
+    if folder and own_roots is not None:
         # `--add-dir` ends Codex at once in a read-only sandbox, and this key does nothing there.
         # The key replaces the list in Codex's config, so the line repeats that list.
         # A long list would push the typed line past the terminal's 1024-byte limit.
-        roots = json.dumps([*agents.codex_writable_roots(home), str(folder)], ensure_ascii=False)
+        roots = json.dumps([*own_roots, str(folder)], ensure_ascii=False)
         path = _state_word(_save_prompt(f"{folder.name}-roots", roots, BRIEFS_SUBDIR))
         words.append(f'-c "sandbox_workspace_write.writable_roots=$(cat {path})"')
     if brief:
@@ -932,7 +935,14 @@ def _terminal_line(launch: Launch) -> str:
             brief = None if cid else launch.brief
             thread = agents.codex_id(cid)
             line = _codex_launch(
-                launch.model, thread, launch.mode, brief, before, launch.effort, folder
+                launch.model,
+                thread,
+                launch.mode,
+                brief,
+                before,
+                launch.effort,
+                folder,
+                launch.cwd,
             )
             return f"{line}{args}"
         cmd = _claude_launch(

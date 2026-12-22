@@ -66,6 +66,7 @@ def _own_codex_home() -> Path:
 
 # Codex's own files, where `CODEX_HOME` puts them. A module global so tests can repoint it.
 CODEX_HOME = _own_codex_home()
+CODEX_SYSTEM = Path("/etc/codex")
 
 _COMMANDS = {CLAUDE: "claude", CODEX: "codex", ANTIGRAVITY: "agy"}
 
@@ -181,16 +182,32 @@ def codex_default_effort() -> object:
     return _codex_config().get("model_reasoning_effort")
 
 
-def codex_writable_roots(home: Path) -> list[str]:
-    """Returns the extra folders the Codex config in `home` lets its workspace sandbox write to."""
-    table = _codex_config(home).get("sandbox_workspace_write")
-    roots = table.get("writable_roots") if isinstance(table, dict) else None
+def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
+    """Returns the extra folders the Codex config in `home` lets its workspace sandbox write to.
+
+    Returns None when Codex would use the list of another config for a session in `cwd`. A project's
+    config beats the one in `home`, which beats the system's.
+    """
+    above = [cwd, *cwd.parents]
+    # Codex reads project configs from the git root down to `cwd`, or only in `cwd` outside git.
+    depth = next((n for n, path in enumerate(above) if (path / ".git").exists()), 0)
+    if any(_writable_roots(path / ".codex") is not None for path in above[: depth + 1]):
+        return None
+    roots = _writable_roots(home)
+    if roots is None and _writable_roots(CODEX_SYSTEM) is not None:
+        return None
     # Codex reads a relative path in its config from the folder the config is in.
     return [
         str(home / os.path.expanduser(root))
         for root in (roots if isinstance(roots, list) else [])
         if isinstance(root, str)
     ]
+
+
+def _writable_roots(folder: Path) -> object:
+    """Returns the `writable_roots` of the Codex config in `folder`, or None when it has none."""
+    table = _codex_config(folder).get("sandbox_workspace_write")
+    return table.get("writable_roots") if isinstance(table, dict) else None
 
 
 def codex_efforts() -> dict[str, list]:

@@ -235,6 +235,20 @@ own.unlink()
 private.unlink()
 if run(separate)[3:5] != granted("9", "main", "/srv/its own"):
     raise SystemExit("the config of the account was not used: " + repr(run(separate)))
+# Codex would use the list of a project or system config, and one on the line would replace it.
+nested = home / "project" / "sub"
+nested.mkdir(parents=True)
+(nested.parent / ".git").mkdir()
+agents.CODEX_SYSTEM = home / "system"
+for folder in (home / ".codex", nested.parent / ".codex", nested / ".codex", agents.CODEX_SYSTEM):
+    folder.mkdir(exist_ok=True)
+    listed = folder / "config.toml"
+    listed.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/theirs\"]\n")
+    other_config, _ = actions.claude._claude_command("10", "main", nested, True, model="codex")
+    listed.unlink()
+    # A folder above the git root is no part of the project.
+    if ("writable_roots" in other_config) != (folder == home / ".codex"):
+        raise SystemExit(f"the folders of {listed} were not left to Codex: {other_config}")
 if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(account / "near")):
     raise SystemExit("the folders in the Codex config were dropped: " + repr(run(line)))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
