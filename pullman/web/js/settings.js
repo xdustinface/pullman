@@ -412,7 +412,8 @@ function settingsSections() {
     { id: "appearance", label: "Appearance", pane: appearancePane,
       keywords: "theme colours labels palette mode font size density terminal accent", blurb: "Choose how Pullman looks for you." },
     { id: "agents", label: "Models", pane: modelsPane,
-      keywords: "provider model effort coordinator.model chat review fix merge converge claude codex titles filing",
+      keywords: ["provider model effort coordinator.model chat review fix merge converge claude codex titles filing",
+        ...Object.values(MODEL_JOBS).map(([label]) => label)].join(" "),
       blurb: "Choose the provider and model for new sessions. Existing conversations keep their provider." },
     { id: "layout", label: "Board layout", blurb: "Choose what appears on queue cards in this repo.",
       keywords: "queue branch labels pull request", pane: () => cardPartsPane(QUEUE_PARTS, "queue_view", queueShows) },
@@ -450,13 +451,21 @@ const SETTINGS_ICONS = {
   lanes: "M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1",
   coordinator: "M9 3h6v6H9zM3 16h6v5H3zM15 16h6v5h-6zM6 16v-4h12v4M12 9v3",
 };
+/* Text as the search compares it, with either apostrophe matching the other. */
+const searchText = text => text.replace(/’/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
+
+/* What a section says on screen, plus its keywords. */
+function sectionText(x) {
+  const drawn = [x.group || "Personal", x.label, x.keywords, ...(x.rows || []), x.pane ? x.pane() : ""];
+  return searchText(unesc(drawn.join(" ").replace(/<[^>]*>/g, " ")));
+}
+
 function settingsNavigation(sections, current) {
-  const query = (el("settings-search").value || "").trim().toLowerCase();
+  const query = searchText(el("settings-search").value || "");
   let group = "", html = "";
   for (const x of sections) {
     const title = x.group || "Personal";
-    const terms = [title, x.label, x.keywords, ...(x.rows || [])].join(" ").replace(/<[^>]*>/g, "").toLowerCase();
-    if (query && !terms.includes(query)) continue;
+    if (query && !sectionText(x).includes(query)) continue;
     if (group !== title) {
       html += `<div class="grouph">${title}</div>`;
       group = title;

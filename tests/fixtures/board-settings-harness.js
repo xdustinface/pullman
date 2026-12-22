@@ -349,6 +349,19 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   openSettings("agents");
   check("job models inherit separately", jobDefault("review")[0] === "codex" &&
     jobDefault("converge")[0] === "opus" && pane().includes('data-job="chat-question"'), personalLayers());
+  const found = query => {
+    el("settings-search").value = query;
+    renderSettings();
+    return [...nav().matchAll(/data-section="([^"]+)"/g)].map(m => m[1]);
+  };
+  for (const [query, section] of [["Text size", "appearance"], ["card spacing", "appearance"], ["default model", "agents"],
+    ["broken trunk repair", "agents"], ["what's left?", "agents"], ["task columns", "tasks"],
+    ["coordinator merges", "coordinator"], ["its agent's own terminal", "sessions"]]) {
+    const sections = found(query);
+    check(`searching "${query}" finds its section`, sections.includes(section), sections);
+  }
+  check("a search that matches nothing says so", !found("no such words").length && nav().includes("No matching settings"), nav());
+  found("");
   openSettings("appearance");
 
   // -- a pick against the polls around it --------------------------------------
