@@ -333,8 +333,18 @@ def picked_launch(
     )
 
 
-def converge_launch(pr, action, model, send, wanted_cid, drivers):
-    """Pick a converge model and require a driver for the built-in non-Claude loop."""
+def converge_launch(
+    pr: str,
+    action: str,
+    model: str | None,
+    send: str | None,
+    wanted_cid: str | None,
+    drivers,
+) -> tuple[str | None, bool]:
+    """Returns the model to launch on and whether the session must open in Agent view.
+
+    Refuses when the built-in loop cannot run on that model.
+    """
     portable = False
     if action == "converge":
         cfg = getattr(drivers, "cfg", None)
