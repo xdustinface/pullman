@@ -836,10 +836,10 @@ held = Wrapped()
 held.write('s', '/pr ' + path)
 print('box', repr(sessions.input_line(held.screen('s'))), repr(sessions.input_line(Wrapped().screen('s'))))
 # A box too tall for its frame hides its first rows, the caret's included, and counts them in
-# its top border.
+# its top border. Rows after the first are indented.
 class Scrolled(Inline):
     def screen(self, name):
-        rows = ('❯ ' + self.buf).split(chr(10))
+        rows = ('❯ ' + self.buf).replace(chr(10), chr(10) + '  ').split(chr(10))
         hidden = max(0, len(rows) - 3)
         top = '─── ↑ %d more ' % hidden + '─' * 20 if hidden else '─' * 40
         return chr(10).join(['❯ an earlier prompt', 'its reply', top, *rows[hidden:], '─' * 40, '  Model: x'])
@@ -848,6 +848,11 @@ scrolled = Scrolled()
 print('scrolled', scrolled.send_prompt('s', answer), scrolled.ran == [answer])
 again = Scrolled(swallow_enter=1)
 print('scrolled enter', again.send_prompt('s', answer), again.ran == [answer])
+ruled = answer.replace('three', '────')
+caret = answer + chr(10) + '❯ make test'
+for label, text in (('rule', ruled), ('caret', caret)):
+    box = Scrolled()
+    print('scrolled', label, box.send_prompt('s', text), box.ran == [text])
 gone = Scrolled(lands=False)
 gone.paste = lambda name, text: None
 gone.write('s', answer.replace('Cap time per pass', 'Leave it'))
@@ -865,6 +870,8 @@ expect_line "inline True True" "a short multi-line paste shown inline is seen to
 expect_line "wrapped True True" "a prompt that wraps before a long path is seen to land, and runs once"
 expect_line "scrolled True True" "a prompt whose first line scrolled out of the box is seen to land, and runs once"
 expect_line "scrolled enter True True" "and an Enter that did not take there is pressed again"
+expect_line "scrolled rule True True" "a rule inside the message is not taken for the bottom of the box"
+expect_line "scrolled caret True True" "nor a caret inside it for the caret of the box"
 expect_line "scrolled split True" "a path the box wrapped mid-word still counts as seen"
 expect_line "scrolled above '❯'" "a scrolled border above a newer caret is not read as the box"
 expect_line "scrolled lost False []" "a paste that never lands is not mistaken for older text in a scrolled box"
