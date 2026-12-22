@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 import re
 import threading
 from pathlib import Path
@@ -248,7 +249,10 @@ def _markers(home: Path, number: str) -> list[Path]:
 
 
 def _marked_path(marker: Path) -> Path:
-    return Path((marker.parent / "gitdir").read_text().strip()).parent
+    # Git writes a relative path with `worktree.useRelativePaths`. `resolve` would follow
+    # a symlink that `_under_worktrees` has to see.
+    text = (marker.parent / "gitdir").read_text().strip()
+    return Path(os.path.normpath(marker.parent / text)).parent
 
 
 def rebuilt(board, number: str) -> Path | None:

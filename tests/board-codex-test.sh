@@ -616,6 +616,10 @@ git(tree, "init", "-q", "--separate-git-dir", str(home / "shared.git"))
 send()
 remove()
 assert not old.exists(), "Remove misses a worktree when .git is a file"
+git(tree, "config", "worktree.useRelativePaths", "true")
+send()
+remove()
+assert not old.exists(), "Remove misses a worktree with relative git paths"
 workflow.set_claude_id(number, "converge", "codex:" + str(uuid.uuid4()))
 refused()
 assert not old.exists()
