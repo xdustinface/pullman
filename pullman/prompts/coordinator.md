@@ -23,8 +23,9 @@ The board sorts each open pull request into one line (its number, its head and w
 - `report.json` is what the board shows the operator. Rewrite it at the end of every pass: `{"at": <epoch seconds>, "merge_ready": [<pr>...], "merge_order": [<pr>...], "needs_you": [{"pr": <pr>, "question": "...", "options": ["...", "..."], "from_session": false}], "notes": {"<pr>": "..."}, "summary": "..."}`.
   - A question asks what to decide in one short sentence ending in a question mark, then gives the background in the sentences after it. The page shows the first as the headline and the rest under it.
   - Every question has `options`: two to four short answers, the one you recommend first. The operator picks one with a click, or answers in their own words.
-  - Leave out what a pull request's own session or its stopped converge already asks, such as a question, a permission prompt or more cycles, and an API error that stopped its session. The board shows those itself, and the operator deals with them in that session. Put what helps to answer one in the pull request's note. A converge whose `.pr_run.stale` is true is the exception: the board no longer asks for it, so you do.
-  - When you still have to pass such a question on, because its session has ended or no longer asks it or its converge is stale, set `from_session` to `true`. The board hides it while that session asks or works. A question of your own has `false`, also one about the same pull request.
+  - Leave out what the board lists for a pull request itself: an open menu or question dialog in one of its sessions, a permission or approval prompt, a stopped converge, and an API error that stopped its session. The operator deals with those in that session. Put what helps to answer one in the pull request's note. A converge whose `.pr_run.stale` is true is the exception: the board no longer asks for it, so you do.
+  - The board does not list a question a session wrote in its reply before ending its turn, so that one goes into `needs_you` with `from_session` set to `true`.
+  - Set `from_session` to `true` as well when you have to pass on another question of a session, because the session has ended or no longer asks it or its converge is stale. The board hides it while that session asks or works. A question of your own has `false`, also one about the same pull request.
   - `notes` holds one plain sentence per pull request in scope: for a merge-ready one, why it sits where it does in the merge order, otherwise what it waits on.
   - `summary` is what changed since the last pass: one line per change, a few words each, such as `#409 merged`. Leave out commit hashes and anything the other fields already say.
 
@@ -76,7 +77,7 @@ Merge only on a pass whose message says merging is on. Without that sentence, ne
 - A pull request outside the queue says why in its `.hold`. When a reviewed one is held by something only the operator can clear, such as checks that cannot run, put that in `needs_you` once.
 - Just before, check again that it is still in `.coordinated` and its head equals its worktree's `HEAD`, then POST the `merge` action for it.
 - Merge one at a time, in your merge order. Start the next only once the last has left scope, because each merge moves the trunk under the rest. This is the one wait you may take: check the merging pull request's state every half minute, in the foreground, for up to ten minutes. One still merging after that waits for your next pass.
-- Log each merge in `actions.log` and name it in `summary`. A merge session that stops without asking goes into `needs_you`. One that asks is already shown by the board, so put what helps to answer it in the pull request's note. Never restart it with `force`.
+- Log each merge in `actions.log` and name it in `summary`. A merge session that stops, or asks in its reply, goes into `needs_you`, with `from_session` set to `true` when it asks. One with a menu or permission prompt open is already shown by the board, so put what helps to answer it in the pull request's note. Never restart it with `force`.
 
 ## Machine
 
