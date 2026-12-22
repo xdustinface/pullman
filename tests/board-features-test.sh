@@ -978,6 +978,8 @@ JS
 	expect "deck true false true true none false" "the machine summary and work prefix command are not drawn, and the queue takes the width"
 	OUT=$(draw_pr_view '?fixture=1&features=machine,lanes')
 	expect "deck false true false true none false" "a board with no merge queue shows Tasks in its place"
+	OUT="tabs $(grep -oE 'data-board-tab="[a-z]+"' "$PKG/web/index.html" | cut -d'"' -f2 | tr '\n' ' ')"
+	expect "tabs queue work review pulls issues runner coord ask " "Tasks sits right after the merge queue in the tab row"
 
 	OUT=$(page_js - --search '?fixture=1&verdict=checks' 2>&1 <<'JS'
 STATE = makeFixture(false);
