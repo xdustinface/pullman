@@ -231,7 +231,7 @@ class Controller:
                 continue
             turns[name] = turn
             self.save()
-            # `interrupt` does nothing until the driver has adopted the turn, so try again then.
+            # `interrupt` can do nothing before the driver has adopted the turn, so try again then.
             adopted = getattr(driver, "turn", turn)
             try:
                 driver.interrupt()

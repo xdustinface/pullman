@@ -605,8 +605,8 @@ class CodexDriver(Emitter):
         # Set before the thread opens, since a subagent it reports live saves the meta.
         self._picked = bool(held.get("model_picked")) and held.get("model") == self.model
         self._effort_picked = bool(held.get("effort_picked")) and held.get("effort") == self.effort
-        # A running turn is adopted again from the thread, by `_backfill`, by `turn/started` or by
-        # the first live item of the turn.
+        # A running turn is adopted again from the thread, by `_backfill`, by `turn/started`, by
+        # the first live item of the turn or by `interrupt`.
         self.turn = None
         self._running = self._recorded(held)
         self._left_open = self._open_steps() if conversation else {}
@@ -684,6 +684,12 @@ class CodexDriver(Emitter):
         raise AgentError(f"Codex queues no message {item}")
 
     def interrupt(self) -> None:
+        # A quiet turn is not adopted yet when the history could not be read on a reattach.
+        if self.turn is None and self._main_state == "working":
+            latest = self._latest_turn(self._thread(), items="notLoaded") or {}
+            # The turn can end while the answer is on its way.
+            if latest.get("status") == "inProgress" and latest["id"] not in self._ended:
+                self.turn = latest["id"]
         if self.turn:
             self._request("turn/interrupt", {"threadId": self._thread(), "turnId": self.turn})
 
@@ -849,7 +855,9 @@ class CodexDriver(Emitter):
     def stop(self, hand_over: bool = False) -> None:
         if self._proc is not None:
             try:
-                self.interrupt()
+                # Codex must let go of the conversation even when its turn cannot be interrupted.
+                with contextlib.suppress(AgentError):
+                    self.interrupt()
                 if self.thread:
                     self._request("thread/unsubscribe", {"threadId": self.thread})
                     # A private app-server lets go of the conversation as it exits.
