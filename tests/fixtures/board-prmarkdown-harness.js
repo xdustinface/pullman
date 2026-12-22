@@ -251,5 +251,9 @@ const ruleStarted = Date.now();
 prMarkdown("| a |\n|-" + " ".repeat(100000) + "x|");
 check("a long line that is almost a table's rule is refused quickly", Date.now() - ruleStarted < 500, true);
 
+const linkStarted = Date.now();
+prMarkdown("[".repeat(300) + "a](/" + " ".repeat(4000));
+check("a long run of spaces in a local link is read quickly", Date.now() - linkStarted < 500, true);
+
 console.log(fails ? "\n" + fails + " failed" : "\nall markdown checks passed");
 process.exit(fails ? 1 : 0);
