@@ -24,6 +24,8 @@ function freezePage() {
   });
   // An open pull request or session covers the board.
   if (!el("prview").hidden) body.querySelectorAll("#deckmain, .band").forEach(node => node.remove());
-  const html = body.innerHTML.replace(/<!--[^]*?-->/g, "").replace(/>\s*\n\s*</g, "><");
+  const comments = document.createNodeIterator(body, NodeFilter.SHOW_COMMENT);
+  while (comments.nextNode()) comments.referenceNode.remove();
+  const html = body.innerHTML.replace(/>\s*\n\s*</g, "><");
   return `<app-body class="${document.body.className}">${html}</app-body>`;
 }
