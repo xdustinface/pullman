@@ -229,6 +229,14 @@ with patch.object(pause.backends, "current") as engine:
         assert pending == ["live","live: cannot signal process 30","gone"], pending
         assert [c.args[0] for c in kill.call_args_list] == [30,32]
         assert recovery.saved["terminals"] == {"32":["gone","next"]}
+    # A failure that repeats is logged once, and again after a tick that worked.
+    failing = make("failing",{})
+    failing.wake = Mock()
+    failing.server.closed.is_set.side_effect = [False]*4 + [True]
+    failing.tick = Mock(side_effect=[OSError("full"),OSError("full"),None,OSError("full")])
+    with patch("builtins.print") as log:
+        failing.watch()
+    assert [c.args[0] for c in log.call_args_list] == ["board: pause failed: OSError: full"]*2
     for scope,value in (("repo",1),("all","false"),("other",True)):
         try:
             one.set(scope,value)

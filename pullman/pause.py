@@ -132,13 +132,19 @@ class Controller:
         }
 
     def watch(self):
+        logged = ""
         while not self.server.closed.is_set():
             self.wake.clear()
             try:
                 self.tick()
+                logged = ""
             except Exception as exc:  # noqa: BLE001 - keep watching after a failed agent call
                 self.phase = "pausing" if requested(self.root) else "resuming"
                 self.detail = str(exc) or type(exc).__name__
+                error = f"{type(exc).__name__}: {exc}"
+                if error != logged:
+                    print(f"board: pause failed: {error}", flush=True)
+                    logged = error
             self.wake.wait(0.5 if self.phase in ("pausing", "resuming") else 1)
 
     def save(self):
