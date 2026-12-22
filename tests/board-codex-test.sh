@@ -424,6 +424,8 @@ for agent in ("codex", "claude"):
     pull["state"] = "OPEN"
     assert not resumable()
     assert started_in() is None, "an open PR without its worktree starts normally"
+    with patch.object(board.github, "lookup", return_value=None):
+        assert started_in() is None, "an open PR starts normally when GitHub cannot be reached"
     why = refused()
     assert "worktree is gone" in why and "merge commit" not in why, why
     assert not old.exists()

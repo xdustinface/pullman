@@ -84,7 +84,11 @@ def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path 
         with _lock:
             pull = {}
             if not path.exists():
-                pull = (board.github.lookup(number) if board.github else None) or {}
+                pull = (
+                    (board.github.lookup(number) if board.github else None)
+                    or board.pull(number)
+                    or {}
+                )
                 if pull.get("state") in ("OPEN", "CLOSED"):
                     if starting:
                         return None
