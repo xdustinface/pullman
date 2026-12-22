@@ -745,7 +745,10 @@ function fillCompose(kept) {
   pickComposeRepo(kept.repo);
   // A repo that stopped meanwhile leaves the sheet on this one, where its picks mean nothing.
   if (COMPOSE_REPO !== kept.repo) return;
-  TODO_CMD = kept.cmd;
+  // A draft written before the first draw has no command yet, and keeps this repo's own.
+  TODO_CMD = kept.cmd ?? TODO_CMD;
+  // Rebuilt for the prompt's model, since a list without it would fall back to the default.
+  renderModels(kept.model || "");
   setComposePicks(kept.model, kept.effort);
   el("todo-category").value = kept.category || "";
   renderCompose();

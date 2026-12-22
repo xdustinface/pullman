@@ -6715,6 +6715,11 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   await todoAction("close");
   await openCompose();
   console.log("shut and opened", sheet());
+  el("todo-model").value = "retired";
+  el("compose").dispatchEvent({ type: "change" });
+  reload();
+  await openCompose();
+  console.log("unlisted", el("todo-model").value, /value="retired" selected disabled>[^<]* not available</.test(el("todo-model").innerHTML));
   answer(200, { ok: true, message: "Saved" });
   await todoAction("add");
   reload();
@@ -6752,6 +6757,7 @@ expect_bar "read for the key acme-web /review opus c1 half a thought" "and the d
 expect_bar "read for the button acme-web /review opus c1 half a thought" "and for the button"
 expect_bar "closed first acme-web /review opus c1 half a thought" "and so it does once the sheet was closed on it"
 expect_bar "shut and opened acme-web /review opus c1 half a thought" "and without a reload"
+expect_bar "unlisted retired true" "a model the board no longer lists stays picked, shown as not available"
 expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
 expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
 expect_bar "unanswered - /pr - - for this repo / the board did not answer" "a prompt this repo's board did not take is given back"
