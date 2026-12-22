@@ -31,7 +31,7 @@ WANT = {
     "POST_ROUTES": {
         "/api/pause", "/api/reprioritize", "/api/run", "/api/run/stop", "/api/pr/dismiss", "/api/pr/pin", "/api/pr/hand",
         "/api/pr/restore", "/api/pr/park", "/api/pr/ask-again", "/api/backlog", "/api/todo", "/api/categories", "/api/whats-left", "/api/account", "/api/account/moved",
-        "/api/adb-pair", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
+        "/api/adb-pair", "/api/configuration", "/api/settings", "/api/session", "/api/ask", "/api/coordinator",
         "/api/coordinator/message",
         "/api/term/input", "/api/term/note", "/api/term/resize", "/api/term/paste",
         "/api/gate", "/api/refresh", "/api/clipboard", "/api/clipboard/files", "/api/reveal", "/api/pr/open-editor",

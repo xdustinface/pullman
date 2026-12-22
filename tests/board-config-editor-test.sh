@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=lib.sh
+source "$(dirname "$0")/lib.sh"
+
+if PYTHONPATH="$BOARD" python3 - <<'PY'
+import os
+from pathlib import Path
+import tempfile
+import tomllib
+
+from pullman import config, config_editor as editor
+
+root = Path(tempfile.mkdtemp()) / "rocket"
+root.mkdir()
+os.chdir(root)
+project = root / ".pullman.toml"
+project.write_bytes(b'''name = "orbit"
+# Keep this
+[github]
+repo = "org/rocket"
+trunk = "main"  # keep this too
+required_checks = ["test, linux"]
+[work]
+prefix = "check #1 "
+[coordinator]
+every_minutes = 30
+[appruns.lanes.ios]
+platform = "ios"
+[[providers]]
+name = "hidden"
+enabled = false
+command = ["private"]
+'''.replace(b'\n',b'\r\n'))
+board = config.load(str(project))
+def read():
+    return editor.edit(board, {"action":"read"})
+def request(scope, changes):
+    return {"action":"review","scope":scope,"changes":changes,"revision":read()["revision"]}
+def apply(body):
+    preview = editor.edit(board, body)
+    assert preview["diff"] and preview["confirmation"]
+    return editor.edit(board, dict(body, action="save", confirmation=preview["confirmation"]))
+def refused(body):
+    try:
+        editor.edit(board, body)
+    except (config.ConfigError, ValueError):
+        return
+    raise AssertionError(body)
+
+original = project.read_bytes()
+assert "command" not in str(read())
+assert read()["fields"]["appruns.lanes.ios.preferred"]["private"]
+assert "appruns.lanes.android.preferred" not in read()["fields"]
+body = request("project", {"github.trunk":"next", "work.prefix":'a # "q" '})
+review = editor.edit(board, body)
+assert project.read_bytes()==original
+refused(dict(body,action="save"))
+refused(dict(body,action="save",changes={"github.trunk":"other"},confirmation=review["confirmation"]))
+apply(body)
+assert b'trunk = "next"  # keep this too\r\n' in project.read_bytes()
+assert b'command = ["private"]\r\n' in project.read_bytes()
+assert config.load(str(project)).work.prefix=='a # "q" '
+refused(body)
+print("checked preview, changed drafts, concurrent edits, CRLF and preservation")
+original = project.read_bytes()
+apply(request("personal", {"github.trunk":"mine","coordinator.every_minutes":10,
+                           "appruns.lanes.ios.preferred":"Tablet"}))
+assert config.load(str(project)).appruns.lanes[0].preferred == "Tablet"
+personal = config.machine_path().parent / "orbit.toml"
+assert project.read_bytes()==original and personal.is_file()
+assert config.load(str(project)).trunk=="mine"
+assert personal.stat().st_mode & 0o077 == 0
+apply(request("personal", {"github.trunk":None}))
+assert config.load(str(project)).trunk=="next"
+assert config.load(str(project)).coordinator.every_minutes==10
+for key, value in (("github.verdict","artifacts"),("github.limit",False),
+                   ("github.repo","invalid"),("coordinator.merge",True),("claude.model","opus"),
+                   ("coordinator.every_minutes",20),("theme.accent_day","#ffffff"),("name","nope")):
+    refused(request("project",{key:value}))
+refused(request("personal",{"coordinator.every_minutes":200}))
+assert project.read_bytes()==original
+print("checked local overrides, resets, scopes and merged validation")
+body = request("project",{"github.trunk":"new"})
+personal.write_text(personal.read_text()+"# external\n")
+refused(body)
+project.unlink()
+standalone = personal.with_name("rocket.toml")
+standalone.write_text('[github]\nrepo="org/rocket"\n')
+board = config.load(cwd=root)
+assert not read()["paths"].get("project")
+refused(request("project",{"github.trunk":"no"}))
+apply(request("personal",{"github.trunk":"local"}))
+assert not project.exists() and config.load(cwd=root).trunk=="local"
+print("checked personal-only checkout")
+multi = b'[github]\nrepo = "org/repo"\nrequired_checks = [\n"lint", # keep\n]\n'
+try:
+    editor.patch(multi, {"github.required_checks":["new"]})
+except ValueError:
+    pass
+else:
+    raise AssertionError("multi-line comment would be lost")
+plain = multi.replace(b"# keep",b"")
+assert b'required_checks = ["new"]' in editor.patch(plain, {"github.required_checks":["new"]})
+assert tomllib.loads(editor.patch(multi,{"github.limit":5}).decode())["github"]["limit"]==5
+PY
+then pass "configuration changes stay in the selected layer and require an exact preview"
+else fail "configuration editor"; fi
+
+if page_js - <<'JS'
+(async () => {
+  STATE = makeFixture(false);
+  STATE.settings.configuration = Object.keys(FIXTURE_FIELDS);
+  const view = { ...FIXTURE_CONFIG, revision: "original" };
+  const requests = [];
+  fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    requests.push(body);
+    if (!url.endsWith("/api/configuration")) throw Error(url);
+    const answer = body.action === "review" ? {ok:true, diff:["+trunk = \"<mine>\""], confirmation:"reviewed"}
+      : body.action === "save" ? {...view, personal:body.changes, revision:"new"} : view;
+    return {ok:true,json:async () => answer};
+  };
+  function check(value, message) { if (!value) throw Error(message); }
+  el("settings").hidden = true;
+  openSettings("general");
+  await new Promise(resolve => setTimeout(resolve, 0));
+  check(FILE_EDIT.view, FILE_EDIT.error || "read");
+  el("settings-search").value = "github.trunk";
+  renderSettings();
+  check(el("settings-nav").innerHTML.includes('data-section="general"'), "search by TOML key");
+  check(fileRow("github.trunk").includes("Override for me only"), "visible override");
+  check(!fileRow("coordinator.every_minutes").includes("Edit project"), "personal timing");
+  FILE_EDIT.targets["github.trunk"] = "personal";
+  const target = document.createElement("input");
+  target.dataset = { fileKey:"github.trunk", scope:"personal" };
+  target.value = "<mine>";
+  for (const listener of document.listeners.input) listener({target});
+  await fileRequest("review","personal");
+  check(fileFooter().includes("&lt;mine&gt;") && !fileFooter().includes("<mine>"), "escaped preview");
+  await fileRequest("save");
+  const saved = requests.at(-1);
+  check(saved.scope === "personal" && saved.confirmation === "reviewed" && saved.revision === "original", "reviewed save");
+  check(saved.changes["github.trunk"] === "<mine>" && !Object.keys(FILE_EDIT.drafts.personal).length, "draft saved");
+  check(fileRow("github.trunk").includes("Remove my override"), "restore project value");
+  FILE_EDIT.view.paths = { personal:"/home/me/rocket.toml" };
+  check(!fileRow("github.trunk").includes("Edit project"), "personal-only board");
+  console.log("checked configuration view, search, typed draft, preview and save");
+})()
+JS
+then pass "configuration form shows the right destinations and sends a reviewed change"
+else fail "configuration form"; fi
+finish

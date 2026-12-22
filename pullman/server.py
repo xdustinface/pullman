@@ -47,6 +47,7 @@ from . import (
     backlog,
     code_restart,
     config,
+    config_editor,
     conversations,
     coordinator,
     drivers,
@@ -2610,6 +2611,13 @@ in <code>{path}</code>.</p></main>
             self.server.board.cache.expire("review")
         self._json(HTTPStatus.OK, {"ok": True, "provider": name, "had_cache": expired})
 
+    def _configuration(self, payload: dict) -> None:
+        try:
+            result = config_editor.edit(self.server.board.cfg, payload)
+        except (config.ConfigError, ValueError, TypeError, OSError, OverflowError) as exc:
+            raise ActionError(str(exc), 409) from exc
+        self._json(HTTPStatus.OK, {"ok": True, **result})
+
     def _settings(self, payload: dict) -> None:
         board = self.server.board
         try:
@@ -2786,6 +2794,7 @@ in <code>{path}</code>.</p></main>
         "/api/account/moved": _account_moved,
         "/api/adb-pair": _adb_pair,
         "/api/settings": _settings,
+        "/api/configuration": _configuration,
         "/api/session": _session,
         "/api/ask": _ask,
         "/api/coordinator": _coordinator,

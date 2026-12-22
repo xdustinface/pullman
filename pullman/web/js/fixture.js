@@ -149,6 +149,7 @@ function makeFixture(calm) {
       ],
     },
     settings: {
+      configuration: FIXTURE ? Object.keys(FIXTURE_FIELDS) : [],
       model: "opus", default_model_label: "Claude default", config_model: "sonnet",
       models: ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"].map(label =>
         ({ id: label.split(" ")[0].toLowerCase(), label, agent: "claude" })),
@@ -1590,4 +1591,42 @@ function askFixtureSend(session, text, model, answer = "This is a sample answer.
   ASK_FIXTURE.delete(name);
   ASK_FIXTURE.set(name, q);
   return name;
+}
+
+// Exercise the same form and review flow without touching any file.
+const FIXTURE_FIELDS = {
+  "github.repo": [""], "github.trunk": ["main"], "github.trunk_patterns": [[]],
+  "accounts.enabled": [true, true], "worktrees.dirty_check": ["background", true, ["background", "off"]],
+  "github.required_approvers": [[]], "github.stale_days": [30], "github.behind_warn": [25],
+  "github.cache_seconds": [120, true], "github.probe_seconds": [5, true],
+  "github.verdict": ["checks", false, ["checks", "artifacts", "none"]], "github.required_checks": [[]],
+  "gate.labels": [[]], "gate.run": [""], "actions.preset": ["", false, ["pullman"]],
+  "work.prefix": [""], "converge.push": ["each-fix", false, ["each-fix", "ready"]],
+  "coordinator.every_minutes": [30, true], "coordinator.heartbeat_minutes": [120, true],
+  "coordinator.health_every_minutes": [60, true], "coordinator.disk_alarm_gb": [50, true],
+  "appruns.runner": [""], "appruns.lanes.ios.preferred": ["", true], "processes.alarm_rss_gb": [8, true],
+};
+const FIXTURE_CONFIG = {
+  ok: true, paths: { project: "/Users/dev/repo/.pullman.toml", personal: "~/.config/pullman/rocket.toml" },
+  project: { "github.repo": "acme/rocket", "github.trunk": "main", "github.required_checks": ["test", "lint"] },
+  personal: { "coordinator.every_minutes": 20 },
+  fields: Object.fromEntries(Object.entries(FIXTURE_FIELDS).map(([k, [value, local, choices = []]]) =>
+    [k, { default: value, private: local, choices }])),
+};
+function fixtureConfiguration({ action, scope, changes }) {
+  if (action === "review") {
+    const diff = [];
+    for (const [key, value] of Object.entries(changes)) {
+      if (key in FIXTURE_CONFIG[scope]) diff.push(`-${key} = ${JSON.stringify(FIXTURE_CONFIG[scope][key])}`);
+      if (value !== null) diff.push(`+${key} = ${JSON.stringify(value)}`);
+    }
+    return { ok: true, diff };
+  }
+  if (action === "save") {
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null) delete FIXTURE_CONFIG[scope][key];
+      else FIXTURE_CONFIG[scope][key] = value;
+    }
+  }
+  return FIXTURE_CONFIG;
 }

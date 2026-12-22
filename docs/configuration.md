@@ -509,6 +509,14 @@ Every key of the output is optional:
 
 `tone` is `ok`, `warn` or `bad`. A row's `value` is drawn as a chip in its tone, and `at` (epoch seconds) as an age. A link must be `http` or `https`. Output in any other shape is shown as a fault, not drawn.
 
+## Edit configuration in Settings
+
+In **Settings → Repository**, search for a label or a key such as `github.trunk`. **Project** edits the configuration this board started from, usually `.pullman.toml`. Choose **Override for me only** on a field to use `~/.config/pullman/<name>.toml` instead. **Remove my override** restores the project value or the built-in default. If the board uses only a personal file, all edits stay there.
+
+**Review changes** shows the destination and diff for one file. Pullman checks the combined configuration and refuses a save if either file has changed since you loaded it. **Save file** writes just that file. It never commits. Restart the board to use the saved configuration. Appearance, model preferences and other controls outside the configuration form apply separately.
+
+The editor covers common fields on configured features. Coordinator timing, device preferences, account visibility and resource alerts always save to your personal file. Continue using TOML for board identity, feature setup, provider definitions, environment variables and complex entries such as arrays with embedded comments. Only use commands and runner scripts you trust.
+
 ## Settings every repo shares
 
 Open **Settings → Appearance** to choose a palette, mode, fonts, text sizes, card spacing and label colours. **All repos** sets your personal defaults. The repo button changes only your view of the current board. Use **Use my default** to remove an override. Neither choice writes to the checkout.
