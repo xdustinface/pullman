@@ -873,7 +873,8 @@ async function openRepo(name, hash = "", pick = null) {
     const stopped = !FIXTURE && board && !board.running;
     if (stopped) showRepoWait(choice);
     if (numbered) choice.ticket = shell.invoke("select_repo", { name });
-    const selection = await choice.ticket;
+    // Without a shell there is nothing to wait for, so the browser switches within the click.
+    const selection = numbered ? await choice.ticket : undefined;
     if (OPENING_REPO !== choice) return;
     if (stopped) {
       if (!await whenRunning(name) || OPENING_REPO !== choice) return;
