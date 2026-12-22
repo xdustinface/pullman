@@ -555,7 +555,8 @@ try:
     else:
         raise AssertionError("the builds still run")
     assert (root / "cleaned").exists() and not (root / "after").exists()
-    assert workflow._gate_state(gate) == "stopped"
+    # Its result no longer depends on the pid, which another process can take over.
+    assert workflow._gate_state({**gate,"pid":os.getpid()}) == "stopped"
     assert (root / "run-app").read_text().splitlines()[8] == "stopped"
     for pid in (app,gate["pid"]):
         try:

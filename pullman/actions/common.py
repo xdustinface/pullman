@@ -141,7 +141,7 @@ def stop_builds() -> bool:
             # A missing or unwritable directory must not spare later builds.
             if build.gate_exit is not None:
                 with contextlib.suppress(OSError), build.gate_exit.open("x") as out:
-                    out.write("stopped\n")
+                    out.write("stopping\n")
             if build.run_status is not None:
                 with contextlib.suppress(OSError):
                     record_run_stopped(build.run_status, proc.pid)
@@ -153,7 +153,12 @@ def reap_detached() -> list[int]:
     with _detached_lock:
         gone = [proc for proc in _detached if proc.poll() is not None]
         for proc in gone:
-            del _detached[proc]
+            gate_exit = _detached.pop(proc).gate_exit
+            # Final from here on, so a later process with the same pid cannot revive the gate.
+            if gate_exit is not None:
+                with contextlib.suppress(OSError):
+                    if gate_exit.read_text("utf-8") == "stopping\n":
+                        write_text(gate_exit, "stopped\n")
     return [proc.pid for proc in gone]
 
 
