@@ -741,11 +741,15 @@ let PICK_IN_OPENER = null;
 // A pinned browser can retract its own pick. Popping out a repo from any
 // window instead cancels whichever pick currently targets that repo.
 function cancelInOpener(name) {
-  try { window.opener?.cancelBrowserPick?.(PICK_IN_OPENER, name); } catch { /* opener left the host */ }
+  cancelBrowserPick(PICK_IN_OPENER, name);
   if (!name || PICK_IN_OPENER?.name === name) PICK_IN_OPENER = null;
 }
 
 function cancelBrowserPick(pick, name) {
+  // A pinned window can itself be opened from a pinned one, so the main page may be further up.
+  if (PINNED) {
+    try { window.opener?.cancelBrowserPick?.(pick, name); } catch { /* opener left the host */ }
+  }
   const pending = OPENING_REPO || REPO_NAVIGATION;
   if (pending && (name ? pending.name === name : pick && pending.pick === pick)) cancelRepoSwitch();
 }
@@ -829,8 +833,10 @@ async function openRepo(name, hash = "", pick = null) {
     try { switchInMain = main.openRepo; } catch { /* The opener left this host. */ }
     if (typeof switchInMain === "function") {
       main.focus();
-      PICK_IN_OPENER = { name };
-      return switchInMain(name, hash, PICK_IN_OPENER);
+      // A pick passed on for another window stays that window's to cancel.
+      const own = pick || { name };
+      if (!pick) PICK_IN_OPENER = own;
+      return switchInMain(name, hash, own);
     }
   }
   if (pick && name === HOSTED.name) {

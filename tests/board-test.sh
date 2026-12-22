@@ -4692,6 +4692,17 @@ runHarness(main, 'HOST_BOARDS = [{name:"slow", running:false}, {name:"fast", run
   await openRepo("slow");
   returnToBoard();
   console.log("cancel load", stopped);
+  const nested = loadPage({ search: "b/nested/?window=pinned" });
+  nested.opener = window;
+  window.focus = () => {};
+  await nested.openRepo("slow");
+  returnToBoard();
+  console.log("intermediate", stopped);
+  nested.returnToBoard();
+  console.log("nested", stopped);
+  await nested.openRepo("slow");
+  nested.popOut("slow");
+  console.log("nested match", stopped);
 })();
 JS
 )
@@ -4699,8 +4710,11 @@ if [ "$OUT" = 'cancel start here
 newer 1 /b/fast/
 unrelated 1
 match 2
-cancel load 3' ]; then
-    pass "pinned browsers cancel only their own pick or the matching pop-out in their opener"
+cancel load 3
+intermediate 3
+nested 4
+nested match 5' ]; then
+    pass "pinned browsers cancel only their own pick or the matching pop-out, through any pinned window between"
 else
     fail "browser cancellation: $OUT"
 fi
