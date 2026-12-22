@@ -5,7 +5,15 @@ import shlex
 from pathlib import Path
 
 from pullman import agents, converge, sessions, state
-from pullman.agent_driver import AgentError, Emitter, EventLog, log_path
+from pullman.agent_driver import (
+    AgentError,
+    Emitter,
+    EventLog,
+    load_meta,
+    log_path,
+    save_meta,
+    trimmed_history,
+)
 from pullman.workflow_run import INTERRUPTED
 
 root = Path.home()
@@ -256,6 +264,35 @@ def integrated(provider):
             assert not list(log_path(name).parent.glob("role-*"))
         finally:
             board.end(name)
+        if provider == agents.ANTIGRAVITY:
+            saved_antigravity(board, cwd, number, name)
+
+
+def saved_antigravity(board, cwd, number, name):
+    """An ended Antigravity Converge can be read back and reopened from its PR."""
+    from types import SimpleNamespace
+
+    from pullman import server, workflow
+
+    replies = []
+    handler = SimpleNamespace(
+        server=SimpleNamespace(drivers=board),
+        _conversation_homes=lambda _pr: (cwd, cwd),
+        _json=lambda _status, body: replies.append(body),
+    )
+    server.BoardHandler._review(handler, {"pr": [number]})
+    assert list(replies[-1]["resumable"]) == ["converge"], replies
+    logged = trimmed_history(EventLog(log_path(name)).read())
+    server.BoardHandler._saved(handler, {"pr": [number], "kind": ["converge"]})
+    saved = replies[-1]
+    assert (saved["agent"], saved["session"]) == (agents.ANTIGRAVITY, name), saved
+    assert saved["events"] == logged
+    assert any(e.get("text") == "Reported." for e in saved["events"])
+
+    missing = workflow.claude_id(number, "converge")
+    save_meta(name, {**load_meta(name), "missing": missing})
+    server.BoardHandler._review(handler, {"pr": [number]})
+    assert replies[-1]["resumable"] == {}, replies[-1]
 
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):

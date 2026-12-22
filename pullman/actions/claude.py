@@ -28,7 +28,7 @@ from .. import (
     todos,
     workflow,
 )
-from ..agent_driver import AgentDriver, AgentError, board_env_pairs
+from ..agent_driver import AgentDriver, AgentError, board_env_pairs, log_path
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
 from ..claude_driver import ALLOW_NEVER_ASKING, list_models
@@ -226,12 +226,16 @@ def resumable_conversation(
 def conversation_age(
     pr: str, kind: str, cwd: Path, home: Path | None = None, cid: str | None = None
 ) -> float | None:
-    """Returns seconds since this kind's transcript was last written, or None."""
+    """Returns seconds since this kind's conversation was last written, or None."""
     cid = cid or workflow.claude_id(pr, kind)
     if not cid:
         return None
     if agents.of_conversation(cid) == agents.CODEX:
         path = agents.codex_rollout(cid)
+    elif agents.of_conversation(cid) == agents.ANTIGRAVITY:
+        # Google keeps the transcript, so the session's own log tells the age.
+        name = sessions.session_name(pr, kind)
+        path = None if conversation_missing(name, cid) else log_path(name)
     else:
         found = conversation_home(cid, cwd, home)
         path = None if found is None else _conversation_path(found, cid)
