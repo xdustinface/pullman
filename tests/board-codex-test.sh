@@ -343,7 +343,7 @@ if workflow.claude_id("c0c0c0c0c0c0", "work") or workflow.codex_launch("c0c0c0c0
 print("ok")'
 
 probe "a reply after merge resumes the saved agent in an isolated worktree until Remove" '
-import shutil
+import shutil, threading
 from types import SimpleNamespace
 from unittest.mock import patch
 from pullman import server
@@ -496,6 +496,13 @@ waiting = rollout(old, "not recorded yet")
 workflow.set_codex_launch(number, "converge", time.time() - 5, old, "not recorded yet")
 send()
 assert (launched[-1].conversation, launched[-1].cwd) == (waiting, old)
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
+with server.merged_worktrees._lock_for(old.parent / "elsewhere"):
+    replying = threading.Thread(target=send, daemon=True)
+    replying.start()
+    replying.join(30)
+    assert not replying.is_alive(), "a checkout for another PR holds up this reply"
 assert git(old, "rev-parse", "HEAD") == merged
 remove()
 git_run = server.merged_worktrees.run

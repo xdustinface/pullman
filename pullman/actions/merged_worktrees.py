@@ -13,12 +13,17 @@ from ..providers.worktrees import list_worktrees
 from .claude import conversation_cwd, launched_conversation
 from .common import ActionError
 
-# Two simultaneous replies must not both try to create the same checkout.
-_lock = threading.Lock()
+# Two simultaneous replies must not both try to create the same checkout. The lock is
+# per path because a fetch and a checkout can take minutes.
+_locks: dict[Path, threading.Lock] = {}
 
 
 class OutsideWorktrees(ActionError):
     """A merged PR's folder is gone and was never one the board may recreate."""
+
+
+def _lock_for(path: Path) -> threading.Lock:
+    return _locks.setdefault(path, threading.Lock())
 
 
 def _under_worktrees(home: Path, path: Path) -> bool:
@@ -124,7 +129,7 @@ def for_reply(
     if path.is_dir() and path.parent != home / ".claude" / "worktrees":
         return None
     try:
-        with _lock:
+        with _lock_for(path):
             exists = path.exists()
             # `git worktree add` accepts an empty folder, so one counts as missing.
             missing = not exists or (path.is_dir() and not any(path.iterdir()))
@@ -224,17 +229,17 @@ def remove_clean(board, number: str) -> list[str]:
         shared = Path(run(find).strip())
     except RuntimeError:
         return kept
-    with _lock:
-        for marker in (shared / "worktrees").glob(f"*/pullman-merged-{number}"):
-            try:
+    for marker in (shared / "worktrees").glob(f"*/pullman-merged-{number}"):
+        try:
+            path = Path((marker.parent / "gitdir").read_text().strip()).parent
+            if not _under_worktrees(home, path):
+                continue
+            with _lock_for(path):
                 oid = marker.read_text("ascii")
-                path = Path((marker.parent / "gitdir").read_text().strip()).parent
-                if not _under_worktrees(home, path):
-                    continue
                 if not _remove_unchanged(home, path, oid, marker.parent):
                     kept.append(str(path))
                     continue
-                board.cache.expire("worktrees")
-            except (OSError, RuntimeError, ValueError):
-                kept.append(marker.parent.name)
+            board.cache.expire("worktrees")
+        except (OSError, RuntimeError, ValueError):
+            kept.append(marker.parent.name)
     return kept
