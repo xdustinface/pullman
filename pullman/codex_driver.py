@@ -637,12 +637,15 @@ class CodexDriver(Emitter):
                     params["developerInstructions"] = self.instructions
                 result = self._request("thread/start", params, on_result=self._adopt_thread)
             thread = result.get("thread") or {}
-            if not thread.get("id"):
-                raise AgentError("Codex opened a thread without an id")
+            opened = thread.get("id")
+            if not isinstance(opened, str) or not agents.CODEX_ID_RE.fullmatch(opened):
+                raise AgentError(f"Codex opened a thread without a valid id: {opened!r}")
+            if conversation and opened != thread_id:
+                raise AgentError(f"Codex resumed thread {opened} instead of {thread_id}")
         except AgentError:
             self.thread, self.cwd = previous
             raise
-        self.thread = thread["id"]
+        self.thread = opened
         self.opened_at = self.opened_at or time.time()
         # Applied before `_backfill`, so a live change arriving during its round trip stays.
         self._settle(_state_of(thread.get("status")))
