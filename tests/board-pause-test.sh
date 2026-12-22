@@ -575,6 +575,40 @@ else
     fail "pause control redraw: $out"
 fi
 
+if out=$(page_js "$FIXTURES/page-nodes.js" - --search 'b/rocket/?x=1' 2>&1 <<'JS'
+const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+const segs = document.byId.set("repo-segs", new Node("DIV")).get("repo-segs");
+HOST_BOARDS = [{ name: "rocket", running: true }, { name: "web", running: true }];
+const reads = (phase, detail = "") => {
+  for (const name of ["rocket", "web"]) PAUSES.set(name, { repo: phase !== "running", phase, detail, delayed: true });
+  drawSysbar();
+};
+const press = i => segs.children[i].querySelectorAll("button").find(b => b.dataset.pause).focus();
+const focused = () => document.activeElement;
+for (const [i, name] of ["rocket", "web"].entries()) {
+  reads("running");
+  press(i);
+  const before = focused();
+  TAB_CARD.dismissed = name;
+  reads("paused");
+  check(focused() && focused() !== before && focused().dataset.pause === name, `${name} keeps the focus on its pause button`);
+  reads("pausing", "agent");
+  check(focused() && focused().dataset.scope === "repo", `${name} keeps it while the control remains`);
+  for (const p of PAUSES.values()) p.delayed = false;
+  drawSysbar();
+  check(focused() === segs.children[i], `${name} takes the focus once its control is gone`);
+  check(TAB_CARD.dismissed === name, "its dismissed card stays shut");
+}
+document.activeElement = null;
+reads("running");
+check(!focused(), "a redraw never takes a focus the tabs did not have");
+JS
+); then
+    pass "a redraw of the tabs keeps the focus on the control that had it, or on its tab"
+else
+    fail "tab focus: $out"
+fi
+
 if use_real zmx "terminal pause needs a private session"; then
     if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import shlex, time

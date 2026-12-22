@@ -27,7 +27,10 @@ class Node {
   appendChild(c) { if (c.parent) c.parent.removeChild(c); this.childNodes.push(c); c.parent = this; return c; }
   removeChild(c) { this.childNodes.splice(this.childNodes.indexOf(c), 1); c.parent = null; return c; }
   replaceChild(n, o) { n.parent.removeChild(n); this.childNodes[this.childNodes.indexOf(o)] = n; n.parent = this; o.parent = null; return o; }
+  contains(o) { return o === this || this.childNodes.some(c => c.contains(o)); }
+  focus() { document.activeElement = this; }
   set innerHTML(html) {
+    if (this.contains(document.activeElement)) document.activeElement = null;
     [...this.childNodes].forEach(c => this.removeChild(c));
     let at = this;
     for (const [, shut, name, attrs, text] of html.matchAll(/<(\/?)(\w+)([^>]*)>|([^<]+)/g)) {

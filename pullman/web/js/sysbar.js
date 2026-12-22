@@ -462,6 +462,23 @@ function mountTabOrder() {
   });
 }
 
+/* Draws the tabs, and gives the focus back to the control that had it, or to its tab once that
+   control is gone. */
+function writeTabs(html) {
+  const segs = el("repo-segs"), had = document.activeElement, { dismissed } = TAB_CARD;
+  const tab = segs.contains(had) ? [...segs.children].find(t => t.contains(had)) : null;
+  segs.innerHTML = SEGS_DRAWN = html;
+  // The open repo's tab is the one without `data-repo`.
+  const now = tab && [...segs.children].find(t => t.dataset.repo === tab.dataset.repo);
+  if (!now) return;
+  const same = had !== tab && [...now.querySelectorAll("button")]
+    .find(b => Object.keys(had.dataset).every(k => b.dataset[k] === had.dataset[k]));
+  // Losing and taking the focus both forget a dismissed card, which would open it again.
+  TAB_CARD.dismissed = dismissed;
+  (same || now).focus({ preventScroll: true });
+  TAB_CARD.dismissed = dismissed;
+}
+
 function drawSysbar() {
   // A redraw would take the tab away from under the pointer that drags it.
   if (SORTING && SORTING.box === el("repo-segs")) return;
@@ -475,7 +492,7 @@ function drawSysbar() {
   const popped = poppedRepos();
   const html = tabs.map(tab => segment(tab, popped)).join("");
   // Drawn on every poll, so a button under the pointer is only replaced when it changed.
-  if (html !== SEGS_DRAWN) el("repo-segs").innerHTML = SEGS_DRAWN = html;
+  if (html !== SEGS_DRAWN) writeTabs(html);
   drawTabCard();
 }
 
