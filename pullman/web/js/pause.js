@@ -47,8 +47,9 @@ function pauseButton(name, master = false) {
 
 function drawPauses() {
   const box = el("pause-controls");
-  const html = (HOSTED ? "" : pauseButton("")) + pauseButton(pauseHere(), true);
-  patchHTML(box, html);
+  const controls = [HOSTED ? "" : pauseButton(""), pauseButton(pauseHere(), true)];
+  // `patchHTML` pairs nodes by position. Without a slot each, a focused repo button could become `Pause all`.
+  patchHTML(box, controls.some(Boolean) ? controls.map(c => `<span class="pause-slot">${c}</span>`).join("") : "");
   if (HOSTED) drawSysbar();
 }
 

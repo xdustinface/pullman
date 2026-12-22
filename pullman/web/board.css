@@ -896,6 +896,7 @@ button { font: inherit; color: inherit; }
 /* Pause shares an inactive tab's shortcut slot so revealing it never moves another tab. */
 #pause-controls { display: flex; gap: 6px; margin-inline: 6px; }
 #pause-controls:empty { display: none; }
+.pause-slot { display: contents; }
 .pause-btn, .paused-mark { flex: none; display: inline-flex; align-items: center; justify-content: center;
   gap: 6px; height: 30px; padding: 0 10px; white-space: nowrap; border: 1px solid var(--line2);
   border-radius: 8px; color: var(--ink2); background: var(--surf); font: 600 13px var(--ui); cursor: pointer; }

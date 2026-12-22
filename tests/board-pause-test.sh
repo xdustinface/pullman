@@ -525,6 +525,27 @@ else
     fail "pause controls: $out"
 fi
 
+if out=$(page_js "$FIXTURES/page-nodes.js" - 2>&1 <<'JS'
+const check = (ok, msg) => { if (!ok) throw new Error(msg); };
+const box = document.byId.set("pause-controls", new Node("DIV")).get("pause-controls");
+const buttons = () => box.querySelectorAll("button").map(b => b.dataset.scope).join(" ");
+drawPauses();
+check(!box.firstChild, "no control leaves the box empty");
+PAUSES.set("", { repo: true, phase: "pausing", delayed: true });
+drawPauses();
+check(buttons() === "repo all", "a delayed pause can be cancelled");
+const cancel = box.querySelectorAll("button")[0];
+PAUSES.set("", { repo: true, phase: "paused" });
+drawPauses();
+check(buttons() === "repo all", "a paused repo can be resumed");
+check(cancel.dataset.scope === "repo", "Cancel pause never becomes the button for every repo");
+JS
+); then
+    pass "a control that goes away never turns into the one beside it"
+else
+    fail "pause control redraw: $out"
+fi
+
 if use_real zmx "terminal pause needs a private session"; then
     if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import shlex, time
