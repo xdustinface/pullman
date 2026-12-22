@@ -4245,6 +4245,7 @@ fetchWithin = async () => ({ ok: true, json: async () => ({ boards: [
   { name: "other", running: true }, { name: "rocket", running: ++reads === 2 },
 ] }) });
 setTimeout = fn => fn();
+SPLASH_HELD = Promise.resolve();
 location = { reload() { console.log("ready", reads); } };
 (async () => {
   await waitForBoard(box, "rocket");
@@ -4303,6 +4304,16 @@ const report = name => console.log(name, held().length, box.hidden, !!STATE);
   launch("?launch=1", "navigate", 401);
   await pollOnce();
   report(`error ${box.textContent.includes("token")}`);
+  let reloads = 0;
+  location = { href: "", reload() { reloads++; } };
+  fetchWithin = async () => ({ ok: true, json: async () => ({ boards: [{ name: "rocket", running: true }] }) });
+  box.setAttribute("data-starting", "");
+  launch("?launch=1");
+  await settle();
+  console.log("starting", reloads);
+  held()[0].fn();
+  await settle();
+  console.log("started", reloads);
 })();
 JS
 )
@@ -4311,8 +4322,10 @@ lifted 1 true true
 slow 1 true true
 started by the host 0 true true
 tab 0 true true
-error true 1 false false" ]; then
-    pass "a quick launch keeps the splash for its minimum, and a slow one, a board the host started, a tab and an error wait for nothing"
+error true 1 false false
+starting 0
+started 1" ]; then
+    pass "a quick launch and a quickly started board keep the splash for its minimum, and a slow one, the reload after a start, a tab and an error wait for nothing"
 else
     fail "splash minimum: $OUT"
 fi

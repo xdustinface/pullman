@@ -49,7 +49,10 @@ async function waitForBoard(box, name) {
       if (res.status === 401 || res.status === 403) return location.reload();
       if (res.ok) {
         const board = (await res.json()).boards.find(b => b.name === name);
-        if (!board || board.running) return location.reload();
+        if (!board || board.running) {
+          await SPLASH_HELD;
+          return location.reload();
+        }
       }
     } catch { /* The host may still be coming up. */ }
     await new Promise(resolve => setTimeout(resolve, 400));
@@ -57,9 +60,9 @@ async function waitForBoard(box, name) {
   box.textContent = `${startTimedOut(name)} Reload to try again.`;
 }
 
-/* How long the full splash stays up at least, one beat of the fan, so a quick launch
-   does not flash it. The first snapshot waits for `SPLASH_HELD` before it is drawn. */
-const SPLASH_MIN_MS = FAN_MS / 3;
+/* How long the full splash stays up at least, one whole loop of the fan. The first snapshot,
+   and the reload once a stopped board runs, wait for `SPLASH_HELD`. */
+const SPLASH_MIN_MS = FAN_MS;
 let SPLASH_HELD = Promise.resolve();
 
 function showLaunch() {
@@ -69,12 +72,14 @@ function showLaunch() {
   const home = url.searchParams.get("launch") === "1";
   const name = repo ? repo[1] : "";
   drawLaunch(box, home ? "" : name);
-  if (box.hasAttribute("data-starting")) {
-    waitForBoard(box, name);
-  } else if (home) {
+  if (home) {
     // After a reload, the host's page has already shown the splash while the board started.
     const [visit] = performance.getEntriesByType("navigation");
     if (!visit || visit.type !== "reload") SPLASH_HELD = new Promise(resolve => setTimeout(resolve, SPLASH_MIN_MS));
+  }
+  if (box.hasAttribute("data-starting")) {
+    waitForBoard(box, name);
+  } else if (home) {
     url.searchParams.delete("launch");
     history.replaceState(history.state, "", url);
   }
