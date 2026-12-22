@@ -257,7 +257,7 @@ actions.claude.adopt(ClaudeConfig(command="env | grep -e ^PULLMAN_BOARD= -e ^PUL
                      (("SOME_LEAD_VAR", "1"),))
 kinds = ("main", "review", "converge", sessions.WORK_KIND, sessions.ASK_KIND,
          sessions.COORD_KIND, sessions.TRUNK_RED_KIND)
-lines = [actions.claude._claude_command("7", kind, home, fresh)[0]
+lines = [actions.claude._claude_command("7777", kind, home, fresh)[0]
          for kind in kinds for fresh in (True, False)]
 lines += [actions.claude._claude_launch(kind) for kind in kinds]
 for line in lines:
@@ -288,13 +288,13 @@ tree = home / "tree"
 tree.mkdir()
 run = lambda line: json.loads(subprocess.run(["bash", "-c", line], capture_output=True, text=True, cwd=tree).stdout)
 
-line, where = actions.claude._claude_command("7", "work", tree, False, prompt="/pr " + prompt)
+line, where = actions.claude._claude_command("a1b2c3d4e5f6", "work", tree, False, prompt="/pr " + prompt)
 cid = re.search(r"--session-id ([0-9a-f-]+)", line).group(1)
 if run(line)[-4:] != ["--session-id", cid, "--", "/pr " + prompt]:
     raise SystemExit("a new conversation did not start on the prompt: " + repr(run(line)))
 if (tree / "pwned").exists():
     raise SystemExit("the prompt was run by the shell")
-bare, _ = actions.claude._claude_command("8", "work", tree, False)
+bare, _ = actions.claude._claude_command("f6e5d4c3b2a1", "work", tree, False)
 if "--" in run(bare):
     raise SystemExit("a launch with no prompt still passes one")
 
