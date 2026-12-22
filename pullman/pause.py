@@ -342,8 +342,15 @@ class Controller:
             if resume and root in targets and len(targets) > 1:
                 targets.remove(root)
             for pid in targets:
-                with contextlib.suppress(ProcessLookupError):
+                try:
                     os.kill(pid, signal.SIGCONT if resume else signal.SIGSTOP)
+                except ProcessLookupError:
+                    pass
+                except PermissionError:
+                    pending.append(f"{name}: cannot signal process {pid}")
+                    if not resume:
+                        del saved[str(pid)]
+                        self.save()
 
 
 def process_tree() -> dict[int, dict] | None:

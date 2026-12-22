@@ -214,6 +214,20 @@ with patch.object(pause.backends, "current") as engine:
                 kill.assert_called_once_with(pid,pause.signal.SIGCONT if resume else pause.signal.SIGSTOP)
                 kill.reset_mock()
             rows[pid]["stopped"] = not resume
+    # A process the board may not signal does not keep the next session running.
+    backend.live.return_value = [SimpleNamespace(name=n) for n in ("live","gone")]
+    rows[32] = dict(pid=32,ppid=1,start="next",stopped=False,dead=False)
+    recovery.saved = {"terminals":{}}
+    def refuse(pid, sig):
+        if pid == 30:
+            raise PermissionError
+    with patch.object(pause,"process_tree",return_value=rows), \
+         patch.object(pause.os,"kill",side_effect=refuse) as kill:
+        pending = []
+        recovery.terminals(pending)
+        assert pending == ["live","live: cannot signal process 30","gone"], pending
+        assert [c.args[0] for c in kill.call_args_list] == [30,32]
+        assert recovery.saved["terminals"] == {"32":["gone","next"]}
     for scope,value in (("repo",1),("all","false"),("other",True)):
         try:
             one.set(scope,value)
