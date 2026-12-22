@@ -48,7 +48,7 @@ function pauseButton(name, master = false) {
 function drawPauses() {
   const box = el("pause-controls");
   const html = (HOSTED ? "" : pauseButton("")) + pauseButton(pauseHere(), true);
-  if (box.innerHTML !== html) box.innerHTML = html;
+  patchHTML(box, html);
   if (HOSTED) drawSysbar();
 }
 
