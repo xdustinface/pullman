@@ -144,7 +144,7 @@ Internally a successful driver `send` returns the new `turn` ID for Codex and An
 
 ## The event log
 
-Every event is appended to `agents/<session>.ndjson` in the board's state directory before the page sees it, one JSON object per line. The log is the history: `history` reads it, and a board that restarts opens the same file and keeps numbering after its last `seq`. A line cut short by a crash is skipped, and the next event starts on a line of its own.
+Every event is appended to `agents/<session>.ndjson` in the board's state directory before the page sees it, one JSON object per line. When the disk takes no more, the driver holds up to 10,000 events and the session goes on. It writes them in order with the next event, or on a retry every 5 seconds. Events still held when the driver's process ends are lost. The log is the history: `history` reads it, and a board that restarts opens the same file and keeps numbering after its last `seq`. A line cut short by a crash is skipped, and the next event starts on a line of its own.
 
 Beside the log, `agents/<session>.json` records what a reattach needs: the agent, its conversation id, the directory, the model, the effort level, the mode, for Codex and Antigravity the artifacts folder and, for Codex, the subagents still running. `CodexDriver.reattach(session)` and `ClaudeDriver.reattach(session)` read it and resume the conversation. `ClaudeDriver.rejoin(session)` only joins a host that still runs, and logs the session `exited` when none does.
 

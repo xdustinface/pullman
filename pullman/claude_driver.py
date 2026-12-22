@@ -573,7 +573,7 @@ class ClaudeSession(Emitter):
         # A reply already under way can still come from the model before.
         self._pick_runs = False
         self._picked = True
-        self._save()
+        self._resave()
 
     def set_effort(self, effort: str | None) -> None:
         # Claude answers success for a level it does not know and keeps the one before.
@@ -586,7 +586,7 @@ class ClaudeSession(Emitter):
         self.effort = effort or None
         self._effort_runs = False
         self._effort_picked = True
-        self._save()
+        self._resave()
 
     def set_mode(self, mode: dict) -> None:
         mode = check_mode(mode)
@@ -596,7 +596,7 @@ class ClaudeSession(Emitter):
         if self._alive():
             self._control({"subtype": "set_permission_mode", "mode": mode["permission_mode"]})
         self.mode = mode
-        self._save()
+        self._resave()
 
     def models(self) -> list[dict]:
         return _models(self.info)
@@ -1015,7 +1015,7 @@ class ClaudeSession(Emitter):
             mode = message.get("permissionMode")
             if mode in config.PERMISSION_MODES and mode != self.mode.get("permission_mode"):
                 self.mode = {"permission_mode": mode}
-                self._save()
+                self._resave()
         elif subtype == "task_started":
             task, item = message.get("task_id"), message.get("tool_use_id")
             if isinstance(task, str) and isinstance(item, str):
@@ -1166,7 +1166,7 @@ class ClaudeSession(Emitter):
             self._picked = self._picked and not self._pick_runs
             self._effort_picked = self._effort_picked and not self._effort_runs
             self._pick_runs = self._effort_runs = False
-            self._save()
+            self._resave()
         # Claude sends a message's blocks one line each, all with the usage of the request, which
         # is how full the context is. A subagent's requests fill a context of its own.
         if not parent and msg not in self._blocks and isinstance(message.get("usage"), dict):

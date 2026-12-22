@@ -388,6 +388,12 @@ def load_meta(session: str) -> dict:
         raise AgentError(str(exc)) from exc
 
 
+# How many events a log holds while the disk takes none. Past that the oldest are dropped.
+HELD_EVENTS = 10_000
+# How long a log waits before it tries again to write the events it holds.
+HELD_RETRY = 5.0
+
+
 class EventLog:
     """An append-only NDJSON file of one session's events, each numbered by `seq`.
 
@@ -395,9 +401,12 @@ class EventLog:
     history it replays. A line cut short by a crash is skipped on read and never extended.
     """
 
+    _retry: threading.Timer | None = None
+
     def __init__(self, path: Path):
         self.path = Path(path)
         self._lock = threading.Lock()
+        self._held: collections.deque[dict] = collections.deque(maxlen=HELD_EVENTS)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.seq = 0
         torn = False
@@ -413,26 +422,66 @@ class EventLog:
             with self.path.open("ab") as out:
                 out.write(b"\n")
 
-    def append(self, session: str, kind: str, fields: dict) -> dict:
+    def append(self, session: str, kind: str, fields: dict, *, hold: bool = False) -> dict:
         """Numbers, stamps and writes one event, then returns it.
 
         An `at` in `fields` replaces the stamp, so an event read back from history keeps the
-        time it happened.
+        time it happened. With `hold`, an event the disk does not take is written later,
+        in order, instead of raising `OSError`.
         """
         with self._lock:
             self.seq += 1
             event = {"seq": self.seq, "at": round(time.time(), 3), "session": session}
             event["type"] = kind
             event.update(fields)
-            self._keep(event)
+            self._held.append(event)
+            try:
+                self._write_held()
+            except OSError:
+                if not hold:
+                    self._held.pop()
+                    raise
+                self._retry_later()
             return event
 
+    def _write_held(self) -> None:
+        while self._held:
+            self._keep(self._held[0])
+            self._held.popleft()
+
+    def _retry_later(self) -> None:
+        """Tries the held events again after `HELD_RETRY`. The caller holds the lock."""
+        if self._retry is None:
+            self._retry = threading.Timer(HELD_RETRY, self._try_again)
+            self._retry.daemon = True
+            self._retry.start()
+
+    def _try_again(self) -> None:
+        with self._lock:
+            self._retry = None
+            try:
+                self._write_held()
+            except OSError:
+                self._retry_later()
+
     def _keep(self, event: dict) -> None:
-        with self.path.open("a", encoding="utf-8") as out:
-            out.write(json.dumps(event, separators=(",", ":")) + "\n")
+        line = memoryview(json.dumps(event, separators=(",", ":")).encode() + b"\n")
+        with self.path.open("ab", buffering=0) as out:
+            end = out.seek(0, os.SEEK_END)
+            try:
+                while line:
+                    line = line[out.write(line) :]
+            except OSError:
+                # The next event would otherwise continue the part that a full disk still took.
+                out.truncate(end)
+                raise
 
     def read(self, after: int = 0) -> list[dict]:
-        return read_events(self.path, after)
+        with self._lock:
+            held = list(self._held)
+        events = read_events(self.path, after)
+        last = events[-1]["seq"] if events else after
+        return events + [event for event in held if event["seq"] > last]
 
 
 class LogCopy(EventLog):
@@ -441,6 +490,7 @@ class LogCopy(EventLog):
     def __init__(self, path: Path):
         self.path = Path(path)
         self._lock = threading.Lock()
+        self._held = collections.deque()
         self._events = read_events(self.path)
         self.seq = max((event["seq"] for event in self._events), default=0)
 
@@ -712,9 +762,15 @@ class Emitter:
             if self.listener:
                 self.listener(event)
             return event
-        event = self.log.append(self.session, kind, fields)
+        # A full disk must not stop the caller halfway through a change of state.
+        event = self.log.append(self.session, kind, fields, hold=True)
         self._notify(event)
         return event
+
+    def _resave(self) -> None:
+        """Saves what a reattach needs. A save the disk does not take is left to the next one."""
+        with contextlib.suppress(OSError):
+            self._save()
 
     def _notify(self, event: dict) -> None:
         if self.listener is not None:

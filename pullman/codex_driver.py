@@ -784,7 +784,7 @@ class CodexDriver(Emitter):
                 # One picked while the turn started still waits for the next turn.
                 self._picked = self._picked and self.model != model
                 self._effort_picked = self._effort_picked and self.effort != effort
-                self._save()
+                self._resave()
         if not isinstance(turn, dict) or not agents.receipt_id(turn.get("id")):
             raise AgentError("Codex did not confirm a turn ID")
         return {"turn": turn["id"]}
@@ -1020,7 +1020,7 @@ class CodexDriver(Emitter):
         self.model = model or None
         with self._meta_lock:
             self._picked = True
-            self._save()
+            self._resave()
 
     def set_effort(self, effort: str | None) -> None:
         """Takes a level for the next turn, or None for the one Codex would start a thread at.
@@ -1038,7 +1038,7 @@ class CodexDriver(Emitter):
         self.effort = effort or self._own_effort(self.cwd)
         with self._meta_lock:
             self._effort_picked = True
-            self._save()
+            self._resave()
 
     def _own_effort(self, cwd: Path | None) -> str | None:
         """Returns the level Codex's config names in `cwd`, else the model's default.
@@ -1067,7 +1067,7 @@ class CodexDriver(Emitter):
         """Takes `approval_policy` and `sandbox`, applied from the next turn on."""
         self.mode = check_mode(mode)
         with self._meta_lock:
-            self._save()
+            self._resave()
 
     def models(self) -> list[dict]:
         self._connect(None)
@@ -1253,12 +1253,7 @@ class CodexDriver(Emitter):
             self._remember_tasks(task["item"] for task in tasks)
             if tasks == self._tasks:
                 return True
-            try:
-                self._publish("tasks", tasks=tasks)
-            except OSError:
-                # A successful Stop stays successful. Retry the snapshot later.
-                self._retry_tasks()
-                return False
+            self._publish("tasks", tasks=tasks)
             self._tasks = tasks
         self._deliver()
         return True
@@ -1277,7 +1272,7 @@ class CodexDriver(Emitter):
             event = {"type": kind, **fields}
             self._publications.append(event)
             return event
-        event = self.log.append(self.session, kind, fields)
+        event = self.log.append(self.session, kind, fields, hold=True)
         if self._unread is None and len(self._publications) < PUBLICATION_LIMIT:
             self._publications.append(event)
         elif self._unread is None:
@@ -1421,13 +1416,13 @@ class CodexDriver(Emitter):
             self._running[child] = {"turn": turn, "item": started}
             self._idle_children.discard(child)
             self._commandless.discard(child)
-            self._save()
+            self._resave()
 
     def _forget(self, child: str | None) -> None:
         with self._meta_lock:
             self._idle_children.discard(child or "")
             if self._running.pop(child or "", None) is not None:
-                self._save()
+                self._resave()
 
     def _ask(self, method: str, take, params: dict | None = None) -> None:
         """Sends a request without waiting for it. `take` gets its result on the reader thread."""

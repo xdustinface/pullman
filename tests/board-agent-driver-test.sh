@@ -456,8 +456,6 @@ with patch.object(driver, "_background_terminals", side_effect=AgentError("timeo
 assert driver._tasks == [{**task, "stale": True}]
 with patch.object(driver.log, "_keep", side_effect=OSError()):
     refresh()
-assert driver._tasks and driver._tasks_due and driver._tasks_supported
-refresh()
 assert not driver._tasks and not driver._tasks_supported
 assert of(driver, "tasks")[-1]["tasks"] == []
 driver._remember_tasks(str(i) for i in range(2000))
@@ -479,6 +477,24 @@ driver._known_tasks["old"] = None
 driver._restore_pending()
 assert of(driver, "tasks")[-1]["reset"] and not driver._tasks and "old" not in driver._known_tasks
 driver.detach()
+print("ok")'
+
+probe "an unwritable log ends neither the Codex reader nor the report of its exit" '
+from unittest.mock import Mock, patch
+driver = CodexDriver("rocket-full", **argvs("turn"))
+driver.open(WORK)
+odd = Mock()
+odd.recv.side_effect = ["{\"method\": \"turn/started\"}", "{\"method\": \"turn/started\"}", None]
+with patch.object(driver.log, "_keep", side_effect=OSError()):
+    with patch.object(driver, "_on_message", side_effect=OSError()):
+        driver._read(None, odd)
+    driver._pending["held"] = object()
+    if odd.recv.call_count != 3:
+        raise SystemExit("stopped after " + str(odd.recv.call_count) + " reads")
+    driver.turn = "t"
+    driver._lost(driver._channel, "gone")
+if driver.state() != "exited":
+    raise SystemExit("left in " + driver.state())
 print("ok")'
 
 probe "a private Codex that never confirms an interrupt still leaves its turn ended in the log" '
@@ -2293,6 +2309,117 @@ for command in (driver.steer, driver.send):
     except WrongTurn:
         pass
 driver.stop()
+print("ok")'
+
+probe "an unwritable log keeps no Claude running and no session busy when it ends over an open approval" '
+from unittest.mock import patch
+from pullman.claude_driver import ClaudeSession
+for end in ("stop", "exit"):
+    session = ClaudeSession("rocket-cl-full-" + end, **fake("turn"))
+    session.open(WORK)
+    session.send("Run the tests.")
+    for _ in range(500):
+        if session.state() == "waiting_approval":
+            break
+        time.sleep(0.02)
+    child = session._proc
+    if session.state() != "waiting_approval" or not session._pending:
+        raise SystemExit("never asked, in " + session.state())
+    with patch.object(session.log, "_keep", side_effect=OSError()):
+        if end == "stop":
+            session.stop()
+        else:
+            child.kill()
+        if not session.exited.wait(10):
+            raise SystemExit("the host would never exit after a " + end)
+    if session.state() != "exited" or session.turn or child.poll() is None:
+        raise SystemExit("after a " + end + " left " + repr((session.state(), session.turn, child.poll())))
+print("ok")'
+
+probe "a full disk delays events but loses none, and never stops a Claude turn or answer halfway" '
+import errno
+from unittest.mock import patch
+from pullman.claude_driver import ClaudeSession
+full = OSError(errno.ENOSPC, "No space left on device")
+# The disk takes part of a line before it is full.
+log = agent_driver.EventLog(home / "full.ndjson")
+log.append("s", "notice", {"text": "before"})
+class Partial:
+    """A file on a disk that takes three more bytes."""
+    def __init__(self, out): self.out, self.room = out, 3
+    def __enter__(self): return self
+    def __exit__(self, *args): self.out.close()
+    def __getattr__(self, name): return getattr(self.out, name)
+    def write(self, data):
+        if not self.room:
+            raise full
+        took, self.room = self.out.write(data[:self.room]), 0
+        return took
+real = pathlib.Path.open
+def filling(path, *args, **kwargs):
+    out = real(path, *args, **kwargs)
+    return Partial(out) if args[:1] == ("ab",) else out
+with patch.object(pathlib.Path, "open", filling):
+    for text in ("one", "two"):
+        log.append("s", "notice", {"text": text}, hold=True)
+    try:
+        log.append("s", "notice", {"text": "not held"})
+        raise SystemExit("hid a failed write from a caller that asked for it")
+    except OSError:
+        pass
+    if [e["text"] for e in log.read(1)] != ["one", "two"]:
+        raise SystemExit("history lacks what is held: " + repr(log.read()))
+if [e["text"] for e in agent_driver.read_events(log.path)] != ["before"]:
+    raise SystemExit("a part of a line stayed")
+agent_driver.HELD_RETRY = 0.05
+log.append("s", "notice", {"text": "after"})
+if [e["text"] for e in agent_driver.read_events(log.path)] != ["before", "one", "two", "after"] or log.read() != agent_driver.read_events(log.path):
+    raise SystemExit("the log caught up as " + log.path.read_text())
+# With no further event, the held ones still reach the file once there is space.
+with patch.object(log, "_keep", side_effect=full) as tries:
+    log.append("s", "notice", {"text": "last"}, hold=True)
+    for _ in range(500):
+        if tries.call_count > 2:
+            break
+        time.sleep(0.02)
+for _ in range(500):
+    if log.read() == agent_driver.read_events(log.path):
+        break
+    time.sleep(0.02)
+if [e["text"] for e in agent_driver.read_events(log.path)][-2:] != ["after", "last"] or tries.call_count < 3:
+    raise SystemExit("an idle log never caught up: " + log.path.read_text())
+# A turn that starts, asks, is answered and ends while nothing can be written.
+session = ClaudeSession("rocket-cl-disk", **fake("turn"))
+session.open(WORK)
+def until(what, done):
+    for _ in range(500):
+        if done():
+            return
+        time.sleep(0.02)
+    raise SystemExit("never " + what + ", in " + repr((session.state(), session.turn)))
+with patch.object(session.log, "_keep", side_effect=full), patch.object(claude_driver, "save_meta", side_effect=full):
+    session.send("Run the tests.")
+    until("asked", lambda: session.state() == "waiting_approval")
+    session.approve(next(iter(session._pending)), "accept")
+    until("ended", lambda: session.state() == "idle" and session.turn is None)
+session._emit("notice", level="info", text="space again")
+kept = agent_driver.read_events(session.log.path)
+if [e["seq"] for e in kept] != list(range(1, len(kept) + 1)):
+    raise SystemExit("the log has gaps: " + repr([e["seq"] for e in kept]))
+if [e["status"] for e in kept if e["type"] == "turn.end"] != ["completed"] or [e["decision"] for e in kept if e["type"] == "approval.resolved"] != ["accept"]:
+    raise SystemExit("the log misses the end of the turn or the answer: " + repr(kept[-6:]))
+session.stop()
+print("ok")'
+
+probe "a Codex turn that started counts as sent when its settings cannot be saved" '
+from unittest.mock import patch
+driver = CodexDriver("rocket-unsaved", **argvs("turn"))
+driver.thread, driver._state = TH, "idle"
+driver.set_model("codex:gpt-6-luna")
+driver._request = lambda *args, **kwargs: {"turn": {"id": "t"}}
+with patch.object(codex_driver, "save_meta", side_effect=OSError()):
+    if driver.send("go") != {"turn": "t"} or driver._picked:
+        raise SystemExit("a started turn read as refused")
 print("ok")'
 
 probe "a Claude that dies during a turn ends that turn with its reason, and takes prompts once reopened" '
