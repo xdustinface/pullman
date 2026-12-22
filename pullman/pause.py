@@ -177,7 +177,9 @@ class Controller:
             self.saved["queues"] = sorted(set(self.saved["queues"]).union(queues))
             self.save()
         pending = []
-        if self.active or self.server.board.cache.busy() or account_moves.in_progress():
+        # Read `active` first, since a move is claimed inside an admitted request.
+        draining = bool(self.active or account_moves.in_progress())
+        if draining or self.server.board.cache.busy():
             pending.append("finishing requests")
         if self.server.autosend.sending() or _card_requests:
             pending.append("finishing prompts")
@@ -186,7 +188,9 @@ class Controller:
         if stop_builds():
             pending.append("stopping builds")
         self.agents(pending)
-        self.terminals(pending)
+        # A request or a move can still be typing a prompt, which a stopped terminal would lose.
+        if not draining:
+            self.terminals(pending)
         self.detail = ", ".join(dict.fromkeys(pending))
         if pending and self.phase == "paused":
             self.started = time.monotonic()

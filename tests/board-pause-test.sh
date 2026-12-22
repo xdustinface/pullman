@@ -229,6 +229,21 @@ with patch.object(pause.backends, "current") as engine:
         assert pending == ["live","live: cannot signal process 30","gone"], pending
         assert [c.args[0] for c in kill.call_args_list] == [30,32]
         assert recovery.saved["terminals"] == {"32":["gone","next"]}
+    # A request or an account move can still be typing, so its terminal stops only after it.
+    typing = make("typing",{})
+    typing.set("repo",True)
+    backend.live.return_value = [SimpleNamespace(name="gone")]
+    with patch.object(pause,"process_tree",return_value=rows), patch.object(pause.os,"kill") as kill:
+        typing.active = 1
+        typing.tick()
+        typing.active = 0
+        assert pause.account_moves.claim("gone")
+        typing.tick()
+        kill.assert_not_called()
+        assert typing.report()["detail"] == "finishing requests"
+        pause.account_moves.release("gone")
+        typing.tick()
+        kill.assert_called_once_with(32,pause.signal.SIGSTOP)
     # A failure that repeats is logged once, and again after a tick that worked.
     failing = make("failing",{})
     failing.wake = Mock()
