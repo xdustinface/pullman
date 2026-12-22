@@ -1359,13 +1359,16 @@ async function readOpening(number, entry) {
 async function refreshConversation(number, pr, force = false) {
   const head = (pr && pr.head_sha) || "";
   const held = PR_CONV.get(number);
+  // Without its details a pull request has no head yet, which is no push.
+  if (held && !held.head) held.head = head;
+  const moved = !!held && !!head && held.head !== head;
   // A read under way may predate what asks for this one, so it reads again after.
   if (held && held.busy) {
-    held.again = held.again || force || held.head !== head;
+    held.again = held.again || force || moved;
     return;
   }
   const old = held && ["conversation", "commits", "files"].includes(PR_TAB) && !document.hidden && convOld(held);
-  if (held && held.head === head && !old && !force) return;
+  if (held && !moved && !old && !force) return;
   const entry = { head, at: Date.now(), busy: true, data: held ? held.data : null, opening: held ? held.opening : null, error: null,
     stale: !!held && Date.now() - held.at >= PR_CONV_STALE_MS };
   PR_CONV.set(number, entry);

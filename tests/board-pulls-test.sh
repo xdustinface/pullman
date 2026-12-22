@@ -587,6 +587,32 @@ const checks = () => el("pv-checks-list").innerHTML;
   details.shift()(json({ pull: { ...pr, number: 1648, title: "Reopened" } }));
   await settle();
   console.log("reopened", el("pv-title").textContent, checks().includes("lint"), !prByNumber(1648));
+  // The conversation of a PR on neither list starts before its details name the head.
+  const talks = [], plainFetch = fetch;
+  fetch = url => url.startsWith("/api/pr-conversation?") ? new Promise(done => talks.push(done)) : plainFetch(url);
+  const talk = () => json({ author: "bob", description: { body: "words" }, reviewers: [], issues: [], timeline: [] });
+  const body = n => PR_CONV.get(n)?.data?.description.body;
+  openViewForHash("pr=1650/checks");
+  details.shift()(json({ pull: { ...pr, number: 1650 } }));
+  await settle();
+  talks[0](talk());
+  await settle();
+  console.log("details first", talks.length, body("1650"));
+  openViewForHash("pr=1651/checks");
+  talks[1](talk());
+  await settle();
+  details.shift()(json({ pull: { ...pr, number: 1651 } }));
+  await settle();
+  console.log("details last", talks.length, body("1651"));
+  STATE.pulls = [{ ...pr, number: 1651, head_sha: "def" }];
+  renderPRView();
+  STATE.pulls = [{ ...pr, number: 1651, head_sha: "123" }];
+  renderPRView();
+  console.log("pushed", talks.length, PR_CONV.get("1651").again);
+  talks[2](talk());
+  await settle();
+  console.log("pushed twice", talks.length);
+  fetch = plainFetch;
   const pendingHistory = [], pendingFiles = [], normalFetch = fetch;
   fetch = url => {
     if (url.startsWith("/api/pr-commits?number=1700")) return new Promise(done => pendingHistory.push(done));
@@ -618,6 +644,10 @@ expect "review 0 true" "a PR awaiting review has a stack and needs no extra read
 expect "child true false" "a review request joins and leaves the open stack as it retargets"
 expect "asking 1 true true" "leaving the review list starts one lookup without doubling the number or claiming zero checks"
 expect "found Updated true 1/1 true true true" "the header, checks and labels follow the lookup without enabling Merge or joining the queue"
+expect "details first 1 words" "details that name the head do not discard the conversation being read"
+expect "details last 2 words" "nor read it again when they arrive after it"
+expect "pushed 3 true" "a push still reads the conversation again"
+expect "pushed twice 4" "also one that lands during that read"
 expect "fields true true" "button hints and review findings know a PR opened by number"
 expect "card actions true true true" "Park, Open in editor and Remove require a listed PR"
 expect "failed true true true" "a failure is distinct from no checks and an earlier PR cannot overwrite it"
