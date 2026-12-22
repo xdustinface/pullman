@@ -20,7 +20,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
@@ -421,16 +421,17 @@ class LogCopy(EventLog):
         return [event for event in self._events if event["seq"] > after]
 
 
+def _parse_event(line: bytes) -> dict | None:
+    """Returns the event a log line holds, or None for a line that holds none."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        return None
+    return event if isinstance(event, dict) and isinstance(event.get("seq"), int) else None
+
+
 def _parse_events(raw: bytes) -> list[dict]:
-    events = []
-    for line in raw.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(event, dict) and isinstance(event.get("seq"), int):
-            events.append(event)
-    return events
+    return [event for line in raw.splitlines() if (event := _parse_event(line)) is not None]
 
 
 def read_events(path: Path, after: int = 0) -> list[dict]:
@@ -452,17 +453,82 @@ class LogTail:
         self.path = Path(path)
         self.offset = 0
 
+    def events(self, after: int = 0) -> Iterator[dict]:
+        """Yields the events logged since the last read whose `seq` is above `after`."""
+        try:
+            log = self.path.open("rb")
+        except FileNotFoundError:
+            return
+        with log:
+            log.seek(self.offset)
+            for line in log:
+                if not line.endswith(b"\n"):
+                    return
+                self.offset += len(line)
+                event = _parse_event(line)
+                if event is not None and event["seq"] > after:
+                    yield event
+
     def read(self, after: int = 0) -> list[dict]:
         """Returns the events logged since the last read whose `seq` is above `after`."""
-        try:
-            with self.path.open("rb") as log:
-                log.seek(self.offset)
-                raw = log.read()
-        except FileNotFoundError:
-            return []
-        whole = raw.rfind(b"\n") + 1
-        self.offset += whole
-        return [event for event in _parse_events(raw[:whole]) if event["seq"] > after]
+        return list(self.events(after))
+
+
+# The most characters of a command's output a history holds. The page fetches the rest.
+OUTPUT_PREVIEW = 2000
+
+
+def trimmed_history(events: Iterable[dict], logged: int | None = None) -> list[dict]:
+    """Returns the events a page needs to draw the history `events`.
+
+    Leaves out the pieces of an output or a message that a later event holds whole, and cuts a
+    long command output to its start, with its full length as `cut`. An event with a `seq` above
+    `logged` is not in the log, so its output stays whole.
+    """
+    kept: list[dict | None] = []
+    # Where the pieces of each output and message are in `kept`, until an event replaces them.
+    pieces: dict[tuple, list[int]] = {}
+    # The outputs and messages a piece may be left out of. Their first event stays, since it sets
+    # when they began. So does the first after a state, a notice or a turn's end, since it can
+    # revive a call that `exited` ended or take a notice into its turn.
+    begun: set[tuple] = set()
+    for event in events:
+        kind = str(event.get("type"))
+        key = (kind.partition(".")[0], event.get("item"))
+        if kind in ("state", "notice", "turn.end"):
+            begun.clear()
+        elif kind in ("tool.output", "message.delta"):
+            if key in begun:
+                pieces.setdefault(key, []).append(len(kept))
+            begun.add(key)
+        elif kind == "tool.start":
+            begun.add(key)
+        elif (kind == "tool.end" and "output" in event) or (
+            kind == "message" and event.get("role") != "user"
+        ):
+            for at in pieces.pop(key, ()):
+                kept[at] = None
+            output = event.get("output") or ""
+            in_log = logged is None or event["seq"] <= logged
+            if event.get("kind") == "command" and in_log and len(output) > OUTPUT_PREVIEW:
+                event = {**event, "output": output[:OUTPUT_PREVIEW], "cut": len(output)}
+        kept.append(event)
+    return [event for event in kept if event is not None]
+
+
+def logged_output(path: Path, seq: int) -> str | None:
+    """Returns the whole output the event numbered `seq` holds, or None when there is none."""
+    mark = f'"seq":{seq},'.encode()
+    try:
+        with path.open("rb") as log:
+            for line in log:
+                # Parsing every line of a long log takes seconds.
+                event = _parse_event(line) if mark in line else None
+                if event is not None and event["seq"] == seq:
+                    return event.get("output")
+    except FileNotFoundError:
+        pass
+    return None
 
 
 # How much of a log's end is read first when looking for its latest turn.

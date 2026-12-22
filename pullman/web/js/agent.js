@@ -219,7 +219,10 @@ function agentFold(events, sent) {
       if (ev.type === "tool.output") { tl.output += ev.text; continue; }
       const { type, seq, at, session, turn, item, parent, backfill, ...details } = ev;
       Object.assign(tl, details);
+      // `cut` is the full length of an output the history holds only the start of, and `seq`
+      // names the event the board has the whole of.
       if (type === "tool.end") tl.end = at;
+      if (type === "tool.end" && "output" in ev) Object.assign(tl, { seq, cut: ev.cut || null });
     } else if (ev.type === "approval.request") {
       const { type, seq, session, ...r } = ev;
       m.reqs[ev.request] = Object.assign(r, { decision: undefined });
@@ -496,6 +499,45 @@ function agentSubRow(tl, m, dflt) {
     + `${open ? `<div class="agsub">${steps + answer || `<div class="agquiet">No steps yet.</div>`}</div>` : ""}</div>`;
 }
 
+/* Says that a drawn output is cut, and notes it for `agentLoadOutputs`. */
+function agentCutNote(tl) {
+  const v = AGENT_VIEW;
+  if (!v.outputs.has(tl.seq)) v.outputs.set(tl.seq, "wanted");
+  const { error } = v.outputs.get(tl.seq);
+  const shown = `Showing the first ${tl.output.length.toLocaleString("en-US")} of ${tl.cut.toLocaleString("en-US")} characters.`;
+  if (!error) return `<div class="agquiet"><span>${shown} Loading the rest…</span></div>`;
+  return `<div class="agquiet error"><span>${shown} The rest could not be loaded: ${esc(error)}</span>`
+    + `<button class="agmore" data-agact="output" data-seq="${esc(tl.seq)}">Try again</button></div>`;
+}
+
+/* Fetches the whole of the next cut output that was drawn. It takes the cut one's place in the
+   held events, so every later fold has it. One at a time, since a group opens all its failed
+   steps at once and the board reads through the log for each. */
+async function agentLoadOutputs(v) {
+  const states = [...v.outputs];
+  const next = states.find(([, state]) => state === "wanted");
+  if (!next || states.some(([, state]) => state === "loading")) return;
+  const [seq] = next;
+  v.outputs.set(seq, "loading");
+  try {
+    const output = await fetchAgentOutput(v.session, seq);
+    Object.assign(v.events.find(ev => ev.seq === seq), { output, cut: null });
+    v.outputs.delete(seq);
+    v.m = agentFold(v.events, v.sent);
+  } catch (err) {
+    v.outputs.set(seq, { error: err.message });
+  }
+  if (AGENT_VIEW === v) agentRender(true);
+}
+
+async function fetchAgentOutput(session, seq) {
+  const res = await fetch(`${API}agent/output?session=${encodeURIComponent(session)}&seq=${seq}`)
+    .catch(err => { throw new Error(`the board could not be reached: ${err}`); });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || !body.ok) throw new Error(body.error || `the board refused it (${res.status})`);
+  return body.output;
+}
+
 function agentToolBody(tl, m) {
   const parts = [];
   if (tl.kind === "file_change") {
@@ -503,6 +545,7 @@ function agentToolBody(tl, m) {
       `<div><span class="ch">${esc(c.change || "update")}</span>${esc(c.path)}</div>`).join("")}</div>`);
   }
   if (tl.output) parts.push(`<pre class="agout">${esc(tl.output)}</pre>`);
+  if (tl.cut) parts.push(agentCutNote(tl));
   if (tl.cwd) parts.push(`<div class="agcwd">in ${esc(tl.cwd)}</div>`);
   return `<div class="tlb">${parts.join("") || `<div class="agquiet">No output.</div>`}</div>`;
 }
@@ -1549,6 +1592,8 @@ function mountAgentView(host, opts) {
     model: opts.model, effort: opts.effort || "", mode: spec.modeValue(opts.mode), models: opts.models || [],
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
+    // Cut outputs drawn, by `seq`: "wanted", "loading", or `{error}` once the fetch failed.
+    outputs: new Map(),
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
     rest: opts.rest || null, unshown: false,
   };
@@ -1891,6 +1936,7 @@ function agentDraw(v) {
   agentRenderUsage();
   upnextDraw(v);
   if (v.rest) restDraw(v);
+  agentLoadOutputs(v);
 }
 
 const agentJumpArrow = d => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -2508,6 +2554,9 @@ function agentAct(act, data = {}) {
     agentCommand({ command: "unqueue", item: data.item });
   } else if (act === "restart" && agentOutdated(v)) {
     switchView(v.session, "agent", true);
+  } else if (act === "output") {
+    v.outputs.delete(Number(data.seq));
+    agentRender(true);
   } else if (act === "picture") {
     openPicture(data.path);
   } else if (act === "reveal") {

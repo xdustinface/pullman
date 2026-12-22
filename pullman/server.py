@@ -103,7 +103,7 @@ from .actions.review import THREAD_RE, review_write
 from .actions.review import body as comment_body
 from .actions.runs import list_devices, start_run, stop_run
 from .actions.work import BacklogAutosend, backlog_action, backlog_subject, todo_action
-from .agent_driver import AgentError, LogTail, log_path
+from .agent_driver import AgentError, LogTail, log_path, logged_output, trimmed_history
 from .commits import (
     HISTORY_LIMIT,
     SHA,
@@ -2042,8 +2042,8 @@ in <code>{path}</code>.</p></main>
         """Streams a driver session's events as server-sent events: its history, then live.
 
         Each event's id is its `seq`, so a browser that reconnects resumes after the last one it
-        got. The log is the source, so the stream holds every event once and in order. A `ready`
-        event follows the history, even an empty one.
+        got. The log is the source, so the stream is in order and holds no event twice. The
+        history is trimmed to what a page draws. A `ready` event follows it, even an empty one.
         """
         name = self._wanted_session((query.get("session") or [""])[0])
         resume = self.headers.get("Last-Event-ID") or (query.get("after") or ["0"])[0]
@@ -2066,7 +2066,7 @@ in <code>{path}</code>.</p></main>
         backlog = True
         try:
             while not self.server.closed.is_set():
-                events = tail.read(after)
+                events = trimmed_history(tail.events(after)) if backlog else tail.read(after)
                 for event in events:
                     after = event["seq"]
                     self.wfile.write(f"id: {after}\ndata: {json.dumps(event)}\n\n".encode())
@@ -2082,6 +2082,18 @@ in <code>{path}</code>.</p></main>
                 seen = board.wait(name, seen, AGENT_POLL_SECONDS)
         except OSError:
             pass
+
+    def _agent_output(self, query: dict) -> None:
+        """Answers the whole output of a tool call whose end, numbered `seq`, the history cut."""
+        name = self._wanted_session((query.get("session") or [""])[0])
+        try:
+            seq = int((query.get("seq") or [""])[0])
+        except ValueError as exc:
+            raise ActionError("seq must be a number") from exc
+        output = logged_output(log_path(name), seq)
+        if output is None:
+            raise ActionError("the session's log no longer holds that output", 404)
+        self._json(HTTPStatus.OK, {"ok": True, "output": output})
 
     def _agent_command(self, payload: dict) -> None:
         """Runs one of the page's commands on a driver session and answers its result.
@@ -2477,6 +2489,7 @@ in <code>{path}</code>.</p></main>
         "/api/term": _term_stream,
         "/api/term/history": _term_history,
         "/api/agent": _agent_stream,
+        "/api/agent/output": _agent_output,
         "/api/state": _state,
         "/api/history": _history,
         "/api/refs": _refs,

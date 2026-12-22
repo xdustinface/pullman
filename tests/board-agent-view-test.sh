@@ -74,6 +74,68 @@ EOF
 [ "$SEEN" = '["Pullman","Pullman","Pullman"]' ] ||
   fail "the agent view takes a message Pullman sends a session for one the reader typed: $SEEN"
 
+# The board leaves events out of a history. The page must draw the same conversation without them.
+HISTORIES=$(PYTHONPATH="$BOARD" python3 - <<'PY'
+import json
+from pullman.agent_driver import trimmed_history
+
+log = []
+def add(type_, **fields):
+    log.append({"seq": len(log) + 1, "at": 1000.5 + len(log), "session": "rocket-pr-1", "type": type_, **fields})
+    return len(log)
+
+out = []
+add("turn.start", turn="t")
+add("message.delta", turn="t", item="m", text="Loo")
+out.append(add("message.delta", turn="t", item="m", text="king"))
+add("tool.start", turn="t", item="c", kind="command", title="make")
+out.append(add("tool.output", turn="t", item="c", text="a"))
+add("message", turn="t", item="m", role="assistant", text="Looking")
+out.append(add("tool.output", turn="t", item="c", text="b"))
+add("tool.end", turn="t", item="c", kind="command", title="make", status="completed", exit_code=0, output="ab")
+add("tool.output", turn="t", item="c", text="late")
+add("tool.output", turn="t", item="unstarted", text="x")
+out.append(add("tool.output", turn="t", item="unstarted", text="y"))
+add("tool.end", turn="t", item="unstarted", kind="command", title="ls", status="completed", output="")
+add("tool.start", turn="t", item="bare", kind="command", title="true")
+add("tool.output", turn="t", item="bare", text="kept")
+add("tool.end", turn="t", item="bare", kind="command", title="true", status="completed")
+add("tool.start", turn="t", item="ag", kind="agent", title="Explore")
+add("tool.start", turn="t", item="step", kind="command", title="find", parent="ag")
+add("state", state="exited")
+add("notice", level="error", text="It broke.")
+# The first piece after the exit is what says the subagent works on.
+add("tool.output", turn="t", item="step", text="1", parent="ag")
+out.append(add("tool.output", turn="t", item="step", text="2", parent="ag"))
+add("tool.end", turn="t", item="step", kind="command", title="find", status="completed", output="12", parent="ag")
+add("tool.start", turn="t", item="on", kind="command", title="sleep")
+add("tool.output", turn="t", item="on", text="still ")
+add("tool.output", turn="t", item="on", text="running")
+add("message.delta", turn="t", item="m2", text="Now ")
+add("message.delta", turn="t", item="m2", text="this")
+# A piece after a notice is what takes the notice into its turn.
+add("tool.start", turn="t", item="end", kind="command", title="wait")
+add("state", state="exited")
+add("tool.output", turn="t", item="end", text="1")
+add("notice", level="info", text="It was read back.")
+add("tool.output", turn="t", item="end", text="2")
+add("tool.end", turn="t", item="end", kind="command", title="wait", status="completed", output="12", backfill=True)
+add("turn.start", turn="t2")
+trimmed = trimmed_history(log)
+sent = [e["seq"] for e in trimmed]
+if sent != [e["seq"] for e in log if e["seq"] not in out]:
+    raise SystemExit("kept " + repr(sent))
+print(json.dumps([log, trimmed]))
+PY
+) || fail "the history was not trimmed as expected: $HISTORIES"
+SAME=$(page_js - <<EOF 2>&1
+const [whole, trimmed] = (${HISTORIES:-[[], []]}).map(log => JSON.stringify(agentFold(log)));
+console.log(whole === trimmed && whole.includes("still running") ? "same" : whole + "\n" + trimmed);
+EOF
+)
+[ "$SAME" = same ] && pass "a history without the replaced pieces draws the same conversation" ||
+  fail "the page draws a trimmed history differently: $SAME"
+
 FLOW=$(page_js "$FIXTURES/board-agent-flow-harness.js" --search '?fixture=1' 2>&1)
 printf '%s\n' "$FLOW" | grep -v '^ok ' | sed 's/^/  /'
 if printf '%s\n' "$FLOW" | contains '^FAIL\|Error'; then

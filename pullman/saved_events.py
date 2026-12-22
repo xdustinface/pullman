@@ -6,7 +6,7 @@ import contextlib
 from pathlib import Path
 
 from . import agents, conversations
-from .agent_driver import LogCopy, last_state, log_path
+from .agent_driver import LogCopy, last_state, log_path, trimmed_history
 from .claude_driver import BACKFILL_TURNS, ClaudeSession
 
 # Codex files its commands in a format of its own that can change, so only messages are read.
@@ -18,16 +18,17 @@ CODEX_MESSAGES_ONLY = (
 def saved_events(session: str, conversation: str, cwd: Path) -> list[dict]:
     """Returns the events of `session` with the turns of `conversation` its log lacks.
 
-    Nothing is written.
+    Nothing is written. The events are trimmed to what a page draws.
     """
     log = LogCopy(log_path(session))
+    logged = log.seq
     if agents.of_conversation(conversation) == agents.CODEX:
         _replay_codex(session, log, conversation)
     else:
         ClaudeSession.replay(session, log, conversation, cwd)
     if last_state(log.read()) != "exited":
         log.append(session, "state", {"state": "exited"})
-    return log.read()
+    return trimmed_history(log.read(), logged)
 
 
 def _replay_codex(session: str, log: LogCopy, conversation: str) -> None:
