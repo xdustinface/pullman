@@ -7548,7 +7548,7 @@ for kind in sessions.FIXED:
     assert 'claude-session.sh claude-0a1b2c claude ' in line, line
     backends.ZmxBackend()._check_typed_length(line)
 # The artifacts folder is only named too, never made.
-launch.artifact_folder = lambda kind, pr: todos.state_dir() / 'artifacts' / sessions.session_name(pr, kind)
+launch.session_outputs.artifact_folder = lambda kind, pr: todos.state_dir() / 'artifacts' / sessions.session_name(pr, kind)
 tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap' / ('and-a-branch-name-without-end' * 8)
 for pr, kind, where, prompt in (('15750', 'converge', tree, '/converge 15750'), ('0a1b2c3d4e5f', 'work', home / 'src/rocket', 'Fix the login')):
     line = launch._launch_command(pr, kind, where, True, prompt=prompt)[0]

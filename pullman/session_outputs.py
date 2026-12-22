@@ -59,6 +59,16 @@ def folder(session: str) -> Path:
         return path
 
 
+def artifact_folder(kind: str, pr: str) -> Path | None:
+    """Returns the folder a task or PR session saves its deliverables in, or None without one."""
+    if kind in sessions.FIXED or kind == sessions.QUESTION_KIND or not pr:
+        return None
+    # A missing or inaccessible artifact store must not prevent a session starting.
+    with contextlib.suppress(OSError):
+        return folder(sessions.session_name(pr, kind))
+    return None
+
+
 def instructions(path: Path) -> str:
     """Tells a session to save its deliverables in its folder `path`."""
     return (

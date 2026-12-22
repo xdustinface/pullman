@@ -7,9 +7,9 @@ set -u
 if PYTHONPATH="$BOARD" python3 - <<'PY'
 import json, os, sys, time
 from pathlib import Path
-from pullman import state
+from pullman import sessions, state
 from pullman.drivers import Drivers
-from pullman.agent_driver import log_path, EventLog
+from pullman.agent_driver import log_path, save_meta, EventLog
 from pullman.agent_driver import AgentDriver, AgentError
 from pullman.antigravity_driver import AntigravityDriver
 
@@ -182,6 +182,16 @@ del os.environ["AGY_ONE_ROOT"]
 assert granting() == ["session/new", ["/work/saved"]]
 again = opened(AntigravityDriver.reattach("roots", **options("resume")))
 assert again == ["session/resume", ["/work/saved"]], again
+# A record an older board saved names no folder. A Chat question never has one.
+sessions.adopt("test")
+for name, folders in (
+    ("test-pr-7", [str(home / "state/artifacts/test-pr-7")]),
+    ("test-ask-0123456789ab", None),
+):
+    save_meta(name, {"agent": "antigravity", "conversation": "antigravity:conv-17", "cwd": str(home)})
+    EventLog(log_path(name)).append(name, "state", {"state": "idle"})
+    again = opened(Drivers({"antigravity": options("resume")}).reattach(name))
+    assert again == ["session/resume", folders], again
 del os.environ["AGY_ROOTS"]
 
 # Simulate a crash with a permission still open. Rejoin without a new prompt.

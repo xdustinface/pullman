@@ -679,7 +679,9 @@ driver.detach()
 print("ok")'
 
 probe "a restarted board resolves the request the last one left open, and its card names the one Codex waits on" '
+from pullman import sessions
 from pullman.drivers import Drivers
+sessions.adopt("rocket")
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 at = lambda part: next(i for i, line in enumerate(lines) if part in line)
 listed, limits = at("thread/turns/list"), at("account/rateLimits/read")
@@ -2051,7 +2053,9 @@ print("ok")'
 section "the board's driver sessions"
 
 probe "a restarted board rejoins a running Claude host and a Codex thread, and reads a dead host, a stopped session and an unfinished start as exited" '
+from pullman import sessions
 from pullman.drivers import Drivers
+sessions.adopt("rocket")
 live = ClaudeDriver("rocket-cl-7", **fake("turn"))
 cid = live.open(WORK)
 live.detach()
@@ -2062,6 +2066,8 @@ dead.detach()
 os.kill(pid, 9)
 gone("rocket-cl-8", pid)
 left_by_a_board("rocket-pr-4")
+question = "rocket-ask-0123456789ab"
+left_by_a_board(question)
 unstarted = ClaudeDriver("rocket-cl-9", **fake("turn"))
 unstarted.open(WORK)
 pid = unstarted._info["pid"]
@@ -2102,6 +2108,15 @@ if joined is None or joined.conversation != cid or joined.state() != "idle" or a
 codex = board.get("rocket-pr-4")
 if codex is None or codex.state() != "idle" or codex.transport != "proxy" or request("thread/resume")["params"]["threadId"] != TH:
     raise SystemExit("did not resume the Codex thread through the daemon")
+# The records name no artifacts folder, as ones an older board saved.
+saved_in = str(pathlib.Path(os.environ["AGENT_STATE"]).resolve() / "artifacts/rocket-pr-4")
+if ["/work/rocket", saved_in] not in [p.get("runtimeWorkspaceRoots") for p in asked("thread/resume")]:
+    raise SystemExit("the rejoined thread cannot write to its folder: " + repr(asked("thread/resume")))
+if agent_driver.load_meta("rocket-pr-4").get("folder") != saved_in:
+    raise SystemExit("the next restart would lose the folder: " + repr(agent_driver.load_meta("rocket-pr-4")))
+if board.get(question) is None or "folder" in agent_driver.load_meta(question):
+    raise SystemExit("a Chat question was not rejoined, or got a folder: " + repr(agent_driver.load_meta(question)))
+board.get(question).stop()
 if board.get("rocket-cl-8") is not None or agent_driver.last_state(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))) != "exited":
     raise SystemExit("the dead host reads as " + repr(agent_driver.read_events(agent_driver.log_path("rocket-cl-8"))[-1]))
 logged = len(agent_driver.read_events(agent_driver.log_path("rocket-cl-8")))

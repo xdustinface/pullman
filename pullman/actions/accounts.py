@@ -5,7 +5,16 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-from .. import account_moves, accounts, agents, backends, sessions, todos, workflow
+from .. import (
+    account_moves,
+    accounts,
+    agents,
+    backends,
+    session_outputs,
+    sessions,
+    todos,
+    workflow,
+)
 from ..accounts import store
 from ..providers import UnreadableState
 from .claude import (
@@ -13,7 +22,6 @@ from .claude import (
     _claude_launch,
     _codex_launch,
     _conversation_path,
-    artifact_folder,
     conversation_cwd,
     conversation_home,
     mark_fresh,
@@ -196,7 +204,7 @@ def move_command(
     if found is None:
         return None
     cid, where = found
-    folder = artifact_folder(sess.kind, sess.pr)
+    folder = session_outputs.artifact_folder(sess.kind, sess.pr)
     if agents.of_conversation(cid) == agents.CODEX:
         return _codex_launch(resume=agents.codex_id(cid), folder=folder, cwd=where), where
     brief = _brief(sess.kind, sess.pr)

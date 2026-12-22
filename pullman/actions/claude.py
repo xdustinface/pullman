@@ -6,7 +6,6 @@ coordinator and trunk-red lead) always run Claude, since their briefs are writte
 
 from __future__ import annotations
 
-import contextlib
 import json
 import re
 import shlex
@@ -873,7 +872,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.kind == sessions.QUESTION_KIND and launch.agent != agents.CLAUDE:
         raise ActionError("That provider does not support restricted questions", 409)
-    folder = artifact_folder(launch.kind, launch.pr)
+    folder = session_outputs.artifact_folder(launch.kind, launch.pr)
     args: dict
     if launch.agent == agents.ANTIGRAVITY:
         model, effort, args = agents.NEON, None, {"folder": folder}
@@ -924,7 +923,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
 def _terminal_line(launch: Launch) -> str:
     """Returns the line that runs `launch` in a terminal."""
     pr, kind, cid, prompt = launch.pr, launch.kind, launch.conversation, launch.prompt
-    folder = artifact_folder(kind, pr)
+    folder = session_outputs.artifact_folder(kind, pr)
     if launch.agent == agents.ANTIGRAVITY:
         raise ActionError("Google Antigravity runs in Agent view only", 409)
     if launch.agent == agents.CODEX or launch.resume:
@@ -1019,16 +1018,6 @@ PR_BRIEF = "pr-session.md"
 TASK_BRIEF = "task.md"
 
 
-def artifact_folder(kind: str, pr: str) -> Path | None:
-    """Returns the folder a task or PR session saves its deliverables in, or None without one."""
-    if kind in sessions.FIXED or kind == sessions.QUESTION_KIND or not pr:
-        return None
-    # A missing or inaccessible artifact store must not prevent a session starting.
-    with contextlib.suppress(OSError):
-        return session_outputs.folder(sessions.session_name(pr, kind))
-    return None
-
-
 def _brief(kind: str, pr: str = "") -> Path | None:
     """Returns the system-prompt file a session of this kind launches with, or None.
 
@@ -1047,7 +1036,7 @@ def _brief(kind: str, pr: str = "") -> Path | None:
         return None
     source = TASK_BRIEF if kind == sessions.WORK_KIND else PR_BRIEF
     text = _read_brief(brief_file(source)).replace("{pr}", pr) + "\n\n"
-    folder = artifact_folder(kind, pr)
+    folder = session_outputs.artifact_folder(kind, pr)
     if folder:
         text += session_outputs.instructions(folder)
     name = pr if kind == "main" else f"{pr}-{kind}"
