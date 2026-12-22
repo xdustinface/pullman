@@ -12,7 +12,6 @@ from pullman.drivers import Drivers
 from pullman.agent_driver import log_path, save_meta, EventLog
 from pullman.agent_driver import AgentDriver, AgentError, WrongTurn, deliver
 from pullman.antigravity_driver import AntigravityDriver
-from unittest.mock import patch
 
 home = Path.home().resolve()
 state.adopt(home / "state")
@@ -128,6 +127,38 @@ finally:
 assert d.state() == "exited", d.history()
 end = next(e for e in d.history() if e["type"] == "turn.end")
 assert end["status"] == "interrupted" and "error" not in end, end
+
+for ends in (AntigravityDriver.stop, lambda d: d._proc.kill()):
+    d = make("quit", "ended")
+    d.open(home)
+    try:
+        d.steer("no turn yet")
+        raise AssertionError("steered an idle session")
+    except WrongTurn:
+        pass
+    # The page can pick the wrong command, and an idle session still takes the message.
+    deliver(d, "test")
+    wait(d, "waiting_approval")
+    try:
+        deliver(d, "during the turn")
+        raise AssertionError("took a message during a turn")
+    except AgentError as exc:
+        assert "during a turn" in str(exc), exc
+    ends(d)
+    d._reader.join(5)
+    d._proc.wait(10)
+    assert d.state() == "exited" and not d._turn, (d.state(), d._turn)
+    try:
+        deliver(d, "too late")
+        raise AssertionError("took a message after the exit")
+    except AgentError as exc:
+        assert str(exc) == "Antigravity disconnected", exc
+    try:
+        d.steer("too late")
+        raise AssertionError("steered an exited session")
+    except WrongTurn:
+        pass
+    d.stop()
 
 for case, reason in [
     ("expired", "Please sign in to Antigravity and try again."),
@@ -251,7 +282,6 @@ chmod +x "$PULLMAN_TEST_HOME/bin/agy"
 if PYTHONPATH="$BOARD" GEMINI_API_KEY=unused GOOGLE_API_KEY=unused AGY_ADC_AUTH=true python3 - <<'PY'
 import json, os, time
 from pathlib import Path
-from unittest.mock import patch
 from pullman import accounts, agents, backends, sessions, settings, state, todos, workflow, work_facts
 from pullman.accounts import sign_ins
 from pullman.accounts.antigravity import usage_of

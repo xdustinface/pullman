@@ -443,6 +443,8 @@ class AntigravityDriver(Emitter):
 
     def send(self, text: str, skill=None) -> dict:
         with self._lock:
+            if self._state == "exited":
+                raise AgentError(DISCONNECTED)
             if not self._confirmed:
                 raise AgentError("Antigravity has not confirmed Gemini Neon")
             if self._state != "idle" or skill:
@@ -472,7 +474,7 @@ class AntigravityDriver(Emitter):
             return {"turn": self._turn}
 
     def steer(self, text: str) -> None:  # noqa: ARG002 - refused either way
-        if self._state == "idle":
+        if not self._turn:
             raise WrongTurn("no turn is running to steer")
         raise AgentError("Antigravity takes no message during a turn. Send it once it is idle")
 
