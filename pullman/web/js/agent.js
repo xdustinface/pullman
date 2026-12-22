@@ -2106,11 +2106,23 @@ function agentTaskRow(task, v) {
   return `<div class="agtask">${checkGlyph("running")}${name}<span class="m">${facts}</span><span class="now">${now}</span>${stop}</div>`;
 }
 
+/* The tasks a Stop on `item` ends, where `*` is every one listed. */
+function agentStopItems(v, item) {
+  return v.m.tasks.map(task => task.item).filter(id => id != null && (item === "*" || id === item));
+}
+
+/* Whether the reader pressed Stop on `item` once, and it still ends the same tasks. */
+function agentStopArmed(v, item) {
+  const items = agentStopItems(v, item);
+  return v.taskStop === item && items.length === v.stopSelection.length && items.every(id => v.stopSelection.includes(id));
+}
+
 /* What runs in the background, above the message box: one line, and the list under it once opened. */
 function agentDrawTasks(v) {
   const box = el("agv-tasks");
   const tasks = v.m.tasks;
-  if (!tasks.length) { v.tasksOpen = false; v.taskStop = null; }
+  if (!tasks.length) v.tasksOpen = false;
+  if (v.taskStop != null && !agentStopArmed(v, v.taskStop)) v.taskStop = null;
   box.hidden = !tasks.length;
   box.classList.toggle("open", v.tasksOpen);
   if (!v.tasksOpen) {
@@ -2576,9 +2588,9 @@ function agentAct(act, data = {}) {
     if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
   } else if (act === "task-stop") {
     // The first press asks, since what the task has done so far is lost.
-    if (v.taskStop !== data.item) {
+    if (!agentStopArmed(v, data.item)) {
       v.taskStop = data.item;
-      v.stopSelection = data.item === "*" ? v.m.tasks.map(task => task.item).filter(item => item != null) : [data.item];
+      v.stopSelection = agentStopItems(v, data.item);
     } else {
       v.taskStop = null;
       const items = v.stopSelection;

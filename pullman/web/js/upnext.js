@@ -97,9 +97,31 @@ function upnextFits(t, item) {
     && actual === upnextStrip(AGENT_VIEW.spec.sigil + queued.slice(1));
 }
 
+/* The turn each of the `sent` prompts started, by prompt. A prompt known only by its words and
+   time is left out unless exactly one turn can be its own. */
+function upnextPairs(m, sent) {
+  const pairs = new Map(), taken = new Set();
+  const pair = (item, t) => { pairs.set(item, t); taken.add(t); };
+  for (const item of sent) {
+    const t = (item.turn || item.message) && m.turns.find(t => upnextFits(t, item));
+    if (t) pair(item, t);
+  }
+  let open = sent.filter(item => !item.turn && !item.message)
+    .map(item => ({ item, fits: m.turns.filter(t => upnextFits(t, item)) }));
+  for (let before = -1; before !== pairs.size;) {
+    before = pairs.size;
+    open = open.map(o => ({ item: o.item, fits: o.fits.filter(t => !taken.has(t)) }));
+    const sure = open.filter(o => o.fits.length === 1);
+    for (const o of sure) if (sure.filter(x => x.fits[0] === o.fits[0]).length === 1) pair(o.item, o.fits[0]);
+    open = open.filter(o => !pairs.has(o.item));
+  }
+  return pairs;
+}
+
 /* The Sent link and transcript label must choose the same turn. */
 function upnextTurnOf(m, item) {
-  return m.turns.find(t => upnextFits(t, item)) || null;
+  const data = upnextData();
+  return upnextPairs(m, data && data.sent.includes(item) ? data.sent : [item]).get(item) || null;
 }
 
 /* Whether turn `t` was started by a prompt the backlog sent. */
