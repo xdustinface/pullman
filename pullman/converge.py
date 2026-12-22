@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import agents, stamp
-from .agent_driver import BUSY_STATES, AgentError, Emitter, agents_dir, dispatch
+from .agent_driver import BUSY_STATES, AgentError, Emitter, agents_dir, checked_session, dispatch
 from .providers import UnreadableState, read_state, run_bytes, write_json
 from .providers.worktrees import tree_hash
 from .workflow_run import (
@@ -108,7 +108,7 @@ def closing_line(text: str) -> str:
 
 
 def record_path(session) -> Path:
-    return agents_dir() / "converge" / f"{session}.json"
+    return agents_dir() / "converge" / f"{checked_session(session)}.json"
 
 
 def hosted(session, conversation) -> dict:
