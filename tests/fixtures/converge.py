@@ -44,6 +44,7 @@ class Worker:
         self.listener, self.answer = listener, answer
         self.closed = False
         self.asked = []
+        self.turn = "t"
 
     def open(self, cwd, conversation, model, mode, effort):
         assert cwd == root and conversation is None and not mode
@@ -65,6 +66,9 @@ class Worker:
         self.listener({"type": "tool.start", "title": "git diff"})
         self.listener({"type": "message", "role": "assistant", "text": said})
         self.listener({"type": "turn.end", "status": "completed"})
+
+    def interrupt(self):
+        pass
 
     def stop(self):
         self.closed = True
@@ -132,7 +136,8 @@ def exercise(provider, gate, transport="proxy"):
     # A crash during a role in the shared server leaves its conversation on disk. An ended role
     # or one on a private server leaves nothing.
     shared = provider == agents.CODEX and transport == "proxy"
-    open_role = [{"conversation": "codex:gpt-5:role", "home": None}] if shared else None
+    role = {"conversation": "codex:gpt-5:role", "home": None, "run": provider}
+    open_role = [role] if shared else None
     assert recorded and all(roles == open_role for roles in recorded), recorded
     assert not host.saved.get("roles")
     events = parent.log.read()
@@ -575,6 +580,103 @@ def crashed(provider):
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):
     crashed(provider)
+
+
+def unended_turns():
+    """A role whose turn did not end stays recorded unless the turn is known to be stopped."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    calls = []
+
+    class Role(Worker):
+        """`fault` is what goes wrong with the turn, `reopened` what a second connection finds."""
+
+        fault = reopened = None
+
+        def open(self, cwd, conversation, *_settings):
+            assert cwd == root
+            if conversation:
+                calls.append("reopen")
+                if self.reopened == "gone":
+                    raise AgentError("the server is down")
+                self.turn = "t" if self.reopened == "working" else None
+            return "codex:role"
+
+        def state(self):
+            return "working" if self.turn else "idle"
+
+        def send(self, text):
+            if self.fault == "lost":
+                self.turn = None
+                self.listener({"type": "state", "state": "exited"})
+            elif self.fault:
+                host.cancel.set()
+            else:
+                super().send(text)
+
+        def interrupt(self):
+            if not self.turn:
+                return
+            calls.append("interrupt")
+            if self.fault == "refused" and "reopen" not in calls:
+                raise AgentError("no answer")
+
+    parent = Parent(agents.CODEX)
+    host = converge.Host(parent, root, "41", lambda listener: Role(listener, {}), None)
+    host.model = "codex:gpt-5"
+    host.stamp = lambda *_args, **_kwargs: None
+    host.path.parent.mkdir(exist_ok=True)
+    accepted = {"conversation": "codex:older", "home": None, "run": "older"}
+    own = {"conversation": "codex:role", "home": None, "run": "r"}
+    host.saved = {"conversation": "c6", "run": "r", "roles": [accepted]}
+    host.flow = SimpleNamespace(item="i", turn="t", key="r")
+    host.proc = SimpleNamespace(poll=lambda: None)
+    for fault, reopened, expected, left in (
+        (None, None, [], False),
+        ("stopped", None, ["interrupt"], False),
+        # The turn ended just before the interrupt.
+        ("refused", "idle", ["interrupt", "reopen"], False),
+        ("refused", "working", ["interrupt", "reopen", "interrupt"], False),
+        ("refused", "gone", ["interrupt", "reopen"], True),
+        ("lost", "working", ["reopen", "interrupt"], False),
+        ("lost", "gone", ["reopen"], True),
+    ):
+        case = fault, reopened
+        calls.clear()
+        host.cancel.clear()
+        host.saved["roles"] = [accepted]
+        Role.fault, Role.reopened = fault, reopened
+        try:
+            host.ask({"id": 1, "prompt": "p", "schema": {"type": "object"}})
+        except AgentError as error:
+            assert fault and isinstance(error, converge.RolesLeft) == left, (case, error)
+        else:
+            assert not fault, case
+        assert calls == expected, (case, calls)
+        roles = [accepted, own] if left else [accepted]
+        assert json.loads(host.path.read_text())["roles"] == roles, case
+
+    # The run ends instead of starting another role, and resumes once this one is stopped.
+    calls.clear()
+    host.cancel.clear()
+    host.saved["roles"] = [accepted]
+    args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
+    with patch("pullman.converge.tree_hash", return_value="same"):
+        host.run(args, "t")
+        assert host.flow.status == "failed" and len(host.flow.agents) == 1, host.flow.agents
+        assert calls == ["reopen"] and host.saved["roles"] == [accepted, own], calls
+        refused(host, {}, "could not be stopped")
+        assert host.saved["roles"] == [accepted, own]
+        Role.reopened = "working"
+        assert host.arguments({}) == args
+        assert converge.hosted(parent.session, "c6")["roles"] == [accepted]
+        # A role of an earlier run is never touched.
+        calls.clear()
+        assert host.arguments({}) == args and not calls
+
+
+unended_turns()
 
 
 def missed_start():

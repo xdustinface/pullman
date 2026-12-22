@@ -51,7 +51,7 @@ COMMANDS = ("/converge", "/pullman:converge", "$converge", "$pullman:converge")
 
 
 class RolesLeft(AgentError):
-    """A role of a crashed run could not be stopped, so a fresh run would edit beside it."""
+    """A role could not be stopped, so another one would edit the worktree beside it."""
 
 
 def available() -> None:
@@ -201,7 +201,7 @@ class Host:
                 self.thread.start()
 
     def stop_roles(self, saved):
-        """Stops the role turns that outlived a crashed board in Codex's shared server.
+        """Stops the role turns still running in Codex's shared server without a listener.
 
         Returns the roles that may still run. Each of them gets a notice.
         """
@@ -224,7 +224,7 @@ class Host:
                     worker.stop()
             except Exception as exc:  # noqa: BLE001 - one lost role must not keep the session out
                 left.append(role)
-                self.notice(f"An agent of the last run may still be editing the worktree: {exc}")
+                self.notice(f"An agent may still be editing the worktree: {exc}")
         return left
 
     def record_role(self, role, *, running):
@@ -233,6 +233,24 @@ class Host:
             roles = self.saved.setdefault("roles", [])
             (roles.append if running else roles.remove)(role)
             write_json(self.path, self.saved)
+
+    def refuse_left(self):
+        """Raises `RolesLeft` when a role this run left behind still cannot be stopped.
+
+        Roles of an earlier run do not count. The user accepted those with a forced fresh start.
+        """
+        run, roles = self.saved.get("run"), self.saved.get("roles") or []
+        own = [role for role in roles if role.get("run") == run]
+        if not own:
+            return
+        left = self.stop_roles({"roles": own})
+        self.saved["roles"] = [role for role in roles if role not in own or role in left]
+        write_json(self.path, self.saved)
+        if left:
+            raise RolesLeft(
+                "An agent of this run could not be stopped and may still be editing the worktree. "
+                "Resume again to retry, or start a fresh Converge from the PR card."
+            )
 
     def catch_up(self, seen=None):
         """Reads what the agent said before this host listened.
@@ -385,6 +403,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 args["escalations"] = raised
             elif stop not in ("stopped", "gate-blocked", "failed"):
                 raise AgentError("Start a fresh Converge from the PR card.")
+            # Before the tree is compared, since a role still running may change it.
+            self.refuse_left()
             if (
                 args.get("cwd") != str(self.root)
                 or not self.saved.get("tree")
@@ -674,8 +694,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             try:
                 answer = self.ask(msg)
             except Exception as exc:
-                # The loop reads a finder without an answer as one that found nothing.
-                if ended() or msg["label"].startswith("scan:"):
+                # The loop reads a finder without an answer as one that found nothing. After any
+                # other failed role it can start a fixer, which must not join one still running.
+                if ended() or isinstance(exc, RolesLeft) or msg["label"].startswith("scan:"):
                     raise
                 self.notice(f"{msg['label']} failed: {exc}")
                 answer = None
@@ -698,8 +719,12 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             self._send({"id": msg["id"], "answer": answer})
 
     def ask(self, msg):
-        """Run one isolated role and route requests through its parent until the turn ends."""
+        """Run one isolated role and route requests through its parent until the turn ends.
+
+        Raises `RolesLeft` when its turn did not end and could not be stopped.
+        """
         done = threading.Event()
+        unended = False
         text = ""
         status = ""
         error = ""
@@ -718,7 +743,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             return answer
 
         def heard(event):
-            nonlocal text, status, error
+            nonlocal text, status, error, unended
             kind = event["type"]
             if kind == "message" and event.get("role") == "assistant":
                 text = event["text"]
@@ -747,6 +772,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             elif kind == "turn.end":
                 status = event["status"]
                 error = event.get("error") or error
+                unended = False
                 done.set()
             elif kind == "notice" and event.get("level") == "error":
                 error = event["text"]
@@ -761,10 +787,16 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             # with the board.
             shared = self.parent.agent == agents.CODEX and worker.transport == "proxy"
             if self.saved and shared:
-                role = {"conversation": cid, "home": getattr(self.parent, "home", None)}
+                role = {
+                    "conversation": cid,
+                    "home": getattr(self.parent, "home", None),
+                    "run": self.saved.get("run"),
+                }
                 self.record_role(role, running=True)
             if self.cancel.is_set():
                 raise AgentError("Stopped")
+            # Set before sending, since a request that fails can still have started the turn.
+            unended = True
             worker.send(
                 msg["prompt"] + "\n\nReturn only a JSON object matching this schema. "
                 "Use the available provider tools for this role. Do not delegate.\n"
@@ -776,6 +808,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 # The same conversation corrects itself. A fresh fixer would edit twice.
                 done.clear()
                 text = status = error = ""
+                unended = True
                 worker.send(
                     f"Pullman could not read that answer: {exc}\n"
                     "Return only the JSON object matching the schema. Do not repeat any work.\n"
@@ -783,14 +816,33 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 )
                 return reply()
         finally:
-            worker.stop()
-            if role:
-                # The end of the run saves the record again.
-                with contextlib.suppress(OSError):
-                    self.record_role(role, running=False)
+            left = self.release(worker, role, unended)
             for key in list(self.pending):
                 if key.startswith(prefix) and self.pending.pop(key, None):
                     self.parent._emit("approval.resolved", request=key, decision=None)
+            if left:
+                raise RolesLeft("The agent could not be stopped, so the run ends here.")
+
+    def release(self, worker, role, unended):
+        """Stops `worker` and forgets its recorded `role`, if it has one.
+
+        A role whose turn is `unended` and cannot be stopped stays recorded. Returns whether it did.
+        """
+        unsure = bool(role) and unended
+        # A lost connection clears `turn`, and then `interrupt` does nothing.
+        if unsure and worker.turn:
+            # `stop` hides an interrupt that failed.
+            with contextlib.suppress(AgentError):
+                worker.interrupt()
+                unsure = False
+        worker.stop()
+        if unsure and self.stop_roles({"roles": [role]}):
+            return True
+        if role:
+            # The end of the run saves the record again.
+            with contextlib.suppress(OSError):
+                self.record_role(role, running=False)
+        return False
 
     def _report_saved(self):
         """Sends the result a stopped board left unsent."""
