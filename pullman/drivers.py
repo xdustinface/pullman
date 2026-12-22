@@ -612,7 +612,7 @@ class Drivers:
             if state == "exited":
                 continue
             host = converge.of(driver)
-            if host and host.proc and state == "idle":
+            if host and host.proc and state in ("idle", "error"):
                 state = "waiting_approval" if host.pending else "working"
             quiet = 0.0 if state == "working" else max(0.0, now - last.get(session, now))
             found[session] = (state, quiet)

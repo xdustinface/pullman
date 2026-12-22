@@ -379,7 +379,7 @@ def controls():
     from types import SimpleNamespace
     from unittest.mock import Mock, patch
 
-    from pullman import account_mover
+    from pullman import account_mover, drivers
     from pullman.providers import CommandFailed
 
     parent = Parent(agents.CODEX)
@@ -403,6 +403,19 @@ def controls():
     thread = threading.Thread(target=host.run, args=(args, "stop-me"))
     thread.start()
     assert entered.wait(10)
+    # The run goes on after the parent's own turn failed, so its state still counts.
+    board = drivers.Drivers()
+    board.add(parent.session, parent)
+    parent.converge = host
+    ask = {"request": "r1", "kind": "command", "title": "make"}
+    for rest in ("idle", "error"):
+        parent.state = lambda rest=rest: rest
+        assert board.facts(time.time())[parent.session][0] == "working", rest
+        workers[0].listener({"type": "approval.request", **ask})
+        assert board.facts(time.time())[parent.session][0] == "waiting_approval", rest
+        workers[0].listener({"type": "approval.resolved", "request": "r1", "decision": "accept"})
+    del parent.state, parent.converge
+    parent.listener = None
     host.command({"command": "stop_workflow", "item": host.flow.item})
     thread.join(10)
     assert not thread.is_alive() and workers[0].closed and host.flow.status == "stopped"
