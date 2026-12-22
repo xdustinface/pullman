@@ -1262,5 +1262,17 @@ def unsent_report():
         assert moved(parent) == 1
         assert not converge.hosted(parent.session, "c5")["report"]
 
+    # A failed turn leaves the agent in `error`, which still takes the result. An exited agent
+    # gets it on the next attach.
+    for rest, count in (("error", 1), ("exited", 0)):
+        with patch("pullman.converge.tree_hash", return_value="same"):
+            parent, busy = restarted()
+            time.sleep(0.3)
+            assert busy.thread.is_alive() and not parent.sent
+            parent.now = rest
+            busy.thread.join(10)
+        assert not busy.thread.is_alive() and len(parent.sent) == count, (rest, parent.sent)
+        assert bool(converge.hosted(parent.session, "c5")["report"]) == (not count), rest
+
 
 unsent_report()

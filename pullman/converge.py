@@ -884,14 +884,14 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             write_json(self.path, self.saved)
 
     def report(self, result, args):
-        """Sends the `result` of a run on `args` once the agent is idle.
+        """Sends the `result` of a run on `args` once the agent runs no turn.
 
         A worktree that moved since the run gets a notice instead.
         """
-        while self.parent.state() != "idle":
-            if self.parent.state() == "exited" or self.cancel.wait(0.2):
+        while self.parent.state() in BUSY_STATES:
+            if self.cancel.wait(0.2):
                 return
-        if self.cancel.is_set():
+        if self.cancel.is_set() or self.parent.state() == "exited":
             return
         if self.saved:
             # Compared after the wait, since the agent's own turn may have edited files.
