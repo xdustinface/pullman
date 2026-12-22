@@ -29,6 +29,8 @@ class Parent(Emitter):
 
 
 class Worker:
+    transport = "proxy"
+
     def __init__(self, listener, answer):
         self.listener, self.answer = listener, answer
         self.closed = False
@@ -59,7 +61,7 @@ class Worker:
         self.closed = True
 
 
-def exercise(provider, gate):
+def exercise(provider, gate, transport="proxy"):
     parent = Parent(provider)
     fix = {
         "addressed": ["broken"],
@@ -93,6 +95,7 @@ def exercise(provider, gate):
     def worker(listener):
         w = Worker(listener, answers.pop(0))
         w.send = lambda text: sent(w, text)
+        w.transport = transport
         workers.append(w)
         return w
 
@@ -117,9 +120,10 @@ def exercise(provider, gate):
         },
         "t1",
     )
-    # A crash during any role leaves its conversation on disk, and an ended role leaves nothing.
-    codex = provider == agents.CODEX
-    open_role = [{"conversation": "codex:gpt-5:role", "home": None}] if codex else None
+    # A crash during a role in the shared server leaves its conversation on disk. An ended role
+    # or one on a private server leaves nothing.
+    shared = provider == agents.CODEX and transport == "proxy"
+    open_role = [{"conversation": "codex:gpt-5:role", "home": None}] if shared else None
     assert recorded and all(roles == open_role for roles in recorded), recorded
     assert not host.saved.get("roles")
     events = parent.log.read()
@@ -153,6 +157,8 @@ for provider in (agents.CODEX, agents.ANTIGRAVITY):
         ]
         == "gate-blocked"
     )
+green = {"passed": True, "summary": "green"}
+assert exercise(agents.CODEX, green, transport="stdio")["outcome"] == "ready"
 
 
 # Go through the PR button, real drivers, wire protocols and stamps, including
@@ -393,16 +399,19 @@ class Orphan:
 
     def __init__(self, calls):
         self.calls, self.turn = calls, None
+        self.transport = None
 
     def open(self, cwd, conversation):
         assert cwd == root
         if conversation == "codex:gone":
             raise AgentError("no such thread")
         self.calls.append(conversation)
-        self.turn = None if conversation == "codex:unread" else "t"
+        private = conversation == "codex:private"
+        self.transport = "stdio" if private else "proxy"
+        self.turn = None if private or conversation == "codex:unread" else "t"
 
     def state(self):
-        return "working"
+        return "working" if self.transport == "proxy" else "idle"
 
     def interrupt(self):
         self.calls.append("interrupt")
@@ -414,6 +423,7 @@ class Orphan:
 ORPHANS = [
     {"conversation": "codex:gone", "home": None},
     {"conversation": "codex:unread", "home": None},
+    {"conversation": "codex:private", "home": None},
     {"conversation": "codex:elsewhere", "home": "/other"},
     {"conversation": "codex:fixer", "home": None},
 ]
@@ -446,7 +456,8 @@ def crashed(provider):
     events = parent.log.read(before)
     # The roles that could not be stopped stay recorded, each with a notice.
     assert host.saved["roles"] == roles[:-1]
-    stopped = ["stop", "codex:unread", "stop", "codex:fixer", "interrupt", "stop"]
+    stopped = ["stop", "codex:unread", "stop", "codex:private", "stop"]
+    stopped += ["codex:fixer", "interrupt", "stop"]
     assert calls == (stopped if roles else []), calls
     texts = [e["text"] for e in events if e["type"] == "notice"]
     assert sum("may still be editing" in text for text in texts) == len(roles[:-1]), texts

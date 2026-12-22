@@ -191,6 +191,9 @@ class Host:
                 worker = self.worker(lambda _event: None)
                 try:
                     worker.open(self.root, role["conversation"])
+                    # A private server cannot see or interrupt the shared server's turn.
+                    if worker.transport != "proxy":
+                        raise AgentError("Codex's shared server could not be reached")
                     if worker.state() in BUSY_STATES and not worker.turn:
                         raise AgentError("its running turn could not be read")
                     # `stop` hides an interrupt that failed.
@@ -705,8 +708,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         role = None
         try:
             cid = worker.open(self.root, None, self.model, self.mode, self.effort)
-            # An Antigravity role is a child process, which ends with the board.
-            if self.saved and self.parent.agent == agents.CODEX:
+            # An Antigravity role or a private Codex server is a child process, which ends
+            # with the board.
+            shared = self.parent.agent == agents.CODEX and worker.transport == "proxy"
+            if self.saved and shared:
                 role = {"conversation": cid, "home": getattr(self.parent, "home", None)}
                 self.record_role(role, running=True)
             if self.cancel.is_set():
