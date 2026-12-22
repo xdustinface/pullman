@@ -97,7 +97,9 @@ CODEX_DECISIONS = {
 }
 TURN_ENDS = {"completed": "completed", "interrupted": "interrupted", "failed": "failed"}
 # How Codex refuses a request about a thread it no longer has.
-THREAD_GONE = ("thread not loaded", "no rollout found")
+THREAD_GONE = ("thread not loaded", "thread not found", "no rollout found")
+# How Codex refuses a request its version does not know.
+UNKNOWN_REQUEST = "unknown variant"
 # The `subAgentActivity` kinds that end a subagent. `interacted` means it was messaged again.
 AGENT_ENDS = ("completed", "interrupted")
 # The collab tools that message a subagent already started.
@@ -527,6 +529,8 @@ class CodexDriver(Emitter):
         self._running: dict[str, dict] = {}
         # The subagents `interrupt_children` found idle, and nothing was heard from since.
         self._idle_children: set[str] = set()
+        # The threads `stop_commands` found without commands, and nothing was heard from since.
+        self._commandless: set[str] = set()
         # The `tool.start` fields of the subagent steps the log held open before this connection.
         self._left_open: dict[str, dict] = {}
         # The turns whose start needs no logging.
@@ -737,6 +741,40 @@ class CodexDriver(Emitter):
             raise failed
         return active
 
+    def stop_commands(self, pending: set) -> bool:
+        """Stops the commands this conversation and its subagents left running in the background.
+        Returns whether any still runs. Raises the first error only after trying every thread.
+
+        A Codex version without these requests counts as running none.
+        """
+        with self._meta_lock:
+            threads = [self._thread(), *list(self._children), *self._running]
+        running, failed = False, None
+        for thread in dict.fromkeys(threads):
+            if thread in self._commandless:
+                continue
+            key = (thread, "commands")
+            # Added before the read, so a turn that starts during it takes the thread out again.
+            self._commandless.add(thread)
+            try:
+                if not self.background_commands(thread):
+                    pending.discard(key)
+                    continue
+                self._commandless.discard(thread)
+                if key not in pending:
+                    self._request("thread/backgroundTerminals/clean", {"threadId": thread})
+                    pending.add(key)
+                running = True
+            except AgentError as exc:
+                if any(word in str(exc) for word in (*THREAD_GONE, UNKNOWN_REQUEST)):
+                    self._commandless.add(thread)
+                else:
+                    self._commandless.discard(thread)
+                    failed = failed or exc
+        if failed:
+            raise failed
+        return running
+
     def background(self) -> None:
         raise AgentError("Codex cannot move a running command to the background")
 
@@ -885,9 +923,12 @@ class CodexDriver(Emitter):
                 return
             time.sleep(UNLOAD_POLL)
 
-    def background_commands(self) -> int:
-        """Returns how many commands the conversation left running, which end with its process."""
-        params = {"threadId": self._thread()}
+    def background_commands(self, thread: str | None = None) -> int:
+        """Returns how many commands the conversation left running, which end with its process.
+
+        With `thread`, counts those of that thread, such as a subagent's.
+        """
+        params = {"threadId": thread or self._thread()}
         return len(self._request("thread/backgroundTerminals/list", params).get("data") or ())
 
     def history(self, after: int = 0) -> list[dict]:
@@ -1048,6 +1089,7 @@ class CodexDriver(Emitter):
         self._children.clear()
         self._child_states.clear()
         self._idle_children.clear()
+        self._commandless.clear()
         if proc is not None:
             end_child(proc)
 
@@ -1227,6 +1269,7 @@ class CodexDriver(Emitter):
             if self._pending.pop(key, None) is not None:
                 self._emit("approval.resolved", request=key, decision=None)
             return
+        self._commandless.discard(params.get("threadId"))
         if params.get("threadId") in self._children:
             self._on_child(params["threadId"], method, params)
             return

@@ -223,6 +223,11 @@ class Controller:
                     except AgentError as exc:
                         pending.append(f"{name}: {exc}")
             if status != "working":
+                try:
+                    if drivers.stop_commands(name, self.stopping):
+                        pending.append(f"{name} background task")
+                except AgentError as exc:
+                    pending.append(f"{name}: {exc}")
                 if name in turns and turns[name] == turn and not end:
                     pending.append(f"{name} finishing turn")
                 continue

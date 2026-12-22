@@ -34,6 +34,7 @@ def make(name, agents):
     drivers.unjoined.return_value = []
     drivers.rejoining.return_value = False
     drivers.interrupt_children.return_value = False
+    drivers.stop_commands.return_value = False
     drivers.facts.side_effect = lambda now: {n:(d.status,0) for n,d in agents.items()}
     drivers.running.side_effect = agents.get
     drivers.pause_facts.side_effect = lambda n: (agents[n].turn, agents[n].end, set())
@@ -77,6 +78,7 @@ child._meta_lock = threading.Lock()
 child._running = {"active":{}, "finished":{}, "waiting":{}}
 child._pending = {"1-1":(1,"item/commandExecution/requestApproval",{"threadId":"waiting"})}
 child._idle_children = set()
+child._commandless = set()
 child._children = {"finished":("call", "parent-turn")}
 finished = {"id":"turn", "status":"completed"}
 child._latest_turn = Mock(side_effect=lambda c, items: finished if c=="finished" else {"id":"turn", "status":"inProgress"})
@@ -116,6 +118,46 @@ child._request.assert_called_once_with("turn/interrupt", {"threadId":"active", "
 assert list(child._running) == ["failing", "active"]
 child._running = {"gone":{}}
 assert not child.interrupt_children(set()) and not child._running
+
+# Commands left running are cleaned once per pause, and an empty list is not read again until
+# Codex reports something from the thread.
+child.thread = "main"
+child._children, child._running = {"sub":("call","turn")}, {"gone":{}}
+left = {"main":1, "sub":1}
+refusals = {}
+def terminals(method, params):
+    calls.append((method.rpartition("/")[2],params["threadId"]))
+    if calls[-1][0] in refusals:
+        raise AgentError(refusals[calls[-1][0]])
+    if params["threadId"] == "gone":
+        raise AgentError("thread not found: gone")
+    return {"data":[{}] * left[params["threadId"]]}
+child._request = terminals
+stopping, calls = set(), []
+assert child.stop_commands(stopping) and child.stop_commands(stopping)
+assert calls == [("list","main"),("clean","main"),("list","sub"),("clean","sub"),("list","gone"),
+                 ("list","main"),("list","sub")], calls
+left.update(main=0,sub=0)
+calls.clear()
+assert not child.stop_commands(stopping) and not child.stop_commands(stopping)
+assert calls == [("list","main"),("list","sub")] and not stopping, calls
+left["main"] = 1
+child._on_notification("thread/name/updated", {"threadId":"main"})
+calls.clear()
+assert child.stop_commands(stopping) and calls == [("list","main"),("clean","main")], calls
+# A failed read is reported and tried again. A Codex without a request does not hold the pause.
+refusals["list"] = "timed out"
+for _ in range(2):
+    try:
+        child.stop_commands(stopping)
+    except AgentError as exc:
+        assert str(exc) == "timed out"
+    else:
+        raise AssertionError("the failed read went unreported")
+for method in ("list","clean"):
+    refusals = {method:"Invalid request: unknown variant"}
+    child._commandless.discard("main")
+    assert not child.stop_commands(set())
 
 a, b = Agent(), Agent()
 b.status = "waiting_approval"
@@ -176,6 +218,15 @@ with patch.object(pause.backends, "current") as engine:
     unadopted.tick()
     unadopted.tick()
     assert late.calls == ["interrupt"] and unadopted.stopping == {("agent","a")}
+    # An idle session's commands hold the pause until they ended, and an error is shown.
+    quiet = Agent()
+    quiet.status = "idle"
+    leftover = make("leftover",{"agent":quiet})
+    leftover.server.drivers.stop_commands.side_effect = [True,AgentError("timed out"),False]
+    leftover.set("repo",True)
+    for phase, detail in (("pausing","agent background task"),("pausing","agent: timed out"),("paused","")):
+        leftover.tick()
+        assert (leftover.report()["phase"],leftover.report()["detail"]) == (phase,detail)
     # A running turn the log lacks is looked up, then interrupted and continued like any other.
     lost = Agent()
     lost.turn, lost.end = "before", "completed"

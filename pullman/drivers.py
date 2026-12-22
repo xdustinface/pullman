@@ -551,6 +551,11 @@ class Drivers:
         driver = self.running(session)
         return isinstance(driver, CodexDriver) and driver.interrupt_children(pending)
 
+    def stop_commands(self, session: str, pending: set) -> bool:
+        """Stops the commands a Codex session left running. Returns whether any still runs."""
+        driver = self.running(session)
+        return isinstance(driver, CodexDriver) and driver.stop_commands(pending)
+
     def runs_background(self, session: str) -> bool:
         """Whether a workflow, subagent or other background task still runs in `session`."""
         with self._changed:
