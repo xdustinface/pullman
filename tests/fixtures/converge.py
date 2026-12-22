@@ -1,6 +1,7 @@
 """Portable converge runs in the same test home as the driver tests."""
 
 import json
+import shlex
 from pathlib import Path
 
 from pullman import agents, converge, sessions, state
@@ -878,6 +879,9 @@ def unsent_report():
         assert unsent["stop"] == "ready", unsent
         sent = attached().sent
         assert len(sent) == 1 and sent[0].startswith(converge.REPORTED), sent
+        script = shlex.quote(str(converge.PLUGIN / "scripts/converge-base-check"))
+        check = f"bash {script} --root {shlex.quote(str(root))} --base origin/main"
+        assert check in sent[0].splitlines() and "CLAUDE_PLUGIN_ROOT" not in sent[0], sent
         assert not attached().sent
     host.path.write_text(json.dumps(unsent))
     before = parent.log.seq
