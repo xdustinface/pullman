@@ -10,7 +10,7 @@ from pathlib import Path
 from .. import todos, workflow
 from ..providers import CommandFailed, run
 from ..providers.worktrees import list_worktrees
-from .claude import conversation_cwd
+from .claude import conversation_cwd, launched_conversation
 from .common import ActionError
 
 # Two simultaneous replies must not both try to create the same checkout.
@@ -91,9 +91,12 @@ def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path 
     folder is gone, a reply is refused, but with `starting` it gets None, since a
     start can begin a new conversation.
     """
-    if workflow.codex_launch(number, kind):
-        return None
-    cid = workflow.claude_id(number, kind)
+    launch = workflow.codex_launch(number, kind)
+    # A Codex launch still waiting for its id is newer than the recorded conversation.
+    if launch:
+        cid = launched_conversation(number, kind, launch)
+    else:
+        cid = workflow.claude_id(number, kind)
     path = conversation_cwd(cid, existing_only=False) if cid else None
     if path is None:
         return None

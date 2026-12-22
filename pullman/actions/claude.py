@@ -199,7 +199,7 @@ def conversation_exists(cid: str) -> bool:
         return False
 
 
-def _launched_conversation(pr: str, kind: str, launch: dict) -> str | None:
+def launched_conversation(pr: str, kind: str, launch: dict) -> str | None:
     """Returns the id of the conversation this kind's waiting Codex launch started, or None."""
     return agents.find_launched(launch, workflow.codex_ids(), workflow.codex_probes(pr, kind))
 
@@ -216,7 +216,7 @@ def resumable_conversation(
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
     if launch is not None:
-        return _launched_conversation(pr, kind, launch) is not None
+        return launched_conversation(pr, kind, launch) is not None
     # Only the ACP server can tell whether a conversation still exists. Any other failed resume
     # may be temporary, so it never counts as missing.
     held = cid or workflow.claude_id(pr, kind)
@@ -355,7 +355,7 @@ def next_agent(pr: str, kind: str, model: object) -> str:
         launch = workflow.codex_launch(pr, kind)
     except UnreadableState as exc:
         raise ActionError(str(exc), 409) from exc
-    if launch is not None and _launched_conversation(pr, kind, launch) is not None:
+    if launch is not None and launched_conversation(pr, kind, launch) is not None:
         return agents.CODEX
     return new_agent(kind, model)
 
@@ -804,7 +804,7 @@ def _plan_conversation(
     # A Codex launch still waiting for its id is newer than the recorded conversation.
     launch = None if cid or fresh else workflow.codex_launch(pr, kind)
     if launch is not None:
-        found = _launched_conversation(pr, kind, launch)
+        found = launched_conversation(pr, kind, launch)
         if found is not None:
             cid = found
             if not read_only:

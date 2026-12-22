@@ -484,6 +484,12 @@ shutil.rmtree(old)
 send()
 assert git(old, "rev-parse", "HEAD") == merged, "a folder deleted by hand is rebuilt"
 remove()
+waiting = rollout(old, "not recorded yet")
+workflow.set_codex_launch(number, "converge", time.time() - 5, old, "not recorded yet")
+send()
+assert (launched[-1].conversation, launched[-1].cwd) == (waiting, old)
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
 git_run = server.merged_worktrees.run
 def interrupted(argv, **options):
     out = git_run(argv, **options)
