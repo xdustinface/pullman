@@ -14,9 +14,10 @@ import json
 import time
 from pathlib import Path
 
-from . import account_moves, attention, backends, sessions, workflow
+from . import account_moves, attention, backends, sessions, settings, workflow
 from .actions import claude, common, pr_sessions, work
-from .providers import write_json
+from .agent_driver import AgentError, load_meta
+from .providers import UnreadableState, write_json
 
 TICK_SECONDS = 30.0
 # Silence at the prompt needed before the lead counts as resting, so a pause
@@ -148,6 +149,19 @@ def held_by(pull: dict, open_ids: list[str]) -> list[str]:
     return [c for c in named if c in open_ids] if named else list(open_ids)
 
 
+def last_model(pr: str) -> str | None:
+    """Returns the model the pull request's converge last ran on, or None when it is not known."""
+    try:
+        meta = load_meta(sessions.session_name(pr, "converge"))
+        cid = workflow.claude_id(pr, "converge")
+    except (AgentError, UnreadableState):
+        return None
+    # The meta of an agent view session outlives it, so it can describe an older run.
+    if not cid or meta.get("conversation") != cid:
+        return None
+    return settings.work_model(meta.get("model"))
+
+
 def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
     """Restart each `base-broken` converge whose claims are all fixed, once per stop.
 
@@ -171,10 +185,13 @@ def sweep_converges(board: object, open_ids: list[str], woken: dict) -> dict:
         if woken.get(pr) == stamp:
             continue
         tree = pull.get("worktree")
+        payload = {"pr": pr, "action": "converge"}
+        if model := last_model(pr):
+            payload["model"] = model
         try:
             pr_sessions.session_action(
                 board.cfg.repo_root,
-                {"pr": pr, "action": "converge"},
+                payload,
                 cwd=Path(tree) if tree else None,
                 pulls=every,
                 actions=board.cfg.actions,
