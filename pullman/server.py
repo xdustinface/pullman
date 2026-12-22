@@ -1174,7 +1174,7 @@ in <code>{path}</code>.</p></main>
         action = str(payload.get("action", "open")).strip()
         if action in STARTS and not payload.get("new") and not payload.get("cid"):
             kind = SESSION_ACTIONS[action]["kind"]
-            tree = merged_worktrees.for_reply(board, number, kind) or tree
+            tree = merged_worktrees.for_reply(board, number, kind, starting=True) or tree
         result = session_action(
             board.cfg.repo_root,
             payload,
@@ -1604,7 +1604,7 @@ in <code>{path}</code>.</p></main>
             if action is None:
                 continue
             try:
-                where = merged_worktrees.for_reply(board, number, kind) or tree
+                where = merged_worktrees.for_reply(board, number, kind, starting=True) or tree
                 session_action(
                     board.cfg.repo_root,
                     {"pr": number, "action": action},

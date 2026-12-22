@@ -59,11 +59,13 @@ def _check_existing(board, number: str, path: Path, tree: dict) -> None:
     raise ActionError(f"Another worktree now occupies {path}", 409)
 
 
-def for_reply(board, number: str, kind: str) -> Path | None:
+def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path | None:
     """Returns the worktree for a saved reply, or None for normal launch planning.
 
     Both agents keep the original working directory in the transcript. A missing
     worktree is recoverable only once GitHub can identify the commit that landed.
+    With `starting`, an open or closed PR without its worktree gets None instead
+    of an error, since a start can begin a new conversation and a reply cannot.
     """
     if workflow.codex_launch(number, kind):
         return None
@@ -76,6 +78,11 @@ def for_reply(board, number: str, kind: str) -> Path | None:
         return None
     try:
         with _lock:
+            pull = {}
+            if not path.exists():
+                pull = (board.github.lookup(number) if board.github else None) or {}
+                if starting and pull.get("state") in ("OPEN", "CLOSED"):
+                    return None
             if not _under_worktrees(home, path):
                 raise ActionError(
                     f"Cannot reopen #{number} at {path} outside this repo's worktrees", 409
@@ -86,7 +93,6 @@ def for_reply(board, number: str, kind: str) -> Path | None:
                     raise ActionError(f"{path} is no longer a worktree of this repo", 409)
                 _check_existing(board, number, path, tree)
                 return path
-            pull = (board.github.lookup(number) if board.github else None) or {}
             oid = (pull.get("mergeCommit") or {}).get("oid") or ""
             if pull.get("state") != "MERGED" or not re.fullmatch("[0-9a-f]{40}", oid):
                 raise ActionError(

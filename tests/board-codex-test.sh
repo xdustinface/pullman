@@ -370,7 +370,7 @@ number = "42"
 name = sessions.session_name(number, "converge")
 payload = {"session": name, "command": "send", "text": "continue"}
 pull = {"number": 42, "state": "MERGED", "branch": "topic", "mergeCommit": {"oid": merged}}
-board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree), github=SimpleNamespace(lookup=lambda n: pull),
+board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=None), snapshot=dict, github=SimpleNamespace(lookup=lambda n: pull),
     pull=lambda n: pull, forget_sessions=lambda: None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
 drivers = server.drivers.Drivers()
@@ -383,6 +383,7 @@ handler.server = SimpleNamespace(board=board, drivers=drivers, autosend=SimpleNa
     attention=SimpleNamespace(rearm=lambda *args: None))
 responses = []
 handler._json = lambda status, body: responses.append(body)
+handler._reply = lambda *args: None
 def resumable():
     handler._review({"pr": [number]})
     return "converge" in responses[-1]["resumable"]
@@ -391,6 +392,11 @@ def send():
 def remove():
     handler._dismiss({"pr": number})
     workflow.set_merged_removed(number, False)
+def started_in():
+    result = SimpleNamespace(command=[name])
+    with patch.object(server, "session_action", return_value=result) as start:
+        handler._session({"pr": number, "action": "reopen-converge"})
+    return start.call_args.kwargs["cwd"]
 def refused():
     before = len(sent), len(launched)
     try:
@@ -414,8 +420,10 @@ for agent in ("codex", "claude"):
     assert not old.exists()
     pull["state"] = "CLOSED"
     assert not resumable()
+    assert started_in() is None, "a closed PR without its worktree starts normally"
     pull["state"] = "OPEN"
     assert not resumable()
+    assert started_in() is None, "an open PR without its worktree starts normally"
     refused()
     assert not old.exists()
     pull["state"] = "MERGED"
