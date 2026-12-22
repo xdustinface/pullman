@@ -253,4 +253,9 @@ for (const agent of ["codex", "antigravity"]) {
   agentEvents([run([step(4, "Gate", "done", "Passed")], [], { ...ended, outcome: "ready" })]);
   check(agent + " settles the same card", card(pin()).includes("Ready to merge") &&
     !pin().includes('data-agact="flowstop"'), card(pin()));
+  agentEvents([run([step(4, "Gate", "stopped")], [], { status: "stopped", outcome: "user", ended: 1600 })]);
+  sent.length = 0;
+  agentAct("flowagain", { run: "wf_1" });
+  check(agent + " is asked to resume the board's run", pin().includes('data-agact="flowagain"') && sent.length === 1
+    && sent[0].command === "send" && sent[0].text.endsWith("PULLMAN_CONVERGE {}."), sent);
 }
