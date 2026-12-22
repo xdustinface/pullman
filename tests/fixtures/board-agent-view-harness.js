@@ -1970,6 +1970,13 @@ check("Stop sends the Codex tool call id", JSON.stringify(sent) === '[{"command"
 agentEvents([E("tasks", { tasks: [listed[1], { ...listed[1], item: "bd" }] })]);
 agentAct("task-stop", { item: "*" });
 agentEvents([E("tasks", { tasks: [listed[1], { ...listed[1], item: "bd" }, { ...listed[1], item: "new" }] })]);
+check("a changed list takes back the first press of Stop all", !tasksBox().includes("Stop all of them"), tasksBox());
+agentAct("task-stop", { item: "*" });
+check("Stop all asks again for the changed list", sent.length === 1 && tasksBox().includes("Stop all of them"), sent);
+agentEvents([E("tasks", { tasks: [listed[1]] })]);
+agentEvents([E("tasks", { tasks: [listed[1], { ...listed[1], item: "bd" }] })]);
+check("a list that shrank and grew again comes back unarmed", !tasksBox().includes("Stop all of them"), tasksBox());
+agentAct("task-stop", { item: "*" });
 agentAct("task-stop", { item: "*" });
 check("Codex Stop all sends the selected ids together", JSON.stringify(sent.at(-1)) === '{"command":"stop_task","items":["bc","bd"]}', sent);
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
@@ -2170,6 +2177,20 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     check(agent + " links the resend to the exact turn and redraws its label",
       upnextTurnOf(model, resent)?.id === "again" && !upnextFrom(model.turns[0]) && upnextFrom(model.turns[1])
       && /data-msg="u2"[^]*sent from Up next/.test(all()), all());
+  }
+  {
+    const said = (id, at) => ({ id, at, prompt: { id: "p" + id, text: "go on" } });
+    const asked = (id, sent_at, more) => ({ id, prompt: "go on", sent_at, ...more });
+    const paired = (turns, items) => {
+      BACKLOG_DATA = { items: [], sent: items };
+      return items.map(item => upnextTurnOf({ turns }, item)?.id || null).join();
+    };
+    const [t1, t2] = [said("t1", 1001), said("t2", 1011)];
+    check("two sends of the same words each link their own turn", paired([t1, t2], [asked("b", 1010), asked("a", 1000)]) === "t2,t1");
+    check("words that fit two turns link neither", paired([said("early", 997), t1], [asked("a", 1000)]) === "");
+    check("two sends never share one turn", paired([t1], [asked("a", 1000), asked("b", 1001)]) === ",");
+    check("a receipt keeps its turn from a send known only by its words",
+      paired([t1, t2], [asked("a", 1000), asked("b", 1010, { turn: "t2" })]) === "t1,t2");
   }
   BACKLOG_DATA = null;
   loads = 0;

@@ -398,6 +398,21 @@ print('counts-down', due is not None and 0 < due - time.time() <= 0.2)
 settle()
 print('sent', drivers.driver.sent, queue(), told, auto.due(s))
 
+# A turn that starts right after the busy check must not take the prompt as a steer.
+from pullman.agent_driver import AgentError
+class Racing(Driver):
+    def state(self):
+        now, self.now = self.now, 'working'
+        return now
+    def send(self, text): raise AgentError('a turn runs')
+rested, drivers.driver = drivers.driver, Racing()
+left = queue()
+try:
+    work.backlog_action({'action': 'run', 'subject': s}, drivers)
+except work.ActionError as exc:
+    print('raced', exc.status, drivers.driver.sent, queue() == left)
+drivers.driver = rested
+
 auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
 auto.heard('rocket-pr-9', {'type': 'turn.start'})
 settle()
@@ -486,6 +501,8 @@ echo "$out" | contains "^interrupted None" && echo "$out" | contains "^failed No
     && pass "an interrupted or failed turn leaves the queue alone" || fail "stopped: $out"
 echo "$out" | contains "^backfill None" && echo "$out" | contains "^other-kind None" \
     && pass "and so does a turn read back from history, or another kind of session" || fail "backfill: $out"
+echo "$out" | contains "^raced 409 \[\] True" \
+    && pass "a turn that starts beside the send keeps the prompt queued rather than steering" || fail "raced: $out"
 echo "$out" | contains "^counts-down True" \
     && pass "a completed turn starts the wait the page counts down" || fail "counts: $out"
 [ "$(echo "$out" | sed -n '/^sent /p')" = "sent ['first'] ['second-and-a-half', 'second'] ['rocket-pr-9'] None" ] \

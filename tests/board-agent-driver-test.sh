@@ -62,7 +62,7 @@ def answer(rpc_id):
 
 def left_by_a_board(session):
     """Leaves `session` as a board that went away holds it: idle on the thread after turn.ndjson."""
-    agent_driver.save_meta(session, {"agent": "codex", "conversation": "codex:" + TH, "cwd": "/work/rocket", "model": None, "mode": {},
+    agent_driver.save_meta(session, {"agent": "codex", "conversation": "codex:" + TH, "cwd": str(WORK), "model": None, "mode": {},
                                      "home": str(ACCOUNT)})
     log = agent_driver.EventLog(agent_driver.log_path(session))
     log.append(session, "turn.end", {"turn": T1, "status": "completed"})
@@ -79,7 +79,7 @@ def spawn_and_leave(session, story=None):
     begun = lines[: started + 1] if story is None else lines[: started - 1] + story
     script.write_text("\n".join(begun + lines[-2:]) + "\n")
     driver = CodexDriver(session, **argvs(script))
-    driver.open(pathlib.Path("/work/rocket"))
+    driver.open(WORK)
     driver.send("Spawn one subagent.")
     wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
     driver.detach()
@@ -223,7 +223,7 @@ section "the Codex driver against a fake app-server"
 
 probe "a turn through the shared daemon reports its events, an approval and the usage" '
 driver = CodexDriver("rocket-pr-7", **argvs("turn"))
-cid = driver.open(pathlib.Path("/work/rocket"), model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"}, effort="high")
+cid = driver.open(WORK, model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"}, effort="high")
 if cid != "codex:" + TH or driver.transport != "proxy":
     raise SystemExit("opened " + cid + " over " + str(driver.transport))
 driver.send("7", skill="check")
@@ -261,7 +261,7 @@ if [e["status"] for e in of(driver, "turn.end")] != ["completed"] or driver.turn
 if [e["seq"] for e in driver.history()] != list(range(1, len(driver.history()) + 1)):
     raise SystemExit("the log is not numbered in order")
 start_params, turn_params = request("thread/start")["params"], request("turn/start")["params"]
-if start_params != {"cwd": "/work/rocket", "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
+if start_params != {"cwd": str(WORK), "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
     raise SystemExit("thread/start " + repr(start_params))
 if turn_params["input"][0]["text"] != "$check 7" or turn_params["effort"] != "high" or turn_params["sandboxPolicy"] != {"type": "workspaceWrite"}:
     raise SystemExit("turn/start " + repr(turn_params))
@@ -272,7 +272,7 @@ driver.detach()
 if proc.poll() is None or driver.state() == "exited":
     raise SystemExit("a detach left the proxy running or ended the conversation")
 meta = agent_driver.load_meta("rocket-pr-7")
-if abs(meta.pop("opened_at") - time.time()) > 60 or meta.pop("home", "") != str(ACCOUNT) or meta != {"agent": "codex", "conversation": cid, "cwd": "/work/rocket", "model": "codex:gpt-6-luna", "effort": "high", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
+if abs(meta.pop("opened_at") - time.time()) > 60 or meta.pop("home", "") != str(ACCOUNT) or meta != {"agent": "codex", "conversation": cid, "cwd": str(WORK), "model": "codex:gpt-6-luna", "effort": "high", "mode": {"approval_policy": "on-request", "sandbox": "workspace-write"}, "env": {}, "subagents": {}}:
     raise SystemExit("meta " + repr(meta))
 print("ok")'
 
@@ -323,7 +323,7 @@ script = home / "no-own-effort.ndjson"
 script.write_text("\n".join([*lines[:opened], *map(json.dumps, refusal), *lines[opened:]]) + "\n")
 left_by_a_board("rocket-ef-2")
 driver = CodexDriver("rocket-ef-2", **argvs(script))
-if driver.open(pathlib.Path("/work/rocket"), "codex:" + TH, effort="") != "codex:" + TH:
+if driver.open(WORK, "codex:" + TH, effort="") != "codex:" + TH:
     raise SystemExit("opened " + repr(driver.thread))
 if request("thread/resume")["params"]["config"] != UNLOADS or driver.effort is not None:
     raise SystemExit("resumed with " + repr(request("thread/resume")))
@@ -429,6 +429,13 @@ with patch("threading.Thread.start", side_effect=RuntimeError()):
     refresh()
 assert driver._tasks_due and driver._tasks == [task]
 with patch.object(driver, "_background_terminals", side_effect=AgentError("timeout")):
+    try:
+        driver.stop_task("a")
+        raise SystemExit("stopped a command it could not list")
+    except AgentError:
+        pass
+    assert driver._tasks == [{**task, "stale": True}] and driver._tasks_due
+    driver._publish_tasks(channel, [task])
     refresh()
 assert driver._tasks == [{**task, "stale": True}]
 with patch.object(driver.log, "_keep", side_effect=OSError()):
@@ -448,6 +455,78 @@ driver._settle("idle")
 assert not driver._publish_tasks(channel, [task])
 assert driver.history()[-1]["state"] == "exited"
 driver.detach()
+# A board that went away without an exit leaves its commands listed in the log.
+driver.log.append(driver.session, "tasks", {"tasks": [{**task, "item": "old"}]})
+driver = CodexDriver("rocket-pr-323", **argvs("turn"))
+driver.open(WORK)
+driver._known_tasks["old"] = None
+driver._restore_pending()
+assert of(driver, "tasks")[-1]["reset"] and not driver._tasks and "old" not in driver._known_tasks
+driver.detach()
+print("ok")'
+
+probe "a slow listener hears every Codex event once and in order, with few held in memory" '
+import threading
+codex_driver.PUBLICATION_LIMIT = 3
+driver = CodexDriver("rocket-slow", **argvs("turn"))
+heard, gate = [], threading.Event()
+def listen(event):
+    heard.append(event["seq"])
+    gate.wait(10)
+driver.listener = listen
+first = threading.Thread(target=driver._emit, args=("notice",), kwargs={"level": "info", "text": "0"})
+first.start()
+while not heard:
+    time.sleep(0.01)
+for n in range(1, 12):
+    driver._emit("notice", level="info", text=str(n))
+if heard != [1] or len(driver._publications) > 3:
+    raise SystemExit("held " + repr((heard, len(driver._publications))))
+gate.set()
+first.join(10)
+driver._emit("notice", level="info", text="last")
+if heard != list(range(1, 14)):
+    raise SystemExit("heard " + repr(heard))
+print("ok")'
+
+probe "a refused Codex open starts nothing and leaves the settings of the open conversation alone" '
+driver = CodexDriver("rocket-keep", **argvs("turn"))
+def refused(*args):
+    try:
+        driver.open(*args)
+        raise SystemExit("opened with " + repr(args))
+    except AgentError as exc:
+        return str(exc)
+if "not a directory" not in refused(home / "gone") or driver._proc is not None:
+    raise SystemExit("started Codex for a checkout that is gone")
+driver.open(WORK, model="codex:gpt-6-luna", mode={"sandbox": "read-only"})
+held = driver.model, driver.mode, agent_driver.load_meta("rocket-keep")
+refused(WORK, None, "codex:gpt-6-terra", {"sandbox": "workspace-write"}, "low")
+refused(WORK, "codex:not-an-id", "codex:gpt-6-terra")
+if held != (driver.model, driver.mode, agent_driver.load_meta("rocket-keep")) or driver.effort:
+    raise SystemExit("a refused open left " + repr((driver.model, driver.mode, driver.effort)))
+driver.detach()
+driver.thread = None
+def fails(*args, **kwargs):
+    raise AgentError("no")
+driver._request = fails
+refused(WORK, None, "codex:gpt-6-terra", {"sandbox": "workspace-write"})
+if held[:2] != (driver.model, driver.mode):
+    raise SystemExit("a failed open left " + repr((driver.model, driver.mode)))
+print("ok")'
+
+probe "a turn that ended with its connection is corrected once Codex says it completed" '
+driver = CodexDriver("rocket-lost", **argvs("turn"))
+driver.thread = TH
+for turn in ("done", "cut"):
+    driver._emit("turn.end", turn=turn, status="failed", error="gone", lost=True)
+answer = {"type": "agentMessage", "id": "m1", "text": "All set."}
+driver._turns = lambda thread: iter([[{"id": "cut", "status": "interrupted"}, {"id": "done", "status": "completed", "items": [answer]}]])
+for _ in range(2):
+    driver._backfill()
+ends = [(e["turn"], e["status"]) for e in of(driver, "turn.end")[2:]]
+if ends != [("done", "completed")] or [e["text"] for e in of(driver, "message")] != ["All set."]:
+    raise SystemExit("corrected to " + repr((ends, of(driver, "message"))))
 print("ok")'
 
 probe "Codex refuses incomplete listings and invalid stop confirmations" '
@@ -462,6 +541,17 @@ for reply in ({}, {"turn": True}, {"turn": {"id": ""}}, {"turn": {"id": "a" * 25
         raise SystemExit("accepted malformed turn")
     except AgentError:
         pass
+def never(*args, **kwargs):
+    raise SystemExit("started a turn beside another")
+driver._request = never
+driver.turn = "running"
+for held in (contextlib.nullcontext(), driver._sending):
+    with held:
+        try:
+            driver.send("hello")
+            raise SystemExit("took a prompt while a turn ran or started")
+        except AgentError:
+            driver.turn = None
 row = {"processId": "7", "itemId": "build", "command": "x" * 5000}
 for page in ({}, {"data": None}, {"data": 2}, {"data": ["bad"]}, {"data": [{}]},
              {"data": [row, row]}, {"data": [], "nextCursor": 1}, {"data": [row] * (codex_driver.TASK_LIMIT + 1)}):
@@ -512,14 +602,14 @@ script = home / "handover.ndjson"
 script.write_text("\n".join([*lines[: opened + 2], *asks(90, "thread/backgroundTerminals/list", {"data": [{"processId": "1", "itemId": "a", "command": "make"}]}),
     *asks(91, "thread/unsubscribe", {}), *asks(92, "thread/loaded/list", {"data": [TH]}), *asks(93, "thread/loaded/list", {"data": []})]) + "\n")
 driver = CodexDriver("rocket-ho-1", **argvs(script))
-driver.open(pathlib.Path("/work/rocket"))
+driver.open(WORK)
 if driver.background_commands() != 1:
     raise SystemExit("a command left running was not counted")
 driver.stop(hand_over=True)
 if len(asked("thread/loaded/list")) != 2 or driver.state() != "exited":
     raise SystemExit("sent " + repr([m.get("method") for m in sent()]))
 driver = CodexDriver("rocket-ho-2", **argvs("turn"))
-driver.open(pathlib.Path("/work/rocket"))
+driver.open(WORK)
 driver.stop()
 if asked("thread/loaded/list"):
     raise SystemExit("a plain stop waited for the daemon")
@@ -537,7 +627,7 @@ def program(script):
 program("turn")
 os.environ["CODEX_ACCESS_TOKEN"] = "another-login"
 driver = CodexDriver("rocket-ac-1", codex=[str(fake)], home=str(folder), timeout=5)
-driver.open(pathlib.Path("/work/rocket"))
+driver.open(WORK)
 opened = driver.opened_at
 driver.detach()
 program("resume")
@@ -557,7 +647,7 @@ probe "Codex lists the enabled skills of the conversation's directory once each,
 driver = CodexDriver("rocket-sk-1", **argvs("skills"))
 saved = []
 driver.listener = lambda e: e["type"] == "skills" and saved.append(agent_driver.offered_skills().get("codex"))
-driver.open(pathlib.Path("/work/rocket"))
+driver.open(WORK)
 wait_for(driver, "the changed list", lambda e: e["type"] == "skills" and e["skills"][0]["name"] == "changelog" and len(saved) == 2)
 skill =lambda name, said: {"name": name, "description": said, "kind": "skill"}
 rest = [skill("skill-creator", "Create or update a skill"), skill("pages:write-page", "Create and edit content with native page tools")]
@@ -568,7 +658,7 @@ if [e["skills"] for e in of(driver, "skills")] != [first, second]:
 # The list is saved before the event, so a listener reacting to it reads the new list.
 if saved != [first, second]:
     raise SystemExit("saved " + repr(saved))
-if asked("skills/list") != [{"cwds": ["/work/rocket"]}] * 2:
+if asked("skills/list") != [{"cwds": [str(WORK)]}] * 2:
     raise SystemExit("asked " + repr(sent()))
 # The board keeps the last list for the new prompt dialog, and skips one it cannot read.
 agent_driver.skills_path("broken").write_text("{")
@@ -593,7 +683,7 @@ if picked() != [None, None] or relaunched() != ("codex:gpt-6-terra", "low"):
 agent_driver.save_meta("rocket-pr-7", {**agent_driver.load_meta("rocket-pr-7"), "model_picked": True, "effort_picked": True, "folder": "/work/saved"})
 seen = agent_driver.EventLog(agent_driver.log_path("rocket-pr-7")).seq
 driver = CodexDriver.reattach("rocket-pr-7", **argvs("resume"))
-if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": "/work/rocket", "runtimeWorkspaceRoots": ["/work/rocket", "/work/saved"], "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
+if request("thread/resume")["params"] != {"threadId": TH, "excludeTurns": True, "cwd": str(WORK), "runtimeWorkspaceRoots": [str(WORK), "/work/saved"], "model": "gpt-6-luna", "approvalPolicy": "on-request", "sandbox": "workspace-write", "config": {**UNLOADS, "model_reasoning_effort": "high"}}:
     raise SystemExit("resumed with " + repr(request("thread/resume")))
 if picked() != [True, True] or relaunched() != ("codex:gpt-6-luna", "high"):
     raise SystemExit("a reattach forgot the picks: " + repr((picked(), relaunched())))
@@ -887,15 +977,15 @@ agents.CODEX_HOME.mkdir()
 agents.forget()
 driver.set_effort("high")
 for bad in (lambda: driver.set_model("opus"), lambda: driver.set_effort("high; rm"), lambda: driver.set_effort(3), lambda: driver.set_effort("ultra"),
-            lambda: driver.open(pathlib.Path("/work/rocket"), effort="high; rm"), lambda: driver.set_mode({"sandbox": "everywhere"}),
-            lambda: driver.set_mode({"permission_mode": "plan"}), lambda: driver.open(pathlib.Path("/work/rocket"), "codex:not-an-id")):
+            lambda: driver.open(WORK, effort="high; rm"), lambda: driver.set_mode({"sandbox": "everywhere"}),
+            lambda: driver.set_mode({"permission_mode": "plan"}), lambda: driver.open(WORK, "codex:not-an-id")):
     try:
         bad()
     except AgentError:
         continue
     raise SystemExit("accepted a bad setting")
 try:
-    driver.open(pathlib.Path("/work/rocket"), "codex:7f000000-0000-7000-8000-000000000000", effort="ultra")
+    driver.open(WORK, "codex:7f000000-0000-7000-8000-000000000000", effort="ultra")
 except AgentError as exc:
     if "no rollout found" not in str(exc):
         raise SystemExit("refused with " + str(exc))
@@ -903,7 +993,7 @@ else:
     raise SystemExit("resumed a conversation Codex does not have")
 began = time.time()
 try:
-    driver.open(pathlib.Path("/work/rocket"))
+    driver.open(WORK)
 except AgentError:
     pass
 else:
@@ -981,7 +1071,7 @@ for session, refuse, want in (
     ("rocket-pr-8-proxy", False, "Lost the connection to Codex\x27s shared server (" + said + "). Codex restarts"),
 ):
     driver = CodexDriver(session, **argvs("turn", refuse=refuse, then_exit=True))
-    driver.open(pathlib.Path("/work/rocket"), model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"})
+    driver.open(WORK, model="codex:gpt-6-luna", mode={"approval_policy": "on-request", "sandbox": "workspace-write"})
     driver.send("$check 7")
     ask = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
     driver.approve(ask["request"], "accept")
@@ -995,14 +1085,14 @@ print("ok")'
 
 probe "a closed connection resolves its open approvals, and the next connection never reuses their keys" '
 driver = CodexDriver("rocket-pr-6", **argvs("turn"))
-driver.open(pathlib.Path("/work/rocket"))
+driver.open(WORK)
 driver.send("$check 7")
 old = wait_for(driver, "the approval", lambda e: e["type"] == "approval.request")
 driver.detach()
 if [(e["request"], e["decision"]) for e in of(driver, "approval.resolved")] != [(old["request"], None)]:
     raise SystemExit("the detach left the approval open: " + repr(of(driver, "approval.resolved")))
 driver = CodexDriver("rocket-pr-6", **argvs("turn"))
-driver.open(pathlib.Path("/work/rocket"))
+driver.open(WORK)
 driver.send("$check 7")
 new = wait_for(driver, "the new approval", lambda e: e["type"] == "approval.request" and e["request"] != old["request"])
 try:
@@ -1080,6 +1170,21 @@ try:
     raise SystemExit("accepted too many fragments")
 except ValueError:
     pass
+def refuses(raw, what):
+    ws.pipe._buf.clear()
+    os.write(server_w, raw)
+    try:
+        ws.recv()
+        raise SystemExit("accepted " + what)
+    except ValueError:
+        pass
+refuses(b"\x80\x01}", "a continuation of no message")
+refuses(b"\x01\x01{" + ws_frame(1, b"}", mask=False), "a new message inside another")
+refuses(ws_frame(2, b"{}", mask=False), "a binary message")
+ws.pipe._buf.clear()
+os.write(server_w, ws_frame(9, b"ping", mask=False) * 5 + ws_frame(1, b"{}", mask=False))
+if ws.recv() != "{}":
+    raise SystemExit("keepalives used up the frames of a message")
 with proc.stdin._lock:
     try:
         ws.send("busy", time.monotonic() + 0.02)
@@ -1089,8 +1194,71 @@ with proc.stdin._lock:
 try:
     ws.send("x" * 2000000, time.monotonic() + 0.1)
     raise SystemExit("a blocked pipe did not time out")
-except TimeoutError:
+except agent_driver.WriteCut:
     assert proc.stdin.closed
+import fcntl, resource
+_, most = resource.getrlimit(resource.RLIMIT_NOFILE)
+resource.setrlimit(resource.RLIMIT_NOFILE, (4096, most))
+def piped(least):
+    """Returns a pipe to a child that reads nothing, on descriptors of at least `least`."""
+    held, end = os.pipe()
+    ours = types.SimpleNamespace(stdin=os.fdopen(fcntl.fcntl(end, fcntl.F_DUPFD, least), "wb", buffering=0), stdout=os.fdopen(held, "rb", buffering=0))
+    return ours, Pipe(ours)
+high, pipe = piped(2000)
+pipe.write(b"above the limit of select", time.monotonic() + 5)
+if pipe.exact(5, time.monotonic() + 5) != b"above":
+    raise SystemExit("a high descriptor lost the message")
+closed, pipe = piped(3)
+ended = []
+def blocked():
+    try:
+        pipe.write(b"x" * 2000000, time.monotonic() + 60)
+    except OSError as exc:
+        ended.append(type(exc))
+writer = threading.Thread(target=blocked)
+writer.start()
+time.sleep(0.2)
+closed.stdin.close()
+writer.join(5)
+if ended != [BrokenPipeError]:
+    raise SystemExit("closing the input left its writer blocked: " + repr(ended))
+print("ok")'
+
+probe "an agent that stops reading in the middle of a message ends its session, for Codex and Claude" '
+from pullman.claude_driver import ClaudeSession
+CHILD = """
+import json, sys, time
+for line in sys.stdin:
+    asked = json.loads(line)
+    if sys.argv[1] == "claude":
+        answer = {"subtype": "success", "request_id": asked["request_id"], "response": {}}
+        print(json.dumps({"type": "control_response", "response": answer}), flush=True)
+        break
+    if "id" in asked:
+        result = {"thread": {"id": sys.argv[2]}} if asked["method"] == "thread/start" else {}
+        print(json.dumps({"id": asked["id"], "result": result}), flush=True)
+    if asked["method"] == "skills/list":
+        break
+time.sleep(60)
+"""
+child = lambda *args: [sys.executable, "-c", CHILD, *args]
+codex = CodexDriver("rocket-cut-1", proxy_argv=["/usr/bin/false"], stdio_argv=child("codex", TH), home=str(ACCOUNT), timeout=5)
+claude = ClaudeSession("rocket-cut-2", claude=child("claude"), timeout=5)
+for driver in (codex, claude):
+    driver.open(WORK)
+    proc = driver._proc
+    agent_driver.WRITE_TIMEOUT = 0.3
+    try:
+        driver.send("x" * 2000000)
+        raise SystemExit(driver.agent + " took a message nobody read")
+    except AgentError as exc:
+        if "stopped reading" not in str(exc):
+            raise SystemExit(driver.agent + " failed with " + str(exc))
+    agent_driver.WRITE_TIMEOUT = 15
+    said = [e["text"] for e in driver.log.read() if e["type"] == "notice"]
+    if driver.state() != "exited" or not any("stopped reading" in text for text in said):
+        raise SystemExit(driver.agent + " still reads " + driver.state())
+    proc.wait(10)
 print("ok")'
 
 section "the Claude host and driver against a fake claude"
@@ -1879,6 +2047,99 @@ for bad in (lambda: driver.open(WORK, conversation="not-an-id"), lambda: driver.
     raise SystemExit("accepted a bad open")
 print("ok")'
 
+probe "a Claude prompt holds its place until taken, and can be recalled when a background turn got ahead" '
+from pullman.claude_driver import ClaudeSession
+session = ClaudeSession("rocket-cl-ahead", **fake("turn"))
+session._say = lambda text, **fields: None
+hear = session._on_message
+state = lambda item, to: hear({"type": "command_lifecycle", "command_uuid": item, "state": to})
+begin = lambda turn: hear({"type": "system", "subtype": "init", "uuid": turn})
+result = lambda: hear({"type": "result", "subtype": "success"})
+queued = lambda: [[m["text"] for m in e["messages"]] for e in session.log.read() if e["type"] == "queued"]
+def busy():
+    try:
+        session.send("second")
+        return False
+    except AgentError:
+        return True
+first = session.send("first")["message"]
+begin("background")
+state(first, "queued")
+result()
+if not busy() or queued() != [["first"]]:
+    raise SystemExit("a background turn let a second prompt in, with " + repr(queued()))
+state(first, "started")
+begin("own")
+hear({"type": "user", "isReplay": True, "uuid": first, "message": {"role": "user", "content": "first"}})
+if not busy():
+    raise SystemExit("took a prompt while the first one ran")
+result()
+state(first, "completed")
+# Withdrawn before Claude took it, and one Claude never echoes.
+recalled = session.send("recalled")["message"]
+begin("background-2")
+state(recalled, "queued")
+state(recalled, "cancelled")
+result()
+session.send("never echoed")
+begin("quiet")
+result()
+if busy() or queued() != [["first"], [], ["recalled"], []]:
+    raise SystemExit("still held a place after " + repr(queued()))
+print("ok")'
+
+probe "a Claude that dies during a turn ends that turn with its reason, and takes prompts once reopened" '
+from pullman.claude_driver import ClaudeSession
+CHILD = """
+import json, sys
+for line in sys.stdin:
+    asked = json.loads(line)
+    if asked["type"] == "user":
+        if asked["message"]["content"] == "work":
+            print(json.dumps({"type": "system", "subtype": "init", "uuid": "t1"}), flush=True)
+        sys.exit("out of memory")
+    answer = {"subtype": "success", "request_id": asked["request_id"], "response": {}}
+    print(json.dumps({"type": "control_response", "response": answer}), flush=True)
+"""
+session = ClaudeSession("rocket-cl-dies", claude=[sys.executable, "-c", CHILD], timeout=5)
+for text in ("not taken", "work"):
+    session.exited.clear()
+    session.open(WORK)
+    session.send(text)
+    if not session.exited.wait(10):
+        raise SystemExit("never noticed the exit")
+ends = [(e["turn"], e["status"], e["error"]) for e in session.log.read() if e["type"] == "turn.end"]
+if ends != [("t1", "failed", "out of memory")] or session.state() != "exited":
+    raise SystemExit("ended with " + repr(ends))
+print("ok")'
+
+probe "a malformed or oversized line from the Claude host does not leave the board waiting on it" '
+import socket
+from pullman import agenthost
+ours, host = socket.socketpair()
+driver = ClaudeDriver("rocket-cl-wire", **fake("turn"))
+driver._sock = ours
+import threading
+threading.Thread(target=driver._read, args=(ours,), daemon=True).start()
+def say(raw):
+    host.sendall(raw + b"\n")
+for bad in (b"{\"id\": [1]}", b"{\"id\": {}}", b"[" * 200000):
+    say(bad)
+say(b"{\"event\": {\"type\": \"state\", \"state\": \"idle\"}}")
+if settled(driver, "idle") != "idle":
+    raise SystemExit("a malformed reply stopped the reader")
+claude_driver.WIRE_LIMIT = agenthost.WIRE_LIMIT = 300
+event = {"seq": 7, "at": 1.5, "session": "s", "type": "tool.output", "text": "x" * 400}
+shown = json.loads(agenthost._line({"event": event}))["event"]
+if (shown["seq"], shown["type"], shown["level"]) != (7, "notice", "warning"):
+    raise SystemExit("the host sent " + repr(shown))
+if "too large" not in json.loads(agenthost._line({"id": 3, "result": "x" * 400}))["error"]:
+    raise SystemExit("an oversized answer went out")
+say(b"x" * 400)
+if settled(driver, "exited") != "exited" or driver._sock is not None:
+    raise SystemExit("read past the limit")
+print("ok")'
+
 probe "a Claude that exits before the first message to it still fails the open with its reason" '
 import threading
 from pullman.claude_driver import ClaudeSession
@@ -2085,7 +2346,7 @@ section "subagents and file changes"
 
 probe "a Codex subagent's tool calls sit inside its agent call, which ends with its answer, and a file change carries its diff" '
 driver = CodexDriver("rocket-pr-3", **argvs("subagent"))
-driver.open(pathlib.Path("/work/rocket"))
+driver.open(WORK)
 driver.send("Spawn one subagent.")
 end = wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 CALL = "call_rocketsub0001"

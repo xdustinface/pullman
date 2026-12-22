@@ -5,7 +5,7 @@ set -u
 . "$(dirname "$0")/lib.sh"
 
 if PYTHONPATH="$BOARD" python3 - <<'PY'
-import json, os, sys, time
+import json, os, sys, threading, time
 from pathlib import Path
 from pullman import sessions, state
 from pullman.drivers import Drivers
@@ -55,7 +55,7 @@ for conversation in ("conv-17", "antigravity:", "antigravity:conv 17"):
         assert str(exc) == "Invalid Antigravity conversation id", exc
     assert d._proc is None
 
-for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid"):
+for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid", "nested"):
     case = "cancel" if name == "interrupt" else name
     d = make(case, name)
     try:
@@ -63,7 +63,7 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid"):
         assert cid == "antigravity:conv-17"
         receipt = d.send("test")
         assert receipt == {"turn": next(e["turn"] for e in d.history() if e["type"] == "turn.start")}
-        if case in ("exit", "invalid"):
+        if case in ("exit", "invalid", "nested"):
             wait(d, "exited")
             end = next(e for e in d.history() if e["type"] == "turn.end")
             assert end["status"] == "failed" and end["error"] == "Antigravity disconnected", end
@@ -92,6 +92,30 @@ for name in ("allow", "deny", "cancel", "interrupt", "exit", "invalid"):
             assert any(e["type"] == "tool.end" and e["title"] == "ls" for e in events)
     finally:
         d.stop()
+
+# An agent that stops reading must neither hold a send for ever nor keep the session from stopping.
+from pullman import agent_driver
+for limit in (.3, 60):
+    d = make("stuck", f"stuck-{limit}")
+    d.open(home)
+    agent_driver.WRITE_TIMEOUT = limit
+    failed = []
+    def send():
+        try:
+            d.send("x" * 2000000)
+        except AgentError as exc:
+            failed.append(str(exc))
+    sender = threading.Thread(target=send)
+    sender.start()
+    if limit == 60:
+        time.sleep(.3)
+        d.stop()
+    sender.join(10)
+    wait(d, "exited")
+    d._proc.wait(10)
+    ends = [(e["status"], e["error"]) for e in d.history() if e["type"] == "turn.end"]
+    assert failed == ["Antigravity disconnected"] and ends == [("failed", failed[0])], (failed, ends)
+agent_driver.WRITE_TIMEOUT = 15
 
 d = make("quit")
 try:
