@@ -7521,11 +7521,11 @@ cmd, _ = actions.claude._claude_command('ask', 'ask', pathlib.Path('/Users/someo
 print(len(shlex.join(backends.ZmxBackend._argv(cmd)).encode()) < 1024)
 " 2>&1)
 [ "$OUT" = True ] && pass "and its launch line fits what a terminal will take" || fail "ask line too long: $OUT"
-# The longest usual line: an added account, prompts off, a long home and worktree name, and the long paths of a pipx install.
+# The longest usual line: an added account, a default effort level, prompts off, a long home and worktree name, and the long paths of a pipx install.
 OUT=$(HOME=/Users/christopher PYTHONPATH="$BOARD" python3 -c "
 import pathlib
 import pullman.actions.claude as launch
-from pullman import accounts, agents, backends, config, sessions, state, todos
+from pullman import accounts, agents, backends, config, efforts, sessions, state, todos
 from pullman.accounts import store
 home = pathlib.Path('/Users/christopher')
 package = home / '.local/pipx/venvs/pullman-board/lib/python3.13/site-packages/pullman'
@@ -7536,6 +7536,7 @@ sessions.adopt('rocket')
 launch.adopt(config.ClaudeConfig(model='claude-opus-5-5', permission_mode=launch.PROMPTS_OFF_MODE))
 accounts.in_use = lambda provider: store.InUse(store.Account(provider, 'claude-0a1b2c'))
 accounts.prepare = lambda account: None
+efforts.defaults = lambda: {'claude-opus-5-5': 'medium'}
 for kind in sessions.FIXED:
     line = launch._launch_command(sessions.FIXED[kind], kind, home / 'src/rocket', True, brief=launch._brief(kind))[0]
     assert 'claude-account.sh claude-0a1b2c claude ' in line, line
@@ -7545,7 +7546,7 @@ launch._read_brief = lambda path: ''
 launch._save_prompt = lambda name, text, folder=launch.LAUNCH_PROMPTS_SUBDIR: todos.state_dir() / folder / f'{name}.txt'
 tree = home / 'src/rocket/.claude/worktrees/fix-resync-more-storage-after-a-long-gap'
 line = launch._launch_command('15750', 'converge', tree, True, prompt='/converge 15750')[0]
-assert '--append-system-prompt-file' in line, line
+assert '--append-system-prompt-file' in line and ' --effort medium ' in line, line
 backends.ZmxBackend()._check_typed_length(line)
 print('ok')
 " 2>&1)

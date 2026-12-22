@@ -270,7 +270,7 @@ section "a first prompt goes in on the launch line"
 
 # Typed into the screen, a prompt is lost or left unsubmitted when Claude starts slowly.
 probe "Claude gets the first prompt as its argument, exactly as written, and a replay never resends it" '
-import json, pathlib, re, shutil, subprocess, tempfile
+import json, os, pathlib, re, shutil, subprocess, tempfile
 import pullman.actions.claude
 from pullman import actions, state
 from pullman.config import ClaudeConfig
@@ -279,6 +279,7 @@ from pullman.config import ClaudeConfig
 home = pathlib.Path(tempfile.mkdtemp(dir="/tmp"))
 state.adopt(home / "state")
 pathlib.Path.home = lambda: home
+os.environ["HOME"] = str(home)
 from pullman.accounts import store
 store.save(store.new_home("claude"))
 actions.claude.adopt(ClaudeConfig(command="python3 -c \"import json, sys; print(json.dumps(sys.argv[1:]))\""))
