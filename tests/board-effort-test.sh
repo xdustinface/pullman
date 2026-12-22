@@ -82,6 +82,20 @@ board = snapshot.Board(config.load(str(repo / ".pullman.toml")))
 sent = board.snapshot(blocking=True)["settings"]["effort_defaults"]
 board.close()
 same([sent, sent.get("opus")], [efforts.defaults(), "max"], "the snapshot sends them")
+# The board adopted its own commands, and this machine need not have a `codex`.
+agents.adopt("python3", "python3")
+named = efforts.defaults()
+level = lambda: [launching._chosen_effort(None, model) for model in (None, "codex", "opus", "codex:gpt-6-terra")]
+same(level(), ["high", "high", "max", "high"], "a project without a config of its own")
+for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", ""), (".claude/settings.local.json", "{\"model\": \"haiku\"}", ""),
+        (".codex/config.toml", "model = \"gpt-6-luna\"\n", "codex"), (".codex/config.toml", "model_reasoning_effort = \"low\"\n", None),
+        (".claude/settings.json", "not json", None), (".claude/settings.json", "[]", None)):
+    own = repo / path
+    own.parent.mkdir(exist_ok=True)
+    own.write_text(text)
+    same(efforts.defaults(), {name: value for name, value in named.items() if name != lost}, path + " with " + text)
+    same(level(), [None if lost == "" else "high", None if lost == "codex" else "high", "max", "high"], "launched with " + text)
+    own.unlink()
 answered = todos.state_dir() / efforts.CLAUDE_FILE
 answered.write_text(json.dumps({k: v for k, v in json.loads(answered.read_text()).items() if k != "defaults"}))
 same([efforts.claude_source(), efforts.offered()["opus"]], [None, CLAUDE["opus"]], "an answer kept without them is asked for again")

@@ -8,8 +8,11 @@ here. Antigravity has no levels to pick.
 
 from __future__ import annotations
 
+import json
 import re
 import time
+import tomllib
+from pathlib import Path
 
 from . import agents, todos
 from .providers import UnreadableState, read_state, write_json
@@ -22,6 +25,14 @@ OWN = "<own>"
 CLAUDE_FILE = "claude-efforts.json"
 # A launcher such as `npx` can run an updated Claude while no file the board checks changes.
 ASK_AGAIN_SECONDS = 86400.0
+# The project's main checkout, whose config can name the model of a session that names none.
+_ROOT: Path | None = None
+
+
+def adopt(root: Path) -> None:
+    """Leaves the default level open where the project in `root` picks the default model."""
+    global _ROOT
+    _ROOT = root
 
 
 def levels(value: object) -> list[str]:
@@ -52,13 +63,39 @@ def listed(model: str | None) -> list[str] | None:
 def defaults() -> dict[str, str]:
     """Returns the level each model runs at when nothing picks one, by the names of `offered`.
 
-    A model is missing while its agent has not named one of the model's levels.
+    A model is missing while its agent has not named one of the model's levels. An agent's default
+    model is missing too where the project's config names another, whose level is not known.
     """
     held = _claude().get("defaults")
     named = dict(held) if isinstance(held, dict) else {}
     if agents.CODEX in agents.installed():
         named |= agents.codex_default_efforts()
-    return {name: named[name] for name, found in offered().items() if named.get(name) in found}
+    pinned = _project_picks()
+    return {
+        name: named[name]
+        for name, found in offered().items()
+        if name not in pinned and named.get(name) in found
+    }
+
+
+def _project_picks() -> set[str]:
+    """Returns the agents' default models, as `offered` names them, that the project replaces."""
+    if _ROOT is None:
+        return set()
+    files = (
+        ("", ".claude/settings.json", json.loads),
+        ("", ".claude/settings.local.json", json.loads),
+        (agents.CODEX, ".codex/config.toml", tomllib.loads),
+    )
+    found = set()
+    for name, path, parse in files:
+        try:
+            held = parse((_ROOT / path).read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(held, dict) and held.get("model"):
+            found.add(name)
+    return found
 
 
 def known(value: object) -> bool:
