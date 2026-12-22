@@ -250,10 +250,18 @@ class PoolPolicy:
         return True
 
     def _holds_prompt(self, pane: str, text: str) -> bool:
-        """Whether the input box shows this prompt's first line or a paste placeholder."""
-        line = sessions.input_line(pane)
-        first = text.strip().splitlines()[0] if text.strip() else ""
-        return self.PASTE_PLACEHOLDER in line or self._probe(first) in line
+        """Whether the input box shows this prompt or a paste placeholder."""
+        return self.PASTE_PLACEHOLDER in sessions.input_line(pane) or self._in_box(pane, text)
+
+    @staticmethod
+    def _in_box(pane: str, text: str) -> bool:
+        """Whether the input box shows the opening of the text's first line, or the text's end.
+
+        A scrolled box hides the opening. Whitespace is ignored, since a wrap can split a word.
+        """
+        line = "".join(sessions.input_line(pane).split())
+        first = "".join(text.strip().partition("\n")[0].split())
+        return first[:24] in line or "".join(text.split())[-24:] in line
 
     @staticmethod
     def _probe(text: str) -> str:
@@ -271,10 +279,9 @@ class PoolPolicy:
 
         Reads only the input box, since a submitted prompt is echoed into the transcript above.
         """
-        probe = self._probe(text)
-        if not probe:
+        if not text.strip():
             return True
-        return self._wait_for(name, lambda pane: probe not in sessions.input_line(pane))
+        return self._wait_for(name, lambda pane: not self._in_box(pane, text))
 
     def _wait_for(
         self,

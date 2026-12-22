@@ -49,6 +49,8 @@ PROMPT_CARET = "❯"
 PROMPT_CARETS = (PROMPT_CARET, "›")
 # The rule drawn above and below the input box.
 BOX_BORDER = "─"
+# The top border of a box too tall for its frame, which hides its first rows and the caret.
+SCROLLED_BORDER_RE = re.compile(r"\s*─+ ↑ \d+ more\b")
 # How long to wait for typed text to appear in the input box, and to leave it again. Generous,
 # because a loaded machine redraws late.
 SETTLE_TIMEOUT = 4.0
@@ -82,9 +84,14 @@ def input_line(pane: str) -> str:
 
     Rows a long input wraps onto are included up to the box's bottom border. Without
     a border below, only the caret row is read, so output under it is never taken for input.
+    A box scrolled past its caret is read from its first visible row, behind a caret of its own.
     """
     rows = pane.splitlines()
+    scrolled = [i for i, row in enumerate(rows) if SCROLLED_BORDER_RE.match(row)]
     carets = [i for i, row in enumerate(rows) if row.strip().startswith(PROMPT_CARETS)]
+    if scrolled and (not carets or scrolled[-1] > carets[-1]):
+        rows = [*rows[: scrolled[-1]], PROMPT_CARET, *rows[scrolled[-1] + 1 :]]
+        carets = [scrolled[-1]]
     if not carets:
         return ""
     below = rows[carets[-1] :]

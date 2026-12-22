@@ -835,6 +835,26 @@ print('wrapped', wrapped.send_prompt('s', path, '/pr '), wrapped.ran == ['/pr ' 
 held = Wrapped()
 held.write('s', '/pr ' + path)
 print('box', repr(sessions.input_line(held.screen('s'))), repr(sessions.input_line(Wrapped().screen('s'))))
+# A box too tall for its frame hides its first rows, the caret's included, and counts them in
+# its top border.
+class Scrolled(Inline):
+    def screen(self, name):
+        rows = ('❯ ' + self.buf).split(chr(10))
+        hidden = max(0, len(rows) - 3)
+        top = '─── ↑ %d more ' % hidden + '─' * 20 if hidden else '─' * 40
+        return chr(10).join(['❯ an earlier prompt', 'its reply', top, *rows[hidden:], '─' * 40, '  Model: x'])
+answer = chr(10).join(['Answer to your question on #7: How?', 'one', 'two', 'three', 'My answer: Cap time per pass'])
+scrolled = Scrolled()
+print('scrolled', scrolled.send_prompt('s', answer), scrolled.ran == [answer])
+again = Scrolled(swallow_enter=1)
+print('scrolled enter', again.send_prompt('s', answer), again.ran == [answer])
+gone = Scrolled(lands=False)
+gone.paste = lambda name, text: None
+gone.write('s', answer.replace('Cap time per pass', 'Leave it'))
+print('scrolled lost', gone.send_prompt('s', answer), gone.ran)
+split = ['─── ↑ 2 more ───', '  see /Users/someone/drops/1-ab/pas', '  ted.png', '─' * 40]
+print('scrolled split', Box()._in_box(chr(10).join(split), 'look' + chr(10) + 'see /Users/someone/drops/1-ab/pasted.png'))
+print('scrolled above', repr(sessions.input_line(chr(10).join([*split, '❯ ', '─' * 40]))))
 " 2>&1)
 expect_line() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
 expect_line "whole True True" "a long prompt arrives once, whole, line breaks and all, after its /pr"
@@ -843,6 +863,11 @@ expect_line "lost False [] 1" "a paste that never lands is reported, never submi
 expect_line "enter True" "an Enter that did not take is pressed again, so the prompt still runs once"
 expect_line "inline True True" "a short multi-line paste shown inline is seen to land by its first line, and runs once"
 expect_line "wrapped True True" "a prompt that wraps before a long path is seen to land, and runs once"
+expect_line "scrolled True True" "a prompt whose first line scrolled out of the box is seen to land, and runs once"
+expect_line "scrolled enter True True" "and an Enter that did not take there is pressed again"
+expect_line "scrolled split True" "a path the box wrapped mid-word still counts as seen"
+expect_line "scrolled above '❯'" "a scrolled border above a newer caret is not read as the box"
+expect_line "scrolled lost False []" "a paste that never lands is not mistaken for older text in a scrolled box"
 expect_line "box '❯ /pr wtf this didnt work /Users/someone/drops/1-ab/pasted.png' '❯'" "the input box is read across its wrapped rows, and never past its border"
 
 finish
