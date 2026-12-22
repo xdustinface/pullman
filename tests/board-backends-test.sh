@@ -853,6 +853,11 @@ caret = answer + chr(10) + '❯ make test'
 for label, text in (('rule', ruled), ('caret', caret)):
     box = Scrolled()
     print('scrolled', label, box.send_prompt('s', text), box.ran == [text])
+listed = 'Try this:' + chr(10) + '❯ make test'
+short = Scrolled()
+print('unscrolled caret', short.send_prompt('s', listed), short.ran == [listed])
+menu = ['─' * 40, '  Pick one', '❯ prompt', '  ❯ 1. Yes', '    2. No']
+print('echo above menu', repr(sessions.input_line(chr(10).join(menu))))
 gone = Scrolled(lands=False)
 gone.paste = lambda name, text: None
 gone.write('s', answer.replace('Cap time per pass', 'Leave it'))
@@ -876,6 +881,8 @@ expect_line "scrolled True True" "a prompt whose first line scrolled out of the 
 expect_line "scrolled enter True True" "and an Enter that did not take there is pressed again"
 expect_line "scrolled rule True True" "a rule inside the message is not taken for the bottom of the box"
 expect_line "scrolled caret True True" "nor a caret inside it for the caret of the box"
+expect_line "unscrolled caret True True" "nor is one inside a message short enough to show whole"
+expect_line "echo above menu '❯ 1. Yes'" "a menu is read by its own caret, not by the prompt echoed above it"
 expect_line "scrolled split True True" "a path the box wrapped mid-word is seen to land, and runs once"
 expect_line "scrolled above '❯'" "a scrolled border above a newer caret is not read as the box"
 expect_line "scrolled lost False []" "a paste that never lands is not mistaken for older text in a scrolled box"

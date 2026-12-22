@@ -90,22 +90,39 @@ def scrolled_border(rows: list[str]) -> int | None:
     return border
 
 
+def caret_row(rows: list[str], carets: str | tuple[str, ...] = PROMPT_CARETS) -> int | None:
+    """Returns the row of the input box's caret, or the last caret row when no box is drawn.
+
+    The box's caret is at column 0, right under its top border. A caret further down the box
+    belongs to the message. An echoed prompt has no border above it, so it is not the box.
+    """
+    last = max((i for i, row in enumerate(rows) if row.strip().startswith(carets)), default=None)
+    if last is None:
+        return None
+    for i in range(last, 0, -1):
+        if rows[i].startswith(BOX_BORDER):
+            break
+        if rows[i].startswith(carets) and rows[i - 1].startswith(BOX_BORDER):
+            return i
+    return last
+
+
 def input_line(pane: str) -> str:
-    """Returns the input box's text from its last caret row, whitespace collapsed.
+    """Returns the input box's text from its caret row, whitespace collapsed.
 
     Rows a long input wraps onto are included up to the box's bottom border. Without
     a border below, only the caret row is read, so output under it is never taken for input.
     A box scrolled past its caret is read from its first visible row, behind a caret of its own.
     """
     rows = pane.splitlines()
-    carets = [i for i, row in enumerate(rows) if row.strip().startswith(PROMPT_CARETS)]
+    caret = caret_row(rows)
     border = scrolled_border(rows)
     if border is not None:
         rows = [*rows[:border], PROMPT_CARET, *rows[border + 1 :]]
-        carets = [border]
-    if not carets:
+        caret = border
+    if caret is None:
         return ""
-    below = rows[carets[-1] :]
+    below = rows[caret:]
     end = next((i for i, row in enumerate(below) if row.startswith(BOX_BORDER)), 1)
     return " ".join(" ".join(below[:end]).split())
 
