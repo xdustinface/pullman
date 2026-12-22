@@ -479,6 +479,8 @@ toast = (text, undo, bad) => toasts.push(`${bad ? "bad: " : ""}${text}`);
 copySelection = (text, name) => copied.push(`${name} ${text}`);
 let confirmed = false;
 askConfirm = async text => { asked.push(text); return confirmed; };
+let picked = null;
+askChoice = async text => { asked.push(text); return picked; };
 const mine = { kind: "comment", author: "me", bot: false, at: 1, id: "C1", url: "https://github.com/mintkite/rocket/pull/412#issuecomment-1",
   digest: "d1", html: "<p>first try</p>", body: "first try", can: ["edit", "delete", "hide"], hidden: null };
 const spam = { kind: "comment", author: "bot", bot: true, at: 2, id: "C2", url: "u2", digest: "d2", html: "<p>buy now</p>", can: ["hide"], hidden: "spam" };
@@ -576,6 +578,7 @@ const last = () => JSON.stringify(posts[posts.length - 1]);
   };
   const editAgain = async () => {
     TEXT_EDITING.clear();
+    redrawReview("412");
     await open("C1");
     await pick("edit", "C1");
     return `${(/<textarea[^>]*data-pvr-draft="edit:C1"[^>]*>([^<]*)</.exec(timeline()) || [])[1]}, asked ${asked.length}`;
@@ -587,13 +590,14 @@ const last = () => JSON.stringify(posts[posts.length - 1]);
   console.log("untouched", await editAgain());
   type("my words");
   await written("fourth try");
+  console.log("dismissed", await editAgain(), TEXT_EDITING.size, reviewDraft("edit:C1"), "/", reviewDraft("editbase:C1"));
+  picked = "over";
   console.log("start over", await editAgain());
   type("my words");
   await written("fifth try");
-  confirmed = true;
+  picked = "go";
   console.log("go on", await editAgain());
   console.log("asked once", await editAgain());
-  confirmed = false;
   await click({ textAct: "cancel", id: "C1" });
   console.log("base gone", reviewDraft("editbase:C1") === "");
   await written("second try");
@@ -675,9 +679,10 @@ JS
     expect "cancelled false true 4" "Cancel closes the box and forgets the text"
     expect "interrupted true" "an edit a reload interrupted comes back when Edit is pressed again"
     expect "untouched third try, asked 0" "an edit nothing was typed in starts from the comment as it is now"
-    expect "start over fourth try, asked 1" "a typed one asks once the comment changed, and a no starts from the comment"
-    expect "go on my words, asked 2" "and a yes keeps the typed text"
-    expect "asked once my words, asked 2" "which is not asked about again"
+    expect "dismissed undefined, asked 1 0 my words / third try" "a typed one asks once the comment changed, and backing out keeps the edit unopened"
+    expect "start over fourth try, asked 2" "Start over starts from the comment"
+    expect "go on my words, asked 3" "and Continue my edit keeps the typed text"
+    expect "asked once my words, asked 3" "which is not asked about again"
     expect "base gone true" "and Cancel forgets what the edit started from"
     expect "kept Delete this comment? This cannot be undone. true true" "Delete asks first, and a no deletes nothing"
     expect 'deleted ["/api/pr/text",{"pr":"412","id":"C1","act":"delete","digest":"d9"}] false' "a deleted comment goes at once"

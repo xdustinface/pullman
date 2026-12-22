@@ -609,10 +609,15 @@ function applyText(data, c, act, sent, text) {
 async function editText(c, home) {
   const key = editKey(c.id), base = editBaseKey(c.id), now = c.body || "";
   const draft = reviewDraft(key), from = reviewDraft(base);
-  const typed = !!draft && draft !== from;
-  const goOn = typed && (from === now || await askConfirm("This comment changed on GitHub since you began your unsent edit. "
-    + "Continue the edit? Updating the comment then replaces the newer text.", { ok: "Continue my edit", cancel: "Start over" }));
-  if (!goOn) keepReviewDraft(key, now);
+  let fresh = !draft || draft === from;
+  if (!fresh && from !== now) {
+    const pick = await askChoice("This comment changed on GitHub since you began your unsent edit. "
+      + "Continue the edit? Updating the comment then replaces the newer text.",
+      [{ value: "over", label: "Start over", danger: true }, { value: "go", label: "Continue my edit", focus: true }]);
+    if (!pick) return;
+    fresh = pick === "over";
+  }
+  if (fresh) keepReviewDraft(key, now);
   keepReviewDraft(base, now);
   TEXT_EDITING.add(c.id);
   home.draw();
