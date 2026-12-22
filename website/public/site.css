@@ -303,6 +303,7 @@ footer nav { display: grid; gap: 10px; font-size: 16px; text-align: right }
 
 /* The page as text alone, without scripts or when the screens did not load */
 :root:is(.no-screens, :not([data-theme])) {
+  #bar { position: absolute }
   #dive { height: auto !important }
   #stage { position: static; height: auto; padding: 86px var(--pad) 0 }
   #hero, #end { position: static; margin-bottom: 60px }

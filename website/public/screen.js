@@ -99,5 +99,6 @@ class AppScreen extends HTMLElement {
 }
 customElements.define("app-screen", AppScreen);
 
-// Without the screens the page is its text alone.
-screenPack.catch(() => document.documentElement.classList.add("no-screens"));
+// Without the screens or the dive the page is its text alone.
+const showText = () => document.documentElement.classList.add("no-screens");
+screenPack.catch(showText);

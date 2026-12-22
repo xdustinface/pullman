@@ -388,4 +388,4 @@ Promise.all([...Object.values(screens).map(screen => screen.draw()), document.fo
   });
   follow(performance.now());
   if (position < 3 && !calm.matches) stepBack();
-}, () => {}); // Without the screens the page is its text alone.
+}).catch(showText);
