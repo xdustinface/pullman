@@ -6026,7 +6026,10 @@ const leave = (hash, deck) => {
   location = { hash, href: "" };
   if (deck) sessionStorage.setItem(DECK_KEY, deck); else sessionStorage.removeItem(DECK_KEY);
   openRepo("acme-web");
-  clearNavigation(false);
+  // Stands in for a page that really left, which keeps its saved view.
+  REPO_NAVIGATION.cleanup();
+  REPO_NAVIGATION = null;
+  el("switching").hidden = true;
   sessionStorage.setItem(DECK_KEY, "work");
 };
 const back = () => `${takeKeptView() || "-"},${sessionStorage.getItem(DECK_KEY) || "-"}`;
@@ -6037,11 +6040,21 @@ console.log("board", back());
 leave("#work=rocket-work-w", null);
 STATE.todos = [];
 console.log("ended", back());
+for (const [how, stop] of [["cancelled", () => cancelRepoSwitch()], ["failed", () => clearNavigation(false)]]) {
+  location = { hash: "#pr=412/files", href: "" };
+  openRepo("acme-web");
+  const saved = keptViews().rocket?.hash;
+  stop();
+  location.hash = "";
+  console.log(how, saved, takeKeptView() || "-");
+}
 '
 OUT=$(printf '%s' "$KEPT_JS" | page_js - --search 'b/rocket/?x=1' 2>&1)
 expect_bar "back /b/acme-web/ pr=412/files,issues -,issues" "in a browser a repo comes back on the view it was left on, over its own panel tab, once"
 expect_bar "board -,-" "and on its board when nothing was open"
 expect_bar "ended -,-" "or when the session left open has ended since"
+expect_bar "cancelled pr=412/files -" "a cancelled switch drops the saved view, so one closed since stays closed on a reload"
+expect_bar "failed pr=412/files -" "and so does a navigation that failed"
 
 # The workflow poll fetches with a timeout, since a fetch left pending holds every card.
 grep -q 'await fetchWithin(`${API}workflow`' "$PAGE_JS" &&

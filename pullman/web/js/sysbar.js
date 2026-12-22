@@ -791,6 +791,8 @@ function clearNavigation(stop) {
   if (!REPO_NAVIGATION) return;
   REPO_NAVIGATION.cleanup();
   REPO_NAVIGATION = null;
+  // This page stays, so a view closed from here on must not come back on a reload.
+  takeKeptView(true);
   el("switching").hidden = true;
   if (stop) window.stop?.();
 }
