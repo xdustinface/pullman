@@ -283,7 +283,7 @@ if (HOSTED) {
   console.log("part", ["#issuecomment-1", "#discussion_r1", "/files"].map(part => follow(url(`pull/3${part}`), "open")).join(" "));
   console.log("keys", [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]
     .map(keys => follow("acme/acme-web#3", "open", keys)).join(" "));
-  console.log("own", follow("acme/rocket#7"), follow("acme/rocket#70"));
+  console.log("own", follow("acme/rocket#7"), follow(`${GH}/acme/rocket/pull/70`), print(`${GH}/acme/rocket/pull/70`));
   console.log("printed", print(url("pull/3")), print(url("issues/3")));
   console.log("printed keys", [{}, { metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true },
     { button: 1 }, { button: 2 }]
@@ -307,7 +307,7 @@ else
     expect "no board GitHub GitHub" "so does one of a repo hidden from the bar or without a board"
     expect "part GitHub GitHub GitHub" "and a link to a comment or a page under it"
     expect "keys GitHub GitHub GitHub GitHub GitHub" "and a click asking for a new tab"
-    expect "own here pr=7 GitHub" "this repo's own links never open its other board"
+    expect "own here pr=7 GitHub browser https://github.com/acme/rocket/pull/70" "this repo's own links never open its other board"
     expect "printed acme-web pr=3 acme-web issue=3" "a link in a terminal opens there as its address says"
     expect "printed keys acme-web pr=3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3 browser $WEB/pull/3" "a modifier key or another button on one goes to the browser"
     expect "printed out browser $WEB/pull/3/files browser https://github.com/acme/old-site/pull/3 -" "any other goes to the browser"
