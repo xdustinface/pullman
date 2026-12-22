@@ -1349,7 +1349,7 @@ lines = (CLAUDE / "resume.ndjson").read_text().splitlines()[:2]
 script = home / "defaults.ndjson"
 def asking(*flags):
     script.write_text("\n".join(lines) + "\n")
-    return fake(script.with_suffix(""), *flags)["claude"]
+    return fake(str(script.with_suffix("")), *flags)["claude"]
 # Past the end of its script the fake refuses every request.
 named, own = claude_driver.list_efforts(asking())
 if own:
