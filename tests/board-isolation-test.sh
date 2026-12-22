@@ -42,6 +42,17 @@ out=$(bash -lc 'for tool in zmx codex claude adb open osascript; do command -v "
 $PULLMAN_TEST_HOME/bin/adb
 $PULLMAN_TEST_HOME/bin/open
 $PULLMAN_TEST_HOME/bin/osascript" ] && pass "a login shell finds only the fakes" || fail "a login shell found: $out"
+if [ "$(uname)" = Darwin ]; then
+    keychain="$HOME/Library/Keychains/login.keychain-db"
+    case "$(security default-keychain 2>&1)" in
+    *"\"$keychain\""*) pass "the default keychain is the sandbox's own" ;;
+    *) fail "default keychain: $(security default-keychain 2>&1)" ;;
+    esac
+    case "$(security show-keychain-info "$keychain" 2>&1)" in
+    *no-timeout*) pass "and it never locks" ;;
+    *) fail "keychain settings: $(security show-keychain-info "$keychain" 2>&1)" ;;
+    esac
+fi
 
 section "the board's own view"
 out=$(PYTHONPATH="$BOARD" python3 -c "
