@@ -7486,16 +7486,18 @@ transcript(workflow.claude_id('7', 'main'))
 pr_moved = actions.accounts.move_command(sessions.Session('rocket-pr-7', '7', 'main', 1.0), home, home, None)
 codex_line = actions.claude._claude_command('7', 'review', home, fresh=True, model='codex:gpt-6-luna')[0]
 word = actions.claude._state_word(pr_brief)
+review_word = actions.claude._state_word(actions.claude._brief('review', '7'))
 print('pr brief', f'--append-system-prompt-file {word}' in pr_line, 'they mean #7.' in pr_brief.read_text(),
       f'--append-system-prompt-file {word}' in pr_moved[0],
-      f'-c \"developer_instructions=\$(cat {word})\"' in codex_line,
-      all('owner/repo#123' in actions.claude._brief(kind, '7').read_text() for kind in ('work', 'main', 'ask', 'coordinator')))
+      f'-c \"developer_instructions=\$(cat {review_word})\"' in codex_line,
+      'rocket-work-a1b2c3' in actions.claude._brief('work', 'a1b2c3').read_text()
+      and all('owner/repo#123' in actions.claude._brief(kind, '7').read_text() for kind in ('work', 'main', 'ask', 'coordinator')))
 " 2>&1)
 echo "$OUT" | contains -x "named True True True" \
     && pass "Chat starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
 echo "$OUT" | contains -x "pr brief True True True True True" \
-    && pass "PR sessions know their number and the board asks agents to qualify GitHub references" \
+    && pass "PR sessions know their number, tasks get their artifact folder and the board asks agents to qualify GitHub references" \
     || fail "pr brief: $OUT"
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \

@@ -17,7 +17,17 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
-from .. import account_moves, accounts, agents, efforts, sessions, settings, todos, workflow
+from .. import (
+    account_moves,
+    accounts,
+    agents,
+    efforts,
+    session_outputs,
+    sessions,
+    settings,
+    todos,
+    workflow,
+)
 from ..agent_driver import AgentDriver, AgentError, board_env_pairs
 from ..antigravity_driver import conversation_missing
 from ..cache import Cache
@@ -995,14 +1005,20 @@ def _brief(kind: str, pr: str = "") -> Path | None:
         sessions.QUESTION_KIND: ASK_BRIEF,
         sessions.ASK_KIND: ASK_BRIEF,
         sessions.COORD_KIND: COORD_BRIEF,
-        sessions.WORK_KIND: TASK_BRIEF,
     }.get(kind)
     if name:
         return _save_prompt(Path(name).stem, _read_brief(brief_file(name)), BRIEFS_SUBDIR)
     if kind in sessions.FIXED or not pr:
         return None
-    text = _read_brief(brief_file(PR_BRIEF)).replace("{pr}", pr)
-    return _save_prompt(pr, text, BRIEFS_SUBDIR)
+    source = TASK_BRIEF if kind == sessions.WORK_KIND else PR_BRIEF
+    text = _read_brief(brief_file(source)).replace("{pr}", pr) + "\n\n"
+    try:
+        text += session_outputs.instructions(sessions.session_name(pr, kind))
+    except OSError:
+        # A missing or inaccessible artifact store must not prevent a session starting.
+        pass
+    name = pr if kind == "main" else f"{pr}-{kind}"
+    return _save_prompt(name, text, BRIEFS_SUBDIR)
 
 
 def _read_brief(path: Path) -> str:

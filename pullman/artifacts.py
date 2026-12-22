@@ -18,7 +18,8 @@ from . import agents, conversations, opened_prs
 _DROP = re.compile(r"""(?:^|[\s'"`(])((?:~?/)[^\s'"`<>]*?/drops/\d+-[0-9a-f]{8}/[\w.-]*\w)""")
 _LINK = re.compile(r"\]\(<?(?:file://(?:localhost)?)?((?:~/|/(?!/))[^<>\n)]+)>?\)")
 _OUTPUT = re.compile(
-    r"\.(?:md|html?|pdf|txt|log|csv|xlsx?|docx?|pptx?|zip|tar|gz|png|jpe?g|gif|webp|svg|mp4|mov)$",
+    r"\.(?:md|html?|pdf|txt|log|csv|xlsx?|docx?|pptx?|zip|tar|gz|png|jpe?g|gif|webp|svg|mp4|mov|"
+    r"apk|aab|ipa|xcarchive|app|dmg|pkg|exe|msi|appimage|deb|rpm|sig|sha256)$",
     re.I,
 )
 

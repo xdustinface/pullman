@@ -53,6 +53,7 @@ from . import (
     features,
     merge_check,
     restart,
+    session_outputs,
     sessions,
     settings,
     state,
@@ -1484,6 +1485,10 @@ in <code>{path}</code>.</p></main>
         files = []
         for source, key, kinds in sources:
             for kind in kinds:
+                name = sessions.session_name(key, kind)
+                files.extend(
+                    {source: key, "kind": kind, **f} for f in session_outputs.outputs(name)
+                )
                 cid = workflow.claude_id(key, kind)
                 if cid:
                     files.extend(

@@ -146,6 +146,12 @@ Open a task to see the pull requests it opened in the right panel. The first fiv
 
 **Artifacts** collects uploads, local files such as reports and images linked in agent replies, and links to failed checks. Select an upload to preview it. Selecting a local file reveals it on supported desktops or shows its path in the browser.
 
+Each task and PR session has a folder under `<board state directory>/artifacts/<session name>/`. For example, a build for a task might live in `~/.local/state/pullman/rocket/artifacts/rocket-work-abcd/1.2/linux/app.deb`. The folder stays with the session across restarts and survives worktree and card removal. Remove old outputs yourself when you no longer need them.
+
+Pullman asks agents to save finished deliverables there. If a build tool writes elsewhere, ask the agent to copy the finished files into the session folder. Older conversations may need that instruction too. Pullman also recognizes links to local installers in older replies. It does not search command output or move existing files.
+
+When the folder contains files, expand it under **Artifacts** and choose **Reveal folder** on desktop or **Show path** in a browser. The list skips hidden files and symbolic links and shows app bundles and Xcode archives as single items. It checks up to 1,000 entries and 12 folder levels per session. Use the folder itself for larger collections.
+
 The trash button in a task removes the saved card after confirmation. A running session keeps running.
 
 ## Turn on more

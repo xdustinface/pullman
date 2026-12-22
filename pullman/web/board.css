@@ -3677,6 +3677,14 @@ a.pvsha:hover { color: var(--accent); }
 .folded .rellist { position: absolute; right: 98px; top: 10px; z-index: 5; width: min(350px, calc(100vw - 112px));
   max-height: calc(100% - 20px); overflow: auto; padding: 8px; background: var(--surf); border: 1px solid var(--line2);
   border-radius: var(--r); box-shadow: var(--shadow-lg); }
+.relfolder { margin: 5px 0 9px; padding: 4px; border-radius: 9px; background: var(--surf2); }
+.relbranches { padding-left: 12px; }
+.relfolderhead { display: flex; gap: 4px; align-items: center; }
+.relfolderhead .pvtr { --d: 0; min-width: 0; color: var(--ink); font-weight: 600; }
+.relfolderhead .rbtn { flex: none; padding: 4px 7px; font-size: 12px; }
+.relfolder .pvtr { min-height: 32px; }
+.relfolder small { color: var(--mut); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.relfolder .file .nm { white-space: normal; overflow-wrap: anywhere; }
 #pv-preview { width: min(640px, 92vw); border: 1px solid var(--line2); border-radius: var(--r); padding: 6px;
   box-shadow: var(--shadow-lg); background: var(--surf); color: var(--ink); overflow-wrap: anywhere; }
 #pv-preview::backdrop { background: var(--scrim); }

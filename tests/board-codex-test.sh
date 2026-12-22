@@ -56,9 +56,9 @@ def rollout(cwd, prompt, started=None, thread=None, more=()):
 def live(pr, kind):
     return sessions.Session(sessions.session_name(pr, kind), pr, kind, 0.0)
 
-def briefed(pr):
+def briefed(pr, kind="main"):
     """Returns the words a new Codex thread of pull request `pr` gets its brief as."""
-    return ["-c", "developer_instructions=" + actions.claude._brief("main", pr).read_text().rstrip("\n")]
+    return ["-c", "developer_instructions=" + actions.claude._brief(kind, pr).read_text().rstrip("\n")]
 '
 
 section "a model names its agent"
@@ -228,8 +228,7 @@ conversations.follow([live("a0a0a0a0a0a0", "work")])
 if workflow.claude_id("a0a0a0a0a0a0", "work") != held:
     raise SystemExit("the prompted launch did not learn its id")
 line, _ = actions.claude._claude_command("b0b0b0b0b0b0", "work", tree, False)
-brief = actions.claude._brief("work").read_text().rstrip("\n")
-if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-c", "developer_instructions=" + brief]:
+if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen", "--no-daemon", *briefed("b0b0b0b0b0b0", "work")]:
     raise SystemExit("took the parked session conversation: " + repr(run(line)))
 print("ok")'
 

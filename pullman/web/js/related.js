@@ -42,14 +42,45 @@ function relatedSession(t) {
   return relatedRow("button", attrs, pvIcon(PR_TABS[1][2]), short, title, tone === "run" ? "ok" : tone, label, word);
 }
 
+function relatedFolder(folder, files, label) {
+  const open = !RELATED.closed.has(folder);
+  const title = desktopCan("reveal") ? "Reveal folder" : "Show path";
+  const tree = open ? fileTreeRows(files.sort(fileTreeOrder), {
+    isClosed: path => RELATED.closed.has(folder + "/" + path),
+    dirAttrs: path => `data-folder="${esc(folder + "/" + path)}"`,
+    fileRow: (f, depth) => `<button class="pvtr file" style="--d:${depth}" data-file="${esc(f.full)}" title="${esc(f.full)}">
+      ${pvIcon(FILE_ICONS.file)}<span class="nm">${esc(fileLabel(f.path))}</span>
+      <small>${f.size == null ? "Bundle" : fileSize(f.size)}</small></button>`,
+  }) : "";
+  return `<div class="relfolder"><div class="relfolderhead">
+    <button class="pvtr dir${open ? " open" : ""}" data-folder="${esc(folder)}" aria-expanded="${open}" title="${esc(label)}">
+      ${pvIcon(FILE_ICONS.chev)}${pvIcon(FILE_ICONS.folder)}<span class="nm">${esc(label)}</span><small>${files.length} ${files.length === 1 ? "file" : "files"}</small>
+    </button><button class="rbtn" data-file="${esc(folder)}" title="${esc(folder)}">${title}</button>
+    </div><div class="relbranches">${tree}</div></div>`;
+}
+
 function relatedArtifacts({ cards, numbers, files }) {
-  const rows = new Map();
+  const rows = new Map(), folders = new Map(), saved = new Set();
+  for (const f of files) {
+    if (!f.folder || saved.has(f.path)) continue;
+    saved.add(f.path);
+    if (!folders.has(f.folder)) folders.set(f.folder, []);
+    folders.get(f.folder).push({ ...f, full: f.path, path: f.path.slice(f.folder.length + 1) });
+  }
+  for (const [folder, entries] of folders) {
+    const { pr, work, kind } = entries[0];
+    const card = cards.find(t => t.id === work);
+    const label = pr ? `PR #${pr}${kind === "main" ? "" : " · " + kind}`
+      : card && cards.length > 1 ? cardName(card) : "Session files";
+    rows.set(folder, relatedFolder(folder, entries, label));
+  }
   const add = (path, source) => {
-    if (rows.has(path)) return;
+    if (saved.has(path) || rows.has(path)) return;
     rows.set(path, `<button class="relrow relfile" data-file="${esc(path)}" title="${esc(path)}">${chipIcon(path)}
       <span>${esc(fileLabel(path))}<small>${esc(source)}</small></span>${CHEVRON_ICON}</button>`);
   };
   for (const f of files) {
+    if (f.folder) continue;
     const source = f.work && cards.find(t => t.id === f.work);
     const origin = f.pr ? `PR #${f.pr}` : source && cards.length > 1 ? cardName(source) : "";
     const speaker = f.role === "user" ? "Your upload" : "Agent reply";
@@ -144,6 +175,12 @@ el("pv-fold").addEventListener("click", () => {
 });
 
 el("pv-related").addEventListener("click", async ev => {
+  const folder = ev.target.closest("[data-folder]")?.dataset.folder;
+  if (folder) {
+    if (!RELATED.closed.delete(folder)) RELATED.closed.add(folder);
+    drawRelated();
+    return;
+  }
   const group = ev.target.closest("[data-rel]")?.dataset.rel;
   if (group === "pulls") {
     RELATED.allPulls = !RELATED.allPulls;
