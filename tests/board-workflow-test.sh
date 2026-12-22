@@ -1591,6 +1591,21 @@ opened.clear()
 server.BoardHandler._restore_pr(handler, {'pr': '604'})
 print('unlisted deleted', opened, removed('604'), replies[-1]['message'].count('there is no saved conversation to bring back'))
 
+# An unmerged pull request's folder outside the worktree directory is not recreated either.
+for number, state in (('605', 'CLOSED'), ('606', 'OPEN')):
+    Board.github = types.SimpleNamespace(lookup=lambda n: None, view=lambda n, state=state: {'state': state, 'headRefOid': head})
+    for kinds in (['main'], ['converge'], ['main', 'converge']):
+        for kind in kinds:
+            workflow.set_claude_id(number, kind, cid3)
+        workflow.remember_dismissed(number, 'ran beside the repo', kinds, '')
+        opened.clear()
+        server.BoardHandler._restore_pr(handler, {'pr': number})
+        told = replies[-1]['message']
+        print(state.lower(), 'sibling', kinds, opened, removed(number), 'main (new conversation)' in told,
+            all(kind + ' (Cannot reopen' in told for kind in kinds), sibling.exists())
+    print(state.lower(), 'start', actions.merged_worktrees.for_reply(handler.server.board, number, 'converge', starting=True))
+Board.github = answering
+
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
 cid2 = 'kept-cid'
@@ -1616,6 +1631,12 @@ expect "sibling [] [] [] True False" "a merged card whose sessions cannot reopen
 expect "unverified [] ['603'] 409" "a folder outside the worktree directory keeps the removed entry while GitHub does not answer"
 expect "unlisted sibling [('open', True)] [] True False" "and an unlisted merged pull request gets a new main session, so its card is drawn"
 expect "unlisted deleted [('open', True)] [] 2" "and one whose saved conversations were deleted gets a new main session too"
+for state in closed open; do
+	for kinds in "['main']" "['converge']" "['main', 'converge']"; do
+		expect "$state sibling $kinds [('open', True)] [] True True False" "a $state pull request that ran outside the worktree directory comes back in a new conversation, and Restore says so ($kinds)"
+	done
+	expect "$state start None" "and opening a session of that $state pull request is planned normally"
+done
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 

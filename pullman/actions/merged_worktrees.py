@@ -108,8 +108,10 @@ def for_reply(
     An open or closed PR gets its folder only while that still belongs to it. If the
     folder is gone, a reply is refused, but with `starting` it gets None, since a
     start can begin a new conversation. `rebuild` checks out that PR's head commit
-    there instead, so its conversation can resume. `cid` names an earlier
-    conversation to bring back, and one the session never replaced gets None.
+    there instead, so its conversation can resume. A missing folder outside this repo's
+    worktrees is never recreated, so `rebuild` raises `PermanentRefusal` for it. `cid`
+    names an earlier conversation to bring back, and one the session never replaced
+    gets None.
     """
     if cid:
         cid = cid if cid in workflow.superseded_ids(number, kind) else None
@@ -131,11 +133,10 @@ def for_reply(
             missing = not exists or (path.is_dir() and not any(path.iterdir()))
             pull = _read_pull(board, number, fresh=missing)
             state = pull.get("state")
-            # A folder elsewhere cannot be rebuilt, so that start is planned normally.
             unmerged = state in ("OPEN", "CLOSED")
             at_head = rebuild and missing and unmerged and _under_worktrees(home, path)
             unmerged = unmerged and not at_head
-            if unmerged and not exists:
+            if unmerged and not exists and not rebuild:
                 if starting:
                     return None
                 raise ActionError(
@@ -146,11 +147,11 @@ def for_reply(
             tree = None
             if not missing and (path / ".git").is_file():
                 tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), None)
-            if unmerged:
+            if unmerged and exists:
                 return path if tree and _on_pull(number, path, tree, pull) else None
             if not _under_worktrees(home, path):
-                # While GitHub does not answer, the PR may be open, and a retry can clear that.
-                refusal = PermanentRefusal if state == "MERGED" else ActionError
+                # Without GitHub's answer the PR's state is unknown, so a retry may still help.
+                refusal = PermanentRefusal if state else ActionError
                 raise refusal(
                     f"Cannot reopen #{number} at {path} outside this repo's worktrees. "
                     "Start a new session from its card",

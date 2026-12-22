@@ -1593,7 +1593,8 @@ in <code>{path}</code>.</p></main>
 
         Each session resumes its conversation. A kind that fails to reopen is
         reported, not fatal. A listed merged card shows again even when no session reopens.
-        An unlisted one gets a new main session when no retry can bring its conversations back.
+        An unlisted one, or an open or closed one, gets a new main session when no retry can
+        bring its conversations back.
         """
         number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
@@ -1646,7 +1647,7 @@ in <code>{path}</code>.</p></main>
                 show_card(f". Its sessions did not reopen: {'; '.join(refused)}")
                 return
             elif permanent:
-                # Only a session draws this card, and no retry brings the old ones back.
+                # No retry brings the old sessions back, and an unlisted card needs one to show.
                 session_action(
                     board.cfg.repo_root,
                     {"pr": number, "action": "open", "new": True},
