@@ -1,4 +1,4 @@
-"""Bring a merged PR's conversation back where it ran, without reviving its branch."""
+"""Bring a merged or closed PR's conversation back where it ran, without reviving its branch."""
 
 from __future__ import annotations
 
@@ -53,8 +53,8 @@ def _read_pull(board, number: str, *, fresh: bool = False) -> dict:
     }
 
 
-def _on_pull(number: str, tree: dict, pull: dict) -> bool:
-    """Whether the checkout is at the PR's head commit or on its branch."""
+def _on_pull(number: str, path: Path, tree: dict, pull: dict) -> bool:
+    """Whether the checkout is on the PR's head commit or branch, or was rebuilt for it."""
     # Match detached and manually named fork checkouts as the open card does.
     # Shared ancestry alone would match unrelated branches after the merge.
     head = pull.get("head_sha")
@@ -63,14 +63,14 @@ def _on_pull(number: str, tree: dict, pull: dict) -> bool:
     # Merged cards have no attached worktree. The original branch can still
     # be here, including a fork's local pr-N branch.
     branch = f"pr-{number}" if pull.get("fork") else pull.get("branch")
-    return bool(branch) and tree.get("branch") == branch
+    if branch and tree.get("branch") == branch:
+        return True
+    return (_private_dir(path) / f"pullman-merged-{number}").is_file()
 
 
 def _check_merged(board, number: str, path: Path, tree: dict, pull: dict) -> None:
     """Refuses a worktree at `path` that no longer belongs to the merged PR."""
-    if _on_pull(number, tree, pull):
-        return
-    if (_private_dir(path) / f"pullman-merged-{number}").is_file():
+    if _on_pull(number, path, tree, pull):
         return
     # A checkout moved after the merge still has the PR's head in its own HEAD log.
     # Git deletes that log with the worktree, so a replacement does not match.
@@ -88,7 +88,13 @@ def _check_merged(board, number: str, path: Path, tree: dict, pull: dict) -> Non
 
 
 def for_reply(
-    board, number: str, kind: str, *, starting: bool = False, cid: str | None = None
+    board,
+    number: str,
+    kind: str,
+    *,
+    starting: bool = False,
+    rebuild_closed: bool = False,
+    cid: str | None = None,
 ) -> Path | None:
     """Returns the worktree for a saved reply, or None for normal launch planning.
 
@@ -96,8 +102,9 @@ def for_reply(
     worktree is recoverable only once GitHub can identify the commit that landed.
     An open or closed PR gets its folder only while that still belongs to it. If the
     folder is gone, a reply is refused, but with `starting` it gets None, since a
-    start can begin a new conversation. `cid` names an earlier conversation to bring
-    back, and one the session never replaced gets None.
+    start can begin a new conversation. `rebuild_closed` checks out a closed PR's
+    head commit there instead, so its conversation can resume. `cid` names an earlier
+    conversation to bring back, and one the session never replaced gets None.
     """
     if cid:
         cid = cid if cid in workflow.superseded_ids(number, kind) else None
@@ -118,7 +125,12 @@ def for_reply(
             # `git worktree add` accepts an empty folder, so one counts as missing.
             missing = not exists or (path.is_dir() and not any(path.iterdir()))
             pull = _read_pull(board, number, fresh=missing)
-            unmerged = pull.get("state") in ("OPEN", "CLOSED")
+            state = pull.get("state")
+            # A folder elsewhere cannot be rebuilt, so that start is planned normally.
+            closed = (
+                rebuild_closed and missing and state == "CLOSED" and _under_worktrees(home, path)
+            )
+            unmerged = state in ("OPEN", "CLOSED") and not closed
             if unmerged and not exists:
                 if starting:
                     return None
@@ -131,7 +143,7 @@ def for_reply(
             if not missing and (path / ".git").is_file():
                 tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), None)
             if unmerged:
-                return path if tree and _on_pull(number, tree, pull) else None
+                return path if tree and _on_pull(number, path, tree, pull) else None
             if not _under_worktrees(home, path):
                 raise ActionError(
                     f"Cannot reopen #{number} at {path} outside this repo's worktrees. "
@@ -143,10 +155,11 @@ def for_reply(
                     raise ActionError(f"{path} is no longer a worktree of this repo", 409)
                 _check_merged(board, number, path, tree, pull)
                 return path
-            oid = (pull.get("mergeCommit") or {}).get("oid") or ""
-            if pull.get("state") != "MERGED" or not re.fullmatch("[0-9a-f]{40}", oid):
+            oid = pull.get("head_sha") if closed else (pull.get("mergeCommit") or {}).get("oid")
+            if not (closed or state == "MERGED") or not re.fullmatch("[0-9a-f]{40}", oid or ""):
+                commit = "its head commit" if closed else "a merge commit"
                 raise ActionError(
-                    f"#{number}'s worktree is gone and the board could not verify a merge commit",
+                    f"#{number}'s worktree is gone and the board could not verify {commit}",
                     409,
                 )
             git = ["git", "-C", str(home)]

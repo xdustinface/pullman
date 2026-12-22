@@ -1618,11 +1618,13 @@ in <code>{path}</code>.</p></main>
             if action is None:
                 continue
             try:
-                where = merged_worktrees.for_reply(board, number, kind, starting=True) or tree
+                where = merged_worktrees.for_reply(
+                    board, number, kind, starting=True, rebuild_closed=True
+                )
                 session_action(
                     board.cfg.repo_root,
                     {"pr": number, "action": action},
-                    cwd=where,
+                    cwd=where or tree,
                     drivers=self.server.drivers,
                 )
                 opened.append(kind)
