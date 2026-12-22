@@ -1001,7 +1001,12 @@ function popOut(name, hash = "", selection) {
   const win = window.open("", windowName(name), "popup");
   if (!win) return;
   if (win.location.href === "about:blank") win.location.href = repoUrl(name, `?window=pinned${hash && `#${hash}`}`);
-  // An open page reads its hash only when it loads, so it is told the view directly.
-  else if (hash && typeof win.openViewForHash === "function") win.openViewForHash(hash);
+  // An open page is told the view directly. One whose scripts have not run yet reads it from its
+  // address when they do.
+  else if (hash) {
+    if (typeof win.requestRepoView === "function") win.requestRepoView(hash);
+    else if (typeof win.openViewForHash === "function") win.openViewForHash(hash);
+    else win.location.hash = hash;
+  }
   win.focus();
 }

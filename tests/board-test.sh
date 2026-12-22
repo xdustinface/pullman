@@ -4810,6 +4810,31 @@ cancel any, pick slow, cancel any, cancel any' ]; then
     fi
 done
 
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+HOST_BOARDS = [{ name: "slow", running: true }];
+const show = (name, page) => {
+  const win = { location: { href: "http://127.0.0.1:8000/b/slow/?window=pinned", hash: "" }, focus() {}, ...page };
+  open = () => win;
+  popOut("slow", "pulls");
+  popOut("slow");
+  console.log(name, win.location.hash || "none");
+};
+const openNow = hash => console.log("opened", hash);
+show("starting", { requestRepoView: hash => console.log("requested", hash), openViewForHash: openNow });
+show("older", { openViewForHash: openNow });
+show("no scripts", {});
+JS
+)
+if [ "$OUT" = 'requested pulls
+starting none
+opened pulls
+older none
+no scripts pulls' ]; then
+    pass "a popup already open takes the requested view while it starts, before its scripts run and on an older page"
+else
+    fail "view for an open popup: $OUT"
+fi
+
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;
