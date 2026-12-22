@@ -1280,6 +1280,11 @@ prompt-field [data-caret="before"]::after { left: -3px; }
    fit addon still measures a real size rather than settling on 80x24. */
 .pvterm.loading .xterm { visibility: hidden; }
 .pvterm.loading .agscroll, .pvterm.loading .agflow, .pvterm.loading .agjump { visibility: hidden; }
+/* Says that a long history is still on its way. A short one is drawn before this shows. */
+.agwait { display: none; }
+.pvterm.loading .agwait { position: absolute; inset: 0; display: grid; place-content: center; animation: agwait .2s .4s backwards; }
+@keyframes agwait { from { opacity: 0; } }
+.pvterm.loading #agv-stop { animation: agwait .2s .4s backwards; }
 /* The loader of a session that moves to the other view, or whose agent starts. Until the board
    answers a move, `moving` also hides the old view, so nothing in it takes the caret. */
 .pvmove { position: absolute; inset: 0; z-index: 40; display: grid; place-content: center; background: var(--term-bg); }
@@ -1309,7 +1314,7 @@ prompt-field [data-caret="before"]::after { left: -3px; }
 /* Beside the marks the thumb shows only while the reader scrolls or points near it. WebKit redraws
    it only when a property of the scroller itself changes, so the colour is set through `--thumb`. */
 .agmain:has(> .agjump:not([hidden])) > .agscroll:not(.moving, .near) { --thumb: transparent; }
-.agmain { flex: 1; min-height: 0; display: flex; }
+.agmain { position: relative; flex: 1; min-height: 0; display: flex; }
 #agv-tx { flex: 1; min-width: 0; padding: 12px 0 10px; }
 /* The last entry's own spacing would add to the gap above the message box. */
 #agv-col > :last-child, #agv-col > .agrow:last-child > .body > :last-child { margin-bottom: 0; }

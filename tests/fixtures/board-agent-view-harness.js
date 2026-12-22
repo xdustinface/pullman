@@ -1137,6 +1137,15 @@ check("the transcript stays at its bottom as the composer comes back", tx.scroll
 check("keys answer nothing with nothing pending", !key("y") && !sent.length, sent);
 check("an approved command shows as its tool row", text(open()).includes("Ran git push origin x") && !text(open()).includes("needs approval"), text(open()));
 check("a question answered elsewhere says so", text(open()).includes("Answered Timeout: answered elsewhere, or no longer asked"), text(open()));
+// The request bar sits above the transcript, so it moves the transcript's top edge.
+const flatRect = tx.getBoundingClientRect;
+tx.getBoundingClientRect = () => ({ top: el("agv-bar").hidden ? 0 : 40 });
+tx.scrollTop = 200;
+agentEvents([E("approval.request", { request: "r7", kind: "command", turn: "r", item: "p7", title: "make test", choices: ["accept", "decline"] })]);
+check("a request bar that appears leaves the text of a reader further up in place", !el("agv-bar").hidden && tx.scrollTop === 240, tx.scrollTop);
+agentEvents([E("approval.resolved", { request: "r7", decision: "accept" })]);
+check("and so does one that leaves", el("agv-bar").hidden && tx.scrollTop === 200, tx.scrollTop);
+tx.getBoundingClientRect = flatRect;
 
 SEQ = 0;
 v = mount("claude", [E("state", { state: "working" }), E("turn.start", { turn: "k" }),

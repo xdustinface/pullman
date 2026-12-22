@@ -107,7 +107,7 @@ function upnextSteerRow(text, item, v) {
 function upnextRow(item, at, data, v) {
   const items = data.items;
   const top = at === 0, last = at === items.length - 1;
-  const idle = !AGENT_BUSY.has(v.m.state);
+  const idle = !agentMayRun(v);
   const id = esc(item.id);
   if (v.upEdit === item.id) {
     return `<div class="upr q" data-up="${id}"><span class="grip"></span><span class="n">${at + 1}</span>${upnextEditHTML(item.prompt)}</div>`;

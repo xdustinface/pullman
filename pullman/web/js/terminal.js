@@ -548,10 +548,9 @@ function streamsPaused() {
    sight holds no connection to the board. */
 function pauseSessionStream() {
   if (TERM_STREAM) { TERM_STREAM.close(); TERM_STREAM = null; }
-  // A reopened stream holds back only an empty view's history, so a partly sent one is shown.
-  agentRelease();
-  agentDrain();
-  agentUnfollow();
+  // A partly sent history stays held, and the resumed stream sends the rest of it.
+  if (!AGENT_HOLD) agentDrain();
+  if (AGENT_STREAM) { AGENT_STREAM.close(); AGENT_STREAM = null; }
   for (const pane of [ASK_TAB, QUICK_ASK]) pane?.pause();
 }
 

@@ -35,7 +35,7 @@ const E = (type, fields = {}) => Object.assign({ seq: ++SEQ, at: 1000 + SEQ, ses
 const deliver = (stream, ...events) => events.forEach(ev => stream.onmessage({ data: JSON.stringify(ev) }));
 let draws = 0;
 const drawEvents = agentEvents;
-agentEvents = list => { draws++; drawEvents(list); };
+agentEvents = (...args) => { draws++; drawEvents(...args); };
 
 (async () => {
   // --- the setting ------------------------------------------------------------
@@ -258,10 +258,10 @@ agentEvents = list => { draws++; drawEvents(list); };
   AUTO_READY = false;
   tellBoard({ ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "agent", agent: "codex" } });
   await move;
-  check("the loader stays over the new view while its history loads",
-    AGENT_VIEW.session === "rocket-pr-7" && JSON.stringify(waits()) === '["Opening the agent view"]' && !pane.classList.contains("moving"), [waits(), pane.className]);
+  check("the move's loader leaves the new agent view's composer in reach while its history loads",
+    AGENT_VIEW.session === "rocket-pr-7" && !waits().length && pane.classList.contains("loading") && !pane.classList.contains("moving"), [waits(), pane.className]);
   streams[streams.length - 1].listeners.ready();
-  check("the loader leaves once the history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
+  check("the new view is shown once its history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
   // A move that starts while the board still restarts the session.
   const tellRestart = holdAnswer();
   const restart = switchView("rocket-pr-7", "agent", true);
@@ -282,8 +282,8 @@ agentEvents = list => { draws++; drawEvents(list); };
     && JSON.stringify(waits()) === '["Opening the terminal"]' && pane.classList.contains("moving") && button.disabled, [waits(), pane.className, button.disabled]);
   tellBoard({ ok: false, status: 409, body: { error: "the session is busy" } });
   await move;
-  check("a move refused while the old view loads its history shows that view's loader again", AGENT_VIEW.session === "rocket-pr-7"
-    && JSON.stringify(waits()) === '["Opening the agent view"]' && !pane.classList.contains("moving") && !button.disabled, [waits(), pane.className, button.disabled]);
+  check("a move refused while the old view loads its history leaves that view's composer in reach", AGENT_VIEW.session === "rocket-pr-7"
+    && !waits().length && pane.classList.contains("loading") && !pane.classList.contains("moving") && !button.disabled, [waits(), pane.className, button.disabled]);
   streams[streams.length - 1].listeners.ready();
   check("the old view is uncovered once its history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
   tellBoard = holdAnswer();
@@ -297,9 +297,10 @@ agentEvents = list => { draws++; drawEvents(list); };
   AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "codex" };
   mountAgentSession("rocket-pr-7");
   pauseSessionStream();
-  check("a page hidden while a history loads does not keep the view covered", !pane.classList.contains("loading") && !AGENT_HOLD, pane.className);
+  check("a page hidden while a history loads keeps it held", pane.classList.contains("loading") && AGENT_HOLD && !AGENT_STREAM, pane.className);
   resumeSessionStream();
   streams[streams.length - 1].listeners.ready();
+  check("and uncovers the view once the resumed stream is ready", !pane.classList.contains("loading") && !AGENT_HOLD, pane.className);
   AUTO_READY = true;
   poll = pollReal;
   refreshWorkflow = workflowReal;
@@ -379,23 +380,147 @@ agentEvents = list => { draws++; drawEvents(list); };
     [box.value, localStorage.getItem("board.agentdrafts")]);
   closeTerminal();
 
-  // --- a board that never says its history is all sent ---------------------------------
+  // --- a history that takes the board long to send -------------------------------------
   AUTO_READY = false;
   mountAgentSession("rocket-pr-8");
-  const silent = streams[streams.length - 1];
+  const slow = streams[streams.length - 1];
+  const slowEvent = (type, fields) => E(type, { session: "rocket-pr-8", ...fields });
   draws = 0;
-  deliver(silent, E("state", { session: "rocket-pr-8", state: "idle" }), E("turn.start", { session: "rocket-pr-8", turn: "t8" }));
+  deliver(slow, slowEvent("state", { state: "idle" }), slowEvent("turn.start", { turn: "t8" }));
+  await later(TERM_OPEN_CAP_MS + 200);
+  deliver(slow, slowEvent("message", { turn: "t8", item: "u8", role: "user", text: "Go on" }));
   await later(5);
-  check("without the board's ready the history waits", draws === 0 && pane.classList.contains("loading"), [draws, pane.className]);
-  await later(TERM_OPEN_CAP_MS);
-  check("and is drawn once at the cap, its transcript shown", draws === 1 && AGENT_VIEW.events.length === 2
-    && !pane.classList.contains("loading"), [draws, AGENT_VIEW.events.length, pane.className]);
-  deliver(silent, E("state", { session: "rocket-pr-8", state: "working" }));
+  check("a history still arriving after seconds stays held, its transcript hidden",
+    draws === 0 && pane.classList.contains("loading"), [draws, pane.className]);
+  const note = () => el("agv-note").innerHTML;
+  const reading = "<span>Reading the history</span>";
+  check("the status line claims no state while the history is held", note() === reading, note());
+  AGENT_VIEW.agent = "antigravity";
+  box.value = "Wait for me";
+  posts.length = 0;
+  agentAct("send");
+  check("Antigravity's composer keeps its text while the history is held", !posts.length && box.value === "Wait for me", [posts, box.value]);
+  AGENT_VIEW.agent = "claude";
+  box.value = "";
+  const composer = { id: "agv-in", tagName: "TEXTAREA", closest: () => pane, blur() {} };
+  const kept = !agentLeaveField(composer);
+  agentAct("interrupt");
+  check("a session can be interrupted while its history is held, with Escape in the composer too", kept && !el("agv-stop").hidden
+    && posts.length === 1 && posts[0][1].command === "interrupt", [kept, el("agv-stop").hidden, posts]);
+  // The history is cut off inside an old turn that waits on an approval, first by a hidden page
+  // and then by a stream the browser gives up on.
+  deliver(slow, slowEvent("state", { state: "working" }),
+    slowEvent("approval.request", { request: "r8", kind: "command", turn: "t8", item: "c8", title: "make test", choices: ["accept", "decline"] }));
+  let rest = slow;
+  for (const [how, cut] of [
+    ["a hidden page", async () => { pauseSessionStream(); resumeSessionStream(); }],
+    ["a closed stream", async () => { rest.readyState = 2; rest.onerror(); await later(AGENT_RETRY_MS + 100); }],
+  ]) {
+    await cut();
+    const next = streams[streams.length - 1];
+    check(`a history cut off by ${how} stays held, and the stream resumes after its last event`, next !== rest && draws === 0
+      && !AGENT_VIEW.events.length && el("agv-bar").hidden && pane.classList.contains("loading")
+      && next.url === `/api/agent?session=rocket-pr-8&after=${SEQ}`, [next.url, draws, el("agv-bar").hidden, pane.className]);
+    posts.length = 0;
+    agentSubmit("Still there?");
+    check(`a message sent after ${how} cut it off is a send`, posts.length === 1 && posts[0][1].command === "send", posts);
+    rest = next;
+    deliver(rest, slowEvent("message.delta", { turn: "t8", item: "m8", text: "On it. " }));
+    await later(5);
+    agentDraw(AGENT_VIEW);
+    check(`a redraw after ${how} cut it off claims no state either`, note() === reading, note());
+  }
+  deliver(rest, slowEvent("approval.resolved", { request: "r8", decision: "accept" }),
+    slowEvent("turn.end", { turn: "t8", status: "completed" }), slowEvent("state", { state: "idle" }));
+  tx.scrollTop = 0;
+  rest.listeners.ready();
+  check("and is drawn once, at its end", draws === 1 && AGENT_VIEW.events.length === 10
+    && !pane.classList.contains("loading") && tx.scrollTop === tx.scrollHeight, [draws, AGENT_VIEW.events.length, pane.className, tx.scrollTop]);
+  check("and the status line then says where the session stands", note().includes(">idle<") && note().includes("Ready for a message"), note());
+  check("and an idle session then offers no interrupt", el("agv-stop").hidden && agentLeaveField(composer), el("agv-stop").hidden);
+  deliver(rest, slowEvent("state", { state: "working" }));
   await later(5);
-  check("after the cap the view keeps following the stream", draws === 2 && AGENT_VIEW.events.length === 3, [draws, AGENT_VIEW.events.length]);
+  check("then the view follows the stream", draws === 2 && AGENT_VIEW.events.length === 11, [draws, AGENT_VIEW.events.length]);
+  // The history is in while another tab is shown, so its transcript has no height.
+  closeTerminal();
+  mountAgentSession("rocket-pr-8");
+  const unseen = streams[streams.length - 1];
+  deliver(unseen, slowEvent("state", { state: "idle" }));
+  const renderReal = renderPRView;
+  renderPRView = () => {};
+  showPRTab("checks");
+  unseen.listeners.ready();
+  tx.scrollTop = 0;
+  pane.clientHeight = 600;
+  showPRTab("session");
+  check("a history that came in behind another tab opens at its end", tx.scrollTop === tx.scrollHeight, tx.scrollTop);
+  tx.scrollTop = 100;
+  showPRTab("checks");
+  showPRTab("session");
+  check("a later visit to the tab keeps the reader's place", tx.scrollTop === 100, tx.scrollTop);
+  pane.clientHeight = 0;
+  renderPRView = renderReal;
+  closeTerminal();
+  const sessionBefore = AGENT_SESSIONS["rocket-pr-7"];
+  AGENT_SESSIONS["rocket-pr-7"] = { view: "agent", agent: "antigravity" };
+  BACKLOG_SUBJECT = "pr-7";
+  BACKLOG_DATA = { items: [{ id: "a", prompt: "update the docs" }], sent: [], held: false, sends_at: null };
+  const upnext = () => el("agv-upnext").innerHTML;
+  const offersNow = () => upnext().includes('data-agact="up-now"');
+  for (const [what, history] of [["an empty history", []], ["an idle session's history", [E("state", { state: "idle" })]]]) {
+    mountAgentSession("rocket-pr-7");
+    const held = streams[streams.length - 1];
+    deliver(held, ...history);
+    check(`Antigravity's Send and Up next's Send now wait for ${what}`, AGENT_HOLD && el("agv-send").disabled
+      && upnext().includes("update the docs") && !offersNow(), [el("agv-send").disabled, upnext()]);
+    check(`the status line claims no state before ${what}`, note() === reading, note());
+    held.listeners.ready();
+    check(`and both are offered after ${what}`, !el("agv-send").disabled && offersNow(), [el("agv-send").disabled, upnext()]);
+    check(`and says it is ready after ${what}`, note().includes("Ready for a message"), note());
+    closeTerminal();
+  }
+  BACKLOG_DATA = null;
+  AGENT_SESSIONS["rocket-pr-7"] = sessionBefore;
   mountAgentSession("rocket-pr-8");
   closeTerminal();
   check("closing a view whose history is held drops the hold", !AGENT_HOLD && !pane.classList.contains("loading"), [AGENT_HOLD, pane.className]);
+
+  // --- a message sent while the history loads ------------------------------------------
+  const words = "Also the docs";
+  const shown = () => AGENT_VIEW.m.turns.filter(t => t.prompt && t.prompt.text === words).map(t => t.id);
+  const sendHeld = () => {
+    mountAgentSession("rocket-pr-8");
+    const held = streams[streams.length - 1];
+    agentSubmit(words);
+    deliver(held, slowEvent("state", { state: "working" }), slowEvent("turn.start", { turn: "o1" }),
+      slowEvent("message", { turn: "o1", item: "uo1", role: "user", text: "Go on" }),
+      slowEvent("turn.end", { turn: "o1", status: "completed" }), slowEvent("state", { state: "exited" }), slowEvent("state", { state: "idle" }));
+    return held;
+  };
+  const afterSend = () => Date.now() / 1000 + 5;
+  const echo = () => [slowEvent("turn.start", { turn: "o2", at: afterSend() }),
+    slowEvent("message", { turn: "o2", item: "uo2", role: "user", text: words, at: afterSend() })];
+  let loading = sendHeld();
+  loading.listeners.ready();
+  check("a message sent while the history loads still shows once older messages and turn ends are drawn",
+    shown().length === 1 && AGENT_VIEW.m.turns.length === 2 && AGENT_VIEW.sent.after === 1, [shown(), AGENT_VIEW.sent]);
+  deliver(loading, ...echo());
+  await later(5);
+  check("and its echo takes its place", JSON.stringify(shown()) === '["o2"]' && AGENT_VIEW.m.turns.length === 2 && !AGENT_VIEW.sent,
+    [shown(), AGENT_VIEW.sent]);
+  closeTerminal();
+  loading = sendHeld();
+  deliver(loading, ...echo());
+  loading.listeners.ready();
+  check("an echo inside the held history takes its place too", JSON.stringify(shown()) === '["o2"]' && AGENT_VIEW.m.turns.length === 2
+    && !AGENT_VIEW.sent, [shown(), AGENT_VIEW.sent]);
+  closeTerminal();
+  loading = sendHeld();
+  deliver(loading, slowEvent("turn.start", { turn: "o3" }), slowEvent("queued", { messages: [{ item: "q1", text: words }], at: afterSend() }));
+  loading.listeners.ready();
+  check("a message Claude queued meanwhile shows in the queue alone", !shown().length && !AGENT_VIEW.sent && AGENT_VIEW.m.queued.length === 1,
+    [shown(), AGENT_VIEW.m.queued]);
+  closeTerminal();
   AUTO_READY = true;
 
   // --- a request in the history takes the caret back from the composer ---------------

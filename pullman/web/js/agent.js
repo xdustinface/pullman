@@ -107,8 +107,8 @@ const SESSION_VIEW_NOTED = new Map();
 // The mounted view's event stream, and the events it delivered that are not drawn yet.
 let AGENT_STREAM = null;
 let AGENT_INBOX = [];
-// The timer that draws a new view's history if the board never says it has all been sent.
-let AGENT_HOLD = null;
+// Whether the events are held until the board says the mounted view's history has all been sent.
+let AGENT_HOLD = false;
 // How long a stream the browser gave up on waits before it is opened again.
 const AGENT_RETRY_MS = 2000;
 // The view switches a busy session refused, each `<session>:<view>`, which a second press forces.
@@ -1550,12 +1550,13 @@ function mountAgentView(host, opts) {
     events: [], m: agentFold([]), open: new Set(), batch: [], tab: null, queued: [], sent: null, asks: {}, answered: {}, skill: 0,
     recall: null, caretAuto: false, stopping: null, tasksOpen: false, taskStop: null, reveal: null,
     statusWatch: null, statusChip: null, here: null, over: null, barTimer: null,
-    rest: opts.rest || null,
+    rest: opts.rest || null, unshown: false,
   };
   AGENT_VIEW.inForce = { model: AGENT_VIEW.model, effort: AGENT_VIEW.effort, mode: AGENT_VIEW.mode };
   host.innerHTML = `<div class="agview">
     <div class="block" id="agv-bar" hidden></div>
     <div class="agmain"><div class="agscroll" id="agv-tx"><div class="agcol"><div id="agv-pastcol"></div><div id="agv-col"></div></div></div>
+      <div class="agwait">${waitBlock("Opening the agent view")}</div>
       <div class="agjump" id="agv-jump" hidden></div></div>
     <div class="agflow" id="agv-flow" hidden></div>
     <div class="agdock"><div class="agcol" id="agv-dock">
@@ -1705,6 +1706,17 @@ function agentCanBackground(v) {
     && t.items.some(i => i.t === "tool" && agentToolRunning(i, v.m) && (i.kind === "command" || i.kind === "agent"));
 }
 
+/* Whether a turn may run in view `v`. A held history does not say yet. */
+const agentMayRun = v => AGENT_HOLD || AGENT_BUSY.has(v.m.state);
+
+/* Offers to interrupt while a turn may run, and disables Antigravity's Send for as long. */
+function agentRenderMayRun(v) {
+  // The view outlives its markup while another pull request view mounts.
+  const stop = el("agv-stop"), send = el("agv-send");
+  if (stop) stop.hidden = !agentMayRun(v);
+  if (send && v.agent === "antigravity") send.disabled = agentMayRun(v);
+}
+
 /* Whether the view is mounted and in front, so its keys may answer. */
 function agentViewLive() {
   // On another tab the view is out of sight, so its keys must not answer or interrupt.
@@ -1720,33 +1732,40 @@ function agentUnhold(v, text) {
 }
 
 /* Takes events from the driver. One already held, by `seq`, is skipped, so history
-   and the live stream may overlap. */
-function agentEvents(list) {
+   and the live stream may overlap. `held` marks the history a new view held back. */
+function agentEvents(list, held) {
   const v = AGENT_VIEW;
   if (!v) return;
   const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
   const fresh = list.filter(ev => ev.seq > last);
   if (!fresh.length && v.events.length) return;
-  v.events.push(...fresh);
+  // A spread of a whole long history can overflow the call stack.
+  for (const ev of fresh) v.events.push(ev);
   // A queued message leaves the composer once the agent takes it. A sent one stands in
   // as the prompt until the agent echoes it, a turn ends without the echo, or the agent stops.
   let listed = v.m.queued;
+  // The reader can send while the history is held, and what it logged before that settles nothing.
+  const settleSent = ev => { if (!held || !v.sent || ev.at >= v.sent.at) v.sent = null; };
   for (const ev of fresh) {
     // History logged while the agent starts is older than the message sent.
     if (ev.backfill) continue;
     if (ev.type === "message" && ev.role === "user") {
       agentUnhold(v, ev.text);
-      v.sent = null;
+      settleSent(ev);
     } else if (ev.type === "queued") {
       // The agent's own list takes over from the copy the view held meanwhile.
       for (const q of ev.messages) if (!listed.some(old => old.item === q.item)) agentUnhold(v, q.text);
       listed = ev.messages;
-    } else if (ev.type === "turn.end") v.sent = null;
+      // The board steers a message sent into a running turn, and Claude then lists it as queued.
+      if (v.sent && listed.some(q => q.item != null && q.text === v.sent.text)) settleSent(ev);
+    } else if (ev.type === "turn.end") settleSent(ev);
     else if (ev.type === "state" && (ev.state === "exited" || ev.state === "error")) {
-      v.sent = null;
+      settleSent(ev);
       v.queued = [];
     }
   }
+  // `after` was counted while the view held no turns yet.
+  if (held && v.sent) v.sent.after = agentFold(v.events).turns.filter(t => t.at < v.sent.at).length;
   v.m = agentFold(v.events, v.sent);
   // A caret the view put in the composer, with nothing typed since, gives way to a request,
   // so the request bar's single keys answer it.
@@ -1766,9 +1785,9 @@ function agentEvents(list) {
    a reader further up. */
 function agentPinned(box, draw, hold, still) {
   const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
-  const top = box.scrollTop, edge = box.offsetTop, seen = box.clientHeight;
+  const top = box.scrollTop, edge = box.getBoundingClientRect().top, seen = box.clientHeight;
   draw();
-  const moved = atEnd && !still ? seen - box.clientHeight : box.offsetTop - edge;
+  const moved = atEnd && !still ? seen - box.clientHeight : box.getBoundingClientRect().top - edge;
   box.scrollTop = atEnd && !hold && !still ? box.scrollHeight : top + (moved || 0);
 }
 
@@ -1790,6 +1809,22 @@ function agentRender(hold) {
     back.focus();
     back.setSelectionRange(own.selectionStart, own.selectionEnd);
   }
+}
+
+/* Draws the status line. While the history is held, the session's state is not known yet. */
+function agentRenderNote(v) {
+  const { m, spec } = v, note = el("agv-note");
+  // The view outlives its markup while another pull request view mounts.
+  if (!note) return;
+  const asks = agentPending(m).length > 0, flow = flowNote(m, spec);
+  note.innerHTML = (AGENT_HOLD
+    ? "<span>Reading the history</span>"
+    : asks && el("agv-cp").hidden
+    ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
+    : asks
+    ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
+    : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`) + agentTasksPill(v);
+  agentFollowStatus(v, !AGENT_HOLD && !v.rest && !asks && !flow);
 }
 
 /* Draws the request bar, the transcript and the dock of view `v`. */
@@ -1845,17 +1880,9 @@ function agentDraw(v) {
   }
   cp.hidden = asking;
   if (shown) agentFitComposer();
-  const flow = flowNote(m, spec);
-  el("agv-note").innerHTML = asking
-    ? `<span class="t-warn">Answer ${esc(spec.name)} above to write to it again.</span><span>Or stop the turn with ${agentKeycap("esc")}</span>`
-    : reqs.length
-    ? `<span class="t-warn">Answer above to let it go on.</span><span>${esc(spec.busyNote)}</span>`
-    : flow || `${agentStateChip(m)}<span>${esc(agentCap(agentNowDoing(m)))}</span>`;
-  el("agv-note").innerHTML += agentTasksPill(v);
-  agentFollowStatus(v, !v.rest && !reqs.length && !flow);
+  agentRenderNote(v);
   agentDrawTasks(v);
-  el("agv-stop").hidden = !busy;
-  if (v.agent === "antigravity") el("agv-send").disabled = busy;
+  agentRenderMayRun(v);
   agentRenderHost(v);
   const held = el("agv-in").held;
   if (!held || held.button !== el("agv-send")) el("agv-send").textContent = busy ? spec.busySend : "Send";
@@ -2090,22 +2117,29 @@ function agentModels(agent, model) {
 
 /* Follows the view's session from the last event it holds, once it runs. The browser reconnects a
    dropped stream by itself and resumes after the last id it got. A stream it gave up
-   on is opened again. */
+   on is opened again. A history cut off before `ready` stays held in the inbox, since half of
+   one would read as the session's current state. */
 function agentFollow(v) {
   if (FIXTURE || !v || v.rest || streamsPaused()) return;
-  agentDrain();
+  if (!AGENT_HOLD) agentDrain();
   if (AGENT_STREAM) AGENT_STREAM.close();
-  const last = v.events.length ? v.events[v.events.length - 1].seq : 0;
+  const { seq: last } = AGENT_INBOX.at(-1) || v.events.at(-1) || { seq: 0 };
   const stream = new EventSource(`${API}agent?session=${encodeURIComponent(v.session)}&after=${last}`);
   AGENT_STREAM = stream;
-  // A view with nothing drawn keeps its transcript hidden until the board's `ready` ends the
-  // history, so the history is drawn once instead of scrolling past as it arrives.
+  // A view without its whole history keeps its transcript hidden until the board's `ready` ends
+  // the history, so the history is drawn once instead of scrolling past as it arrives. A long
+  // one takes the board many seconds to send, so no timer ends the wait.
   if (!v.events.length) {
     v.host.classList.add("loading");
-    clearTimeout(AGENT_HOLD);
-    AGENT_HOLD = setTimeout(agentRelease, TERM_OPEN_CAP_MS);
+    AGENT_HOLD = true;
+    agentRenderNote(v);
+    agentRenderMayRun(v);
+    upnextRefresh();
   }
-  stream.addEventListener("ready", () => { if (AGENT_STREAM === stream) agentRelease(); });
+  stream.addEventListener("ready", () => {
+    if (AGENT_STREAM !== stream) return;
+    agentRelease();
+  });
   stream.onmessage = ev => {
     if (AGENT_STREAM !== stream) return;
     try { AGENT_INBOX.push(JSON.parse(ev.data)); } catch (err) { return; }
@@ -2122,12 +2156,17 @@ function agentFollow(v) {
 /* Draws the history a new view held back and shows its transcript, at where the session stands. */
 function agentRelease() {
   if (!AGENT_HOLD) return;
-  clearTimeout(AGENT_HOLD);
-  AGENT_HOLD = null;
-  agentDrain();
+  AGENT_HOLD = false;
+  agentDrain(true);
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.classList.remove("loading");
+  // An empty history draws nothing.
+  agentRenderNote(AGENT_VIEW);
+  agentRenderMayRun(AGENT_VIEW);
+  upnextRefresh();
   clearMoveWait();
+  // Behind another tab the transcript has no height and takes no scroll.
+  AGENT_VIEW.unshown = !AGENT_VIEW.host.clientHeight;
   agentShowLatest();
 }
 
@@ -2148,18 +2187,18 @@ function agentShowLatest() {
   if (above < 0) tx.scrollTop += above;
 }
 
-function agentDrain() {
+/* Draws the events that wait in the inbox. `held` marks them as the history a new view held back. */
+function agentDrain(held) {
   const list = AGENT_INBOX;
   AGENT_INBOX = [];
-  if (list.length) agentEvents(list);
+  if (list.length) agentEvents(list, held);
 }
 
 function agentUnfollow() {
   if (AGENT_STREAM) AGENT_STREAM.close();
   AGENT_STREAM = null;
   AGENT_INBOX = [];
-  clearTimeout(AGENT_HOLD);
-  AGENT_HOLD = null;
+  AGENT_HOLD = false;
 }
 
 /* Labels the pull request view's top bar button that moves the shown session to the other view. The
@@ -2225,8 +2264,9 @@ function endMove(session) {
   VIEW_MOVES.delete(session);
   if (shownSession() !== session) return;
   clearMoveWait();
-  // A refused move can leave the old view still opening, and hidden until it has drawn.
-  if (el("pv-term").classList.contains("loading")) drawMoveWait(AGENT_SESSIONS[session] ? "agent" : "terminal");
+  // A refused move can leave the old terminal still opening, and hidden until it has drawn. An
+  // agent view has its own loader, which leaves the composer in reach.
+  if (el("pv-term").classList.contains("loading") && !AGENT_VIEW) drawMoveWait("terminal");
   labelViewSwitch();
 }
 
@@ -2267,7 +2307,7 @@ async function switchView(session, view, restart = false) {
     // A workflow answer asked for mid-move could find the session gone or new.
     PRVIEW_LIVE_AT = performance.now();
     mountTerminal(session, true);
-    if (!restart && el("pv-term").classList.contains("loading")) drawMoveWait(view);
+    if (!restart && el("pv-term").classList.contains("loading") && !AGENT_VIEW) drawMoveWait(view);
   }
   labelViewSwitch();
   // The session lists show the move at once rather than at the next interval.
@@ -2438,7 +2478,7 @@ function agentAct(act, data = {}) {
     agentRender(true);
     const card = v.host.querySelector("[data-agask]");
     if (card) card.scrollIntoView({ block: "start", behavior: "smooth" });
-  } else if (act === "interrupt" && AGENT_BUSY.has(v.m.state)) {
+  } else if (act === "interrupt" && agentMayRun(v)) {
     agentCommand({ command: "interrupt" });
   } else if (act === "background" && agentCanBackground(v)) {
     agentCommand({ command: "background" });
@@ -2473,7 +2513,8 @@ function agentAct(act, data = {}) {
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
-    if (v.agent === "antigravity" && AGENT_BUSY.has(v.m.state)) return;
+    // Antigravity takes no message while it works.
+    if (v.agent === "antigravity" && agentMayRun(v)) return;
     const box = el("agv-in");
     if (box.holdFor(el("agv-send"), () => agentAct("send"))) return;
     agentSubmit(box.value);
@@ -2640,11 +2681,11 @@ function agentFieldKey(ev) {
 }
 
 /* Leaves a text field of the agent view on Escape. Returns whether it did. The composer
-   keeps its caret while a turn runs, since Escape stops the turn then. */
+   keeps its caret while a turn may run, since Escape stops the turn then. */
 function agentLeaveField(target) {
   if (!AGENT_VIEW || !isTyping(target)) return false;
   if (!target.closest || !target.closest(".agview")) return false;
-  if (target.id === "agv-in" && AGENT_BUSY.has(AGENT_VIEW.m.state)) return false;
+  if (target.id === "agv-in" && agentMayRun(AGENT_VIEW)) return false;
   target.blur();
   return true;
 }

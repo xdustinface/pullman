@@ -116,6 +116,8 @@ class Followed:
         # The background workflows that have not ended, and whether Claude lists any other task.
         self.runs: set[str] = set()
         self.tasks = False
+        # The running turn's id, or None between turns.
+        self.turn: str | None = None
         # Whether the agent set itself a timer. Its firing is not logged, so this stays set.
         self.timer = False
         # The requests nobody has answered, by key, oldest first.
@@ -128,6 +130,11 @@ class Followed:
                 (self.runs.add if event.get("status") == "running" else self.runs.discard)(
                     event["run"]
                 )
+            elif kind == "turn.start":
+                self.turn = event.get("turn")
+            elif kind == "turn.end":
+                if event.get("turn") == self.turn:
+                    self.turn = None
             elif kind == "approval.request":
                 self.requests[event["request"]] = event
             elif kind == "approval.resolved":
@@ -468,13 +475,20 @@ class Drivers:
             raise AgentError("that session has no agent running")
         if isinstance(driver, Starting):
             driver = driver.started()
-            # The page sent this while the session read `starting`, so a turn may have begun since.
-            if (
-                command["command"] == "send"
-                and not command.get("skill")
-                and driver.state() in BUSY_STATES
-            ):
+        # The page can send before it has read that a turn runs. A session can wait on a request
+        # between turns, when it takes no steer. Antigravity never takes one.
+        state = driver.state()
+        if driver.agent != agents.ANTIGRAVITY and state in BUSY_STATES:
+            # Codex logs no start for a turn it adopted, and `ClaudeDriver` holds no turn.
+            running = (
+                state == "working"
+                or getattr(driver, "turn", None) is not None
+                or self.runs_turn(session)
+            )
+            if command["command"] == "send" and not command.get("skill") and running:
                 command = {"command": "steer", "text": command.get("text")}
+            elif command["command"] == "steer" and not running:
+                command = {"command": "send", "text": command.get("text")}
         return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:
@@ -494,6 +508,11 @@ class Drivers:
             quiet = 0.0 if state == "working" else max(0.0, now - last.get(session, now))
             found[session] = (state, quiet)
         return found
+
+    def runs_turn(self, session: str) -> bool:
+        """Whether the log of `session` holds a turn that has not ended."""
+        with self._changed:
+            return self._follow(session).turn is not None
 
     def runs_background(self, session: str) -> bool:
         """Whether a workflow, subagent or other background task still runs in `session`."""
