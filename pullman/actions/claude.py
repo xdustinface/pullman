@@ -989,7 +989,7 @@ def _brief(kind: str, pr: str = "") -> Path | None:
 
     A session on a pull request's card gets `PR_BRIEF` with the number filled in, so
     "this PR" means that pull request. A system prompt survives compaction, unlike a
-    first message.
+    first message. Every brief is saved in the state dir, which `_state_word` names briefly.
     """
     name = {
         sessions.QUESTION_KIND: ASK_BRIEF,
@@ -998,7 +998,7 @@ def _brief(kind: str, pr: str = "") -> Path | None:
         sessions.WORK_KIND: TASK_BRIEF,
     }.get(kind)
     if name:
-        return brief_file(name)
+        return _save_prompt(Path(name).stem, _read_brief(brief_file(name)), BRIEFS_SUBDIR)
     if kind in sessions.FIXED or not pr:
         return None
     text = _read_brief(brief_file(PR_BRIEF)).replace("{pr}", pr)

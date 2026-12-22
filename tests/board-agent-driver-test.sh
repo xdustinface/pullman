@@ -3209,7 +3209,7 @@ if "private" in str(context) or context["pulls"][0]["checks"] != "failed" or not
     raise SystemExit("wrong board context")
 if flag(args, "--permission-mode") != "dontAsk" or "--allow-dangerously-skip-permissions" in args:
     raise SystemExit("a question inherited the board permission mode")
-if flag(args, "--append-system-prompt-file") != str(launching.brief_file(launching.ASK_BRIEF)):
+if pathlib.Path(flag(args, "--append-system-prompt-file")).read_text() != launching.brief_file(launching.ASK_BRIEF).read_text():
     raise SystemExit("a question started without its brief")
 settings.set_prompts("on")
 one = board.running(first)
