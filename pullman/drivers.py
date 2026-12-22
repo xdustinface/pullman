@@ -344,8 +344,8 @@ class Drivers:
         ).start()
         return pending
 
-    def _workflow(self, driver, cwd, cid, fresh):
-        """Bind only a built-in Converge session to the portable host."""
+    def _workflow(self, driver: AgentDriver, cwd: Path, cid: str | None, fresh: bool) -> None:
+        """Binds a built-in Converge session to the board's workflow host, and no other session."""
         if not self.cfg or driver.agent not in (agents.CODEX, agents.ANTIGRAVITY):
             return
         parsed = sessions.parse_name(driver.session)
