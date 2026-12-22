@@ -553,7 +553,7 @@ remove()
 started = []
 def restore_then_start(*args):
     where = for_reply(*args)
-    pr_sessions.session_action(tree, {"pr": number, "action": "reopen-converge", "new": True}, cwd=where, drivers=drivers)
+    pr_sessions.session_action(tree, {"pr": number, "action": "reopen-converge"}, cwd=where, drivers=drivers)
     return where
 def launch(*args, **options):
     started.append(SimpleNamespace(state=lambda: "idle"))
