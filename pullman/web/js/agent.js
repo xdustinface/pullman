@@ -2376,6 +2376,8 @@ async function agentSwitch(key, value, command) {
   v[key] = value;
   if (await agentCommand(command)) {
     v.inForce[key] = value;
+    // A Codex thread keeps the level it was last sent, which need not be the new model's own.
+    if (key === "model") v.effortSet = false;
     if (key === "effort") {
       v.effortSet = true;
       if (AGENT_VIEW === v) agentRenderEffort(v);
