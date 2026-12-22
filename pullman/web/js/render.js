@@ -150,6 +150,10 @@ async function pollOnce() {
 const TYPING_PAUSE_MS = 5000;
 let LAST_TYPED = -Infinity;
 document.addEventListener("input", () => { LAST_TYPED = performance.now(); }, true);
+// A terminal cancels the keys it takes, so no `input` event follows them.
+document.addEventListener("keydown", ev => {
+  if (ev.target?.closest?.(".xterm")) LAST_TYPED = performance.now();
+}, true);
 // These boxes bring their text back after a reload by themselves.
 const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
 const WRITING_BOXES = "textarea, prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";

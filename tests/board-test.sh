@@ -6882,6 +6882,13 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   console.log("heard", typed.length > 0 && LAST_TYPED > 0);
   console.log("typing", await ask());
   LAST_TYPED = -Infinity;
+  const keydown = inside => document.listeners.keydown.filter(fn => String(fn).includes("LAST_TYPED"))
+    .forEach(fn => fn({ type: "keydown", target: { closest: sel => (inside && sel === ".xterm" ? {} : null) } }));
+  keydown(false);
+  console.log("other key", LAST_TYPED);
+  keydown(true);
+  console.log("terminal key", LAST_TYPED > 0, await ask());
+  LAST_TYPED = -Infinity;
   CHIPS.set("1", { state: "sending" });
   console.log("uploading", await ask());
   CHIPS.clear();
@@ -6909,6 +6916,8 @@ expect_bar "written 0" "a page with text in an open form does not reload under i
 expect_bar "answers true" "which counts an own answer to an agent or the coordinator, and a sign-in code"
 expect_bar "heard true" "typing anywhere on the page is noticed"
 expect_bar "typing 0" "nor one typed in a moment ago"
+expect_bar "other key -Infinity" "a key outside a terminal is not typing by itself"
+expect_bar "terminal key true 0" "nor one with a key just pressed in a terminal"
 expect_bar "uploading 0" "nor one with a file on its way"
 expect_bar "attaching 0" "nor one with a file on its way into a terminal or a plain text box"
 expect_bar "agent tab 0" "nor one with an own answer to an agent on a question tab that is not open"
