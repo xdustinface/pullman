@@ -128,6 +128,18 @@ assert d.state() == "exited", d.history()
 end = next(e for e in d.history() if e["type"] == "turn.end")
 assert end["status"] == "interrupted" and "error" not in end, end
 
+# A process the agent started keeps the output open, so the reader never sees the end.
+for prompted in (True, False):
+    d = make("holds", f"holds-{prompted}")
+    d.open(home)
+    if prompted:
+        d.send("test")
+        wait(d, "waiting_approval")
+    d.stop()
+    assert d._reader.is_alive() and d.state() == "exited", d.history()
+    ends = [e["status"] for e in d.history() if e["type"] == "turn.end"]
+    assert ends == ["interrupted"] * prompted and d.history()[-1].get("state") == "exited", d.history()
+
 for ends in (AntigravityDriver.stop, lambda d: d._proc.kill()):
     d = make("quit", "ended")
     d.open(home)

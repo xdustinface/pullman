@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -81,6 +82,8 @@ for line in sys.stdin:
         reply(configOptions=config("hydrogen" if case == "refused" else "opaque"))
         if case == "stuck":
             time.sleep(60)
+        if case == "holds":
+            subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
     elif method == "session/prompt":
         assert params["sessionId"] == sid
         if case == "brief":

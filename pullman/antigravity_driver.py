@@ -515,6 +515,15 @@ class AntigravityDriver(Emitter):
             if self._reader.is_alive():
                 end_child(self._proc)
                 self._reader.join(timeout=4)
+            # A process Antigravity started can hold its output open, and the reader with it.
+            if self._lock.acquire(timeout=LOCK_WAIT):
+                try:
+                    if self._turn:
+                        self._finish("interrupted", exited=True)
+                    else:
+                        self._set_state("exited")
+                finally:
+                    self._lock.release()
 
     def detach(self) -> None:
         self.stop()
