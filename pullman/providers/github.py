@@ -16,12 +16,13 @@ import re
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from typing import NamedTuple
 
 from .. import ghbody
 from ..config import GitHubConfig, SelfReviewConfig, StepConfig
 from ..model import PullRequest
-from . import CommandFailed, run, run_bytes
-from .blobs import BlobCache, SharedReads
+from . import CommandFailed, read_slot, run, run_bytes
+from .blobs import BlobCache, Recent, SharedReads
 
 FIELDS = (
     "number,title,url,headRefName,headRefOid,baseRefName,baseRefOid,isDraft,author,createdAt,updatedAt,"
@@ -88,12 +89,13 @@ OTHER_REPOS = re.compile(r"(?:^|\s)(?:repo|org|user):", re.IGNORECASE)
 # from REST, since GraphQL has none.
 FILES_QUERY = """
 query($owner: String!, $name: String!, $number: Int!, $after: String,
-      $revisionOnly: Boolean! = false) {
+      $revisionOnly: Boolean!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       id
       headRefOid
       baseRefOid
+      updatedAt
       files(first: 100, after: $after) @skip(if: $revisionOnly) {
         pageInfo { hasNextPage endCursor }
         nodes { path viewerViewedState }
@@ -175,6 +177,17 @@ query($owner: String!, $name: String!, $typed: String!) {
 """
 # GitHub lists at most 3000 files of a pull request, 100 to a page.
 FILES_PAGES = 30
+# The most bytes one read of the files or their raw diff may answer with.
+FILES_READ_MAX = 64 * 1024 * 1024
+# How many of those reads run at once, how many requests may wait, and what is held after.
+FILES_READERS = 4
+FILES_REQUESTS = 16
+FILES_HELD_CHARS = 128_000_000
+# How often the files are read when the pull request changes meanwhile.
+FILES_TRIES = 3
+# The file versions held for one pull request, a few pushes of the longest list, and in all.
+PULL_VERSIONS_MAX = 24_000
+VERSIONS_HELD_MAX = 200_000
 # A longer patch stays on GitHub, so one generated file cannot stall the page.
 PATCH_MAX_CHARS = 1_000_000
 # Files shown as they look, though GitHub can have a text diff for them.
@@ -487,6 +500,27 @@ class ConversationWatch:
         return changed
 
 
+class Revision(NamedTuple):
+    """What a pull request's diff depends on.
+
+    `updated` also tells a push or retarget that was undone before the next look.
+    """
+
+    id: str
+    head: str
+    base: str
+    updated: str
+
+
+class RevisionMoved(RuntimeError):
+    """The pull request changed while it was read, so the read has to start again."""
+
+
+def files_size(found: dict) -> int:
+    """Returns about how many characters the files of one pull request hold."""
+    return sum(len(f["path"]) + len(f["patch"] or "") for f in found["files"])
+
+
 class GitHubPRProvider:
     """Lists open PRs for one repo."""
 
@@ -503,10 +537,14 @@ class GitHubPRProvider:
         self._wrote: dict[str, float] = {}
         self._tick_lock = threading.Lock()
         # Each pull request's files at the head they were read at.
-        self._files: dict[str, dict] = {}
+        self._files: Recent[dict] = Recent(FILES_HELD_CHARS, files_size)
+        self._file_reads = SharedReads()
+        self._file_slots = threading.BoundedSemaphore(FILES_READERS)
+        self._file_requests = threading.BoundedSemaphore(FILES_REQUESTS)
         # The size of each file version a pull request listed, by path and blob id. Versions of
         # an earlier head stay, since a page drawn before a push still asks for them.
-        self._versions: dict[str, dict[tuple[str, str], int]] = {}
+        # Serving one keeps its pull request's entry from being dropped first.
+        self._versions: Recent[dict[tuple[str, str], int]] = Recent(VERSIONS_HELD_MAX, len)
         self._listings = SharedReads()
         self._blobs = BlobCache(BLOBS_HELD_BYTES)
         self._searches: dict[str, tuple[float, list | dict]] = {}
@@ -1253,23 +1291,25 @@ class GitHubPRProvider:
 
     def _viewed_state(
         self, number: str, *, revision_only: bool = False
-    ) -> tuple[str, str, str, dict[str, str]]:
-        """Returns the pull request's node id, head, base and each file's `viewerViewedState`."""
+    ) -> tuple[Revision, dict[str, str]]:
+        """Returns the pull request's revision and each file's `viewerViewedState`.
+
+        Raises RevisionMoved when the revision changes between two pages.
+        """
         owner, _, name = self.cfg.repo.partition("/")
         viewed: dict[str, str] = {}
-        pull_id, oid, base, after = "", "", "", None
+        revision, after = None, None
         for _ in range(FILES_PAGES):
             argv = ["gh", "api", "graphql", "-f", f"query={FILES_QUERY}"]
             argv += ["-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
             if after:
                 argv += ["-f", f"after={after}"]
-            if revision_only:
-                argv += ["-F", "revisionOnly=true"]
+            argv += ["-F", f"revisionOnly={str(revision_only).lower()}"]
             pull = json.loads(run(argv, timeout=30))["data"]["repository"]["pullRequest"]
-            revision = pull["id"], pull["headRefOid"], pull["baseRefOid"]
-            if after and revision != (pull_id, oid, base):
-                raise RuntimeError("pull request changed while reading Viewed state")
-            pull_id, oid, base = revision
+            read = Revision(pull["id"], pull["headRefOid"], pull["baseRefOid"], pull["updatedAt"])
+            if revision not in (None, read):
+                raise RevisionMoved(f"pull request #{number} changed during the read")
+            revision = read
             if revision_only:
                 break
             page = pull["files"]
@@ -1278,7 +1318,14 @@ class GitHubPRProvider:
             if not page["pageInfo"]["hasNextPage"]:
                 break
             after = page["pageInfo"]["endCursor"]
-        return pull_id, oid, base, viewed
+        return revision, viewed
+
+    def _held_files(self, number: str, head: str | None, base_sha: str | None) -> dict | None:
+        """Returns the cached files of `number` when they are those of `head` and `base_sha`."""
+        held = self._files.get(number)
+        if held is None or not head or held["head"] != head:
+            return None
+        return held if not base_sha or held["base"] == base_sha else None
 
     def files(
         self, number: str, head: str | None, fresh: bool = False, base_sha: str | None = None
@@ -1288,55 +1335,80 @@ class GitHubPRProvider:
         Cached per head. `fresh` reads the Viewed state again for a cached head, and the
         patches too when the base moved, since that changes the diff without a push. It
         keeps the cached files when the Viewed state cannot be read. None when GitHub did
-        not answer, which caches nothing.
+        not answer, which caches nothing. Raises ReadBusy when too many reads are running.
         """
-        cached = self._files.get(number)
-        if (
-            cached is not None
-            and head
-            and cached["head"] == head
-            and (not base_sha or cached["base"] == base_sha)
-        ):
-            if not fresh:
-                return cached
+        if not fresh and (held := self._held_files(number, head, base_sha)):
+            return held
+
+        def read() -> dict | None:
+            # Another read may have ended since the look above.
+            if not fresh and (held := self._held_files(number, head, base_sha)):
+                return held
+            with read_slot(self._file_slots, "Too many file lists are being read. Try again."):
+                return self._read_files(number, head, base_sha)
+
+        with read_slot(self._file_requests, "Too many readers waiting for files. Try again."):
+            if fresh:
+                # A read already running can predate a Viewed tick this one must show.
+                return read()
+            return self._file_reads.get(f"{number} {head} {base_sha}", read)
+
+    def _read_files(self, number: str, head: str | None, base_sha: str | None) -> dict | None:
+        """Reads the files from GitHub, or only their Viewed state when the diff is held."""
+        cached = self._held_files(number, head, base_sha)
+        if cached is not None:
             try:
-                _, oid, base, viewed = self._viewed_state(number)
+                revision, viewed = self._viewed_state(number)
+            except RevisionMoved:
+                revision = None
             except (RuntimeError, ValueError, OSError, KeyError, TypeError):
                 return cached
-            if oid == head and base == cached["base"]:
+            if revision and (revision.head, revision.base) == (head, cached["base"]):
                 for entry in cached["files"]:
                     entry["viewed"] = viewed.get(entry["path"]) == "VIEWED"
                 if not cached["filled"]:
                     cached["filled"] = self._fill(number, cached)
+                    self._files.put(number, cached)
                 return cached
-        try:
-            # REST accepts a PR number only. Check both revisions around pagination,
-            # retrying once if a push or retarget could have mixed two diffs.
-            for _ in range(2):
-                pull_id, oid, base, viewed = self._viewed_state(number)
-                lines = run(
-                    [
-                        "gh",
-                        "api",
-                        "--paginate",
-                        f"repos/{self.cfg.repo}/pulls/{number}/files?per_page=100",
-                        "--jq",
-                        ".[] | {filename, previous_filename, status, additions, deletions, patch}",
-                    ],
-                    timeout=60,
-                )
-                if self._viewed_state(number, revision_only=True)[:3] == (pull_id, oid, base):
-                    break
-            else:
+        for _ in range(FILES_TRIES):
+            try:
+                out = self._read_diff(number)
+            except RevisionMoved:
+                continue
+            except (RuntimeError, ValueError, OSError, KeyError, TypeError):
                 return None
-            # `splitlines` would also split at U+0085, which `gh` writes unescaped in a patch.
-            rows = [json.loads(line) for line in lines.split("\n") if line.strip()]
-        except (RuntimeError, ValueError, OSError, KeyError, TypeError):
-            return None
-        out = {
-            "id": pull_id,
-            "head": oid,
-            "base": base,
+            out["filled"] = self._fill(number, out)
+            self._files.put(number, out)
+            return out
+        return None
+
+    def _read_diff(self, number: str) -> dict:
+        """Reads the files and patches once. Raises RevisionMoved when they may mix two diffs.
+
+        REST takes only a PR number here, so the revision is compared around the read.
+        """
+        revision, viewed = self._viewed_state(number)
+        lines = run(
+            [
+                "gh",
+                "api",
+                "--paginate",
+                f"repos/{self.cfg.repo}/pulls/{number}/files?per_page=100",
+                "--jq",
+                ".[] | {filename, previous_filename, status, additions, deletions, patch}",
+            ],
+            timeout=60,
+            exact=True,
+            limit=FILES_READ_MAX,
+        )
+        if self._viewed_state(number, revision_only=True)[0] != revision:
+            raise RevisionMoved(f"pull request #{number} changed during the read")
+        # `splitlines` would also split at U+0085, which `gh` writes unescaped in a patch.
+        rows = [json.loads(line) for line in lines.split("\n") if line.strip()]
+        return {
+            "id": revision.id,
+            "head": revision.head,
+            "base": revision.base,
             "files": [
                 {
                     "path": str(r.get("filename") or ""),
@@ -1351,14 +1423,29 @@ class GitHubPRProvider:
                 for r in rows
             ],
         }
-        out["filled"] = self._fill(number, out)
-        self._files[number] = out
-        return out
 
     def merge_base(self, base: str, head: str) -> str:
         """Return the common ancestor of two pinned GitHub commits."""
         compare = f"repos/{self.cfg.repo}/compare/{base}...{head}"
         return run(["gh", "api", "--jq", ".merge_base_commit.sha", compare], timeout=30).strip()
+
+    def shared_bases(self, base: str, head: str) -> list[str]:
+        """Returns commits that together reach all history `head` shares with `base`.
+
+        One merge base is not enough when the two branches merged each other. These are
+        the parents of the commits only `head` has.
+        """
+        compare = f"repos/{self.cfg.repo}/compare/{base}...{head}?per_page=100"
+        rows = '.total_commits, (.commits[] | [.sha, .parents[].sha] | join(" "))'
+        lines = run(["gh", "api", "--paginate", "--jq", rows, compare], timeout=30).split("\n")
+        # Each page starts with the total, which is shorter than any hash.
+        totals = {line for line in lines if line.isdigit() and len(line) < 40}
+        own = [line.split() for line in lines if line and line not in totals]
+        shas = {commit[0] for commit in own}
+        if totals != {str(len(shas))}:
+            raise RuntimeError("GitHub did not list every commit of the comparison")
+        parents = dict.fromkeys(sha for commit in own for sha in commit[1:] if sha not in shas)
+        return list(parents) if own else [head]
 
     def _fill(self, number: str, found: dict) -> bool:
         """Adds what GitHub's file list leaves out. Returns False when GitHub did not answer."""
@@ -1387,6 +1474,7 @@ class GitHubPRProvider:
                 ],
                 timeout=30,
                 exact=True,
+                limit=FILES_READ_MAX,
             )
         except (RuntimeError, OSError):
             return False
@@ -1413,7 +1501,7 @@ class GitHubPRProvider:
             if "after" not in f and (f["patch"] is None or f["path"].lower().endswith(DRAWN_TEXT))
         ]
         if not wanted:
-            self._versions.setdefault(number, {})
+            self._versions.change(number, lambda held: held or {})
             return True
         try:
             fork = self.merge_base(found["base"], found["head"])
@@ -1442,9 +1530,14 @@ class GitHubPRProvider:
             f["before"], f["after"] = (None if in_lfs else versions.get(side) for side in sides)
             for version in filter(None, (f["before"], f["after"])):
                 sizes[version["path"], version["blob"]] = version["size"]
+
+        def add(held: dict | None) -> dict:
+            # The versions just read go last, so the oldest pushes are dropped first.
+            older = {v: size for v, size in (held or {}).items() if v not in sizes}
+            return dict([*older.items(), *sizes.items()][-PULL_VERSIONS_MAX:])
+
         # `blob` reads the files again while there is no entry, so a failed lookup adds none.
-        # A new entry starts with its sizes, since `blob` can look at it at any moment.
-        self._versions.setdefault(number, sizes).update(sizes)
+        self._versions.change(number, add)
         return True
 
     def _read_blobs(self, asks: list[tuple[str, str]], fields: str) -> dict[tuple[str, str], dict]:
@@ -1466,16 +1559,17 @@ class GitHubPRProvider:
             blobs |= {ask: answer[f] for f, ask in page.items() if answer[f]}
         return blobs
 
-    def _list_versions(self, number: str) -> None:
-        """Reads the files of `number` unless its versions are known by now.
+    def _list_versions(self, number: str) -> dict[tuple[str, str], int]:
+        """Returns the versions of `number`, reading its files unless they are known by now.
 
         Raises RuntimeError when GitHub does not answer.
         """
-        if number in self._versions:
-            return
+        if (held := self._versions.get(number)) is not None:
+            return held
         self.files(number, None)
-        if number not in self._versions:
+        if (held := self._versions.get(number)) is None:
             raise RuntimeError(f"GitHub did not list the files of #{number}")
+        return held
 
     def blob(self, number: str, path: str, oid: str) -> bytes | None:
         """Returns the contents of the version `oid` of `path` in pull request `number`.
@@ -1483,10 +1577,11 @@ class GitHubPRProvider:
         None when the pull request lists no such version or it is over `BLOB_MAX_BYTES`.
         Raises RuntimeError when GitHub does not answer.
         """
-        if number not in self._versions:
+        versions = self._versions.get(number)
+        if versions is None:
             # A page left open over a board restart asks for files this process never read.
-            self._listings.get(number, lambda: self._list_versions(number))
-        size = self._versions[number].get((path, oid))
+            versions = self._listings.get(number, lambda: self._list_versions(number))
+        size = versions.get((path, oid))
         if size is None or size > BLOB_MAX_BYTES:
             return None
         argv = ["gh", "api", "-H", "Accept: application/vnd.github.raw"]
@@ -1504,7 +1599,7 @@ class GitHubPRProvider:
         else:
             # A page left open over a board restart ticks files this process never read.
             try:
-                pull_id = self._viewed_state(number, revision_only=True)[0]
+                pull_id = self._viewed_state(number, revision_only=True)[0].id
             except (ValueError, KeyError, TypeError) as exc:
                 raise RuntimeError(f"gh returned no pull request #{number}") from exc
         run(

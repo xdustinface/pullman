@@ -12,8 +12,8 @@ expect() {
 section "what is asked of GitHub"
 
 out=$(PYTHONPATH="$BOARD" python3 - <<'PYSRC'
-import json
-from pullman.providers import github as gh
+import json, re, threading
+from pullman.providers import ReadBusy, github as gh
 
 calls = []
 FAIL = False
@@ -22,8 +22,10 @@ HEAD = "abc"
 BASE = "old"
 PUSHED = None
 RETARGET = False
-def fake(argv, timeout=None, stdin=None):
-    global HEAD, BASE
+UPDATED = "t"
+UNDONE = PAGED = 0
+def fake(argv, timeout=None, stdin=None, exact=False, limit=None):
+    global HEAD, BASE, UPDATED, UNDONE, PAGED
     calls.append(argv)
     if FAIL:
         raise RuntimeError("gh is down")
@@ -31,6 +33,9 @@ def fake(argv, timeout=None, stdin=None):
         HEAD = PUSHED or HEAD
         if RETARGET:
             BASE += "x"
+        if UNDONE:
+            UNDONE -= 1
+            UPDATED += "+"
         return "\n".join(json.dumps(r, ensure_ascii=False) for r in [
             {"filename": "src/a.rs", "previous_filename": None, "status": "modified",
              "additions": 2, "deletions": 1, "patch": "@@ -1 +1,2 @@\n-a\n+b\u0085\n+c"},
@@ -44,11 +49,18 @@ def fake(argv, timeout=None, stdin=None):
     query = next(a for a in argv if a.startswith("query="))
     if "mutation" in query:
         return json.dumps({"data": {}})
+    # GitHub refuses a query that leaves out a variable it declares as required.
+    for name in re.findall(r"\$(\w+): \w+!", query):
+        if not any(a.startswith(f"{name}=") for a in argv):
+            raise RuntimeError(f"Variable ${name} was provided invalid value")
     if GONE:
         return json.dumps({"data": {"repository": {"pullRequest": None}}})
     after = any(a.startswith("after=") for a in argv)
+    if after and PAGED:
+        PAGED -= 1
+        BASE += "y"
     node = {"path": "logo.png", "viewerViewedState": "UNVIEWED"} if after else {"path": "src/a.rs", "viewerViewedState": "VIEWED"}
-    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD, "baseRefOid": BASE,
+    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD, "baseRefOid": BASE, "updatedAt": UPDATED,
         "files": {"pageInfo": {"hasNextPage": not after, "endCursor": "CUR"}, "nodes": [node]}}}}})
 gh.run = fake
 
@@ -72,13 +84,13 @@ print("moved", len(calls) > asked)
 g.set_viewed("7", "logo.png", True)
 m = calls[-1]
 print("mark", "markFileAsViewed" in next(a for a in m if a.startswith("query=")), "id=PR_1" in m, "path=logo.png" in m)
-print("cache", [f["viewed"] for f in g._files["7"]["files"]])
+print("cache", [f["viewed"] for f in g._files.get("7")["files"]])
 g.set_viewed("7", "src/a.rs", False)
-print("unmark", "unmarkFileAsViewed" in next(a for a in calls[-1] if a.startswith("query=")), [f["viewed"] for f in g._files["7"]["files"]])
+print("unmark", "unmarkFileAsViewed" in next(a for a in calls[-1] if a.startswith("query=")), [f["viewed"] for f in g._files.get("7")["files"]])
 
 asked = len(calls)
 got = g.files("7", "abc", fresh=True)
-print("fresh", [f["viewed"] for f in got["files"]], not any("--paginate" in c for c in calls[asked:]), got is g._files["7"])
+print("fresh", [f["viewed"] for f in got["files"]], not any("--paginate" in c for c in calls[asked:]), got is g._files.get("7"))
 BASE = "main"
 paginated = lambda: sum("--paginate" in c for c in calls)
 asked = paginated()
@@ -87,7 +99,7 @@ moved = paginated() - asked
 g.files("7", "abc", fresh=True)
 print("retargeted", moved, paginated() - asked)
 FAIL = True
-print("stale", g.files("7", "abc", fresh=True) is g._files["7"])
+print("stale", g.files("7", "abc", fresh=True) is g._files.get("7"))
 g = gh.GitHubPRProvider(Cfg())
 print("failed", g.files("7", "abc"), len(g._files))
 FAIL = False
@@ -96,8 +108,45 @@ asked = paginated()
 print("pushed", g.files("7", "abc")["head"], g.files("7", "new")["head"], paginated() - asked)
 RETARGET = True
 asked = paginated()
-print("raced", g.files("8", "new"), "8" in g._files, paginated() - asked)
+print("raced", g.files("8", "new"), g._files.get("8") is not None, paginated() - asked)
 RETARGET = False
+PUSHED = None
+UNDONE, asked = 1, paginated()
+print("undone", g.files("9", "new") is not None, paginated() - asked)
+PAGED, asked = 1, paginated()
+got = g.files("9", "new", fresh=True)
+PAGED = 1
+cold = g.files("10", "new")
+print("paging", got["base"] != cold["base"] == BASE, paginated() - asked)
+PAGED = 9
+print("restless", g.files("9", "new", fresh=True))
+PAGED = 0
+# Four reads run at once, readers of one revision share theirs, and the rest are refused.
+real, gate, started = gh.run, threading.Event(), threading.Semaphore(0)
+def stuck(argv, **kw):
+    if "--paginate" in argv:
+        started.release()
+        gate.wait(5)
+    return real(argv, **kw)
+gh.run = stuck
+g, answers = gh.GitHubPRProvider(Cfg()), []
+threads = [threading.Thread(target=lambda n=n: answers.append(g.files(n, "new"))) for n in ("1", "2", "3", "4", "4")]
+asked = paginated()
+[t.start() for t in threads]
+[started.acquire(timeout=5) for _ in range(4)]
+try:
+    g.files("5", "new")
+except ReadBusy as exc:
+    print("full", exc)
+gate.set()
+[t.join() for t in threads]
+print("shared", len(answers), all(answers), paginated() - asked, g.files("5", "new") is not None)
+gh.run = real
+gh.FILES_HELD_CHARS = 70
+g = gh.GitHubPRProvider(Cfg())
+for n in ("1", "2", "3"):
+    g.files(n, HEAD)
+print("evicted", [g._files.get(n) is not None for n in ("1", "2", "3")])
 g = gh.GitHubPRProvider(Cfg())
 g.set_viewed("7", "src/a.rs", True)
 print("unread", "id=PR_1" in calls[-1], "path=src/a.rs" in calls[-1], len(g._files))
@@ -130,8 +179,16 @@ echo "$out" | contains "^failed None 0" \
     && pass "a failed read answers None and caches nothing" || fail "failed: $out"
 echo "$out" | contains "^pushed new new 2" \
     && pass "a push during the read retries and caches only the stable head" || fail "pushed: $out"
-echo "$out" | contains "^raced None False 2" \
+echo "$out" | contains "^raced None False 3" \
     && pass "a moving base stops the retry and caches nothing" || fail "raced: $out"
+echo "$out" | contains "^undone True 2" \
+    && pass "a push or retarget undone during the read is noticed and the files read again" || fail "undone: $out"
+echo "$out" | contains "^paging True 2" && echo "$out" | contains "^restless None" \
+    && pass "a change between two Viewed pages starts the read again, and never passes the old diff off as fresh" || fail "paging: $out"
+echo "$out" | contains "^full Too many file lists" && echo "$out" | contains "^shared 5 True 4 True" \
+    && pass "file reads are limited, and readers of one revision share theirs" || fail "bounded: $out"
+echo "$out" | contains "^evicted \[False, .*True\]" \
+    && pass "the files used longest ago make room" || fail "evicted: $out"
 echo "$out" | contains "^unread True True 0" \
     && pass "a Viewed tick after a board restart reads the pull request's id first" || fail "unread: $out"
 echo "$out" | contains "^gone gh returned no pull request #8" \
@@ -173,7 +230,7 @@ GIVEN = {"filename": "given.rs", "status": "modified", "additions": 1, "deletion
 asks = []
 down = True
 large = True
-def fake(argv, timeout=None, exact=False, stdin=None):
+def fake(argv, timeout=None, exact=False, stdin=None, limit=None):
     if ".merge_base_commit.sha" in argv:
         return "b1"
     if stdin:
@@ -183,7 +240,7 @@ def fake(argv, timeout=None, exact=False, stdin=None):
         rows = [{"filename": p, "status": "modified", "additions": a, "deletions": d} for p, a, d in ROWS] if large else []
         return "\n".join(json.dumps(r) for r in [GIVEN, *rows])
     if "graphql" in argv:
-        return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": "h1", "baseRefOid": "b1",
+        return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": "h1", "baseRefOid": "b1", "updatedAt": "t",
             "files": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}})
     asks.append(argv[-1])
     if down:
@@ -276,7 +333,7 @@ lookups, downloads, lists = [], [], []
 down = textless = False
 listing = threading.Event()
 listing.set()
-def fake(argv, timeout=None, stdin=None):
+def fake(argv, timeout=None, stdin=None, exact=False, limit=None):
     if ".merge_base_commit.sha" in argv:
         if down:
             raise RuntimeError("gh is down")
@@ -296,7 +353,7 @@ def fake(argv, timeout=None, stdin=None):
         listing.wait(5)
         return "\n".join(json.dumps({"filename": p, "status": s, "previous_filename": was, "additions": int(p[-1] in "gs" and p[0] in "ia"),
             "deletions": 0, "patch": "@@ -0,0 +1 @@\n+x" if p in ("icon.svg", "a.rs") else None}) for p, s, was in ROWS)
-    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD, "baseRefOid": BASE,
+    return json.dumps({"data": {"repository": {"pullRequest": {"id": "PR_1", "headRefOid": HEAD, "baseRefOid": BASE, "updatedAt": "t",
         "files": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": []}}}}})
 def fake_bytes(argv, timeout=None):
     downloads.append(argv[-1])
@@ -652,6 +709,23 @@ fetch = async (url, opts) => {
   FETCHED_AT -= 61;
   await refreshPRFiles(pr);
   console.log("back", shows("gh is down"), FILES_UI.fold.has("docs/a.md"));
+  // A push while the tab shows: the old diff goes at once, and stays gone when the read fails.
+  filesDown = true;
+  const pushed = refreshPRFiles({ ...pr, head_sha: "h2" });
+  const gone = !shows("src/x.rs") && !shows('data-pvr="open"');
+  await pushed;
+  console.log("moved", gone, PR_FILES.files, shows("gh is down"));
+  filesDown = false;
+  const retarget = refreshPRFiles({ ...pr, head_sha: "h1", base_sha: "b2" });
+  await retarget;
+  await refreshPRFiles(pr, true);
+  console.log("again", shows("src/x.rs"));
+  // The files are asked for before the details are, then the details name the head.
+  PR_FILES = null;
+  urls.length = 0;
+  const early2 = refreshPRFiles(null);
+  await Promise.all([early2, refreshPRFiles(pr)]);
+  console.log("one read", urls.filter(u => u.startsWith("/api/pr-files")).length);
   // Ticked and unticked again before GitHub answered the first.
   const taken = { ok: true, status: 200, body: { ok: true } };
   const down = { ok: false, status: 502, body: { error: "gh is down" } };
@@ -827,7 +901,10 @@ JS
 	expect "settled true" "a read that starts after the tick settled shows GitHub's state"
 	expect "cleared false false" "a file whose tick GitHub cleared opens again"
 	expect "down true true h1" "a read that fails keeps the diff already on screen and says why"
-	expect "back false false" "the next good read drops the error and keeps a viewed file the reader unfolded open"
+	expect "moved true null true" "a push takes the old diff and its controls away, also when the new files cannot be read"
+expect "one read 1" "details that arrive during the first read do not start another"
+expect "again true" "and the files show again once they are read"
+expect "back false false" "the next good read drops the error and keeps a viewed file the reader unfolded open"
 	expect "twice 1,2,false 1,2,false 1,2,true" "two quick ticks of a file are posted one by one, and a refusal goes back to what GitHub last accepted"
 	expect "kept true" "the files are not read again while the head stays"
 	expect "unpushed true true true" "a poll adds the unpushed commit's notice without redrawing the diffs"
