@@ -187,6 +187,7 @@ with patch.object(pause.backends, "current") as engine:
         assert pause.process_tree() is None
         ps.return_value.stdout += "30 1 T Mon Dec 21 13:00:00 2026\n"
         assert list(pause.process_tree()) == [30]
+        assert ps.call_args.kwargs["env"]["TZ"] == "UTC0"
     with patch.object(pause.subprocess, "run", side_effect=OSError):
         pending = []
         recovery.terminals(pending,resume=True)

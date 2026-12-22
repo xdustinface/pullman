@@ -361,7 +361,8 @@ def process_tree() -> dict[int, dict] | None:
             text=True,
             capture_output=True,
             timeout=5,
-            env={**os.environ, "LC_ALL": "C"},
+            # The start times are compared after a restart, which can be in another time zone.
+            env={**os.environ, "LC_ALL": "C", "TZ": "UTC0"},
         )
     except (OSError, subprocess.SubprocessError):
         return None
