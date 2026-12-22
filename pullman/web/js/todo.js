@@ -522,6 +522,9 @@ function composeReset() {
 /* The new prompt being written on each repo's page, with its picks, kept in this browser so it
    outlives a reload. */
 const COMPOSE_DRAFT_KEY = "board.composedrafts";
+// The prompt this tab last stored or restored. Box text equal to it is not newer than the
+// stored draft, which another tab may have replaced.
+let COMPOSE_SYNCED = null;
 
 function composeDraft() {
   return (STATE && storedIn(COMPOSE_DRAFT_KEY)[repoKey("new")]) || null;
@@ -540,7 +543,10 @@ function storeComposeDraft(draft) {
   const drafts = storedIn(COMPOSE_DRAFT_KEY);
   delete drafts[repoKey("new")];
   if (draft.text.trim()) drafts[repoKey("new")] = draft;
-  try { localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts)); } catch (e) { /* forgotten on reload */ }
+  try {
+    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts));
+    COMPOSE_SYNCED = draft.text;
+  } catch (e) { /* forgotten on reload */ }
 }
 
 /* The new prompt not sent yet, or "". After a reload only the draft has it. */
@@ -548,11 +554,15 @@ function unsentPrompt() {
   return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text;
 }
 
-/* Fills the sheet just opened with the draft and its picks, unless the box holds another
-   prompt, which then becomes the draft. */
+/* Fills the sheet just opened with the draft and its picks, unless the box holds a prompt
+   that was never stored, which then becomes the draft. */
 function restoreCompose() {
   const draft = composeDraft(), text = el("todo-prompt").value;
-  if (draft && (!text || text === draft.text)) { fillCompose(draft); return; }
+  if (draft && (!text || text === draft.text || text === COMPOSE_SYNCED)) {
+    COMPOSE_SYNCED = draft.text;
+    fillCompose(draft);
+    return;
+  }
   renderCompose();
   keepComposeDraft();
 }
@@ -896,8 +906,10 @@ el("todo-prompt").addEventListener("input", () => {
   renderComposeSkills();
   // A file can land after the sheet was closed, when only the draft still has the prompt's picks.
   const shut = el("compose").hidden && !TODO_EDITING && composeDraft();
-  if (shut) storeComposeDraft({ ...shut, text: el("todo-prompt").value });
-  else keepComposeDraft();
+  if (!shut) keepComposeDraft();
+  else if (shut.text === COMPOSE_SYNCED) storeComposeDraft({ ...shut, text: el("todo-prompt").value });
+  // Another tab's draft replaced this prompt, so the next open must not store it again.
+  else if (COMPOSE_SYNCED !== null) COMPOSE_SYNCED = el("todo-prompt").value;
 });
 el("compose").addEventListener("change", keepComposeDraft);
 el("todo-model").addEventListener("change", () => {
