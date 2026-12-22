@@ -1429,20 +1429,17 @@ def _default_efforts(ask: Callable[[dict], dict], info: dict) -> dict[str, str]:
     The model decides that level together with the user's settings, so neither tells it alone.
     """
     found: dict[str, str] = {}
-    with contextlib.suppress(AgentError):
-        for model in info.get("models") or ():
-            if not isinstance(model, dict) or not efforts.levels(
-                model.get("supportedEffortLevels")
-            ):
-                continue
-            try:
-                ask({"subtype": "set_model", "model": model.get("value")})
-                applied = ask({"subtype": "get_settings"}).get("applied")
-            except _RefusedError:
-                continue
-            level = applied.get("effort") if isinstance(applied, dict) else None
-            for name in _model_names(model) if efforts.levels([level]) else ():
-                found.setdefault(name, level)
+    for model in info.get("models") or ():
+        if not isinstance(model, dict) or not efforts.levels(model.get("supportedEffortLevels")):
+            continue
+        try:
+            ask({"subtype": "set_model", "model": model.get("value")})
+            applied = ask({"subtype": "get_settings"}).get("applied")
+        except _RefusedError:
+            continue
+        level = applied.get("effort") if isinstance(applied, dict) else None
+        for name in _model_names(model) if efforts.levels([level]) else ():
+            found.setdefault(name, level)
     return found
 
 
