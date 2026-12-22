@@ -227,7 +227,14 @@ class Controller:
                     pending.append(f"{name} finishing turn")
                 continue
             pending.append(name)
-            if not turn or end or (name, turn) in self.stopping:
+            if not turn or end:
+                # Its logged start lets the next tick interrupt it and a resume continue it.
+                try:
+                    drivers.adopt_turn(name)
+                except AgentError as exc:
+                    pending.append(f"{name}: {exc}")
+                continue
+            if (name, turn) in self.stopping:
                 continue
             turns[name] = turn
             self.save()

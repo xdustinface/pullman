@@ -166,6 +166,18 @@ with patch.object(pause.backends, "current") as engine:
     unadopted.tick()
     unadopted.tick()
     assert late.calls == ["interrupt"] and unadopted.stopping == {("agent","a")}
+    # A running turn the log lacks is looked up, then interrupted and continued like any other.
+    lost = Agent()
+    lost.turn, lost.end = "before", "completed"
+    unlogged = make("unlogged",{"agent":lost})
+    def adopt_turn(name):
+        lost.turn, lost.end = "a", ""
+    unlogged.server.drivers.adopt_turn.side_effect = adopt_turn
+    unlogged.set("repo",True)
+    unlogged.tick()
+    assert not lost.calls and unlogged.report()["phase"] == "pausing"
+    unlogged.tick()
+    assert lost.calls == ["interrupt"] and unlogged.saved["turns"] == {"agent":"a"}
     # A turn that starts and fails after its countdown was saved leaves the queue alone.
     from pullman.actions import work
     work.sessions.adopt("rocket")
@@ -489,6 +501,10 @@ try:
     call("term/input",{},409)
     with patch.dict(server.BoardHandler.POST_ROUTES, {"/api/restart":stream}):
         assert call("restart",{}) == {"active":0}
+    # Neither starts work, and the terminal stays readable.
+    for route in ("term/resize","clipboard"):
+        with patch.dict(server.BoardHandler.POST_ROUTES, {"/api/"+route:stream}):
+            assert call(route,{}) == {"active":0}
     assert call("state")["project"]["name"] == "test"
     held = call("state")
     assert held["pause"]["phase"] == "paused"
@@ -548,10 +564,6 @@ try:
         cold = call("workflow")
     assert cold["work_folded"] == {"card1":["3"]}, cold
     assert cold["work_attention"].keys() == {"card1"}, cold
-    # Neither starts work, and the terminal stays readable.
-    for route in ("term/resize","clipboard"):
-        with patch.dict(server.BoardHandler.POST_ROUTES, {"/api/"+route:stream}):
-            assert call(route,{}) == {"active":0}
     assert cold["work_choosing"] == {"card1":ask}, cold
     assert cold["work_lost"] == {"card2":"gone"}, cold
     assert json.loads(lost_path().read_text()).keys() == {lost,name}

@@ -29,6 +29,7 @@ from pathlib import Path
 
 from . import agents, efforts
 from .agent_driver import (
+    BUSY_STATES,
     DECISIONS,
     LIMIT_WINDOWS,
     AgentError,
@@ -606,7 +607,7 @@ class CodexDriver(Emitter):
         self._picked = bool(held.get("model_picked")) and held.get("model") == self.model
         self._effort_picked = bool(held.get("effort_picked")) and held.get("effort") == self.effort
         # A running turn is adopted again from the thread, by `_backfill`, by `turn/started`, by
-        # the first live item of the turn or by `interrupt`.
+        # the first live item of the turn or by `adopt_turn`.
         self.turn = None
         self._running = self._recorded(held)
         self._left_open = self._open_steps() if conversation else {}
@@ -683,13 +684,20 @@ class CodexDriver(Emitter):
     def unqueue(self, item: str) -> None:
         raise AgentError(f"Codex queues no message {item}")
 
-    def interrupt(self) -> None:
-        # A quiet turn is not adopted yet when the history could not be read on a reattach.
-        if self.turn is None and self._main_state == "working":
+    def adopt_turn(self) -> None:
+        """Finds the running turn when a reattach could not read the history, and logs its start.
+
+        Until then nothing names a turn that is quiet or waits for the user's answer.
+        """
+        if self.turn is None and self._main_state in BUSY_STATES:
             latest = self._latest_turn(self._thread(), items="notLoaded") or {}
             # The turn can end while the answer is on its way.
             if latest.get("status") == "inProgress" and latest["id"] not in self._ended:
+                self._begin(latest["id"], latest.get("startedAt"))
                 self.turn = latest["id"]
+
+    def interrupt(self) -> None:
+        self.adopt_turn()
         if self.turn:
             self._request("turn/interrupt", {"threadId": self._thread(), "turnId": self.turn})
 
@@ -1433,7 +1441,7 @@ class CodexDriver(Emitter):
         `_backfill` misses the running turn when Codex cannot list the history.
         """
         self._begin(turn)
-        if self.turn is None and self._main_state == "working" and turn not in self._ended:
+        if self.turn is None and self._main_state in BUSY_STATES and turn not in self._ended:
             self.turn = turn
 
     def _begin_missed(self, turn: dict, before: str | None) -> str | None:

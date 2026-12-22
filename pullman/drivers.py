@@ -540,6 +540,12 @@ class Drivers:
             items = f.task_items | {f.workflow_items[key] for key in f.runs}
             return f.turn, f.end, items
 
+    def adopt_turn(self, session: str) -> None:
+        """Logs the start of the running turn of a Codex session when its log lacks it."""
+        driver = self.running(session)
+        if isinstance(driver, CodexDriver):
+            driver.adopt_turn()
+
     def interrupt_children(self, session: str, pending: set) -> bool:
         """Interrupts the running subagents of a Codex session. Returns whether any still runs."""
         driver = self.running(session)

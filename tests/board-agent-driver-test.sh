@@ -598,7 +598,7 @@ for session, early, want in (
     driver.stop()
 print("ok")'
 
-probe "a turn still running after its history could not be read is interrupted, with or without a live item of it" '
+probe "a turn still running after its history could not be read is interrupted: heard live, quiet, or waiting for an answer" '
 lines = (SCRIPTS / "resume.ndjson").read_text().splitlines()
 listed = next(i for i, line in enumerate(lines) if '"'"'"method":"thread/turns/list"'"'"' in line)
 limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in line)
@@ -611,13 +611,22 @@ late["msg"]["params"]["turnId"] = T1
 stop = [{"dir": "out", "msg": {"id": 9, "method": "turn/interrupt"}}, {"dir": "in", "msg": {"id": 9, "result": {}}}]
 # With no live item, the interrupt reads the running turn from the thread.
 latest = [{"dir": "out", "msg": {"id": 8, "method": "thread/turns/list"}},
-          {"dir": "in", "msg": {"id": 8, "result": {"data": [{"id": turn, "status": "inProgress"}]}}}]
+          {"dir": "in", "msg": {"id": 8, "result": {"data": [{"id": turn, "status": "inProgress", "startedAt": 5}]}}}]
+asks = {"dir": "in", "msg": {"method": "thread/status/changed", "params": {"threadId": TH, "status": {"type": "active", "activeFlags": ["waitingOnApproval"]}}}}
 script = home / "reattach-no-history.ndjson"
-for session, then in (("rocket-pr-100", (late, live, *stop)), ("rocket-pr-104", (*latest, *stop))):
+for session, logged, then in (
+    ("rocket-pr-100", True, (late, live, *stop)),
+    ("rocket-pr-104", True, (*latest, *stop)),
+    ("rocket-pr-105", False, (*latest, *stop)),
+    ("rocket-pr-106", False, (asks, *latest, *stop)),
+):
     script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2] + [json.dumps(m) for m in then]) + "\n")
     left_by_a_board(session)
-    seen = agent_driver.EventLog(agent_driver.log_path(session)).append(session, "turn.start", {"turn": turn})["seq"]
+    log = agent_driver.EventLog(agent_driver.log_path(session))
+    seen = log.append(session, *(("turn.start", {"turn": turn}) if logged else ("state", {"state": "idle"})))["seq"]
     driver = CodexDriver.reattach(session, **argvs(script))
+    if asks in then:
+        wait_for(driver, "the approval", lambda e: e["type"] == "state" and e["state"] == "waiting_approval" and e["seq"] > seen)
     if live in then:
         wait_for(driver, "the live item", lambda e: e["type"] == "message" and e["turn"] == turn and e["seq"] > seen)
     if not any("earlier history is missing" in e["text"] for e in of(driver, "notice", seen)):
@@ -625,6 +634,9 @@ for session, then in (("rocket-pr-100", (late, live, *stop)), ("rocket-pr-104", 
     driver.interrupt()
     if asked("turn/interrupt") != [{"threadId": TH, "turnId": turn}]:
         raise SystemExit(session + " interrupted " + repr(asked("turn/interrupt")))
+    begun = [(e["turn"], e["at"]) for e in of(driver, "turn.start", seen)]
+    if begun != ([] if logged else [(turn, 5)]):
+        raise SystemExit(session + " logged the starts " + repr(begun))
     driver.stop()
 print("ok")'
 
