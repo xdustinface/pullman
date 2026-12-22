@@ -70,6 +70,8 @@ WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 HEADER_LIMIT = 16384
 FRAME_LIMIT = 65536
 TASK_LIMIT = 256
+# How many events wait in memory for a slow listener.
+PUBLICATION_LIMIT = 1000
 TASK_PAGE = 64
 TASK_TITLE = 512
 # How long the daemon keeps a conversation nobody listens to. It holds the conversation's only
@@ -462,6 +464,15 @@ def _answer(method: str, params: dict, decision: str, answers: dict | None) -> d
     return {"decision": CODEX_DECISIONS[decision]}
 
 
+def check_model(model: str | None) -> None:
+    """Raises `AgentError` unless `model` is `codex` or `codex:<model>`, or None for the default."""
+    if model and (
+        agents.of_model(model) != agents.CODEX
+        or (model != agents.CODEX and agents.codex_model(model) is None)
+    ):
+        raise AgentError(f"{model!r} is not a Codex model")
+
+
 def check_mode(mode: dict) -> dict:
     """Returns `mode` without unset values, raising `AgentError` for a setting Codex lacks."""
     unknown = set(mode) - {"approval_policy", "sandbox"}
@@ -569,12 +580,16 @@ class CodexDriver(Emitter):
         # each turn, then only while a turn or a previously listed command is running.
         self._tasks_lock = threading.Lock()
         self._stop_lock = threading.Lock()
+        self._sending = threading.Lock()
         # The reader can log an exit while a list request waits for it. Never hold
         # the publication lock over that request.
         self._task_publication = threading.Lock()
         self._tasks_supported = True
         self._known_tasks: collections.OrderedDict[str, None] = collections.OrderedDict()
         self._publications: collections.deque[dict] = collections.deque()
+        self._delivering = False
+        # The last event queued before the listener fell behind. Later ones are read from the log.
+        self._unread: int | None = None
         self._tasks: list[dict] = []
         self._tasks_due = True
         self._next_task_poll = 0.0
@@ -623,16 +638,38 @@ class CodexDriver(Emitter):
             raise AgentError(f"not a Codex conversation id: {conversation!r}")
         if self.thread is not None and self._channel is not None:
             raise AgentError("A Codex conversation is already open")
+        if not Path(cwd).is_dir():
+            raise AgentError(f"{cwd} is not a directory")
+        check_model(model)
+        if effort:
+            check_level(effort)
+        if mode is not None:
+            mode = check_mode(mode)
+        kept = self.model, self.effort, self.mode, self._picked, self._effort_picked
+        try:
+            return self._open(cwd, thread_id if conversation else None, model, mode, effort)
+        except AgentError:
+            self.model, self.effort, self.mode, self._picked, self._effort_picked = kept
+            raise
+
+    def _open(
+        self,
+        cwd: Path,
+        conversation: str | None,
+        model: str | None,
+        mode: dict | None,
+        effort: str | None,
+    ) -> str:
+        """Opens the thread `conversation`, or a new one, with settings `open` has checked."""
         # Read before anything here writes the meta again.
-        held = self._held(agents.CODEX_PREFIX + thread_id) if conversation else {}
+        held = self._held(agents.CODEX_PREFIX + conversation) if conversation else {}
         if model is not None:
-            self.set_model(model)
+            self.model = model or None
         if effort:
             # A thread's own level must not stop it from opening once its model left the catalog.
-            check_level(effort)
             self.effort = effort
         if mode is not None:
-            self.set_mode(mode)
+            self.mode = mode
         self._connect(Path(cwd))
         self._main_state = "starting"
         if effort == "":
@@ -665,16 +702,7 @@ class CodexDriver(Emitter):
             self._restore_pending()
         elif self.log.seq:
             # A new conversation inherits no commands, even after an unclean exit.
-            last = next(
-                (
-                    e
-                    for e in reversed(self.log.read())
-                    if e["type"] == "tasks" or e.get("state") == "exited"
-                ),
-                {},
-            )
-            if last.get("tasks"):
-                self._emit("tasks", tasks=[])
+            self._emit("tasks", tasks=[], reset=True)
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         if self.folder:
             # Codex keeps these roots across mode changes, and a read-only sandbox ignores them.
@@ -685,8 +713,8 @@ class CodexDriver(Emitter):
         self.cwd = Path(cwd)
         try:
             if conversation:
-                self.thread = thread_id
-                params.update(threadId=thread_id, excludeTurns=True)
+                self.thread = conversation
+                params.update(threadId=conversation, excludeTurns=True)
                 result = self._request("thread/resume", params)
             else:
                 if self.instructions:
@@ -715,6 +743,17 @@ class CodexDriver(Emitter):
         return agents.CODEX_PREFIX + self.thread
 
     def send(self, text: str, skill: str | None = None) -> dict:
+        """Starts a turn. Refused while one runs or starts, since Codex would add to that one."""
+        if not self._sending.acquire(blocking=False):
+            raise AgentError("Codex is already starting a turn")
+        try:
+            if self.turn:
+                raise AgentError("Codex is already working on a turn")
+            return self._start_turn(text, skill)
+        finally:
+            self._sending.release()
+
+    def _start_turn(self, text: str, skill: str | None) -> dict:
         if skill:
             text = f"/{skill} {text}".rstrip()
         model, effort = self.model, self.effort
@@ -890,7 +929,11 @@ class CodexDriver(Emitter):
     def _stop_commands(self, wanted: set[str], deadline: float) -> None:
         channel = self._channel
         thread = self._thread()
-        commands = self._background_terminals(deadline)
+        try:
+            commands = self._background_terminals(deadline)
+        except AgentError as exc:
+            self._unlisted(channel, exc)
+            raise
         live = {c["itemId"]: c for c in commands}
         if wanted - live.keys() - self._known_tasks.keys():
             raise AgentError("That background command is not from this Codex thread")
@@ -939,11 +982,7 @@ class CodexDriver(Emitter):
 
     def set_model(self, model: str | None) -> None:
         """Takes the board's model value, `codex` or `codex:<model>`, for the next turn."""
-        if model and (
-            agents.of_model(model) != agents.CODEX
-            or (model != agents.CODEX and agents.codex_model(model) is None)
-        ):
-            raise AgentError(f"{model!r} is not a Codex model")
+        check_model(model)
         self.model = model or None
         with self._meta_lock:
             self._picked = True
@@ -1128,13 +1167,8 @@ class CodexDriver(Emitter):
         def refresh() -> None:
             try:
                 self._list_tasks(channel, self._background_terminals())
-            except _MethodMissing:
-                # An older server cannot verify a list restored from the log.
-                if self._publish_tasks(channel, []):
-                    self._tasks_supported = False
-            except AgentError:
-                self._retry_tasks()
-                self._publish_tasks(channel, [{**task, "stale": True} for task in self._tasks])
+            except AgentError as exc:
+                self._unlisted(channel, exc)
             finally:
                 self._tasks_lock.release()
 
@@ -1143,6 +1177,15 @@ class CodexDriver(Emitter):
         except RuntimeError:
             self._retry_tasks()
             self._tasks_lock.release()
+
+    def _unlisted(self, channel, exc: AgentError) -> None:
+        """Marks the last list as stale after a failed read, or drops it when none can work."""
+        if not isinstance(exc, _MethodMissing):
+            self._retry_tasks()
+            self._publish_tasks(channel, [{**task, "stale": True} for task in self._tasks])
+        elif self._publish_tasks(channel, []):
+            # An older server cannot verify a list restored from the log.
+            self._tasks_supported = False
 
     def _retry_tasks(self) -> None:
         self._tasks_due = True
@@ -1175,29 +1218,59 @@ class CodexDriver(Emitter):
             if tasks == self._tasks:
                 return True
             try:
-                notify = self._publish("tasks", tasks=tasks)
+                self._publish("tasks", tasks=tasks)
             except OSError:
                 # A successful Stop stays successful. Retry the snapshot later.
                 self._retry_tasks()
                 return False
             self._tasks = tasks
-        if notify:
-            self._notify_publications()
+        self._deliver()
         return True
 
-    def _publish(self, kind: str, **fields) -> bool:
-        """Append under the publication lock. The first writer delivers in log order."""
-        self._publications.append(self.log.append(self.session, kind, fields))
-        return len(self._publications) == 1
+    def _emit(self, kind: str, /, **fields) -> dict:
+        with self._task_publication:
+            event = self._publish(kind, **fields)
+        self._deliver()
+        return event
 
-    def _notify_publications(self) -> None:
-        # A listener may close the session and enqueue an exit itself.
+    def _publish(self, kind: str, /, **fields) -> dict:
+        """Logs an event and queues it for the listener. The caller holds the publication lock
+        and calls `_deliver` after letting go of it."""
+        event = self.log.append(self.session, kind, fields)
+        if self._unread is None and len(self._publications) < PUBLICATION_LIMIT:
+            self._publications.append(event)
+        elif self._unread is None:
+            # The log holds the rest, so a slow listener costs no memory.
+            self._unread = event["seq"] - 1
+        return event
+
+    def _deliver(self) -> None:
+        """Hands the queued events to the listener in log order, on one thread at a time.
+
+        A listener that logs an event itself, such as by closing the session, hears it next.
+        """
+        with self._task_publication:
+            if self._delivering:
+                return
+            self._delivering = True
         while True:
-            self._notify(self._publications[0])
             with self._task_publication:
-                self._publications.popleft()
+                if not self._publications and self._unread is not None:
+                    self._read_missed(self._unread)
                 if not self._publications:
+                    self._delivering = False
                     return
+                event = self._publications.popleft()
+            self._notify(event)
+
+    def _read_missed(self, after: int) -> None:
+        """Queues the next events the log holds after `after`, up to the limit."""
+        self._unread = None
+        with contextlib.suppress(OSError):
+            missed = self.log.read(after)
+            self._publications.extend(missed[:PUBLICATION_LIMIT])
+            if len(missed) > PUBLICATION_LIMIT:
+                self._unread = self._publications[-1]["seq"]
 
     def history(self, after: int = 0) -> list[dict]:
         return self.log.read(after)
@@ -1452,7 +1525,7 @@ class CodexDriver(Emitter):
         self._fail_waiting(reason)
         self._drop_pending()
         if self.transport == "stdio" and turn:
-            self._emit("turn.end", turn=turn, status="failed", error=reason)
+            self._emit("turn.end", turn=turn, status="failed", error=reason, lost=True)
         # Before a conversation opens, the failed request reports the exit itself.
         if self.thread is not None:
             self._emit("notice", level="error", text=self._exit_notice(reason))
@@ -1662,9 +1735,8 @@ class CodexDriver(Emitter):
             if self._state == state:
                 return
             self._state = state
-            notify = self._publish("state", state=state)
-        if notify:
-            self._notify_publications()
+            self._publish("state", state=state)
+        self._deliver()
 
     def _adopt(self, turn: str | None, item: dict) -> list[str]:
         """Follows the subagent threads `item` starts, under its call. Returns the new ones."""
@@ -1812,9 +1884,13 @@ class CodexDriver(Emitter):
             return self._begun
 
     def _logged(self) -> tuple[set, set]:
-        """Returns the ids of the turns the log saw end and of the items it holds finished."""
+        """Returns the ids of the turns the log saw end and of the items it holds finished.
+
+        A turn that only ended here because the connection broke is left out, since Codex may
+        have finished it.
+        """
         events = self.log.read()
-        ended = {e.get("turn") for e in events if e.get("type") == "turn.end"}
+        ended = {e.get("turn") for e in events if e.get("type") == "turn.end" and not e.get("lost")}
         logged = {e.get("item") for e in events if e.get("type") in ("message", "tool.end")}
         return ended, logged
 
@@ -1837,6 +1913,8 @@ class CodexDriver(Emitter):
         left: dict[str, None] = {}
         for event in self.log.read():
             if event.get("type") == "tasks":
+                if event.get("reset"):
+                    self._known_tasks.clear()
                 self._tasks = event["tasks"]
                 self._remember_tasks(t["item"] for t in self._tasks if t.get("item"))
             elif event.get("type") == "approval.request":
@@ -1895,6 +1973,7 @@ class CodexDriver(Emitter):
             self._emit("notice", level="warning", text=f"The earlier history is missing: {exc}")
         # The reader logs in order, so what Codex sent live before the last page is in the log now.
         ended, logged = self._logged()
+        lost = {e.get("turn") for e in self.log.read() if e.get("type") == "turn.end"} - ended
         shown = self._shown()
         # An agent call whose end is logged is never ended again.
         self._agents_ended |= logged
@@ -1944,7 +2023,10 @@ class CodexDriver(Emitter):
                         self._emit("tool.start", **ids, **tool, backfill=True)
                 if finished:
                     self._log_steps(child, finished)
-            if turn.get("status") in TURN_ENDS and turn.get("id") not in ended:
+            # Only a completed turn corrects one the log ended with its broken connection, since
+            # Codex reports any other as interrupted, without the reason.
+            corrects = turn.get("id") not in lost or turn.get("status") == "completed"
+            if turn.get("status") in TURN_ENDS and turn.get("id") not in ended and corrects:
                 fields = {"turn": turn.get("id"), "status": TURN_ENDS[turn["status"]]}
                 if turn.get("completedAt") is not None:
                     fields["at"] = turn["completedAt"]
