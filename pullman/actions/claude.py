@@ -287,11 +287,11 @@ def _chosen_effort(effort: object, model: str | None, resumed: bool = False) -> 
     """
     if effort == efforts.OWN:
         return None
-    level = _set_effort(effort, model)
+    level = _requested_effort(effort, model)
     return level if level or resumed else efforts.defaults().get(model or "")
 
 
-def _set_effort(effort: object, model: str | None) -> str | None:
+def _requested_effort(effort: object, model: str | None) -> str | None:
     """Returns the level the card or else the board sets for a session on `model`, or None.
 
     Only a level the model takes is used, since the value reaches a shell and neither Claude nor
@@ -319,7 +319,7 @@ def _codex_picks(model: object, effort: object, resumed: bool) -> tuple[str | No
         return None, None
     if effort is None:
         return chosen, None
-    return chosen, _set_effort(effort, chosen or agents.CODEX) or ""
+    return chosen, _requested_effort(effort, chosen or agents.CODEX) or ""
 
 
 def session_agent(pr: str, kind: str) -> str:
