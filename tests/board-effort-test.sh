@@ -164,6 +164,14 @@ with contextlib.redirect_stderr(io.StringIO()) as said:
 same(said.getvalue().count("default effort levels are unknown"), 1, "no default levels said " + said.getvalue())
 own = {"opus": "low"}
 same([claude_levels.refresh(), efforts.defaults()["opus"], len(asked)], [True, "low", 10], "asked again for the default levels")
+held = json.loads(answered.read_text())
+answered.write_text(json.dumps({**held, "asked": held["asked"] - efforts.ASK_AGAIN_SECONDS}))
+own = None
+with contextlib.redirect_stderr(io.StringIO()):
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, "low", 11], "the default levels kept from the same Claude")
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, "low", 12], "still asked for the default levels")
+    os.utime(installed, (4, 4))
+    same([claude_levels.refresh(), efforts.defaults().get("opus"), len(asked)], [False, None, 13], "no default levels from another Claude")
 print("ok")'
 
 section "a launch"

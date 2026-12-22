@@ -86,7 +86,7 @@ def claude_source() -> list | None:
     """Returns which installed Claude the kept levels came from, as `remember_claude` was told.
 
     None when Claude's last answer is older than `ASK_AGAIN_SECONDS`, when there is none, or when
-    it was kept without the default levels.
+    it came without the default levels.
     """
     held = _claude()
     fresh = "defaults" in held and time.time() - held.get("asked", 0) < ASK_AGAIN_SECONDS
@@ -99,9 +99,15 @@ def remember_claude(
     """Keeps what the Claude `source` answered, and when, until a later answer replaces it.
 
     `efforts` holds the levels of each model and `defaults` the one it runs at by itself. Without
-    `defaults` the answer is incomplete, and `claude_source` returns None for it.
+    `defaults` the answer is incomplete, and `claude_source` returns None for it. The default
+    levels kept from the same `source` then stay.
     """
     held: dict[str, object] = {"source": source, "asked": time.time(), "efforts": efforts}
+    if defaults is None:
+        # Too old from the start, so the default levels are asked for again.
+        held["asked"] = 0
+        last = _claude()
+        defaults = last.get("defaults") if last.get("source") == source else None
     if defaults is not None:
         held["defaults"] = defaults
     write_json(todos.state_dir() / CLAUDE_FILE, held)
