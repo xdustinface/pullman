@@ -1304,12 +1304,20 @@ rules on: a missing or weak test is \`suggestion\`, because the table puts test 
 is duplicated code or a code-quality point. \`critical\` needs one of the consequences the table names
 for it. Omit \`severity\` only when you agree with the reviewer's grade.`
 
-// Returns the finding numbers that verdicts refute and none upholds. Verdicts that disagree about a
-// finding keep it, because dropping a real defect costs more than a needless fix.
-const refutedIn = (verdicts) => {
-  const upheld = new Set(verdicts.filter((v) => v && !v.refuted).map((v) => v.index))
-  return new Set(verdicts.filter((v) => v && v.refuted && !upheld.has(v.index)).map((v) => v.index))
-}
+const GRADES = FINDINGS.properties.findings.items.properties.severity.enum
+
+// Returns at most one verdict per finding. Of several, the upholding one with the highest grade
+// wins, because dropping a real defect costs more than a needless fix. A verdict without a grade
+// counts as the reviewer's.
+const settle = (items, verdicts) =>
+  items.flatMap((f, i) => {
+    const said = verdicts.filter((v) => v && v.index === i + 1)
+    const upheld = said.filter((v) => !v.refuted)
+    const rank = (v) => GRADES.indexOf(GRADES.includes(v.severity) ? v.severity : f.severity)
+    return (upheld.length ? upheld.sort((a, b) => rank(a) - rank(b)) : said).slice(0, 1)
+  })
+
+const refutedIn = (verdicts) => new Set(verdicts.filter((v) => v.refuted).map((v) => v.index))
 
 // Carries each verdict's re-grade onto the finding it numbers, in place, and returns how many moved.
 // A verdict naming no grade, or one outside the enum, keeps the reviewer's. The caller re-applies
@@ -1317,9 +1325,9 @@ const refutedIn = (verdicts) => {
 const regrade = (items, verdicts) => {
   let moved = 0
   items.forEach((f, i) => {
-    const v = verdicts.find((x) => x && x.index === i + 1)
+    const v = verdicts.find((x) => x.index === i + 1)
     const to = v && v.severity
-    if (to && to !== f.severity && FINDINGS.properties.findings.items.properties.severity.enum.includes(to)) {
+    if (to && to !== f.severity && GRADES.includes(to)) {
       f.severity = to
       moved++
     }
@@ -1902,7 +1910,7 @@ const refute = (items, model, area) => {
     schema: VERDICTS,
     model,
   }).then((res) => {
-    const verdicts = (res && res.verdicts) || []
+    const verdicts = settle(items, (res && res.verdicts) || [])
     const killed = refutedIn(verdicts)
     regrade(items, verdicts)
     return items.filter((f, i) => !killed.has(i + 1) && isBlocker(f))
@@ -2016,7 +2024,7 @@ const runJudged = async () => {
   // A dead or partial judge keeps everything, and groups nothing. Losing a real defect because the
   // judge failed to answer is the one outcome this stage must never produce, and an ungrouped
   // duplicate only costs a redundant fix.
-  const verdicts = (res && res.verdicts) || []
+  const verdicts = settle(items, (res && res.verdicts) || [])
   const killed = refutedIn(verdicts)
 
   // Fold each duplicate into the finding it names, so the fixer gets one work item per defect
@@ -2026,7 +2034,7 @@ const runJudged = async () => {
     const steps = new Set()
     let node = i
     for (;;) {
-      const v = verdicts.find((x) => x && x.index === node)
+      const v = verdicts.find((x) => x.index === node)
       const to = v && v.duplicateOf
       if (!to || to >= node || to < 1 || steps.has(to)) return node
       steps.add(to)
@@ -2427,7 +2435,13 @@ while (cycle < budget) {
         history.push('cycle ' + cycle + ': the agent judging the review items died')
         break
       }
-      const byKey = new Map((judged.items || []).map((j) => [j.key, j]))
+      // A key judged twice keeps the answer that loses least: a question, then a fix.
+      const calls = ['ask', 'fix', 'reject']
+      const byKey = new Map()
+      for (const j of judged.items || []) {
+        const held = byKey.get(j.key)
+        if (!held || calls.indexOf(j.verdict) < calls.indexOf(held.verdict)) byKey.set(j.key, j)
+      }
       for (const it of items) {
         const title = botTitle(it)
         const j = byKey.get(it.key)

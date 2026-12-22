@@ -332,6 +332,10 @@ for (const [name, args, by] of [
   check(name + ': refuted, then upheld', await fixes(said(true, false)))
   check(name + ': upheld, then refuted', await fixes(said(false, true)))
   check(name + ': refuted twice is still dropped', !(await fixes(said(true, true))))
+  const lower = { index: 1, refuted: true, reason: 'r', severity: 'suggestion' }
+  check(name + ': refuted with a lower grade, then upheld', await fixes([lower, ...said(false)]))
+  check(name + ': upheld, then refuted with a lower grade', await fixes([...said(false), lower]))
+  check(name + ': upheld with a lower grade, then with none', await fixes([{ ...lower, refuted: false }, ...said(false)]))
 }
 
 console.log('\n7. An identical gate failure twice still stops as not-converging')
@@ -1780,6 +1784,26 @@ console.log('\n74. A bot run fixes and replies to bot items, and asks before tou
   const q = result.needsInput.find((n) => n.finding === 'zoco review 99')
   check('the maintainer review became a question keyed on its id', !!q, JSON.stringify(result.needsInput))
   check('with fix, answer and leave options', q && q.options.map((o) => o.label).join('|') === 'Fix it|Answer in the thread|Leave it')
+}
+
+for (const order of [['fix', 'reject'], ['reject', 'fix'], ['ask', 'fix'], ['fix', 'ask']]) {
+  const { result, labels } = await run({
+    args: BOT_ARGS,
+    answer: botAnswer(
+      [
+        { state: 'changes', head: 'abc', draft: false, items: [THREAD_BOT] },
+        { state: 'approved', head: 'abd', draft: false, items: [] },
+      ],
+      {
+        'bot:judge:': { items: order.map((verdict) => ({ key: 'thread:T1', verdict, summary: 's', rationale: 'r', reply: 'no' })) },
+        'fix:review:': fixed({ addressed: ['manki-review thread T1'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+        'gate:': GREEN,
+      }
+    ),
+  })
+  const said = 'one key judged ' + order.join(', then ')
+  if (order.includes('ask')) check(said + ' asks', result.stop === 'needs-input' && !labels.includes('fix:review:1'), result.stop + ' ' + labels)
+  else check(said + ' is fixed', labels.includes('fix:review:1'), labels.join())
 }
 
 console.log('\n75. An answered maintainer question goes to the fixer, and its review left open is owed a reply, not a repeat')

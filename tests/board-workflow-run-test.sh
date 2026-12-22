@@ -106,6 +106,10 @@ same("the same id after the fold", ids(e)["Small"], ids(run(many, ("judge", None
 e = run(("scan:correctness:opus", found(finding("One"))), ("scan:security", found(finding("Two", file="b.rs"))),
         ("verify:correctness", ruled({})), ("verify:security", ruled({"refuted": True})), ("fix:review:1", None))
 same("each area its own judge", states(e), {"One": "fixing", "Two": "rejected"})
+lower = {"index": 1, "refuted": True, "severity": "suggestion"}
+for twice in ([lower, {"index": 1}], [{"index": 1}, lower], [{**lower, "refuted": False}, {"index": 1}]):
+    e = run(("scan:all:opus", found(finding("One"))), ("judge", ruled(*twice)), ("fix:review:1", None))
+    same("two verdicts on one finding", (states(e), e["findings"][0]["severity"]), ({"One": "fixing"}, "warning"))
 same("one cycle", {s["cycle"] for s in e["steps"]}, {1})
 print("ok")'
 
@@ -178,6 +182,10 @@ items = [{"key": "thread:1", "verdict": "fix", "summary": "Fix this", "rationale
          {"key": "thread:2", "verdict": "reject", "summary": "Wrong", "rationale": "Handled."}]
 e = run(("bot:wait:1", {"state": "waiting", "items": [{}, {}]}), ("bot:judge:1", {"items": items}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
 same("the items", states(e), {"Fix this": "fixing", "Wrong": "rejected"})
+for order in (("fix", "reject"), ("reject", "fix")):
+    twice = [{**items[0], "verdict": verdict} for verdict in order]
+    again = run(("bot:wait:1", {"state": "changes", "items": [{}]}), ("bot:judge:1", {"items": twice}), ("fix:review:1", None), args={"reviewBot": {"login": "bot"}})
+    same("one key judged twice", (states(again), results(again)[1][2]), ({"Fix this": "fixing"}, "1 confirmed"))
 same("the steps", (results(e)[:2], e["bot"]), ([(1, "Review", "2 to check"), (1, "Verify", "1 confirmed, 1 rejected")], True))
 nowhere = [{"key": "review:%d" % i, "verdict": "fix", "summary": "Do %d" % i, "rationale": "Right."} for i in (3, 4, 13)]
 e = run(("bot:wait:1", {"state": "changes", "items": [{"key": i["key"], "source": "bot"} for i in nowhere]}), ("bot:judge:1", {"items": nowhere}),

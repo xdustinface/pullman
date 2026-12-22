@@ -25,6 +25,8 @@ CONVERGE_BUDGET = 5
 # From the third cycle on, converge fixes only critical findings.
 FULL_BAR_CYCLES = 2
 
+GRADES = ("critical", "warning", "suggestion", "nitpick")
+
 # Converge's agents that size up a review rather than do it.
 HELPERS = ("triage", "classify")
 
@@ -60,6 +62,21 @@ def _strings(value) -> list[str]:
 
 def _number(value, default: int = 0) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else default
+
+
+def _settle(verdicts: list[dict], own: str) -> dict:
+    """Returns the one of a finding's `verdicts` that Converge acts on, or {} without any.
+
+    The upholding one with the highest grade wins. One without a grade counts as `own`, the
+    reviewer's.
+    """
+
+    def rank(verdict):
+        grade = verdict.get("severity")
+        return GRADES.index(grade if grade in GRADES else own)
+
+    upheld = [v for v in verdicts if not v.get("refuted")]
+    return min(upheld, key=rank) if upheld else next(iter(verdicts), {})
 
 
 def _cut(text, limit: int) -> str:
@@ -501,9 +518,10 @@ class Converge:
                 if judge["label"] == "judge"
                 or any(f"{label}:".startswith(f"scan:{area}:") for label in entry["from"])
             ]
-            verdicts = {_number(v.get("index")): v for v in _dicts(judge["answer"].get("verdicts"))}
+            verdicts = _dicts(judge["answer"].get("verdicts"))
             for index, entry in enumerate(items, 1):
-                verdict = verdicts.get(index, {})
+                said = [v for v in verdicts if _number(v.get("index")) == index]
+                verdict = _settle(said, entry["finding"].get("severity"))
                 root = _number(verdict.get("duplicateOf"))
                 if 0 < root < index:
                     entry["folded"] = True
@@ -511,7 +529,7 @@ class Converge:
                     continue
                 entry["refuted"] = bool(verdict.get("refuted"))
                 entry["finding"]["ruled"] = verdict.get("reason")
-                if verdict.get("severity"):
+                if verdict.get("severity") in GRADES:
                     entry["finding"]["severity"] = verdict["severity"]
 
     def _bot(self, cycle: int, agents: list[dict]) -> None:
@@ -532,9 +550,20 @@ class Converge:
             else {}
         )
         states = {"fix": "open", "reject": "rejected", "ask": "ask"}
-        kept, tally = [], dict.fromkeys(states, 0)
+        # Converge keeps one answer per key: a question over a fix, and a fix over a rejection.
+        calls = ("ask", "fix", "reject")
+        items: dict = {}
         for item in _dicts(judge["answer"].get("items")):
-            verdict = item.get("verdict") if item.get("verdict") in states else "fix"
+            item = {
+                **item,
+                "verdict": item.get("verdict") if item.get("verdict") in states else "fix",
+            }
+            held = items.get(item.get("key"))
+            if held is None or calls.index(item["verdict"]) < calls.index(held["verdict"]):
+                items[item.get("key")] = item
+        kept, tally = [], dict.fromkeys(states, 0)
+        for item in items.values():
+            verdict = item["verdict"]
             origin = raised.get(item.get("key"), {})
             # Converge leaves a maintainer's item to the person, whatever the judge said.
             if origin.get("source") == "maintainer":
