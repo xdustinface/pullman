@@ -60,7 +60,7 @@ for line in sys.stdin:
             },
         )
     elif method == "session/prompt":
-        value = answer(params["prompt"][0]["text"])
+        value = answer(params["prompt"][-1]["text"])
         send(
             method="session/update",
             params={

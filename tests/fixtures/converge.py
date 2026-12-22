@@ -339,7 +339,9 @@ def crashed():
     parent = Parent(agents.CODEX)
     host = converge.Host(parent, root, "41", None, None)
     host.path.parent.mkdir(exist_ok=True)
-    host.path.write_text(json.dumps({"conversation": "c1", "stop": "running", "args": {}}))
+    host.path.write_text(
+        json.dumps({"conversation": "c1", "stop": "running", "args": {"cwd": str(root)}})
+    )
     parent._emit(
         "workflow",
         turn="t",
