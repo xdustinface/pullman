@@ -29,8 +29,7 @@ class Agent:
         self.calls.append("continue")
 
 def make(name, agents):
-    root = state.default_dir(name)
-    state.private_dir(root)
+    state.adopt(state.default_dir(name))
     drivers = Mock()
     drivers.unjoined.return_value = []
     drivers.rejoining.return_value = False
@@ -39,7 +38,6 @@ def make(name, agents):
     drivers.running.side_effect = agents.get
     drivers.pause_facts.side_effect = lambda n: (agents[n].turn, agents[n].end, set())
     server = Mock()
-    server.board.cfg.state_dir = root
     server.board.cache.busy.return_value = False
     server.drivers = drivers
     server.autosend.suspend.return_value = set()
@@ -727,7 +725,6 @@ engine = backends.current()
 name = sessions.session_name(7)
 other = "other-pr-7"
 s = Mock()
-s.board.cfg.state_dir = root
 ctrl = pause.Controller(s)
 ctrl.saved = {"terminals":{}}
 

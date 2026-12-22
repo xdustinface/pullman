@@ -53,11 +53,7 @@ def card_request():
 class Controller:
     def __init__(self, server):
         self.server = server
-        cfg = server.board.cfg
-        # The command line can override the directory in the config.
-        self.root = (
-            todos.STATE_DIR or getattr(cfg, "state_dir", None) or state.default_dir(cfg.name)
-        )
+        self.root = todos.state_dir()
         self.local, self.master = switches(self.root)
         self.path = self.root / "pause.json"
         self.phase = (

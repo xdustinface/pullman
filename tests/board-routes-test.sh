@@ -14,7 +14,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import json, threading, types, urllib.error, urllib.request
-from pullman import features, server
+from pullman import features, server, state
 
 H = server.BoardHandler
 TABLES = ("GET_ROUTES", "POST_ROUTES", "RAW_POST_ROUTES")
@@ -60,6 +60,7 @@ forgot = []
 ALL_ON = {name: True for name in features.ROUTE_FEATURES.values()}
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="routes"), features=ALL_ON,
                               forget_snapshot=lambda: forgot.append(True))
+state.adopt(state.default_dir("routes"))
 httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{httpd.server_address[1]}"
