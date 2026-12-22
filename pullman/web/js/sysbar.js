@@ -816,7 +816,11 @@ function clearNavigation(stop) {
   // This page stays, so a view closed from here on must not come back on a reload.
   takeKeptView(true);
   el("switching").hidden = true;
-  if (stop) window.stop?.();
+  if (!stop) return;
+  // `stop` can also end this page's live streams, which a terminal would report as its session ending.
+  pauseSessionStream();
+  window.stop?.();
+  resumeSessionStream();
 }
 
 function cancelRepoSwitch(cancelMain = false) {

@@ -4953,6 +4953,35 @@ else
     fail "ways out of the browser's wait: $OUT"
 fi
 
+# Chromium's `stop` closes every open stream and reports the error before it returns.
+OUT=$(page_js - --search 'b/rocket/' 2>&1 <<'JS'
+const streams = [];
+EventSource = class {
+  static CLOSED = 2;
+  constructor(url) { this.url = url; this.readyState = 1; streams.push(this); }
+  addEventListener() {}
+  close() { this.readyState = 2; }
+};
+window.stop = () => streams.filter(s => s.readyState !== 2).forEach(s => { s.close(); s.onerror(); });
+HOST_BOARDS = [{ name: "fast", running: true }];
+TERM = { write: text => console.log("wrote", text.trim()), reset() {} };
+TERM_SESSION = "rocket-work-w";
+TERM_CURSOR = "e:7";
+(async () => {
+  attachTermStream(TERM_SESSION, el("pv-term"));
+  location = { hash: "", href: "" };
+  await openRepo("fast");
+  cancelRepoSwitch();
+  console.log(streams.length, TERM_STREAM === streams.at(-1), TERM_STREAM.readyState, TERM_STREAM.url.includes("from=e%3A7"));
+})();
+JS
+)
+if [ "$OUT" = '2 true 1 true' ]; then
+    pass "cancelling a browser's repo switch keeps an open terminal live, from where it was"
+else
+    fail "terminal after a cancelled switch: $OUT"
+fi
+
 # The current tab, clicked before, during and after a pick, on a page of each age.
 current_tab_calls() {
     {
