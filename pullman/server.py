@@ -80,7 +80,7 @@ from .actions.claude import (
     opening_mode,
     saved_conversation,
 )
-from .actions.common import ActionError, ActionResult, pr_number
+from .actions.common import ActionError, ActionResult, PermanentRefusal, pr_number
 from .actions.desktop import (
     attach_terminal,
     clipboard_files,
@@ -1593,7 +1593,7 @@ in <code>{path}</code>.</p></main>
 
         Each session resumes its conversation. A kind that fails to reopen is
         reported, not fatal. A listed merged card shows again even when no session reopens.
-        An unlisted one gets a new main session when none of its folders can be recreated.
+        An unlisted one gets a new main session when no retry can bring its conversations back.
         """
         number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
@@ -1630,7 +1630,7 @@ in <code>{path}</code>.</p></main>
                 opened.append(kind)
             except ActionError as err:
                 refused.append(f"{kind} ({err})")
-                permanent = permanent and isinstance(err, merged_worktrees.OutsideWorktrees)
+                permanent = permanent and isinstance(err, PermanentRefusal)
         # Either something reopens or the entry is kept, so the undo is never spent
         # on a card that stays gone.
         if not opened:

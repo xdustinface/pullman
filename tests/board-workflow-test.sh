@@ -1470,6 +1470,7 @@ def fake_session_action(root, payload, cwd=None, **_):
     if not (cwd and cwd.is_dir()):
         raise actions.common.ActionError('converge needs the branch' + chr(39) + 's worktree and this pull request has none')
     opened.append((payload['action'], cwd))
+real_session_action = server.session_action
 server.session_action = fake_session_action
 
 class Board:
@@ -1565,7 +1566,7 @@ workflow.set_claude_id('603', 'converge', cid3)
 workflow.remember_dismissed('603', 'old merge beside the repo', ['converge'], '')
 opened.clear()
 server.session_action = lambda root, payload, cwd=None, **_: opened.append((payload['action'], payload.get('new')))
-def removed(): return [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == '603']
+def removed(number='603'): return [e['pr'] for e in workflow.recently_dismissed() if e['pr'] == number]
 # Without an answer from GitHub a retry may still help, so the entry stays.
 answering = Board.github
 Board.github = types.SimpleNamespace(lookup=lambda n: None, view=lambda n: None)
@@ -1576,6 +1577,19 @@ except actions.common.ActionError as exc:
 Board.github = answering
 server.BoardHandler._restore_pr(handler, {'pr': '603'})
 print('unlisted sibling', opened, removed(), 'converge (Cannot reopen' in replies[-1]['message'], sibling.exists())
+
+# Claude deletes old transcripts, so a saved conversation can be gone for good.
+def reopening(root, payload, **options):
+    if payload['action'] == 'open':
+        return opened.append((payload['action'], payload.get('new')))
+    return real_session_action(root, payload, **options)
+server.session_action = reopening
+for kind in ('converge', 'review'):
+    workflow.set_claude_id('604', kind, 'deleted-' + kind)
+workflow.remember_dismissed('604', 'old merge without transcripts', ['converge', 'review'], '')
+opened.clear()
+server.BoardHandler._restore_pr(handler, {'pr': '604'})
+print('unlisted deleted', opened, removed('604'), replies[-1]['message'].count('there is no saved conversation to bring back'))
 
 # A folder that is already there is used as it is, never emptied.
 kept = pathlib.Path('$WORK/h5/kept'); kept.mkdir(); (kept / 'note.txt').write_text('mine')
@@ -1601,6 +1615,7 @@ expect "unlisted ['open'] []" "a merged pull request the merged list does not ho
 expect "sibling [] [] [] True False" "a merged card whose sessions cannot reopen still comes back, and says why"
 expect "unverified [] ['603'] 409" "a folder outside the worktree directory keeps the removed entry while GitHub does not answer"
 expect "unlisted sibling [('open', True)] [] True False" "and an unlisted merged pull request gets a new main session, so its card is drawn"
+expect "unlisted deleted [('open', True)] [] 2" "and one whose saved conversations were deleted gets a new main session too"
 expect "kept True mine" "a folder already on disk is used as it is, never emptied"
 expect "nothing None" "a pull request with no remembered conversation gets no folder"
 

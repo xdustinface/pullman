@@ -40,7 +40,7 @@ from .claude import (
     resumable_conversation,
     session_agent,
 )
-from .common import ActionError, ActionResult, pr_number
+from .common import ActionError, ActionResult, PermanentRefusal, pr_number
 
 # A `typed` action types the command `[actions]` names for it. `review` starts
 # a fresh conversation so it judges the current diff, not its last findings.
@@ -497,12 +497,6 @@ def session_action(
             "starting a second Claude beside it, or park it first.",
             409,
         )
-    if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
-        raise ActionError(
-            "converge needs the branch's worktree and this pull request has none — "
-            "it will not create one",
-            409,
-        )
 
     # Checks the named superseded conversation when one is given, not the current id.
     wanted_cid = str(payload.get("cid") or "") or None
@@ -511,7 +505,13 @@ def session_action(
     if action in REOPEN_ACTIONS and not resumable_conversation(
         pr, spec["kind"], where, home, wanted_cid
     ):
-        raise ActionError("there is no saved conversation to bring back", 409)
+        raise PermanentRefusal("there is no saved conversation to bring back", 409)
+    if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
+        raise ActionError(
+            "converge needs the branch's worktree and this pull request has none — "
+            "it will not create one",
+            409,
+        )
 
     # During an account move the session's name is briefly gone, so opening it
     # would create a duplicate.

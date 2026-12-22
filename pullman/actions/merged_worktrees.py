@@ -11,15 +11,11 @@ from .. import todos, workflow
 from ..providers import CommandFailed, run
 from ..providers.worktrees import list_worktrees
 from .claude import conversation_cwd, launched_conversation
-from .common import ActionError
+from .common import ActionError, PermanentRefusal
 
 # Two simultaneous replies must not both try to create the same checkout. The lock is
 # per path because a fetch and a checkout can take minutes.
 _locks: dict[Path, threading.Lock] = {}
-
-
-class OutsideWorktrees(ActionError):
-    """A merged PR's folder is gone and was never one the board may recreate."""
 
 
 def _lock_for(path: Path) -> threading.Lock:
@@ -154,7 +150,7 @@ def for_reply(
                 return path if tree and _on_pull(number, path, tree, pull) else None
             if not _under_worktrees(home, path):
                 # While GitHub does not answer, the PR may be open, and a retry can clear that.
-                refusal = OutsideWorktrees if state == "MERGED" else ActionError
+                refusal = PermanentRefusal if state == "MERGED" else ActionError
                 raise refusal(
                     f"Cannot reopen #{number} at {path} outside this repo's worktrees. "
                     "Start a new session from its card",
