@@ -548,11 +548,11 @@ function unsentPrompt() {
   return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text;
 }
 
-/* Fills the sheet just opened with the draft, unless it already holds a prompt, which then
-   becomes the draft. */
+/* Fills the sheet just opened with the draft and its picks, unless the box holds another
+   prompt, which then becomes the draft. */
 function restoreCompose() {
-  const draft = !el("todo-prompt").value && composeDraft();
-  if (draft) { fillCompose(draft); return; }
+  const draft = composeDraft(), text = el("todo-prompt").value;
+  if (draft && (!text || text === draft.text)) { fillCompose(draft); return; }
   renderCompose();
   keepComposeDraft();
 }
