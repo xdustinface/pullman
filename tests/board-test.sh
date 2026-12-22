@@ -2992,24 +2992,21 @@ if command -v node >/dev/null 2>&1; then
 STATE = { settings: { models: [
   { id: "opus", label: "Opus 5.5", agent: "claude" }, { id: "codex", label: "Codex default", agent: "codex" },
   { id: "haiku", label: "Haiku", agent: "claude" }, { id: "codex:gpt-6-luna", label: "GPT-6-Luna", agent: "codex" }] } };
-console.log(modelOptions("codex:gpt-6-luna", "Board default"));
+console.log(restModels({ picks: { model: "codex:gpt-6-luna" } }));
 console.log(JSON.stringify([agentModels("codex", "codex"), agentModels(undefined, "claude-opus-5-5")]));
 agentFollow = () => {};
 AGENT_SESSIONS = { s: { agent: "codex", model: "codex" } };
 mountAgentSession("s");
 console.log(JSON.stringify(el("agv-model").value));
-const selected = { value: "opus", textContent: "Opus" }, empty = { value: "", textContent: "Board default · Opus" };
-STATE.settings.model = "opus";
-refreshModelLabels({ options: [empty, selected] });
-console.log(selected.value, selected.textContent, empty.textContent, modelName("claude-opus-4-8"));
+console.log(modelName("claude-opus-4-8"));
 JS
 )
-    [ "$(echo "$MENU" | sed -n 1p)" = '<option value="">Board default</option><optgroup label="Claude"><option value="opus">Opus 5.5</option><option value="haiku">Haiku</option></optgroup><optgroup label="Codex"><option value="codex">Codex default</option><option value="codex:gpt-6-luna" selected>GPT-6-Luna</option></optgroup>' ] \
+    [ "$(echo "$MENU" | sed -n 1p)" = '<option value="">Default</option><optgroup label="Claude"><option value="opus">Opus 5.5</option><option value="haiku">Haiku</option></optgroup><optgroup label="Codex"><option value="codex">Codex default</option><option value="codex:gpt-6-luna" selected>GPT-6-Luna</option></optgroup>' ] \
         && pass "a model menu opens on its default, then groups each agent's models under its name" \
         || fail "model menu groups (got: $MENU)"
     [ "$(echo "$MENU" | sed -n 2p)" = '[[["","Codex default"],["codex:gpt-6-luna","GPT-6-Luna"]],[["","Claude default"],["opus","Opus 5.5"],["haiku","Haiku"],["claude-opus-5-5","Opus 5.5"]]]' ] \
         && [ "$(echo "$MENU" | sed -n 3p)" = '""' ] \
-        && [ "$(echo "$MENU" | sed -n 4p)" = 'opus Opus 5.5 Board default · Opus 5.5 Opus 4.8' ] \
+        && [ "$(echo "$MENU" | sed -n 4p)" = 'Opus 4.8' ] \
         && pass "the agent view lists its own agent's models, names the agent's default once and opens a session on that default there" \
         || fail "agent view models (got: $MENU)"
 fi
@@ -3131,8 +3128,8 @@ JS
     expect 'early none true' "a prompt opened before the first snapshot shows no command yet"
     expect 'first snapshot /pr "fix the bug" plain=false' "and takes the work prefix once the first snapshot names it"
     expect 'opens /pr true shut' "a new prompt opens typed after the work prefix, with the command list shut"
-    expect 'default Board default · Opus true' "the board default names the model it stands for, beside its agent's logo"
-    expect 'default Board default' "and only Board default when the board sets no model"
+    expect 'default Default · Opus true' "the board default names the model it stands for, beside its agent's logo"
+    expect 'default Default' "and only Default when the board sets no model"
     expect 'levels Default · High, Low, High = none | Default effort, Low, Ultra = none | Default · High, Low, High, Extra high = xhigh' \
         "the effort list holds the levels of the model picked, and names the board's default where the model takes it"
     expect 'redrawn 0 false xhigh' "drawing the same effort list again leaves its options alone"

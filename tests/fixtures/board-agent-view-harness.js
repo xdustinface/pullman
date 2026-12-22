@@ -2384,6 +2384,30 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     note() === "not started Sending starts Claude in fix/header-retry 's worktree." && !started, note());
   check("it opens on the permission mode the board starts sessions in", el("agv-mode").value === "plan", el("agv-mode").value);
   check("a new session offers the default model's levels and names the board's default", levels("agv-effort") === "Default · High Low High = none", levels("agv-effort"));
+  const mark = el("agv-model").previousElementSibling = document.createElement("span");
+  box.value = "keep this draft";
+  agentAct("mode", { value: "acceptEdits" });
+  STATE.settings.model = "codex";
+  renderModels();
+  check("a new default changes the agent and permissions without losing the draft",
+    note().includes("Sending starts Codex") && el("agv-mode").value === "on-request|workspace-write"
+    && mark.outerHTML.includes('class="plogo codex') && box.value === "keep this draft" && box.placeholder.includes("$ for a skill"), note());
+  STATE.settings.model = "codex:gpt-unlisted";
+  renderModels();
+  check("a Codex default missing from the model list still starts Codex",
+    note().includes("Sending starts Codex") && box.placeholder.includes("$ for a skill"), [note(), box.placeholder]);
+  STATE.settings.model = "opus";
+  renderModels();
+  check("switching back restores the starting mode", el("agv-mode").value === "plan", el("agv-mode").value);
+  const modelPicker = el("agv-model");
+  document.byId.set("agv-model", null);
+  STATE.settings.model = "codex";
+  let refreshError = null;
+  try { renderModels(); } catch (error) { refreshError = error; }
+  check("a starter whose markup is gone is left alone", !refreshError && AGENT_VIEW.agent === "claude", refreshError);
+  document.byId.set("agv-model", modelPicker);
+  STATE.settings.model = "opus";
+  renderModels();
   agentAct("effort", { value: "high" });
   const toastBefore = toast;
   said.length = 0;
@@ -2466,7 +2490,45 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   await settled();
   check("the card sends the command, the message and nothing unpicked", started.text === "/check the diff" && !started.model && !started.mode && !("effort" in started), started);
   check("a refused start leaves the card as it was", first.value === "the diff" && !el("start-go").disabled, first.value);
-  el("start-model").dispatchEvent({ type: "change", target: { value: "codex" } });
+  // The stand-in DOM leaves the options in the card's markup.
+  const picker = el("start-model");
+  const menu = card().split('id="start-model"')[1].split("</select>")[0];
+  picker.options = Array.from(menu.matchAll(/<option value="([^"]*)"[^>]*>([^<]*)<\/option>/g),
+    ([, value, textContent]) => ({ value, textContent }));
+  const pick = value => {
+    picker.value = value;
+    picker.dispatchEvent({ type: "change", target: picker });
+  };
+  pick("opus");
+  const opus = STATE.settings.models.find(m => m.id === "opus");
+  opus.label = "Opus 5.6";
+  renderModels();
+  check("a fuller name updates the selected model and Default without changing the pick",
+    picker.value === "opus" && picker.options.find(o => o.value === picker.value)?.textContent === "Opus 5.6"
+    && picker.options[0].textContent === "Default · Opus 5.6", picker.options);
+  STATE.settings.model = "codex";
+  renderModels();
+  check("an explicit pick stays with Claude when Default changes to Codex",
+    picker.value === "opus" && el("start-word").textContent === "Start Claude"
+    && picker.options[0].textContent === "Default · Codex default", picker.options);
+  STATE.settings.model = "opus";
+  renderModels();
+  pick("");
+  el("start-mode").dispatchEvent({ type: "change", target: { value: "acceptEdits" } });
+  STATE.settings.model = "codex";
+  renderModels();
+  check("the default updates the button, command and permissions together",
+    picker.value === "" && el("start-word").textContent === "Start Codex" && el("start-cmd-name").textContent === "$check"
+    && el("start-mode").value === "on-request|workspace-write", el("start-word").textContent);
+  el("start-go").click();
+  await settled();
+  check("the first message uses the new agent's prefix and drops the previous mode",
+    started.text === "$check the diff" && !started.model && !started.mode, started);
+  STATE.settings.model = "";
+  renderModels();
+  check("clearing the default restores the plain label and Claude",
+    picker.options[0].textContent === "Default" && el("start-word").textContent === "Start Claude", picker.options);
+  pick("codex");
   check("a Codex model renames the card's button", el("start-word").textContent === "Start Codex" && el("start-cmd-name").textContent === "$check", el("start-word").textContent);
   check("the card offers that model's levels", levels("start-effort") === "Default effort Low Ultra = none", levels("start-effort"));
   el("start-effort").dispatchEvent({ type: "change", target: { value: "ultra" } });

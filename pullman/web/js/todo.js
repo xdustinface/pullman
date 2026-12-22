@@ -153,7 +153,7 @@ function refreshModelLabels(select) {
   let changed = false;
   for (const option of select?.options || []) {
     const label = option.value ? boardModels().find(m => m.id === option.value)?.label
-      : option.textContent.startsWith("Board default") ? boardDefaultLabel(boardSetting("model")) : "";
+      : option.textContent.startsWith(boardDefaultLabel()) ? boardDefaultLabel(boardSetting("model")) : "";
     if (label && option.textContent !== label) {
       option.textContent = label;
       changed = true;
@@ -163,7 +163,7 @@ function refreshModelLabels(select) {
 }
 
 function boardDefaultLabel(id, models = boardModels()) {
-  return id ? `Board default · ${modelName(id, models)}` : "Board default";
+  return id ? `Default · ${modelName(id, models)}` : "Default";
 }
 
 // Rebuilt only when the markup changes, so a poll never shuts the open list.
@@ -172,6 +172,7 @@ function renderModels(editModel = null) {
   renderTodoCategory();
   refreshModelLabels(el("agv-model"));
   refreshModelLabels(el("start-model"));
+  refreshStarterAgents();
   for (const pane of [ASK_TAB, QUICK_ASK]) {
     if (pane && refreshModelLabels(pane.select)) pane.drawList(pane.visibleQuestions);
   }
@@ -521,9 +522,10 @@ function workPrefixCommand() {
 /* The agent model `id` runs on, the board's default model without one. No model is Claude,
    as on the board. `models` and `standard` are another repo's list and default. */
 function modelAgent(id, models = boardModels(), standard = boardSetting("model")) {
-  const found = models.find(m => m.id === (id || standard || ""));
+  const wanted = id || standard || "";
+  const found = models.find(m => m.id === wanted);
   if (found) return found.agent;
-  return id === "antigravity:neon" ? "antigravity" : /^codex(:|$)/.test(id || "") ? "codex" : "claude";
+  return wanted === "antigravity:neon" ? "antigravity" : /^codex(:|$)/.test(wanted) ? "codex" : "claude";
 }
 
 /* The model the sheet's prompt would run on, or "" for Claude's own default. */
