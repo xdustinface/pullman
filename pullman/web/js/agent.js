@@ -306,6 +306,9 @@ function agentDur(sec) {
   return sec < 60 ? `${sec.toFixed(1)}s` : fmtAge(sec);
 }
 
+/* A command without the `cd` it starts with, which would hide the command where the line is cut. */
+const agentBareCommand = command => command.replace(/^cd \S+\s*(;|&&)\s*/, "");
+
 /* A tool call's verb and subject. A plain tool names itself first, as in `Read path`. */
 function agentVerb(tl) {
   if (tl.kind === "command") return ["Ran", tl.title];
@@ -466,13 +469,13 @@ const agentInline = text => linkPaths(mdInline(text));
 const agentNotice = note => `<div class="agquiet ${esc(note.level || "")}"><span>${agentInline(note.text)}</span></div>`;
 
 /* The step a run of them is on: one waiting for an approval, else the newest one running,
-   else the last. It leaves out the `cd` a command starts with, which would hide the command. */
+   else the last. */
 function agentStepNow(steps, m) {
   const newest = [...steps].reverse();
   const step = newest.find(s => agentToolWaiting(s, m)) || newest.find(s => agentToolRunning(s, m)) || newest[0];
   if (!step) return "";
   const [verb, subject] = agentVerb(step);
-  return `<span class="agnow"><span>${esc(verb)}</span><span class="t">${esc(subject.replace(/^cd \S+\s*(;|&&)\s*/, ""))}</span>`
+  return `<span class="agnow"><span>${esc(verb)}</span><span class="t">${esc(agentBareCommand(subject))}</span>`
     + `${agentToolWaiting(step, m) ? `<span class="t-warn">needs approval</span>` : ""}</span>`;
 }
 
@@ -2055,12 +2058,13 @@ function agentFollowStatus(v, repeats) {
 }
 
 /* What to call a background task: its title, its call's, or just its kind. */
-const agentTaskName = (task, call) => task.title || (call && call.title) || agentCap(task.kind || "task");
+const agentTaskName = (task, call) => agentBareCommand(task.title || (call && call.title) || agentCap(task.kind || "task"));
 
 /* The step a background task is on, or the command it runs. */
 function agentTaskNow(task, call, m) {
   if (task.kind === "agent") return agentStepNow(call ? call.sub : [], m) || `<span class="t-faint">Starting</span>`;
-  return call ? `<code>${esc(call.title)}</code>` : "";
+  const command = agentBareCommand((call && call.title) || "");
+  return command ? `<code>${esc(command)}</code>` : "";
 }
 
 /* The line that counts what runs in the background and opens its list. Folded, it also names

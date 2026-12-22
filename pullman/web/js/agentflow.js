@@ -232,7 +232,7 @@ function flowBodyHTML(r, v) {
     ? `<div class="flowstrip">${flowPhases(r, cycle).map(p => `<div class="flowp ${p.s}">${flowPhaseGlyph(p)}<span><b>${esc(p.phase)}</b><i title="${esc(p.words)}">${esc(p.words)}</i></span></div>`).join("")}</div>` : "";
   const why = strip ? r.steps.filter(s => s.cycle === cycle).map(flowWhyHTML).join("") : "";
   const who = live && step && step.models.length ? step.models.join(" and ") : "";
-  const now = who ? `<div class="flownow"><span class="who">${esc(who)}</span><code>${esc(r.doing.replace(/^cd \S+\s*(;|&&)\s*/, "") || "starting")}</code></div>` : "";
+  const now = who ? `<div class="flownow"><span class="who">${esc(who)}</span><code>${esc(agentBareCommand(r.doing) || "starting")}</code></div>` : "";
   const rows = [];
   if (converge && r.findings.length) {
     const key = `${r.run}:finds`;

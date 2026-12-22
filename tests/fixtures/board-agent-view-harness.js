@@ -1925,6 +1925,19 @@ check("once nothing runs the line and the list go", el("agv-tasks").hidden && !t
 agentEvents([E("tasks", { tasks: [{ item: "ba", kind: "agent", title: "", started: 1004 }, { item: null, kind: "command", title: "", started: null }, { item: null, kind: "task", title: "<img src=x>", started: null }] })]);
 check("new tasks arrive folded, an untitled one goes by its call or its kind, and a title is escaped",
   tasksFolded() && tasksBox().includes("Check the masternode list sync · Command · &lt;img src=x&gt;"), tasksBox());
+agentEvents([E("turn.start", { turn: "b3" }), E("tool.start", { turn: "b3", item: "bd", kind: "command", title: "cd /w/tree && npm test" }),
+  E("tool.end", { turn: "b3", item: "bd", kind: "command", title: "cd /w/tree && npm test", status: "completed", exit_code: 0 }), E("turn.end", { turn: "b3", status: "completed" })]);
+const foldedAndOpen = task => {
+  agentEvents([E("tasks", { tasks: [task] })]);
+  const folded = text(tasksBox());
+  agentAct("tasks");
+  const opened = text(tasksBox());
+  agentAct("tasks");
+  return [folded, opened];
+};
+const inTree = foldedAndOpen({ item: "bd", kind: "command", title: "Run the page tests", started: 1010 });
+check("a background command is shown without the `cd` it starts with, folded and open",
+  inTree.every(line => line.includes("Run the page tests") && line.includes("npm test") && !line.includes("cd /w")), inTree);
 agentEvents([E("state", { state: "exited" })]);
 check("tasks end with the agent's process", el("agv-tasks").hidden, tasksBox());
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
