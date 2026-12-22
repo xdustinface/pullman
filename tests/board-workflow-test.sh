@@ -1550,12 +1550,9 @@ WORKING='────
   ⏵⏵ bypass permissions on
 ⏺ Running cargo build'
 MENU='Pick one
-  1. yes
-Enter to select · Esc to cancel
-────
-❯
-────
-  ⏵⏵ bypass permissions on'
+  ❯ 1. yes
+    2. no
+Enter to select · Esc to cancel'
 DRAFT='────
 ❯ fix the tile cache
 ────
@@ -1588,14 +1585,39 @@ print('midturn', v(turn_open=True))
 print('unread', v(turn_open=None))
 print('working', v(screen=os.environ['WORKING']))
 print('menu', v(screen=os.environ['MENU']))
+hints = 'enter to confirm · esc to cancel'
+draft = os.environ['DRAFT']
+print('quoted', v(cut_off=True, screen=draft.replace('fix the tile cache', hints)),
+      v(cut_off=True, screen=hints + chr(10) + draft),
+      v(cut_off=True, screen='esc to cancel' + chr(10) + draft.replace('fix the tile cache', 'enter to select')))
+menu = os.environ['MENU'].lower()
+print('trailing', v(screen=menu + chr(10) + os.environ['REST']),
+      v(screen=menu + chr(10) + '  Model: Opus 5.5' + chr(10) + '  ⏵⏵ bypass permissions on'),
+      v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + draft))
+custom = os.environ['REST'].replace('⏵⏵', '⚠ Usage limit reached' + chr(10) + '  custom status' + chr(10) + '  ⏵⏵')
+print('custom', v(screen=menu + chr(10) + custom),
+      v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + custom.replace('❯', '❯ draft')))
+print('old', v(screen=hints + chr(10) + os.environ['REST']))
 print('draft', v(screen=os.environ['DRAFT']))
 print('fresh', v(at_rest=False))
 # The reason for a session that can never move must not read like a wait.
 print('order', v(conversation=False, busy_below=True, reader=True))
-# Cut off by a usage limit: the screen, the settle time and a reader no longer hold it.
+# Cut off by a usage limit: the settle time and a reader no longer hold it.
 print('cut', v(cut_off=True, screen=os.environ['WORKING'], at_rest=False), v(cut_off=True, screen=os.environ['MENU']),
       v(cut_off=True, reader=True))
-print('cutmenu', v(cut_off=True, screen=os.environ['LIMIT_MENU']), v(screen=os.environ['LIMIT_MENU']))
+for label, menu in [('cutmenu', os.environ['LIMIT_MENU']), ('lowercase', os.environ['LIMIT_MENU'].lower())]:
+    print(label, v(cut_off=True, screen=menu), v(screen=menu))
+wrapped = os.environ['LIMIT_MENU'].lower().replace(' at dec', chr(10) + '       at dec')
+variant = wrapped.replace('for limit to reset', 'for the weekly limit to reset (default)')
+print('wrapped', v(cut_off=True, screen=wrapped), v(screen=wrapped), v(cut_off=True, screen=variant))
+picker = os.environ['MENU'].lower()
+extra = picker.replace('esc to cancel', 'tab to edit · ↑/↓ to navigate · esc to cancel')
+print('keys', v(screen=extra, cut_off=True), v(screen=extra.replace('· esc', '·' + chr(10) + 'esc'), cut_off=True),
+      v(screen=wrapped.replace('· esc', '·' + chr(10) + 'esc'), cut_off=True))
+print('picker', v(cut_off=True, screen=picker),
+      v(cut_off=True, screen=os.environ['LIMIT_MENU'] + chr(10) + picker.replace('select', 'confirm')))
+codex = '› 1. Yes' + chr(10) + '  Press enter to confirm or esc to cancel'
+print('codexmenu', v(screen=codex, agent='codex'), v(cut_off=True, screen=codex, agent='codex'))
 print('cutkeeps', v(cut_off=True, screen=os.environ['DRAFT']),
       v(cut_off=True, busy_below=True), v(cut_off=True, turn_open=True))
 ")
@@ -1611,12 +1633,21 @@ expect "midturn wait" "one whose conversation is in the middle of a turn waits, 
 expect "unread wait" "and one whose conversation cannot be read waits too, since not knowing is not at rest"
 expect "working wait" "one mid-turn waits"
 expect "menu wait" "one sitting on a menu waits, since its question would be lost"
+expect "quoted wait wait wait" "hints in a draft, earlier output or unrelated rows cannot hide an unsent prompt"
+expect "trailing wait wait wait" "a menu can sit above the status and empty box, but a draft below it still holds a move"
+expect "custom wait wait" "custom status lines under the input box preserve both choices and drafts"
+expect "old move" "an earlier menu footer above an idle prompt no longer holds the session"
 expect "draft wait" "one with a typed but unsent prompt waits"
 expect "fresh wait" "one that has only just finished waits until it has been at rest a while"
 expect "order leave" "a session that can never move says so, rather than promising a wait"
-expect "cut move move move" \
-	"a session cut off by a usage limit moves whatever its screen shows, with no settle time, and while open in the board"
+expect "cut move wait move" \
+	"a session cut off by a usage limit can move while working or open in the board, but waits on an ordinary menu"
 expect "cutmenu move wait" "the limit's own menu holds a cut-off session no longer, but still holds any other"
+expect "lowercase move wait" "lowercase key hints also mark the selected limit option as a choice, not a draft"
+expect "wrapped move wait move" "a wrapped option or a changed reset label still identifies the limit menu"
+expect "keys wait wait move" "extra key hints and a wrapped footer preserve the kind of choice"
+expect "picker wait wait" "a lowercase picker still needs an answer, even with an earlier limit menu on screen"
+expect "codexmenu wait move" "a cut-off Codex session keeps its existing menu exception"
 expect "cutkeeps wait wait wait" "but still waits for a typed prompt, work running under it, or an open turn"
 
 WATCHER='/bin/sh -c exec 3<&0; "$@" & watcher=$!; wait $watcher sh /opt/homebrew/bin/git -c core.fsmonitor= fsmonitor--daemon run'
@@ -3099,7 +3130,7 @@ class Terms:
     def close(self, name): pass
 board = types.SimpleNamespace(cfg=types.SimpleNamespace(repo_root=d), forget_sessions=lambda: None)
 watch = account_watch.Watch(limits_checked_at=time.time(), cut_off={
-    'rocket-pr-13': account_watch.CUT_ACTIVE,
+    'rocket-pr-10': account_watch.CUT_PREVIOUS, 'rocket-pr-13': account_watch.CUT_ACTIVE,
     'rocket-pr-14': account_watch.CUT_PREVIOUS, 'rocket-pr-15': account_watch.CUT_PREVIOUS})
 server = types.SimpleNamespace(terminals=Terms(), board=board, move_waiting={}, drivers=Drivers(),
                                account_watch=watch, login_checked_at=time.time())

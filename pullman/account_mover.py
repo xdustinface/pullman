@@ -136,9 +136,8 @@ def advance_account_move(
             if driver is not None:
                 asking = driver.state() in attention.DRIVER_CHOOSING
             else:
-                # A cut-off session's menu is the limit's own, not a question.
-                asking = name not in server.account_watch.cut_off and attention.choosing(
-                    facts[name][2], agent
+                asking = attention.choosing(
+                    facts[name][2], agent, skip_limit=name in server.account_watch.cut_off
                 )
             if asking:
                 server.account_watch.asked_at[name] = time.time()

@@ -27,10 +27,13 @@ TASK_MARKERS = ("⏺", "◯")
 # ellipsis. A finished message starts with `⏺`, and Claude cuts a long one short with "… (".
 CARET = "❯"
 SPINNER = re.compile(r"^[^\s⏺] \S.*…\s*\(")
-# A menu awaiting a choice: one of the confirm hints and the cancel hint, both required so merely
-# printing the words does not count. The usage-limit menu says "confirm" where most say "select".
-SELECT_HINTS = ("Enter to select", "Enter to confirm")
-CANCEL_HINT = "Esc to cancel"
+# Claude puts the key hints together in a footer. The same words can
+# appear in earlier output or in a draft. Key capitalisation varies between versions.
+CLAUDE_MENU_FOOTER = re.compile(
+    r"enter to (?:select|confirm) · (?:[^·]+ · )*esc to cancel", re.IGNORECASE
+)
+# Numbered option, with the caret on the selected one.
+CLAUDE_OPTION = re.compile(rf"(?:{CARET} *)?\d+\. ")
 # Codex at rest: a hint under the input row that it draws only for an empty input. The shortcut
 # hint on the alternate screen, the agents hint at the end of the status line without it.
 # It draws them while a turn runs too, so its status row above the input row is read as well:
@@ -70,9 +73,37 @@ def waiting_for_a_human(screen: str, agent: str = agents.CLAUDE) -> bool:
     return _reading(screen, agent) is not None
 
 
-def choosing(screen: str, agent: str = agents.CLAUDE) -> bool:
-    """Whether this screen, drawn by `agent`, shows a menu awaiting a choice."""
-    return _reading(screen, agent) == CHOOSING
+def choosing(screen: str, agent: str = agents.CLAUDE, *, skip_limit: bool = False) -> bool:
+    """Whether a choice is pending, optionally skipping menus after a usage limit.
+
+    Codex skips all menus after a limit. Claude can open unrelated pickers while
+    the limit is still the last event in its transcript.
+    """
+    if not skip_limit:
+        return _reading(screen, agent) == CHOOSING
+    if agent != agents.CLAUDE:
+        return False
+    rows = [row.strip() for row in screen.splitlines() if row.strip()]
+    footer = _claude_menu_footer(rows)
+    if footer is None:
+        return False
+    # A transcript can still end in a limit error after another picker opens.
+    # Options can wrap. Stop at this menu's first option or a previous footer.
+    for i in reversed(range(footer)):
+        if _footer_start(rows, i) is not None:
+            break
+        option = rows[i].removeprefix(CARET).lstrip().lower()
+        if option.startswith("1. "):
+            # A narrow pane can hide the heading. Require the full reset phrase then.
+            if option.startswith("1. stop and wait for limit to reset"):
+                return False
+            return not (
+                i > 0
+                and rows[i - 1].lower() == "what do you want to do?"
+                and option.startswith("1. stop and wait ")
+                and "limit" in option
+            )
+    return True
 
 
 def _reading(screen: str, agent: str) -> str | None:
@@ -82,12 +113,58 @@ def _reading(screen: str, agent: str) -> str | None:
     rows = [row for row in screen.splitlines() if row.strip()]
     if agent == agents.CODEX:
         return _codex_reading(rows)
-    return _claude_reading(screen, rows)
+    return _claude_reading(rows)
 
 
-def _claude_reading(screen: str, rows: list[str]) -> str | None:
+def _footer_start(rows: list[str], end: int) -> int | None:
+    """A narrow pane can split the footer across two rows under the options."""
+    last = rows[end].strip()
+    if CLAUDE_MENU_FOOTER.fullmatch(last):
+        return end
+    if (
+        end >= 2
+        and CLAUDE_OPTION.match(rows[end - 2].strip())
+        and CLAUDE_MENU_FOOTER.fullmatch(rows[end - 1].strip() + " " + last)
+    ):
+        return end - 1
+    return None
+
+
+def _claude_menu_footer(rows: list[str]) -> int | None:
+    """Find a footer at the bottom or just above Claude's status and empty input box."""
+    if not rows:
+        return None
+    bottom = _footer_start(rows, len(rows) - 1)
+    if bottom is not None:
+        return bottom
+
+    # Status lines below the box are user-configurable. Anchor to the last input
+    # box instead, and never look above a draft or a wrapped input.
+    caret = max((i for i, row in enumerate(rows) if row.lstrip().startswith(CARET)), default=None)
+    if caret is not None and caret > 1 and not rows[caret - 1].strip().strip("─"):
+        if (
+            rows[caret].strip() != CARET
+            or caret + 1 >= len(rows)
+            or rows[caret + 1].strip().strip("─")
+        ):
+            return None
+        ends = (caret - 2,)
+    elif rows[-1].lstrip().startswith(STATUS_ROW):
+        # The permission row can be preceded by a custom status line.
+        ends = (len(rows) - 2, len(rows) - 3)
+    else:
+        return None
+    for end in ends:
+        if end >= 1:
+            start = _footer_start(rows, end)
+            if start and CLAUDE_OPTION.match(rows[start - 1].strip()):
+                return start
+    return None
+
+
+def _claude_reading(rows: list[str]) -> str | None:
     """Task markers count only below the status row, since earlier output on the pane has them."""
-    if CANCEL_HINT in screen and any(hint in screen for hint in SELECT_HINTS):
+    if _claude_menu_footer(rows) is not None:
         return CHOOSING
     status = max((i for i, row in enumerate(rows) if STATUS_ROW in row), default=None)
     if status is None:
