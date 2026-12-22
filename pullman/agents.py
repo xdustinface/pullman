@@ -394,12 +394,9 @@ def codex_helper(command: str) -> bool:
     return False
 
 
-def _codex_config(home: Path | None = None) -> dict:
-    """Returns the Codex config in `home`, or an empty one when it cannot be read.
-
-    Without a `home` it is the user's own, in `CODEX_HOME`.
-    """
-    return _read_codex_config(home or CODEX_HOME) or {}
+def _codex_config() -> dict:
+    """Returns the user's own Codex config, or an empty one when it cannot be read."""
+    return _read_codex_config(CODEX_HOME) or {}
 
 
 def _read_codex_config(folder: Path) -> dict | None:
