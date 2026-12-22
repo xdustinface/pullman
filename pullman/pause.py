@@ -344,7 +344,10 @@ class Controller:
                     self.save()
 
     def wake_terminals(self, pending):
-        """Resumes the processes `terminals` stopped, even if zmx no longer lists them."""
+        """Resumes the processes `terminals` stopped, even if zmx no longer lists them.
+
+        Drops them from the journal once none is stopped.
+        """
         saved = self.saved["terminals"]
         if not saved:
             return
@@ -352,11 +355,23 @@ class Controller:
         if rows is None:
             pending.append("cannot read terminal processes")
             return
-        stopped = {}
+        alive, stopped = {}, {}
         for key, (name, start) in saved.items():
             row = rows.get(int(key))
-            if row and row["start"] == start and row["stopped"] and not row["dead"]:
-                stopped.setdefault(name, set()).add(int(key))
+            if row and row["start"] == start and not row["dead"]:
+                alive[key] = name
+                if row["stopped"]:
+                    stopped.setdefault(name, set()).add(int(key))
+        if not stopped:
+            # A SIGSTOP sent just before the pause was cancelled can still be pending, and
+            # SIGCONT discards it. A process already running ignores the signal.
+            self.saved["terminals"] = {
+                key: saved[key]
+                for key, name in alive.items()
+                if not signal_process(name, int(key), signal.SIGCONT, [])
+            }
+            self.save()
+            return
         table = list(rows.values())
         for name, pids in stopped.items():
             pending.append(name)

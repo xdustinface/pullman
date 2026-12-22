@@ -257,14 +257,22 @@ with patch.object(pause.backends, "current") as engine:
         recovery.wake_terminals(pending)
         assert pending == ["live"]
         kill.assert_called_once_with(30,pause.signal.SIGCONT)
+        # The last signal reaches a process that no longer reads as stopped, and only once.
         rows[30]["stopped"] = False
-        pending = []
-        recovery.wake_terminals(pending)
-        assert not pending
+        kill.reset_mock()
+        kill.side_effect = PermissionError
+        recovery.wake_terminals(pending := [])
+        assert not pending and recovery.saved["terminals"] == {"30":["live","start"]}
+        kill.side_effect = None
+        kill.reset_mock()
+        for _ in range(2):
+            recovery.wake_terminals(pending)
+        assert not pending and not recovery.saved["terminals"]
+        kill.assert_called_once_with(30,pause.signal.SIGCONT)
     # A saved process is woken without zmx, and one whose shell is gone without that shell.
     backend.live.return_value = []
     orphans = {30:dict(rows[30],stopped=True), 34:dict(pid=34,ppid=1,start="job",stopped=True,dead=False)}
-    recovery.saved["terminals"]["34"] = ["ended","job"]
+    recovery.saved["terminals"] = {"30":["live","start"],"34":["ended","job"]}
     with patch.object(pause,"process_tree",return_value=orphans), patch.object(pause.os,"kill") as kill:
         pending = []
         recovery.wake_terminals(pending)
@@ -283,6 +291,16 @@ with patch.object(pause.backends, "current") as engine:
                 kill.assert_called_once_with(pid,pause.signal.SIGCONT if resume else pause.signal.SIGSTOP)
                 kill.reset_mock()
             rows[pid]["stopped"] = not resume
+    # A pause cancelled before its stop took effect still sends the signal that discards the stop.
+    early = make("early",{})
+    early.set("repo",True)
+    with patch.object(pause,"process_tree",return_value=rows), patch.object(pause.os,"kill") as kill:
+        early.tick()
+        assert not rows[30]["stopped"] and early.saved["terminals"] == {"30":["live","start"]}
+        early.set("repo",False)
+        early.tick()
+        assert [c.args for c in kill.call_args_list] == [(30,pause.signal.SIGSTOP),(30,pause.signal.SIGCONT)]
+        assert early.report()["phase"] == "running" and not early.path.exists()
     # A process the board may not signal does not keep the next session running.
     backend.live.return_value = [SimpleNamespace(name=n) for n in ("live","gone")]
     rows[32] = dict(pid=32,ppid=1,start="next",stopped=False,dead=False)
