@@ -271,6 +271,24 @@ with patch.object(pause.backends, "current") as engine:
     split.tick()
     assert parent.calls == ["interrupt"] and split.report()["phase"] == "paused"
     split.server.drivers.stop_commands.assert_called_once()
+    # A subagent that still waits for an answer does not keep the main turn from continuing.
+    main = Agent()
+    child._set_state.side_effect = lambda status: setattr(main,"status",status)
+    child._settle("working")
+    assert main.status == "waiting_approval"
+    halted = make("halted",{"agent":main})
+    halted.server.drivers.main_working.side_effect = lambda name: Drivers.main_working(codex,name)
+    halted.server.drivers.stop_commands.return_value = False
+    halted.set("repo",True)
+    halted.tick()
+    main.end = "interrupted"
+    child._on_notification("thread/status/changed",{"threadId":"main","status":{"type":"idle"}})
+    assert child._child_states == {"sub":"waiting_approval"} and main.status == "idle"
+    halted.tick()
+    assert halted.report()["phase"] == "paused"
+    halted.set("repo",False)
+    halted.tick()
+    assert main.calls == ["interrupt","continue"]
     # A running turn the log lacks is looked up, then interrupted and continued like any other.
     lost = Agent()
     lost.turn, lost.end = "before", "completed"
