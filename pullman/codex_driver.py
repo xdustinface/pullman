@@ -524,6 +524,8 @@ class CodexDriver(Emitter):
         # The subagents not known to have ended, kept in the meta so a reattach follows them
         # whatever turn started them. Each holds its turn and the item that started it.
         self._running: dict[str, dict] = {}
+        # The subagents `interrupt_children` found idle, and nothing was heard from since.
+        self._idle_children: set[str] = set()
         # The `tool.start` fields of the subagent steps the log held open before this connection.
         self._left_open: dict[str, dict] = {}
         # The turns whose start needs no logging, and the turn begun last on this connection.
@@ -690,12 +692,17 @@ class CodexDriver(Emitter):
         # Copied first, because the reader thread changes `_pending`.
         waiting = {params.get("threadId") for _, _, params in list(self._pending.values())}
         with self._meta_lock:
-            children = [child for child in self._running if child not in waiting]
+            children = [c for c in self._running if c not in waiting | self._idle_children]
         active, failed = False, None
         for child in children:
+            # Added before the read, so a turn that starts during it takes the subagent out again.
+            self._idle_children.add(child)
             try:
-                latest = self._latest_turn(child)
-                if not latest or latest.get("status") != "inProgress":
+                latest = self._latest_turn(child, items="notLoaded")
+                if latest and latest.get("status") != "inProgress":
+                    continue
+                self._idle_children.discard(child)
+                if not latest:
                     continue
                 key = (child, latest["id"])
                 if key not in pending:
@@ -703,6 +710,7 @@ class CodexDriver(Emitter):
                     pending.add(key)
                 active = True
             except AgentError as exc:
+                self._idle_children.discard(child)
                 if any(word in str(exc) for word in THREAD_GONE):
                     self._forget(child)
                 else:
@@ -968,10 +976,12 @@ class CodexDriver(Emitter):
         started = {key: item[key] for key in ("type", "id", "agentPath") if key in item}
         with self._meta_lock:
             self._running[child] = {"turn": turn, "item": started}
+            self._idle_children.discard(child)
             self._save()
 
     def _forget(self, child: str | None) -> None:
         with self._meta_lock:
+            self._idle_children.discard(child or "")
             if self._running.pop(child or "", None) is not None:
                 self._save()
 
@@ -1017,6 +1027,7 @@ class CodexDriver(Emitter):
         # A new connection hears no more from the subagents of this one.
         self._children.clear()
         self._child_states.clear()
+        self._idle_children.clear()
         if proc is not None:
             end_child(proc)
 
@@ -1259,6 +1270,7 @@ class CodexDriver(Emitter):
 
         Its messages stay out of the conversation, and its last one becomes that call's output.
         """
+        self._idle_children.discard(thread)
         parent, turn = self._children[thread]
         if method == "item/started":
             self._item_started(turn, params.get("item") or {}, parent)
@@ -1610,8 +1622,8 @@ class CodexDriver(Emitter):
                     break
         return found
 
-    def _latest_turn(self, thread: str) -> dict | None:
-        params = {"threadId": thread, "sortDirection": "desc", "limit": 1, "itemsView": "full"}
+    def _latest_turn(self, thread: str, items: str = "full") -> dict | None:
+        params = {"threadId": thread, "sortDirection": "desc", "limit": 1, "itemsView": items}
         return next(iter(self._request("thread/turns/list", params).get("data") or ()), None)
 
     def _turns(self, thread: str) -> Iterator[list[dict]]:

@@ -67,7 +67,10 @@ child = CodexDriver.__new__(CodexDriver)
 child._meta_lock = threading.Lock()
 child._running = {"active":{}, "finished":{}, "waiting":{}}
 child._pending = {"1-1":(1,"item/commandExecution/requestApproval",{"threadId":"waiting"})}
-child._latest_turn = lambda c: {"id":"turn", "status":"completed" if c=="finished" else "inProgress"}
+child._idle_children = set()
+child._children = {"finished":("call", "parent-turn")}
+finished = {"id":"turn", "status":"completed"}
+child._latest_turn = Mock(side_effect=lambda c, items: finished if c=="finished" else {"id":"turn", "status":"inProgress"})
 child._request = Mock()
 stopping = set()
 assert child.interrupt_children(stopping) and child.interrupt_children(stopping)
@@ -76,8 +79,16 @@ del child._running["active"]
 assert not child.interrupt_children(stopping)
 child._request.assert_called_once()
 
+# An ended subagent is read once, and again only after something is heard from it.
+reads = lambda: [c.args[0] for c in child._latest_turn.call_args_list].count("finished")
+assert reads() == 1
+finished = {"id":"next", "status":"inProgress"}
+child._on_notification("turn/started", {"threadId":"finished", "turn":finished})
+assert child.interrupt_children(stopping) and reads() == 2
+child._request.assert_called_with("turn/interrupt", {"threadId":"finished", "turnId":"next"})
+
 # One subagent that fails does not keep the ones after it running, and a gone one is dropped.
-def latest_turn(c):
+def latest_turn(c, items):
     if c in errors:
         raise AgentError(errors[c])
     return {"id":"turn", "status":"inProgress"}
