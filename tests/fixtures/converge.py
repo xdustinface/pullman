@@ -181,6 +181,7 @@ def integrated(provider):
 
     from pullman import config, drivers
     from pullman.actions import pr_sessions
+    from pullman.actions.common import ActionError
     from pullman.providers import prruns
 
     cwd = root / provider
@@ -219,6 +220,22 @@ def integrated(provider):
     engine.live.return_value = []
     number = "45" if provider == agents.CODEX else "46"
     name = f"rocket-pr-{number}-converge"
+
+    def press(**more):
+        pr_sessions.session_action(
+            cwd,
+            {"pr": number, "action": "converge", **more},
+            cwd=cwd,
+            drivers=board,
+            engine=engine,
+            pulls=[{"number": int(number), "branch": "topic", "base": "main"}],
+            actions=cfg.actions,
+        )
+
+    # A crashed run on another account, whose role this board cannot stop.
+    lost = [{"conversation": "codex:lost", "home": "/elsewhere"}]
+    converge.record_path(name).parent.mkdir(exist_ok=True)
+    converge.record_path(name).write_text(json.dumps({"conversation": "c0", "roles": lost}))
     foreign = {"PULLMAN_BOARD": "other", "PULLMAN_STATE_DIR": str(root / "state")}
     with (
         # A board started from another board's session inherits these.
@@ -227,15 +244,14 @@ def integrated(provider):
         patch("pullman.codex_driver.daemon_installed", return_value=False),
     ):
         try:
-            pr_sessions.session_action(
-                cwd,
-                {"pr": number, "action": "converge"},
-                cwd=cwd,
-                drivers=board,
-                engine=engine,
-                pulls=[{"number": int(number), "branch": "topic", "base": "main"}],
-                actions=cfg.actions,
-            )
+            try:
+                press()
+            except ActionError as error:
+                assert error.retry and "could not be stopped" in str(error), error
+            else:
+                raise AssertionError("started beside a role that could not be stopped")
+            assert board.running(name) is None
+            press(force=True)
             parent = board.get(name)
             if isinstance(parent, drivers.Starting):
                 parent = parent.started()
@@ -259,6 +275,7 @@ def integrated(provider):
             assert approved == (provider == agents.ANTIGRAVITY)
             assert parent.agent == provider
             assert not board.runs_background(name)
+            assert json.loads(converge.record_path(name).read_text())["roles"] == lost
             assert prruns.load(str(cwd), "topic", None)["stop"] == "ready"
             assert sessions.board() == "rocket"
             assert not list(log_path(name).parent.glob("role-*"))
@@ -516,6 +533,23 @@ def crashed(provider):
     fresh.attach("c1b", fresh=True)
     assert calls == (stopped[-3:] if roles else []), calls
     assert not converge.hosted(parent.session, "c1b").get("roles")
+    if not roles:
+        return
+    # Roles that cannot be stopped refuse each fresh run, and a forced one keeps them recorded.
+    host.path.write_text(json.dumps(record))
+    for _ in range(2):
+        fresh = converge.Host(Parent(provider), root, "41", lambda _listener: Orphan(calls), None)
+        try:
+            fresh.attach("c1c", fresh=True)
+        except converge.RolesLeft as error:
+            assert "Press again" in str(error), error
+        else:
+            raise AssertionError("started beside a role that could not be stopped")
+        assert not converge.of(fresh.parent)
+        assert converge.hosted(parent.session, "c1") == {**record, "roles": roles[:-1]}
+    fresh.attach("c1c", fresh=True, force=True)
+    assert converge.of(fresh.parent) is fresh
+    assert converge.hosted(parent.session, "c1c")["roles"] == roles[:-1]
 
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):

@@ -198,7 +198,7 @@ X-Board-Token: <the t parameter of the URL>
 | `pr` | required | The pull request's number, as a number or a string, with or without a leading `#` |
 | `action` | `"open"` | `open`, `review`, `fix`, `converge`, `rebase`, `merge`, `reopen-review`, `reopen-converge`, or the `id` of a button in `[[actions.buttons]]` that has a `command` |
 | `attach` | `false` | Also open the session in a terminal window, as `[sessions] terminal` says. A tool should leave it false |
-| `force` | `false` | Replace the session even when it is busy |
+| `force` | `false` | Replace the session even when it is busy. For `converge`, also start beside an agent of a crashed run that could not be stopped |
 | `in_kind` | none | For `merge`: the live session kind to type the merge into, when it is live |
 | `cid` | none | A conversation id this session replaced earlier, to bring that conversation back |
 | `text` | none | For `open`, `reopen-review` and `reopen-converge`: the first message to start the session on. A running session gets it as a message |
@@ -218,7 +218,7 @@ Success is `200` with:
 {"ok": true, "message": "converge on #412", "session": "rocket-pr-412-converge"}
 ```
 
-A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for two kinds of `409`. A zmx failure can come after the session was restarted and its review verdict cleared. A `text` that did not reach a running terminal session may still sit in its input box.
+A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry": true` when sending the same request again with `"force": true` would override it. Nothing has run when the board refuses, except for three kinds of `409`. A zmx failure can come after the session was restarted and its review verdict cleared. A `text` that did not reach a running terminal session may still sit in its input box. An agent of a crashed Converge that cannot be stopped is found only after the sessions in the worktree were parked.
 
 | Status | Why |
 |--------|-----|
@@ -226,7 +226,7 @@ A refusal is a non-2xx status with `{"error": "<why, in words>"}`, plus `"retry"
 | `401` | The token is missing or wrong |
 | `403` | The `Host`, `Content-Type` or `Origin` is not acceptable |
 | `404` | The config gives the action no command |
-| `409` | The board will not do it now. The `error` says why: the repo is paused or still resuming (`force` does not override it), zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, `model` belongs to another agent than the conversation's, `text` did not reach the running terminal session, zmx failed, or the session is busy (with `retry`) |
+| `409` | The board will not do it now. The `error` says why: the repo is paused or still resuming (`force` does not override it), zmx is not installed, the pull request is stacked on another open one (converge only), it has no worktree (converge only), another of its sessions already works in that worktree, the command needs a branch the board has not read yet, a session is moving to another account, there is no saved conversation to bring back, `cid` names a conversation this session never replaced, `model` belongs to another agent than the conversation's, `text` did not reach the running terminal session, zmx failed, the session is busy (with `retry`), or an agent of a crashed Converge could not be stopped (with `retry`) |
 | `500` | The board hit an error of its own |
 
 ## Session environment

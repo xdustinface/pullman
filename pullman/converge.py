@@ -48,6 +48,10 @@ REPORTED = "Pullman's Converge workflow returned."
 COMMANDS = ("/converge", "/pullman:converge", "$converge", "$pullman:converge")
 
 
+class RolesLeft(AgentError):
+    """A role of a crashed run could not be stopped, so a fresh run would edit beside it."""
+
+
 def available() -> None:
     if not shutil.which("node"):
         raise AgentError("Install Node.js to run Converge with Codex or Antigravity.")
@@ -117,6 +121,11 @@ def hosted(session, conversation) -> dict:
     return saved if saved.get("conversation") == conversation else {}
 
 
+def has_roles(session) -> bool:
+    """Whether the record of `session` lists roles that a fresh run has to stop first."""
+    return bool(read_json(record_path(session)).get("roles"))
+
+
 class Host:
     def __init__(self, parent, root, pr, worker, cfg):
         self.parent, self.root, self.pr = parent, root, pr
@@ -138,8 +147,11 @@ class Host:
         self.path = record_path(parent.session)
         self.saved = {}
 
-    def attach(self, conversation, fresh=False, seen=None):
-        """Binds the host to `conversation`. `seen` is the last event logged before a reattach."""
+    def attach(self, conversation, fresh=False, seen=None, force=False):
+        """Binds the host to `conversation`. `seen` is the last event logged before a reattach.
+
+        Raises `RolesLeft` when a `fresh` run finds roles it cannot stop, unless `force` is set.
+        """
         if not fresh:
             try:
                 self.saved = hosted(self.parent.session, conversation)
@@ -151,8 +163,15 @@ class Host:
         else:
             self.path.parent.mkdir(exist_ok=True)
             # A reattach that failed never stopped the roles of the run this one replaces.
-            self.stop_roles(read_json(self.path))
-            self.saved = {"conversation": conversation, "run": uuid.uuid4().hex}
+            old = read_json(self.path)
+            left = self.stop_roles(old)
+            if left and not force:
+                write_json(self.path, {**old, "roles": left})
+                raise RolesLeft(
+                    "An agent of the last Converge could not be stopped and may still be editing "
+                    "the worktree. Press again to start a new one anyway."
+                )
+            self.saved = {"conversation": conversation, "run": uuid.uuid4().hex, "roles": left}
             write_json(self.path, self.saved)
         if self.saved.get("stop") == "running":
             # A board restart loses the JS process. Never rerun a fixer on reconnect.

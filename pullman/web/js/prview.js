@@ -2422,7 +2422,7 @@ function applyPrActionBusy() {
     if (spec) {
       b.textContent = armed ? `${spec.label} anyway?` : spec.label;
       b.title = armed
-        ? "Press again to replace the session that is busy"
+        ? "Press again to go ahead anyway"
         : prActionHint(spec, viewPull(PRVIEW));
     }
   });
