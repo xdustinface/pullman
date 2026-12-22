@@ -475,7 +475,7 @@ STATE.coordinator = { report: { needs_you: [own, repeat, general] } };
 STATE.todos = [];
 const asks = { converge: { stop: "needs-input", questions: ["Keep the redirect?"] }, choosing: { session: "converge", kind: "question", text: "Keep the redirect?" } };
 const flows = { asks, answered: { ...asks, choosing: null, converge_session: "running" }, reviewing: { review: "running" },
-  "main at work": { working: true },
+  "main at work": { working: true }, "hosted converge": { converge: { running: true, stage: "converge" } },
   "ready to merge": { review: "ready", gate: "passed" }, gone: {} };
 for (const [name, flow] of Object.entries(flows)) {
   WFLOW = { 405: flow };
@@ -551,6 +551,7 @@ expect "asks Split #405, Swap is full. Stop <b>Docker</b>" "a question the pull 
 expect "answered Split #405, Swap is full. Stop <b>Docker</b>" "nor while the session works on the answer"
 expect "reviewing Split #405, Swap is full. Stop <b>Docker</b>" "or its review runs"
 expect "main at work Split #405, Swap is full. Stop <b>Docker</b>" "or any other of its sessions works"
+expect "hosted converge Split #405, Swap is full. Stop <b>Docker</b>" "or a converge runs quietly in its main session"
 expect "ready to merge Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "a pull request ready to merge asks nothing itself, so its question shows"
 expect "gone Split #405, Keep the redirect, Swap is full. Stop <b>Docker</b>" "and so does one whose session no longer asks"
 expect "count 2" "the Coordinator tab counts only what it asks itself"
