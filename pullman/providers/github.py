@@ -1182,7 +1182,16 @@ class GitHubPRProvider:
 
     def view(self, number: str) -> dict:
         """Returns one pull request by number, read now, or raises RuntimeError."""
-        fields = FIELDS + ",mergeCommit"
+        payload = self._view(number, FIELDS + ",mergeCommit")
+        if payload.get("state") == "OPEN":
+            self._attach_approvals([payload])
+        return payload
+
+    def commits(self, number: str) -> list[str]:
+        """Returns the ids of one pull request's own commits, or raises RuntimeError."""
+        return [commit["oid"] for commit in self._view(number, "commits").get("commits") or []]
+
+    def _view(self, number: str, fields: str) -> dict:
         raw = run(
             ["gh", "pr", "view", number, "--repo", self.cfg.repo, "--json", fields],
             timeout=30,
@@ -1193,8 +1202,6 @@ class GitHubPRProvider:
             raise RuntimeError(f"gh returned output that is not JSON: {exc}") from exc
         if not isinstance(payload, dict):
             raise RuntimeError(f"gh returned something other than pull request #{number}")
-        if payload.get("state") == "OPEN":
-            self._attach_approvals([payload])
         return payload
 
     def _pull(self, query: str, number: str) -> dict:

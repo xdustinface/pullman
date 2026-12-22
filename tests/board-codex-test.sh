@@ -377,7 +377,7 @@ def view(n):
 def unreachable(n):
     raise RuntimeError("GitHub cannot be reached")
 # The PR was looked up while closed, and `lookup` keeps that answer.
-github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"})
+github = SimpleNamespace(view=view, lookup=lambda n: {"state": "CLOSED"}, commits=lambda n: [])
 board = SimpleNamespace(cfg=SimpleNamespace(repo_root=tree, actions=None), snapshot=dict, github=github,
     pull=lambda n: pull, forget_sessions=lambda: None, cache=SimpleNamespace(expire=lambda key: None))
 launched, sent = [], []
@@ -542,6 +542,21 @@ send()
 git(tree, "worktree", "remove", str(old))
 git(tree, "worktree", "add", "--detach", "--quiet", str(old), merged)
 refused()
+# The final head was pushed from elsewhere, so this checkout only had an earlier commit.
+pull["head_sha"] = "f" * 40
+github.commits = lambda n: [local, "f" * 40]
+assert "Another worktree" in refused()
+git(old, "switch", "-qc", "manual", local)
+newer = commit(old, "newer")
+send()
+assert launched[-1].cwd == old and git(old, "branch", "--show-current") == "manual"
+with patch.object(github, "commits", unreachable):
+    assert "cannot be reached" in refused()
+git(tree, "worktree", "remove", str(old))
+git(tree, "worktree", "add", "--detach", "--quiet", str(old), newer)
+assert "Another worktree" in refused(), "a newer checkout only contains the PR commit as an ancestor"
+pull["head_sha"] = local
+github.commits = lambda n: []
 git(old, "switch", "-q", "pr-42")
 send()
 remove()

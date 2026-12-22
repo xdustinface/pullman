@@ -66,7 +66,7 @@ def _on_pull(number: str, tree: dict, pull: dict) -> bool:
     return bool(branch) and tree.get("branch") == branch
 
 
-def _check_merged(number: str, path: Path, tree: dict, pull: dict) -> None:
+def _check_merged(board, number: str, path: Path, tree: dict, pull: dict) -> None:
     """Refuses a worktree at `path` that no longer belongs to the merged PR."""
     if _on_pull(number, tree, pull):
         return
@@ -75,10 +75,15 @@ def _check_merged(number: str, path: Path, tree: dict, pull: dict) -> None:
     # A checkout moved after the merge still has the PR's head in its own HEAD log.
     # Git deletes that log with the worktree, so a replacement does not match.
     head = pull.get("head_sha")
-    if head and head in run(["git", "-C", str(path), "log", "-g", "--format=%H", "HEAD"]).split():
+    log = run(["git", "-C", str(path), "log", "-g", "--format=%H", "HEAD"]).split()
+    if head and head in log:
         return
     if not pull.get("state"):
         raise ActionError(f"Could not verify #{number}'s worktree at {path}", 409)
+    # The final head may never have reached this checkout, such as after "Update branch"
+    # on GitHub. Ancestry would not do, since every newer branch contains the merge.
+    if board.github and not set(log).isdisjoint(board.github.commits(number)):
+        return
     raise ActionError(f"Another worktree now occupies {path}", 409)
 
 
@@ -136,7 +141,7 @@ def for_reply(
             if not missing:
                 if tree is None:
                     raise ActionError(f"{path} is no longer a worktree of this repo", 409)
-                _check_merged(number, path, tree, pull)
+                _check_merged(board, number, path, tree, pull)
                 return path
             oid = (pull.get("mergeCommit") or {}).get("oid") or ""
             if pull.get("state") != "MERGED" or not re.fullmatch("[0-9a-f]{40}", oid):
