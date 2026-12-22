@@ -264,8 +264,10 @@ def integrated(provider):
             since = time.monotonic()
             approved = False
             while time.monotonic() - since < 20:
+                asked = not approved and board.asked(name)
+                # Read after `asked`, so the request it saw is in the history.
                 events = parent.history()
-                if not approved and board.asked(name):
+                if asked:
                     key = next(
                         e["request"] for e in reversed(events) if e["type"] == "approval.request"
                     )
