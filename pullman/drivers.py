@@ -497,7 +497,7 @@ class Drivers:
         # between turns, when it takes no steer. Antigravity never takes one.
         state = driver.state()
         if driver.agent != agents.ANTIGRAVITY and state in BUSY_STATES:
-            # Codex logs no start for a turn it adopted, and `ClaudeDriver` holds no turn.
+            # Codex can hold a turn before its start is logged, and `ClaudeDriver` holds no turn.
             running = (
                 state == "working"
                 or getattr(driver, "turn", None) is not None

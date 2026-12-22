@@ -554,7 +554,8 @@ for session, status, end, dropped in (
     turn.update(status=status, completedAt=None)
     script.write_text("\n".join(lines[: listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2]) + "\n")
     board = Drivers({"codex": argvs(script)})
-    driver = board.reattach(session)
+    # A restarted board leaves an exited session alone. Opening it again joins the thread.
+    driver = CodexDriver.reattach(session, **argvs(script)) if dropped else board.reattach(session)
     starts = [(e["turn"], e["at"], e.get("backfill")) for e in of(driver, "turn.start", seen)]
     if starts != [(turn["id"], turn["startedAt"], True)] or board.pause_facts(session) != (turn["id"], end, set()):
         raise SystemExit(session + " logged " + repr(starts) + " and reads " + repr(board.pause_facts(session)))
@@ -1691,7 +1692,7 @@ board.command("rocket-pr-34", {"command": "send", "text": "in the turn"})
 log.append("rocket-pr-34", "turn.end", {"turn": "t1", "status": "completed"})
 board.command("rocket-pr-34", {"command": "send", "text": "between turns"})
 board.command("rocket-pr-34", {"command": "steer", "text": "steered between turns"})
-# Codex holds a running turn it adopted without logging its start.
+# Codex can hold a running turn before its start is logged.
 driver.turn = "t2"
 for kind in ("send", "steer"):
     board.command("rocket-pr-34", {"command": kind, "text": "adopted " + kind})
