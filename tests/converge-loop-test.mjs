@@ -2002,5 +2002,39 @@ console.log('\n85. Open items left with only replies wait for the bot, rather th
   check('the wait after no fixer stamps its cycle', /--phase review --cycle 2/.test(promptAt(calls, 'bot:wait:2')))
 }
 
+console.log('\n86. Paths that hold a space are quoted in every command, and ordinary ones stay bare')
+{
+  const answer = botAnswer(
+    [
+      { state: 'changes', head: 'b1', draft: false, items: [THREAD_BOT] },
+      { state: 'approved', head: 'c1', draft: false, items: [] },
+    ],
+    {
+      'bot:judge:': { items: [{ key: 'thread:T1', verdict: 'fix', summary: 's', rationale: 'r', file: 'src/a.rs' }] },
+      'fix:review:': fixed({ addressed: ['x'], commits: ['c1'], touchedFiles: ['src/a.rs'], pushed: true }),
+      'gate:': GREEN,
+    }
+  )
+  const { result, calls } = await run({
+    args: { ...BOT_ARGS, cwd: "/tmp/my tree's", pluginRoot: '/tmp/Application Support/plugin' },
+    answer,
+  })
+  check('finished ready', result.stop === 'ready', 'stop=' + result.stop)
+  const all = calls.map((c) => c.prompt).join('\n')
+  const bin = (name) => "'/tmp/Application Support/plugin/scripts/" + name + "'"
+  const tree = "'/tmp/my tree'\\''s'"
+  for (const want of [
+    'python3 ' + bin('converge-bot-review'),
+    'python3 ' + bin('converge-ci'),
+    'bash ' + bin('converge-wait'),
+    'bash ' + bin('converge-base-check') + ' --root ' + tree + ' --base origin/dev',
+    'git -C ' + tree + ' diff',
+    'git -C ' + tree + ' push origin HEAD',
+    'pullman stamp --root ' + tree,
+  ])
+    check('quoted: ' + want, all.includes(want))
+  check('no path is left bare in a command', !/(?:--root|-C|bash|python3) \/tmp/.test(all))
+}
+
 console.log(failures === 0 ? '\nALL PASS\n' : '\n' + failures + ' FAILURE(S)\n')
 process.exit(failures === 0 ? 0 : 1)

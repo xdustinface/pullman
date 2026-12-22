@@ -31,6 +31,14 @@ const SKILL_DIR = PLUGIN + '/skills/converge'
 const R = SKILL_DIR + '/rubrics'
 const BIN = PLUGIN + '/scripts'
 
+// A value as one word of a shell command. The Mac app installs the plugin under a path with a
+// space. An ordinary path stays bare, so its prompts and their cache keys do not change.
+const sh = (value) => {
+  const word = String(value)
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : "'" + word.replace(/'/g, "'\\''") + "'"
+}
+const CWD = sh(cwd)
+
 // A review bot on GitHub that does this run's reviewing, in place of the finders, the judge and the
 // verdict: the `review_bot` object `pullman context --json` prints, plus the pull request's `pr`.
 // `login` is the bot whose review the run waits for, and `check` the check run it reports its
@@ -56,7 +64,7 @@ const BOT = (() => {
 // The CI gate a review-bot run uses when the caller passes `gate: 'ci'`: GitHub's own checks on the
 // pushed head, less the bot's check and `ciSkip`. The bot reviews, CI builds and tests.
 const CI_GATE = BOT
-  ? `python3 ${BIN}/converge-ci --repo ${BOT.repo} --pr ${BOT.pr} --root ${cwd}` +
+  ? `python3 ${sh(BIN + '/converge-ci')} --repo ${BOT.repo} --pr ${BOT.pr} --root ${CWD}` +
     [BOT.check, ...BOT.ciSkip].map((c) => ` --skip '${c}'`).join('')
   : null
 const gateCmd = A.gate === 'ci' && CI_GATE ? CI_GATE : A.gate
@@ -166,7 +174,7 @@ const STAMP = 'pullman stamp'
 // The wait on a backgrounded command, as a script rather than a loop typed into the Bash call. A
 // repository's command guard may read the command text and ban a loop beside a `sleep` and a word
 // like `tail`, `top` or `ps`, which a log read in the same call or a worktree path can supply.
-const WAIT = `bash ${BIN}/converge-wait`
+const WAIT = `bash ${sh(BIN + '/converge-wait')}`
 const WAIT_RULES = `The script sleeps inside the shell, so the whole wait is ONE round trip however long the command
 takes, and it returns after about four and a half minutes, under the prompt cache's five-minute
 lifetime, so the next call reads your context from cache. \`__CONVERGE_STILL_RUNNING\`
@@ -215,7 +223,7 @@ finished.`
 // ---------------------------------------------------------------------------
 
 const stampCmd = (ph, cyc, scope, areas) =>
-  `${STAMP} --root ${cwd} --phase ${ph}${cyc ? ' --cycle ' + cyc : ''}${
+  `${STAMP} --root ${CWD} --phase ${ph}${cyc ? ' --cycle ' + cyc : ''}${
     ownerPid ? ' --pid ' + ownerPid : ''
   } --scope '${scope}' --areas '${areas}'`
 
@@ -257,7 +265,7 @@ what it prints, never investigate or retry it, and do not mention it in your res
 // reviews already paid for stay valid.
 // ---------------------------------------------------------------------------
 
-const BASE_CHECK = `bash ${BIN}/converge-base-check --root ${cwd} --base ${base}`
+const BASE_CHECK = `bash ${sh(BIN + '/converge-base-check')} --root ${CWD} --base ${sh(base)}`
 
 const BASE_CHECK_RULES = `Exit 1 prints \`base-check: CONFLICT\` and one \`conflict: <file>\` line per file: report
 \`baseConflict: true\` and those files, without the prefix, as \`conflictFiles\`. Any other exit is
@@ -286,7 +294,7 @@ so the run stops and hands it to someone who reviews the result.`
 // review-bot run always pushes after each fix, because the bot reviews only what is pushed.
 // ---------------------------------------------------------------------------
 
-const PUSH = `git -C ${cwd} push origin HEAD`
+const PUSH = `git -C ${CWD} push origin HEAD`
 
 const PUSH_EACH_FIX = BOT !== null || A.push !== 'ready'
 
@@ -577,8 +585,8 @@ Working tree: ${cwd}
 Range: ${base}...HEAD
 
 Request both in your opening turn. Read the stat first, then the diff:
-  git -C ${cwd} diff --stat ${base}...HEAD
-  git -C ${cwd} diff ${base}...HEAD
+  git -C ${CWD} diff --stat ${base}...HEAD
+  git -C ${CWD} diff ${base}...HEAD
 
 Read ONLY the diff. Do not open source files it does not contain, and do not explore the repository
 — you are judging the nature of the change, not auditing the codebase. Once a large diff has made
@@ -705,11 +713,11 @@ Working tree: ${cwd}
 Range: ${base}...HEAD
 
 Request the file list, shortstat and commit log together in your opening turn:
-  git -C ${cwd} diff --name-only ${base}...HEAD
-  git -C ${cwd} diff --shortstat ${base}...HEAD
-  git -C ${cwd} log --oneline ${base}..HEAD
+  git -C ${CWD} diff --name-only ${base}...HEAD
+  git -C ${CWD} diff --shortstat ${base}...HEAD
+  git -C ${CWD} log --oneline ${base}..HEAD
 
-Then read as much of the diff as you need (git -C ${cwd} diff ${base}...HEAD).
+Then read as much of the diff as you need (git -C ${CWD} diff ${base}...HEAD).
 Do not read the whole repository.
 
 For each area below answer ONE question: **is there anything here for this area to examine?**
@@ -1235,7 +1243,7 @@ const reviewPrompt = (area) => `Review a code change and report findings in the 
 } only.
 
 Working tree: ${cwd}
-Diff: git -C ${cwd} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${base}...HEAD
 
 Read these rubrics FIRST, together in one turn. Apply each exactly as written:
 ${area.files.map((f) => R + '/' + f).join('\n')}
@@ -1366,7 +1374,7 @@ Never build or run tests.`
 const judgePrompt = (items, finderCount) => `Judge which of these ${items.length} review findings are real.
 
 Working tree: ${cwd}
-Diff: git -C ${cwd} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${base}...HEAD
 
 ${
   finderCount > 1
@@ -1571,11 +1579,11 @@ ${decisionBlock([v.summary, ...items])}${scopeBlock()}${ESCALATION_RULES}`
 // ---------------------------------------------------------------------------
 
 const BOT_READ = BOT
-  ? `python3 ${BIN}/converge-bot-review --repo ${BOT.repo} --pr ${BOT.pr} --bot ${
+  ? `python3 ${sh(BIN + '/converge-bot-review')} --repo ${BOT.repo} --pr ${BOT.pr} --bot ${
       BOT.login
     } --check '${BOT.check}'` +
     BOT.also.map((l) => ` --also ${l}`).join('') +
-    ` --root ${cwd}`
+    ` --root ${CWD}`
   : null
 
 // Reads per wait agent, each sleeping up to 270 seconds in the shell: about two hours, because a
@@ -1667,7 +1675,7 @@ const botJudgePrompt = (items) => `Decide what to do about the ${items.length} o
 pull request #${BOT.pr} in ${BOT.repo}.
 
 Working tree: ${cwd} (its HEAD is the pull request's head)
-Diff: git -C ${cwd} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${base}...HEAD
 
 Read the items with this command, which prints JSON:
 
@@ -1820,7 +1828,7 @@ const gateNote =
 const verdictPrompt = () => `Give the final merge-readiness verdict on this change.
 
 Working tree: ${cwd}
-Diff: git -C ${cwd} diff ${base}...HEAD
+Diff: git -C ${CWD} diff ${base}...HEAD
 
 Read these rubrics FIRST, together in one turn:
 ${R}/finding-format.md
