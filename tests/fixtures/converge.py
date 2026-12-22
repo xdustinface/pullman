@@ -273,7 +273,7 @@ def controls():
     thread.join(10)
     assert not thread.is_alive() and workers[0].closed and host.flow.status == "stopped"
     host.cancel.clear()
-    host.worker = lambda listener: Worker(listener, {"findings": []})
+    host.worker = lambda listener: Worker(listener, {"prose": True})
     host.run(args, "invalid")
     assert host.flow.status == "failed" and not parent.sent
     host.saved = {"args": args, "stop": "needs-approval", "tree": "same"}
@@ -367,3 +367,62 @@ def unbound():
 
 
 unbound()
+
+
+def dead_roles():
+    """A role without a usable answer goes to the loop's own fallbacks, except a finder."""
+    dead = ("no", "still no")
+    finding = {
+        "title": "broken",
+        "severity": "critical",
+        "triage": "clear-bug",
+        "category": "correctness",
+        "file": "a.py",
+        "rationale": "bad",
+    }
+    triage = {"trivial": False, "subtle": False, "paired": False, "why": "code"}
+
+    def drive(*answers):
+        left = list(answers)
+        parent = Parent(agents.CODEX)
+        host = converge.Host(
+            parent, root, "41", lambda listener: Worker(listener, left.pop(0)), None
+        )
+        host.stamp = lambda *_args, **_kwargs: None
+        host.model = "codex:gpt-5"
+        host.run(
+            {"cwd": str(root), "base": "origin/main", "gate": "make test", "cycleCap": 5}, "t1"
+        )
+        assert not left, left
+        last = [e for e in parent.log.read() if e["type"] == "workflow"][-1]
+        return parent, host, last
+
+    parent, host, last = drive(
+        triage,
+        {"findings": [finding]},
+        list(dead),
+        {
+            "addressed": ["broken"],
+            "skipped": [],
+            "commits": [],
+            "needsInput": [],
+            "touchedFiles": ["a.py"],
+        },
+        {"findings": []},
+        {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+        list(dead),
+        {"passed": True, "summary": "green"},
+    )
+    assert last["outcome"] == "ready" and len(parent.sent) == 1, last
+    assert last["findings"][0]["state"] == "fixed", last
+    states = {s["phase"]: s["state"] for s in last["steps"]}
+    assert states["Verify"] == "failed" and states["Gate"] == "done", states
+    labels = [a["label"] for a in host.flow.agents]
+    asked_again = [i for i, entry in enumerate(host.current) if "answer" not in entry]
+    assert [labels[i] for i in asked_again] == ["judge", "gate:2"], labels
+
+    parent, host, last = drive(triage, list(dead))
+    assert last["status"] == "failed" and not parent.sent, last
+
+
+dead_roles()

@@ -448,21 +448,33 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             pool.submit(self.perform, msg, role, entry)
 
     def perform(self, msg, role, entry):
+        def ended():
+            return self.cancel.is_set() or self.proc.poll() is not None
+
         try:
-            answer = self.ask(msg)
+            try:
+                answer = self.ask(msg)
+            except Exception as exc:
+                # The loop reads a finder without an answer as one that found nothing.
+                if ended() or msg["label"].startswith("scan:"):
+                    raise
+                self.notice(f"{msg['label']} failed: {exc}")
+                answer = None
             self.finish(msg, role, entry, answer)
-        except Exception as exc:  # noqa: BLE001 - malformed answers must never clear a review
-            if not self.cancel.is_set():
+        except Exception as exc:  # noqa: BLE001 - nothing else would end a run missing an answer
+            if not ended():
                 self.notice(f"{msg['label']} failed: {exc}")
                 self.stop_process(self.proc)
 
     def finish(self, msg, role, entry, answer):
+        """Hands `answer` to the loop. None is a role that failed, which a resume asks again."""
         with self.lock:
-            role["state"] = "done"
+            role["state"] = "error" if answer is None else "done"
             self.flow.took[role["agentId"]] = entry.setdefault(
                 "seconds", time.time() - role["startedAt"] / 1000
             )
-            self.answers[role["agentId"]] = entry["answer"] = answer
+            if answer is not None:
+                self.answers[role["agentId"]] = entry["answer"] = answer
             self.draw()
             self._send({"id": msg["id"], "answer": answer})
 
