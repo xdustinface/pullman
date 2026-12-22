@@ -38,6 +38,7 @@ LIMIT_CHECK_SECONDS = 10.0
 # How long a session and its subagents may write nothing before it counts as resting. A
 # subagent writes nothing while it composes a reply, which can take over a minute.
 WORK_QUIET_SECONDS = 180.0
+ESCAPE = "\x1b"
 
 CARRY_ON = (
     "Check where you were and carry on with what was interrupted, restarting any subagent"
@@ -318,6 +319,42 @@ def find_cut_off(server, engine, live_sessions: list, facts: dict, rows: list[di
         server.board.accounts.refresh()
     watch.cut_off = cut
     return rows
+
+
+def close_stale_limit_menus(
+    server, engine, live_sessions: list, facts: dict, waiting: dict
+) -> None:
+    """Closes Claude's usage limit menu in sessions whose account has room.
+
+    Claude can open the menu on start from usage it saved before the limit reset. A session a
+    limit did cut off is left to `advance_account_move`.
+    """
+    watch = server.account_watch
+    rows = None
+    for sess in live_sessions:
+        name = sess.name
+        if name not in facts or facts[name][0] or not waiting.get(name):
+            continue
+        if name in watch.cut_off or account_moves.is_moving(name):
+            continue
+        if not attention.at_limit_menu(facts[name][2]):
+            continue
+        if running_agent(sess, server.drivers) != agents.CLAUDE:
+            continue
+        rows = rows or account_moves.process_table()
+        started, _ = agent_started(server, engine, name, None, agents.CLAUDE, rows)
+        if started is None:
+            continue
+        since = max(started, waiting[name])
+        room = account_watch.has_room(server, agents.CLAUDE, since)
+        if room is None and server.board.accounts is not None and watch.menu_check_at < since:
+            watch.menu_check_at = time.time()
+            server.board.accounts.refresh()
+        # Read again, since a second Esc at an empty prompt can open another menu.
+        if room and attention.at_limit_menu(engine.screen(name)):
+            engine.write(name, ESCAPE)
+            server.attention.rearm(name, time.time())
+            print(f"board: closed an outdated usage limit menu in {name}", flush=True)
 
 
 def agent_started(

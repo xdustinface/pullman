@@ -2475,6 +2475,56 @@ expect "resumed it has only just finished ['rocket-pr-1']" \
 	"and once it has answered since, it waits to settle like any other session and gets no prompt to carry on"
 expect "unprompted ['rocket-pr-1']" "a restart whose prompt to carry on did not land is reported"
 
+echo "== a limit menu opened from outdated usage is closed =="
+# Claude opened the menu at 5000 with no limit error in the transcript.
+out=$(REST="$REST" MENU="$MENU" LIMIT_MENU="$LIMIT_MENU" py "
+import os, time, types
+from pullman import account_mover, account_watch, attention, sessions, account_moves as m
+from pullman.drivers import Drivers
+name = 'rocket-pr-1'
+sess = sessions.Session(name=name, pr='1', kind='main', touched=0.0)
+m.process_table = lambda: [{'pid': 100, 'ppid': 1, 'command': 'bash', 'started': 5000.0},
+                           {'pid': 101, 'ppid': 100, 'command': 'claude --resume x', 'started': 5000.0}]
+limit = os.environ['LIMIT_MENU'].lower()
+def run(screen=limit, now_shows=None, used=0.0, checked=5100.0, cut=None, since=5050.0, polls=1, accounts=True, table=True):
+    keys, checks = [], []
+    class Engine:
+        def launched(self, name): return ('/tree', 100 if table else 999)
+        def screen(self, name): return now_shows or screen
+        def write(self, name, text): keys.append(text)
+    row = {'id': 'a', 'state': 'ok', 'usage': {'updated_at': checked, 'limits': [
+        {'id': 'seven_day', 'label': 'Weekly', 'used_percentage': used, 'resets_at': time.time() + 3600, 'model': None}]}}
+    entry = types.SimpleNamespace(ok=True, value={'providers': [
+        {'id': 'claude', 'in_use': 'a', 'switched_at': 4000.0, 'accounts': [row]}]})
+    board = types.SimpleNamespace(cache=types.SimpleNamespace(peek=lambda key: entry),
+        accounts=types.SimpleNamespace(refresh=lambda: checks.append(1)) if accounts else None)
+    watch = attention.Watch()
+    watch.observe(name, limit, 5000.0)
+    server = types.SimpleNamespace(board=board, drivers=Drivers(), attention=watch,
+        account_watch=account_watch.Watch(cut_off={name: cut} if cut else {}))
+    for _ in range(polls):
+        account_mover.close_stale_limit_menus(server, Engine(), [sess], {name: (False, 0.0, screen)}, {name: since})
+    return keys, len(checks), watch.waiting_since(name, 9000.0) is None
+print('room', run())
+print('full', run(used=100.0))
+print('old', run(checked=4900.0, polls=3))
+print('before menu', run(checked=5020.0))
+print('cut', run(cut=account_watch.CUT_ACTIVE), run(cut=account_watch.CUT_PREVIOUS))
+print('other', run(screen=os.environ['MENU']), run(screen=os.environ['REST']))
+print('gone', run(now_shows=os.environ['REST']))
+print('settling', run(since=None))
+print('unknown', run(table=False), run(accounts=False))
+")
+expect "room (['\\x1b'], 0, True)" "a menu on an account with room is closed, and the session's wait starts over so it is not pressed twice"
+expect "full ([], 0, False)" "one on an account that is out stays"
+expect "old ([], 1, False)" "a check older than the session closes nothing, and asks for one new check however often it is polled"
+expect "before menu ([], 1, False)" "nor does one older than the wait"
+expect "cut ([], 0, False) ([], 0, False)" "a session the limit did cut off is left to its move"
+expect "other ([], 0, False) ([], 0, False)" "any other menu and a plain prompt get no key"
+expect "gone ([], 0, False)" "nor does a menu somebody closed since the poll read it"
+expect "settling ([], 0, False)" "or one that has only just opened"
+expect "unknown ([], 0, False) ([], 0, False)" "or one whose start or account cannot be read"
+
 echo "== driver sessions move with the terminal ones =="
 # A driver session's limit is read from its event log: the error of its latest turn, or a
 # window its usage events show used up.

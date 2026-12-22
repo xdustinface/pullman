@@ -34,6 +34,7 @@ from .account_mover import (
     REASK_PROMPT,
     advance_account_move,
     agent_started,
+    close_stale_limit_menus,
     open_stop,
     runs_unseen,
 )
@@ -258,6 +259,7 @@ def poll(server) -> dict:
     watch.forget({s.name for s in live_sessions + driven})
     live_sessions = live_sessions + driven
     account_move = advance_account_move(server, engine, live_sessions, facts, waiting, by_pr)
+    close_stale_limit_menus(server, engine, live_sessions, facts, waiting)
     gone = set(
         merged_cards.end_finished(
             server, engine, live_sessions, facts, waiting, by_pr, driver_facts
