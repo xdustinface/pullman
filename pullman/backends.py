@@ -257,11 +257,17 @@ class PoolPolicy:
     def _in_box(pane: str, text: str) -> bool:
         """Whether the input box shows the opening of the text's first line, or the text's end.
 
-        A scrolled box hides the opening. Whitespace is ignored, since a wrap can split a word.
+        A scrolled box hides the opening and can show less than the end looked for, so all it
+        shows has to end the text. Whitespace is ignored, since a wrap can split a word.
         """
         line = "".join(sessions.input_line(pane).split())
         first = "".join(text.strip().partition("\n")[0].split())
-        return first[:24] in line or "".join(text.split())[-24:] in line
+        whole = "".join(text.split())
+        if first[:24] in line or whole[-24:] in line:
+            return True
+        shown = line.removeprefix(sessions.PROMPT_CARET)
+        scrolled = sessions.scrolled_border(pane.splitlines()) is not None
+        return scrolled and bool(shown) and whole.endswith(shown)
 
     @staticmethod
     def _probe(text: str) -> str:

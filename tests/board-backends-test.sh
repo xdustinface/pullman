@@ -850,7 +850,8 @@ again = Scrolled(swallow_enter=1)
 print('scrolled enter', again.send_prompt('s', answer), again.ran == [answer])
 ruled = answer.replace('three', '────')
 caret = answer + chr(10) + '❯ make test'
-for label, text in (('rule', ruled), ('caret', caret)):
+brief = chr(10).join(['Answers to your questions on #7:', '1. yes', '2. no', '3. yes'])
+for label, text in (('rule', ruled), ('caret', caret), ('brief', brief)):
     box = Scrolled()
     print('scrolled', label, box.send_prompt('s', text), box.ran == [text])
 listed = 'Try this:' + chr(10) + '❯ make test'
@@ -873,6 +874,8 @@ gone = Scrolled(lands=False)
 gone.paste = lambda name, text: None
 gone.write('s', answer.replace('Cap time per pass', 'Leave it'))
 print('scrolled lost', gone.send_prompt('s', answer), gone.ran)
+gone.buf = brief.replace('3. yes', '3. no')
+print('scrolled brief lost', gone.send_prompt('s', brief), gone.ran)
 split = ['─── ↑ 2 more ───', '  see /Users/someone/drops/1-ab/pas', '  ted.png', '─' * 40]
 class Split(Scrolled):
     def screen(self, name): return chr(10).join(split) if self.buf else super().screen(name)
@@ -892,6 +895,7 @@ expect_line "scrolled True True" "a prompt whose first line scrolled out of the 
 expect_line "scrolled enter True True" "and an Enter that did not take there is pressed again"
 expect_line "scrolled rule True True" "a rule inside the message is not taken for the bottom of the box"
 expect_line "scrolled caret True True" "nor a caret inside it for the caret of the box"
+expect_line "scrolled brief True True" "a message whose visible rows are only a few characters is seen to land, and runs once"
 expect_line "unscrolled caret True True" "nor is one inside a message short enough to show whole"
 expect_line "echo above menu '❯ 1. Yes'" "a menu is read by its own caret, not by the prompt echoed above it"
 expect_line "codex caret True True" "a caret inside a message is not taken for the caret of a Codex box, which has no border"
@@ -900,6 +904,7 @@ expect_line "echo above question '› 1. Red'" "a Codex question is read by its 
 expect_line "scrolled split True True" "a path the box wrapped mid-word is seen to land, and runs once"
 expect_line "scrolled above '❯'" "a scrolled border above a newer caret is not read as the box"
 expect_line "scrolled lost False []" "a paste that never lands is not mistaken for older text in a scrolled box"
+expect_line "scrolled brief lost False []" "nor for other text of only a few characters there"
 expect_line "box '❯ /pr wtf this didnt work /Users/someone/drops/1-ab/pasted.png' '❯'" "the input box is read across its wrapped rows, and never past its border"
 
 finish
