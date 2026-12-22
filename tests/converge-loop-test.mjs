@@ -218,6 +218,47 @@ console.log('\n3. The judge folds a duplicate, so the fixer gets one work item a
   )
 }
 
+console.log('\n3b. A group of duplicates survives when any member is upheld')
+{
+  for (const [name, root, copy, want] of [
+    ['a refuted root', { refuted: true }, {}, /^1\. \[warning.*the copy/m],
+    ['a root graded below the bar', { severity: 'suggestion' }, {}, /^1\. \[warning.*the root/m],
+    ['a copy graded higher', {}, { severity: 'critical' }, /^1\. \[critical.*the root/m],
+    ['a fully refuted group', { refuted: true }, { refuted: true }, null],
+  ]) {
+    let fixPrompt = null
+    await run({
+      args: BASE_ARGS,
+      answer: (label, prompt) => {
+        if (label === 'triage') return { trivial: false, why: 'w', nature: 'n' }
+        if (fixPrompt === null && label === 'scan:all:opus') return { findings: [finding({ title: 'the root', severity: 'warning' })] }
+        if (fixPrompt === null && label === 'scan:all:sonnet') return { findings: [finding({ title: 'the copy', severity: 'warning' })] }
+        if (label === 'judge')
+          return {
+            verdicts: [
+              { index: 1, refuted: false, reason: 'r', ...root },
+              { index: 2, refuted: false, reason: 'r', duplicateOf: 1, ...copy },
+            ],
+          }
+        if (label.startsWith('fix:review:')) {
+          fixPrompt = prompt
+          return fixed({ addressed: ['a'], commits: ['abc'], touchedFiles: ['src/a.ts'] })
+        }
+        if (label.startsWith('scan:')) return { findings: [] }
+        if (label.startsWith('verdict:')) return READY_VERDICT
+        if (label.startsWith('gate:')) return { passed: true, summary: 'green', failures: [] }
+        return undefined
+      },
+    })
+    if (!want) {
+      check(name + ' reaches no fixer', fixPrompt === null)
+      continue
+    }
+    const items = ((fixPrompt || '').match(/^\d+\. \[/gm) || []).length
+    check(name + ' leaves one item', items === 1 && want.test(fixPrompt), 'items=' + items)
+  }
+}
+
 console.log('\n4. Two distinct findings in one file are NOT folded')
 {
   let fixPrompt = null

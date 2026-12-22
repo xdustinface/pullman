@@ -2045,31 +2045,36 @@ const runJudged = async () => {
     }
   }
 
-  const foldedInto = new Map()
+  const groups = new Map()
   items.forEach((f, i) => {
-    const idx = i + 1
-    const root = rootOf(idx)
-    if (root === idx) return
-    // A duplicate of a finding the judge refuted is not evidence of anything, so it is dropped with
-    // its root rather than promoted back into work.
-    foldedInto.set(idx, root)
-    const target = items[root - 1]
-    if (target) target.foundBy = [...new Set([...(target.foundBy || []), ...(f.foundBy || [])])]
+    const root = rootOf(i + 1)
+    groups.set(root, [...(groups.get(root) || []), i + 1])
   })
 
+  // One upheld member keeps the defect, even when the finding it points at was refuted. The fixer
+  // gets an upheld member's text, at the highest grade any upheld member has.
   const moved = regrade(items, verdicts)
-  const kept = items.filter((f, i) => !killed.has(i + 1) && !foldedInto.has(i + 1) && isBlocker(f))
+  const kept = []
+  for (const group of groups.values()) {
+    const upheld = group.filter((idx) => !killed.has(idx)).map((idx) => items[idx - 1])
+    if (!upheld.length) continue
+    const f = upheld[0]
+    f.severity = GRADES[Math.min(...upheld.map((u) => GRADES.indexOf(u.severity)))]
+    f.foundBy = [...new Set(group.flatMap((idx) => items[idx - 1].foundBy || []))]
+    if (isBlocker(f)) kept.push(f)
+  }
   kept.forEach((f) => {
     if ((f.foundBy || []).length > 1) f.confirmedBy = f.foundBy
   })
 
+  const folded = items.length - groups.size
   const both = kept.filter((f) => (f.foundBy || []).length > 1).length
   log(
     'judge: kept ' +
       kept.length +
       ' of ' +
       items.length +
-      (foldedInto.size ? ', ' + foldedInto.size + ' folded as duplicate(s)' : '') +
+      (folded ? ', ' + folded + ' folded as duplicate(s)' : '') +
       (moved ? ', ' + moved + ' re-graded' : '') +
       (both ? ', ' + both + ' raised by both models' : '')
   )

@@ -509,6 +509,9 @@ class Converge:
 
         A judge names findings by their place in the list it was given, counted from 1. The one
         judge gets them all, and `verify:<area>` those of that area's reviewers.
+
+        Of a finding and its duplicates, the first upheld one stays, with the highest grade among
+        the upheld. All of them have to be refuted for the finding to be.
         """
         for judge in judges:
             area = judge["label"].removeprefix("verify:")
@@ -519,18 +522,28 @@ class Converge:
                 or any(f"{label}:".startswith(f"scan:{area}:") for label in entry["from"])
             ]
             verdicts = _dicts(judge["answer"].get("verdicts"))
+            roots: list[int] = []
+            groups: dict[int, list[dict]] = {}
             for index, entry in enumerate(items, 1):
                 said = [v for v in verdicts if _number(v.get("index")) == index]
                 verdict = _settle(said, entry["finding"].get("severity"))
                 root = _number(verdict.get("duplicateOf"))
-                if 0 < root < index:
-                    entry["folded"] = True
-                    items[root - 1]["by"] += entry["by"]
-                    continue
+                roots.append(roots[root - 1] if 0 < root < index else index)
+                groups.setdefault(roots[-1], []).append(entry)
                 entry["refuted"] = bool(verdict.get("refuted"))
                 entry["finding"]["ruled"] = verdict.get("reason")
                 if verdict.get("severity") in GRADES:
                     entry["finding"]["severity"] = verdict["severity"]
+            for group in groups.values():
+                upheld = [entry for entry in group if not entry["refuted"]]
+                kept = (upheld or group)[0]
+                if upheld:
+                    grades = [entry["finding"]["severity"] for entry in upheld]
+                    kept["finding"]["severity"] = min(grades, key=GRADES.index)
+                kept["by"] = [by for entry in group for by in entry["by"]]
+                for entry in group:
+                    if entry is not kept:
+                        entry["folded"] = True
 
     def _bot(self, cycle: int, agents: list[dict]) -> None:
         """Reads a run whose reviewer is a bot on GitHub."""
