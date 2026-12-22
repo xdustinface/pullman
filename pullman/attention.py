@@ -188,11 +188,11 @@ def _spinning(rows: list[str]) -> bool:
     """
     top = sessions.scrolled_border(rows)
     if top is None:
-        carets = [i for i, row in enumerate(rows) if row.strip().startswith(CARET)]
-        if not carets:
+        caret = sessions.caret_row(rows, CARET)
+        if caret is None:
             return False
         # The box's top rule is the row above its caret.
-        top = max(carets[-1] - 1, 0)
+        top = max(caret - 1, 0)
     above = next((row for row in reversed(rows[:top]) if not row[:1].isspace()), "")
     return bool(SPINNER.match(above))
 

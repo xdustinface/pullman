@@ -1657,6 +1657,7 @@ from pullman import account_moves as m
 print('empty', m.typed_but_not_sent('────' + chr(10) + '❯ ' + chr(10) + '────'))
 print('typed', m.typed_but_not_sent('❯ run the gate'))
 print('scrolled', m.typed_but_not_sent('───── ↑ 1 more ──' + chr(10) + '  the rest' + chr(10) + '────'))
+print('bare caret', m.typed_but_not_sent(chr(10).join(['────', '❯ Run this:', '  ❯', '────'])))
 print('menu', m.typed_but_not_sent(os.environ['LIMIT_MENU']))
 rows = [
     {'pid': 1, 'ppid': 0, 'command': 'bash -lc claude'},
@@ -1689,6 +1690,7 @@ print('model', *(m.flag_of(c, '--model') for c in (rows[1]['command'], 'claude -
 expect "empty False" "an empty input box is not a draft"
 expect "typed True" "and text left in it is"
 expect "scrolled True" "as is text that scrolled the caret out of the box"
+expect "bare caret True" "as is a draft whose last row is only a caret"
 expect "menu False" "a menu's highlighted option is not a draft, since a menu has no input box"
 expect "quiet 2 False" "a Claude with nothing under it is at rest"
 expect "busy 11 True" "a Claude with a build running under it is not, and is found by its path too"
