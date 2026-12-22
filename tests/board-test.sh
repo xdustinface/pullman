@@ -4757,6 +4757,64 @@ else
     fail "stopped pinned board: $OUT"
 fi
 
+# A pinned window pops out a stopped repo, then picks it for the main window during the start.
+pick_during_pop_out() {
+    {
+        cat "$PKG/shell/tauri/src/legacy-tabs.js"
+        # An older page starts a repo with a continuation and pops it out again without the flag.
+        [ "$1" = current ] || cat <<'JS'
+repoPageReady = undefined;
+popOut = (name, hash) => {
+  if (OPENING_REPO?.name === name) cancelRepoSwitch();
+  if (!HOST_BOARDS[0].running) {
+    POPPING.set(name, hash);
+    return whenRunning(name, () => { POPPING.delete(name); popOut(name, hash); });
+  }
+  shellWindows().invoke("pop_out", { name, hash });
+};
+JS
+        cat <<'JS'
+window.__pullmanPrepareRepo = true;
+let finish, ticket = 0, target = null;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (cmd, args = {}) => {
+  if (cmd === "popped_repos") return [];
+  if (cmd === "select_repo") {
+    if (args.cancel && args.cancel !== target) return ticket;
+    target = args.name || null;
+    return ++ticket;
+  }
+  if (cmd === "pop_out" && !args.keepPick && target === args.name) { target = null; ticket++; }
+  calls.push(`${cmd} ${args.name} ${args.selection === undefined || args.selection === ticket ? "current" : "stale"}`);
+} } };
+fetchWithin = () => new Promise(resolve => { finish = resolve; });
+readBoards = async () => {};
+HOST_BOARDS = [{ name: "slow", running: false }];
+document.listeners.DOMContentLoaded.forEach(fn => fn());
+(async () => {
+  const pop = popOut("slow", "");
+  const pick = openRepo("slow");
+  await new Promise(done => require("timers").setImmediate(done));
+  HOST_BOARDS[0].running = true;
+  finish({ ok: true });
+  await Promise.all([pop, pick]);
+  console.log(calls.join(", "), target);
+  popOut("slow", "");
+  console.log("direct", target);
+})();
+JS
+    } | page_js - --search 'b/rocket/?window=pinned' 2>&1
+}
+for age in current legacy; do
+    OUT=$(pick_during_pop_out "$age")
+    if [ "$OUT" = 'pop_out slow current, show_repo slow current slow
+direct null' ]; then
+        pass "on a $age page a pop-out waiting for a start keeps a newer pick of the repo, and a direct one cancels it"
+    else
+        fail "pick during a pop-out on a $age page: $OUT"
+    fi
+done
+
 OUT=$({
     echo 'setNeedsScope = undefined;'
     for scope in all this; do
@@ -5391,7 +5449,7 @@ expect_bar 'started select_repo {"name":"sandbox"} | popped_repos | show_repo {"
     "it asks the app to show that repo's page, once a stopped one runs"
 expect_bar 'calls select_repo {"name":"acme-web"} | pop_out {"name":"acme-web","hash":"pr=7","selection":1} | popped_repos | pop_out {"name":"rocket","hash":""} | popped_repos' \
     "a repo with a window, and the pop-out button, bring that window forward"
-expect_bar 'popping select_repo {"cancel":"sandbox"} | select_repo | pop_out {"name":"sandbox","hash":"pr=5"}' \
+expect_bar 'popping select_repo {"cancel":"sandbox"} | select_repo | pop_out {"name":"sandbox","hash":"pr=5","keepPick":true}' \
     "a stopped repo being popped out opens only in its own window, though its tab is picked meanwhile"
 expect_bar 'opened 0 ""' "and the page never opens a window itself"
 OUT=$(printf '%s' "$SHELL_JS" | page_js - --search 'b/rocket/?window=pinned' 2>&1)

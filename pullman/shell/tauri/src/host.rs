@@ -111,12 +111,15 @@ fn show(app: &AppHandle, url: &str) -> Result<(), String> {
 }
 
 /// Opens repo `name` in a window of its own, or brings that window forward on view `hash`.
+/// A page sets `keep_pick` once a stopped repo runs. It cancelled the matching pick before
+/// the start, so a pick still pending is newer.
 #[tauri::command]
 pub(crate) fn pop_out(
     app: AppHandle,
     name: String,
     hash: String,
     selection: Option<usize>,
+    keep_pick: Option<bool>,
 ) -> Result<(), String> {
     let url = repo_url(host_url(&app)?, &name, &hash, true)?;
     // Run on the UI thread alongside commit_switch. A redirected tab click
@@ -124,12 +127,9 @@ pub(crate) fn pop_out(
     {
         let state = app.state::<Pages>();
         let mut switches = state.switches.lock().unwrap();
-        if let Some(id) = selection
-            && !switches.claim(id, &name)
-        {
+        if !switches.pop_out(&name, selection, keep_pick.unwrap_or(false)) {
             return Ok(());
         }
-        switches.cancel_target(&name, None);
     }
     match app.get_webview_window(&label(&name)) {
         Some(window) => {
@@ -230,6 +230,17 @@ impl Switches {
             return false;
         }
         self.claimed = true;
+        true
+    }
+
+    /// Whether `name` may open in its own window, which a stale `selection` may not.
+    fn pop_out(&mut self, name: &str, selection: Option<usize>, keep_pick: bool) -> bool {
+        if selection.is_some_and(|id| !self.claim(id, name)) {
+            return false;
+        }
+        if !keep_pick {
+            self.cancel_target(name, None);
+        }
         true
     }
 }
@@ -706,9 +717,12 @@ read -r code
     fn a_pop_out_cancels_only_a_matching_tab() {
         let mut switches = Switches::default();
         let ticket = switches.select(Some("rocket".into()));
-        switches.cancel_target("other", None);
+        assert!(switches.pop_out("other", None, false));
+        assert!(switches.pop_out("rocket", None, true));
         assert!(switches.claim(ticket, "rocket"));
-        switches.cancel_target("rocket", None);
+        assert!(!switches.pop_out("rocket", Some(ticket), false));
+        assert_eq!(switches.selection, ticket);
+        assert!(switches.pop_out("rocket", None, false));
         assert_ne!(switches.selection, ticket);
         let newer = switches.select(Some("newer".into()));
         assert!(!switches.claim(ticket, "rocket"));

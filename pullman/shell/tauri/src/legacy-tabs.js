@@ -18,10 +18,19 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!STATE || !shownHash()) navigate("", []);
     back();
   };
+  const starting = new Set();
   popOut = (name, hash = "") => {
+    // The old page calls again once the repo runs. A pick still pending then is newer, so it is kept.
+    if (starting.has(name) && !POPPING.has(name)) {
+      shell.invoke("pop_out", { name, hash, keepPick: true }).then(readShellPopped, () => {}).then(drawSysbar);
+      return;
+    }
     // Stop a matching switch in any window before the old page starts the repo.
     shell.invoke("select_repo", { cancel: name }).catch(() => {});
-    return pop(name, hash);
+    const started = pop(name, hash);
+    if (!started) return;
+    starting.add(name);
+    return started.finally(() => starting.delete(name));
   };
   openRepo = async (name, hash = "") => {
     if (OPENING_REPO?.name === name) hash = hash || OPENING_REPO.hash;

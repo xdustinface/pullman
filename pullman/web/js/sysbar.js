@@ -975,10 +975,13 @@ function takeHandoff() {
 }
 
 // Opens `name` in a window of its own, or brings that window forward without reloading it.
-// A stopped one is started first, as openRepo does.
-function popOut(name, hash = "", selection) {
-  if (PINNED && !shellWindows()) cancelInOpener(name);
-  if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch();
+// A stopped one is started first, as openRepo does. The call after that start sets `keepPick`,
+// since the matching pick was cancelled before it and one pending now is newer.
+function popOut(name, hash = "", selection, keepPick) {
+  if (!keepPick) {
+    if (PINNED && !shellWindows()) cancelInOpener(name);
+    if (OPENING_REPO?.name === name || REPO_NAVIGATION?.name === name) cancelRepoSwitch();
+  }
   const shell = shellWindows();
   // The window on its way takes the last view asked for.
   if (POPPING.has(name)) { if (hash) POPPING.set(name, hash); return; }
@@ -992,7 +995,7 @@ function popOut(name, hash = "", selection) {
     return whenRunning(name, () => {
       const view = POPPING.get(name);
       POPPING.delete(name);
-      if (!win) { popOut(name, view); return; }
+      if (!win) { popOut(name, view, undefined, true); return; }
       win.location.href = repoUrl(name, `?window=pinned${view && `#${view}`}`);
       win.focus();
     }).then(ran => {
@@ -1002,7 +1005,7 @@ function popOut(name, hash = "", selection) {
     });
   }
   if (shell) {
-    shell.invoke("pop_out", { name, hash, selection }).then(readShellPopped, () => {}).then(drawSysbar);
+    shell.invoke("pop_out", { name, hash, selection, keepPick }).then(readShellPopped, () => {}).then(drawSysbar);
     return;
   }
   const win = window.open("", windowName(name), "popup");
