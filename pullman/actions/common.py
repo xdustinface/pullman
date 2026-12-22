@@ -11,6 +11,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..providers import write_text
 from ..providers.appruns import FIELDS, TERMINAL
 
 # Detached children must be reaped, or a zombie keeps answering `kill(pid, 0)`
@@ -97,7 +98,7 @@ def record_run_stopped(status: Path, owner: int | None = None) -> None:
     if owner is not None and (lines[pid].strip() != str(owner) or lines[phase] in TERMINAL):
         return
     lines[phase], lines[step] = "stopped", "stopped from the board"
-    status.write_text("\n".join(lines[: len(FIELDS)]) + "\n", encoding="utf-8")
+    write_text(status, "\n".join(lines[: len(FIELDS)]) + "\n")
 
 
 def _signal_group(group: int) -> None:
