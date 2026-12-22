@@ -403,8 +403,8 @@ def _unsettled(answers: list[dict]) -> list[dict]:
     ]
     if not live:
         return []
-    replied = {m["at"] for m in _with_replies(_messages()) if m.get("reply")}
-    return [a for a in live if a["at"] not in replied]
+    ended = {m["at"] for m in _with_replies(_messages()) if m.get("ended")}
+    return [a for a in live if a["at"] not in ended]
 
 
 def _with_answers(needs: list[dict]) -> list[dict]:
@@ -563,8 +563,9 @@ def _typed_lines(text: str) -> str:
 def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | None, int]:
     """Finds the operator's message `text` in `said` from `start` on.
 
-    Returns what the session said at the end of the turn that read it, or None, and where
-    to look for the next message. Claude can join waiting messages into one, so `text` also
+    Returns what the session said at the end of the turn that read it, and where to look for
+    the next message. The first is "" when that turn ended without words, and None when it
+    still runs or `text` was not found. Claude can join waiting messages into one, so `text` also
     matches as whole lines of a longer one. That one is searched again for the next message,
     unless `text` is its last part.
     """
@@ -575,12 +576,14 @@ def _reply(said: list[tuple[str, str]], start: int, text: str) -> tuple[str | No
         if typed == wanted or (typed and f"\n{wanted}\n" in f"\n{typed}\n"):
             reports = (t for r, t in said[i + 1 :] if r == conversation_digest.REPORT)
             last = typed == wanted or typed.endswith(f"\n{wanted}")
-            return next(reports, None) or None, i + last
+            return next(reports, None), i + last
     return None, start
 
 
 def _with_replies(messages: list[dict]) -> list[dict]:
     """Returns the operator's messages, oldest first, each with the `reply` it got, if any.
+
+    `ended` is set once the turn that read the message ended, also when it said nothing.
 
     A message is looked for in the conversation `tell` recorded with it. One recorded
     without a conversation is looked for in those the board still knows. Messages the
@@ -604,7 +607,9 @@ def _with_replies(messages: list[dict]) -> list[dict]:
                     said[cid] = conversation_digest.exchange(cid, ended_only=True)
             reply, reached[cid] = _reply(said[cid], reached.get(cid, 0), message["woke"][0])
             if reply is not None:
-                entry["reply"] = reply
+                entry["ended"] = True
+                if reply:
+                    entry["reply"] = reply
                 break
         out.append(entry)
     return out
@@ -618,7 +623,7 @@ def read_log() -> list[dict]:
     recorded share one entry, with what started them unknown. A message also has the
     session's `reply` to it, once the turn that read it has ended.
     """
-    messages = _with_replies(_messages())
+    messages = [{k: v for k, v in m.items() if k != "ended"} for m in _with_replies(_messages())]
     starts = sorted([*(load().get("passes") or []), *messages], key=lambda p: p["at"])
     passes = [{**p, "lines": []} for p in starts]
     loose: dict | None = None
