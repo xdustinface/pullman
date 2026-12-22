@@ -332,3 +332,33 @@ def crashed():
 
 
 crashed()
+
+
+def unbound():
+    """A conversation the workflow cannot be bound to is ended, never left running."""
+    from unittest.mock import Mock, patch
+
+    from pullman import drivers
+
+    name = "rocket-pr-47-converge"
+    driver = Mock(agent=agents.CODEX, session=name)
+    driver.open.return_value = "codex:1"
+    actions = Mock()
+    actions.command.return_value = "/converge"
+    board = drivers.Drivers(cfg=Mock(actions=actions))
+    then = Mock()
+    with (
+        patch.dict(drivers.DRIVERS, {agents.CODEX: lambda *_a, **_k: driver}),
+        patch.object(converge.Host, "attach", side_effect=OSError("disk full")),
+    ):
+        pending = board.launch(name, agents.CODEX, root, then=then)
+        try:
+            pending.started()
+        except AgentError as error:
+            assert "disk full" in str(error)
+        else:
+            raise AssertionError("started without its workflow")
+    assert driver.stop.called and not driver.detach.called and not then.called
+
+
+unbound()

@@ -373,7 +373,6 @@ class Drivers:
         try:
             picks = (pending.model, pending.mode, pending.effort)
             cid = driver.open(pending.cwd, conversation, *picks)
-            self._workflow(driver, pending.cwd, cid, not conversation)
         except Exception as exc:  # noqa: BLE001 - an uncaught error would leave every waiter blocked
             # Nobody holds this driver, so a connection it made would outlive the launch.
             try:
@@ -383,9 +382,11 @@ class Drivers:
                 self._fail(session, pending, f"the session could not be started: {exc}")
             return
         # A session ended while it started is stopped by whoever ended it.
-        if then is not None and self.get(session) is pending:
+        if self.get(session) is pending:
             try:
-                then(driver, cid)
+                self._workflow(driver, pending.cwd, cid, not conversation)
+                if then is not None:
+                    then(driver, cid)
             except Exception as exc:  # noqa: BLE001 - the session's log is where the user reads why
                 # The board cannot account for an agent it did not record or prompt, so it ends it.
                 try:
