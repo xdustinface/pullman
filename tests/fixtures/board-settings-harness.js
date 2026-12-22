@@ -327,6 +327,13 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
   await savePersonal({ code_size: 18 });
   await savePersonal({ code_size: null });
   check("resetting a size goes back to the native ones", !sized().length, sized());
+  const fonts = { ui: "Project Sans" };
+  applyThemeTokens({ theme: { day: fonts, night: fonts } });
+  await savePersonal({ font: "serif" });
+  check("a chosen font wins over the project's", root.style["--ui"] === "Georgia, serif", root.style["--ui"]);
+  await savePersonal({ font: null });
+  check("and resetting it brings the project's back", root.style["--ui"] === "Project Sans", root.style["--ui"]);
+  applyThemeTokens(STATE.project);
   posted.length = 0;
 
   await savePersonal({ palette: "lagoon", reading_size: 16.5, labels: "flat" });

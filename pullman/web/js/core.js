@@ -118,7 +118,9 @@ const SCENARIO = qs("scenario") === "calm" ? "calm" : "busy";
 // Replaced once the terminal is built. A hook, because the terminal's binding is
 // still in its temporal dead zone when the theme is first applied.
 let applyTermTheme = () => {};
+// The accents and fonts picked in Settings, which win over the project's own.
 let THEME_ACCENTS = {};
+let THEME_FONTS = {};
 
 // Whether the board's machine can serve a desktop control. Unsaid means able.
 function desktopCan(name) {
@@ -148,6 +150,7 @@ function applyThemeTokens(project) {
   const tokens = projectTokens(THEME_PROJECT);
   const custom = THEME_ACCENTS[shownTheme()];
   if (custom) tokens.accent = custom;
+  for (const [name, font] of Object.entries(THEME_FONTS)) if (font) tokens[name] = font;
   const style = document.documentElement.style;
   for (const name of THEME_TOKENS) if (!(name in tokens)) style.removeProperty(`--${name}`);
   for (const [name, value] of Object.entries(tokens)) style.setProperty(`--${name}`, value);

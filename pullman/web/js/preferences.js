@@ -191,19 +191,15 @@ function applyTextSize(key, size) {
 }
 
 function applyAppearance(p) {
-  const root = document.documentElement, style = root.style;
+  const root = document.documentElement;
   root.setAttribute("data-labels", p.labels || "themed");
   root.setAttribute("data-density", p.density || "roomy");
   for (const key of Object.keys(TEXT_SIZES)) applyTextSize(key, p[key]);
-  const fonts = {
+  THEME_FONTS = {
     ui: { humanist: "Optima, Candara, sans-serif", serif: "Georgia, serif", mono: "var(--mono)" }[p.font],
     mono: p.mono && p.mono !== "system" && p.mono + ", monospace",
     disp: p.heading && p.heading !== "system" && p.heading + ", var(--ui)",
   };
-  for (const [key, font] of Object.entries(fonts)) {
-    if (font) style.setProperty("--" + key, font);
-    else style.removeProperty("--" + key);
-  }
   THEME_ACCENTS = { day: p.accent_day, night: p.accent_night };
   applyThemeTokens();
   applyTermTheme();
