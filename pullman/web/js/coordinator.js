@@ -62,7 +62,7 @@ function coordForgetAnswers(c) {
    first asked. */
 function coordItems(scores = null) {
   return coordWaiting(coordState()).filter(n => !scores || scores.has(n.pr)).map(n => ({
-    pr: n.pr ? prByNumber(n.pr) || { number: n.pr, title: "" } : null,
+    pr: n.pr ? prByNumber(n.pr) || { number: n.pr, title: "Pull request" } : null,
     need: { kind: "question", since: null, ask: coordQuestion(n.question).ask, coord: coordKey(n) },
   }));
 }

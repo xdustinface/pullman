@@ -469,6 +469,9 @@ el("mqq").value = "settings"; renderMergeQueue();
 console.log("search", rows());
 el("mqq").value = ""; renderMergeQueue();
 console.log("elsewhere", needRow({ ...coordItems()[0], repo: "cursors" }).includes(`data-other-repo="cursors" data-other-view="work=${sessionNames().coordinator}"`));
+STATE.coordinator.report.needs_you = [{ ...own, pr: 99999 }];
+console.log("off the board", needRow(coordItems()[0]).includes('<span class="nm">Pull request <span class="num">#99999</span></span>'));
+STATE.coordinator.report.needs_you = [own, repeat, general];
 (async () => {
   let sent = null;
   tellCoordinator = async (text, answer) => { sent = answer; return true; };
@@ -522,6 +525,7 @@ expect "tabs 1->0 2->2" "each tab keeps its question's place in the report, so a
 expect "rows 405|Split #405? & null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? | 1 false" "Needs you lists the coordinator's own questions, escaped, beside the session's own ask"
 expect "title true" "and one about no pull request is titled as the coordinator's"
 expect "search 405|Split #405?" "a search leaves out the questions about no pull request"
+expect "off the board true" "a question about a pull request no longer on the board still has a title"
 expect "elsewhere true" "another repo's question opens that repo's coordinator"
 expect "answered null|Swap is full. Stop &lt;b&gt;Docker&lt;/b&gt;? 1" "an answered question leaves the column and the count at once"
 expect 'sent {"pr":405,"question":"Split #405?","text":"Yes"}' "the answer goes to the board with the question it answers, for the other pages"
