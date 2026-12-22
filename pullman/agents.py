@@ -181,13 +181,13 @@ def codex_default_effort() -> object:
     return _codex_config().get("model_reasoning_effort")
 
 
-def codex_writable_roots() -> list[str]:
-    """Returns the extra folders Codex's own config lets its workspace sandbox write to."""
-    table = _codex_config().get("sandbox_workspace_write")
+def codex_writable_roots(home: Path) -> list[str]:
+    """Returns the extra folders the Codex config in `home` lets its workspace sandbox write to."""
+    table = _codex_config(home).get("sandbox_workspace_write")
     roots = table.get("writable_roots") if isinstance(table, dict) else None
     # Codex reads a relative path in its config from the folder the config is in.
     return [
-        str(CODEX_HOME / os.path.expanduser(root))
+        str(home / os.path.expanduser(root))
         for root in (roots if isinstance(roots, list) else [])
         if isinstance(root, str)
     ]
@@ -363,10 +363,13 @@ def codex_helper(command: str) -> bool:
     return False
 
 
-def _codex_config() -> dict:
-    """Returns the user's own Codex config, or an empty one when it cannot be read."""
+def _codex_config(home: Path | None = None) -> dict:
+    """Returns the Codex config in `home`, or an empty one when it cannot be read.
+
+    Without a `home` it is the user's own, in `CODEX_HOME`.
+    """
     try:
-        return tomllib.loads((CODEX_HOME / "config.toml").read_text("utf-8"))
+        return tomllib.loads(((home or CODEX_HOME) / "config.toml").read_text("utf-8"))
     except (OSError, ValueError):
         return {}
 

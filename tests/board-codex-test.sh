@@ -220,11 +220,22 @@ many = ["/srv/a long folder name/" + str(n) * 40 for n in range(30)]
 own.write_text("[sandbox_workspace_write]\nwritable_roots = " + json.dumps(many) + "\n")
 crowded, _ = actions.claude._claude_command("8", "converge", tree, True, model="codex")
 own.unlink()
-from pullman import backends
+from pullman import accounts, backends
 backends.ZmxBackend()._check_typed_length(crowded)
 if run(crowded)[3:5] != granted("8", "converge", *many):
     raise SystemExit("a long list of folders was not passed on: " + repr(run(crowded)))
-if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(agents.CODEX_HOME / "near")):
+# An added account can hold a config of its own instead of the link to the shared one.
+account = accounts.current("codex").home
+private = account / "config.toml"
+private.unlink(missing_ok=True)
+private.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/its own\"]\n")
+own.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/shared\"]\n")
+separate, _ = actions.claude._claude_command("9", "main", tree, True, model="codex")
+own.unlink()
+private.unlink()
+if run(separate)[3:5] != granted("9", "main", "/srv/its own"):
+    raise SystemExit("the config of the account was not used: " + repr(run(separate)))
+if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(account / "near")):
     raise SystemExit("the folders in the Codex config were dropped: " + repr(run(line)))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
     raise SystemExit("the Codex conversation is not seen as resumable")
