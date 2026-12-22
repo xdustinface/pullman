@@ -228,13 +228,13 @@ else
 fi
 
 if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
-import json, threading, time, urllib.request, urllib.error
+import json, os, threading, time, urllib.request, urllib.error
 from unittest.mock import patch
 from pullman import config, server, state
 from pullman.snapshot import Board
 from pullman.agent_driver import EventLog, log_path
 from pullman.drivers import Drivers, lost_path
-from pullman import labels, sessions
+from pullman import labels, opened_prs, sessions, work_stage
 
 root = state.default_dir("test")
 state.adopt(root)
@@ -335,6 +335,20 @@ try:
     for pr, kind in (("3","work"),("4","review")):
         assert cold["workflow"][pr]["choosing"] == {**ask,"session":kind}, cold
         assert cold["workflow"][pr]["attention"], cold
+    answered = sessions.session_name("card3","work")
+    plan = {"phase":"awaiting-approval","owner_pid":os.getpid(),"at":10}
+    for card_id in ("card1","card3"):
+        stamp = work_stage.stamp_path(workflow.directory(),card_id)
+        stamp.parent.mkdir(parents=True,exist_ok=True)
+        stamp.write_text(json.dumps(plan))
+    saved = {"todos":[{"id":"card1","session":task},{"id":"card3","session":answered}]}
+    held = {n:("waiting_input",90.0) for n in (task,answered)}
+    with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
+         patch.object(httpd,"last_state",saved), \
+         patch.object(opened_prs,"counts",return_value={"card3":{"answered_at":20}}), \
+         patch.object(httpd.drivers,"facts",return_value=held):
+        cold = call("workflow")
+    assert cold["work_waits"] == {"card1":{"plan":True}}, cold
     with patch("pullman.workflow_poll.maintain", side_effect=AssertionError), \
          patch.object(httpd.drivers,"live",return_value=[session]), \
          patch.object(httpd.drivers,"facts",return_value={name:("idle",0.0)}), \

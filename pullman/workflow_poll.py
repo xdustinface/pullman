@@ -248,6 +248,15 @@ def paused(server) -> dict:
     )
     snapshot = workflow.snapshot(pulls, {}, attention_since=attention, choosing=choosing)
     joined = [s for s in live if s not in joining]
+    # `Board.work_facts` stays empty while the pause blocks its refresh.
+    try:
+        counts = opened_prs.counts()
+    except UnreadableState:
+        counts = {}
+    # A terminal's `waiting` is unknown here, so it does not count as working.
+    working = {
+        s.pr for s in driven + joining if s.kind == sessions.WORK_KIND and waiting[s.name] is None
+    }
     return {
         "agent_sessions": agents,
         "pr_sessions": kinds,
@@ -258,6 +267,9 @@ def paused(server) -> dict:
         "work_lost": lost_cards(server, joined, driver_facts),
         "work_folded": folded,
         "work_cards": work_cards(snap, by_pr, {}, opened, {}),
+        "work_waits": work_waits(
+            snap.get("todos") or [], snap.get("worktrees") or [], by_pr, counts, working
+        ),
     }
 
 
