@@ -190,15 +190,19 @@ def codex_default_effort() -> object:
 def codex_writable_roots(home: Path, cwd: Path) -> list[str] | None:
     """Returns the extra folders the Codex config in `home` lets its workspace sandbox write to.
 
-    Returns None when Codex would use the list of another config for a session in `cwd`, or may use
-    one the board refused to read. A project's config beats the one in `home`, which beats the
-    system's.
+    Returns None when a project config for a session in `cwd` mentions `writable_roots`, when Codex
+    would use the system's list, or when the board refused to read a config that may hold one. A
+    project's config beats the one in `home`, which beats the system's.
     """
     above = [cwd, *cwd.parents]
     # Codex reads project configs from the git root down to `cwd`, or only in `cwd` outside git.
     depth = next((n for n, path in enumerate(above) if (path / ".git").exists()), 0)
-    if any(_writable_roots(path / ".codex") is not None for path in above[: depth + 1]):
-        return None
+    for path in above[: depth + 1]:
+        data = _codex_config_bytes(path / ".codex")
+        # A pull request can bring this file, and parsing a small one can exhaust the memory.
+        # A mention in a comment only leaves the artifacts folder off the launch line.
+        if data is None or b"writable_roots" in data:
+            return None
     roots = _writable_roots(home)
     if roots is _UNREAD:
         return None
@@ -402,7 +406,24 @@ def _codex_config() -> dict:
 def _read_codex_config(folder: Path) -> dict | None:
     """Returns the Codex config in `folder`, or an empty one when it is missing or invalid.
 
-    Returns None for one that is no regular file, is over `CODEX_CONFIG_MAX` or nests too deeply.
+    Returns None for one that `_codex_config_bytes` refuses or that nests too deeply. Only for
+    trusted configs, because parsing a small one can exhaust the memory.
+    """
+    data = _codex_config_bytes(folder)
+    if data is None:
+        return None
+    try:
+        return tomllib.loads(data.decode("utf-8"))
+    except RecursionError:
+        return None
+    except ValueError:
+        return {}
+
+
+def _codex_config_bytes(folder: Path) -> bytes | None:
+    """Returns the bytes of the Codex config in `folder`, empty when it is missing or unreadable.
+
+    Returns None for one that is no regular file or is over `CODEX_CONFIG_MAX`.
     """
     try:
         # Opening a named pipe would otherwise wait for a writer.
@@ -414,11 +435,9 @@ def _read_codex_config(folder: Path) -> dict | None:
                 data = file.read(CODEX_CONFIG_MAX + 1)
         finally:
             os.close(fd)
-        return tomllib.loads(data.decode("utf-8")) if len(data) <= CODEX_CONFIG_MAX else None
-    except RecursionError:
-        return None
-    except (OSError, ValueError):
-        return {}
+    except OSError:
+        return b""
+    return data if len(data) <= CODEX_CONFIG_MAX else None
 
 
 def _mcp_servers() -> list[dict]:

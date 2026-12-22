@@ -249,14 +249,17 @@ for folder in (home / ".codex", nested.parent / ".codex", nested / ".codex", age
     # A folder above the git root is no part of the project.
     if ("writable_roots" in other_config) != (folder == home / ".codex"):
         raise SystemExit(f"the folders of {listed} were not left to Codex: {other_config}")
-# A pull request can bring any project config. One the board refuses to read may hold a list.
+# A config the board refuses to read may hold a list.
+deeply_nested = "x = " + "[" * 100000 + "]" * 100000
 refused = {
     "endless": lambda path: path.symlink_to("/dev/zero"),
     "oversized": lambda path: path.write_text("#" * (agents.CODEX_CONFIG_MAX + 1)),
-    "deeply nested": lambda path: path.write_text("x = " + "[" * 100000 + "]" * 100000),
+    "deeply nested": lambda path: path.write_text(deeply_nested),
 }
 for folder in (nested / ".codex", account, agents.CODEX_SYSTEM):
     for what, write in refused.items():
+        if what == "deeply nested" and folder == nested / ".codex":
+            continue
         listed = folder / "config.toml"
         listed.unlink(missing_ok=True)
         write(listed)
@@ -264,6 +267,20 @@ for folder in (nested / ".codex", account, agents.CODEX_SYSTEM):
         listed.unlink()
         if "writable_roots" in unread:
             raise SystemExit(f"the {what} config in {folder} was taken for one without folders: {unread}")
+# A pull request can bring any project config, so the board searches its text and never parses it.
+parsed = []
+loads = agents.tomllib.loads
+agents.tomllib.loads = lambda text: parsed.append(text) or loads(text)
+listed = nested / ".codex" / "config.toml"
+for what, text in (("deeply nested", deeply_nested), ("long key", ".".join(["a"] * 3000) + " = 1")):
+    listed.write_text(text)
+    unparsed, _ = actions.claude._claude_command("10", "main", nested, True, model="codex")
+    listed.unlink()
+    if text in parsed:
+        raise SystemExit(f"the {what} project config was parsed")
+    if run(unparsed)[3:5] != granted("10", "main"):
+        raise SystemExit(f"the {what} project config kept the folder from the session: {unparsed}")
+agents.tomllib.loads = loads
 if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(account / "near")):
     raise SystemExit("the folders in the Codex config were dropped: " + repr(run(line)))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
