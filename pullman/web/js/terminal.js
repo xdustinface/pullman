@@ -214,10 +214,10 @@ function termReceive(bytes) {
   TERM_OPEN_QUIET = setTimeout(termOpenSettled, TERM_STARTING ? TERM_START_QUIET_MS : TERM_OPEN_QUIET_MS);
 }
 
-/* Opens a transcript link, for both bare URLs and OSC 8 hyperlinks: in this board when it
-   leads there, else in the real browser. No confirmation: it would spend the gesture the browser requires. */
+/* Opens a transcript link, for both bare URLs and OSC 8 hyperlinks: in this board or
+   another repo's when it leads there, else in the real browser. No confirmation: it would spend the gesture the browser requires. */
 function openTranscriptLink(uri) {
-  if (openBoardLink(uri)) return;
+  if (openBoardLink(uri) || openInOtherRepo(uri, true)) return;
   if (safeHref(uri)) window.open(uri, "_blank", "noopener");
 }
 
