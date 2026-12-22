@@ -58,7 +58,13 @@ async function refreshPRFiles(pr, fresh = false) {
   const base = pr?.base || "", baseSha = pr?.base_sha || "";
   const moved = have && ((base && PR_FILES.base && base !== PR_FILES.base)
     || (baseSha && PR_FILES.baseSha && baseSha !== PR_FILES.baseSha));
-  if (have && PR_FILES.loading && !moved) return;
+  const asked = pr?.head_sha;
+  // A diff stays up only while it is read again for the head and base it was asked for.
+  // A first read can start before the pull request's details name its head.
+  const same = have && (!asked || asked === PR_FILES.head || asked === PR_FILES.asked
+    || (PR_FILES.loading && !PR_FILES.asked && !PR_FILES.head))
+    && (!moved || (base === PR_FILES.base && baseSha === PR_FILES.askedBase));
+  if (have && PR_FILES.loading && !moved && same) return;
   if (moved) {
     // A stale board base must not keep refreshing a more recent GitHub response.
     if (!fresh && PR_FILES.askedBase === baseSha && PR_FILES.base === base
@@ -66,7 +72,7 @@ async function refreshPRFiles(pr, fresh = false) {
     fresh = true;
   }
   // A failed read is tried again after a minute, never on every poll.
-  if (have && !moved && PR_FILES.error && now() - PR_FILES.at < 60) return;
+  if (have && !moved && same && PR_FILES.error && now() - PR_FILES.at < 60) return;
   if (have && !PR_FILES.error && !fresh) {
     if (!pr?.head_sha || PR_FILES.head === pr.head_sha) {
       if (base) PR_FILES.base = base;
@@ -77,9 +83,13 @@ async function refreshPRFiles(pr, fresh = false) {
     if (PR_FILES.asked === pr.head_sha && now() - PR_FILES.at < 60) return;
   }
   const prev = new Map(((have && PR_FILES.files) || []).map(f => [f.path, f]));
-  const request = PR_FILES = { number, base, baseSha, loading: true, files: have ? PR_FILES.files : null, head: have ? PR_FILES.head : null };
+  const request = PR_FILES = { number, base, baseSha, askedBase: baseSha, asked, loading: true,
+    files: same ? PR_FILES.files : null, head: same ? PR_FILES.head : null };
+  if (have && !same && String(PRVIEW) === number) {
+    renderPRFiles(true);
+    renderPRTabs(viewPull(PRVIEW));
+  }
   const started = ++FILES_CLOCK;
-  const asked = pr?.head_sha;
   let body;
   try {
     if (FIXTURE) body = { ...(((FIXTURE_STATE && FIXTURE_STATE.pr_files) || {})[number] || { files: [] }), head: pr.head_sha };
@@ -92,7 +102,7 @@ async function refreshPRFiles(pr, fresh = false) {
   } catch (err) {
     // Settled even once the view closed, so reopening it does not wait on a read that ended.
     if (PR_FILES !== request) return;
-    PR_FILES = { number, base, baseSha, error: String(err.message || err), files: PR_FILES.files, head: PR_FILES.head, at: now() };
+    PR_FILES = { number, base, baseSha, askedBase: baseSha, asked, error: String(err.message || err), files: PR_FILES.files, head: PR_FILES.head, at: now() };
     if (String(PRVIEW) !== number) return;
     renderPRFiles(true);
     renderPRTabs(viewPull(PRVIEW));
