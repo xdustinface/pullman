@@ -6738,6 +6738,10 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   reload();
   await openCompose();
   console.log("given back", sheet());
+  reload();
+  returnPrompt({ id: null, repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
+  console.log("only stored", sheet(), el("toast-undo").textContent, composeDraft().text);
+  await openCompose();
   await todoAction("close");
   await todoAction("edit", "a");
   el("todo-model").value = "opus";
@@ -6780,6 +6784,7 @@ expect_bar "sent - /pr - - |" "a prompt that was sent does not come back"
 expect_bar "after an edit - /pr - - for this repo" "editing a card in between neither replaces the prompt nor leaves the card's text"
 expect_bar "unanswered - /pr - - for this repo / the board did not answer" "a prompt this repo's board did not take is given back"
 expect_bar "given back - /pr - - for this repo" "and the prompt given back outlives a reload too"
+expect_bar "only stored shut Open the prompt for this repo" "a prompt that only the draft holds is not replaced unasked"
 expect_bar "unanswered edit a - /pr opus - a card, rewritten" "a card's new text the board did not answer for opens on that card again"
 expect_bar "refused edit a - /pr opus - a card, rewritten / the disk is full" "and so does one it refused"
 expect_bar "draft after it null - /pr - - for this repo" "which leaves the new prompt's draft alone"
@@ -6820,7 +6825,9 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   console.log("written", await ask());
   console.log("answers", ["input[data-agown]", "input[data-coown]", "#acct-code"].every(box => looked.split(", ").includes(box)));
   boxes = [];
-  LAST_TYPED = performance.now();
+  const typed = document.listeners.input || [];
+  typed.forEach(fn => fn({ type: "input", target: field("") }));
+  console.log("heard", typed.length > 0 && LAST_TYPED > 0);
   console.log("typing", await ask());
   LAST_TYPED = -Infinity;
   CHIPS.set("1", { state: "sending" });
@@ -6838,6 +6845,7 @@ JS
 expect_bar "first 0" "the first snapshot reloads nothing"
 expect_bar "written 0" "a page with text in an open form does not reload under it"
 expect_bar "answers true" "which counts an own answer to an agent or the coordinator, and a sign-in code"
+expect_bar "heard true" "typing anywhere on the page is noticed"
 expect_bar "typing 0" "nor one typed in a moment ago"
 expect_bar "uploading 0" "nor one with a file on its way"
 expect_bar "attaching 0" "nor one with a file on its way into a terminal or a plain text box"
