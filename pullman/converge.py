@@ -39,6 +39,8 @@ PLUGIN = HERE / "plugin" if (HERE / "plugin").is_dir() else HERE.parent / "plugi
 SKILL = PLUGIN / "skills/converge/SKILL.md"
 RUNNER = HERE / "converge.mjs"
 RESTARTED = "Board restarted during Converge. Check the worktree and start a fresh run."
+MISSED = "The board restarted before the run began. Check the worktree and start Converge again."
+MARK = "PULLMAN_CONVERGE "
 REPORTED = "Pullman's Converge workflow returned."
 COMMANDS = ("/converge", "/pullman:converge", "$converge", "$pullman:converge")
 
@@ -80,6 +82,11 @@ def _git(root, *args):
 def of(driver) -> Host | None:
     """Only an in-process provider can have a board-hosted workflow."""
     return getattr(driver, "converge", None) if isinstance(driver, Emitter) else None
+
+
+def closing_line(text: str) -> str:
+    """Returns the last line of an agent's message, without the backticks around it."""
+    return text.strip().strip("`").strip().split("\n")[-1].strip().strip("`")
 
 
 def record_path(session) -> Path:
@@ -129,6 +136,9 @@ class Host:
             self.close_lost()
             self.notice(RESTARTED)
         self.parent.converge = self
+        if not fresh:
+            # The driver adopts a running turn without a `turn.start`.
+            self.turn = getattr(self.parent, "turn", None)
         listen = self.parent.listener
 
         def heard(event):
@@ -137,6 +147,35 @@ class Host:
             self.hear(event)
 
         self.parent.listener = heard
+        if not fresh:
+            self.catch_up()
+
+    def catch_up(self):
+        """Reads what the agent said before this host listened.
+
+        The start line of a turn still running is kept, so its end starts the run. A turn that
+        ended meanwhile is only reported, since the worktree may have moved since.
+        """
+        turn, line, missed = None, "", False
+        for event in self.parent.log.read():
+            kind = event["type"]
+            if kind == "message" and event.get("role") == "assistant":
+                turn, line = event.get("turn"), closing_line(event["text"])
+            elif kind == "turn.end" and event.get("status") == "completed":
+                missed = event.get("turn") == turn and line.startswith(MARK)
+            elif (
+                kind == "workflow"
+                or (kind == "notice" and event["text"].startswith("Converge: "))
+                or (kind == "state" and event["state"] in ("starting", "exited"))
+            ):
+                # The line started a run, was refused, or belongs to an earlier process.
+                missed = False
+        if missed and not self.thread:
+            if self.turn == turn:
+                self.turn = None
+            self.notice(MISSED)
+        elif self.turn and turn == self.turn and not self.last:
+            self.last = line
 
     def close_lost(self):
         """Logs the end of the run and the requests a board that died left open."""
@@ -203,11 +242,9 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         elif event.get("turn") != self.turn or not self.turn:
             return
         elif kind == "message" and event.get("role") == "assistant":
-            self.last = event["text"].strip().strip("`").strip().split("\n")[-1].strip().strip("`")
+            self.last = closing_line(event["text"])
         elif (
-            kind == "turn.end"
-            and event.get("status") == "completed"
-            and self.last.startswith("PULLMAN_CONVERGE ")
+            kind == "turn.end" and event.get("status") == "completed" and self.last.startswith(MARK)
         ):
             if self.thread and self.thread.is_alive():
                 return

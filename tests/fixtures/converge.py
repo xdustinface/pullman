@@ -395,6 +395,45 @@ def crashed():
 crashed()
 
 
+def missed_start():
+    """A start line sent around a board restart either starts the run or is reported."""
+    from unittest.mock import patch
+
+    line = 'Ready.\nPULLMAN_CONVERGE {"base": "origin/main"}'
+
+    def reattached(turn=None):
+        parent = Parent(agents.CODEX)
+        parent.turn = turn
+        host = converge.Host(parent, root, "41", None, None)
+        host.path.write_text(json.dumps({"conversation": "c3"}))
+        host.attach("c3")
+        return parent, host
+
+    def notices(parent):
+        texts = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
+        return texts.count(f"Converge: {converge.MISSED}")
+
+    log = Parent(agents.CODEX)
+    log._emit("message", turn="m1", role="assistant", text=line, backfill=True)
+    log._emit("turn.end", turn="m1", status="completed", backfill=True)
+    parent, host = reattached()
+    assert notices(parent) == 1 and not host.thread
+    # Said once, not again at every restart.
+    assert notices(reattached()[0]) == 1
+
+    log = Parent(agents.CODEX)
+    log._emit("message", turn="m2", role="assistant", text=line)
+    parent, host = reattached("m2")
+    with patch.object(converge.Host, "_start") as start:
+        parent._emit("turn.end", turn="m2", status="completed")
+        host.thread.join(10)
+    assert start.call_args.args[0].startswith("PULLMAN_CONVERGE "), start.call_args
+    assert notices(parent) == 1
+
+
+missed_start()
+
+
 def unbound():
     """A conversation the workflow cannot be bound to is ended, never left running."""
     from unittest.mock import Mock, patch
