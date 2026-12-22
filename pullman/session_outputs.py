@@ -70,6 +70,12 @@ def instructions(path: Path) -> str:
     )
 
 
+def has_control_character(text: str) -> bool:
+    """Whether `text` holds a control character or a lone surrogate."""
+    # `str.isprintable` would also reject the spaces and emoji joiners real names use.
+    return any(unicodedata.category(c) in ("Cc", "Cs") for c in text)
+
+
 def outputs(session: str) -> list[dict]:
     """List saved deliverables without reading file contents or following symlinks."""
     files = []
@@ -83,10 +89,7 @@ def outputs(session: str) -> list[dict]:
                 if remaining <= 0:
                     break
                 remaining -= 1
-                # `str.isprintable` would also reject the spaces and emoji joiners real names use.
-                if entry.name.startswith(".") or any(
-                    unicodedata.category(c) in ("Cc", "Cs") for c in entry.name
-                ):
+                if entry.name.startswith(".") or has_control_character(entry.name):
                     continue
                 child = path / entry.name
                 with contextlib.suppress(OSError):

@@ -100,6 +100,10 @@ assert not h.body['files']
 with path.open('a') as f:
     f.write(record('assistant', '[Mac](/tmp/build.dmg) [iOS](/tmp/app.ipa) [Android](/tmp/build.aab)'))
 assert [p for p, _ in artifacts.read(cid)[:3]] == ['/tmp/build.aab', '/tmp/app.ipa', '/tmp/build.dmg']
+shot, team = '/tmp/Shot 9.41\u202fAM.png', '/tmp/\U0001f469\u200d\U0001f4bb.pdf'
+with path.open('a') as f:
+    f.write(record('assistant', f'[Shot]({shot}) [Team]({team}) [Bad](/tmp/two%0Alines.txt)'))
+assert [p for p, _ in artifacts.read(cid)[:3]] == [team, shot, '/tmp/build.aab']
 codex = 'codex:' + cid
 rollout = root / 'rollout.jsonl'
 conversations._TRANSCRIPTS[codex] = rollout

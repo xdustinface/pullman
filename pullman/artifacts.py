@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import agents, conversations, opened_prs
+from . import agents, conversations, opened_prs, session_outputs
 
 # Only uploads in prompts and deliberate links to deliverables in replies. Paths in
 # commands, tool output, and lists of edited source files would swamp both.
@@ -53,7 +53,7 @@ class _Index:
             paths = [unquote(p.split("#", 1)[0]) for p in _LINK.findall(text)]
             paths = [p for p in paths if _OUTPUT.search(p)]
         for path in paths:
-            if len(path) <= 4096 and path.isprintable():
+            if len(path) <= 4096 and not session_outputs.has_control_character(path):
                 self.paths.append((self.turn, path, role))
 
 
