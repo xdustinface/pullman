@@ -769,13 +769,37 @@ function fillCompose(kept) {
   renderCompose();
 }
 
+/* Whether opening `kept` would lose text: changes to the card being edited, or a new prompt not
+   sent yet. */
+function losesText(kept) {
+  if (TODO_EDITING) {
+    const text = el("todo-prompt").value, item = ((STATE && STATE.todos) || []).find(t => t.id === TODO_EDITING);
+    if (text !== kept.text && text !== (item ? composeSplit(item)[1] : "")) return true;
+  }
+  // An edit leaves the draft alone.
+  if (editsCard(kept)) return false;
+  // While a card is edited, the box has the card's text and only the draft has the new prompt.
+  const unsent = (TODO_EDITING ? (composeDraft() || { text: "" }).text : unsentPrompt()).trim();
+  return !!unsent && unsent !== kept.text.trim();
+}
+
+/* Says why a board did not take `kept`, with a button that opens it again. */
+function offerPrompt(kept, why) {
+  toast(why, async () => {
+    if (!losesText(kept) || await askConfirm("Replace your unsaved task prompt with this one?", { ok: "Replace" })) reopenPrompt(kept);
+    // Only the toast still has the prompt.
+    else offerPrompt(kept, why);
+  }, true, "Open the prompt");
+}
+
 /* Says why a board did not take `kept`, and gives the prompt back. `offer` leaves
    opening it to a press on the toast. */
 function returnPrompt(kept, why, offer) {
   // A prompt begun since then is not written over unasked. An edit leaves the draft alone.
   const ask = offer || !el("compose").hidden || (!editsCard(kept) && !!unsentPrompt());
-  toast(why, ask ? () => reopenPrompt(kept) : null, true, "Open the prompt");
-  if (!ask) reopenPrompt(kept);
+  if (ask) { offerPrompt(kept, why); return; }
+  toast(why, null, true);
+  reopenPrompt(kept);
 }
 
 /* Draws the command in front of the prompt, the way back to the work prefix once it is

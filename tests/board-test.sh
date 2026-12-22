@@ -6763,6 +6763,28 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   reload();
   returnPrompt({ id: null, repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
   console.log("only stored", sheet(), el("toast-undo").textContent, composeDraft().text);
+  let yes = false, asked = 0;
+  askConfirm = async () => { asked++; return yes; };
+  const press = async () => {
+    el("toast-undo").click();
+    await new Promise(done => setTimeout(done));
+    return [`asked ${asked}`, TODO_EDITING || "-", box.value || "-", composeDraft().text, el("toast").hidden ? "no toast" : "toast"].join(" / ");
+  };
+  console.log("declined", await press());
+  yes = true;
+  console.log("replaced", await press());
+  type("for this repo");
+  await todoAction("cmdadd");
+  await todoAction("close");
+  yes = false;
+  await todoAction("edit", "a");
+  type("a card, changed");
+  returnPrompt({ id: null, repo: null, text: "an older prompt", cmd: "", model: null, effort: null, category: null }, "no");
+  console.log("over an edit", await press());
+  await todoAction("close");
+  returnPrompt({ id: "a", repo: null, text: "a card, rewritten", cmd: "", model: null, effort: null }, "no", true);
+  console.log("back on its card", await press());
+  await todoAction("close");
   await openCompose();
   await todoAction("close");
   await todoAction("edit", "a");
@@ -6811,6 +6833,10 @@ expect_bar "after an edit - /pr - - for this repo" "editing a card in between ne
 expect_bar "unanswered - /pr - - for this repo / the board did not answer" "a prompt this repo's board did not take is given back"
 expect_bar "given back - /pr - - for this repo" "and the prompt given back outlives a reload too"
 expect_bar "only stored shut Open the prompt for this repo" "a prompt that only the draft holds is not replaced unasked"
+expect_bar "declined asked 1 / - / - / for this repo / toast" "opening the older one asks first, and a no leaves the newer prompt and offers it again"
+expect_bar "replaced asked 2 / - / an older prompt / an older prompt / no toast" "and a yes replaces the newer prompt"
+expect_bar "over an edit asked 3 / a / a card, changed / for this repo / toast" "unsaved changes to a card are asked about too"
+expect_bar "back on its card asked 3 / a / a card, rewritten / for this repo / no toast" "an edit opens on its own card unasked, since the draft stays"
 expect_bar "unanswered edit a - /pr opus - a card, rewritten" "a card's new text the board did not answer for opens on that card again"
 expect_bar "refused edit a - /pr opus - a card, rewritten / the disk is full" "and so does one it refused"
 expect_bar "draft after it null - /pr - - for this repo" "which leaves the new prompt's draft alone"
