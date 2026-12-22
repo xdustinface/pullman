@@ -198,7 +198,7 @@ X-Board-Token: <the t parameter of the URL>
 | `pr` | required | The pull request's number, as a number or a string, with or without a leading `#` |
 | `action` | `"open"` | `open`, `review`, `fix`, `converge`, `rebase`, `merge`, `reopen-review`, `reopen-converge`, or the `id` of a button in `[[actions.buttons]]` that has a `command` |
 | `attach` | `false` | Also open the session in a terminal window, as `[sessions] terminal` says. A tool should leave it false |
-| `force` | `false` | Replace the session even when it is busy. For `converge`, also start beside an agent of a crashed run that could not be stopped |
+| `force` | `false` | Replace the session even when it is busy. For `converge`, also start beside an agent of a crashed run that could not be stopped, once an earlier request was refused because of that agent. Until then a request with `force` is refused too, with `retry` |
 | `in_kind` | none | For `merge`: the live session kind to type the merge into, when it is live |
 | `cid` | none | A conversation id this session replaced earlier, to bring that conversation back |
 | `text` | none | For `open`, `reopen-review` and `reopen-converge`: the first message to start the session on. A running session gets it as a message |
