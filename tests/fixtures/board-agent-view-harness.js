@@ -1623,11 +1623,11 @@ const withoutLevels = STATE.settings;
 STATE.settings = { ...withoutLevels, efforts: { m1: ["low", "ultra"], m2: ["low", "high"], codex: ["low"] },
   effort: "low", effort_defaults: { m2: "high" } };
 agentRender();
-check("the effort list holds the levels of the session's model, and names none for a Codex thread that reports none", !el("agv-effort-chip").hidden
+check("the effort list holds the levels of the session's model and names no default level", !el("agv-effort-chip").hidden
   && text(el("agv-effort").innerHTML) === "Default Low High", el("agv-effort").innerHTML);
 v.agent = "claude";
 agentRender();
-check("a Claude session names its model's own default, not the board's", text(el("agv-effort").innerHTML) === "Default · High Low High", el("agv-effort").innerHTML);
+check("nor does it for a Claude session", text(el("agv-effort").innerHTML) === "Default Low High", el("agv-effort").innerHTML);
 v.agent = "codex";
 agentAct("effort", { value: "high" });
 check("the effort picker sends set_effort", JSON.stringify(sent.pop()) === '{"command":"set_effort","effort":"high"}');
@@ -2044,14 +2044,6 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   const settings = STATE.settings, said = [], realToast = toast;
   toast = message => said.push(message);
   STATE.settings = { ...settings, efforts: { m1: ["low", "ultra"], m2: ["low", "high"] } };
-  STATE.settings.effort_defaults = { m1: "low", m2: "high" };
-  const list = () => text(el("agv-effort").innerHTML);
-  mount("codex", [E("state", { state: "idle" })], { model: "m2" });
-  check("a running Codex thread that reports no effort names none, since a resumed one keeps its last", list() === "Default Low High", list());
-  await agentSwitch("effort", "", { command: "set_effort", effort: null });
-  check("clearing it puts the thread on the model's own level, which the list then names", list() === "Default · High Low High", list());
-  await agentSwitchModel("m1");
-  check("another model leaves the thread on the level it was sent, so the list names none", list() === "Default Low Ultra", list());
   mount("codex", [E("state", { state: "idle" })], { model: "m2", effort: "high" });
   check("a session opens on its own effort", el("agv-effort").value === "high", el("agv-effort").innerHTML);
   await agentSwitchModel("m1");
@@ -2373,7 +2365,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("nor does it on another model", levels("agv-effort") === "Default Low = none", levels("agv-effort"));
   agentAct("effort", { value: "low" });
   agentAct("effort", { value: "" });
-  check("picking the default names the model's own level", levels("agv-effort") === "Default · Low Low = none", levels("agv-effort"));
+  check("nor once a pick is cleared", levels("agv-effort") === "Default Low = none", levels("agv-effort"));
   saved = recorded;
 
   review = { modes, resumable: { main: 260000, converge: 90000 } };
@@ -2394,7 +2386,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentAct("send");
   await settled();
   check("a model without the effort it ran at asks for the default one", started.model === "haiku" && started.effort === ""
-    && levels("agv-effort") === "Default · Low Low = none", [started, levels("agv-effort")]);
+    && levels("agv-effort") === "Default Low = none", [started, levels("agv-effort")]);
   check("a refused start gives the message back", box.value === "go on" && note().startsWith("not running") && !text(open()).includes("go on"), [box.value, note()]);
 
   agentAct("rest-new");

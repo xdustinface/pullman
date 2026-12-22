@@ -255,7 +255,6 @@ function restAct(act, data, v) {
     if (restPickModel(rest, data.value)) restChangeAgent(v); else agentRenderEffort(v);
   } else if (act === "effort") {
     v.effort = rest.picks.effort = data.value;
-    agentRenderEffort(v);
   } else if (act === "mode") {
     v.mode = data.value;
     rest.picks.mode = v.spec.modeOf(data.value);

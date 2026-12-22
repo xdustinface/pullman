@@ -1741,12 +1741,8 @@ function agentLacksEffort(v) {
 /* Offers the levels of the session's model, or those a session not started yet could start at. */
 function agentRenderEffort(v) {
   if (v.rest && v.rest.age == null) restEffort("agv-effort", v.rest);
-  else {
-    // A saved conversation that names no level can come back on another one than its model's own.
-    // A running Codex thread that names none can be a resumed one, which keeps its last level.
-    const unknown = !v.effort && (v.rest ? v.rest.picks.effort === undefined : v.agent === "codex" && !v.effortSet);
-    drawEffort("agv-effort", agentEfforts(v), v.effort, unknown ? null : modelDefaultEffort(agentModelKey(v)));
-  }
+  // Its agent picks the level of a conversation without one, so the list names no default level.
+  else drawEffort("agv-effort", agentEfforts(v), v.effort);
 }
 
 /* Whether the open turn runs a command or subagent the agent can move to the background. */
@@ -2374,16 +2370,7 @@ async function switchView(session, view, restart = false) {
 async function agentSwitch(key, value, command) {
   const v = AGENT_VIEW;
   v[key] = value;
-  if (await agentCommand(command)) {
-    v.inForce[key] = value;
-    // A Codex thread keeps the level it was last sent, which need not be the new model's own.
-    if (key === "model") v.effortSet = false;
-    if (key === "effort") {
-      v.effortSet = true;
-      if (AGENT_VIEW === v) agentRenderEffort(v);
-    }
-    return;
-  }
+  if (await agentCommand(command)) { v.inForce[key] = value; return; }
   // A later pick is still being answered, and the view can be gone by now.
   if (v[key] !== value) return;
   v[key] = v.inForce[key];
