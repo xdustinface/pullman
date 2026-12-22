@@ -2227,8 +2227,9 @@ function endMove(session) {
   VIEW_MOVES.delete(session);
   if (shownSession() !== session) return;
   clearMoveWait();
-  // A refused move can leave the old view still opening, and hidden until it has drawn.
-  if (el("pv-term").classList.contains("loading")) drawMoveWait(AGENT_SESSIONS[session] ? "agent" : "terminal");
+  // A refused move can leave the old terminal still opening, and hidden until it has drawn. An
+  // agent view has its own loader, which leaves the composer in reach.
+  if (el("pv-term").classList.contains("loading") && !AGENT_VIEW) drawMoveWait("terminal");
   labelViewSwitch();
 }
 
@@ -2269,7 +2270,7 @@ async function switchView(session, view, restart = false) {
     // A workflow answer asked for mid-move could find the session gone or new.
     PRVIEW_LIVE_AT = performance.now();
     mountTerminal(session, true);
-    if (!restart && el("pv-term").classList.contains("loading")) drawMoveWait(view);
+    if (!restart && el("pv-term").classList.contains("loading") && !AGENT_VIEW) drawMoveWait(view);
   }
   labelViewSwitch();
   // The session lists show the move at once rather than at the next interval.

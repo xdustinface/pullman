@@ -258,10 +258,10 @@ agentEvents = list => { draws++; drawEvents(list); };
   AUTO_READY = false;
   tellBoard({ ok: true, status: 200, body: { ok: true, session: "rocket-pr-7", view: "agent", agent: "codex" } });
   await move;
-  check("the loader stays over the new view while its history loads",
-    AGENT_VIEW.session === "rocket-pr-7" && JSON.stringify(waits()) === '["Opening the agent view"]' && !pane.classList.contains("moving"), [waits(), pane.className]);
+  check("the move's loader leaves the new agent view's composer in reach while its history loads",
+    AGENT_VIEW.session === "rocket-pr-7" && !waits().length && pane.classList.contains("loading") && !pane.classList.contains("moving"), [waits(), pane.className]);
   streams[streams.length - 1].listeners.ready();
-  check("the loader leaves once the history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
+  check("the new view is shown once its history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
   // A move that starts while the board still restarts the session.
   const tellRestart = holdAnswer();
   const restart = switchView("rocket-pr-7", "agent", true);
@@ -282,8 +282,8 @@ agentEvents = list => { draws++; drawEvents(list); };
     && JSON.stringify(waits()) === '["Opening the terminal"]' && pane.classList.contains("moving") && button.disabled, [waits(), pane.className, button.disabled]);
   tellBoard({ ok: false, status: 409, body: { error: "the session is busy" } });
   await move;
-  check("a move refused while the old view loads its history shows that view's loader again", AGENT_VIEW.session === "rocket-pr-7"
-    && JSON.stringify(waits()) === '["Opening the agent view"]' && !pane.classList.contains("moving") && !button.disabled, [waits(), pane.className, button.disabled]);
+  check("a move refused while the old view loads its history leaves that view's composer in reach", AGENT_VIEW.session === "rocket-pr-7"
+    && !waits().length && pane.classList.contains("loading") && !pane.classList.contains("moving") && !button.disabled, [waits(), pane.className, button.disabled]);
   streams[streams.length - 1].listeners.ready();
   check("the old view is uncovered once its history is drawn", !waits().length && !pane.classList.contains("loading"), [waits(), pane.className]);
   tellBoard = holdAnswer();
