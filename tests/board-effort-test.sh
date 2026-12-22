@@ -16,8 +16,8 @@ $script" 2>&1)
 HARNESS='
 import contextlib, io, json, os, pathlib, subprocess, tempfile
 import pullman.actions.claude as launching
-from pullman import accounts, agents, config, conversations, efforts, sessions, settings, snapshot, state, todos
-from pullman.actions import claude_levels, titles, work
+from pullman import accounts, agents, config, conversations, efforts, sessions, settings, snapshot, state, todos, workflow
+from pullman.actions import accounts as moving, claude_levels, titles, work
 from pullman.actions.common import ActionError
 from pullman.actions.preferences import settings_action
 from pullman.config import ClaudeConfig, CodexConfig
@@ -210,13 +210,26 @@ defaults = {"": "low", "opus": "max", "claude-opus-5-5": "x; rm", "haiku": "low"
 efforts.remember_claude(["claude", 1], CLAUDE, defaults)
 (agents.CODEX_HOME / "config.toml").write_text("model_reasoning_effort = \"high\"\n")
 agents.forget()
-sent = lambda line: line.partition("--effort ")[2] or line.partition("model_reasoning_effort=")[2].split(" ")[0]
+sent = lambda line: (line.partition("--effort ")[2] or line.partition("model_reasoning_effort=")[2]).split(" ")[0]
 same([sent(line) for line in (claude("opus", None), claude(None, None), claude("opus", "low"), codex("codex:gpt-6-terra", None), codex("codex:gpt-6-terra", "low"))],
     ["max", "low", "low", "high", "low"], "with nothing set the level the picker names is sent, and a pick still wins")
 same([sent(line) for line in (claude("claude-opus-5-5", None), claude("haiku", None), claude("opus", efforts.OWN), codex("codex:gpt-6-luna", None))],
     [""] * 4, "a default the model does not take, or a pick of the agent default, sends none")
 same([picks("codex:gpt-6-terra", level)[1] for level in (None, "")], [None, ""], "a resumed thread is not sent the default")
+transcript = launching._conversation_path(tree, "cid-7")
+transcript.parent.mkdir(parents=True)
+transcript.write_text("{}")
+workflow.set_claude_id("7", "main", "cid-7")
+class Started:
+    def launch(self, *args, **kwargs): return kwargs
+def views(effort, resume):
+    launch = launching.Launch("7", "main", agents.CLAUDE, tree, "cid-7", resume, "opus", effort)
+    return [sent(launching._terminal_line(launch)), launching.launch_driver(Started(), launch)["effort"] or ""]
+moved = lambda effort: sent(moving.move_command(sessions.Session("rocket-pr-7", "7", "main", 1.0), tree, tree, "opus", effort)[0])
+same([views(None, False), views(None, True), moved(None)], [["max"] * 2, [""] * 2, ""], "only a new Claude conversation is sent the model default")
+same([views("low", True), moved("low")], [["low"] * 2, "low"], "a resumed Claude conversation keeps its level")
 settings.set_effort("high")
+same([views(None, True), moved(None)], [["high"] * 2, "high"], "a resumed Claude conversation with no level takes the board default")
 same(sent(claude("opus", None)), "high", "the board default wins over the model default")
 same(picks("codex:gpt-6-terra", efforts.OWN)[1], "", "a resumed thread put back on the agent default takes no board default")
 settings.set_effort(None)

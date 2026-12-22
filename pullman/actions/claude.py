@@ -278,15 +278,17 @@ def _claude_model(model: object) -> str | None:
     return chosen if agents.of_model(chosen) == agents.CLAUDE else _CLAUDE.model
 
 
-def _chosen_effort(effort: object, model: str | None) -> str | None:
+def _chosen_effort(effort: object, model: str | None, resumed: bool = False) -> str | None:
     """Returns the level a session on `model` starts at, or None to leave it to the agent.
 
     Without a level from the card or the board it is the model's default. The pickers name that
-    one, so it is sent for the session to run at it whatever the project's own config says.
+    one, so it is sent for the session to run at it whatever the project's own config says. A
+    resumed conversation is left to the agent instead, since the pickers name no level for it.
     """
     if effort == efforts.OWN:
         return None
-    return _set_effort(effort, model) or efforts.defaults().get(model or "")
+    level = _set_effort(effort, model)
+    return level if level or resumed else efforts.defaults().get(model or "")
 
 
 def _set_effort(effort: object, model: str | None) -> str | None:
@@ -417,11 +419,13 @@ def _claude_launch(
     mode: dict | None = None,
     before: str = "",
     effort: object = None,
+    resumed: bool = False,
 ) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
 
     `mode` is the mode it keeps, or None for the board's prompts setting. `before` runs
-    first, once `board_env` has exported the board's environment.
+    first, once `board_env` has exported the board's environment. A `resumed` conversation is not
+    sent the model's default level.
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
     could push the typed line past the terminal's 1024-byte limit.
@@ -431,7 +435,7 @@ def _claude_launch(
         extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
     env += "".join(f" {shlex.quote(word)}" for word in account_words())
-    level = _chosen_effort(effort, _claude_model(model))
+    level = _chosen_effort(effort, _claude_model(model), resumed)
     flags = _model_flag(model) + (f" --effort {level}" if level else "")
     return (
         f"{board_env()} {before}{CLAUDE_ENV_GUARD}{env} {claude_cmd(mode)}{flags}"
@@ -863,7 +867,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
         args = {"env": dict(board_env_pairs(name)), "home": str(home)}
     else:
         model = _claude_model(launch.model)
-        effort = _chosen_effort(launch.effort, model)
+        effort = _chosen_effort(launch.effort, model, launch.resume)
         args = {"claude": claude_argv(launch.kind, launch.brief, name)}
     # Only new threads need the instructions. Claude takes its file on every launch.
     if (
@@ -915,7 +919,9 @@ def _terminal_line(launch: Launch) -> str:
             thread = agents.codex_id(cid)
             line = _codex_launch(launch.model, thread, launch.mode, brief, before, launch.effort)
             return f"{line}{args}"
-        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
+        cmd = _claude_launch(
+            kind, launch.model, launch.brief, launch.mode, before, launch.effort, resumed=True
+        )
         return f"{cmd} --resume {cid}{args}"
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
