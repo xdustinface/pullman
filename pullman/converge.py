@@ -22,7 +22,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import agents, stamp
+from . import agents, stamp, workflow
 from .agent_driver import BUSY_STATES, AgentError, Emitter, agents_dir, checked_session, dispatch
 from .providers import UnreadableState, read_state, run_bytes, write_json
 from .providers.worktrees import tree_hash
@@ -808,6 +808,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         role = None
         try:
             cid = worker.open(self.root, None, self.model, self.mode, self.effort)
+            workflow.record_codex_role(cid)
             # An Antigravity role or a private Codex server is a child process, which ends
             # with the board.
             shared = self.parent.agent == agents.CODEX and worker.transport == "proxy"

@@ -2,9 +2,12 @@
 
 import json
 import shlex
+import time
+import uuid
 from pathlib import Path
 
-from pullman import agents, converge, sessions, state
+from pullman import agents, converge, conversations, sessions, state, workflow
+from pullman.actions.claude import resumable_conversation
 from pullman.agent_driver import (
     AgentError,
     Emitter,
@@ -37,6 +40,18 @@ class Parent(Emitter):
         return "idle"
 
 
+def rollout():
+    """Writes a Codex conversation started now in `root`, and returns its stored id."""
+    thread, now = str(uuid.uuid4()), time.time()
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now))
+    meta = {"id": thread, "cwd": str(root), "timestamp": stamp}
+    day = agents._sessions_dir() / time.strftime("%Y/%m/%d", time.localtime(now))
+    day.mkdir(parents=True, exist_ok=True)
+    line = json.dumps({"type": "session_meta", "payload": meta})
+    (day / f"rollout-{thread}.jsonl").write_text(line + "\n")
+    return agents.CODEX_PREFIX + thread
+
+
 class Worker:
     transport = "proxy"
 
@@ -50,7 +65,8 @@ class Worker:
         assert cwd == root and conversation is None and not mode
         assert effort == ("high" if model == "codex:gpt-5" else None)
         assert model in (agents.NEON, "codex:gpt-5")
-        return f"{model}:role"
+        self.cid = f"{model}:role" if model == agents.NEON else rollout()
+        return self.cid
 
     def send(self, text):
         assert "JSON" in text
@@ -116,7 +132,7 @@ def exercise(provider, gate, transport="proxy"):
     recorded = []
 
     def sent(role, text, send=Worker.send):
-        recorded.append(json.loads(host.path.read_text()).get("roles"))
+        recorded.append((role.cid, json.loads(host.path.read_text()).get("roles")))
         send(role, text)
 
     host.stamp = lambda *_args, **_kwargs: None
@@ -136,9 +152,10 @@ def exercise(provider, gate, transport="proxy"):
     # A crash during a role in the shared server leaves its conversation on disk. An ended role
     # or one on a private server leaves nothing.
     shared = provider == agents.CODEX and transport == "proxy"
-    role = {"conversation": "codex:gpt-5:role", "home": None, "run": provider}
-    open_role = [role] if shared else None
-    assert recorded and all(roles == open_role for roles in recorded), recorded
+    assert recorded
+    for cid, roles in recorded:
+        role = {"conversation": cid, "home": None, "run": provider}
+        assert roles == ([role] if shared else None), recorded
     assert not host.saved.get("roles")
     events = parent.log.read()
     runs = [e for e in events if e["type"] == "workflow"]
@@ -163,6 +180,7 @@ def exercise(provider, gate, transport="proxy"):
     return last
 
 
+began = time.time()
 for provider in (agents.CODEX, agents.ANTIGRAVITY):
     assert exercise(provider, {"passed": True, "summary": "green"})["outcome"] == "ready"
     assert (
@@ -175,13 +193,32 @@ green = {"passed": True, "summary": "green"}
 assert exercise(agents.CODEX, green, transport="stdio")["outcome"] == "ready"
 
 
+def waiting_launch():
+    """A session still waiting for its id never takes the conversation of an ended role."""
+    session = sessions.Session(sessions.session_name("41", "main"), "41", "main", 0.0)
+    # A later fresh Converge replaces the record of the runs above.
+    converge.Host(Parent(agents.CODEX), root, "41", None, None).attach("next", fresh=True)
+    # Without a prompt, and with one that Codex stored rewritten.
+    for at, probe in ((began, ""), (began - agents.PROMPT_MATCH_GRACE, "ship it")):
+        workflow.set_codex_launch("41", "main", at, root, probe)
+        launch = workflow.codex_launch("41", "main")
+        assert agents.find_launched(launch), "no role left a conversation to take"
+        assert not resumable_conversation("41", "main", root)
+        assert conversations.follow([session]) == {}
+        own = rollout()
+        assert resumable_conversation("41", "main", root)
+        assert conversations.follow([session]) == {session.name: own}
+
+
+waiting_launch()
+
+
 # Go through the PR button, real drivers, wire protocols and stamps, including
 # a permission request from a background worker with its own request ids.
 def integrated(provider):
     import os
     import subprocess
     import sys
-    import time
     from unittest.mock import Mock, patch
 
     from pullman import config, drivers
@@ -297,7 +334,7 @@ def saved_antigravity(board, cwd, number, name):
     """An ended Antigravity Converge can be read back and reopened from its PR."""
     from types import SimpleNamespace
 
-    from pullman import server, workflow
+    from pullman import server
 
     replies = []
     handler = SimpleNamespace(
@@ -953,7 +990,7 @@ def reopened():
     """Only a Codex Converge the board hosted forces the agent view when it is reopened."""
     from unittest.mock import patch
 
-    from pullman import drivers, workflow
+    from pullman import drivers
     from pullman.actions import pr_sessions
     from pullman.actions.common import ActionError
 
@@ -997,7 +1034,7 @@ def merge_host():
     import threading
     from unittest.mock import Mock
 
-    from pullman import drivers, workflow
+    from pullman import drivers
     from pullman.actions import pr_sessions
     from pullman.actions.common import ActionError
 
@@ -1140,7 +1177,6 @@ shut_down()
 def unsent_report():
     """A result still waiting for a busy agent when the board stops is sent once it is back."""
     import threading
-    import time
     from unittest.mock import patch
 
     class Busy(Parent):
