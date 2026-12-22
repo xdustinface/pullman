@@ -671,7 +671,8 @@ class Emitter:
     log: EventLog
     listener: Listener | None
     _state: str
-    # A workflow role has no standalone session or history. Its parent logs its progress.
+    # A workflow role has its own provider conversation but no Pullman session or event log.
+    # Its parent logs its progress.
     transient = False
     # The skills last logged, so an unchanged list is not logged again.
     _skills: list[dict] | None = None
