@@ -37,6 +37,7 @@ from .claude_driver import check_mode as check_claude_mode
 from .codex_driver import CodexDriver
 from .codex_driver import check_mode as check_codex_mode
 from .providers import UnreadableState, read_state, write_json
+from .workflow_run import INTERRUPTED, STOPPED_BY_USER
 
 # How each agent's session is joined again after a board restart. A Claude host that is gone is
 # not started again, and a Codex thread is resumed through the shared daemon.
@@ -429,7 +430,7 @@ class Drivers:
         with self._changed:
             hosts = [host for d in self._drivers.values() if (host := converge.of(d))]
         for host in hosts:
-            host.stop(interrupted=True)
+            host.stop(INTERRUPTED)
         for host in hosts:
             if host.thread:
                 host.thread.join()
@@ -448,7 +449,7 @@ class Drivers:
                 return False
         host = converge.of(driver)
         if host:
-            host.stop()
+            host.stop(STOPPED_BY_USER)
             if host.thread:
                 host.thread.join()
         if driver is None or driver.state() == "exited":

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pullman import agents, converge, sessions, state
 from pullman.agent_driver import AgentError, Emitter, EventLog, log_path
+from pullman.workflow_run import INTERRUPTED
 
 root = Path.home()
 state.adopt(root / "state")
@@ -295,6 +296,7 @@ def controls():
     host.command({"command": "stop_workflow", "item": host.flow.item})
     thread.join(10)
     assert not thread.is_alive() and workers[0].closed and host.flow.status == "stopped"
+    assert host.flow.outcome == "user"
     host.cancel.clear()
     host.command({"command": "stop_workflow", "item": host.flow.item})
     assert not host.cancel.is_set()
@@ -771,6 +773,23 @@ def shut_down():
     assert converge.hosted(parent.session, "c2")["stop"] == "interrupted"
     refused(host, {}, "Start a fresh Converge")
 
+    # A provider that exits by itself was stopped by nobody, and its run can carry on.
+    entered.clear()
+    parent = Parent(agents.CODEX)
+    host = converge.Host(parent, root, "41", lambda listener: Hanging(listener, None), None)
+    host.model = "codex:gpt-5"
+    host.stamp = lambda *_args, **_kwargs: None
+    host.attach("c4", fresh=True)
+    host.thread = threading.Thread(target=host.run, args=(args, "t"))
+    host.thread.start()
+    assert entered.wait(10)
+    parent._emit("state", state="exited")
+    host.stop("user")
+    host.thread.join(10)
+    last = [e for e in parent.log.read() if e["type"] == "workflow"][-1]
+    assert last["status"] == "stopped" and last["outcome"] is None, last
+    assert converge.hosted(parent.session, "c4")["stop"] == "stopped"
+
 
 shut_down()
 
@@ -823,7 +842,7 @@ def unsent_report():
 
     with patch("pullman.converge.tree_hash", return_value="same"):
         parent, host = live()
-        host.stop(interrupted=True)
+        host.stop(INTERRUPTED)
         host.thread.join(10)
         assert not host.thread.is_alive() and not parent.sent
         unsent = converge.hosted(parent.session, "c5")

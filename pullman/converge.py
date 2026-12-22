@@ -121,7 +121,7 @@ class Host:
         self.effort = getattr(parent, "effort", None)
         self.lock = threading.RLock()
         self.cancel = threading.Event()
-        self.interrupted = False
+        self.ending = None
         self.pending = {}
         self.proc = None
         self.flow = None
@@ -288,7 +288,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             return
         kind = event.get("type")
         if kind == "state" and event["state"] == "exited":
-            self.stop()
+            self.stop(None)
         elif kind == "turn.start":
             self.turn = event.get("turn")
             self.last = ""
@@ -412,10 +412,14 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
     def notice(self, text):
         self.parent._emit("notice", level="error", text=f"Converge: {text}")
 
-    def stop(self, *, interrupted=False):
-        """Ends the run. `interrupted` is a board shutdown, after which the run cannot resume."""
+    def stop(self, outcome):
+        """Ends the run with `outcome`, unless it is ending already.
+
+        `INTERRUPTED` is a board shutdown, after which the run cannot resume. None is a provider
+        that exited by itself.
+        """
         if not self.cancel.is_set():
-            self.interrupted = interrupted
+            self.ending = outcome
         self.cancel.set()
         if proc := self.proc:
             self.stop_process(proc)
@@ -425,7 +429,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if not self.flow or command.get("item") != self.flow.item:
                 raise AgentError("That workflow is no longer running.")
             if self.flow.ended is None:
-                self.stop()
+                self.stop(STOPPED_BY_USER)
             return
         worker, key = self.pending.get(command.get("request"), (None, None))
         if worker is None:
@@ -506,11 +510,11 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             if self.cancel.is_set():
                 status = "stopped"
             self.flow.finish(status, time.time())
-            interrupted = status == "stopped" and self.interrupted
+            interrupted = status == "stopped" and self.ending == INTERRUPTED
             if result:
                 self.flow.outcome = result["stop"]
             elif status == "stopped":
-                self.flow.outcome = INTERRUPTED if interrupted else STOPPED_BY_USER
+                self.flow.outcome = self.ending
             self.draw()
             if interrupted:
                 self.notice(RESTARTED)
