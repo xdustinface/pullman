@@ -858,7 +858,11 @@ gone.paste = lambda name, text: None
 gone.write('s', answer.replace('Cap time per pass', 'Leave it'))
 print('scrolled lost', gone.send_prompt('s', answer), gone.ran)
 split = ['─── ↑ 2 more ───', '  see /Users/someone/drops/1-ab/pas', '  ted.png', '─' * 40]
-print('scrolled split', Box()._in_box(chr(10).join(split), 'look' + chr(10) + 'see /Users/someone/drops/1-ab/pasted.png'))
+class Split(Scrolled):
+    def screen(self, name): return chr(10).join(split) if self.buf else super().screen(name)
+cut = Split()
+path = 'look' + chr(10) + 'see /Users/someone/drops/1-ab/pasted.png'
+print('scrolled split', cut.send_prompt('s', path), cut.ran == [path])
 print('scrolled above', repr(sessions.input_line(chr(10).join([*split, '❯ ', '─' * 40]))))
 " 2>&1)
 expect_line() { echo "$out" | contains -xF -- "$1" && pass "$2" || fail "$2: $out"; }
@@ -872,7 +876,7 @@ expect_line "scrolled True True" "a prompt whose first line scrolled out of the 
 expect_line "scrolled enter True True" "and an Enter that did not take there is pressed again"
 expect_line "scrolled rule True True" "a rule inside the message is not taken for the bottom of the box"
 expect_line "scrolled caret True True" "nor a caret inside it for the caret of the box"
-expect_line "scrolled split True" "a path the box wrapped mid-word still counts as seen"
+expect_line "scrolled split True True" "a path the box wrapped mid-word is seen to land, and runs once"
 expect_line "scrolled above '❯'" "a scrolled border above a newer caret is not read as the box"
 expect_line "scrolled lost False []" "a paste that never lands is not mistaken for older text in a scrolled box"
 expect_line "box '❯ /pr wtf this didnt work /Users/someone/drops/1-ab/pasted.png' '❯'" "the input box is read across its wrapped rows, and never past its border"
