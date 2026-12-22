@@ -13,7 +13,8 @@ const VIEWER_KINDS = {
   ...PREVIEW_KINDS,
   html: /\.html?$/i,
   markdown: /\.(?:md|markdown)$/i,
-  text: /\.(?:txt|log|csv|tsv|jsonl?|ya?ml|toml|xml|diff|patch|sha256)$/i,
+  text: new RegExp(String.raw`\.(?:txt|log|csv|tsv|jsonl?|ya?ml|toml|xml|diff|patch|sha256|ini|cfg|conf|properties|gradle`
+    + String.raw`|py|sh|bash|zsh|m?js|tsx?|jsx|css|rs|go|[ch]|[ch]pp|java|kts?|swift|rb|sql)$`, "i"),
 };
 const viewerKind = path => Object.keys(VIEWER_KINDS).find(kind => VIEWER_KINDS[kind].test(path)) || "";
 // How much of a text is read. The rest is left out, and the caption says so.

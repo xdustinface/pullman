@@ -132,7 +132,7 @@ def refused(path, **view):
 linked = root.resolve() / 'linked'
 linked.mkdir()
 pages = {'notes.md': b'# Notes \xff', 'page.html': b'<script>1</script>', 'clip.mp4': b'0123456789', 'doc.pdf': b'%PDF',
-         'art.svg': b'<svg/>', 'empty.txt': b'', 'build.zip': b'PK'}
+         'art.svg': b'<svg/>', 'empty.txt': b'', 'run.py': b'print(1)', 'build.zip': b'PK'}
 for name, data in pages.items():
     (linked / name).write_bytes(data)
 (linked / 'link.txt').symlink_to(path)
@@ -154,7 +154,7 @@ for name, data in pages.items():
     kinds[name] = answer.headers['Content-Type'], answer.headers['Content-Security-Policy'].startswith('sandbox;')
 assert kinds == {'notes.md': ('text/plain; charset=utf-8', True), 'page.html': ('text/html; charset=utf-8', True),
                  'clip.mp4': ('video/mp4', True), 'doc.pdf': ('application/pdf', False), 'art.svg': ('image/svg+xml', True),
-                 'empty.txt': ('text/plain; charset=utf-8', True)}, kinds
+                 'empty.txt': ('text/plain; charset=utf-8', True), 'run.py': ('text/plain; charset=utf-8', True)}, kinds
 for name in ('link.txt', 'pipe.log', 'folder.txt', 'missing.txt', 'unlisted.txt'):
     assert refused(linked / name, work='abcd'), name
 assert refused(linked / 'notes.md') and refused(linked / 'notes.md', pr='999') and refused('/etc/hosts', work='abcd')
@@ -331,11 +331,11 @@ JS
     page_js - --search '?fixture=1' <<'JS'
 const assert = require("node:assert/strict");
 STATE = makeFixture(false);
-const upload = "/board/drops/123-aaaaaaaa/report.txt", attached = "/Users/me/plan.md";
+const upload = "/board/drops/123-aaaaaaaa/report.txt", script = "/board/drops/123-aaaaaaaa/run.py", attached = "/Users/me/plan.md";
 noteAttached(attached);
 const shared = ["/tmp/b.md", "/tmp/build.zip", "/tmp/clip.mp4"];
 RELATED = { pulls: null, numbers: [], closed: new Set(), query: new URLSearchParams({ work: "abcd" }),
-  cards: [{ id: "abcd", prompt: `'${upload}' '${attached}'` }],
+  cards: [{ id: "abcd", prompt: `'${upload}' '${script}' '${attached}'` }],
   files: [...shared.map(path => ({ work: "abcd", path, role: "assistant" })), { work: "abcd", folder: "/s", path: "/s/a.html", size: 5 }] };
 drawRelated();
 const calls = [];
@@ -346,9 +346,9 @@ const click = (id, sel, dataset) => el(id).dispatchEvent({ type: "click", target
 const pick = path => { click("pv-related", "button[data-file]", { file: path }); return calls.pop(); };
 const [act, path, source] = pick("/tmp/b.md");
 assert.deepEqual([act, path], ["open", "/tmp/b.md"]);
-assert.deepEqual([...source.list], ["/s/a.html", "/tmp/b.md", "/tmp/clip.mp4", upload]);
+assert.deepEqual([...source.list], ["/s/a.html", "/tmp/b.md", "/tmp/clip.mp4", upload, script]);
 assert.equal(source.url("/tmp/b.md"), `${API}artifact?path=%2Ftmp%2Fb.md&work=abcd`);
-assert.equal(pick(upload)[0], "open");
+for (const own of [upload, script]) assert.equal(pick(own)[0], "open");
 // The board serves neither, so they are shown where they lie.
 for (const other of ["/tmp/build.zip", attached]) assert.deepEqual(pick(other), ["reveal", other]);
 STATE.capabilities = { desktop: { reveal: false } };

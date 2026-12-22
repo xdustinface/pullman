@@ -208,6 +208,9 @@ ARTIFACT_TYPES = {
         (
             *(".md", ".markdown", ".txt", ".log", ".csv", ".tsv", ".json", ".jsonl"),
             *(".yaml", ".yml", ".toml", ".xml", ".diff", ".patch", ".sha256"),
+            *(".ini", ".cfg", ".conf", ".properties", ".gradle", ".py", ".sh", ".bash", ".zsh"),
+            *(".js", ".mjs", ".ts", ".tsx", ".jsx", ".css", ".rs", ".go", ".c", ".h", ".cpp"),
+            *(".hpp", ".java", ".kt", ".kts", ".swift", ".rb", ".sql"),
         ),
         _TEXT,
     ),
