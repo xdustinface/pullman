@@ -68,13 +68,13 @@ printf '%s\n' "$OUT" | contains '^ok ' || fail "the agent view's checks did not 
 OWN=$(PYTHONPATH="$BOARD" python3 -c '
 import json
 from pullman import account_mover, error_retry
-print(json.dumps([error_retry.prompt("API Error: overloaded."), account_mover.CARRY_ON_PROMPT, account_mover.REASK_PROMPT]))') ||
+print(json.dumps([error_retry.prompt("API Error: overloaded."), account_mover.CARRY_ON_PROMPT, account_mover.REASK_PROMPT, account_mover.RESUMED_PROMPT]))') ||
   fail "the messages Pullman sends a session could not be read"
 SEEN=$(page_js - <<EOF 2>&1
 console.log(JSON.stringify(${OWN:-[]}.map(text => agentSent(text).from)));
 EOF
 )
-[ "$SEEN" = '["Pullman","Pullman","Pullman"]' ] ||
+[ "$SEEN" = '["Pullman","Pullman","Pullman","Pullman"]' ] ||
   fail "the agent view takes a message Pullman sends a session for one the reader typed: $SEEN"
 
 # The board leaves events out of a history. The page must draw the same conversation without them.

@@ -15,17 +15,12 @@ import time
 from pathlib import Path
 
 from . import account_moves, backends, state, todos
+from .account_mover import RESUMED_PROMPT
 from .actions import categories, titles
 from .actions.common import ActionError, stop_builds
 from .agent_driver import AgentError
 from .providers import read_state, write_json
 from .providers.processes import subtree_pids
-
-CONTINUE = (
-    "Pullman paused this session and has now resumed it. Check where the interrupted "
-    "turn left off and continue the existing task. Do not repeat completed actions. "
-    "Keep all existing approval requirements and ask again if a decision is pending."
-)
 
 
 def switches(root: Path) -> tuple[Path, Path]:
@@ -286,6 +281,7 @@ class Controller:
                 del turns[name]
                 self.save()
                 continue
+            # Codex reads as idle once its main turn ended, even while a subagent waits.
             if (
                 turn == original
                 and end == "interrupted"
@@ -295,7 +291,7 @@ class Controller:
                 # A timeout does not prove the message was lost. Never send it twice.
                 self.sent[name] = ""
                 try:
-                    driver.send(CONTINUE)
+                    driver.send(RESUMED_PROMPT)
                 except AgentError as exc:
                     self.sent[name] = str(exc)
                     print(f"board: could not continue {name}: {exc}", flush=True)

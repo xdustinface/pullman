@@ -53,6 +53,12 @@ REASK_PROMPT = (
     "The question or approval you last waited on is no longer open, and the user never"
     " answered it. Ask the question again, or retry the step that needed the approval."
 )
+# Sent to a session whose turn a pause interrupted.
+RESUMED_PROMPT = (
+    "Pullman paused this session and has now resumed it. Check where the interrupted "
+    "turn left off and continue the existing task. Do not repeat completed actions. "
+    "Keep all existing approval requirements and ask again if a decision is pending."
+)
 
 
 def advance_account_move(

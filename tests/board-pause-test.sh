@@ -387,7 +387,7 @@ with patch.object(pause.backends, "current") as engine:
         unsent.tick()
         unsent.tick()
     assert unsent.report()["detail"] == "agent: timed out"
-    c.send.assert_called_once_with(pause.CONTINUE)
+    c.send.assert_called_once_with(pause.RESUMED_PROMPT)
     log.assert_called_once()
     # One that was sent and whose turn then failed shows why, and is not sent again either.
     d = Agent()
