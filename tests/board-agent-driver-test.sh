@@ -1345,9 +1345,45 @@ if not gone("rocket-cl-4", pid) or settled(driver, "exited") != "exited":
 idle = ClaudeDriver("rocket-cl-9", **fake("resume"))
 if idle.models() != want or "--no-session-persistence" not in argv() or "--session-id" in argv() or agent_driver.socket_path("rocket-cl-9").exists():
     raise SystemExit("listed the models with " + repr(argv()))
-named = claude_driver.list_efforts(idle.claude)
+lines = (CLAUDE / "resume.ndjson").read_text().splitlines()[:2]
+script = home / "defaults.ndjson"
+def asking(*flags):
+    script.write_text("\n".join(lines) + "\n")
+    return fake(str(script.with_suffix("")), *flags)["claude"]
+# Past the end of its script the fake refuses every request.
+named, own = claude_driver.list_efforts(asking())
+if own:
+    raise SystemExit("a Claude that tells no default level gave " + repr(own))
 if [named.get(name) for name in ("", "opus", "claude-opus-5-5", "claude-opus-4-8", "gpt-6-luna")] != [LEVELS, LEVELS, LEVELS, [], None]:
     raise SystemExit("the levels read " + repr(named))
+# A Claude that tells the level it applies to the model it was switched to, and refuses one model.
+applied = [("default", "medium"), ("opus", "medium"), ("fable", None), ("sonnet", "x; rm"), ("haiku", "high")]
+for n, (model, level) in enumerate(applied):
+    for subtype, more, answer in (("set_model", {"model": model}, {}), ("get_settings", {}, {"applied": {"effort": level}})):
+        rid = subtype + str(n)
+        refused = model == "fable"
+        reply = {"subtype": "error", "error": "no access"} if refused else {"subtype": "success", "response": answer}
+        lines.append(json.dumps({"dir": "out", "msg": {"type": "control_request", "request_id": rid, "request": {"subtype": subtype, **more}}}))
+        lines.append(json.dumps({"dir": "in", "msg": {"type": "control_response", "response": {**reply, "request_id": rid}}}))
+        if refused:
+            break
+# Before the first switch Claude is on the model the user picked, whose level can differ from the "default" entry.
+lines[2:2] = [
+    json.dumps({"dir": "out", "msg": {"type": "control_request", "request_id": "start", "request": {"subtype": "get_settings"}}}),
+    "",
+]
+for start, mine in ((None, {}), ("low", {"": "low"})):
+    lines[3] = json.dumps({"dir": "in", "msg": {"type": "control_response", "response": {"subtype": "success", "request_id": "start", "response": {"applied": {"effort": start}}}}})
+    own = claude_driver.list_efforts(asking())[1]
+    if own != {**mine, "opus": "medium", "claude-opus-5-5": "medium", "haiku": "high", "claude-haiku-5-5": "high"}:
+        raise SystemExit("the default levels read " + repr(own) + " with the level " + repr(start) + " at the start")
+if [c["model"] for c in controls("set_model")] != [model for model, _ in applied]:
+    raise SystemExit("switched to " + repr(controls("set_model")))
+# The first model has told its level by then.
+del lines[8:]
+partway = claude_driver.list_efforts(asking("--then-die", "gone"))
+if partway != (named, None):
+    raise SystemExit("a Claude that exits partway gave " + repr(partway))
 print("ok")'
 
 probe "a resume logs the turns of the transcript the log lacks, once, as backfill before the live turn" '
@@ -3173,7 +3209,7 @@ if "private" in str(context) or context["pulls"][0]["checks"] != "failed" or not
     raise SystemExit("wrong board context")
 if flag(args, "--permission-mode") != "dontAsk" or "--allow-dangerously-skip-permissions" in args:
     raise SystemExit("a question inherited the board permission mode")
-if flag(args, "--append-system-prompt-file") != str(launching.brief_file(launching.ASK_BRIEF)):
+if pathlib.Path(flag(args, "--append-system-prompt-file")).read_text() != launching.brief_file(launching.ASK_BRIEF).read_text():
     raise SystemExit("a question started without its brief")
 settings.set_prompts("on")
 one = board.running(first)

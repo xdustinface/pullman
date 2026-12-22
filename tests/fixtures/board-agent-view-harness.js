@@ -1620,10 +1620,15 @@ agentAct("model", { value: "m2" });
 check("the model picker sends set_model", JSON.stringify(sent.pop()) === '{"command":"set_model","model":"m2"}');
 check("a model with no known levels shows no effort", el("agv-effort-chip").hidden === true);
 const withoutLevels = STATE.settings;
-STATE.settings = { ...withoutLevels, efforts: { m1: ["low", "ultra"], m2: ["low", "high"], codex: ["low"] } };
+STATE.settings = { ...withoutLevels, efforts: { m1: ["low", "ultra"], m2: ["low", "high"], codex: ["low"] },
+  effort: "low", effort_defaults: { m2: "high" } };
 agentRender();
-check("the effort list holds the levels of the session's model", !el("agv-effort-chip").hidden
-  && text(el("agv-effort").innerHTML) === "Default effort Low High", el("agv-effort").innerHTML);
+check("the effort list holds the levels of the session's model and names no default level", !el("agv-effort-chip").hidden
+  && text(el("agv-effort").innerHTML) === "Default Low High", el("agv-effort").innerHTML);
+v.agent = "claude";
+agentRender();
+check("nor does it for a Claude session", text(el("agv-effort").innerHTML) === "Default Low High", el("agv-effort").innerHTML);
+v.agent = "codex";
 agentAct("effort", { value: "high" });
 check("the effort picker sends set_effort", JSON.stringify(sent.pop()) === '{"command":"set_effort","effort":"high"}');
 AGENT_SESSIONS = { [v.session]: { commands: ["set_model"] } };
@@ -2319,6 +2324,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     ["turn.end", { turn: "t1", status: "completed" }], ["state", { state: "exited" }]];
   SEQ = 0;
   STATE.settings.efforts = { opus: ["low", "high"], "claude-opus-5-5": ["low", "high"], haiku: ["low"], codex: ["low", "ultra"] };
+  STATE.settings.effort_defaults = { opus: "low", haiku: "low" };
   Object.assign(STATE.settings, { model: "opus", effort: "high" });
   const levels = id => (el(`${id}-chip`).hidden ? "hidden" : `${text(el(id).innerHTML)} = ${el(id).value || "none"}`);
   saved = { agent: "claude", session: "rocket-pr-431", model: "claude-opus-5-5", effort: "high", mode: {}, events: told.map(([type, f]) => E(type, f)) };
@@ -2333,7 +2339,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("an old conversation shows in full, marked as not running",
     text(open()).includes("The timer starts too late.") && note().startsWith("not running Last written 1d") && note().includes("New conversation"), [note(), text(open())]);
   check("its composer says sending brings the agent back", box.placeholder === "Continue the conversation. Sending brings Claude back.", box.placeholder);
-  check("it shows the effort it ran at", levels("agv-effort") === "Default effort Low High = high", levels("agv-effort"));
+  check("it shows the effort it ran at", levels("agv-effort") === "Default Low High = high", levels("agv-effort"));
   agentAct("effort", { value: "low" });
   agentAct("mode", { value: "acceptEdits" });
   box.value = "go on";
@@ -2350,6 +2356,17 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   check("the session's own view takes over and shows the message once", !AGENT_VIEW.rest && text(stack()).includes("Once Claude runs ↳ go on") && times() === 1, [text(open()), text(stack())]);
   agentEvents([E("turn.start", { turn: "t2" }), E("message", { turn: "t2", item: "u2", role: "user", text: "go on" })]);
   check("then as its turn's prompt", !text(stack()).includes("Once Claude runs") && AGENT_VIEW.m.turns.at(-1).prompt.text === "go on", text(stack()));
+
+  const recorded = saved;
+  saved = { ...recorded, model: "opus", effort: null };
+  await shut();
+  check("a saved conversation without a recorded effort names no level", levels("agv-effort") === "Default Low High = none", levels("agv-effort"));
+  agentAct("model", { value: "haiku" });
+  check("nor does it on another model", levels("agv-effort") === "Default Low = none", levels("agv-effort"));
+  agentAct("effort", { value: "low" });
+  agentAct("effort", { value: "" });
+  check("nor once a pick is cleared", levels("agv-effort") === "Default Low = none", levels("agv-effort"));
+  saved = recorded;
 
   review = { modes, resumable: { main: 260000, converge: 90000 } };
   reply = { error: "the worktree is busy" };
@@ -2369,7 +2386,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   agentAct("send");
   await settled();
   check("a model without the effort it ran at asks for the default one", started.model === "haiku" && started.effort === ""
-    && levels("agv-effort") === "Default effort Low = none", [started, levels("agv-effort")]);
+    && levels("agv-effort") === "Default Low = none", [started, levels("agv-effort")]);
   check("a refused start gives the message back", box.value === "go on" && note().startsWith("not running") && !text(open()).includes("go on"), [box.value, note()]);
 
   agentAct("rest-new");
@@ -2422,11 +2439,11 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
   said.length = 0;
   toast = message => said.push(message);
   agentAct("model", { value: "fable" });
-  check("a model that is not listed keeps the level picked and shows it", levels("agv-effort") === "Default effort High = high" && !said.length, [levels("agv-effort"), said]);
+  check("a model that is not listed keeps the level picked and shows it", levels("agv-effort") === "Default High = high" && !said.length, [levels("agv-effort"), said]);
   agentAct("model", { value: "codex" });
   toast = toastBefore;
   check("picking a Codex model makes it Codex's view", AGENT_VIEW.agent === "codex" && note().includes("Sending starts Codex"), note());
-  check("and drops the level Codex lacks and says so", levels("agv-effort") === "Default effort Low Ultra = none" && said.length === 1 && said[0].includes("has no High effort"), [levels("agv-effort"), said]);
+  check("and drops the level Codex lacks and says so", levels("agv-effort") === "Default Low Ultra = none" && said.length === 1 && said[0].includes("has no High effort"), [levels("agv-effort"), said]);
   agentAct("effort", { value: "ultra" });
   box.value = "have a look";
   agentAct("send");
@@ -2539,7 +2556,7 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     picker.options[0].textContent === "Default" && el("start-word").textContent === "Start Claude", picker.options);
   pick("codex");
   check("a Codex model renames the card's button", el("start-word").textContent === "Start Codex" && el("start-cmd-name").textContent === "$check", el("start-word").textContent);
-  check("the card offers that model's levels", levels("start-effort") === "Default effort Low Ultra = none", levels("start-effort"));
+  check("the card offers that model's levels", levels("start-effort") === "Default Low Ultra = none", levels("start-effort"));
   el("start-effort").dispatchEvent({ type: "change", target: { value: "ultra" } });
   first.value = "";
   el("start-cmd-x").click();

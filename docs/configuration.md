@@ -300,7 +300,7 @@ How the board launches Claude.
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `command` | `"claude"` | The command that starts Claude, for a session and for the short calls that title a new task card, file it into your categories and read what a session left unfinished. The board also starts it once a day, and after an update, to ask which effort levels its models take |
+| `command` | `"claude"` | The command that starts Claude, for a session and for the short calls that title a new task card, file it into your categories and read what a session left unfinished. The board also starts it once a day, after an update and after a change of this command or of Claude's account or settings, to ask which effort levels its models take and which one each runs at by itself |
 | `permission_mode` | none | Passed as `--permission-mode`: `default`, `acceptEdits`, `plan`, `auto`, `dontAsk` or `bypassPermissions`. Unset, Claude prompts as it normally does |
 | `model` | Claude's own default | The model a session gets when neither its card nor the default model in Settings names one: `fable`, `opus`, `sonnet`, `haiku` or a full model id |
 | `brief_dir` | none | A directory with your own `ask.md`, `task.md`, `pr-session.md`, `coordinator.md` or `trunk-red-lead.md`, used before the board's built-in briefs |
@@ -315,7 +315,7 @@ Permission prompts in Settings overrides `permission_mode` for this board, and n
 |-----|---------|---------|
 | `command` | `"codex"` | The command that starts Codex |
 
-With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat, the coordinator and the trunk lead always run Claude. Chat offers Claude models only and requires Claude Code 2.1.248 or later for restricted mode. That mode ignores a login set through `apiKeyHelper` or `env` in Claude's settings files, as [Chat permissions](security.md#chat) explains. The default effort in Settings applies to every model that has that level. A session on any other model starts at its agent's own. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
+With Codex installed, its models join the model picker, and a session on a Codex model runs Codex. Chat, the coordinator and the trunk lead always run Claude. Chat offers Claude models only and requires Claude Code 2.1.248 or later for restricted mode. That mode ignores a login set through `apiKeyHelper` or `env` in Claude's settings files, as [Chat permissions](security.md#chat) explains. The default effort in Settings applies to every model that has that level. Without one, or on any other model, a new session starts at the level the picker names beside Default. That is the model's default from your own Claude or Codex settings, and the board sends it, so it wins over a project's own `effortLevel` or `model_reasoning_effort`. While the picker says only Default, the agent decides. That is so where the project's own config names a model and the session names none, for every Claude model where the project's Claude settings set `CLAUDE_CODE_EFFORT_LEVEL` under `env`, which overrides any level the board sends, and for Codex whenever its config or `command` selects a profile, or its `command` sets a level or a model. Switching the model of a running session keeps its level, unless the new model does not take it. With permission prompts off in Settings, Codex starts without approvals or sandbox. Otherwise its own `~/.codex/config.toml` decides.
 
 ## `[[pools]]`
 

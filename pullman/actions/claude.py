@@ -278,13 +278,26 @@ def _claude_model(model: object) -> str | None:
     return chosen if agents.of_model(chosen) == agents.CLAUDE else _CLAUDE.model
 
 
-def _chosen_effort(effort: object, model: str | None) -> str | None:
-    """Returns the level a session on `model` runs at, or None for the agent's own.
+def _chosen_effort(effort: object, model: str | None, resumed: bool = False) -> str | None:
+    """Returns the level a session on `model` starts at, or None to leave it to the agent.
 
-    The card wins, then the board default. Only a level the model takes is used, since the value
-    reaches a shell and neither Claude nor Codex refuses another one. A model its agent does not
-    list keeps the level given, such as the one a resumed conversation ran at, and never takes the
-    default. `efforts.OWN` never takes it either.
+    Without a level from the card or the board it is the model's default. The pickers name that
+    one, so it is sent for the session to run at it whatever the project's own config says. A
+    resumed conversation is left to the agent instead, since the pickers name no level for it.
+    """
+    if effort == efforts.OWN:
+        return None
+    level = _requested_effort(effort, model)
+    return level if level or resumed else efforts.defaults().get(model or "")
+
+
+def _requested_effort(effort: object, model: str | None) -> str | None:
+    """Returns the level the card or else the board sets for a session on `model`, or None.
+
+    Only a level the model takes is used, since the value reaches a shell and neither Claude nor
+    Codex refuses another one. A model its agent does not list keeps the level given, such as the
+    one a resumed conversation ran at, and never takes the board's. `efforts.OWN` never takes it
+    either.
     """
     if effort == efforts.OWN:
         return None
@@ -306,7 +319,7 @@ def _codex_picks(model: object, effort: object, resumed: bool) -> tuple[str | No
         return None, None
     if effort is None:
         return chosen, None
-    return chosen, _chosen_effort(effort, chosen or agents.CODEX) or ""
+    return chosen, _requested_effort(effort, chosen or agents.CODEX) or ""
 
 
 def session_agent(pr: str, kind: str) -> str:
@@ -406,11 +419,13 @@ def _claude_launch(
     mode: dict | None = None,
     before: str = "",
     effort: object = None,
+    resumed: bool = False,
 ) -> str:
     """Returns the Claude launch line for a session, before any conversation flag.
 
     `mode` is the mode it keeps, or None for the board's prompts setting. `before` runs
-    first, once `board_env` has exported the board's environment.
+    first, once `board_env` has exported the board's environment. A `resumed` conversation is not
+    sent the model's default level.
 
     A `brief` is passed by file on every launch, a resume included. Inlined, it
     could push the typed line past the terminal's 1024-byte limit.
@@ -420,7 +435,7 @@ def _claude_launch(
         extra = f"--append-system-prompt-file {_state_word(brief)} {extra}".rstrip()
     env = "".join(f" {name}={shlex.quote(value)}" for name, value in _session_env(kind))
     env += "".join(f" {shlex.quote(word)}" for word in account_words())
-    level = _chosen_effort(effort, _claude_model(model))
+    level = _chosen_effort(effort, _claude_model(model), resumed)
     flags = _model_flag(model) + (f" --effort {level}" if level else "")
     return (
         f"{board_env()} {before}{CLAUDE_ENV_GUARD}{env} {claude_cmd(mode)}{flags}"
@@ -852,7 +867,7 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
         args = {"env": dict(board_env_pairs(name)), "home": str(home)}
     else:
         model = _claude_model(launch.model)
-        effort = _chosen_effort(launch.effort, model)
+        effort = _chosen_effort(launch.effort, model, launch.resume)
         args = {"claude": claude_argv(launch.kind, launch.brief, name)}
     # Only new threads need the instructions. Claude takes its file on every launch.
     if (
@@ -904,15 +919,19 @@ def _terminal_line(launch: Launch) -> str:
             thread = agents.codex_id(cid)
             line = _codex_launch(launch.model, thread, launch.mode, brief, before, launch.effort)
             return f"{line}{args}"
-        cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
+        cmd = _claude_launch(
+            kind, launch.model, launch.brief, launch.mode, before, launch.effort, resumed=True
+        )
         return f"{cmd} --resume {cid}{args}"
     # The line stays in the shell's history, so a replay after Claude exits must
     # resume rather than reuse `--session-id` or send the first prompt again. Only
     # the arguments branch, keeping the line under the terminal's 1024-byte limit.
-    path = shlex.quote(str(_conversation_path(launch.cwd, cid)))
+    # The transcript is found by its id, since its folder is named after the working directory,
+    # which can be long. A glob would end the line in zsh when it matches nothing.
     first = _prompt_words(pr, kind, prompt)
     before = (
-        f"if [ -e {path} ]; then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
+        f'if [ "$(find ~/.claude/projects/ -maxdepth 2 -name {cid}.jsonl 2>/dev/null)" ]; '
+        f"then set -- --resume {cid}; else set -- --session-id {cid}{first}; fi; "
     )
     cmd = _claude_launch(kind, launch.model, launch.brief, launch.mode, before, launch.effort)
     return f'{cmd} "$@"'
@@ -970,7 +989,7 @@ def _brief(kind: str, pr: str = "") -> Path | None:
 
     A session on a pull request's card gets `PR_BRIEF` with the number filled in, so
     "this PR" means that pull request. A system prompt survives compaction, unlike a
-    first message.
+    first message. Every brief is saved in the state dir, which `_state_word` names briefly.
     """
     name = {
         sessions.QUESTION_KIND: ASK_BRIEF,
@@ -979,7 +998,7 @@ def _brief(kind: str, pr: str = "") -> Path | None:
         sessions.WORK_KIND: TASK_BRIEF,
     }.get(kind)
     if name:
-        return brief_file(name)
+        return _save_prompt(Path(name).stem, _read_brief(brief_file(name)), BRIEFS_SUBDIR)
     if kind in sessions.FIXED or not pr:
         return None
     text = _read_brief(brief_file(PR_BRIEF)).replace("{pr}", pr)

@@ -8,8 +8,11 @@ here. Antigravity has no levels to pick.
 
 from __future__ import annotations
 
+import json
 import re
 import time
+import tomllib
+from pathlib import Path
 
 from . import agents, todos
 from .providers import UnreadableState, read_state, write_json
@@ -22,6 +25,14 @@ OWN = "<own>"
 CLAUDE_FILE = "claude-efforts.json"
 # A launcher such as `npx` can run an updated Claude while no file the board checks changes.
 ASK_AGAIN_SECONDS = 86400.0
+# The project's main checkout, whose config can name the model of a session that names none.
+_ROOT: Path | None = None
+
+
+def adopt(root: Path) -> None:
+    """Leaves the default level open where the project in `root` picks the default model."""
+    global _ROOT
+    _ROOT = root
 
 
 def levels(value: object) -> list[str]:
@@ -49,6 +60,56 @@ def listed(model: str | None) -> list[str] | None:
     return levels(found[name]) if name in found else None
 
 
+def defaults() -> dict[str, str]:
+    """Returns the level each model runs at when nothing picks one, by the names of `offered`.
+
+    A model is missing while its agent has not named one of the model's levels. An agent's default
+    model is missing too where the project's config names another, whose level is not known. Every
+    Claude model is missing where the project sets `CLAUDE_CODE_EFFORT_LEVEL`.
+    """
+    held = _claude().get("defaults")
+    named = dict(held) if isinstance(held, dict) else {}
+    if agents.CODEX in agents.installed():
+        named |= agents.codex_default_efforts()
+    pinned = _project_picks()
+    return {
+        name: named[name]
+        for name, found in offered().items()
+        if name not in pinned and named.get(name) in found
+    }
+
+
+def _project_picks() -> set[str]:
+    """Returns the models, as `offered` names them, whose default level the project changes.
+
+    That is an agent's default model where the config names another. It is every Claude model where
+    Claude's settings set `CLAUDE_CODE_EFFORT_LEVEL`, which overrides even a level it is sent.
+    """
+    if _ROOT is None:
+        return set()
+    files = (
+        ("", ".claude/settings.json", json.loads),
+        ("", ".claude/settings.local.json", json.loads),
+        (agents.CODEX, ".codex/config.toml", tomllib.loads),
+    )
+    found = set()
+    for name, path, parse in files:
+        try:
+            held = parse((_ROOT / path).read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(held, dict):
+            continue
+        # Claude also takes its model and level from variables, which its settings can set.
+        env = held.get("env") if name == "" else None
+        env = env if isinstance(env, dict) else {}
+        if held.get("model") or env.get("ANTHROPIC_MODEL"):
+            found.add(name)
+        if env.get("CLAUDE_CODE_EFFORT_LEVEL"):
+            found |= {x for x in offered() if agents.of_model(x) == agents.CLAUDE}
+    return found
+
+
 def known(value: object) -> bool:
     """Returns whether any model its agent lists takes the level `value`."""
     return any(value in found for found in offered().values())
@@ -73,16 +134,31 @@ def kept(value: object, model: str | None) -> str | None:
 def claude_source() -> list | None:
     """Returns which installed Claude the kept levels came from, as `remember_claude` was told.
 
-    None when Claude's last answer is older than `ASK_AGAIN_SECONDS`, or when there is none.
+    None when Claude's last answer is older than `ASK_AGAIN_SECONDS`, when there is none, or when
+    it came without the default levels.
     """
     held = _claude()
-    fresh = time.time() - held.get("asked", 0) < ASK_AGAIN_SECONDS
+    fresh = "defaults" in held and time.time() - held.get("asked", 0) < ASK_AGAIN_SECONDS
     return held.get("source") if fresh else None
 
 
-def remember_claude(source: list, efforts: dict[str, list[str]]) -> None:
-    """Keeps what the Claude `source` answered, and when, until a later answer replaces it."""
-    held = {"source": source, "asked": time.time(), "efforts": efforts}
+def remember_claude(
+    source: list, efforts: dict[str, list[str]], defaults: dict[str, str] | None = None
+) -> None:
+    """Keeps what the Claude `source` answered, and when, until a later answer replaces it.
+
+    `efforts` holds the levels of each model and `defaults` the one it runs at by itself. Without
+    `defaults` the answer is incomplete, and `claude_source` returns None for it. The default
+    levels kept from the same `source` then stay.
+    """
+    held: dict[str, object] = {"source": source, "asked": time.time(), "efforts": efforts}
+    if defaults is None:
+        # Too old from the start, so the default levels are asked for again.
+        held["asked"] = 0
+        last = _claude()
+        defaults = last.get("defaults") if last.get("source") == source else None
+    if defaults is not None:
+        held["defaults"] = defaults
     write_json(todos.state_dir() / CLAUDE_FILE, held)
 
 

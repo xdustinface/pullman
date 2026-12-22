@@ -1741,6 +1741,7 @@ function agentLacksEffort(v) {
 /* Offers the levels of the session's model, or those a session not started yet could start at. */
 function agentRenderEffort(v) {
   if (v.rest && v.rest.age == null) restEffort("agv-effort", v.rest);
+  // Names no default level: a conversation without one can run at its agent's own or at the one in Settings.
   else drawEffort("agv-effort", agentEfforts(v), v.effort);
 }
 

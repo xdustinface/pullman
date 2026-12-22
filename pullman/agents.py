@@ -12,6 +12,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -196,6 +197,35 @@ def _read_codex_efforts() -> dict[str, list]:
         ]
     own = f"{CODEX_PREFIX}{codex_default_model()}"
     return {CODEX: found[own], **found} if own in found else found
+
+
+def codex_default_efforts() -> dict[str, object]:
+    """Returns the level Codex runs each model at by itself, unchecked, by model value.
+
+    The one its config names, else the model's own. `codex` stands for Codex's default model.
+    Empty when a profile is selected, or when `command` sets a level or a model.
+    """
+    return _cached("codex_default_efforts", _read_codex_default_efforts)
+
+
+# A word of `command` that selects a profile or sets a level or a model. The value of a separate
+# `-c` or `--config` is a word of its own.
+_CODEX_PICK_RE = re.compile(
+    r"-p|--profile|-m|--model|(-c=?|--config=)?(profile|model|model_reasoning_effort)\s*="
+)
+
+
+def _read_codex_default_efforts() -> dict[str, object]:
+    # A level sent by the board would replace the one a profile or `command` sets.
+    words = shlex.split(command(CODEX))
+    if _codex_config().get("profile") or any(_CODEX_PICK_RE.match(word) for word in words):
+        return {}
+    named = codex_default_effort()
+    found = {
+        CODEX_PREFIX + model["slug"]: named or model.get("default_reasoning_level")
+        for model in _catalog()
+    }
+    return {CODEX: found.get(f"{CODEX_PREFIX}{codex_default_model()}"), **found}
 
 
 def _catalog() -> list[dict]:

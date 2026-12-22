@@ -156,6 +156,8 @@ function makeFixture(calm) {
         ...Object.fromEntries(["", "fable", "opus", "sonnet", "haiku"].map(id => [id, ["low", "medium", "high", "xhigh", "max"]])),
         "codex:gpt-5.5-codex": ["low", "medium", "high", "ultra"], "codex:gpt-5.5": ["low", "medium", "high"], "codex:gpt-5.5-mini": ["low", "medium"],
       },
+      effort_defaults: { "": "medium", fable: "high", opus: "medium", sonnet: "medium", haiku: "medium",
+        "codex:gpt-5.5-codex": "medium", "codex:gpt-5.5": "medium", "codex:gpt-5.5-mini": "low" },
       prompts: "off", permission_mode: "bypassPermissions", config_permission_mode: null,
       editor: "zed", editors: [{ id: "zed", label: "Zed" }, { id: "default", label: "System default" }],
       ...(features.lanes ? { lanes: 4, lanes_max: 6, lanes_min: 2, lanes_agents: 3 } : {}),
