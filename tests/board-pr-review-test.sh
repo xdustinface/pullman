@@ -561,6 +561,15 @@ const last = () => JSON.stringify(posts[posts.length - 1]);
   reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value: "dropped" } });
   await click({ textAct: "cancel", id: "C1" });
   console.log("cancelled", timeline().includes("edit:C1"), reviewDraft("edit:C1") === "", posts.length);
+  await open("C1");
+  await pick("edit", "C1");
+  reviewInput({ target: { dataset: { pvrDraft: "edit:C1" }, value: "half an edit" } });
+  // What a reload leaves: the draft, and no editor open.
+  TEXT_EDITING.clear();
+  await open("C1");
+  await pick("edit", "C1");
+  console.log("interrupted", /<textarea[^>]*>half an edit<\/textarea>/.test(timeline()));
+  await click({ textAct: "cancel", id: "C1" });
 
   const before = posts.length;
   await open("C1");
@@ -637,6 +646,7 @@ JS
     expect "refused bad: GitHub did not edit it: no true" "a refused edit says why and keeps the text"
     expect 'edited ["/api/pr/text",{"pr":"412","id":"C1","act":"edit","digest":"d1","body":"second try"}] false true true' "an edit sends its text, then shows GitHub's and closes the box"
     expect "cancelled false true 4" "Cancel closes the box and forgets the text"
+    expect "interrupted true" "an edit a reload interrupted comes back when Edit is pressed again"
     expect "kept Delete this comment? This cannot be undone. true true" "Delete asks first, and a no deletes nothing"
     expect 'deleted ["/api/pr/text",{"pr":"412","id":"C1","act":"delete","digest":"d9"}] false' "a deleted comment goes at once"
     expect "reactions N1:THUMBS_UP:false:2 N1 PR1" "reactions show under a text, an empty description can get one, and a folded comment shows none"

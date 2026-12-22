@@ -640,7 +640,8 @@ async function changeText(home, id, act, sent = {}) {
 const TEXT_ACTIONS = {
   copy: (b, c) => copySelection(c.url, "link"),
   edit: (b, c, home) => {
-    keepReviewDraft(editKey(c.id), c.body || "");
+    // An edit a reload interrupted still has its draft.
+    if (!reviewDraft(editKey(c.id))) keepReviewDraft(editKey(c.id), c.body || "");
     TEXT_EDITING.add(c.id);
     home.draw();
     focusDraft({ key: editKey(c.id) });
