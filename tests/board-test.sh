@@ -2757,7 +2757,7 @@ chmod +x "$STATE_HOME/leftbin/claude"
 OUT=$(PATH="$STATE_HOME/leftbin:$PATH" LEFT_LOG="$STATE_HOME/left.log" LEFT_SAYS="$STATE_HOME/left.says" \
     PYTHONPATH="$BOARD" python3 -u -c "
 import json, os, pathlib
-from pullman import conversations, digest, state, todos, workflow
+from pullman import conversations, digest, settings, state, todos, workflow
 from pullman.actions import haiku, whats_left
 from pullman.actions.common import ActionError
 state.adopt(pathlib.Path('$STATE_HOME/left'))
@@ -2797,6 +2797,8 @@ tell('thanks'); print(check({'items': []}))
 tell('or not?'); print(check({'items': [item(), item(kind='decision', what='Or not', evidence='[user] or not?')]}))
 argv = log.read_text().splitlines()[-1]
 print('call', '--tools  --model sonnet' in argv, '--no-session-persistence' in argv)
+settings.set_personal('repo', {'job_remaining': 'opus'})
+print('new model', check({'items': []}), '--model opus' in log.read_text().splitlines()[-1])
 haiku.shutil.which = lambda _: None
 print(check({'items': []}))
 " 2>&1)
@@ -2824,6 +2826,7 @@ held ('left', [('unanswered', 'The docs')]) 13
 ('done', [])
 ('decide', [('unanswered', 'The docs'), ('decision', 'Or not')])
 call True True
+new model ('done', []) True
 409 Claude is not installed on this machine"
 [ "$OUT" = "$EXPECTED" ] \
     && pass "What's left? names only what Claude can quote from the session, never reads a bad answer as done, and asks once per unchanged session" \

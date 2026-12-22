@@ -43,8 +43,9 @@ Reply with one JSON object and nothing else:
 "evidence": "a short quote copied exactly from the digest"}]}
 When nothing is left, reply {"items": []}."""
 
-# Claude's answers by a hash of the digest, so an unchanged session is never asked about twice.
-_HELD: dict[str, list[dict]] = {}
+# Claude's answers by the model and a hash of the digest, so an unchanged session is never asked
+# about twice.
+_HELD: dict[tuple[str, str], list[dict]] = {}
 
 
 def check_card(card_id: object, github=None) -> dict:
@@ -74,10 +75,11 @@ def check(cids: list[str], github=None) -> dict:
         raise ActionError("its conversation is not on this machine any more", 409) from exc
     if read is None:
         raise ActionError("nobody typed a message in this session, so there is nothing to check")
-    key = hashlib.sha256(read.text.encode()).hexdigest()
+    model = settings.job_model("remaining") or MODEL
+    key = (model, hashlib.sha256(read.text.encode()).hexdigest())
     said = _HELD.get(key)
     if said is None:
-        said = _ask(read.text)
+        said = _ask(read.text, model)
         if len(_HELD) >= HELD_MAX:
             _HELD.clear()
         _HELD[key] = said
@@ -87,14 +89,9 @@ def check(cids: list[str], github=None) -> dict:
     return {"verdict": "left" if items else "done", "items": items}
 
 
-def _ask(text: str) -> list[dict]:
+def _ask(text: str, model: str) -> list[dict]:
     try:
-        answer = (
-            haiku.ask(
-                SYSTEM_PROMPT, text, timeout=TIMEOUT, model=settings.job_model("remaining") or MODEL
-            )
-            or ""
-        )
+        answer = haiku.ask(SYSTEM_PROMPT, text, timeout=TIMEOUT, model=model) or ""
     except (OSError, subprocess.SubprocessError) as exc:
         raise ActionError(f"Claude did not answer: {type(exc).__name__}", 502) from exc
     found = re.search(r"\{.*\}", answer, re.DOTALL)
