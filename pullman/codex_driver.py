@@ -1384,12 +1384,22 @@ class CodexDriver(Emitter):
                 self._remember(child, spawned_in, {**item, "id": call})
 
     def _known_turns(self) -> set[str | None]:
-        """Returns the ids of the turns the log saw start or end.
+        """Returns the ids of the turns whose start must not be logged again.
 
-        A `turn.start` after its own `turn.end` would read as a turn that still runs.
+        A `turn.start` after its own `turn.end` would read as a turn that still runs. A turn left
+        open by a `starting` or `exited` reads as interrupted, so one that still runs needs a new
+        start.
         """
-        kinds = ("turn.start", "turn.end")
-        return {e.get("turn") for e in self.log.read() if e.get("type") in kinds}
+        started, ended = set(), set()
+        for event in self.log.read():
+            kind = event.get("type")
+            if kind == "turn.start":
+                started.add(event.get("turn"))
+            elif kind == "turn.end":
+                ended.add(event.get("turn"))
+            elif kind == "state" and event.get("state") in ("starting", "exited"):
+                started.clear()
+        return started | ended
 
     def _begin(self, turn: str | None, at: float | None = None) -> None:
         """Logs the start of a turn that began while nobody here listened, once."""

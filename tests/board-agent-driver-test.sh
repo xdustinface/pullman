@@ -538,11 +538,19 @@ limits = next(i for i, line in enumerate(lines) if "account/rateLimits/read" in 
 reply = json.loads(lines[missed])
 turn = reply["msg"]["result"]["data"][0]
 script = home / "reattach-unheard.ndjson"
-for session, status, end in (("rocket-pr-97", "inProgress", ""), ("rocket-pr-98", "completed", "completed")):
+for session, status, end, dropped in (
+    ("rocket-pr-97", "inProgress", "", False),
+    ("rocket-pr-98", "completed", "completed", False),
+    # The connection to the daemon ended during the turn, which went on without it.
+    ("rocket-pr-99", "inProgress", "", True),
+):
     left_by_a_board(session)
     log = agent_driver.EventLog(agent_driver.log_path(session))
     log.append(session, "turn.start", {"turn": "paused"})
     seen = log.append(session, "turn.end", {"turn": "paused", "status": "interrupted"})["seq"]
+    if dropped:
+        log.append(session, "turn.start", {"turn": turn["id"]})
+        seen = log.append(session, "state", {"state": "exited"})["seq"]
     turn.update(status=status, completedAt=None)
     script.write_text("\n".join(lines[: listed + 1] + [json.dumps(reply)] + lines[limits : limits + 2]) + "\n")
     board = Drivers({"codex": argvs(script)})
