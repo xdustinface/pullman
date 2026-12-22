@@ -123,6 +123,18 @@ mkdir -p "$HOME" "$XDG_STATE_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DA
     "$XDG_RUNTIME_DIR" "$TMPDIR" "$PULLMAN_STATE_ROOT"
 chmod 700 "$XDG_RUNTIME_DIR"
 
+# macOS finds the login keychain through HOME. Without one here, a browser started in the
+# sandbox makes macOS show a "Keychain Not Found" dialog on the developer's screen.
+if [ "$(uname)" = Darwin ]; then
+    _pullman_keychain="$HOME/Library/Keychains/login.keychain-db"
+    mkdir -p "${_pullman_keychain%/*}"
+    # With no options, `set-keychain-settings` turns off the lock timeout, which would prompt too.
+    security create-keychain -p "" "$_pullman_keychain" &&
+        security set-keychain-settings "$_pullman_keychain" ||
+        _pullman_abort "could not make the sandbox's login keychain"
+    unset _pullman_keychain
+fi
+
 # Pullman starts an agent only on an account added to it, so every test home has one of each. A
 # test of the first account added deletes them.
 PULLMAN_TEST_ACCOUNT=claude-000000
