@@ -656,7 +656,8 @@ class BoardHandler(BaseHTTPRequestHandler):
                 headers["Content-Range"] = f"bytes {start}-{end - 1}/{size}"
         try:
             self._send_head(status, end - start, content_type, headers)
-            if self.command == "HEAD":
+            # A range can start past what `seek` accepts.
+            if self.command == "HEAD" or start >= end:
                 return
             source.seek(start)
             while start < end:

@@ -5,7 +5,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PYTHONPATH="$BOARD" python3 - "$(mktemp -d)" <<'PY'
-import http.client, json, os, sys, threading, types
+import contextlib, http.client, io, json, os, sys, threading, types
 from pathlib import Path
 from urllib.parse import urlencode
 from pullman import artifacts, conversations, features, server, sessions, state, todos, workflow
@@ -121,8 +121,10 @@ board = types.SimpleNamespace(cfg=types.SimpleNamespace(name='files'), forget_sn
                               features={name: True for name in features.ROUTE_FEATURES.values()})
 httpd = server.BoardServer(('127.0.0.1', 0), board, 'tok', False)
 threading.Thread(target=httpd.serve_forever, daemon=True).start()
-def get(path, span=None, method='GET', **view):
-    conn = http.client.HTTPConnection('127.0.0.1', httpd.server_address[1], timeout=10)
+def connect():
+    return http.client.HTTPConnection('127.0.0.1', httpd.server_address[1], timeout=10)
+def get(path, span=None, method='GET', conn=None, **view):
+    conn = conn or connect()
     conn.request(method, '/api/artifact?' + urlencode(dict(path=path, **view)),
                  headers={'X-Board-Token': 'tok', **({'Range': span} if span else {})})
     answer = conn.getresponse()
@@ -164,11 +166,16 @@ assert get(upload)[1] == b'hello'
 answer, body = get(linked / 'clip.mp4', method='HEAD', work='abcd')
 assert (answer.status, answer.headers['Content-Length'], body) == (200, '10', b'')
 server.SEND_CHUNK = 3
-for span, status, said, sent in (('bytes=0-1', 206, 'bytes 0-1/10', b'01'), ('bytes=4-', 206, 'bytes 4-9/10', b'456789'),
-                                 ('bytes=-3', 206, 'bytes 7-9/10', b'789'), ('bytes=10-', 416, 'bytes */10', b'')):
-    answer, body = get(linked / 'clip.mp4', span, work='abcd')
-    assert (answer.status, answer.headers['Content-Range'], body) == (status, said, sent), span
-assert get(linked / 'empty.txt', 'bytes=0-9', work='abcd')[0].status == 416
+conn = connect()
+with contextlib.redirect_stderr(io.StringIO()) as printed:
+    for span, status, said, sent in (('bytes=0-1', 206, 'bytes 0-1/10', b'01'), ('bytes=4-', 206, 'bytes 4-9/10', b'456789'),
+                                     ('bytes=-3', 206, 'bytes 7-9/10', b'789'), ('bytes=10-', 416, 'bytes */10', b''),
+                                     ('bytes=99999999999999999999-', 416, 'bytes */10', b'')):
+        answer, body = get(linked / 'clip.mp4', span, conn=conn, work='abcd')
+        assert (answer.status, answer.headers['Content-Range'], body) == (status, said, sent), span
+    # On the same connection, so the requests before it are over and have printed what they would.
+    assert get(linked / 'empty.txt', 'bytes=0-9', conn=conn, work='abcd')[0].status == 416
+assert not printed.getvalue(), printed.getvalue()
 httpd.shutdown()
 PY
 pass "only shared files from the requested conversation appear, including new complete records and excluding rolled-back turns"
