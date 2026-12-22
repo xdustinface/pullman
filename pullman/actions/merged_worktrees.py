@@ -82,18 +82,22 @@ def _check_merged(number: str, path: Path, tree: dict, pull: dict) -> None:
     raise ActionError(f"Another worktree now occupies {path}", 409)
 
 
-def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path | None:
+def for_reply(
+    board, number: str, kind: str, *, starting: bool = False, cid: str | None = None
+) -> Path | None:
     """Returns the worktree for a saved reply, or None for normal launch planning.
 
     Both agents keep the original working directory in the transcript. A missing
     worktree is recoverable only once GitHub can identify the commit that landed.
     An open or closed PR gets its folder only while that still belongs to it. If the
     folder is gone, a reply is refused, but with `starting` it gets None, since a
-    start can begin a new conversation.
+    start can begin a new conversation. `cid` names an earlier conversation to bring
+    back, and one the session never replaced gets None.
     """
-    launch = workflow.codex_launch(number, kind)
+    if cid:
+        cid = cid if cid in workflow.superseded_ids(number, kind) else None
     # A Codex launch still waiting for its id is newer than the recorded conversation.
-    if launch:
+    elif launch := workflow.codex_launch(number, kind):
         cid = launched_conversation(number, kind, launch)
     else:
         cid = workflow.claude_id(number, kind)

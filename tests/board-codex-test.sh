@@ -400,10 +400,10 @@ def send():
 def remove():
     handler._dismiss({"pr": number})
     workflow.set_merged_removed(number, False)
-def started_in():
+def started_in(**fields):
     result = SimpleNamespace(command=[name])
     with patch.object(server, "session_action", return_value=result) as start:
-        handler._session({"pr": number, "action": "reopen-converge"})
+        handler._session({"pr": number, "action": "reopen-converge", **fields})
     return start.call_args.kwargs["cwd"]
 def refused():
     before = len(sent), len(launched)
@@ -484,6 +484,14 @@ shutil.rmtree(old)
 send()
 assert git(old, "rev-parse", "HEAD") == merged, "a folder deleted by hand is rebuilt"
 remove()
+earlier = workflow.claude_id(number, "converge")
+workflow.set_claude_id(number, "converge", str(uuid.uuid4()))
+assert started_in() is None and started_in(cid=str(uuid.uuid4())) is None
+assert not old.exists()
+assert started_in(cid=earlier) == old, "an earlier conversation gets its worktree back"
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
+workflow.set_claude_id(number, "converge", earlier)
 waiting = rollout(old, "not recorded yet")
 workflow.set_codex_launch(number, "converge", time.time() - 5, old, "not recorded yet")
 send()

@@ -1172,13 +1172,19 @@ in <code>{path}</code>.</p></main>
         if payload.get("action") in ("rebase", "merge"):
             self.server.autosend.cancel(f"pr-{number}")
         action = str(payload.get("action", "open")).strip()
-        if action in STARTS and not payload.get("new") and not payload.get("cid"):
+        if action in STARTS and not payload.get("new"):
             kind = SESSION_ACTIONS[action]["kind"]
             name = sessions.session_name(number, kind)
             engine = backends.current()
-            # A running session is only attached to, so it needs no worktree.
-            if drivers.running(name) is None and (not engine.exists(name) or engine.exited(name)):
-                tree = merged_worktrees.for_reply(board, number, kind, starting=True) or tree
+            cid = str(payload.get("cid") or "") or None
+            ended = drivers.running(name) is None and (
+                not engine.exists(name) or engine.exited(name)
+            )
+            # A running session is only attached to, so it needs no worktree. An earlier
+            # conversation replaces it.
+            if cid or ended:
+                where = merged_worktrees.for_reply(board, number, kind, starting=True, cid=cid)
+                tree = where or tree
         result = session_action(
             board.cfg.repo_root,
             payload,
