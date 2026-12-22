@@ -53,30 +53,31 @@ def _read_pull(board, number: str, *, fresh: bool = False) -> dict:
     }
 
 
-def _check_existing(board, number: str, path: Path, tree: dict) -> None:
-    """A removed card is absent from the snapshot when Restore checks its old folder."""
-    pull = _read_pull(board, number)
-    state, branch, fork = pull.get("state"), pull.get("branch"), pull.get("fork")
-    head = pull.get("head_sha")
-    if state in ("OPEN", "CLOSED"):
-        return
+def _on_pull(number: str, tree: dict, pull: dict) -> bool:
+    """Whether the checkout is at the PR's head commit or on its branch."""
     # Match detached and manually named fork checkouts as the open card does.
     # Shared ancestry alone would match unrelated branches after the merge.
+    head = pull.get("head_sha")
     if head and tree.get("head") == head:
-        return
+        return True
     # Merged cards have no attached worktree. The original branch can still
     # be here, including a fork's local pr-N branch.
-    if fork:
-        branch = f"pr-{number}"
-    if branch and tree.get("branch") == branch:
+    branch = f"pr-{number}" if pull.get("fork") else pull.get("branch")
+    return bool(branch) and tree.get("branch") == branch
+
+
+def _check_merged(number: str, path: Path, tree: dict, pull: dict) -> None:
+    """Refuses a worktree at `path` that no longer belongs to the merged PR."""
+    if _on_pull(number, tree, pull):
         return
     if (_private_dir(path) / f"pullman-merged-{number}").is_file():
         return
     # A checkout moved after the merge still has the PR's head in its own HEAD log.
     # Git deletes that log with the worktree, so a replacement does not match.
+    head = pull.get("head_sha")
     if head and head in run(["git", "-C", str(path), "log", "-g", "--format=%H", "HEAD"]).split():
         return
-    if not state:
+    if not pull.get("state"):
         raise ActionError(f"Could not verify #{number}'s worktree at {path}", 409)
     raise ActionError(f"Another worktree now occupies {path}", 409)
 
@@ -86,8 +87,9 @@ def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path 
 
     Both agents keep the original working directory in the transcript. A missing
     worktree is recoverable only once GitHub can identify the commit that landed.
-    With `starting`, an open or closed PR without its worktree gets None instead
-    of an error, since a start can begin a new conversation and a reply cannot.
+    An open or closed PR gets its folder only while that still belongs to it. If the
+    folder is gone, a reply is refused, but with `starting` it gets None, since a
+    start can begin a new conversation.
     """
     if workflow.codex_launch(number, kind):
         return None
@@ -100,26 +102,32 @@ def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path 
         return None
     try:
         with _lock:
-            pull = {}
-            if not path.exists():
-                pull = _read_pull(board, number, fresh=True)
-                if pull.get("state") in ("OPEN", "CLOSED"):
-                    if starting:
-                        return None
-                    raise ActionError(
-                        f"#{number}'s worktree is gone, so this conversation cannot continue. "
-                        "Start a new session from its card",
-                        409,
-                    )
+            exists = path.exists()
+            # `git worktree add` accepts an empty folder, so one counts as missing.
+            missing = not exists or (path.is_dir() and not any(path.iterdir()))
+            pull = _read_pull(board, number, fresh=missing)
+            unmerged = pull.get("state") in ("OPEN", "CLOSED")
+            if unmerged and not exists:
+                if starting:
+                    return None
+                raise ActionError(
+                    f"#{number}'s worktree is gone, so this conversation cannot continue. "
+                    "Start a new session from its card",
+                    409,
+                )
+            tree = None
+            if not missing and (path / ".git").is_file():
+                tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), None)
+            if unmerged:
+                return path if tree and _on_pull(number, tree, pull) else None
             if not _under_worktrees(home, path):
                 raise ActionError(
                     f"Cannot reopen #{number} at {path} outside this repo's worktrees", 409
                 )
-            if path.exists():
-                tree = next((t for t in list_worktrees(home) if t["path"] == str(path)), None)
-                if not tree or not (path / ".git").is_file():
+            if not missing:
+                if tree is None:
                     raise ActionError(f"{path} is no longer a worktree of this repo", 409)
-                _check_existing(board, number, path, tree)
+                _check_merged(number, path, tree, pull)
                 return path
             oid = (pull.get("mergeCommit") or {}).get("oid") or ""
             if pull.get("state") != "MERGED" or not re.fullmatch("[0-9a-f]{40}", oid):

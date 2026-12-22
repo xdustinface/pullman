@@ -452,6 +452,29 @@ for agent in ("codex", "claude"):
     (old / "notes").unlink()
     remove()
     assert not old.exists()
+pull["state"] = "OPEN"
+old.mkdir()
+(old / "notes").write_text("mine")
+assert started_in() is None, "an open PR starts normally beside a folder that is no worktree"
+send()
+assert launched[-1].cwd == old and (old / "notes").read_text() == "mine"
+pull["state"] = "MERGED"
+assert "no longer a worktree" in refused()
+(old / "notes").unlink()
+send()
+assert git(old, "rev-parse", "HEAD") == merged, "an empty leftover folder is rebuilt"
+remove()
+assert not old.exists()
+git(tree, "worktree", "add", "--quiet", "-b", "elsewhere", str(old), merged)
+for state in ("OPEN", "CLOSED"):
+    pull["state"] = state
+    git(old, "branch", "-m", "elsewhere")
+    assert started_in() is None, "a folder on another branch is not the PR worktree"
+    git(old, "branch", "-m", "topic")
+    assert started_in() == old
+pull["state"] = "MERGED"
+git(tree, "worktree", "remove", str(old))
+git(tree, "branch", "-D", "topic")
 with patch.object(pathlib.Path, "write_text", side_effect=OSError("marker failed")) as write:
     refused()
     write.assert_called_once_with(merged, "ascii")
