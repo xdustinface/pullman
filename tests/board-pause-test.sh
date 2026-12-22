@@ -366,6 +366,53 @@ else
     fail "pause controller: $out"
 fi
 
+restarted=$(mktemp)
+cat >"$restarted" <<'PY'
+import os, subprocess, sys, time
+from pullman import config, restart, state, workflow
+from pullman.actions import common
+from pullman.actions.gate import start_gate
+
+root = state.default_dir("restarted")
+state.adopt(root)
+if len(sys.argv) == 1:
+    app = subprocess.Popen(["sleep","30"],start_new_session=True)
+    common._detach(app)
+    start_gate({"pr":8}, root, config.GateConfig(run="sleep 30"))
+    other = subprocess.Popen(["sleep","30"],start_new_session=True)
+    os.execve(sys.executable, [sys.executable,__file__,str(app.pid),str(other.pid)], restart.environment("token"))
+restart.adopt()
+app, other = map(int, sys.argv[1:])
+gate = workflow._load("8")["gate"]
+try:
+    assert restart.BUILDS_ENV not in os.environ
+    assert {pid for pid, _ in common.running_builds()} == {app,gate["pid"]}
+    assert workflow._gate_state(gate) == "running"
+    for _ in range(100):
+        if not common.stop_builds():
+            break
+        time.sleep(.05)
+    else:
+        raise AssertionError("the builds still run")
+    assert workflow._gate_state(gate) == "stopped"
+    for pid in (app,gate["pid"]):
+        try:
+            os.kill(pid,0)
+        except ProcessLookupError:
+            continue
+        raise AssertionError(f"{pid} was not reaped")
+    os.kill(other,0)
+finally:
+    os.kill(other,9)
+print("ok")
+PY
+out=$(PYTHONPATH="$BOARD" python3 "$restarted" 2>&1)
+if [ "$out" = "ok" ]; then
+    pass "a board that restarted in place still stops the builds it started before"
+else
+    fail "builds after a restart: $out"
+fi
+
 if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import http.client, json, os, threading, time, urllib.request, urllib.error
 from unittest.mock import patch

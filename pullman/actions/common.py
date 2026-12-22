@@ -14,16 +14,44 @@ from pathlib import Path
 # Detached children must be reaped, or a zombie keeps answering `kill(pid, 0)`
 # and reads as running for ever. Each is polled by pid, because a `waitpid(-1)`
 # would steal exit statuses from the board's `subprocess.run` calls.
-_detached: dict[subprocess.Popen, Path | None] = {}
+_detached: dict[subprocess.Popen | Adopted, Path | None] = {}
 
 
 _detached_lock = threading.Lock()
 
 
-def _detach(proc: subprocess.Popen, *, gate_exit: Path | None = None) -> None:
+def _detach(proc: subprocess.Popen | Adopted, *, gate_exit: Path | None = None) -> None:
     reap_detached()
     with _detached_lock:
         _detached[proc] = gate_exit
+
+
+class Adopted:
+    """A build this process started before it restarted in place, and is still the parent of."""
+
+    def __init__(self, pid: int) -> None:
+        self.pid = pid
+
+    def poll(self) -> int | None:
+        """Reaps the build once it exited. Returns None while it runs, as `Popen.poll` does."""
+        try:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+        except ChildProcessError:
+            return 0
+        return os.waitstatus_to_exitcode(status) if pid else None
+
+
+def running_builds() -> list[tuple[int, str | None]]:
+    """Returns the pid and the exit file of each build that runs, for `adopt_builds`."""
+    reap_detached()
+    with _detached_lock:
+        return [(proc.pid, str(path) if path else None) for proc, path in _detached.items()]
+
+
+def adopt_builds(builds: list[tuple[int, str | None]]) -> None:
+    """Tracks again the `running_builds` of the board before its restart."""
+    for pid, gate_exit in builds:
+        _detach(Adopted(pid), gate_exit=Path(gate_exit) if gate_exit else None)
 
 
 def stop_builds() -> bool:
