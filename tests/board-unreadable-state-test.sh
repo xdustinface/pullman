@@ -300,7 +300,7 @@ check(status == 409 and "pr-9.json" in body.get("error", ""),
       f"opening a backlog answers 409 naming its file", (status, body))
 httpd.shutdown()
 
-view = types.SimpleNamespace(_sessions_live=lambda: [], _live_read_ok=True,
+view = types.SimpleNamespace(_stamp_sessions=lambda items: items,
                              work_cards=lambda: snapshot.Board.work_cards(view))
 check(snapshot.Board._todos_view(view) == [], "the snapshot draws an unreadable card file as no cards")
 check(snapshot.Board._trash_view(view) == [], "and an unreadable trash as nothing to restore")
@@ -504,7 +504,7 @@ check(status == 409 and "dismissed.json" in body.get("error", "") and engine.kil
       "dismissing answers 409 naming the list, and ends no session", (status, body, engine.killed))
 httpd.shutdown()
 
-view = types.SimpleNamespace(_sessions_live=lambda: [], _live_read_ok=True)
+view = types.SimpleNamespace(_stamp_sessions=lambda items: items)
 check(snapshot.Board._trash_view(view) == [], "the snapshot draws an unreadable dismissal list as empty")
 '
 

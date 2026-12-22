@@ -392,6 +392,20 @@ try:
         cold = call("workflow")
         assert cold["agent_sessions"][name]["view"] == "agent"
         assert cold["pr_sessions"]["2"] == ["main"]
+    # The snapshot a paused restart keeps can predate the rejoin of its sessions.
+    from pullman import snapshot
+    card_session = sessions.Session(name=sessions.session_name("card9","work"),pr="card9",kind="work",touched=0)
+    before = {**httpd.last_state,"todos":[{"id":"card9","session":card_session.name}],
+              "trash":[{"id":"old","session":card_session.name}]}
+    with patch.object(httpd,"last_state",before), patch.object(snapshot,"SESSIONS_LIVE_SECONDS",0):
+        for joining, live, running, unknown in (([card_session],[],False,True),
+                                                ([],[card_session],True,False),([],[],False,False)):
+            with patch.object(httpd.drivers,"unjoined",return_value=joining), \
+                 patch.object(httpd.drivers,"live",return_value=live):
+                seen = call("state")
+            for item in seen["todos"] + seen["trash"]:
+                assert (item["running"],item["session_unknown"]) == (running,unknown), seen["todos"]
+    assert "running" not in before["todos"][0]
     task, lost = sessions.session_name("card1","work"), sessions.session_name("card2","work")
     review = sessions.session_name(4,"review")
     ask = {"kind":"command","at":5,"text":"Run it?"}

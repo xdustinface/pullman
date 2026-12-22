@@ -161,6 +161,8 @@ class Board:
         # its answer only if this has not moved, so it cannot put a removed card back.
         self._sessions_epoch = 0
         self._live_read_ok = False
+        # The sessions still rejoining when the live ones were last read.
+        self._unjoined: set[str] = set()
         self.processes = ProcessProvider(cfg.processes) if cfg.processes else None
         self.appruns = AppRunProvider(cfg.appruns) if cfg.appruns else None
         self.accounts = AccountsProvider() if cfg.accounts.enabled else None
@@ -1237,14 +1239,26 @@ class Board:
 
     def _todos_view(self) -> list[dict]:
         """Returns the saved prompts, each stamped with whether its session is live."""
-        items = self.work_cards()
+        return self._stamp_sessions(self.work_cards())
+
+    def _stamp_sessions(self, items: list[dict]) -> list[dict]:
+        """Stamps each item with whether its session is live, and returns `items`."""
         live = {s.name for s in self._sessions_live()}
         for item in items:
-            item["running"] = bool(item.get("session")) and item["session"] in live
-            # Until the backend has answered once, a session's state is unknown,
-            # which the page must not draw as ended.
-            item["session_unknown"] = bool(item.get("session")) and not self._live_read_ok
+            name = item.get("session")
+            item["running"] = bool(name) and name in live
+            # Until the backend has answered once, or while the session rejoins, its state
+            # is unknown, which the page must not draw as ended.
+            rejoining = name in self._unjoined and not item["running"]
+            item["session_unknown"] = bool(name) and (not self._live_read_ok or rejoining)
         return items
+
+    def session_fields(self, snap: dict) -> dict[str, list[dict]]:
+        """Returns the cards and removed items of `snap` with their sessions read again."""
+        return {
+            key: self._stamp_sessions([dict(item) for item in snap.get(key) or []])
+            for key in ("todos", "trash")
+        }
 
     def _backlog_counts(self) -> dict[str, int]:
         """Returns pending prompt counts per subject, or `{}` when they cannot be read."""
@@ -1259,9 +1273,7 @@ class Board:
             items = todos.recently_removed()
         except UnreadableState:
             items = []
-        live = {s.name for s in self._sessions_live()}
-        for item in items:
-            item["running"] = bool(item.get("session")) and item["session"] in live
+        self._stamp_sessions(items)
         try:
             dismissed = workflow.recently_dismissed()
         except UnreadableState:
@@ -1375,11 +1387,15 @@ class Board:
             functools.partial(conversations.follow, live),
             background=True,
         )
+        unjoined: set[str] = set()
         if self.drivers is not None:
+            # Read before the live ones, so a session that joins in between is in one of them.
+            unjoined = {s.name for s in self.drivers.unjoined()}
             driven = self.drivers.live()
             live = sessions.not_driven(live, driven) + driven
         if epoch == self._sessions_epoch:
             self._live_sessions = (now, live)
+        self._unjoined = unjoined
         self._live_read_ok = True
         return live
 

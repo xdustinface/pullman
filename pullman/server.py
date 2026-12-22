@@ -888,6 +888,9 @@ in <code>{path}</code>.</p></main>
             if admitted or self.server.last_state is None:
                 self.server.last_state = board.snapshot()
             state = dict(self.server.last_state)
+        if not admitted:
+            # Sessions rejoin and end during a pause, after the snapshot was taken.
+            state.update(board.session_fields(state))
         state["pause"] = self.server.pause.report()
         # The page never re-fetches its own HTML, so it reloads when this changes.
         state["page_version"] = page_version()
