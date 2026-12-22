@@ -421,8 +421,10 @@ def _codex_launch(
     if folder:
         # `--add-dir` ends Codex at once in a read-only sandbox, and this key does nothing there.
         # The key replaces the list in Codex's config, so the line repeats that list.
+        # A long list would push the typed line past the terminal's 1024-byte limit.
         roots = json.dumps([*agents.codex_writable_roots(), str(folder)], ensure_ascii=False)
-        words += ["-c", shlex.quote(f"sandbox_workspace_write.writable_roots={roots}")]
+        path = _state_word(_save_prompt(f"{folder.name}-roots", roots, BRIEFS_SUBDIR))
+        words.append(f'-c "sandbox_workspace_write.writable_roots=$(cat {path})"')
     if brief:
         words.append(f'-c "developer_instructions=$(cat {_state_word(brief)})"')
     if resume:

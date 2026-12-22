@@ -216,7 +216,14 @@ own = agents.CODEX_HOME / "config.toml"
 own.parent.mkdir(parents=True, exist_ok=True)
 own.write_text("[sandbox_workspace_write]\nwritable_roots = [\"/srv/my cache\", \"near\"]\n")
 line, _ = actions.claude._claude_command("7", "main", tree, False)
+many = ["/srv/a long folder name/" + str(n) * 40 for n in range(30)]
+own.write_text("[sandbox_workspace_write]\nwritable_roots = " + json.dumps(many) + "\n")
+crowded, _ = actions.claude._claude_command("8", "converge", tree, True, model="codex")
 own.unlink()
+from pullman import backends
+backends.ZmxBackend()._check_typed_length(crowded)
+if run(crowded)[3:5] != granted("8", "converge", *many):
+    raise SystemExit("a long list of folders was not passed on: " + repr(run(crowded)))
 if run(line)[4:6] != granted("7", "main", "/srv/my cache", str(agents.CODEX_HOME / "near")):
     raise SystemExit("the folders in the Codex config were dropped: " + repr(run(line)))
 if actions.claude.conversation_age("7", "main", tree) is None or not actions.claude.conversation_exists(cid):
