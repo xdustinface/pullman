@@ -621,6 +621,8 @@ steer = [{"dir": "out", "msg": {"id": 7, "method": "turn/steer"}}, {"dir": "in",
 latest = [{"dir": "out", "msg": {"id": 8, "method": "thread/turns/list"}},
           {"dir": "in", "msg": {"id": 8, "result": {"data": [{"id": turn, "status": "inProgress", "startedAt": 5}]}}}]
 asks = {"dir": "in", "msg": {"method": "thread/status/changed", "params": {"threadId": TH, "status": {"type": "active", "activeFlags": ["waitingOnApproval"]}}}}
+request = {"dir": "in", "msg": {"id": 40, "method": "item/commandExecution/requestApproval", "params": {"threadId": TH, "turnId": turn, "itemId": "exec-1", "command": "make", "cwd": "/work/rocket"}}}
+answered = {"dir": "out", "msg": {"id": 40, "result": {"decision": "accept"}}}
 script = home / "reattach-no-history.ndjson"
 for session, logged, then in (
     ("rocket-pr-100", True, (late, live, *stop)),
@@ -628,7 +630,7 @@ for session, logged, then in (
     ("rocket-pr-105", False, (*latest, *stop)),
     ("rocket-pr-106", False, (asks, *latest, *stop)),
     ("rocket-pr-107", False, (*latest, *steer, *stop)),
-    ("rocket-pr-108", False, (asks, *latest, *steer, *stop)),
+    ("rocket-pr-108", False, (asks, request, answered, *latest, *steer, *stop)),
 ):
     script.write_text("\n".join(lines[: listed + 1] + [json.dumps(refused)] + lines[limits : limits + 2] + [json.dumps(m) for m in then]) + "\n")
     left_by_a_board(session)
@@ -638,6 +640,10 @@ for session, logged, then in (
     driver = board.reattach(session)
     if asks in then:
         wait_for(driver, "the approval", lambda e: e["type"] == "state" and e["state"] == "waiting_approval" and e["seq"] > seen)
+    if request in then:
+        # Answering does not look up the turn first, which would fail while Codex cannot list it.
+        wait_for(driver, "the request", lambda e: e["type"] == "approval.request" and e["seq"] > seen)
+        board.command(session, {"command": "approve", "request": of(driver, "approval.request", seen)[0]["request"], "decision": "accept"})
     if live in then:
         wait_for(driver, "the live item", lambda e: e["type"] == "message" and e["turn"] == turn and e["seq"] > seen)
     if not any("earlier history is missing" in e["text"] for e in of(driver, "notice", seen)):
