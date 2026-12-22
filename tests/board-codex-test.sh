@@ -228,7 +228,8 @@ conversations.follow([live("a0a0a0a0a0a0", "work")])
 if workflow.claude_id("a0a0a0a0a0a0", "work") != held:
     raise SystemExit("the prompted launch did not learn its id")
 line, _ = actions.claude._claude_command("b0b0b0b0b0b0", "work", tree, False)
-if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen", "--no-daemon"]:
+brief = actions.claude._brief("work").read_text().rstrip("\n")
+if workflow.claude_id("b0b0b0b0b0b0", "work") == held or run(line) != ["codex", "--no-alt-screen", "--no-daemon", "-c", "developer_instructions=" + brief]:
     raise SystemExit("took the parked session conversation: " + repr(run(line)))
 print("ok")'
 

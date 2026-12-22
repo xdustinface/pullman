@@ -795,12 +795,16 @@ def launch_driver(drivers, launch: Launch, after=None) -> Starting:
         model = launch.model if launch.conversation else _chosen_model(launch.model)
         home = _account_home(agents.CODEX)
         args = {"env": dict(board_env_pairs(name)), "home": str(home)}
-        # A resumed thread already holds its developer instructions.
-        if launch.brief and not launch.conversation:
-            args["instructions"] = _read_brief(launch.brief)
     else:
         model = _claude_model(launch.model)
         args = {"claude": claude_argv(launch.kind, launch.brief, name)}
+    # Only new threads need the instructions. Claude takes its file on every launch.
+    if (
+        launch.agent in (agents.CODEX, agents.ANTIGRAVITY)
+        and launch.brief
+        and not launch.conversation
+    ):
+        args["instructions"] = _read_brief(launch.brief)
 
     def started(driver: AgentDriver, cid: str) -> None:
         record = launch.record
@@ -899,6 +903,7 @@ ASK_BRIEF = "ask.md"
 COORD_BRIEF = "coordinator.md"
 TRUNK_RED_BRIEF = "trunk-red-lead.md"
 PR_BRIEF = "pr-session.md"
+TASK_BRIEF = "task.md"
 
 
 def _brief(kind: str, pr: str = "") -> Path | None:
@@ -908,12 +913,15 @@ def _brief(kind: str, pr: str = "") -> Path | None:
     "this PR" means that pull request. A system prompt survives compaction, unlike a
     first message.
     """
-    if kind == sessions.QUESTION_KIND:
-        return brief_file(ASK_BRIEF)
-    name = {sessions.ASK_KIND: ASK_BRIEF, sessions.COORD_KIND: COORD_BRIEF}.get(kind)
+    name = {
+        sessions.QUESTION_KIND: ASK_BRIEF,
+        sessions.ASK_KIND: ASK_BRIEF,
+        sessions.COORD_KIND: COORD_BRIEF,
+        sessions.WORK_KIND: TASK_BRIEF,
+    }.get(kind)
     if name:
         return brief_file(name)
-    if kind in sessions.FIXED or kind == sessions.WORK_KIND or not pr:
+    if kind in sessions.FIXED or not pr:
         return None
     text = _read_brief(brief_file(PR_BRIEF)).replace("{pr}", pr)
     return _save_prompt(pr, text, BRIEFS_SUBDIR)

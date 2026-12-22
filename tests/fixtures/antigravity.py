@@ -75,6 +75,9 @@ for line in sys.stdin:
         reply(configOptions=config("hydrogen" if case == "refused" else "opaque"))
     elif method == "session/prompt":
         assert params["sessionId"] == sid
+        if case == "brief":
+            brief, task = params["prompt"]
+            assert "owner/repo#123" in brief["text"] and task == {"type": "text", "text": "test"}
         turn = msg["id"]
         if case == "change":
             update("config_option_update", configOptions=config("hydrogen"))

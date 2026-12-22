@@ -295,8 +295,8 @@ check_noise_seconds = 5.0
 # Settings switches that for this board, stored in its state directory over this
 # value, for the sessions started afterwards. `model` is the default when neither
 # a card nor the default model in Settings names one. `brief_dir` holds your own
-# ask.md, coordinator.md or trunk-red-lead.md, used before the board's own
-# prompts/.
+# ask.md, task.md, pr-session.md, coordinator.md or trunk-red-lead.md, used
+# before the board's own prompts/.
 # [claude]
 # command         = "claude"
 # permission_mode = "acceptEdits"

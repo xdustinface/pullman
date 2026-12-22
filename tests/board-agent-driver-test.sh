@@ -2485,8 +2485,10 @@ if prompts() != [[{"item": None, "text": "Rename the flag to --fast."}]]:
 cid = workflow.claude_id(item["id"], "work")
 params = request("thread/start")["params"]
 env = {**UNLOADS, "shell_environment_policy.set.PULLMAN_BOARD": "rocket", "shell_environment_policy.set.PULLMAN_STATE_DIR": str(todos.state_dir().resolve()), "shell_environment_policy.set.PULLMAN_SESSION": name}
-if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna" or "developerInstructions" in params:
+if driver is None or cid != "codex:" + TH or params.get("config") != env or params.get("model") != "gpt-6-luna":
     raise SystemExit("the task card opened " + repr(cid) + " with " + repr(params))
+if "owner/repo#123" not in params.get("developerInstructions", "") or "they mean #" in params["developerInstructions"]:
+    raise SystemExit("the task needs qualified references without a PR context")
 if (params["approvalPolicy"], params["sandbox"]) != ("never", "danger-full-access") or params["cwd"] != str(WORK):
     raise SystemExit("Codex asks " + repr(params))
 if request("turn/start")["params"]["input"][0]["text"] != "Rename the flag to --fast." or workflow.codex_launch(item["id"], "work"):

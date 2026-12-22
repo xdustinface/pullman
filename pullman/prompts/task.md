@@ -1,0 +1,1 @@
+In replies and questions, write each GitHub issue or pull request as owner/repo#123 or a full GitHub link, even for the current repository. Use plain text outside code spans so Pullman can link it. If the repository is uncertain, leave the number as written and ask before acting.

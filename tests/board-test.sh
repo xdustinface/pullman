@@ -7413,13 +7413,13 @@ word = actions.claude._state_word(pr_brief)
 print('pr brief', f'--append-system-prompt-file {word}' in pr_line, 'they mean #7.' in pr_brief.read_text(),
       f'--append-system-prompt-file {word}' in pr_moved[0],
       f'-c \"developer_instructions=\$(cat {word})\"' in codex_line,
-      actions.claude._brief('work', 'a1b2c3') is None)
+      all('owner/repo#123' in actions.claude._brief(kind, '7').read_text() for kind in ('work', 'main', 'ask', 'coordinator')))
 " 2>&1)
 echo "$OUT" | contains -x "named True True True" \
     && pass "Chat starts and moves under the name its replies are addressed to, a pull request's session under none" \
     || fail "ask name: $OUT"
 echo "$OUT" | contains -x "pr brief True True True True True" \
-    && pass "a pull request's session, Claude or Codex, is briefed with its number on start and on an account move, a task card's is not" \
+    && pass "PR sessions know their number and the board asks agents to qualify GitHub references" \
     || fail "pr brief: $OUT"
 echo "$OUT" | contains -x "trunkred True True True" \
     && pass "an account switch relaunches the trunk-red lead still carrying its session_env, and no other session" \
