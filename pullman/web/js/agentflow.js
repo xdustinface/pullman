@@ -173,11 +173,17 @@ function flowFindingHTML(r, f) {
     + `<span class="t">${mdInline(f.title, false)}</span><span class="w">${esc(place)}</span></button><span class="s">${side}</span></div>${body}</div>`;
 }
 
-/* A finished step as one line under its cycle. */
+/* Why a step did not pass, or "". Logs written before steps carried `why` have none. */
+function flowWhyHTML(step) {
+  const why = (step && step.why) || [];
+  return why.length ? `<div class="flowwhy am">${why.map(w => linkPaths(mdBlocks(w))).join("")}</div>` : "";
+}
+
+/* A finished step as one line under its cycle, with why it did not pass below it. */
 function flowStepHTML(p) {
   const s = p.step, took = s.seconds != null ? fmtShort(s.seconds) : "";
   return `<div class="flowst">${flowPhaseGlyph(p)}<b>${esc(p.phase)}</b><span class="r">${esc(p.words)}</span>`
-    + `<span class="m">${esc([s.models.join(" + "), took].filter(Boolean).join(" · "))}</span></div>`;
+    + `<span class="m">${esc([s.models.join(" + "), took].filter(Boolean).join(" · "))}</span></div>${flowWhyHTML(s)}`;
 }
 
 /* What a finished cycle came to, in a few words. */
@@ -224,6 +230,7 @@ function flowBodyHTML(r, v) {
   const cycle = flowCycle(r), step = flowStep(r), settled = flowHead(r, v.m)[1] === "done";
   const strip = !settled && r.phases.length && r.phases.length <= FLOW_STRIP_MAX
     ? `<div class="flowstrip">${flowPhases(r, cycle).map(p => `<div class="flowp ${p.s}">${flowPhaseGlyph(p)}<span><b>${esc(p.phase)}</b><i title="${esc(p.words)}">${esc(p.words)}</i></span></div>`).join("")}</div>` : "";
+  const why = strip ? r.steps.filter(s => s.cycle === cycle).map(flowWhyHTML).join("") : "";
   const who = live && step && step.models.length ? step.models.join(" and ") : "";
   const now = who ? `<div class="flownow"><span class="who">${esc(who)}</span><code>${esc(r.doing.replace(/^cd \S+\s*(;|&&)\s*/, "") || "starting")}</code></div>` : "";
   const rows = [];
@@ -252,7 +259,7 @@ function flowBodyHTML(r, v) {
     rows.push(flowFoldRow(key, `<b>${agentCount(r.steps.length, "1 phase", "# phases")}</b><span class="r">${agentCount(r.steps.reduce((n, s) => n + s.agents, 0), "1 agent", "# agents")}</span>`));
     if (agentOpen(key, false)) rows.push(`<div class="flowsts">${flowPhases(r, 1).filter(p => p.step).map(flowStepHTML).join("")}</div>`);
   }
-  return `${strip}${now}${rows.length ? `<div class="flowrows">${rows.join("")}</div>` : ""}`;
+  return `${strip}${why}${now}${rows.length ? `<div class="flowrows">${rows.join("")}</div>` : ""}`;
 }
 
 /* The card of one run. */
