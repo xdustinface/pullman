@@ -865,14 +865,13 @@ def opening_mode(launch: Launch) -> dict:
     return driver_mode(launch.agent) if launch.mode is None else launch.mode
 
 
-def launch_driver(drivers, launch: Launch, after=None, force: bool = False) -> Starting:
+def launch_driver(drivers, launch: Launch, after=None) -> Starting:
     """Starts `launch` through a driver of the board's `drivers`, and returns while it starts.
 
     The driver gets what the terminal line carries: the board's environment, Claude's brief,
     the model, the effort and the prompts setting. Once the agent runs, the launch is recorded,
-    the driver is sent its prompt, and `after(driver)` runs. `force` is passed to
-    `Drivers.launch`. Refusals raise `ActionError`, and a start that fails later is logged in the
-    session's events.
+    the driver is sent its prompt, and `after(driver)` runs. Refusals raise `ActionError`, and a
+    start that fails later is logged in the session's events.
     """
     name = sessions.session_name(launch.pr, launch.kind)
     if launch.kind == sessions.QUESTION_KIND and launch.agent != agents.CLAUDE:
@@ -919,7 +918,6 @@ def launch_driver(drivers, launch: Launch, after=None, force: bool = False) -> S
             then=started,
             prompt=launch.prompt,
             effort=effort,
-            force=force,
             **args,
         )
     except AgentError as exc:

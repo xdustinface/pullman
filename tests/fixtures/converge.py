@@ -250,7 +250,8 @@ def integrated(provider):
     ):
         try:
             try:
-                press()
+                # The first press can only have confirmed the end of a busy session.
+                press(force=True)
             except ActionError as error:
                 assert error.retry and "could not be stopped" in str(error), error
             else:
@@ -555,31 +556,129 @@ def crashed(provider):
     # A fresh run also stops the roles of a run whose session never came back.
     calls.clear()
     host.path.write_text(json.dumps({**record, "roles": roles[-1:]}))
-    fresh = converge.Host(Parent(provider), root, "41", lambda _listener: Orphan(calls), None)
+    converge.clear_roles(parent.session, root, lambda _home: Orphan(calls))
+    fresh = converge.Host(Parent(provider), root, "41", None, None)
     fresh.attach("c1b", fresh=True)
     assert calls == (stopped[-3:] if roles else []), calls
     assert not converge.hosted(parent.session, "c1b").get("roles")
     if not roles:
         return
-    # Roles that cannot be stopped refuse each fresh run, and a forced one keeps them recorded.
-    host.path.write_text(json.dumps(record))
-    for _ in range(2):
-        fresh = converge.Host(Parent(provider), root, "41", lambda _listener: Orphan(calls), None)
+
+    # Roles that cannot be stopped refuse a fresh run until a forced one follows a refusal that
+    # named them all. They stay recorded.
+    def clear(force):
+        def worker(home):
+            if home:
+                raise AgentError("another account")
+            return Orphan(calls)
+
+        converge.clear_roles(parent.session, root, worker, force)
+
+    left = roles[:-1]
+    for named, force in (([], True), (left[:1], True), (left, False)):
+        host.path.write_text(json.dumps({**record, "named": named}))
         try:
-            fresh.attach("c1c", fresh=True)
+            clear(force)
         except converge.RolesLeft as error:
-            assert "Press again" in str(error), error
+            assert "Press again" in str(error) and "another account" in str(error), error
         else:
             raise AssertionError("started beside a role that could not be stopped")
-        assert not converge.of(fresh.parent)
-        assert converge.hosted(parent.session, "c1") == {**record, "roles": roles[:-1]}
-    fresh.attach("c1c", fresh=True, force=True)
+        saved = converge.hosted(parent.session, "c1")
+        assert saved == {**record, "roles": left, "named": left}, saved
+    clear(True)
+    assert converge.hosted(parent.session, "c1") == {**record, "roles": left}
+    fresh.attach("c1c", fresh=True)
     assert converge.of(fresh.parent) is fresh
-    assert converge.hosted(parent.session, "c1c")["roles"] == roles[:-1]
+    assert converge.hosted(parent.session, "c1c")["roles"] == left
 
 
 for provider in (agents.CODEX, agents.ANTIGRAVITY):
     crashed(provider)
+
+
+def leftovers():
+    """Every fresh Converge stops a crashed run's Codex role first, whatever it starts in."""
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+
+    from pullman import config, drivers
+    from pullman.actions import pr_sessions
+    from pullman.actions.common import ActionError
+
+    name, home = "rocket-pr-49-converge", str(root)
+    record = converge.record_path(name)
+    engine = Mock()
+    engine.exists.return_value = False
+    engine.live.return_value = []
+    calls, homes = [], []
+
+    def role(_session, home=None, **_options):
+        homes.append(home)
+        return Orphan(calls)
+
+    def press(board, command, **more):
+        pr_sessions.session_action(
+            root,
+            {"pr": "49", "action": "converge", **more},
+            cwd=root,
+            engine=engine,
+            drivers=board,
+            actions=config.ActionsConfig({"converge": command}),
+        )
+
+    def refuses(reason, *args, **more):
+        try:
+            press(*args, **more)
+        except ActionError as error:
+            assert error.retry and reason in str(error), error
+        else:
+            raise AssertionError(f"started although {reason}")
+
+    for view, model, command in (
+        ("agent", "opus", "/converge"),
+        ("terminal", "opus", "/converge"),
+        ("agent", "codex:gpt-5", "/mine"),
+        ("agent", agents.NEON, "/converge"),
+    ):
+        case = view, model, command
+        cfg = SimpleNamespace(converge=SimpleNamespace(model=model))
+        board = drivers.Drivers(cfg=cfg)
+        calls.clear()
+        homes.clear()
+        with (
+            patch.dict(drivers.DRIVERS, {agents.CODEX: role}),
+            patch("pullman.actions.claude._account_home", return_value=root),
+            patch("pullman.settings.session_view", return_value=view),
+            patch.object(pr_sessions, "_terminal_line", return_value=""),
+            patch.object(pr_sessions, "_open_in_driver") as driven,
+            patch.object(pr_sessions, "_open_in_terminal", return_value=(name, None)) as typed,
+        ):
+            opened, other = (driven, typed) if view == "agent" else (typed, driven)
+            fixer = {"conversation": "codex:fixer", "home": home}
+            record.write_text(json.dumps({"conversation": "c0", "roles": [fixer]}))
+            # A live run that nobody agreed to end keeps its roles.
+            busy = Parent(agents.CLAUDE)
+            busy.session, busy.state = name, lambda: "working"
+            held = drivers.Drivers(cfg=cfg)
+            held.add(name, busy)
+            refuses("is busy", held, command)
+            assert not calls and not opened.called, case
+
+            press(board, command)
+            assert opened.call_count == 1 and not other.called, case
+            assert calls == ["codex:fixer", "interrupt", "stop"] and homes == [home], (case, calls)
+            assert json.loads(record.read_text())["roles"] == [], case
+
+            gone = {"conversation": "codex:gone", "home": home}
+            record.write_text(json.dumps({"conversation": "c0", "roles": [gone]}))
+            refuses("could not be stopped", board, command, force=True)
+            assert opened.call_count == 1, case
+            press(board, command, force=True)
+            assert opened.call_count == 2, case
+            assert json.loads(record.read_text()) == {"conversation": "c0", "roles": [gone]}, case
+
+
+leftovers()
 
 
 def unended_turns():

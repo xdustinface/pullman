@@ -227,6 +227,20 @@ def refuse_busy_replace(
     )
 
 
+def refuse_replace(
+    pr: str, spec: dict, engine: object, force: bool, where: Path, drivers=None
+) -> None:
+    """Refuses to replace the session of `spec` while it is busy, or an agent its Converge left
+    behind may still edit `where`.
+
+    `force` is as in `refuse_busy_replace` and `converge.clear_roles`. A fresh Converge ends the
+    session's driver, since that has to stop before the agents left behind can be known.
+    """
+    refuse_busy_replace(pr, spec["kind"], engine, force, drivers=drivers)
+    if spec["kind"] == "converge" and spec["fresh"] and drivers is not None:
+        drivers.clear_converge(sessions.session_name(pr, "converge"), where, force)
+
+
 def stacked_on(pr: str, pulls: list[dict]) -> dict | None:
     """Returns the open pull request whose branch is this one's base, or None."""
     mine = find_pull(pulls, pr)
@@ -526,19 +540,15 @@ def session_action(
     line = "" if driven else _terminal_line(launch)
     try:
         if replacing:
-            refuse_busy_replace(
-                pr, spec["kind"], engine, bool(payload.get("force")), drivers=drivers
-            )
-        # Parked only once nothing can refuse but a role of a crashed Converge, which only the
-        # started agent's driver can check.
+            refuse_replace(pr, spec, engine, bool(payload.get("force")), where, drivers)
+        # Parked only once nothing can refuse.
         park_sessions(engine, lambda s: s.pr == pr and s.kind in holders, drivers)
         # The recorded verdict belongs to the review being replaced.
         if replacing and spec["fresh"] and not spec.get("keeps_review"):
             workflow.clear_review(pr)
         if driven:
             base = (find_pull(pulls or [], pr) or {}).get("base")
-            force = bool(payload.get("force"))
-            _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base, force)
+            _open_in_driver(name, launch, wanted_cid, send, engine, drivers, base)
         else:
             if replacing and drivers is not None:
                 drivers.end(name)
@@ -556,9 +566,9 @@ def session_action(
             )
     except sessions.SessionError as exc:
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
+    except converge.RolesLeft as exc:
+        raise ActionError(str(exc), 409, retry=True) from exc
     except AgentError as exc:
-        if isinstance(exc.__cause__, converge.RolesLeft):
-            raise ActionError(str(exc.__cause__), 409, retry=True) from exc
         raise ActionError(f"the session could not be prepared: {exc}", 409) from exc
 
     return ActionResult(
@@ -697,14 +707,11 @@ def _open_in_driver(
     engine,
     drivers,
     base: str | None = None,
-    force: bool = False,
 ) -> None:
     """Starts `launch` through a driver, then sends `send` to the session once its agent runs.
 
     A `launch` of None leaves the driver that runs `name` as it is. `base` is the pull
-    request's base branch, which a board-hosted Converge holds its agent to. `force` starts a
-    fresh Converge beside a role of a crashed run. Without it the start is waited for when there
-    may be one, so the refusal reaches the button.
+    request's base branch, which a board-hosted Converge holds its agent to.
     """
     if launch is None:
         if send:
@@ -722,10 +729,7 @@ def _open_in_driver(
     # One view per session: a terminal it ran in before ends first.
     if engine.exists(name):
         engine.kill(name)
-    wait = send in converge.COMMANDS and not force and converge.has_roles(name)
-    pending = launch_driver(drivers, launch, started, force)
-    if wait:
-        pending.started()
+    launch_driver(drivers, launch, started)
 
 
 def _open_in_terminal(

@@ -85,7 +85,6 @@ class Starting:
         self.mode = mode or {}
         self.effort = effort
         self.error: str | None = None
-        self.cause: Exception | None = None
         self._done = threading.Event()
 
     def state(self) -> str:
@@ -97,11 +96,11 @@ class Starting:
         """Returns the driver once its agent runs. Raises `AgentError` when the start failed."""
         self._done.wait()
         if self.error:
-            raise AgentError(self.error) from self.cause
+            raise AgentError(self.error)
         return self.driver
 
-    def settle(self, error: str | None = None, cause: Exception | None = None) -> None:
-        self.error, self.cause = error, cause
+    def settle(self, error: str | None = None) -> None:
+        self.error = error
         self._done.set()
 
     def __getattr__(self, name: str):
@@ -319,7 +318,6 @@ class Drivers:
         then=None,
         prompt: str | None = None,
         effort: str | None = None,
-        force: bool = False,
         **args,
     ) -> Starting:
         """Starts `conversation`, or a new one, for `session` through a new driver of `agent`.
@@ -327,8 +325,8 @@ class Drivers:
         Returns at once, and the session reads `starting` until the agent runs, since an agent can
         take seconds to start. `then(driver, cid)` runs once it does. `prompt` is what `then` will
         send, logged as waiting until it can. A start that fails logs its reason in the session's
-        log. Ends the session's running driver first. `force` starts a fresh Converge even beside a
-        role of a crashed run. `args` go to the driver over the board's own options for that agent.
+        log. Ends the session's running driver first. `args` go to the driver over the board's own
+        options for that agent.
         """
         self.end(session)
         # Logged before the driver opens the log, so its numbering continues after this event.
@@ -343,7 +341,7 @@ class Drivers:
             self._drivers[session] = pending
         threading.Thread(
             target=self._start,
-            args=(session, pending, conversation, then, force),
+            args=(session, pending, conversation, then),
             daemon=True,
         ).start()
         return pending
@@ -355,11 +353,10 @@ class Drivers:
         cid: str | None,
         fresh: bool,
         seen: int | None = None,
-        force: bool = False,
     ) -> None:
         """Binds a built-in Converge session to the board's workflow host, and no other session.
 
-        `seen` is the last event logged before a reattach. `force` is passed to `Host.attach`.
+        `seen` is the last event logged before a reattach.
         """
         if not self.cfg or driver.agent not in (agents.CODEX, agents.ANTIGRAVITY):
             return
@@ -370,16 +367,36 @@ class Drivers:
             return
 
         def worker(listener):
-            options = dict(self.options.get(driver.agent, {}))
-            if driver.agent == agents.CODEX:
-                options.update(home=driver.home, env=driver.env)
-            child = DRIVERS[driver.agent]("role-" + uuid.uuid4().hex, listener=listener, **options)
-            child.transient = True
-            return child
+            codex = driver.agent == agents.CODEX
+            args = {"home": driver.home, "env": driver.env} if codex else {}
+            return self._role(driver.agent, listener=listener, **args)
 
-        converge.Host(driver, cwd, parsed[0], worker, self.cfg).attach(cid, fresh, seen, force)
+        converge.Host(driver, cwd, parsed[0], worker, self.cfg).attach(cid, fresh, seen)
 
-    def _start(self, session, pending: Starting, conversation, then, force=False) -> None:
+    def _role(self, agent: str, **args) -> AgentDriver:
+        """Returns a driver of `agent` for one conversation that is no session of the board."""
+        options = {**self.options.get(agent, {}), **args}
+        child = DRIVERS[agent]("role-" + uuid.uuid4().hex, **options)
+        child.transient = True
+        return child
+
+    def clear_converge(self, session: str, cwd: Path, force: bool) -> None:
+        """Ends the Converge `session` runs and stops the roles its earlier runs left in `cwd`.
+
+        Needed before every fresh Converge, whichever agent or view it starts in. Raises
+        `converge.RolesLeft` as `converge.clear_roles` does.
+        """
+        self.end(session)
+
+        def worker(home):
+            if home and not Path(home).is_dir():
+                raise AgentError("its account is no longer on this computer")
+            # Only Codex roles outlive their board, so only they are recorded.
+            return self._role(agents.CODEX, home=home)
+
+        converge.clear_roles(session, cwd, worker, force)
+
+    def _start(self, session, pending: Starting, conversation, then) -> None:
         """Opens the conversation of `pending`, runs `then`, and puts the driver in its place.
 
         `then` runs first, so a command that waited on the start reaches the agent after it.
@@ -394,12 +411,12 @@ class Drivers:
                 with contextlib.suppress(AgentError):
                     driver.detach()
             finally:
-                self._fail(session, pending, f"the session could not be started: {exc}", exc)
+                self._fail(session, pending, f"the session could not be started: {exc}")
             return
         # A session ended while it started is stopped by whoever ended it.
         if self.get(session) is pending:
             try:
-                self._workflow(driver, pending.cwd, cid, not conversation, force=force)
+                self._workflow(driver, pending.cwd, cid, not conversation)
                 if then is not None:
                     then(driver, cid)
             except Exception as exc:  # noqa: BLE001 - the session's log is where the user reads why
@@ -409,7 +426,7 @@ class Drivers:
                         driver.stop()
                 finally:
                     reason = f"the session started, but could not be set up: {exc}"
-                    self._fail(session, pending, reason, exc)
+                    self._fail(session, pending, reason)
                 return
         with self._changed:
             if self._drivers.get(session) is pending:
@@ -417,7 +434,7 @@ class Drivers:
         pending.settle()
         self._heard(session, {})
 
-    def _fail(self, session: str, pending: Starting, reason: str, cause: Exception) -> None:
+    def _fail(self, session: str, pending: Starting, reason: str) -> None:
         try:
             # Logged while the session is held, so a launch that replaces it waits and logs after.
             settle_exited(session, reason, FAILED_START_WAIT)
@@ -425,7 +442,7 @@ class Drivers:
             with self._changed:
                 if self._drivers.get(session) is pending:
                     del self._drivers[session]
-            pending.settle(reason, cause)
+            pending.settle(reason)
             self._heard(session, {})
 
     def stop_workflows(self) -> None:

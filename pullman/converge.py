@@ -123,9 +123,56 @@ def hosted(session, conversation) -> dict:
     return saved if saved.get("conversation") == conversation else {}
 
 
-def has_roles(session) -> bool:
-    """Whether the record of `session` lists roles that a fresh run has to stop first."""
-    return bool(read_json(record_path(session)).get("roles"))
+def stop_roles(roles, root, worker, notice):
+    """Stops the role turns still running in Codex's shared server without a listener.
+
+    `worker` takes the account folder a role ran on and returns a driver for it, or raises.
+    Returns the roles that may still run, after calling `notice` with the reason for each.
+    """
+    left = []
+    for role in roles:
+        try:
+            child = worker(role["home"])
+            try:
+                child.open(root, role["conversation"])
+                # A private server cannot see or interrupt the shared server's turn.
+                if child.transport != "proxy":
+                    raise AgentError("Codex's shared server could not be reached")
+                if child.state() in BUSY_STATES and not child.turn:
+                    raise AgentError("its running turn could not be read")
+                # `stop` hides an interrupt that failed.
+                child.interrupt()
+            finally:
+                child.stop()
+        except Exception as exc:  # noqa: BLE001 - one lost role must not keep the session out
+            left.append(role)
+            notice(exc)
+    return left
+
+
+def clear_roles(session, root, worker, force=False):
+    """Stops the roles an earlier run of `session` left behind, before a fresh Converge starts.
+
+    Raises `RolesLeft` when one may still run. `force` accepts only roles an earlier refusal
+    named, since it can also be the consent to end a busy session. Those stay recorded.
+    """
+    path = record_path(session)
+    saved = read_json(path)
+    if not saved.get("roles"):
+        return
+    named = saved.pop("named", [])
+    reasons = []
+    left = saved["roles"] = stop_roles(saved["roles"], root, worker, reasons.append)
+    refused = bool(left) and not (force and all(role in named for role in left))
+    if refused:
+        saved["named"] = left
+    write_json(path, saved)
+    if refused:
+        why = ", ".join(dict.fromkeys(str(reason).rstrip(".") for reason in reasons))
+        raise RolesLeft(
+            f"An agent of the last Converge could not be stopped ({why}) and may still be editing "
+            "the worktree. Press again to start a new one anyway."
+        )
 
 
 class Host:
@@ -149,11 +196,8 @@ class Host:
         self.path = record_path(parent.session)
         self.saved = {}
 
-    def attach(self, conversation, fresh=False, seen=None, force=False):
-        """Binds the host to `conversation`. `seen` is the last event logged before a reattach.
-
-        Raises `RolesLeft` when a `fresh` run finds roles it cannot stop, unless `force` is set.
-        """
+    def attach(self, conversation, fresh=False, seen=None):
+        """Binds the host to `conversation`. `seen` is the last event logged before a reattach."""
         if not fresh:
             try:
                 self.saved = hosted(self.parent.session, conversation)
@@ -164,20 +208,13 @@ class Host:
                 return
         else:
             self.path.parent.mkdir(exist_ok=True)
-            # A reattach that failed never stopped the roles of the run this one replaces.
-            old = read_json(self.path)
-            left = self.stop_roles(old)
-            if left and not force:
-                write_json(self.path, {**old, "roles": left})
-                raise RolesLeft(
-                    "An agent of the last Converge could not be stopped and may still be editing "
-                    "the worktree. Press again to start a new one anyway."
-                )
-            self.saved = {"conversation": conversation, "run": uuid.uuid4().hex, "roles": left}
+            # The user accepted the roles `clear_roles` could not stop.
+            roles = read_json(self.path).get("roles") or []
+            self.saved = {"conversation": conversation, "run": uuid.uuid4().hex, "roles": roles}
             write_json(self.path, self.saved)
         if self.saved.get("stop") == "running":
             # A board restart loses the JS process. Never rerun a fixer on reconnect.
-            self.saved["roles"] = self.stop_roles(self.saved)
+            self.saved["roles"] = self.stop_roles(self.saved.get("roles") or [])
             self.saved["stop"] = "interrupted"
             write_json(self.path, self.saved)
             self.close_lost()
@@ -200,32 +237,18 @@ class Host:
                 self.thread = threading.Thread(target=self._report_saved, daemon=True)
                 self.thread.start()
 
-    def stop_roles(self, saved):
-        """Stops the role turns still running in Codex's shared server without a listener.
+    def stop_roles(self, roles):
+        """Stops `roles` and returns those that may still run. Each of them gets a notice."""
 
-        Returns the roles that may still run. Each of them gets a notice.
-        """
-        left = []
-        for role in saved.get("roles") or []:
-            try:
-                if role["home"] != getattr(self.parent, "home", None):
-                    raise AgentError("it ran on another account")
-                worker = self.worker(lambda _event: None)
-                try:
-                    worker.open(self.root, role["conversation"])
-                    # A private server cannot see or interrupt the shared server's turn.
-                    if worker.transport != "proxy":
-                        raise AgentError("Codex's shared server could not be reached")
-                    if worker.state() in BUSY_STATES and not worker.turn:
-                        raise AgentError("its running turn could not be read")
-                    # `stop` hides an interrupt that failed.
-                    worker.interrupt()
-                finally:
-                    worker.stop()
-            except Exception as exc:  # noqa: BLE001 - one lost role must not keep the session out
-                left.append(role)
-                self.notice(f"An agent may still be editing the worktree: {exc}")
-        return left
+        def worker(home):
+            if home != getattr(self.parent, "home", None):
+                raise AgentError("it ran on another account")
+            return self.worker(lambda _event: None)
+
+        def notice(reason):
+            self.notice(f"An agent may still be editing the worktree: {reason}")
+
+        return stop_roles(roles, self.root, worker, notice)
 
     def record_role(self, role, *, running):
         """Saves whether `role` runs, so the next board can stop it after a crash."""
@@ -243,7 +266,7 @@ class Host:
         own = [role for role in roles if role.get("run") == run]
         if not own:
             return
-        left = self.stop_roles({"roles": own})
+        left = self.stop_roles(own)
         self.saved["roles"] = [role for role in roles if role not in own or role in left]
         write_json(self.path, self.saved)
         if left:
@@ -836,7 +859,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
                 worker.interrupt()
                 unsure = False
         worker.stop()
-        if unsure and self.stop_roles({"roles": [role]}):
+        if unsure and self.stop_roles([role]):
             return True
         if role:
             # The end of the run saves the record again.
