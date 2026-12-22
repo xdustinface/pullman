@@ -98,6 +98,12 @@ for path, text, lost in ((".claude/settings.json", "{\"model\": \"haiku\"}", "")
     same(efforts.defaults(), {name: value for name, value in named.items() if name != lost}, path + " with " + text)
     same(level(), [None if lost == "" else "high", None if lost == "codex" else "high", "max", "high"], "launched with " + text)
     own.unlink()
+for path in (".claude/settings.json", ".claude/settings.local.json"):
+    own = repo / path
+    own.write_text("{\"env\": {\"CLAUDE_CODE_EFFORT_LEVEL\": \"low\"}}")
+    same(efforts.defaults(), {name: value for name, value in named.items() if name not in claude}, "a level in " + path)
+    same(level(), [None, "high", None, "high"], "launched with a level in " + path)
+    own.unlink()
 own = agents.CODEX_HOME / "config.toml"
 kept = own.read_text()
 picking = ["-p deep", "--profile deep", "--profile=deep", "-m gpt-6-luna", "--model gpt-6-luna", "--model=gpt-6-luna",

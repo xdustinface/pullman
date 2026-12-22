@@ -64,7 +64,8 @@ def defaults() -> dict[str, str]:
     """Returns the level each model runs at when nothing picks one, by the names of `offered`.
 
     A model is missing while its agent has not named one of the model's levels. An agent's default
-    model is missing too where the project's config names another, whose level is not known.
+    model is missing too where the project's config names another, whose level is not known. Every
+    Claude model is missing where the project sets `CLAUDE_CODE_EFFORT_LEVEL`.
     """
     held = _claude().get("defaults")
     named = dict(held) if isinstance(held, dict) else {}
@@ -79,7 +80,11 @@ def defaults() -> dict[str, str]:
 
 
 def _project_picks() -> set[str]:
-    """Returns the agents' default models, as `offered` names them, that the project replaces."""
+    """Returns the models, as `offered` names them, whose default level the project changes.
+
+    That is an agent's default model where the config names another. It is every Claude model where
+    Claude's settings set `CLAUDE_CODE_EFFORT_LEVEL`, which overrides even a level it is sent.
+    """
     if _ROOT is None:
         return set()
     files = (
@@ -95,10 +100,13 @@ def _project_picks() -> set[str]:
             continue
         if not isinstance(held, dict):
             continue
-        # Claude also takes its model from this variable, which its settings can set.
+        # Claude also takes its model and level from variables, which its settings can set.
         env = held.get("env") if name == "" else None
-        if held.get("model") or (isinstance(env, dict) and env.get("ANTHROPIC_MODEL")):
+        env = env if isinstance(env, dict) else {}
+        if held.get("model") or env.get("ANTHROPIC_MODEL"):
             found.add(name)
+        if env.get("CLAUDE_CODE_EFFORT_LEVEL"):
+            found |= {x for x in offered() if agents.of_model(x) == agents.CLAUDE}
     return found
 
 
