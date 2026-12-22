@@ -239,7 +239,7 @@ from pullman import labels, sessions
 root = state.default_dir("test")
 state.adopt(root)
 cfg = root / "board.toml"
-cfg.write_text('name = "test"\n')
+cfg.write_text(f'name = "test"\n[[pools]]\nkind = "slots"\nname = "lanes"\ndir = "{root / "slots"}"\ntotal = 1\n')
 board = Board(config.load(str(cfg)))
 httpd = server.serve(board, 0)
 threading.Thread(target=httpd.serve_forever,daemon=True).start()
