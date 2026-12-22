@@ -1615,7 +1615,13 @@ driver.state = lambda: "waiting_approval"
 board.command("rocket-pr-34", {"command": "send", "text": "in the turn"})
 log.append("rocket-pr-34", "turn.end", {"turn": "t1", "status": "completed"})
 board.command("rocket-pr-34", {"command": "send", "text": "between turns"})
-if calls != [("steer", "more"), ("send", "wait", None), ("steer", "in the turn"), ("send", "between turns", None)]:
+board.command("rocket-pr-34", {"command": "steer", "text": "steered between turns"})
+# Codex holds a running turn it adopted without logging its start.
+driver.turn = "t2"
+for kind in ("send", "steer"):
+    board.command("rocket-pr-34", {"command": kind, "text": "adopted " + kind})
+if calls != [("steer", "more"), ("send", "wait", None), ("steer", "in the turn"), ("send", "between turns", None),
+             ("send", "steered between turns", None), ("steer", "adopted send"), ("steer", "adopted steer")]:
     raise SystemExit("messages sent to a busy agent reached it as " + repr(calls))
 board.end("rocket-pr-34")
 print("ok")'

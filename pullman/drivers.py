@@ -478,13 +478,17 @@ class Drivers:
         # The page can send before it has read that a turn runs. A session can wait on a request
         # between turns, when it takes no steer. Antigravity never takes one.
         state = driver.state()
-        if (
-            command["command"] == "send"
-            and not command.get("skill")
-            and driver.agent != agents.ANTIGRAVITY
-            and (state == "working" or (state in BUSY_STATES and self.runs_turn(session)))
-        ):
-            command = {"command": "steer", "text": command.get("text")}
+        if driver.agent != agents.ANTIGRAVITY and state in BUSY_STATES:
+            # Codex logs no start for a turn it adopted, and `ClaudeDriver` holds no turn.
+            running = (
+                state == "working"
+                or getattr(driver, "turn", None) is not None
+                or self.runs_turn(session)
+            )
+            if command["command"] == "send" and not command.get("skill") and running:
+                command = {"command": "steer", "text": command.get("text")}
+            elif command["command"] == "steer" and not running:
+                command = {"command": "send", "text": command.get("text")}
         return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:

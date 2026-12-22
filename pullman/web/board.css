@@ -1284,6 +1284,7 @@ prompt-field [data-caret="before"]::after { left: -3px; }
 .agwait { display: none; }
 .pvterm.loading .agwait { position: absolute; inset: 0; display: grid; place-content: center; animation: agwait .2s .4s backwards; }
 @keyframes agwait { from { opacity: 0; } }
+.pvterm.loading #agv-stop { animation: agwait .2s .4s backwards; }
 /* The loader of a session that moves to the other view, or whose agent starts. Until the board
    answers a move, `moving` also hides the old view, so nothing in it takes the caret. */
 .pvmove { position: absolute; inset: 0; z-index: 40; display: grid; place-content: center; background: var(--term-bg); }

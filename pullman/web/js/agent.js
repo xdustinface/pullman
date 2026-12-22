@@ -1704,6 +1704,16 @@ function agentCanBackground(v) {
     && t.items.some(i => i.t === "tool" && agentToolRunning(i, v.m) && (i.kind === "command" || i.kind === "agent"));
 }
 
+/* Whether a turn may run in view `v`. A held history does not say yet. */
+const agentMayRun = v => AGENT_HOLD || AGENT_BUSY.has(v.m.state);
+
+/* Offers to interrupt while a turn may run. */
+function agentRenderStop(v) {
+  // The view outlives its markup while another pull request view mounts.
+  const stop = el("agv-stop");
+  if (stop) stop.hidden = !agentMayRun(v);
+}
+
 /* Whether the view is mounted and in front, so its keys may answer. */
 function agentViewLive() {
   // On another tab the view is out of sight, so its keys must not answer or interrupt.
@@ -1860,7 +1870,7 @@ function agentDraw(v) {
   el("agv-note").innerHTML += agentTasksPill(v);
   agentFollowStatus(v, !v.rest && !reqs.length && !flow);
   agentDrawTasks(v);
-  el("agv-stop").hidden = !busy;
+  agentRenderStop(v);
   if (v.agent === "antigravity") el("agv-send").disabled = busy;
   agentRenderHost(v);
   const held = el("agv-in").held;
@@ -2111,6 +2121,7 @@ function agentFollow(v) {
   if (!v.events.length) {
     v.host.classList.add("loading");
     AGENT_HOLD = true;
+    agentRenderStop(v);
   }
   stream.addEventListener("ready", () => {
     if (AGENT_STREAM !== stream) return;
@@ -2136,6 +2147,8 @@ function agentRelease() {
   agentDrain(true);
   if (!AGENT_VIEW) return;
   AGENT_VIEW.host.classList.remove("loading");
+  // An empty history draws nothing.
+  agentRenderStop(AGENT_VIEW);
   clearMoveWait();
   // Behind another tab the transcript has no height and takes no scroll.
   AGENT_VIEW.unshown = !AGENT_VIEW.host.clientHeight;
@@ -2450,7 +2463,7 @@ function agentAct(act, data = {}) {
     agentRender(true);
     const card = v.host.querySelector("[data-agask]");
     if (card) card.scrollIntoView({ block: "start", behavior: "smooth" });
-  } else if (act === "interrupt" && AGENT_BUSY.has(v.m.state)) {
+  } else if (act === "interrupt" && agentMayRun(v)) {
     agentCommand({ command: "interrupt" });
   } else if (act === "background" && agentCanBackground(v)) {
     agentCommand({ command: "background" });
@@ -2485,8 +2498,8 @@ function agentAct(act, data = {}) {
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
-    // Antigravity takes no message while it works, and a held history does not say yet whether it does.
-    if (v.agent === "antigravity" && (AGENT_HOLD || AGENT_BUSY.has(v.m.state))) return;
+    // Antigravity takes no message while it works.
+    if (v.agent === "antigravity" && agentMayRun(v)) return;
     const box = el("agv-in");
     if (box.holdFor(el("agv-send"), () => agentAct("send"))) return;
     agentSubmit(box.value);
@@ -2653,11 +2666,11 @@ function agentFieldKey(ev) {
 }
 
 /* Leaves a text field of the agent view on Escape. Returns whether it did. The composer
-   keeps its caret while a turn runs, since Escape stops the turn then. */
+   keeps its caret while a turn may run, since Escape stops the turn then. */
 function agentLeaveField(target) {
   if (!AGENT_VIEW || !isTyping(target)) return false;
   if (!target.closest || !target.closest(".agview")) return false;
-  if (target.id === "agv-in" && AGENT_BUSY.has(AGENT_VIEW.m.state)) return false;
+  if (target.id === "agv-in" && agentMayRun(AGENT_VIEW)) return false;
   target.blur();
   return true;
 }

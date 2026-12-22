@@ -399,6 +399,11 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("Antigravity's composer keeps its text while the history is held", !posts.length && box.value === "Wait for me", [posts, box.value]);
   AGENT_VIEW.agent = "claude";
   box.value = "";
+  const composer = { id: "agv-in", tagName: "TEXTAREA", closest: () => pane, blur() {} };
+  const kept = !agentLeaveField(composer);
+  agentAct("interrupt");
+  check("a session can be interrupted while its history is held, with Escape in the composer too", kept && !el("agv-stop").hidden
+    && posts.length === 1 && posts[0][1].command === "interrupt", [kept, el("agv-stop").hidden, posts]);
   // The history is cut off inside an old turn that waits on an approval, first by a hidden page
   // and then by a stream the browser gives up on.
   deliver(slow, slowEvent("state", { state: "working" }),
@@ -426,6 +431,7 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   rest.listeners.ready();
   check("and is drawn once, at its end", draws === 1 && AGENT_VIEW.events.length === 10
     && !pane.classList.contains("loading") && tx.scrollTop === tx.scrollHeight, [draws, AGENT_VIEW.events.length, pane.className, tx.scrollTop]);
+  check("and an idle session then offers no interrupt", el("agv-stop").hidden && agentLeaveField(composer), el("agv-stop").hidden);
   deliver(rest, slowEvent("state", { state: "working" }));
   await later(5);
   check("then the view follows the stream", draws === 2 && AGENT_VIEW.events.length === 11, [draws, AGENT_VIEW.events.length]);
