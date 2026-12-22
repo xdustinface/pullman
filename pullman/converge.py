@@ -698,8 +698,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         }
         with self.lock:
             self.flow.agents.append(role)
-            step = self.draw()["steps"][-1]
-            phase = step["phase"].lower(), step["cycle"]
+            self.draw()
+            # The card groups agents by phase, so its last step can be older than this role.
+            title, cycle = self.flow.latest_step()
+            phase = title.lower(), cycle
             if not cached and phase != self.phase:
                 self.stamp(*phase)
                 self.phase = phase

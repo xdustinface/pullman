@@ -14,7 +14,7 @@ from pullman.agent_driver import (
     save_meta,
     trimmed_history,
 )
-from pullman.workflow_run import INTERRUPTED
+from pullman.workflow_run import CONVERGE_PHASES, INTERRUPTED, WorkflowRun
 
 root = Path.home()
 state.adopt(root / "state")
@@ -857,6 +857,24 @@ def unbound():
 
 
 unbound()
+
+
+def stamped_phases():
+    """A role that joins an earlier step of the card is stamped with its own phase."""
+    from unittest.mock import Mock, call
+
+    host = converge.Host(Parent(agents.CODEX), root, "41", None, None)
+    host.flow = WorkflowRun("w1", "t1", {"workflowName": "converge"}, {}, 100.0)
+    host.flow.phases = CONVERGE_PHASES
+    host.answers, host.cache, host.current, host.phase = {}, [], [], None
+    host.stamp = Mock()
+    roles = [("bot:reply:1", "Fix"), ("gate:1", "Gate"), ("fix:gate:1", "Fix")]
+    for i, (label, phase) in enumerate(roles):
+        host.schedule(Mock(), {"id": i, "label": label, "phase": phase})
+    assert host.stamp.call_args_list == [call("fix", 1), call("gate", 1), call("fix", 1)]
+
+
+stamped_phases()
 
 
 def dead_roles():

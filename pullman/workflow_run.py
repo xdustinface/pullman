@@ -300,6 +300,11 @@ class WorkflowRun:
             agent["cycle"] = cycle
         return agents
 
+    def latest_step(self) -> tuple[str, int]:
+        """Returns the phase and converge cycle of the agent added last."""
+        agent = self._numbered()[-1]
+        return agent["phase"], agent["cycle"]
+
     def _steps(self, agents: list[dict], said: dict, why: dict) -> list[dict]:
         """Returns one entry per cycle and phase.
 
