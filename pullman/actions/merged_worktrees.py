@@ -85,8 +85,14 @@ def for_reply(board, number: str, kind: str, *, starting: bool = False) -> Path 
             pull = {}
             if not path.exists():
                 pull = (board.github.lookup(number) if board.github else None) or {}
-                if starting and pull.get("state") in ("OPEN", "CLOSED"):
-                    return None
+                if pull.get("state") in ("OPEN", "CLOSED"):
+                    if starting:
+                        return None
+                    raise ActionError(
+                        f"#{number}'s worktree is gone, so this conversation cannot continue. "
+                        "Start a new session from its card",
+                        409,
+                    )
             if not _under_worktrees(home, path):
                 raise ActionError(
                     f"Cannot reopen #{number} at {path} outside this repo's worktrees", 409

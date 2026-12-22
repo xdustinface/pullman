@@ -401,9 +401,9 @@ def refused():
     before = len(sent), len(launched)
     try:
         send()
-    except ActionError:
+    except ActionError as exc:
         assert before == (len(sent), len(launched))
-        return
+        return str(exc)
     raise SystemExit("sent into an unavailable worktree")
 for agent in ("codex", "claude"):
     if agent == "codex":
@@ -424,7 +424,8 @@ for agent in ("codex", "claude"):
     pull["state"] = "OPEN"
     assert not resumable()
     assert started_in() is None, "an open PR without its worktree starts normally"
-    refused()
+    why = refused()
+    assert "worktree is gone" in why and "merge commit" not in why, why
     assert not old.exists()
     pull["state"] = "MERGED"
     before = len(sent)
