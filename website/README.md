@@ -1,6 +1,6 @@
 # Pullman website
 
-![Parallel agents. One clear queue.](media/preview.png)
+![See every repo. Step into any change.](media/preview.png)
 
 [Watch the 45-second demo](media/tour.mp4)
 
@@ -17,6 +17,10 @@ The demo opens on a pile of notices, then follows one question from Chat to a me
 Cut on the beat. The film runs at 120 BPM, so a bar lasts two seconds and every shot starts on one. Aim each camera move at the control or text the title talks about. Render at 60 frames per second in a 4:3 frame and blur only the fast moves. The score mixes GarageBand loops with generated sound effects.
 
 Keep the transcript, chapter buttons and duration in `index.html` in sync with the MP4 chapters. Export H.264 with AAC audio and fast start, and take `media/poster.webp` from the film. Check playback and seeking on desktop and mobile.
+
+## Updating the screens
+
+The homepage zooms from every repository to one repository to one pull request, and each feature tile sits at the level it works on. Its pictures in `media/screens` come from the same fixture with `?fixture=1&hosted=1&pin=day` and `pin=night`, using four sample repositories, each in its own palette. Capture them in a 1400 by 875 window at twice the size, and save them as WebP. Every picture needs a day and a night version with the same name apart from `-day` or `-night`, because the page shows the one matching the theme. The test checks that each one has its twin. The social preview `media/preview.png` is the hero at 1200 by 630.
 
 ## Artwork
 

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Pullman — One local board for GitHub and your coding agents</title>
   <meta name="description" content="Track coding agents, review pull requests and manage the merge queue on a local dashboard for macOS and Linux. Free and open source.">
-  <meta property="og:title" content="Pullman — Parallel agents. One clear queue.">
-  <meta property="og:description" content="See the task, agent conversation and GitHub pull request together on your machine.">
+  <meta property="og:title" content="Pullman — See every repo. Step into any change.">
+  <meta property="og:description" content="One local board for your coding agents and their GitHub pull requests, across all your repositories.">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://raw.githubusercontent.com/xdustinface/pullman/main/website/media/preview.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -24,6 +24,7 @@
     <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
     <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></symbol>
     <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+    <symbol id="antigravity" viewBox="0 0 24 24"><path d="M12 0C12 6.63 17.37 12 24 12C17.37 12 12 17.37 12 24C12 17.37 6.63 12 0 12C6.63 12 12 6.63 12 0Z"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5V3H3v12h2"/></symbol>
   </svg>
   <a class="skip" href="#main">Skip to content</a>
@@ -46,61 +47,99 @@
     <section class="hero" aria-labelledby="headline">
       <div class="pitch">
         <a class="badge" href="https://github.com/xdustinface/pullman/blob/main/LICENSE">Open source <span>·</span> Runs locally</a>
-        <h1 id="headline">Parallel agents.<br><em>One clear queue.</em></h1>
-        <p>Pullman brings your coding agents and GitHub pull requests together on one local board. See what’s running, what’s ready and what needs you.</p>
+        <h1 id="headline">See every repo.<br><em>Step into any change.</em></h1>
+        <p>Pullman is one local board for your coding agents and their GitHub pull requests, however many repositories you work on.</p>
         <div class="actions">
           <a class="btn" href="#install">Get started <svg><use href="#arrow"/></svg></a>
           <a class="btn outline" id="watch" href="#player"><svg><use href="#play"/></svg> Watch demo <span>0:45</span></a>
         </div>
-        <p class="providers">Works with <b><img src="media/claude.svg" width="18" height="18" alt="">Claude Code</b> <b><img class="invert" src="media/codex.svg" width="18" height="18" alt="">Codex</b> <span>More to come</span></p>
+        <p class="providers">Works with <b><img src="media/claude.svg" width="18" height="18" alt="">Claude Code</b> <b><img class="invert" src="media/codex.svg" width="18" height="18" alt="">Codex</b> <b><svg class="star"><use href="#antigravity"/></svg>Google Antigravity</b> <span>More to come</span></p>
       </div>
-      <div class="network">
-        <svg class="rails" viewBox="0 0 1440 340" preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <path id="a" d="M-10 25H182C326 25 293 132 446 132H720"/>
-            <path id="b" d="M-10 99H256C363 99 341 152 464 152H720"/>
-            <path id="c" d="M-10 170H720"/>
-            <path id="d" d="M-10 241H256C363 241 341 188 464 188H720"/>
-            <path id="e" d="M-10 315H182C326 315 293 208 446 208H720"/>
-            <g id="runs">
-              <use href="#a" stroke="#23a37c"/><use href="#b" stroke="#7082ea"/>
-              <use href="#c" stroke="#e69151"/><use href="#d" stroke="#2cabb4"/><use href="#e" stroke="#9c76d8"/>
-            </g>
-            <g id="lines">
-              <use href="#runs" opacity=".46"/>
-              <use href="#runs" class="pulse"/>
-              <circle cx="147" cy="25" r="6" stroke="#23a37c"/><circle cx="216" cy="99" r="6" stroke="#7082ea"/>
-              <circle cx="302" cy="170" r="6" stroke="#e69151"/><circle cx="216" cy="241" r="6" stroke="#2cabb4"/>
-              <circle cx="147" cy="315" r="6" stroke="#9c76d8"/>
-            </g>
-          </defs>
-          <use href="#lines"/><use href="#lines" transform="translate(1440 0) scale(-1 1)"/>
-        </svg>
-        <div class="ticket" role="group" aria-label="Example pull requests">
-          <div class="switch" id="examples">
-            <button aria-pressed="true">Faster search</button>
-            <button aria-pressed="false">CSV export</button>
+      <div class="wrap zoom">
+        <div class="levels" role="group" aria-label="Zoom level">
+          <button data-level="0" data-caption="All your boards in one window, with one list of what needs you. Pick a board to step in." aria-pressed="true"><i>1</i><span><b>Every repo</b><small>What’s waiting anywhere</small></span></button>
+          <button data-level="1" data-caption="A repository’s own board: its merge queue, tasks and coordinator." aria-pressed="false"><i>2</i><span><b>One repo</b><small>How this project is doing</small></span></button>
+          <button data-level="2" data-caption="One pull request in acme/rocket: the agent’s conversation, the review, the checks and the diff." aria-pressed="false"><i>3</i><span><b>One change</b><small>What happened, and is it right?</small></span></button>
+        </div>
+        <div class="stage" data-at="0">
+          <div class="fan">
+            <button class="board mobile" data-repo="mobile" style="--i: 0" aria-label="Open the acme/mobile board"><img class="day" src="media/screens/b-mobile-day.webp" alt="" width="2240" height="1400"><img class="night" src="media/screens/b-mobile-night.webp" alt="" width="2240" height="1400"><span><i class="dot"></i>acme/mobile</span></button>
+            <button class="board docs" data-repo="docs" style="--i: 1" aria-label="Open the acme/docs board"><img class="day" src="media/screens/b-docs-day.webp" alt="" width="2240" height="1400"><img class="night" src="media/screens/b-docs-night.webp" alt="" width="2240" height="1400"><span><i class="dot"></i>acme/docs</span></button>
+            <button class="board web" data-repo="web" style="--i: 2" aria-label="Open the acme/web board"><img class="day" src="media/screens/b-web-day.webp" alt="" width="2240" height="1400"><img class="night" src="media/screens/b-web-night.webp" alt="" width="2240" height="1400"><span><i class="dot"></i>acme/web</span></button>
+            <button class="board rocket" data-repo="rocket" style="--i: 3" aria-label="Open the acme/rocket board"><img class="day" src="media/screens/b-rocket-day.webp" alt="" width="2240" height="1400"><img class="night" src="media/screens/b-rocket-night.webp" alt="" width="2240" height="1400"><span><i class="dot"></i>acme/rocket</span></button>
+            <div class="asks"><img class="day" src="media/screens/needs-day.webp" alt="Needs you, listing what waits in four repositories" width="700" height="1265"><img class="night" src="media/screens/needs-night.webp" alt="Needs you, listing what waits in four repositories" width="700" height="1265"></div>
           </div>
-          <div class="sample" aria-live="polite">
-            <article>
-              <div class="branch"><svg><use href="#pr"/></svg> #412 <span>→ main</span><b>+212 <s>−48</s></b></div>
-              <h3>Paginate search results</h3>
-              <dl>
-                <div><dt>Review</dt><dd><svg><use href="#tick"/></svg>Approved</dd></div>
-                <div><dt>Checks</dt><dd><svg><use href="#tick"/></svg>12 / 12</dd></div>
-                <div><dt>Merge</dt><dd><svg><use href="#tick"/></svg>Clean</dd></div>
-              </dl>
-            </article>
-            <article hidden>
-              <div class="branch"><svg><use href="#pr"/></svg> #415 <span>→ main</span><b>+78 <s>−12</s></b></div>
-              <h3>Export invoices as CSV</h3>
-              <dl>
-                <div><dt>Review</dt><dd class="pending">Pending</dd></div>
-                <div><dt>Checks</dt><dd class="running">Running</dd></div>
-                <div><dt>Merge</dt><dd><svg><use href="#tick"/></svg>Clean</dd></div>
-              </dl>
-            </article>
+          <div class="frame repo">
+            <div data-shows="mobile" hidden><img class="day" src="media/screens/b-mobile-day.webp" alt="The acme/mobile board in its own colours" width="2240" height="1400" loading="lazy"><img class="night" src="media/screens/b-mobile-night.webp" alt="The acme/mobile board in its own colours" width="2240" height="1400" loading="lazy"></div>
+            <div data-shows="docs" hidden><img class="day" src="media/screens/b-docs-day.webp" alt="The acme/docs board in its own colours" width="2240" height="1400" loading="lazy"><img class="night" src="media/screens/b-docs-night.webp" alt="The acme/docs board in its own colours" width="2240" height="1400" loading="lazy"></div>
+            <div data-shows="web" hidden><img class="day" src="media/screens/b-web-day.webp" alt="The acme/web board in its own colours" width="2240" height="1400" loading="lazy"><img class="night" src="media/screens/b-web-night.webp" alt="The acme/web board in its own colours" width="2240" height="1400" loading="lazy"></div>
+            <div data-shows="rocket"><img class="day" src="media/screens/b-rocket-day.webp" alt="The acme/rocket board in its own colours" width="2240" height="1400" loading="lazy"><img class="night" src="media/screens/b-rocket-night.webp" alt="The acme/rocket board in its own colours" width="2240" height="1400" loading="lazy"><button class="open" aria-label="Open pull request 412 in acme/rocket"><span>Open #412</span></button></div>
           </div>
+          <div class="frame change"><img class="day" src="media/screens/thread-day.webp" alt="Pull request 412 with a review thread and its suggested fix" width="2240" height="1400" loading="lazy"><img class="night" src="media/screens/thread-night.webp" alt="Pull request 412 with a review thread and its suggested fix" width="2240" height="1400" loading="lazy"></div>
+        </div>
+        <p class="caption" aria-live="polite">All your boards in one window, with one list of what needs you. Pick a board to step in.</p>
+      </div>
+    </section>
+
+    <section id="features" class="wrap scopes">
+      <div class="scope">
+        <header><i>1</i><h2>Every <em>repo</em></h2><p>The view from above. Nothing here belongs to one project.</p></header>
+        <div class="tiles">
+          <article class="tall">
+            <div><span class="tag">Needs you</span><h3>What needs me right now?</h3><p>Questions, plans, permission requests and pull requests ready to merge, from all your repositories in one list. Open one and you land on it, in its own repository.</p></div>
+            <div class="shot"><img class="day" src="media/screens/needs-top-day.webp" alt="Needs you with questions from several repositories" width="920" height="1000" loading="lazy"><img class="night" src="media/screens/needs-top-night.webp" alt="Needs you with questions from several repositories" width="920" height="1000" loading="lazy"></div>
+          </article>
+          <article>
+            <div><span class="tag">Repository tabs</span><h3>What’s going on in my other repos?</h3><p>Each repository has its own tab, board and colours. The number on a tab says how much waits there, and every tab remembers your place.</p></div>
+            <div class="shot"><img class="day" src="media/screens/b-docs-day.webp" alt="The acme/docs board in its own colours" width="2240" height="1400" loading="lazy"><img class="night" src="media/screens/b-docs-night.webp" alt="The acme/docs board in its own colours" width="2240" height="1400" loading="lazy"></div>
+          </article>
+          <article>
+            <div><span class="tag">New task</span><h3>How do I start work in another repo?</h3><p>Pick the repository in New task, describe the work and choose an agent.</p></div>
+            <div class="shot inset"><img class="day" src="media/screens/new-task-day.webp" alt="New task with a tab for each repository" width="1100" height="607" loading="lazy"><img class="night" src="media/screens/new-task-night.webp" alt="New task with a tab for each repository" width="1100" height="607" loading="lazy"></div>
+          </article>
+        </div>
+        <p class="fine">Every repository in one window is a preview and needs Rust to build. A single board needs only Git and Python.</p>
+      </div>
+      <div class="scope">
+        <header><i>2</i><h2>One <em>repo</em></h2><p>How a project is doing, and what comes next.</p></header>
+        <div class="tiles">
+          <article class="tall">
+            <div><span class="tag">Merge queue</span><h3>Can this merge yet?</h3><p>Review, checks and conflicts are spelled out on every card, and its colour says whether it’s ready.</p></div>
+            <div class="pair"><div class="shot"><img class="day" src="media/screens/card412-day.webp" alt="A pull request card that is ready to merge" width="874" height="360" loading="lazy"><img class="night" src="media/screens/card412-night.webp" alt="A pull request card that is ready to merge" width="874" height="360" loading="lazy"></div><div class="shot"><img class="day" src="media/screens/card403-day.webp" alt="A pull request card that has fallen behind" width="874" height="360" loading="lazy"><img class="night" src="media/screens/card403-night.webp" alt="A pull request card that has fallen behind" width="874" height="360" loading="lazy"></div></div>
+          </article>
+          <article>
+            <div><span class="tag">Tasks</span><h3>Where did I leave that idea?</h3><p>Every prompt is a card that follows its agent from planning to merged. Sort them by stage, by category or by when you last looked.</p></div>
+            <div class="shot"><img class="day" src="media/screens/tasks-day.webp" alt="Tasks grouped by stage" width="1500" height="744" loading="lazy"><img class="night" src="media/screens/tasks-night.webp" alt="Tasks grouped by stage" width="1500" height="744" loading="lazy"></div>
+          </article>
+          <article>
+            <div><span class="tag">Coordinator</span><h3>Which one should go first?</h3><p>An optional agent spots pull requests that clash and suggests a merge order. It asks you when it’s unsure, and you do the merging.</p></div>
+            <div class="shot"><img class="day" src="media/screens/coordinator-day.webp" alt="The coordinator asks whether to rebase one pull request onto another" width="1300" height="627" loading="lazy"><img class="night" src="media/screens/coordinator-night.webp" alt="The coordinator asks whether to rebase one pull request onto another" width="1300" height="627" loading="lazy"></div>
+          </article>
+          <article>
+            <div><span class="tag">Chat</span><h3>Why is search so slow?</h3><p>Ask about the code without starting any work. Turn a good answer into a task.</p></div>
+            <div class="shot"><img class="day" src="media/screens/chat-day.webp" alt="Chat explains why search is slow" width="1500" height="908" loading="lazy"><img class="night" src="media/screens/chat-night.webp" alt="Chat explains why search is slow" width="1500" height="908" loading="lazy"></div>
+          </article>
+          <article>
+            <div><span class="tag">Issues and pull requests</span><h3>What’s open on GitHub?</h3><p>Search and filter every issue and pull request, then hand issues to an agent as tasks.</p></div>
+            <div class="shot"><img class="day" src="media/screens/issues-day.webp" alt="The issue list with filters" width="1500" height="784" loading="lazy"><img class="night" src="media/screens/issues-night.webp" alt="The issue list with filters" width="1500" height="784" loading="lazy"></div>
+          </article>
+        </div>
+      </div>
+      <div class="scope">
+        <header><i>3</i><h2>One <em>change</em></h2><p>Everything behind a pull request, on one page.</p></header>
+        <div class="tiles flip">
+          <article>
+            <div><span class="tag">Agent session</span><h3>Which agent is stuck, and on what?</h3><p>An agent that’s unsure stops and asks. Pick an answer or write your own, and it carries on.</p></div>
+            <div class="shot inset"><img class="day" src="media/screens/question-day.webp" alt="An agent asks how many results to return" width="1494" height="521" loading="lazy"><img class="night" src="media/screens/question-night.webp" alt="An agent asks how many results to return" width="1494" height="521" loading="lazy"></div>
+          </article>
+          <article>
+            <div><span class="tag">Files changed</span><h3>What did the agent change?</h3><p>Read the diff side by side or in one column, mark files as viewed and comment on any line.</p></div>
+            <div class="shot"><img class="day" src="media/screens/diff-day.webp" alt="A split diff of the search endpoint" width="1500" height="820" loading="lazy"><img class="night" src="media/screens/diff-night.webp" alt="A split diff of the search endpoint" width="1500" height="820" loading="lazy"></div>
+          </article>
+          <article class="tall">
+            <div><span class="tag">Review and checks</span><h3>Did the review and the checks pass?</h3><p>Step through the open threads, see the suggested fix, reply and resolve. Open a check’s log or rerun a failed GitHub Actions job from the same page.</p></div>
+            <div class="shot"><img class="day" src="media/screens/review-day.webp" alt="A review thread with a suggested fix" width="1500" height="592" loading="lazy"><img class="night" src="media/screens/review-night.webp" alt="A review thread with a suggested fix" width="1500" height="592" loading="lazy"></div><div class="shot"><img class="day" src="media/screens/checks-day.webp" alt="Every check of the pull request has passed" width="1500" height="615" loading="lazy"><img class="night" src="media/screens/checks-night.webp" alt="Every check of the pull request has passed" width="1500" height="615" loading="lazy"></div>
+          </article>
         </div>
       </div>
     </section>
@@ -137,62 +176,6 @@
       </details>
     </section>
 
-    <section id="features" class="wrap block">
-      <span class="label">How it works</span>
-      <h2>From the first question<br>to the <em>final diff.</em></h2>
-      <div class="walk">
-        <details name="workflow" open>
-          <summary>Start with a question</summary>
-          <p>Press ⌘K on Mac or Ctrl+K on Linux to ask about slow search in Chat. Turn that exchange into a task, or pick issues from GitHub. Group related issues into one session or give each its own agent.</p>
-          <div class="scene tasks" aria-hidden="true">
-            <div class="mini">
-              <div class="row"><b>Tasks</b><small>Grouped by stage</small></div>
-              <div class="item"><small>Planning</small><strong>Investigate slow search</strong><p>Why does page 50 take two seconds to load?</p></div>
-              <div class="item"><small>Building</small><strong>Add cursor pagination</strong><p>Agent · Editing search.rs</p></div>
-              <div class="item"><small>In review</small><strong>Keep filters when switching pages</strong><p>Agent · Opened #413</p></div>
-            </div>
-          </div>
-        </details>
-        <details name="workflow">
-          <summary>Steer the agent as it works</summary>
-          <p>Open the session to read the replies, expand a command or preview an attachment. Approve a request inline and queue the next instruction while the agent is busy. The status bar shows the active account and its usage limits.</p>
-          <div class="scene messages" aria-hidden="true">
-            <div class="mini">
-              <div class="row"><b>Search performance</b><small>Agent view</small></div>
-              <div class="bubble">Why is the last page so slow?</div>
-              <strong>Agent</strong>
-              <p>The query skips 4,900 rows to get to page 50. I’ll use the last result as a cursor instead.</p>
-              <div class="item"><small>Up next</small><strong>Test an empty cursor, too.</strong></div>
-            </div>
-          </div>
-        </details>
-        <details name="workflow">
-          <summary>See what needs you</summary>
-          <p>Find questions, permission requests and branches ready to merge in one list. Use the optional multi-repository host to see every board’s requests together. Each tab remembers your place.</p>
-          <div class="scene needs" aria-hidden="true">
-            <div class="mini">
-              <div class="row"><b>Needs you</b><small>All repos</small></div>
-              <div class="item"><small>rocket · Question</small><strong>Should the API keep the old page parameter?</strong></div>
-              <div class="item"><small>docs · Plan to approve</small><strong>Update the pagination examples</strong></div>
-              <div class="item"><small>web · Ready to merge</small><strong><svg><use href="#pr"/></svg> #413 &nbsp; Keep search filters</strong></div>
-            </div>
-          </div>
-        </details>
-        <details name="workflow">
-          <summary>Review the change in context</summary>
-          <p>Jump from a task to its pull requests. Compare commits, inspect a split or unified diff and reply on the exact line. Check the logs or rerun a failed GitHub Actions job before you merge.</p>
-          <div class="scene patch" aria-hidden="true">
-            <div class="mini">
-              <div class="row"><b><svg><use href="#pr"/></svg> #412</b><small>Files changed</small></div>
-              <strong>Paginate search results</strong>
-              <div class="diff"><code>  SELECT * FROM posts</code><code>− ORDER BY id OFFSET 4900</code><code>+ WHERE id &gt; :cursor</code><code>+ ORDER BY id LIMIT 100</code></div>
-              <p><svg><use href="#tick"/></svg> Checks passed</p>
-            </div>
-          </div>
-        </details>
-      </div>
-    </section>
-
     <section class="extra">
       <div class="wrap block">
         <div class="section-head">
@@ -202,27 +185,27 @@
         <div class="tools">
           <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md#pull-request-skills">
             <svg viewBox="0 0 24 24"><path d="M20 9a8 8 0 0 0-14-3L3 9m0-5v5h5m-4 6a8 8 0 0 0 14 3l3-3m0 5v-5h-5M9 12l2 2 4-4"/></svg>
-            <h3>Converge</h3><p>Give a separate agent session one branch to review. It fixes findings, reviews again and runs the project’s checks.</p>
+            <h3><small>Converge</small>Review until it’s clean</h3><p>Give a separate agent session one branch to review. It fixes findings, reviews again and runs the project’s checks.</p>
           </a>
           <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#coordinator">
             <svg viewBox="0 0 24 24"><path d="M5 6v12M19 6v2q0 4-4 4H9l3-3m-3 3 3 3"/><circle cx="5" cy="4" r="2"/><circle cx="5" cy="20" r="2"/><circle cx="19" cy="4" r="2"/></svg>
-            <h3>Queue coordinator</h3><p>Have an agent flag overlapping changes, request rebases and suggest a merge order. Automatic merging is off by default.</p>
+            <h3><small>Coordinator</small>Know what to merge first</h3><p>Have an agent flag overlapping changes, request rebases and suggest a merge order. Automatic merging is off by default.</p>
           </a>
           <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#gate">
             <svg viewBox="0 0 24 24"><path d="m8 12 3 3 5-6M12 2l9 4v5q0 7-9 11-9-4-9-11V6Z"/></svg>
-            <h3>Local checks</h3><p>Use test results from the checked-out branch to decide readiness. Add project-specific checks to each card.</p>
+            <h3><small>Local checks</small>Trust your own tests</h3><p>Use test results from the checked-out branch to decide readiness. Add project-specific checks to each card.</p>
           </a>
           <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#worktrees">
             <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1"/><rect x="2" y="16" width="7" height="5" rx="1"/><rect x="15" y="16" width="7" height="5" rx="1"/><path d="M12 7v5m-7 4v-4h14v4"/></svg>
-            <h3>Worktrees &amp; build lanes</h3><p>Spot uncommitted changes and see which branches occupy your machine’s build slots. Find out what’s waiting to run.</p>
+            <h3><small>Worktrees and build lanes</small>See what’s building</h3><p>Spot uncommitted changes and see which branches occupy your machine’s build slots. Find out what’s waiting to run.</p>
           </a>
           <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#appruns">
             <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="m10 8 5 3-5 3Zm1 10h2"/></svg>
-            <h3>App runner</h3><p>Connect a build script, pick a device or simulator and try a trusted pull request. Follow the live log from the board.</p>
+            <h3><small>App runner</small>Try it on a device</h3><p>Connect a build script, pick a device or simulator and try a trusted pull request. Follow the live log from the board.</p>
           </a>
           <a href="https://github.com/xdustinface/pullman/blob/main/docs/configuration.md#providers">
             <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M2 9h20M10 9v12m4-6h4m-2-2v4"/></svg>
-            <h3>Custom panels</h3><p>Bring in information from your own tools. A script that prints JSON can put a project-specific panel on the board.</p>
+            <h3><small>Custom panels</small>Show your own data</h3><p>Bring in information from your own tools. A script that prints JSON can put a project-specific panel on the board.</p>
           </a>
         </div>
       </div>
@@ -265,7 +248,7 @@ python3 -m webbrowser "file://$HOME/pullman/pullman/web/index.html?fixture=1"</c
       <div>
         <details><summary>Is Pullman free?</summary><p>Yes. Pullman is open source under the Apache 2.0 license. You don’t need a Pullman account. If you use a coding agent, its provider’s usage limits and charges still apply.</p></details>
         <details><summary>Do I need an AI agent?</summary><p>No. You can browse issues, review a diff and manage the merge queue with GitHub alone. For agent sessions, install a supported agent’s CLI and add an account in Pullman. Only the embedded terminal needs <a href="https://github.com/neurosnap/zmx">zmx</a>.</p></details>
-        <details><summary>Which agents can I use?</summary><p>Claude Code and Codex today, with more to come. Either can run a task, review or fix. Chat and the queue coordinator use Claude Code for now.</p></details>
+        <details><summary>Which agents can I use?</summary><p>Claude Code, Codex and Google Antigravity today, with more to come. Claude Code and Codex can run a task, review or fix. Antigravity runs tasks with Gemini. Chat and the queue coordinator use Claude Code for now.</p></details>
         <details><summary>What stays on my machine?</summary><p>The board listens on localhost and has no telemetry. Pullman talks to GitHub through your own GitHub CLI. Agents and configured scripts can contact external services and run with your permissions. Keep the launch URL private and <a href="https://github.com/xdustinface/pullman/blob/main/docs/security.md">check what a project runs</a> before starting it.</p></details>
         <details><summary>Can I work across repositories?</summary><p>Yes. Each repository has its own board. With Rust installed, run <code>python3 ~/pullman host</code> to try the <a href="https://github.com/xdustinface/pullman/blob/main/docs/getting-started.md#every-repo-on-one-page">multi-repository preview</a>. Reorder tabs and check Needs you across repositories without losing your place in a diff.</p></details>
         <details><summary>Does Pullman merge automatically?</summary><p>Automatic merging is off by default. The optional coordinator can still launch sessions and request changes. Review the <a href="https://github.com/xdustinface/pullman/blob/main/docs/security.md#reviewing-outside-contributions">guidance for outside contributions</a> before running code from another author.</p></details>

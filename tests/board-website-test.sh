@@ -48,6 +48,10 @@ assert not targets - ids, f"Missing destinations: {targets - ids}"
 for asset in assets:
     path = (site / asset).resolve()
     assert path.is_relative_to(site.resolve()) and path.is_file() and path.stat().st_size, asset
+# The theme shows one picture of each pair, so a screen without its twin vanishes in one theme.
+day = {a.replace("-day.", ".") for a in assets if "-day." in a}
+night = {a.replace("-night.", ".") for a in assets if "-night." in a}
+assert day and day == night, f"Screens without a twin: {day ^ night}"
 PY
-pass "page links and SVG references resolve and the site includes its own assets"
+pass "page links and SVG references resolve, the site includes its own assets and every screen has a day and a night picture"
 finish

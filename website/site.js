@@ -46,7 +46,6 @@ function connectSwitch(selector, panels) {
     });
   });
 }
-connectSwitch("#examples", ".sample article");
 connectSwitch("#modes", ".setup article");
 
 const feedback = document.querySelector("#feedback");
@@ -62,20 +61,26 @@ document.querySelector(".copy").addEventListener("click", async () => {
   }
 });
 
-// Keep a single example visible beside the workflow on wide screens.
-const steps = document.querySelectorAll(".walk details");
-steps.forEach(step => {
-  step.querySelector("summary").addEventListener("click", event => {
-    if (step.open) event.preventDefault();
-  });
-  step.addEventListener("toggle", () => {
-    if (!step.open) return;
-    steps.forEach(other => { if (other !== step) other.open = false; });
-    if (step.matches(":focus-within") && step.getBoundingClientRect().top < 72) {
-      step.scrollIntoView({ block: "start" });
-    }
-  });
+// Steps between every repository, one repository and one pull request.
+const stage = document.querySelector(".stage");
+const levels = [...document.querySelectorAll("[data-level]")];
+const caption = document.querySelector(".zoom .caption");
+let shownRepo = "rocket";
+function zoom(level, repo = shownRepo) {
+  shownRepo = repo;
+  stage.dataset.at = level;
+  levels.forEach((button, i) => button.setAttribute("aria-pressed", String(i === level)));
+  caption.textContent = levels[level].dataset.caption;
+  document.querySelectorAll("[data-shows]").forEach(frame => { frame.hidden = frame.dataset.shows !== repo; });
+  [...stage.children].forEach((layer, i) => { layer.inert = i !== level; });
+}
+// The single change on show belongs to acme/rocket, so stepping into it returns there.
+levels.forEach((button, i) => button.addEventListener("click", () => zoom(i, i === 2 ? "rocket" : shownRepo)));
+document.querySelectorAll(".board").forEach(board => {
+  board.addEventListener("click", () => zoom(1, board.dataset.repo));
 });
+document.querySelector(".open").addEventListener("click", () => zoom(2, "rocket"));
+zoom(0);
 
 const video = document.querySelector("video");
 const chapters = [...document.querySelectorAll(".chapters button")];
