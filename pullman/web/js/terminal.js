@@ -215,9 +215,12 @@ function termReceive(bytes) {
 }
 
 /* Opens a transcript link, for both bare URLs and OSC 8 hyperlinks: in this board or
-   another repo's when it leads there, else in the real browser. No confirmation: it would spend the gesture the browser requires. */
-function openTranscriptLink(uri) {
-  if (openBoardLink(uri) || openInOtherRepo(uri, true)) return;
+   another repo's when it leads there, else in the real browser. A modifier key held in `ev`, the
+   click if there was one, skips the other repo's board. No confirmation: it would spend the gesture the browser requires. */
+function openTranscriptLink(uri, ev = {}) {
+  if (openBoardLink(uri)) return;
+  const modified = ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey;
+  if (!modified && openInOtherRepo(uri, true)) return;
   if (safeHref(uri)) window.open(uri, "_blank", "noopener");
 }
 
@@ -243,7 +246,7 @@ function openTerm(host, readOnly = false) {
     cursorBlink: !readOnly,
     // OSC 8 hyperlinks open here: xterm's own handler calls `window.open()`, which
     // the native shell answers with null.
-    linkHandler: { activate: (ev, uri) => openTranscriptLink(uri) },
+    linkHandler: { activate: (ev, uri) => openTranscriptLink(uri, ev) },
     // `--mono` read out as a literal stack: xterm measures the font itself and cannot
     // resolve a CSS custom property.
     fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--mono").trim()
@@ -257,7 +260,7 @@ function openTerm(host, readOnly = false) {
   applyTermTheme = () => { TERM.options.theme = termTheme(); };
   if (window.FitAddon) { TERM_FIT = new window.FitAddon.FitAddon(); TERM.loadAddon(TERM_FIT); }
   if (window.WebLinksAddon) {
-    TERM.loadAddon(new window.WebLinksAddon.WebLinksAddon((ev, uri) => openTranscriptLink(uri)));
+    TERM.loadAddon(new window.WebLinksAddon.WebLinksAddon((ev, uri) => openTranscriptLink(uri, ev)));
   }
   TERM.registerLinkProvider({ provideLinks: (row, callback) => callback(pathLinks(row)) });
   // OSC 52 is a program publishing a copy: decode it into the clipboard. A "?"
