@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from .providers import read_capped, read_slot
 from .providers.github import PATCH_MAX_CHARS, diff_path, unquote_path
 
 HISTORY_LIMIT = 100
@@ -52,7 +53,7 @@ _HISTORY_DEADLINE: ContextVar[float | None] = ContextVar("history_deadline", def
 
 
 class HistoryTimeout(TimeoutError):
-    """The whole request reached its Git time budget."""
+    """A Git command or the whole request ran out of time."""
 
 
 @contextmanager
@@ -62,6 +63,15 @@ def history_budget(seconds: float = 45):
         yield
     finally:
         _HISTORY_DEADLINE.reset(deadline)
+
+
+# How many requests may run Git at once. The others are refused rather than queued.
+_HISTORY_SLOTS = threading.BoundedSemaphore(4)
+
+
+def history_slot():
+    """Holds one history slot. Never wait for GitHub or write a response inside it."""
+    return read_slot(_HISTORY_SLOTS, "Busy reading Git history. Try again.")
 
 
 class HistoryTooLarge(RuntimeError):
@@ -92,18 +102,24 @@ def history_tip(pull: dict) -> str | None:
     )
 
 
-def _ends(pull: dict, remote: str) -> tuple[str | None, str | None]:
-    """Returns the head a pull request's commits are walked from and the base ref they stop at."""
+def _ends(pull: dict, remote: str) -> tuple[str | None, list[str]]:
+    """Returns the head a pull request's commits are walked from and the bases they stop at."""
     tip = history_tip(pull)
+    if pull.get("history_bases"):
+        return tip, pull["history_bases"]
     # A PR read from GitHub can outlive its target branch or already be on it.
     if SHA.fullmatch(pull.get("base_sha") or ""):
-        return tip, pull["base_sha"]
-    return tip, f"refs/remotes/{remote}/{pull['base']}" if pull.get("base") else None
+        return tip, [pull["base_sha"]]
+    return tip, [f"refs/remotes/{remote}/{pull['base']}"] if pull.get("base") else []
 
 
-def _own(tip: str, base: str | None) -> list[str]:
-    """Returns the arguments naming the commits from `tip` that are not on `base`."""
-    return ["--end-of-options", tip, *([f"^{base}"] if base else []), "--"]
+def _own(tip: str, bases: list[str]) -> list[str]:
+    """Returns the arguments naming the commits from `tip` that are on none of `bases`."""
+    return ["--end-of-options", tip, *_without(bases), "--"]
+
+
+def _without(bases: list[str]) -> list[str]:
+    return [f"^{base}" for base in bases]
 
 
 def _log(root, revisions: list[str]) -> str | None:
@@ -188,15 +204,22 @@ def area_of(path: str, folders_only: set[str], project: str) -> str:
     return name
 
 
-def _merged_in(root, parents: list[str], base: str | None) -> tuple[int, bool]:
-    """Returns how many commits a merge brought in, and whether all of them are on `base`."""
+def _merged_in(root, parents: list[str], bases: list[str]) -> tuple[int, bool]:
+    """Returns how many commits a merge brought in, and whether all of them are on `bases`."""
     others = parents[1:]
     count = _git(root, "rev-list", "--count", "--end-of-options", *others, f"^{parents[0]}", "--")
     brought = int(count) if count and count.strip().isdigit() else 0
-    if not base or not brought:
+    if not bases or not brought:
         return brought, False
     off = _git(
-        root, "rev-list", "--count", "--end-of-options", *others, f"^{parents[0]}", f"^{base}", "--"
+        root,
+        "rev-list",
+        "--count",
+        "--end-of-options",
+        *others,
+        f"^{parents[0]}",
+        *_without(bases),
+        "--",
     )
     return brought, bool(off) and off.strip() == "0"
 
@@ -211,8 +234,8 @@ def branch_history(
     another branch is counted on its merge, not listed. `project` is the repo's name, which
     `area_of` drops from the parts of the code.
     """
-    tip, base = _ends(pull, remote)
-    log = _log(root, _own(tip, base)) if tip else None
+    tip, bases = _ends(pull, remote)
+    log = _log(root, _own(tip, bases)) if tip else None
     if log is None:
         return None
     local = (pull.get("local_head") or {}).get("sha")
@@ -221,7 +244,7 @@ def branch_history(
     if local and pushed and local != pushed:
         # An unfetched remote head yields nothing here rather than flagging every
         # commit as unpushed.
-        ahead = _git(root, "rev-list", f"^{pushed}", *_own(local, base))
+        ahead = _git(root, "rev-list", f"^{pushed}", *_own(local, bases))
         unpushed = set((ahead or "").split())
     read = []
     for record in log.split(_RECORD)[1:]:
@@ -245,7 +268,7 @@ def branch_history(
     commits = []
     for sha, parents, stamp, author, subject, body, changes in read:
         merge = len(parents) > 1
-        brought, from_base = _merged_in(root, parents, base) if merge else (0, False)
+        brought, from_base = _merged_in(root, parents, bases) if merge else (0, False)
         size: collections.Counter[str] = collections.Counter()
         for path, added, removed in changes:
             size[area_of(path, folders_only, project)] += added + removed + 1
@@ -348,32 +371,22 @@ def _read_patches(root, sha: str) -> bytes | None:
 
 
 def _read_git(root, args, limit: int, timeout: float) -> bytes | None:
-    """Read at most one byte past the budget, so callers can distinguish overflow."""
+    """Returns at most one byte past `limit`, so callers can tell an overflow, or None on failure.
+
+    Raises HistoryTimeout when either the command or the whole request ran out of time.
+    """
     deadline = _HISTORY_DEADLINE.get()
     if deadline is not None:
         timeout = min(timeout, deadline - time.monotonic())
         if timeout <= 0:
             raise HistoryTimeout("Git history took too long to read.")
     try:
-        proc = subprocess.Popen(  # noqa: S603 - an argv list, never a shell
-            ["git", "-C", str(root), *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
-        )
+        status, out, _ = read_capped(["git", "-C", str(root), *args], limit, timeout)
     except OSError:
         return None
-    with proc:
-        timer = threading.Timer(timeout, proc.kill)
-        timer.start()
-        try:
-            out = proc.stdout.read(limit + 1)
-            if len(out) > limit:
-                proc.kill()
-                return out
-            status = proc.wait()
-            if deadline is not None and time.monotonic() >= deadline:
-                raise HistoryTimeout("Git history took too long to read.")
-            return out if status == 0 else None
-        finally:
-            timer.cancel()
+    except subprocess.TimeoutExpired as exc:
+        raise HistoryTimeout("Git history took too long to read.") from exc
+    return out if status == 0 or len(out) > limit else None
 
 
 def _kinds(block: str) -> dict[str, tuple[str, str | None]]:
@@ -423,10 +436,10 @@ def commit_files(root, pull: dict, sha: str, remote: str = "origin") -> list[dic
     past `COMMIT_FILES_MAX`, `COMMIT_LINES_MAX` or `COMMIT_READ_MAX` lists its first files, all
     without patches.
     """
-    tip, base = _ends(pull, remote)
+    tip, bases = _ends(pull, remote)
     if not tip or not SHA.fullmatch(sha):
         return None
-    own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, base))
+    own = _git(root, "rev-list", f"-n{HISTORY_LIMIT}", "--first-parent", *_own(tip, bases))
     if own is None or sha not in own.split():
         return None
     counts = _show(root, sha, "-z", "--numstat")

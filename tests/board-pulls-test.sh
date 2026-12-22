@@ -262,7 +262,10 @@ git("update-ref", "refs/remotes/origin/dev", head)
 raw = {"number": 42, "title": "A fix", "author": {"login": "someone"},
        "isCrossRepository": True, "headRefName": "main", "headRefOid": head,
        "baseRefName": "dev", "baseRefOid": base, "state": "MERGED", "labels": [],
-       "statusCheckRollup": [{"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+       "statusCheckRollup": [{"name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"},
+           {"__typename": "CheckRun", "name": "build", "workflowName": "CI", "status": "COMPLETED", "conclusion": "FAILURE",
+            "startedAt": "2026-12-01T10:00:00Z", "completedAt": "2026-12-01T10:09:00Z",
+            "detailsUrl": "https://github.com/o/r/actions/runs/77/job/88"}]}
 (root / "result").write_text(json.dumps(raw))
 gh = root / "gh"
 gh.write_text("""#!/bin/sh
@@ -287,6 +290,7 @@ comment = "/self-reviewed"
 waiting_label = "waiting"
 '''
 board = snapshot.Board(config.parse(cfg, None, root, root))
+cfg_github = board.cfg.github
 board.github.read = lambda: {"repo": "o/r", "pulls": []}
 board.github.merged = lambda since: []
 board.snapshot(blocking=True)
@@ -300,6 +304,8 @@ def ask(route, n):
             return res.status, json.load(res)
     except urllib.error.HTTPError as exc:
         return exc.code, json.load(exc)
+def gh_page(*rows):
+    return "\n".join(rows) + "\n"
 def seen():
     return (Path.home() / "seen").read_text().splitlines()
 with ThreadPoolExecutor(3) as pool:
@@ -307,6 +313,8 @@ with ThreadPoolExecutor(3) as pool:
 status, body = replies[0]
 pr = body["pull"]
 print("detail", status, pr["author"], pr["fork"], pr["worktree"], pr["check_list"][0]["name"], board.pull("42"))
+print("rerun", [c["rerun"] for key in ("check_list", "display_checks") for c in pr[key] or [] if c["name"] == "build"],
+      [c["rerun"] is not None for c in snapshot.jsonable(snapshot.to_pull_request(raw, cfg_github))["display_checks"] if c["name"] == "build"])
 print("history", [c["sha"] for c in replies[1][1]["commits"]] == [head],
       [f["path"] for f in replies[2][1]["files"]], seen())
 git("update-ref", "-d", "refs/remotes/origin/dev")
@@ -315,15 +323,35 @@ slots = board._detail_requests
 board._detail_requests = threading.Semaphore(0)
 print("cached", ask("detail", "42")[0], ask("detail", "43")[0])
 board._detail_requests = slots
-while httpd.history_slots.acquire(blocking=False):
+while commits._HISTORY_SLOTS.acquire(blocking=False):
     pass
 print("busy", ask("commits", "42")[0], ask("commit", "42")[0])
 for _ in range(4):
-    httpd.history_slots.release()
+    commits._HISTORY_SLOTS.release()
+# A slot covers Git work alone, so it is free while a reply is written.
+free, send = [], server.BoardHandler._json
+def reply(self, *args):
+    held = [commits._HISTORY_SLOTS.acquire(blocking=False) for _ in range(4)]
+    free.append(all(held))
+    commits._HISTORY_SLOTS.release(sum(held))
+    send(self, *args)
+server.BoardHandler._json = reply
+ask("commits", "42"), ask("commit", "42")
+server.BoardHandler._json = send
+print("free", free)
 budget = server.history_budget
 server.history_budget = lambda: budget(0)
 print("deadline", ask("commits", "42")[0], ask("commit", "42")[0])
 server.history_budget = budget
+# One command that outlives its own timer is a timeout too, not a missing commit.
+real = subprocess.Popen
+def slow(argv, **kw):
+    return real(["sleep", "5"] if set(argv) & {"log", "--patch"} else argv, **kw)
+read = commits._read_git
+commits.subprocess.Popen = slow
+commits._read_git = lambda root, args, limit, timeout: read(root, args, limit, 0.3 if set(args) & {"log", "--patch"} else timeout)
+print("killed", ask("commits", "42")[0], ask("commit", "42")[0])
+commits.subprocess.Popen, commits._read_git = real, read
 limit = commits.HISTORY_READ_MAX
 commits.HISTORY_READ_MAX = 8
 print("limit", ask("commits", "42")[0], ask("commit", "42")[0])
@@ -348,18 +376,47 @@ board.github.read = lambda: {"repo": "o/r", "pulls": [dict(raw, state="OPEN", ba
 board.cache.expire("github")
 board.snapshot(blocking=True)
 compared = []
-board.github.merge_base = lambda a, b: compared.append((a, b)) or base
+def shared(a, b):
+    # GitHub is asked without a history slot, so a slow answer cannot hold up Git reads.
+    held = [commits._HISTORY_SLOTS.acquire(blocking=False) for _ in range(4)]
+    commits._HISTORY_SLOTS.release(sum(held))
+    compared.append((a, b, all(held)))
+    return [base]
+board.github.shared_bases = shared
 listed = board.pull("42")
 print("filtered", listed["check_list"][0]["state"], [j["state"] for j in listed["display_checks"]])
 print("unfetched", ask("commits", "42")[1]["commits"][0]["sha"] == head,
-      ask("commit", "42")[0], compared == [(missing, head)])
+      ask("commit", "42")[0], compared == [(missing, head, True)])
 # A local rebase can have a different branch point. Never apply the pushed range to it.
 local = {**listed, "local_head": {"sha": base}}
-worktree = SimpleNamespace(cfg=board.cfg, pull=lambda n: local, history_base=board.history_base)
+worktree = SimpleNamespace(cfg=board.cfg, pull=lambda n: local, history_bases=board.history_bases)
 try:
     server.history_pull(worktree, "42")
 except server.ActionError as exc:
     print("local", exc.status, "Fetch" in str(exc))
+# Two branches that merged each other share two best ancestors. Only the topic's own
+# commits are listed, though the target itself was never fetched.
+def commit(name, *parents):
+    tree = git("rev-parse", base + "^{tree}")
+    return git("commit-tree", tree, *(a for p in parents for a in ("-p", p)), "-m", name)
+a, b = commit("a", base), commit("b", base)
+ours, theirs = commit("ours", a, b), commit("theirs", b, a)
+tip = commit("tip", ours)
+rows = [f"{c} {git('rev-parse', c + '^@')}".replace("\n", " ") for c in (ours, tip)]
+from pullman.providers import github
+asked = []
+github.run = lambda argv, timeout=None: asked.append(argv[-1]) or gh_page("2", rows[0], "2", rows[1])
+bases = github.GitHubPRProvider.shared_bases(board.github, theirs, tip)
+crossed = commits.branch_history(root, {"head_sha": tip, "history_bases": bases})
+print("crossed", sorted(bases) == sorted([a, b]), [c["subject"] for c in crossed], [c["subject"] for c in
+      commits.branch_history(root, {"head_sha": tip, "base_sha": b})], asked[0].endswith(f"{theirs}...{tip}?per_page=100"))
+github.run = lambda argv, timeout=None: gh_page("3", rows[0])
+try:
+    github.GitHubPRProvider.shared_bases(board.github, theirs, tip)
+except RuntimeError as exc:
+    print("cut", exc)
+github.run = lambda argv, timeout=None: gh_page("0")
+print("contained", github.GitHubPRProvider.shared_bases(board.github, theirs, a) == [a])
 httpd.shutdown()
 httpd.server_close()
 board.close()
@@ -376,7 +433,13 @@ expect "detail 200 someone True None lint None" "a fork shows its self-review ch
 expect "history True ['changed'] ['42']" "concurrent detail, history and diff requests share one lookup even after a merge"
 expect "cached 200 503" "only a cache miss needs to join a shared read"
 expect "busy 503 503" "both history routes refuse excess requests without waiting"
+expect "free [True, True]" "neither route holds its slot while the reply is written"
 expect "deadline 504 504" "an exhausted request budget stops both Git history routes"
+expect "killed 504 504" "a Git command stopped by its own timer is a timeout, not missing history"
+expect "crossed True ['tip', 'ours'] ['tip', 'ours', 'a'] True" "every shared root is excluded when the branches merged each other"
+expect "cut GitHub did not list every commit of the comparison" "a comparison GitHub cut short is refused"
+expect "contained True" "a head the target already holds has no commits of its own"
+expect "rerun [None, None] [True]" "neither list of checks offers a rerun the board would refuse"
 expect "limit 413 413" "history and single-commit metadata have a byte limit"
 expect "pruned True" "history survives pruning the target ref"
 expect "bad 400 400 ['42']" "invalid numbers stop before GitHub"
@@ -386,10 +449,10 @@ done
 expect "retries 3" "a later request can recover immediately after a failure"
 expect "missing [404, 404, 404]" "GitHub not finding the PR is distinct from a gateway outage"
 expect "isolation True None" "the real queue stays empty after the detail lookup"
-expect "reported ['lint']" "merged checks omit placeholders for jobs required only today"
+expect "reported ['lint', 'build']" "merged checks omit placeholders for jobs required only today"
 expect "retained MERGED True 200" "a retained card reads the same history and diff after pruning"
-expect "filtered pending ['passed', 'pending']" "the view shows self-review once alongside a distinct missing required check"
-expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits"
+expect "filtered failed ['passed', 'failed', 'pending']" "the view shows self-review once alongside a distinct missing required check"
+expect "unfetched True 200 True" "a missing base uses one GitHub comparison pinned to both commits, without holding a slot"
 expect "local 409 True" "a divergent worktree needs its target before its range can be verified"
 expect "disabled 404" "the detail route requires GitHub"
 

@@ -45,7 +45,7 @@ from .model import (
     find_pull,
     jsonable,
 )
-from .providers import CommandFailed, UnreadableState, prruns
+from .providers import CommandFailed, UnreadableState, prruns, read_slot
 from .providers.accounts import TTL as ACCOUNTS_TTL
 from .providers.accounts import AccountsProvider
 from .providers.appruns import AppRunProvider
@@ -107,10 +107,6 @@ BACKGROUND_WORKERS = 10
 # Unlike panel names, PR numbers are supplied by the caller.
 DETAIL_LIMIT = 64
 DETAIL_READERS = 4
-
-
-class DetailBusy(RuntimeError):
-    """The board has no free capacity for another GitHub read."""
 
 
 class Board:
@@ -345,7 +341,7 @@ class Board:
             if pull.head_sha:
                 detail["remote_head"] = {"sha": pull.head_sha}
             # Re-running a job requires a failed check in the board's snapshot.
-            for check in detail["check_list"]:
+            for check in [*detail["check_list"], *(detail["display_checks"] or [])]:
                 check["rerun"] = None
             return detail
 
@@ -363,9 +359,9 @@ class Board:
             held = self._details.get(number)
             return held.value if held and held.ok else None
 
-    def history_base(self, base: str, head: str) -> str:
+    def history_bases(self, base: str, head: str) -> list[str]:
         """Share the comparison between the history and individual commit routes."""
-        return self._detail_read(f"{base}...{head}", lambda: self.github.merge_base(base, head))
+        return self._detail_read(f"{base}...{head}", lambda: self.github.shared_bases(base, head))
 
     def _detail_read(self, key: str, read: Callable):
         def fresh() -> Entry | None:
@@ -380,12 +376,8 @@ class Board:
         def cached() -> Entry:
             if held := fresh():
                 return held
-            if not self._detail_slots.acquire(blocking=False):
-                raise DetailBusy("Too many pull request lookups. Try again shortly.")
-            try:
+            with read_slot(self._detail_slots, "Too many pull request lookups. Try again shortly."):
                 entry = Entry(read(), time.monotonic())
-            finally:
-                self._detail_slots.release()
             with self._detail_lock:
                 self._details[key] = entry
                 self._details.move_to_end(key)
@@ -396,13 +388,10 @@ class Board:
         if held := fresh():
             return held.value
         # Bound followers as well as producers before any HTTP thread can wait.
-        if not self._detail_requests.acquire(blocking=False):
-            raise DetailBusy("Too many readers waiting for GitHub. Try again shortly.")
-        try:
-            entry = self._detail_reads.get(key, cached)
-        finally:
-            self._detail_requests.release()
-        return entry.value
+        with read_slot(
+            self._detail_requests, "Too many readers waiting for GitHub. Try again shortly."
+        ):
+            return self._detail_reads.get(key, cached).value
 
     def snapshot(self, *, blocking: bool = False) -> dict:
         """Returns the whole board, assembled from the panel caches.

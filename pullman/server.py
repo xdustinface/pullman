@@ -112,12 +112,13 @@ from .commits import (
     commit_files,
     has_commit,
     history_budget,
+    history_slot,
     history_tip,
     project_name,
 )
 from .ghbody import IMAGE_HOSTS
 from .model import find_pull
-from .providers import UnreadableState, file_stamp, run
+from .providers import ReadBusy, UnreadableState, file_stamp, run
 from .providers.github import (
     HIDE_REASONS,
     MENTION_TYPED,
@@ -130,7 +131,7 @@ from .providers.github import (
 )
 from .providers.issues import CLOSE_REASONS
 from .saved_events import saved_events
-from .snapshot import Board, DetailBusy
+from .snapshot import Board
 
 TOKEN_HEADER = "X-Board-Token"  # noqa: S105 - a header name, not a secret
 TOKEN_PARAM = "t"  # noqa: S105 - a query parameter name, not a secret
@@ -342,7 +343,6 @@ class BoardServer(LocalServer):
     def __init__(self, address: tuple[str, int], board: Board, token: str, once: bool) -> None:
         super().__init__(address, BoardHandler, board.cfg.name, token, once)
         self.board = board
-        self.history_slots = threading.BoundedSemaphore(4)
         self.terminals = terminals.Terminals()
         self.drivers = drivers.Drivers(
             {
@@ -454,8 +454,8 @@ def read_detail(board, number: str) -> dict:
     """Expose the outcome without sending command output to the page."""
     try:
         pull = board.pull_detail(number)
-    except DetailBusy as exc:
-        raise ActionError(str(exc), HTTPStatus.SERVICE_UNAVAILABLE) from exc
+    except ReadBusy:
+        raise
     except (RuntimeError, OSError, ValueError) as exc:
         raise ActionError(
             f"GitHub unavailable for pull request #{number}. Check gh access and try again.",
@@ -476,7 +476,9 @@ def history_pull(board, number: str) -> dict | None:
         base, head = pull.get("base_sha"), pull.get("head_sha")
         root = board.cfg.repo_root
         tip = history_tip(pull)
-        if base and tip and not has_commit(root, base) and has_commit(root, tip):
+        with history_slot():
+            unfetched = base and tip and not has_commit(root, base) and has_commit(root, tip)
+        if unfetched:
             # A local rebase can have a different fork point from the pushed revision.
             if tip != head:
                 raise ActionError(
@@ -485,15 +487,14 @@ def history_pull(board, number: str) -> dict | None:
                 )
             if not head or not SHA.fullmatch(head) or not SHA.fullmatch(base):
                 raise RuntimeError("The comparison base is unavailable")
-            common = board.history_base(base, head)
-            if not has_commit(root, common):
-                raise RuntimeError("The common ancestor is missing from the local repository")
-            return {**pull, "base_sha": common}
+            bases = board.history_bases(base, head)
+            with history_slot():
+                if not all(has_commit(root, sha) for sha in bases):
+                    raise RuntimeError("A common ancestor is missing from the local repository")
+            return {**pull, "history_bases": bases}
         return pull
-    except (HistoryTimeout, HistoryTooLarge):
+    except (ReadBusy, HistoryTimeout, HistoryTooLarge):
         raise
-    except DetailBusy as exc:
-        raise ActionError(str(exc), HTTPStatus.SERVICE_UNAVAILABLE) from exc
     except (RuntimeError, OSError, ValueError) as exc:
         raise ActionError(
             f"The comparison base for pull request #{number} is unavailable.",
@@ -649,6 +650,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             return
         try:
             self._get_route(route, query)
+        except ReadBusy as exc:
+            self._error(HTTPStatus.SERVICE_UNAVAILABLE, str(exc))
         except HistoryTimeout as exc:
             self._error(HTTPStatus.GATEWAY_TIMEOUT, str(exc))
         except HistoryTooLarge as exc:
@@ -680,14 +683,8 @@ class BoardHandler(BaseHTTPRequestHandler):
             if route not in ("/api/pr-commits", "/api/pr-commit"):
                 handler(self, query)
                 return
-            if not self.server.history_slots.acquire(blocking=False):
-                self._error(HTTPStatus.SERVICE_UNAVAILABLE, "Busy reading Git history. Try again.")
-                return
-            try:
-                with history_budget():
-                    handler(self, query)
-            finally:
-                self.server.history_slots.release()
+            with history_budget():
+                handler(self, query)
         elif route.endswith(tuple(ASSET_TYPES)):
             self._asset(route)
         else:
@@ -1716,7 +1713,8 @@ in <code>{path}</code>.</p></main>
             return
         github = board.cfg.github
         project = project_name(github.repo if github else None, board.cfg.repo_root)
-        commits = branch_history(board.cfg.repo_root, pull, project=project)
+        with history_slot():
+            commits = branch_history(board.cfg.repo_root, pull, project=project)
         self._json(HTTPStatus.OK, {"commits": commits, "limit": HISTORY_LIMIT})
 
     def _pr_commit(self, query: dict) -> None:
@@ -1728,7 +1726,10 @@ in <code>{path}</code>.</p></main>
             return
         board = self.server.board
         pull = history_pull(board, number)
-        files = commit_files(board.cfg.repo_root, pull, sha) if pull is not None else None
+        files = None
+        if pull is not None:
+            with history_slot():
+                files = commit_files(board.cfg.repo_root, pull, sha)
         if files is None:
             self._error(HTTPStatus.NOT_FOUND, "that commit is not one of this pull request's")
             return
