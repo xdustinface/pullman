@@ -110,6 +110,8 @@ class Followed:
 
     def __init__(self, path: Path):
         self._tail = LogTail(path)
+        self.turn = ""
+        self.end = ""
         self._clear()
 
     def _clear(self) -> None:
@@ -118,8 +120,6 @@ class Followed:
         self.tasks = False
         self.task_items = set()
         self.workflow_items = {}
-        self.turn = ""
-        self.end = ""
         # Whether the agent set itself a timer. Its firing is not logged, so this stays set.
         self.timer = False
         # The requests nobody has answered, by key, oldest first.
@@ -144,6 +144,9 @@ class Followed:
             elif kind == "state" and state in ("starting", "exited"):
                 # All of it ends with the process, which may have had no time to log that.
                 self._clear()
+                # The last turn is kept, so a resume can continue it in the next process.
+                if self.turn and not self.end:
+                    self.end = "interrupted"
             elif kind == "tasks":
                 self.tasks = bool(event.get("tasks"))
                 # Keep the same stop target when the tool call arrives in a later event.

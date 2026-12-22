@@ -492,6 +492,13 @@ try:
     log.append(name,"tasks",{"tasks":[]})
     log.append(name,"workflow",{"status":"completed","run":"r","item":"w"})
     assert drivers.pause_facts(name) == ("a","interrupted",set())
+    # A restart of the agent's process keeps the turn, even one that never logged its end.
+    for turn in ("a","b"):
+        for event in ("exited","starting","idle"):
+            log.append(name,"state",{"state":event})
+        assert drivers.pause_facts(name) == (turn,"interrupted",set())
+        log.append(name,"turn.start",{"turn":"b"})
+        assert drivers.pause_facts(name) == ("b","",set())
 finally:
     if build.poll() is None:
         build.terminate()
