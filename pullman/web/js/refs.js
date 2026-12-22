@@ -280,10 +280,13 @@ function refCardHTML(key, card, failed) {
       : checks.length ? `${checks.filter(checkDone).length}/${checks.length} checks` : "",
     card.comments ? `${card.comments} comment${card.comments === 1 ? "" : "s"}` : "",
   ].filter(Boolean).map(part => `<span>${part}</span>`).join("");
+  const branches = card.head && card.base
+    ? `<div class="mono rbranch"><bdi>${esc(card.head)}</bdi> → <bdi>${esc(card.base)}</bdi></div>` : "";
   // Someone else wrote these texts, so `dir` keeps one that reads right to left to itself.
   return `${strip}<div class="top">${refIcon(state)}<span>${REF_STATES[state] ? REF_STATES[state][0] : ""}</span>
       <span class="name">${esc(refLabel({ owner, repo, number: key.split("#")[1] }))}</span></div>
     <b dir="auto">${esc(card.title).replace(/`([^`]+)`/g, "<code>$1</code>")}</b>
+    ${branches}
     ${card.opening ? `<p dir="auto">${card.opening}</p>` : ""}
     <div class="foot">${foot}${(card.labels || []).map(l => `<bdi class="chip">${esc(l)}</bdi>`).join("")}</div>`;
 }
