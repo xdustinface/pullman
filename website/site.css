@@ -123,6 +123,8 @@ header {
   background: radial-gradient(ellipse 58% 38% at 50% 78%, var(--halo), transparent);
   padding: clamp(38px, 5vh, 88px) 0 60px;
   text-align: center;
+  /* The faded zoom layers stay scaled up, and would otherwise widen the page. */
+  overflow-x: clip;
 }
 .pitch { width: min(94%, 1040px); margin-inline: auto; }
 .badge { font-weight: 535; font-size: 13px; color: var(--muted); margin-bottom: 24px; gap: 7px; }
