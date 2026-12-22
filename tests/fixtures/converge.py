@@ -587,7 +587,7 @@ def merge_host():
     """A merge never goes into a hosted Converge or Antigravity, nor starts beside a running one."""
     from unittest.mock import Mock
 
-    from pullman import drivers
+    from pullman import drivers, workflow
     from pullman.actions import pr_sessions
     from pullman.actions.common import ActionError
 
@@ -616,6 +616,14 @@ def merge_host():
             assert "Converge is running" in str(error), error
         else:
             raise AssertionError("merged beside a running Converge")
+
+    # Moved to Terminal view, where only the saved record says the board hosted it.
+    name = "rocket-pr-41-converge"
+    engine.live.return_value = [sessions.Session(name=name, pr="41", kind="converge", touched=0.0)]
+    workflow.set_claude_id("41", "converge", "codex:41")
+    for conversation, kind in (("codex:41", None), ("codex:another", "converge")):
+        converge.record_path(name).write_text(json.dumps({"conversation": conversation}))
+        assert chosen() == kind
 
 
 merge_host()

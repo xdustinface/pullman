@@ -112,9 +112,11 @@ def takes_merge(pr: str, kind: str, drivers) -> bool:
     Antigravity and a board-hosted Converge may not have the merge skill, and an agent
     without it could merge without its approval and head checks.
     """
-    driver = drivers.running(sessions.session_name(pr, kind))
+    name = sessions.session_name(pr, kind)
+    driver = drivers.running(name)
     if driver is None:
-        return True
+        # A hosted Converge moved to Terminal view has no driver, only its saved record.
+        return kind != "converge" or not converge.hosted(name, workflow.claude_id(pr, kind))
     if driver.agent == agents.ANTIGRAVITY:
         return False
     if kind == "converge" and isinstance(driver, Starting):
