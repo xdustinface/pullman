@@ -442,12 +442,49 @@ for (const act of ["reveal", "copy"]) {
 more();
 more();
 assert(menu.hidden);
+// The popup on a row, for each kind of file.
+(async () => {
+  const asked = [];
+  loadText = async (url, range) => { asked.push(range); return Array.from({ length: 40 }, (_, i) => `<${i}>`).join("\n") + "\n"; };
+  const look = { ...source, list: ["/s/a.md", "/s/a.log", "/s/a.html", "/s/a.mp4", "/s/a.pdf"], look: async () => ({ size: 9000 }) };
+  const peek = async path => peekHTML(path, await artifactPeek(path, look), false);
+  const start = await peek("/s/a.md"), end = await peek("/s/a.log");
+  assert.match(start, /<pre class="wrap">&lt;0&gt;\n&lt;1&gt;/);
+  assert(end.includes("&lt;39&gt;") && end.includes("&lt;28&gt;") && !end.includes("&lt;27&gt;"));
+  assert.deepEqual(asked, ["0-3999", "-4000"]);
+  assert.match(await peek("/s/a.html"), /<iframe sandbox="" /);
+  assert.match(await peek("/s/a.mp4"), /<video /);
+  for (const path of ["/s/a.pdf", "/s/unlisted.md"]) assert((await peek(path)).includes(`<p class="mono">${path}</p>`));
+  loadText = async () => "";
+  assert((await peek("/s/a.md")).includes(FILE_EMPTY));
+  look.look = async () => ({ gone: FILE_UNREAD });
+  assert((await peek("/s/a.md")).includes(FILE_UNREAD));
+  // It opens once the pointer rests on the row, and closes on a click.
+  const timers = [], shown = [];
+  setTimeout = fn => timers.push(fn);
+  clearTimeout = () => { timers.length = 0; };
+  showPeek = node => shown.push(node.dataset.file);
+  const row = { dataset: { file: "/s/a.md" }, matches: () => false, closest: sel => (sel.includes("#pv-related") ? row : null) };
+  const fire = type => document.listeners[type].forEach(fn => fn({ type, target: row }));
+  fire("mouseover");
+  const early = timers[0];
+  fire("mousemove");
+  assert(timers.length === 1 && timers[0] !== early);
+  timers[0]();
+  assert.deepEqual(shown, ["/s/a.md"]);
+  timers.length = 0;
+  fire("mousemove");
+  assert.equal(timers.length, 0);
+  click("pv-related", "none", {});
+  assert.equal(PEEK.node, null);
+  console.log("peek checked");
+})().catch(err => { console.error(err); process.exit(1); });
 STATE.capabilities = { desktop: { reveal: false } };
 more();
 assert.doesNotMatch(menu.innerHTML, /reveal/);
 })().catch(err => { console.error(err); process.exit(1); });
 JS
-    pass "a file opens in the viewer when the board can show it, and its menu shows it in its folder or copies its path"
+    pass "a file opens in the viewer when the board can show it, and its menu shows it in its folder or copies its path, and it previews once the pointer rests on it"
     page_js - <<'JS'
 const assert = require("node:assert/strict");
 (async () => {

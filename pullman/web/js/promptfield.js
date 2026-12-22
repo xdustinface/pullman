@@ -724,11 +724,12 @@ document.addEventListener("error", ev => {
 }, true);
 
 // ---------------------------------------------------------------------------
-// A look at a file, on hover
+// A look at a file, on hover: one in a prompt or a message, or one in the Artifacts panel
 // ---------------------------------------------------------------------------
 const PEEK_OPEN_MS = 350;
 const PEEK_CLOSE_MS = 150;
-const PEEK = { node: null, timer: 0 };
+// `rests` while the popup waits for the pointer to stop on a row of the panel.
+const PEEK = { node: null, timer: 0, rests: false };
 // What the board said of each file, by path. Such a file never changes. `gone` is the board's own
 // word, so a failed answer is not kept and says nothing about the file.
 const FILE_LOOKS = new Map();
@@ -746,6 +747,7 @@ async function fileLook(path) {
 
 const FILE_GONE = "The board keeps a dropped file for a week, so this one is gone.";
 const FILE_UNREAD = "This file could not be read. It may have been moved or deleted.";
+const FILE_EMPTY = "This file is empty.";
 const PICTURE_UNSHOWN = "This browser cannot show this picture.";
 const VIDEO_UNSHOWN = "This video could not be shown. It may have been moved, or this browser does not know its format.";
 const PEEK_EXPAND_SVG = chipSvg(`<path d="M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9"/>`);
@@ -774,16 +776,17 @@ const fileFacts = (look, pic = null) => (!look || look.gone || look.size == null
 const lookLine = line =>
   `<span class="${/\b(?:E\/|error|fatal|panic)/i.test(line) ? "t-bad" : /\b(?:W\/|warn)/i.test(line) ? "t-warn" : ""}">${esc(line)}</span>`;
 
-/* The popup's contents. `look` is null for a file the board did not store, and `pic` is the
-   size of a picture the browser can show. */
-function peekHTML(path, look, inField, pic = null) {
+/* The popup's contents. `look` is null for a file the board did not store, and its `body` is
+   shown as it is. `pic` is the size of a picture the browser can show, and `url` its address. */
+function peekHTML(path, look, inField, pic = null, url = dropUrl(path)) {
   const name = `<b>${esc(fileLabel(path))}</b><span>${fileFacts(look, pic)}</span>${
     inField ? `<button type="button" data-chipact="remove">Remove</button>` : ""}`;
   if (pic) {
-    return `<img src="${esc(dropUrl(path))}" alt="" data-chipact="open"><div class="top">${name}<button type="button" data-chipact="open"
+    return `<img src="${esc(url)}" alt="" data-chipact="open"><div class="top">${name}<button type="button" data-chipact="open"
       title="Open the picture" aria-label="Open the picture">${PEEK_EXPAND_SVG}</button></div>`;
   }
-  const body = look && look.gone ? `<p>${FILE_GONE}</p>`
+  const body = look && look.gone ? `<p>${look.gone === true ? FILE_GONE : look.gone}</p>`
+    : look && look.body ? look.body
     : look && showsImage(path) ? `<p>${PICTURE_UNSHOWN}</p>`
     : look && look.tail ? `<pre>${look.tail.map(lookLine).join("\n")}</pre>`
     : look ? "" : `<p class="mono">${esc(path)}</p>`;
@@ -797,27 +800,36 @@ const PEEK_PICTURE_W = 760;
 const PEEK_MIN_W = 340;
 
 async function showPeek(node) {
-  const path = node.dataset.file;
-  const [look, pic] = await Promise.all([fileLook(path), showsImage(path) ? loadPicture(dropUrl(path)) : null]);
+  const path = node.dataset.file, source = node.closest("#pv-related") ? artifactSource(RELATED) : null;
+  const url = source ? source.url(path) : dropUrl(path);
+  const picture = source ? source.list.includes(path) && viewerKind(path) === "image" : showsImage(path);
+  const [look, pic] = await Promise.all([source ? artifactPeek(path, source) : fileLook(path), picture ? loadPicture(url) : null]);
   if (PEEK.node !== node || !node.isConnected) return;
   const box = el("filepeek"), at = node.getBoundingClientRect();
-  box.innerHTML = peekHTML(path, look, isChip(node), pic);
+  box.innerHTML = peekHTML(path, look, isChip(node), pic, url);
   box.classList.toggle("pic", !!pic);
   box.style.width = "";
   box.hidden = false;
   const room = { above: at.top - PEEK_GAP - PEEK_EDGE, below: innerHeight - at.bottom - PEEK_GAP - PEEK_EDGE };
   let above = room.above >= box.offsetHeight;
+  // Left of the panel, so the popup never covers the rows around this one.
+  const left = at.left - PEEK_GAP - PEEK_EDGE, beside = source && left >= box.offsetWidth;
   if (pic) {
     // What the popup holds around the picture: its padding and the line with the name.
     const img = box.querySelector("img"), rest = box.offsetHeight - img.offsetHeight, pad = box.offsetWidth - img.offsetWidth;
-    const width = Math.min(PEEK_PICTURE_W, innerWidth - 2 * PEEK_EDGE) - pad;
+    const width = Math.min(PEEK_PICTURE_W, beside ? left : innerWidth - 2 * PEEK_EDGE) - pad;
     const [up, down] = [room.above, room.below].map(h => fitPicture(pic, width, Math.max(0, h - rest)));
     // Above, as for any file, unless the picture is clearly larger below.
     above = down.w <= up.w * 1.1;
-    const fit = above ? up : down;
+    const fit = beside ? fitPicture(pic, width, innerHeight - 2 * PEEK_EDGE - rest) : above ? up : down;
     img.style.width = `${fit.w}px`;
     img.style.height = `${fit.h}px`;
     box.style.width = `${Math.max(PEEK_MIN_W, fit.w + pad)}px`;
+  }
+  if (beside) {
+    box.style.left = `${at.left - PEEK_GAP - box.offsetWidth}px`;
+    box.style.top = `${Math.max(PEEK_EDGE, Math.min(at.top, innerHeight - box.offsetHeight - PEEK_EDGE))}px`;
+    return;
   }
   box.style.left = `${Math.max(PEEK_EDGE, Math.min(at.left, innerWidth - box.offsetWidth - PEEK_EDGE))}px`;
   box.style.top = `${above ? at.top - box.offsetHeight - PEEK_GAP : at.bottom + PEEK_GAP}px`;
@@ -825,12 +837,17 @@ async function showPeek(node) {
 
 function hidePeek() {
   clearTimeout(PEEK.timer);
-  PEEK.node = null;
+  Object.assign(PEEK, { node: null, rests: false });
   el("filepeek").hidden = true;
 }
 
+function awaitPeek(node) {
+  clearTimeout(PEEK.timer);
+  PEEK.timer = setTimeout(() => { PEEK.rests = false; showPeek(node); }, PEEK_OPEN_MS);
+}
+
 document.addEventListener("mouseover", ev => {
-  const node = ev.target.closest && ev.target.closest(".filechip");
+  const node = ev.target.closest && ev.target.closest(".filechip, #pv-related button[data-file]:not(.rbtn)");
   const shown = !el("filepeek").hidden;
   if (shown && (el("filepeek").contains(ev.target) || (node && node === PEEK.node))) {
     clearTimeout(PEEK.timer);
@@ -838,19 +855,23 @@ document.addEventListener("mouseover", ev => {
   }
   if (node && node.dataset.file) {
     hidePeek();
-    PEEK.node = node;
-    PEEK.timer = setTimeout(() => showPeek(node), PEEK_OPEN_MS);
+    Object.assign(PEEK, { node, rests: !node.matches(".filechip") });
+    awaitPeek(node);
   } else if (PEEK.node) {
     clearTimeout(PEEK.timer);
+    PEEK.rests = false;
     PEEK.timer = setTimeout(hidePeek, PEEK_CLOSE_MS);
   }
 });
+// A row is wide, so a pointer on its way across one opens nothing.
+document.addEventListener("mousemove", () => { if (PEEK.rests) awaitPeek(PEEK.node); });
 // Typing, or scrolling what the chip is in, moves it from under the popup.
 document.addEventListener("keydown", () => { if (PEEK.node) hidePeek(); }, true);
 document.addEventListener("scroll", ev => { if (PEEK.node && ev.target.contains(PEEK.node)) hidePeek(); }, true);
 el("filepeek").addEventListener("click", ev => {
   const node = PEEK.node, act = node && ev.target.closest("[data-chipact]");
   if (!act) return;
+  if (node.closest("#pv-related")) { node.click(); return; }
   if (act.dataset.chipact === "open") { openPicture(node.dataset.file, node); return; }
   hidePeek();
   node.closest("prompt-field").removeChip(node);

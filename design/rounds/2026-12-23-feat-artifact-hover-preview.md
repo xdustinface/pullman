@@ -1,0 +1,1 @@
+- 2026-12-23, no mockups. After the viewer for Artifacts: "maybe even with a preview on hover after stop?". Reuses the popup on a file chip, opened once the pointer rests on a file's row. It sits left of the panel, so it never covers the list. A text shows its start and a log its end, a picture and a page are drawn, and a file that cannot be previewed shows its path.

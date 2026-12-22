@@ -63,9 +63,9 @@ function openPicture(path, node = null, source = ATTACHED_FILES, side = "after")
   return showPicture(path);
 }
 
-/* The start of the text at `url`, or null when it could not be read. */
-async function loadText(url) {
-  const res = await fetch(url, { headers: { Range: `bytes=0-${VIEWER_TEXT_BYTES - 1}` } }).catch(() => null);
+/* The part of the text at `url` that `range` names, by default its start. Null when it could not be read. */
+async function loadText(url, range = `0-${VIEWER_TEXT_BYTES - 1}`) {
+  const res = await fetch(url, { headers: { Range: `bytes=${range}` } }).catch(() => null);
   if (!res) return null;
   // An empty file has no first byte to ask for.
   if (res.status === 416) return "";
@@ -92,7 +92,7 @@ function viewerBody(kind, url, name, look, loaded) {
   if (loaded === null && kind === "image" && !look) return `<p class="mono">${esc(PICTURE.path)}</p>`;
   if (loaded === null) return `<p>${kind === "image" ? PICTURE_UNSHOWN : FILE_UNREAD}</p>`;
   if (kind === "image") return `<img src="${src}" alt="${title}" draggable="false">`;
-  if (!loaded) return "<p>This file is empty.</p>";
+  if (!loaded) return `<p>${FILE_EMPTY}</p>`;
   return kind === "markdown" && drawable(loaded) ? `<article class="picfile sheet md" tabindex="0">${viewerMarkdown(loaded)}</article>`
     : `<pre class="picfile sheet" tabindex="0">${esc(loaded)}</pre>`;
 }

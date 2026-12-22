@@ -67,6 +67,32 @@ function artifactSource(view) {
   return { list, url, look, name: fileLabel, both: () => false, reveal: true };
 }
 
+// How much of a text the popup on a file reads, and how much of a log's end it shows.
+const PEEK_TEXT_BYTES = 4000;
+const PEEK_LINES = 12;
+const PEEK_LINE_MAX = 300;
+
+/* What the popup shows of the file at `path`: the start of a text, the end of a log, a video's
+   first frame or a small page. Any other file has only its path. */
+async function artifactPeek(path, source) {
+  const kind = source.list.includes(path) ? viewerKind(path) : "", src = esc(source.url(path));
+  const body = kind === "image" ? `<p>${PICTURE_UNSHOWN}</p>`
+    : kind === "video" ? `<video src="${src}#t=0.1" muted playsinline preload="metadata" data-chipact="open"></video>`
+    : kind === "html" ? `<div class="peekpage" data-chipact="open"><iframe sandbox="" src="${src}" tabindex="-1" title="${esc(fileLabel(path))}"></iframe></div>`
+    : `<p class="mono">${esc(path)}</p>`;
+  if (!kind) return { body };
+  const look = await source.look(path);
+  if (look.gone || (kind !== "text" && kind !== "markdown")) return { ...look, body };
+  const end = /\.log$/i.test(path);
+  const text = await loadText(source.url(path), end ? `-${PEEK_TEXT_BYTES}` : `0-${PEEK_TEXT_BYTES - 1}`);
+  if (!text) return { ...look, body: `<p>${text === null ? FILE_UNREAD : FILE_EMPTY}</p>` };
+  if (!end) return { ...look, body: `<pre class="wrap">${esc(text.trimEnd())}</pre>` };
+  const lines = text.trimEnd().split("\n");
+  // The first line of an end is cut where the read began.
+  if (look.size > PEEK_TEXT_BYTES && lines.length > 1) lines.shift();
+  return { ...look, tail: lines.slice(-PEEK_LINES).map(line => line.slice(0, PEEK_LINE_MAX)) };
+}
+
 /* `button`, which opens the file at `path`, with the menu of what else to do with it. */
 function relatedFile(path, button) {
   const menu = desktopCan("reveal") || desktopCan("clipboard");
@@ -80,7 +106,7 @@ function relatedFolder(folder, files, label) {
   const tree = open ? fileTreeRows(files.sort(fileTreeOrder), {
     isClosed: path => RELATED.closed.has(folder + "/" + path),
     dirAttrs: path => `data-folder="${esc(folder + "/" + path)}"`,
-    fileRow: (f, depth) => relatedFile(f.full, `<button class="pvtr file" style="--d:${depth}" data-file="${esc(f.full)}" title="${esc(f.full)}">
+    fileRow: (f, depth) => relatedFile(f.full, `<button class="pvtr file" style="--d:${depth}" data-file="${esc(f.full)}">
       ${pvIcon(FILE_ICONS.file)}<span class="nm">${esc(fileLabel(f.path))}</span>
       <small>${f.size == null ? "Bundle" : fileSize(f.size)}</small></button>`),
   }) : "";
@@ -108,7 +134,7 @@ function relatedArtifacts({ pulls, cards, numbers, files }) {
   }
   const add = (path, source) => {
     if (saved.has(path) || rows.has(path)) return;
-    rows.set(path, relatedFile(path, `<button class="relrow relfile" data-file="${esc(path)}" title="${esc(path)}">${chipIcon(path)}
+    rows.set(path, relatedFile(path, `<button class="relrow relfile" data-file="${esc(path)}">${chipIcon(path)}
       <span>${esc(fileLabel(path))}<small>${esc(source)}</small></span></button>`));
   };
   for (const f of files) {
@@ -248,6 +274,7 @@ async function openArtifact(path) {
 }
 
 el("pv-related").addEventListener("click", ev => {
+  hidePeek();
   const more = ev.target.closest("[data-artifact-menu]");
   if (more) { openArtifactMenu(more); return; }
   const folder = ev.target.closest("[data-folder]")?.dataset.folder;
@@ -284,7 +311,7 @@ function closeRelatedFiles() {
 }
 
 document.addEventListener("click", ev => {
-  if (ev.target.closest?.("#artifact-menu, #picview, [data-artifact-menu]")) return;
+  if (ev.target.closest?.("#artifact-menu, #picview, #filepeek, [data-artifact-menu]")) return;
   closeArtifactMenu();
   if (RELATED?.peek && !el("pv-related").contains(ev.target)) closeRelatedFiles();
 });
