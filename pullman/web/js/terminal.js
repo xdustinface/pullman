@@ -539,9 +539,9 @@ function attachTermStream(session, host) {
 }
 
 /* Whether the page holds its streams closed: a hosted page out of sight, since every repo's
-   page shares the host's connections. */
+   page shares the host's connections, or one on its way to another repo. */
 function streamsPaused() {
-  return Boolean(HOSTED) && document.hidden;
+  return Boolean(HOSTED) && (document.hidden || Boolean(REPO_NAVIGATION));
 }
 
 /* Closes the shown session's stream and keeps its terminal or agent view, so a page out of

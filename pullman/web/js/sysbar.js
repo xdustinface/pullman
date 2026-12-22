@@ -807,6 +807,8 @@ function waitForNavigation(choice) {
       cancel.remove();
     },
   };
+  // Stopping the navigation can also end live streams, and a terminal reports that as its session ending.
+  pauseSessionStream();
 }
 
 function clearNavigation(stop) {
@@ -816,11 +818,9 @@ function clearNavigation(stop) {
   // This page stays, so a view closed from here on must not come back on a reload.
   takeKeptView(true);
   el("switching").hidden = true;
-  if (!stop) return;
-  // `stop` can also end this page's live streams, which a terminal would report as its session ending.
-  pauseSessionStream();
-  window.stop?.();
-  resumeSessionStream();
+  if (stop) window.stop?.();
+  // After the browser's own stop, which could still close a stream opened here.
+  setTimeout(resumeSessionStream, 0);
 }
 
 function cancelRepoSwitch(cancelMain = false) {

@@ -4970,14 +4970,23 @@ TERM_CURSOR = "e:7";
 (async () => {
   attachTermStream(TERM_SESSION, el("pv-term"));
   location = { hash: "", href: "" };
-  await openRepo("fast");
-  cancelRepoSwitch();
-  console.log(streams.length, TERM_STREAM === streams.at(-1), TERM_STREAM.readyState, TERM_STREAM.url.includes("from=e%3A7"));
+  // A native stop closes the streams before the page hears of it.
+  for (const leave of [() => cancelRepoSwitch(), () => { window.stop(); clearNavigation(false); }]) {
+    await openRepo("fast");
+    resumeSessionStream();
+    console.log("leaving", TERM_STREAM === null);
+    leave();
+    await new Promise(r => setTimeout(r, 5));
+    console.log(streams.length, TERM_STREAM === streams.at(-1), TERM_STREAM.readyState, TERM_STREAM.url.includes("from=e%3A7"));
+  }
 })();
 JS
 )
-if [ "$OUT" = '2 true 1 true' ]; then
-    pass "cancelling a browser's repo switch keeps an open terminal live, from where it was"
+if [ "$OUT" = 'leaving true
+2 true 1 true
+leaving true
+3 true 1 true' ]; then
+    pass "an open terminal goes on from where it was when a browser's repo switch is cancelled or stopped"
 else
     fail "terminal after a cancelled switch: $OUT"
 fi
