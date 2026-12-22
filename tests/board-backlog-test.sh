@@ -418,9 +418,16 @@ backlog.add(s, 'kept held')
 print('held-kept', backlog.load(s)['held'])
 
 auto.heard('rocket-pr-9', {'type': 'turn.end', 'status': 'completed'})
+# Long enough that a slow machine still moves the prompt before the wait ends.
+auto.delay = 2
 work.backlog_action({'action': 'hold', 'subject': s, 'held': False}, drivers, auto)
+auto.delay = 0.2
 print('released-at-rest', auto.due(s) is not None)
 backlog.move(s, backlog.load(s)['items'][1]['id'], -1)
+for _ in range(200):
+    if drivers.driver.sent[1:]:
+        break
+    time.sleep(0.05)
 settle()
 print('sends-the-top-it-finds', drivers.driver.sent[1:])
 
