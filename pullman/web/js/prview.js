@@ -2397,7 +2397,7 @@ function applyPrActionBusy() {
       b.textContent = armed ? `${spec.label} anyway?` : spec.label;
       b.title = armed
         ? "Press again to replace the session that is busy"
-        : prActionHint(spec, prByNumber(PRVIEW));
+        : prActionHint(spec, viewPull(PRVIEW));
     }
   });
 }

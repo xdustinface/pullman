@@ -157,7 +157,7 @@ function flowTally(r) {
 /* One finding. Opened, it says why it matters, what became of it and who found it. */
 function flowFindingHTML(r, f) {
   const key = `${r.run}:f${f.id}`, open = agentOpen(key, false);
-  const pr = prByNumber(PRVIEW);
+  const pr = viewPull(PRVIEW);
   const name = String(f.file || "").split("/").pop();
   const place = name ? `${name}${f.line ? `:${f.line}` : ""}` : "";
   const side = f.state === "fixed" && f.commit ? pvSha(f.commit, pr)
