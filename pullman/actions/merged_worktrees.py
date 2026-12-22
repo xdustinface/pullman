@@ -97,7 +97,7 @@ def for_reply(
     kind: str,
     *,
     starting: bool = False,
-    rebuild_closed: bool = False,
+    rebuild: bool = False,
     cid: str | None = None,
 ) -> Path | None:
     """Returns the worktree for a saved reply, or None for normal launch planning.
@@ -106,8 +106,8 @@ def for_reply(
     worktree is recoverable only once GitHub can identify the commit that landed.
     An open or closed PR gets its folder only while that still belongs to it. If the
     folder is gone, a reply is refused, but with `starting` it gets None, since a
-    start can begin a new conversation. `rebuild_closed` checks out a closed PR's
-    head commit there instead, so its conversation can resume. `cid` names an earlier
+    start can begin a new conversation. `rebuild` checks out that PR's head commit
+    there instead, so its conversation can resume. `cid` names an earlier
     conversation to bring back, and one the session never replaced gets None.
     """
     if cid:
@@ -131,10 +131,9 @@ def for_reply(
             pull = _read_pull(board, number, fresh=missing)
             state = pull.get("state")
             # A folder elsewhere cannot be rebuilt, so that start is planned normally.
-            closed = (
-                rebuild_closed and missing and state == "CLOSED" and _under_worktrees(home, path)
-            )
-            unmerged = state in ("OPEN", "CLOSED") and not closed
+            unmerged = state in ("OPEN", "CLOSED")
+            at_head = rebuild and missing and unmerged and _under_worktrees(home, path)
+            unmerged = unmerged and not at_head
             if unmerged and not exists:
                 if starting:
                     return None
@@ -161,9 +160,9 @@ def for_reply(
                     raise ActionError(f"{path} is no longer a worktree of this repo", 409)
                 _check_merged(board, number, path, tree, pull)
                 return path
-            oid = pull.get("head_sha") if closed else (pull.get("mergeCommit") or {}).get("oid")
-            if not (closed or state == "MERGED") or not re.fullmatch("[0-9a-f]{40}", oid or ""):
-                commit = "its head commit" if closed else "a merge commit"
+            oid = pull.get("head_sha") if at_head else (pull.get("mergeCommit") or {}).get("oid")
+            if not (at_head or state == "MERGED") or not re.fullmatch("[0-9a-f]{40}", oid or ""):
+                commit = "its head commit" if at_head else "a merge commit"
                 raise ActionError(
                     f"#{number}'s worktree is gone and the board could not verify {commit}",
                     409,

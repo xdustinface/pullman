@@ -1620,9 +1620,7 @@ in <code>{path}</code>.</p></main>
             if action is None:
                 continue
             try:
-                where = merged_worktrees.for_reply(
-                    board, number, kind, starting=True, rebuild_closed=True
-                )
+                where = merged_worktrees.for_reply(board, number, kind, starting=True, rebuild=True)
                 session_action(
                     board.cfg.repo_root,
                     {"pr": number, "action": action},

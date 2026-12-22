@@ -1493,24 +1493,25 @@ try:
 except actions.common.ActionError as exc:
     print('refused', exc)
 
-# A closed pull request resumes at its head commit, over an empty leftover folder too.
+# An unmerged pull request resumes at its head commit, over an empty leftover folder too.
 git(root, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'closed')
 head = git(root, 'rev-parse', 'HEAD')
 merged_github = Board.github
-Board.github = types.SimpleNamespace(lookup=lambda n: None, view=lambda n: {'state': 'CLOSED', 'headRefOid': head})
-folders = {kind: root / '.claude/worktrees' / ('closed-' + kind) for kind in ('main', 'converge')}
-folders['converge'].mkdir(parents=True)
-for kind, folder in folders.items():
-    path = actions.claude._conversation_path(folder, 'closed-' + kind)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({'type': 'user', 'cwd': str(folder)}) + chr(10))
-    workflow.set_claude_id('543', kind, 'closed-' + kind)
-workflow.remember_dismissed('543', 'a closed fix', ['main', 'converge'], 'fix/closed')
-opened.clear()
-server.BoardHandler._restore_pr(handler, {'pr': '543'})
-print('closed', opened == [('open', folders['main']), ('reopen-converge', folders['converge'])],
-    [git(f, 'rev-parse', 'HEAD') == head for f in folders.values()],
-    [actions.claude.saved_conversation('543', k, f).conversation for k, f in folders.items()])
+for number, state in (('544', 'OPEN'), ('543', 'CLOSED')):
+    Board.github = types.SimpleNamespace(lookup=lambda n: None, view=lambda n, state=state: {'state': state, 'headRefOid': head})
+    folders = {kind: root / '.claude/worktrees' / (state.lower() + '-' + kind) for kind in ('main', 'converge')}
+    folders['converge'].mkdir(parents=True)
+    for kind, folder in folders.items():
+        path = actions.claude._conversation_path(folder, state.lower() + '-' + kind)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({'type': 'user', 'cwd': str(folder)}) + chr(10))
+        workflow.set_claude_id(number, kind, state.lower() + '-' + kind)
+    workflow.remember_dismissed(number, 'a fix', ['main', 'converge'], 'fix/' + number)
+    opened.clear()
+    server.BoardHandler._restore_pr(handler, {'pr': number})
+    print(state.lower(), opened == [('open', folders['main']), ('reopen-converge', folders['converge'])],
+        [git(f, 'rev-parse', 'HEAD') == head for f in folders.values()],
+        [actions.claude.saved_conversation(number, k, f).conversation for k, f in folders.items()])
 
 # Commits made there keep the folder the pull request's own.
 git(folders['converge'], '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'more')
@@ -1589,6 +1590,7 @@ print('nothing', actions.merged_worktrees.for_reply(handler.server.board, '78', 
 expect "existing None True" "a lookup of a gone folder still answers nothing unless asked to name it"
 expect "restored True True True" "a merged pull request comes back with its merge commit in the original worktree"
 expect "told True True" "the board reports the reopened conversation, and the card leaves the removed list"
+expect "open True [True, True] ['open-main', 'open-converge']" "a pull request reopened before Restore resumes its conversations at its head commit too"
 expect "closed True [True, True] ['closed-main', 'closed-converge']" "a closed pull request whose worktree is gone resumes its conversations at its head commit"
 expect "continued True" "a rebuilt worktree with new commits still belongs to its closed pull request"
 expect "hidden True ['600']" "removing a merged card hides it and files it in the trash"
