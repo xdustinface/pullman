@@ -97,7 +97,7 @@ def add_parser(sub: argparse._SubParsersAction) -> None:
     )
 
 
-def run(args: argparse.Namespace, *, result: dict | None = None) -> int:
+def run(args: argparse.Namespace) -> int:
     root = Path(args.root) if args.root else None
     if root and not root.is_dir():
         _say(f"no such worktree: {root}")
@@ -105,12 +105,22 @@ def run(args: argparse.Namespace, *, result: dict | None = None) -> int:
     if not args.phase and not args.clear:
         _say("--phase is required unless --clear")
         return 2
-    branch = _branch(root) if root else None
+    branch = checked_out(root) if root else None
     told = _stamp_card(args, branch)
     if root is None or branch is None:
         if not told:
             _say("no --root, and this is no task session of a board, so nothing was recorded")
         return 0
+    return write_record(args, root, branch)
+
+
+def write_record(
+    args: argparse.Namespace, root: Path, branch: str, *, result: dict | None = None
+) -> int:
+    """Writes or clears the run record of `branch` in `root`, and returns the exit code.
+
+    `result` is the workflow's result when the caller holds it rather than a file.
+    """
     paths = prruns.record_paths(root, branch)
     if args.clear:
         try:
@@ -206,7 +216,7 @@ def _git(root: Path, *args: str) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
-def _branch(root: Path) -> str:
+def checked_out(root: Path) -> str:
     """The checked-out branch, or `detached-<short sha>` without one."""
     branch = _git(root, "rev-parse", "--abbrev-ref", "HEAD")
     if branch and branch != "HEAD":

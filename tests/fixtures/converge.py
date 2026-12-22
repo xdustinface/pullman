@@ -182,7 +182,10 @@ def integrated(provider):
     engine.live.return_value = []
     number = "45" if provider == agents.CODEX else "46"
     name = f"rocket-pr-{number}-converge"
+    foreign = {"PULLMAN_BOARD": "other", "PULLMAN_STATE_DIR": str(root / "state")}
     with (
+        # A board started from another board's session inherits these.
+        patch.dict(os.environ, foreign),
         patch("pullman.actions.claude._account_home", return_value=root),
         patch("pullman.codex_driver.daemon_installed", return_value=False),
     ):
@@ -219,6 +222,7 @@ def integrated(provider):
             assert parent.agent == provider
             assert not board.runs_background(name)
             assert prruns.load(str(cwd), "topic", None)["stop"] == "ready"
+            assert sessions.board() == "rocket"
             assert not list(log_path(name).parent.glob("role-*"))
         finally:
             board.end(name)

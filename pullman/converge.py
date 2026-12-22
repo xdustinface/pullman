@@ -295,7 +295,8 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             stop=result and result["stop"],
             result=None,
         )
-        if stamp.run(opts, result=result):
+        # `stamp.run` also stamps a task card, which adopts the board the environment names.
+        if stamp.write_record(opts, self.root, stamp.checked_out(self.root), result=result):
             self.notice("Could not write the run record.")
 
     def draw(self):
