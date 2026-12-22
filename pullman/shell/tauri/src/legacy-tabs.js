@@ -9,7 +9,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const back = returnToBoard, pop = popOut;
   returnToBoard = () => {
-    shell.invoke("select_repo").catch(() => {});
+    // A pinned window cancels only its own pick, never one made in another window.
+    if (!PINNED || OPENING_REPO) {
+      shell.invoke("select_repo", PINNED ? { cancel: OPENING_REPO.name } : undefined).catch(() => {});
+    }
     if (!STATE || !shownHash()) navigate("", []);
     back();
   };

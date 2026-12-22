@@ -4761,6 +4761,41 @@ else
     fail "scope before the scripts load: $OUT"
 fi
 
+# The current tab, clicked before, during and after a pick, on a page of each age.
+current_tab_calls() {
+    {
+        cat "$PKG/shell/tauri/src/legacy-tabs.js"
+        [ "$1" = current ] || echo 'repoPageReady = undefined; returnToBoard = () => cancelRepoSwitch();'
+        cat <<'JS'
+window.__pullmanPrepareRepo = true;
+const calls = [];
+window.__TAURI__ = { core: { invoke: async (cmd, args = {}) => {
+  calls.push(args.cancel ? `cancel ${args.cancel}` : args.name ? `pick ${args.name}` : "cancel any");
+  return 1;
+} } };
+document.listeners.DOMContentLoaded.forEach(fn => fn());
+HOST_BOARDS = [{ name: "slow", running: true }];
+(async () => {
+  returnToBoard();
+  const slow = openRepo("slow");
+  returnToBoard();
+  await slow;
+  returnToBoard();
+  console.log(calls.join(", "));
+})();
+JS
+    } | page_js - --search "b/rocket/$2" 2>&1
+}
+for age in current legacy; do
+    OUT=$(current_tab_calls "$age" '?window=pinned'; current_tab_calls "$age" '')
+    if [ "$OUT" = 'pick slow, cancel slow
+cancel any, pick slow, cancel any, cancel any' ]; then
+        pass "on a $age page the current tab cancels a pinned window's own pick, and any pick in the main window"
+    else
+        fail "current tab on a $age page: $OUT"
+    fi
+done
+
 section "the system bar: one host's repos, then the machine"
 SYSBAR_JS='
 setInterval = () => 0;

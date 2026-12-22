@@ -792,7 +792,10 @@ function clearNavigation(stop) {
 
 function cancelRepoSwitch(cancelMain = false) {
   const shell = shellWindows();
-  if (cancelMain && shell && window.__pullmanPrepareRepo) shell.invoke("select_repo").catch(() => {});
+  // A pinned window cancels only its own pick, never one made in another window.
+  if (cancelMain && shell && window.__pullmanPrepareRepo && (!PINNED || OPENING_REPO)) {
+    shell.invoke("select_repo", PINNED ? { cancel: OPENING_REPO.name } : undefined).catch(() => {});
+  }
   clearNavigation(true);
   OPENING_REPO = null;
   el("switching").hidden = true;
