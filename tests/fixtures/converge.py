@@ -284,6 +284,23 @@ def controls():
     host.worker = lambda listener: Worker(listener, {"prose": True})
     host.run(args, "invalid")
     assert host.flow.status == "failed" and not parent.sent
+    host.saved = {"conversation": "c", "run": "r"}
+    with patch("pullman.converge.write_json", side_effect=OSError("disk full")):
+        try:
+            host.run(args, "unsaved")
+        except OSError:
+            pass
+        else:
+            raise AssertionError("ran without saving its state")
+    assert "args" not in host.saved and "stop" not in host.saved
+    answers = [
+        {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
+        {"findings": []},
+        {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+    ]
+    host.worker = lambda listener: Worker(listener, answers.pop(0))
+    host.run({**args, "gate": "none"}, "saved")
+    assert host.saved["stop"] == "ready" and not answers
     host.saved = {"args": args, "stop": "needs-approval", "tree": "same"}
     with patch("pullman.converge.tree_hash", return_value="same"):
         refused(host, {}, "approval for more cycles")

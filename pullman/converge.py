@@ -330,8 +330,10 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
         self.scope, self.areas = None, None
         self.cache = self.saved.get("cache", [])
         if self.saved:
-            self.saved.update(args=args, stop="running")
-            write_json(self.path, self.saved)
+            # Written first, so a run that could not be saved never blocks the next attempt.
+            saved = {**self.saved, "args": args, "stop": "running"}
+            write_json(self.path, saved)
+            self.saved = saved
         self.current = []
         self.flow = WorkflowRun(
             uuid.uuid4().hex,
