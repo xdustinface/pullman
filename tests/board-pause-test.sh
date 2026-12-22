@@ -505,7 +505,15 @@ if len(sys.argv) == 1:
     status = root / "run-app"
     status.write_text("\n".join([str(app.pid),*[""]*7,"running","step"])+"\n")
     common._detach(app,run_status=status)
-    start_gate({"pr":8}, root, config.GateConfig(run="sleep 30"))
+    # The gate's command cleans up for a moment after SIGTERM.
+    command = """bash -c 'trap "sleep .5; touch cleaned; exit" TERM; touch ready; sleep 30 & wait'; touch after"""
+    start_gate({"pr":8}, root, config.GateConfig(run=command))
+    for _ in range(200):
+        if (root / "ready").exists():
+            break
+        time.sleep(.05)
+    else:
+        raise AssertionError("the gate's command never started")
     other = subprocess.Popen(["sleep","30"],start_new_session=True)
     os.execve(sys.executable, [sys.executable,__file__,str(app.pid),str(other.pid)], restart.environment("token"))
 restart.adopt()
@@ -521,6 +529,7 @@ try:
         time.sleep(.05)
     else:
         raise AssertionError("the builds still run")
+    assert (root / "cleaned").exists() and not (root / "after").exists()
     assert workflow._gate_state(gate) == "stopped"
     assert (root / "run-app").read_text().splitlines()[8] == "stopped"
     for pid in (app,gate["pid"]):

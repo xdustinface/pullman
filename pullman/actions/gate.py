@@ -44,7 +44,9 @@ def start_gate(
 
     # The exit file is the wrapper's last write, so its existence means the run
     # finished. Paths go in as arguments so a quote in a path never runs as shell.
-    script = 'cd "$1" && eval "$3"; echo $? > "$2"'
+    # Bash runs the trap only once the command has exited, so a stopped gate counts as
+    # running until its command has cleaned up.
+    script = 'trap "exit 143" TERM; cd "$1" && eval "$3"; echo $? > "$2"'
     try:
         with log.open("wb") as sink:
             proc = subprocess.Popen(  # noqa: S603 - values passed as arguments
