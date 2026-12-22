@@ -11,6 +11,7 @@ import argparse
 import contextlib
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -59,9 +60,15 @@ def _check(value, schema):
 
 
 def _git(root, *args):
-    return subprocess.check_output(  # noqa: S603
-        ["git", *args], cwd=root, text=True, timeout=30, stderr=subprocess.PIPE
-    ).rstrip("\n")
+    try:
+        out = subprocess.check_output(  # noqa: S603
+            ["git", *args], cwd=root, timeout=30, stderr=subprocess.PIPE
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        said = os.fsdecode(getattr(exc, "stderr", None) or b"").strip()
+        raise AgentError(f"git {args[0]} failed: {said or exc}") from exc
+    # A file name can hold any bytes, which decoding as text would refuse or change.
+    return os.fsdecode(out).rstrip("\n")
 
 
 def of(driver) -> Host | None:

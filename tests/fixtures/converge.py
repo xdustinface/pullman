@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from pullman import agents, converge, sessions, state
-from pullman.agent_driver import Emitter, EventLog, log_path
+from pullman.agent_driver import AgentError, Emitter, EventLog, log_path
 
 root = Path.home()
 state.adopt(root / "state")
@@ -219,11 +219,20 @@ for provider in (agents.CODEX, agents.ANTIGRAVITY):
     integrated(provider)
 
 
-def controls():
-    import threading
-    from unittest.mock import Mock, patch
+def refused(host, request, reason):
+    try:
+        host.arguments(request)
+    except AgentError as error:
+        assert reason in str(error), error
+    else:
+        raise AssertionError(f"accepted {request}")
 
-    from pullman.agent_driver import AgentError
+
+def controls():
+    import subprocess
+    import threading
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
 
     parent = Parent(agents.CODEX)
     entered = threading.Event()
@@ -255,24 +264,25 @@ def controls():
     assert host.flow.status == "failed" and not parent.sent
     host.saved = {"args": args, "stop": "needs-approval", "tree": "same"}
     with patch("pullman.converge.tree_hash", return_value="same"):
-        try:
-            host.arguments({})
-        except AgentError:
-            pass
-        else:
-            raise AssertionError("approved another cycle silently")
+        refused(host, {}, "approval for more cycles")
         assert host.arguments({"approvedCycles": 2})["approvedCycles"] == 2
         host.saved.update(stop="needs-input", questions=[{"title": "Keep this?"}])
         assert (
             host.arguments({"decisions": {"Keep this?": "yes"}})["escalations"]
             == host.saved["questions"]
         )
-    try:
-        host.arguments({"decisions": {"Keep this?": "yes"}})
-    except AgentError as error:
-        assert "tree changed" in str(error)
-    else:
-        raise AssertionError("reused a different tree")
+    refused(host, {"decisions": {"Keep this?": "yes"}}, "tree changed")
+
+    def fake_git(argv, **_kwargs):
+        if "nope" in argv[-1]:
+            raise subprocess.CalledProcessError(128, argv, stderr=b"fatal: bad revision\n")
+        return b"a\r.py\0b\xff.py\0"
+
+    cfg = SimpleNamespace(github=None, gate=None, converge=SimpleNamespace(push="ready"))
+    host = converge.Host(parent, root, "41", make, cfg)
+    with patch("pullman.converge.subprocess.check_output", side_effect=fake_git):
+        assert host.arguments({"base": "origin/main"})["branchFiles"] == ["a\r.py", "b\udcff.py"]
+        refused(host, {"base": "origin/nope"}, "git diff failed: fatal: bad revision")
 
 
 controls()
