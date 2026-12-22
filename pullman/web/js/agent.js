@@ -2060,11 +2060,11 @@ function agentFollowStatus(v, repeats) {
 /* What to call a background task: its title, its call's, or just its kind. */
 const agentTaskName = (task, call) => agentBareCommand(task.title || (call && call.title) || agentCap(task.kind || "task"));
 
-/* The step a background task is on, or the command it runs. */
+/* The step a background task is on, or the command it runs unless its name already is that command. */
 function agentTaskNow(task, call, m) {
   if (task.kind === "agent") return agentStepNow(call ? call.sub : [], m) || `<span class="t-faint">Starting</span>`;
   const command = agentBareCommand((call && call.title) || "");
-  return command ? `<code>${esc(command)}</code>` : "";
+  return command && command !== agentTaskName(task, call) ? `<code>${esc(command)}</code>` : "";
 }
 
 /* The line that counts what runs in the background and opens its list. Folded, it also names

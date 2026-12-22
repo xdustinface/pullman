@@ -1938,6 +1938,10 @@ const foldedAndOpen = task => {
 const inTree = foldedAndOpen({ item: "bd", kind: "command", title: "Run the page tests", started: 1010 });
 check("a background command is shown without the `cd` it starts with, folded and open",
   inTree.every(line => line.includes("Run the page tests") && line.includes("npm test") && !line.includes("cd /w")), inTree);
+for (const [item, command] of [["bc", "cargo test --workspace"], ["bd", "npm test"]]) {
+  const untitled = foldedAndOpen({ item, kind: "command", title: "", started: 1010 });
+  check(`an untitled command shows \`${command}\` once, folded and open`, untitled.every(line => line.split(command).length === 2 && !line.includes("cd /w")), untitled);
+}
 agentEvents([E("state", { state: "exited" })]);
 check("tasks end with the agent's process", el("agv-tasks").hidden, tasksBox());
 check("words for several kinds", agentTaskWords([{ kind: "agent" }, { kind: "agent" }, { kind: "command" }, { kind: "monitor" }]) === "2 agents, 1 command and 1 task",
