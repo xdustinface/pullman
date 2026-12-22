@@ -14,6 +14,7 @@ sessions.adopt("rocket")
 class Parent(Emitter):
     def __init__(self, agent):
         self.agent = agent
+        self.effort = "high" if agent == agents.CODEX else None
         self.session = "rocket-pr-41-converge"
         self.log = EventLog(log_path(self.session))
         self.listener = None
@@ -32,8 +33,9 @@ class Worker:
         self.closed = False
         self.asked = []
 
-    def open(self, cwd, conversation, model, mode):
+    def open(self, cwd, conversation, model, mode, effort):
         assert cwd == root and conversation is None and not mode
+        assert effort == ("high" if model == "codex:gpt-5" else None)
         assert model in (agents.NEON, "codex:gpt-5")
 
     def send(self, text):

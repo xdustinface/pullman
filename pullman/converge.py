@@ -100,6 +100,7 @@ class Host:
             agents.NEON if parent.agent == agents.ANTIGRAVITY else agents.CODEX
         )
         self.mode = getattr(parent, "mode", {})
+        self.effort = getattr(parent, "effort", None)
         self.lock = threading.RLock()
         self.cancel = threading.Event()
         self.interrupted = False
@@ -214,6 +215,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
             self.cancel.clear()
             self.model = getattr(self.parent, "model", None) or self.model
             self.mode = getattr(self.parent, "mode", {})
+            self.effort = getattr(self.parent, "effort", None)
             self.thread = threading.Thread(
                 target=self._start, args=(self.last, event["turn"]), daemon=True
             )
@@ -589,7 +591,7 @@ The board will send you the outcome. While it runs, leave the worktree to the wo
 
         worker = self.worker(heard)
         try:
-            worker.open(self.root, None, self.model, self.mode)
+            worker.open(self.root, None, self.model, self.mode, self.effort)
             if self.cancel.is_set():
                 raise AgentError("Stopped")
             worker.send(
