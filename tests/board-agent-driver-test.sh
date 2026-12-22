@@ -2155,6 +2155,50 @@ empty.close()
 if order != ["ready"]:
     raise SystemExit("a stream with no history does not open with the ready marker: " + repr(order))
 
+long = agent_driver.EventLog(agent_driver.log_path("rocket-pr-77"))
+def log(type_, **fields):
+    return long.append("rocket-pr-77", type_, {"turn": "t", **fields})["seq"]
+def ran(item, kind="command"):
+    log("tool.start", item=item, kind=kind, title="make")
+    pieces = [log("tool.output", item=item, text="x" * 1500) for _ in range(2)]
+    return pieces, log("tool.end", item=item, kind=kind, title="make", status="completed", output="\u00e9" + "x" * 3000)
+pieces, cut = ran("c1")
+_, told = ran("a1", "agent")
+def get(path, **headers):
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=10)
+    conn.request("GET", path, headers={"X-Board-Token": "tok", **headers})
+    return conn, conn.getresponse()
+def follow(**headers):
+    conn, res = get("/api/agent?session=rocket-pr-77", **headers)
+    got, ids = read_until(lambda e: False, res, stop_named=True)
+    return conn, res, {e["seq"]: e for e in got}, ids
+conn, res, got, ids = follow()
+if ids != [1, cut, cut + 1, told] or list(got) != ids:
+    raise SystemExit("the history left in " + repr(ids))
+if got[cut]["output"] != "\u00e9" + "x" * 1999 or got[cut]["cut"] != 3001:
+    raise SystemExit("a long output was sent as " + repr(got[cut])[:300])
+if len(got[told]["output"]) != 3001 or "cut" in got[told]:
+    raise SystemExit("a subagent answer was cut")
+pieces, end = ran("c2")
+whole, _ = read_until(lambda e: e["seq"] == end, res)
+if [e["seq"] for e in whole] != [pieces[0] - 1, *pieces, end] or len(whole[-1]["output"]) != 3001 or "cut" in whole[-1]:
+    raise SystemExit("live events were trimmed: " + repr([e["seq"] for e in whole]))
+conn.close()
+# A browser that lost the stream in the middle of a call resumes there.
+conn, _, got, ids = follow(**{"Last-Event-ID": str(pieces[0])})
+conn.close()
+if ids != [pieces[1], end]:
+    raise SystemExit("resumed with " + repr(ids))
+
+def output(seq):
+    conn, res = get("/api/agent/output?session=rocket-pr-77&seq=" + str(seq))
+    return res.status, json.loads(res.read())
+if output(cut) != (200, {"ok": True, "output": "\u00e9" + "x" * 3000}):
+    raise SystemExit("the whole output reads " + repr(output(cut))[:300])
+for seq, status in ((1, 404), (9999, 404), ("x", 400)):
+    if output(seq)[0] != status or not output(seq)[1].get("error"):
+        raise SystemExit("the output of " + str(seq) + " answered " + repr(output(seq)))
+
 def card(pr):
     return workflow_poll.poll(httpd)["workflow"].get(pr, {})
 
@@ -3533,6 +3577,12 @@ if read(events)[:2] != [("message", "Make it"), ("state", "working")] or read(ev
     raise SystemExit("with a log: " + repr(read(events)))
 if path.read_bytes() != before or [e["seq"] for e in events] != list(range(1, len(events) + 1)):
     raise SystemExit("the log was changed or the numbering broke")
+long = log.append("rocket-pr-62", "tool.end", {"turn": "p-1", "item": "c-1", "kind": "command", "status": "completed", "output": "x" * 3000})
+ended = next(e for e in saved_events("rocket-pr-62", cid, WORK) if e["type"] == "tool.end")
+if (len(ended["output"]), ended.get("cut")) != (2000, 3000):
+    raise SystemExit("a long logged output was read back as " + repr(ended)[:200])
+if agent_driver.trimmed_history([long], logged=long["seq"] - 1) != [long]:
+    raise SystemExit("an output the log cannot give whole was cut")
 print("ok")'
 
 probe "the last words of an exited agent wait for its stderr to be read to the end" '
@@ -3627,7 +3677,8 @@ if use_real codex "the fixtures cannot be checked against its schema"; then
 
     probe "Codex lists the shared pull request workflow as the checkout skill pr" '
 root = pathlib.Path(os.environ["BOARD"]).resolve()
-trust = f"projects.{json.dumps(str(root))}.trust_level=\"trusted\""
+# An inline table, since `-c` splits a dotted key at every dot, also one inside quotes.
+trust = f"projects={{{json.dumps(str(root))}={{trust_level=\"trusted\"}}}}"
 driver = CodexDriver("rocket-repo-skills", home=str(ACCOUNT), timeout=10)
 try:
     driver._spawn(["codex", "-c", trust, "app-server"], codex_driver.JsonLines, root)

@@ -16,9 +16,11 @@ EventSource = class {
 };
 EventSource.CLOSED = 2;
 const posts = [];
+const gets = [];
 let answer = { ok: true, status: 200, body: { ok: true, result: null } };
 fetch = async (url, opts) => {
-  posts.push([url, JSON.parse(opts.body)]);
+  if (url.startsWith("/api/agent/output")) gets.push(url);
+  else posts.push([url, JSON.parse(opts.body)]);
   const given = await answer;
   if (given instanceof Error) throw given;
   return { ok: given.ok, status: given.status, json: async () => given.body };
@@ -522,6 +524,51 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     [shown(), AGENT_VIEW.m.queued]);
   closeTerminal();
   AUTO_READY = true;
+
+  // --- a long output the history cut is fetched once its step is open -----------------
+  mountAgentSession("rocket-pr-8");
+  deliver(streams[streams.length - 1], E("turn.start", { turn: "t8" }),
+    E("tool.start", { turn: "t8", item: "big", kind: "command", title: "make test" }),
+    E("tool.end", { turn: "t8", item: "big", kind: "command", title: "make test", status: "completed", exit_code: 0, output: "the start", cut: 50000 }));
+  const cutSeq = SEQ;
+  await later(5);
+  const column = () => el("agv-col").innerHTML;
+  check("a cut output is not fetched while its step is closed", !gets.length && !column().includes("the start"), gets);
+  let reply;
+  answer = new Promise(done => { reply = done; });
+  agentAct("fold", { key: "big", open: "0" });
+  check("an opened step shows the output's start, says it is cut and fetches the rest once",
+    column().includes("the start") && column().includes("Showing the first 9 of 50,000 characters. Loading the rest…")
+    && JSON.stringify(gets) === JSON.stringify([`/api/agent/output?session=rocket-pr-8&seq=${cutSeq}`]), [gets, column()]);
+  reply({ ok: false, status: 404, body: { error: "the log is <gone>" } });
+  await later(5);
+  deliver(streams[streams.length - 1], E("usage", { turn: "t8", last: { total: 5 } }));
+  await later(5);
+  check("a failed fetch says so, keeps the start and is not repeated by itself", gets.length === 1 && column().includes("the start")
+    && column().includes("could not be loaded: the log is &lt;gone&gt;") && column().includes(`data-agact="output" data-seq="${cutSeq}"`), [gets, column()]);
+  answer = { ok: true, status: 200, body: { ok: true, output: "the start and all the rest" } };
+  agentAct("output", { seq: String(cutSeq) });
+  await later(5);
+  check("trying again shows the whole output", gets.length === 2 && column().includes("the start and all the rest")
+    && !column().includes("Showing the first"), [gets, column()]);
+  deliver(streams[streams.length - 1], E("usage", { turn: "t8", last: { total: 6 } }));
+  await later(5);
+  agentAct("fold", { key: "big", open: "1" });
+  agentAct("fold", { key: "big", open: "0" });
+  check("a fetched output stays whole when more arrives or its step opens again",
+    gets.length === 2 && column().includes("the start and all the rest"), [gets, column()]);
+  gets.length = 0;
+  const failed = n => E("tool.end", { turn: "t8", item: `f${n}`, kind: "command", title: "ls", status: "failed", exit_code: 1, output: "no", cut: 9000 });
+  answer = new Promise(done => { reply = done; });
+  deliver(streams[streams.length - 1], failed(1), failed(2));
+  await later(5);
+  agentAct("fold", { key: "t8:big", open: "0" });
+  check("steps that open together fetch their outputs one after the other", gets.length === 1, gets);
+  reply({ ok: true, status: 200, body: { ok: true, output: "no such file" } });
+  await later(5);
+  check("and all of them arrive", gets.length === 2 && column().split("no such file").length === 3, [gets, column()]);
+  answer = { ok: true, status: 200, body: { ok: true, result: null } };
+  closeTerminal();
 
   // --- a request in the history takes the caret back from the composer ---------------
   box.focus = () => { document.activeElement = box; };
