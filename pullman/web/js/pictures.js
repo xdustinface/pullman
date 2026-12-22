@@ -196,10 +196,7 @@ el("picview").addEventListener("click", ev => {
     revealPath(path);
   } else if (ev.target.matches(".picstage img")) {
     if (!PICTURE.dragged) zoomPicture({ x: ev.offsetX / ev.target.offsetWidth, y: ev.offsetY / ev.target.offsetHeight });
-  } else if (ev.target.closest(".picfile")) {
-    // The view a mention opens would lie under the viewer.
-    if (ev.target.closest("a[data-mention]")) closePicture();
-  } else if (!PICTURE.dragged && !ev.target.closest(".picdock, .pictools")) closePicture();
+  } else if (!PICTURE.dragged && !ev.target.closest(".picfile, .picdock, .pictools")) closePicture();
 });
 
 el("picview").addEventListener("pointerdown", ev => {

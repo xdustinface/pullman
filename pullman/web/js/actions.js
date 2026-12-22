@@ -238,7 +238,11 @@ async function pressPRButton(id) {
 }
 
 document.addEventListener("click", ev => {
-  if (openMention(ev) || otherRepoClick(ev) || boardLinkClick(ev)) return;
+  if (openMention(ev) || otherRepoClick(ev) || boardLinkClick(ev)) {
+    // What the link opened would lie under the file viewer.
+    if (el("picview").open) closePicture();
+    return;
+  }
   if (textClick(ev)) return;
   const deck = ev.target.closest("[data-deck]");
   if (deck) { showBoard(); showDeck(deck.dataset.deck); return; }

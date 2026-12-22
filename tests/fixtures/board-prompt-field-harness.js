@@ -589,7 +589,14 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   answer({ ok: true, status: 206, text: async () => "start" });
   await turn();
   check("a long text shows its start and says so", asks[1] === "bytes=0-999999" && parts[".picstage"].innerHTML.includes("start") && parts[".piccap"].innerHTML.includes("only the first 1.0 MB"), parts[".piccap"].innerHTML);
-  press("Escape");
+  const boardClick = document.listeners.click.find(fn => String(fn).includes("openMention"));
+  const link = { getAttribute: () => "http://127.0.0.1:1/#pr=12" };
+  const inFile = { closest: sel => (sel === "a[href]" ? link : sel.split(", ").includes(".picfile") ? sheet : null), matches: () => false };
+  openBoardLink = () => true;
+  pointer("click", inFile, 0);
+  const kept = box.open;
+  boardClick({ target: inFile, preventDefault() {} });
+  check("a link in a file closes the viewer once it opened something in the board", kept && !box.open, [kept, box.open]);
 
   process.exit(fails ? 1 : 0);
 })();
