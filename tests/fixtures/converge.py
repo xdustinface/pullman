@@ -694,22 +694,36 @@ def unsent_report():
     from unittest.mock import patch
 
     class Busy(Parent):
-        def state(self):
-            return "working"
+        now = "working"
 
-    answers = [
-        {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
-        {"findings": []},
-        {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
-    ]
-    parent = Busy(agents.CODEX)
-    host = converge.Host(
-        parent, root, "41", lambda listener: Worker(listener, answers.pop(0)), None
-    )
-    host.model = "codex:gpt-5"
-    host.stamp = lambda *_args, **_kwargs: None
-    host.attach("c5", fresh=True)
-    args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
+        def state(self):
+            return self.now
+
+    def live():
+        answers = [
+            {"trivial": True, "subtle": False, "paired": False, "why": "tiny"},
+            {"findings": []},
+            {"verdict": "READY", "summary": "fine", "whatThisDoes": "x", "whatToTest": "y"},
+        ]
+        parent = Busy(agents.CODEX)
+        host = converge.Host(
+            parent, root, "41", lambda listener: Worker(listener, answers.pop(0)), None
+        )
+        host.model = "codex:gpt-5"
+        host.stamp = lambda *_args, **_kwargs: None
+        host.attach("c5", fresh=True)
+        args = {"cwd": str(root), "base": "origin/main", "gate": "none", "cycleCap": 5}
+        host.thread = threading.Thread(target=host.run, args=(args, "t"))
+        host.thread.start()
+        since = time.monotonic()
+        while not converge.hosted(parent.session, "c5").get("report"):
+            assert time.monotonic() - since < 10, host.saved
+            time.sleep(0.02)
+        return parent, host
+
+    def moved(parent):
+        texts = [e["text"] for e in parent.log.read(before) if e["type"] == "notice"]
+        return texts.count(f"Converge: {converge.MOVED}")
 
     def attached():
         parent = Parent(agents.CODEX)
@@ -720,12 +734,7 @@ def unsent_report():
         return parent
 
     with patch("pullman.converge.tree_hash", return_value="same"):
-        host.thread = threading.Thread(target=host.run, args=(args, "t"))
-        host.thread.start()
-        since = time.monotonic()
-        while not converge.hosted(parent.session, "c5").get("report"):
-            assert time.monotonic() - since < 10, host.saved
-            time.sleep(0.02)
+        parent, host = live()
         host.stop(interrupted=True)
         host.thread.join(10)
         assert not host.thread.is_alive() and not parent.sent
@@ -735,12 +744,33 @@ def unsent_report():
         assert len(sent) == 1 and sent[0].startswith(converge.REPORTED), sent
         assert not attached().sent
     host.path.write_text(json.dumps(unsent))
+    before = parent.log.seq
     with patch("pullman.converge.tree_hash", return_value="moved"):
         for _ in range(2):
             parent = attached()
             assert not parent.sent
-    texts = [e["text"] for e in parent.log.read() if e["type"] == "notice"]
-    assert texts.count(f"Converge: {converge.MOVED}") == 1, texts
+    assert moved(parent) == 1
+
+    # The agent's own turn edits the worktree while the result waits for it to end.
+    def restarted():
+        host.path.write_text(json.dumps(unsent))
+        parent = Busy(agents.CODEX)
+        again = converge.Host(parent, root, "41", None, None)
+        again.attach("c5")
+        return parent, again
+
+    for waiting in (restarted, live):
+        before = parent.log.seq
+        with patch("pullman.converge.tree_hash", return_value="same") as tree:
+            parent, busy = waiting()
+            time.sleep(0.3)
+            assert busy.thread.is_alive() and not moved(parent)
+            tree.return_value = "moved"
+            parent.now = "idle"
+            busy.thread.join(10)
+        assert not busy.thread.is_alive() and not parent.sent
+        assert moved(parent) == 1
+        assert not converge.hosted(parent.session, "c5")["report"]
 
 
 unsent_report()
