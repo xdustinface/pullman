@@ -23,7 +23,7 @@ from pathlib import Path
 
 from . import agents, stamp
 from .agent_driver import BUSY_STATES, AgentError, Emitter, agents_dir, dispatch
-from .providers import run_bytes, write_json
+from .providers import UnreadableState, read_state, run_bytes, write_json
 from .providers.worktrees import tree_hash
 from .workflow_run import (
     CONVERGE_BUDGET,
@@ -105,8 +105,14 @@ def record_path(session) -> Path:
 
 
 def hosted(session, conversation) -> dict:
-    """Returns the saved record of the workflow bound to `conversation` in `session`, or {}."""
-    saved = read_json(record_path(session))
+    """Returns the saved record of the workflow bound to `conversation` in `session`, or {}.
+
+    Raises `AgentError` when the record cannot be read.
+    """
+    try:
+        saved = read_state(record_path(session), dict)
+    except UnreadableState as exc:
+        raise AgentError(str(exc)) from exc
     return saved if saved.get("conversation") == conversation else {}
 
 
@@ -134,7 +140,11 @@ class Host:
     def attach(self, conversation, fresh=False, seen=None):
         """Binds the host to `conversation`. `seen` is the last event logged before a reattach."""
         if not fresh:
-            self.saved = hosted(self.parent.session, conversation)
+            try:
+                self.saved = hosted(self.parent.session, conversation)
+            except AgentError as exc:
+                self.notice(str(exc))
+                return
             if not self.saved:
                 return
         else:

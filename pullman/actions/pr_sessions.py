@@ -384,7 +384,7 @@ def converge_launch(
 ) -> tuple[str | None, bool]:
     """Returns the model to launch on and whether the session must open in Agent view.
 
-    Refuses when the built-in loop cannot run on that model.
+    Refuses when the built-in loop cannot run on that model, or its saved record cannot be read.
     """
     portable = False
     if action == "converge":
@@ -403,9 +403,12 @@ def converge_launch(
     elif action == "reopen-converge":
         # A Codex Converge the board never hosted opens in the view Settings chose.
         cid = wanted_cid or workflow.claude_id(pr, "converge")
-        portable = agents.of_conversation(cid) == agents.ANTIGRAVITY or bool(
-            converge.hosted(sessions.session_name(pr, "converge"), cid)
-        )
+        try:
+            portable = agents.of_conversation(cid) == agents.ANTIGRAVITY or bool(
+                converge.hosted(sessions.session_name(pr, "converge"), cid)
+            )
+        except AgentError as exc:
+            raise ActionError(str(exc), 409) from exc
     return model, portable
 
 

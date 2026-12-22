@@ -630,6 +630,7 @@ def reopened():
 
     from pullman import drivers, workflow
     from pullman.actions import pr_sessions
+    from pullman.actions.common import ActionError
 
     name, cid = "rocket-pr-48-converge", "codex:" + "0" * 8 + "-0000-0000-0000-" + "0" * 12
     workflow.set_claude_id("48", "converge", cid)
@@ -645,6 +646,22 @@ def reopened():
         assert not in_driver()
         converge.record_path(name).write_text(json.dumps({"conversation": cid}))
         assert in_driver()
+
+        # A damaged record is reported, and only a fresh run replaces it.
+        converge.record_path(name).write_text("{")
+        try:
+            in_driver()
+        except ActionError as error:
+            assert error.status == 409 and "not valid JSON" in str(error), error
+        else:
+            raise AssertionError("reopened a Converge whose record is damaged")
+    parent = Parent(agents.CODEX)
+    parent.session = name
+    host = converge.Host(parent, root, "48", None, None)
+    host.attach(cid)
+    assert "not valid JSON" in parent.log.read()[-1]["text"] and not converge.of(parent)
+    host.attach(cid, fresh=True)
+    assert converge.of(parent) is host and converge.hosted(name, cid)
 
 
 reopened()
