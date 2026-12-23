@@ -159,7 +159,7 @@ function signInFold(flow, vendor, again, first = false) {
       `${again || first ? "" : button("use", "Use it now")}<span class="sp"></span>${button("cancel", "Done", "go")}`);
   }
   if (flow.step === "already_added") {
-    return fold(`<i class="dot warn"></i>${esc(flow.error)}`, way.key ? "Paste another key to add a second account."
+    return fold(`<i class="dot warn"></i>${esc(flow.error)}`, way.key ? (again ? "Paste another key." : "Paste another key to add a second account.")
       : `Your browser was signed in to that account. Try again and sign out of it on ${whose}'s page first, or copy the link into a private window.`, retry);
   }
   return fold(`<i class="dot bad"></i>${name} did not ${way.key ? "take the key" : "finish the sign-in"}`, esc(sentence(flow.error)), retry);

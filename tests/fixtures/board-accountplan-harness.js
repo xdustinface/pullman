@@ -166,7 +166,9 @@ html = kinds(onKey(stored))[1];
 check("a key on its way in shows no field, and no Cancel that could not stop it",
   has(html, "Codex is storing the key") && !html.includes("acct-code") && !html.includes('data-acct="cancel"'), true);
 html = kinds(onKey({ ...stored, step: "already_added", error: "sk-proj-***wxyz1 is already added" }))[1];
-check("a key added before asks for another one, not for another browser", has(html, "Paste another key") && !html.includes("private window"), true);
+check("a key added before asks for another one, not for another browser", has(html, "Paste another key to add a second account.") && !html.includes("private window"), true);
+html = kinds(onKey({ ...stored, account: "codex-0", step: "already_added", error: "sk-proj-***wxyz2 is already added" }), [], [byKey()])[1];
+check("and speaks of no second account when it was to replace one", has(html, "Paste another key.") && !html.includes("second account"), true);
 check("a key the provider refuses says so", has(kinds(onKey({ ...stored, step: "failed", error: "Codex refused it" }))[1], "Codex did not take the key", "Codex refused it."), true);
 const added = onKey({ ...stored, step: "done", email: "sk-proj-***wxyz1", signed: "codex-0" });
 html = kinds(added, [], [byKey()])[1];
