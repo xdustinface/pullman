@@ -589,6 +589,7 @@ fi
 if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import http.client, json, os, threading, time, urllib.request, urllib.error
 from unittest.mock import patch
+from urllib.parse import urlencode
 from pullman import config, server, state
 from pullman.snapshot import Board
 from pullman.agent_driver import EventLog, log_path
@@ -790,6 +791,16 @@ try:
         assert [s["name"] for s in call("sessions?pr=2")["sessions"]] == [name]
         assert "resumable" in call("review?pr=2")
         assert call("artifacts?pr=2") == {"files":[]}
+        listed = root.resolve() / "artifacts" / name / "notes.md"
+        listed.parent.mkdir(parents=True)
+        listed.write_bytes(b"listed")
+        assert [f["path"] for f in call("artifacts?pr=2")["files"]] == [str(listed)]
+        for shown, body in ((listed,b"listed"),(state.store_drop("a.txt",[b"upload"]),b"upload")):
+            kept = http.client.HTTPConnection("127.0.0.1",httpd.server_address[1],timeout=5)
+            kept.request("GET","/api/artifact?"+urlencode({"pr":2,"path":shown}),headers=token)
+            reply = kept.getresponse()
+            assert (reply.status,reply.read()) == (200,body), shown
+            kept.close()
         assert call("history")["events"] == []
         # A session and a card whose start finished after the last poll show over its answer.
         kept = {"attention":4.0,"choosing":{"at":4},"work_session":"running"}

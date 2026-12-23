@@ -580,6 +580,7 @@ PAUSE_READS = {
     "/api/saved",
     "/api/review",
     "/api/artifacts",
+    "/api/artifact",
     "/api/history",
     "/api/coordinator/log",
     "/api/drop",
