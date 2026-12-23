@@ -477,6 +477,12 @@ def job_model(kind: str) -> str | None:
     return chosen
 
 
+def converge_model(configured: str | None) -> str | None:
+    """Returns the model picked for Converge, else the `configured` one from `[converge] model`."""
+    # Not `job_model`, whose PR sessions fallback would win over `[converge] model`.
+    return preference("job_converge") or configured
+
+
 def set_personal(scope: str, changes: dict) -> None:
     """Patch one layer without replacing other windows' changes. Null means inherit."""
     if scope not in ("all", "repo") or not isinstance(changes, dict) or not changes:

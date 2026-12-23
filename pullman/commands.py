@@ -35,6 +35,7 @@ from . import (
     platforms,
     server,
     sessions,
+    settings,
     stamp,
     state,
     todos,
@@ -617,9 +618,12 @@ def context(args: argparse.Namespace) -> int:
         return 2
     gate = cfg.gate or config.GateConfig()
     bot = cfg.github.review_bot if cfg.github else None
+    state_dir = state_dir_of(cfg, args.state_dir)
+    # Not `state.adopt`, which would create the directory. This command only reads.
+    todos.STATE_DIR = state_dir
     report = {
         "name": cfg.name,
-        "state_dir": str(state_dir_of(cfg, args.state_dir)),
+        "state_dir": str(state_dir),
         "root": str(todos.main_checkout(cfg.repo_root)),
         "trunk": cfg.github.trunk if cfg.github else None,
         "trunk_patterns": list(cfg.github.trunk_patterns) if cfg.github else [],
@@ -637,7 +641,10 @@ def context(args: argparse.Namespace) -> int:
         }
         if bot
         else None,
-        "converge": {"model": cfg.converge.model, "push": cfg.converge.push},
+        "converge": {
+            "model": settings.converge_model(cfg.converge.model),
+            "push": cfg.converge.push,
+        },
         "sources": [str(path) for path in cfg.sources],
     }
     if args.json:

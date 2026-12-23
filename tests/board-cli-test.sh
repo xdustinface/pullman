@@ -464,6 +464,12 @@ assert got == {
 }, got
 ' "$CTX_ROOT" "$CTX_OVERLAY" "$T/ctx-state" && pass "--json takes --config and --state-dir" ||
     fail "context --json: $out"
+[ ! -e "$T/ctx-state" ] && pass "and creates no state directory" || fail "context created $T/ctx-state"
+mkdir "$T/ctx-state"
+printf '{"personal": {"job_main": "haiku", "job_converge": "codex:gpt-6"}}' >"$T/ctx-state/settings.json"
+out="$(cd "$CTX" && pullman context --state-dir "$T/ctx-state" 2>&1)"
+printf '%s\n' "$out" | contains -x "converge.model: codex:gpt-6" &&
+    pass "a Converge model picked in Settings wins over the config" || fail "context with a pick: $out"
 rm "$CTX_OVERLAY"
 
 printf 'name = "bare"\n' >"$CTX/.pullman.toml"
