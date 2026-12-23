@@ -977,6 +977,20 @@ def _json_output(argv: list[str], cwd: Path) -> object:
         return None
 
 
+def _session_dir(args: argparse.Namespace) -> Path | None:
+    """Returns the state directory of the board that started this session.
+
+    None outside a session, and when `--config` or `--state-dir` is given.
+    """
+    env_dir = os.environ.get(STATE_DIR_ENV)
+    return Path(env_dir) if env_dir and not args.config and not args.state_dir else None
+
+
+def _serves(record: dict, root: Path) -> bool:
+    """Whether a board's lock record names the main checkout of the repo at `root`."""
+    return record.get("root") == str(todos.main_checkout(root).resolve())
+
+
 def _session_board(
     args: argparse.Namespace, root: Path, gap: float = 0
 ) -> tuple[Path, dict] | None:
@@ -986,27 +1000,34 @@ def _session_board(
     holds that directory. A board that is restarting holds no lock for a moment, then one without
     a URL, so it gets up to `gap` seconds. Raises `OSError` when the lock cannot be read.
     """
-    env_dir = os.environ.get(STATE_DIR_ENV)
-    if not env_dir or args.config or args.state_dir:
+    state_dir = _session_dir(args)
+    if state_dir is None:
         return None
-    held = await_board(Path(env_dir), time.monotonic() + gap) if gap else None
-    held = held or state.holder(Path(env_dir))
-    if held is None or held.get("root") != str(todos.main_checkout(root).resolve()):
+    held = await_board(state_dir, time.monotonic() + gap) if gap else None
+    held = held or state.holder(state_dir)
+    if held is None or not _serves(held, root):
         return None
-    return Path(env_dir), held
+    return state_dir, held
 
 
 def _session_config(args: argparse.Namespace) -> str | None:
     """Returns the config file the board that started this session was given by path, or None.
 
-    The session cannot find that file from the repo alone.
+    The session cannot find that file from the repo alone, and may outlive its board, so the
+    board need not run. Raises `ConfigError` when the lock cannot be read, since the repo's own
+    config can have another gate.
     """
-    try:
-        found = _session_board(args, config.git_root(Path.cwd()))
-    except OSError:
+    state_dir = _session_dir(args)
+    if state_dir is None:
         return None
-    path = found[1].get("config") if found else None
-    return path if isinstance(path, str) else None
+    try:
+        record = state.last_record(state_dir)
+    except (OSError, ValueError) as exc:
+        raise config.ConfigError(f"the board lock could not be read: {exc}") from exc
+    path = record.get("config")
+    if not isinstance(path, str) or not _serves(record, config.git_root(Path.cwd())):
+        return None
+    return path
 
 
 def _board_url(args: argparse.Namespace, root: Path) -> str | int:

@@ -165,7 +165,7 @@ A running board holds an exclusive `flock` on `board.lock` in its state director
 | `repo` | string | The repo's `org/repo` on GitHub. Absent for a board without `[github]` |
 | `config` | string | The config file `--config` or `PULLMAN_CONFIG` named when the board started, as an absolute path. Absent for a board that found its config from the repo, and for one running an older Pullman |
 
-The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content. A board that restarts in place lets go of the lock for a moment, so ask again for a few seconds before you act on a missing board. `pullman locate --json` makes this check once and does not wait.
+The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content, which is the last board's. Only `pullman context` and `pullman merge-check` read `root` and `config` from it then. A board that restarts in place lets go of the lock for a moment, so ask again for a few seconds before you act on a missing board. `pullman locate --json` makes this check once and does not wait.
 
 The file is mode `0600` because the URL carries the token.
 
@@ -329,12 +329,12 @@ Prints what the config says about this repo, for a tool that needs the trunk or 
 }
 ```
 
-`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. The config is then the `config` in that board's [`board.lock`](#boardlock), when it has one. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. `converge.territories` is the list from `[converge] territories`, empty when unset. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
+`root` is the main checkout. `trunk` is null without `[github]`. `review_bot` is null without a `[github.review_bot]` table, and a reader then runs its own review. Otherwise it carries that table's keys plus `repo` from `[github]`, and `request` is null when the table sets none. `converge.model` is the Converge model picked in Settings, else the one from `[converge] model`, else the PR sessions model picked in Settings, else the default model in Settings, else `[claude] model`, and null when none is set. Inside a session, `state_dir` and the Settings picks come from the board `PULLMAN_STATE_DIR` names, when it is running for this repo and neither `--config` nor `--state-dir` is given. The config is the `config` in the [`board.lock`](#boardlock) of the directory `PULLMAN_STATE_DIR` names, when it has one and its `root` is this repo's main checkout. That also holds after the board stops, so a session that outlives its board reads the same config. `converge.push` is `each-fix` or `ready`, from `[converge] push`, and `each-fix` without the table. `converge.territories` is the list from `[converge] territories`, empty when unset. Without `--json` it prints one `key: value` line per field, with nested fields as `gate.run`.
 
 | Exit | Meaning |
 |------|---------|
 | `0` | Printed |
-| `2` | The config does not load |
+| `2` | The config does not load, or the `board.lock` in `PULLMAN_STATE_DIR` cannot be read |
 
 ### `pullman merge-check`
 
@@ -354,7 +354,7 @@ Run `pullman merge-check --repo OWNER/REPO --pr NUMBER --head FULL_SHA --json` f
 |------|---------|
 | `0` | Ready on this commit, with an empty `blockers` list |
 | `1` | Blocked or GitHub could not be read |
-| `2` | Invalid arguments or configuration, including a repository mismatch. Read stderr instead of parsing JSON. |
+| `2` | Invalid arguments or configuration, including a repository mismatch or a `board.lock` that cannot be read. Read stderr instead of parsing JSON. |
 
 A successful check grants no authority to merge. Recheck after a wait and pin the same SHA with `gh pr merge --match-head-commit`.
 

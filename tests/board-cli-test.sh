@@ -1058,11 +1058,12 @@ time.sleep(float(os.environ.get("SERVE_AFTER") or 0))
 httpd.server_activate()
 httpd.serve_forever()
 PY
-# Starts a fake board holding <state dir> for <root> (default $REQ), and sets BOARD_PORT to its port.
+# Starts a fake board holding <state dir> for <root> (default $REQ), and sets BOARD_PORT and BOARD_PID.
 fake_board() {
     rm -f "$1/port"
     PYTHONPATH="$BOARD" python3 "$T/fake-board.py" "$1" "${2:-$REQ}" "$REQ_LOG" "$T/req-reply" &
     local pid=$!
+    BOARD_PID="$pid"
     disown "$pid"
     on_exit "kill $pid 2>/dev/null"
     for _ in $(seq 100); do [ -s "$1/port" ] && break; sleep 0.1; done
@@ -1188,6 +1189,25 @@ printf '%s' "$out" | contains "does not match --repo" &&
 in_named "$T/no-such-dir" context
 [ $? = 2 ] && printf '%s' "$out" | contains "no board config found" &&
     pass "without that board there is no config to read" || fail "context without the board: $out"
+printf 'name = "req"\n[gate]\nrun = "just default"\n' >"$NAMED/.pullman.toml"
+kill "$BOARD_PID"
+for _ in $(seq 100); do kill -0 "$BOARD_PID" 2>/dev/null || break; sleep 0.1; done
+in_named "$T/named-state" context && printf '%s\n' "$out" | contains -x "gate.run: just named" &&
+    pass "a session that outlives its board keeps the board's config, not the repo's" ||
+    fail "context after the board stopped: $out"
+in_named "$T/no-such-dir" context && printf '%s\n' "$out" | contains -x "gate.run: just default" &&
+    pass "and a directory with no lock reads the repo's" || fail "context with a default config: $out"
+# A directory in the lock's place cannot be read, not even by root.
+mkdir -p "$T/unreadable-state/board.lock" "$T/empty-state"
+touch "$T/empty-state/board.lock"
+for dir in unreadable-state empty-state; do
+    for command in context "merge-check --repo acme/named --pr 7 --head $(printf 'a%.0s' {1..40})"; do
+        # shellcheck disable=SC2086 # the arguments are split on purpose
+        in_named "$T/$dir" $command
+        [ $? = 2 ] && printf '%s' "$out" | contains "the board lock could not be read" &&
+            pass "${command%% *} stops at the lock in $dir" || fail "$command with $dir: $out"
+    done
+done
 
 for s in req-pr-7-converge other-pr-7-converge; do
     ZMX_SESSION="$s" req
