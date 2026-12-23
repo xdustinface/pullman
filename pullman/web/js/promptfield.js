@@ -704,11 +704,18 @@ const awaitsFiles = (field, go) => !!field && !!field.holdFor && field.holdFor(n
    out, and writing the field takes the file out. */
 const unfinishedFiles = field => ["sending", "failed"].some(state => !!field?.files?.(state).length);
 
-/* Takes the text out of `field` and keeps the files that are not in it yet. */
-function clearFieldText(field) {
-  const waits = id => ["sending", "failed"].includes(CHIPS.get(id)?.state);
-  // The space keeps what is typed next apart from the file's path.
-  field.value = field.chips().map(node => node.dataset.chip).filter(waits).map(id => `${chipMark(id)} `).join("");
+/* The chip ids of those files. */
+const unfinishedChips = field => field.chips().map(node => node.dataset.chip)
+  .filter(id => ["sending", "failed"].includes(CHIPS.get(id)?.state));
+
+/* Writes `text` in `field`, followed by the files `ids` names, which can come from another field.
+   Any other file that is not in the text yet is dropped. */
+function writeFieldText(field, text, ids = unfinishedChips(field)) {
+  // The spaces keep the text before and after a file apart from its path.
+  const marks = ids.map(id => `${chipMark(id)} `).join("");
+  // Before the write, which stops the uploads of `field` that it does not find in the text.
+  for (const id of ids) CHIPS.get(id).field = field;
+  field.value = marks && /\S$/.test(text) ? `${text} ${marks}` : text + marks;
 }
 
 /* Runs `draw`, which draws `box` again, and keeps each prompt field in it that has a `data-keep`

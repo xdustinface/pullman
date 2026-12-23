@@ -231,7 +231,9 @@ class AskPane {
 
   get mounted() { return (this.quick ? QUICK_ASK : ASK_TAB) === this; }
 
-  show(key, questions) {
+  /* Shows question `key` with its draft. The box also takes the files `chips` names, which were
+     added to the box this question was sent from. */
+  show(key, questions, chips = []) {
     this.pause();
     this.key = key;
     this.session = key === askNew() ? "" : key;
@@ -246,7 +248,7 @@ class AskPane {
     this.host.querySelector(".askrecent").setAttribute("aria-expanded", "false");
     this.questions = questions;
     this.drawList(questions);
-    this.fillDraft();
+    this.fillDraft(chips);
     this.field.setAttribute("placeholder", this.session ? "Ask a follow-up…" : "Ask a question, paste a log or drop a file…");
     this.sendButton.textContent = this.session ? "Reply ↑" : "Ask ↑";
     this.field.setAttribute("aria-label", this.session ? "Follow up in this conversation" : "New question");
@@ -270,24 +272,27 @@ class AskPane {
     if (!this.session && !this.sending && this.select.value !== this.wantedModel()) this.pickModel(this.wantedModel());
   }
 
-  /* Writes `text` in the box. `held` is what the box last held, which a landing file adds to. */
-  write(text) { this.held = this.field.value = text; }
+  /* Writes `text` and the files `chips` names in the box. `held` is what the box last held, which
+     a landing file adds to. */
+  write(text, chips) {
+    writeFieldText(this.field, text, chips);
+    this.held = this.field.value;
+  }
 
   /* Empties the box when it still holds `text`, which was sent. A file not in the text yet stays. */
   clearSent(text) {
     if (this.field.value.trim() !== text) return;
     this.field.release();
-    clearFieldText(this.field);
-    this.held = this.field.value;
+    this.write("");
   }
 
-  /* Puts the question's draft and its model in the box. */
-  fillDraft() {
+  /* Puts the question's draft and its model in the box, with the files `chips` names. */
+  fillDraft(chips = []) {
     const saved = askDraft(this.key);
     ASK_SYNCED.set(repoKey(this.key), { text: saved?.text || "", model: saved?.model });
     this.pickModel(this.wantedModel());
     this.field.release();
-    this.write(saved?.text || "");
+    this.write(saved?.text || "", chips);
   }
 
   /* Picks model `id` in the list, which offers it even when the board no longer does. */
@@ -442,8 +447,10 @@ class AskPane {
         pane.pickModel(pane.wantedModel());
       }
       if (!this.mounted || this.key !== key) return;
-      if (this.quick && !this.session) this.show(session, questions);
-      else if (!this.session && opening === BOARD_OPEN) openWorkSession(session, questions);
+      // A file added while this was sent goes along to the new conversation.
+      const chips = unfinishedChips(this.field);
+      if (this.quick && !this.session) this.show(session, questions, chips);
+      else if (!this.session && opening === BOARD_OPEN) openWorkSession(session, questions, chips);
       else {
         this.clearSent(text);
         this.questions = questions;
@@ -489,11 +496,11 @@ function followChatDefault() {
   for (const pane of [ASK_TAB, QUICK_ASK]) pane?.followDefault();
 }
 
-function mountAskTab(session, questions) {
+function mountAskTab(session, questions, chips) {
   const host = el("ask-log");
   host.hidden = false;
   ASK_TAB = new AskPane(host, false);
-  ASK_TAB.show(session, questions);
+  ASK_TAB.show(session, questions, chips);
 }
 
 function closeAskTab() {

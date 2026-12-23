@@ -466,15 +466,15 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   uploads[0].answer(413, { error: "that file is too large" });
   await turn();
   drop(sentIn, file("late.log"));
-  clearFieldText(sentIn);
+  writeFieldText(sentIn, "");
   check("taking the text out keeps the failed file and the one on its way", states(sentIn) === "failed sending"
     && !uploads[1].aborted && !sentIn.value.trim(), [states(sentIn), sentIn.value]);
   uploads[1].answer(200, { path: LOG });
   await turn();
   check("which still lands, alone", states(sentIn) === "failed landed" && sentIn.value.trim() === LOG, [states(sentIn), sentIn.value]);
-  clearFieldText(sentIn);
+  writeFieldText(sentIn, "");
   sentIn.removeChip(sentIn.chips()[0]);
-  clearFieldText(sentIn);
+  writeFieldText(sentIn, "");
   check("and without such a file the field ends up empty", sentIn.value === "" && !sentIn.chips().length, [states(sentIn), sentIn.value]);
 
   // --- several at once, and a paste ---
@@ -588,6 +588,72 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   await chat.attach(namedDrop, false);
   check("a drag carrying only a file URL inserts its path as text",
     chat.value.trim() === "/Users/me/drive.log" && !chat.chips().length, chat.value);
+
+  // --- the files of a Chat box ---
+  {
+    const had = { STATE, PRVIEW };
+    STATE = makeFixture(false);
+    const asked = `${sessionNames().ask}-abababababab`;
+    const questions = [{ session: asked, title: "Why?", at: 1000, replies: 1, agent: "claude", model: "" }];
+    let taken = null;
+    askRequest = action => (action === "send" ? new Promise(done => { taken = () => done({ session: asked, questions }); })
+      : Promise.resolve({ questions }));
+    followAsk = enterView = () => {};
+    closeTerminal = closeAskTab;
+    const chatField = () => {
+      const field = newField();
+      field.toggleAttribute("data-upload-only", true);
+      field.addEventListener("input", ev => field.oninput(ev));
+      return field;
+    };
+    // Its markup brings a new prompt field each time, and takes the old one off the page.
+    const chatHost = id => {
+      const host = el(id);
+      let field = null;
+      host.querySelector = sel => (sel === "prompt-field" ? field ||= chatField() : el(id + sel));
+      host.close = () => {};
+      Object.defineProperty(host, "innerHTML", { configurable: true, get: () => "", set() { if (field) field.disconnectedCallback(); field = null; } });
+      return host;
+    };
+    const openTab = key => { chatHost("ask-log"); mountAskTab(key, questions); return ASK_TAB; };
+    const openPopup = key => { QUICK_ASK = new AskPane(chatHost("ask-popup"), true); QUICK_ASK.show(key, questions); return QUICK_ASK; };
+    const freshChat = () => {
+      closeAskTab();
+      QUICK_ASK = null;
+      ASK_DRAFTS.clear();
+      ASK_SYNCED.clear();
+      localStorage.removeItem(ASK_DRAFT_KEY);
+      uploads = [];
+    };
+    // Puts a file that does not arrive in `field`, then one still on its way.
+    const addFiles = async field => {
+      drop(field, file("lost.log"));
+      uploads[0].answer(413, { error: "that file is too large" });
+      await turn();
+      drop(field, file("late.log"));
+    };
+
+    for (const quick of [false, true]) {
+      freshChat();
+      const from = (quick ? openPopup : openTab)(askNew());
+      from.field.insert("Why?");
+      from.sendButton.disabled = false;
+      const sending = from.send();
+      await addFiles(from.field);
+      taken();
+      await sending;
+      await turn();
+      const pane = quick ? QUICK_ASK : ASK_TAB;
+      const kept = [pane.key === asked, states(pane.field), !uploads[1].aborted, pane.field.value.trim()].join();
+      uploads[1].answer(200, { path: LOG });
+      await turn();
+      check(`files added while a new question is sent from the ${quick ? "popup" : "tab"} go along to its conversation`,
+        kept === "true,failed sending,true," && states(pane.field) === "failed landed" && askDraft(asked).text.trim() === LOG,
+        [kept, states(pane.field), pane.field.value]);
+    }
+    freshChat();
+    ({ STATE, PRVIEW } = had);
+  }
 
   // --- the popup ---
   check("the popup shows a log's last lines with its errors marked",

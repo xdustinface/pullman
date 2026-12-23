@@ -482,7 +482,7 @@ async function openBoardSession(route, what, fresh, hash = "") {
   }
 }
 
-function openWorkSession(session, questions) {
+function openWorkSession(session, questions, chips) {
   el("compose").hidden = true;
   composeReset();
   enterView(`work=${session}`);
@@ -493,7 +493,7 @@ function openWorkSession(session, questions) {
   el("prview").hidden = false;
   if (isAskSession(session)) {
     closeTerminal();
-    mountAskTab(session, questions);
+    mountAskTab(session, questions, chips);
     return;
   }
   renderPRView();
