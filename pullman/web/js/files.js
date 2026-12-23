@@ -394,7 +394,8 @@ function diffText(lines) {
   const several = lines.length > 1, last = lines[lines.length - 1];
   // A selection of whole lines ends at the start of the next one.
   if (several && (last.to === 0 || (last.to === 1 && last.text.length > 1))) return diffText(lines.slice(0, -1));
-  const marked = lines.some(l => l.changed);
+  // A drag from the end of a changed line takes none of its code.
+  const marked = lines.some(l => l.changed && !(l.from > 1 && l.from === l.text.length));
   return lines.map(l => {
     // A drag from the first letter of the code starts behind the mark.
     const from = several && l.from === 1 ? 0 : l.from;

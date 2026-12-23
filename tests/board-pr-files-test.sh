@@ -960,6 +960,7 @@ tell("whole line", line("+one", 1));
 tell("ends before a mark", line("-one", 1), line("+two", 0, 0));
 tell("ends before code", line("-one", 1), line("+two", 0, 1));
 tell("empty line last", line("-one", 1), line("+"));
+tell("starts after a line", line("+one", 4), line(" two"), line(" three"));
 const part = (from, to) => ({ startContainer: from, startOffset: 0, endContainer: to, endOffset: 1,
   cloneRange() { return { ...this }; }, setEnd(node, offset) { this.endContainer = node; this.endOffset = offset; } });
 const [a, b, c, d] = ["a", "b", "c", "d"].map(name => ({ name, nodeType: 1 }));
@@ -986,6 +987,7 @@ whole line "one"
 ends before a mark "one"
 ends before code "one"
 empty line last "-one\n+"
+starts after a line "\ntwo\nthree"
 split selection a-d from a and a-d from d
 crlf {"text":"+one","changed":false,"from":0,"to":4}
 cells [" one","-two","+TWO","+"]
