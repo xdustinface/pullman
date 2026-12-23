@@ -69,18 +69,19 @@ function renderMoveNote() {
 
 /* Moves the sheet's card as `card`, its prompt and picks there, and starts it when `start` is set.
    The new card is made first and the old session ended before the new one starts, so a failure
-   never loses the task and two sessions never work on it. The sheet stays open until the other
-   board has the card. */
+   never loses the task and two sessions never work on it. The sheet stays open over the repo tabs
+   until the end, since opening another repo stops this script. */
 async function moveCard(card, start) {
   if (MOVE_RUNNING) return;
   const id = TODO_EDITING, repo = COMPOSE_REPO, there = repoLabel(repo);
   const item = ((STATE && STATE.todos) || []).find(t => t.id === id);
   if (!item) { toast("that card is not on the board any more", null, true); return; }
-  const buttons = [el("todo-save"), el("todo-start")];
+  const buttons = [el("todo-save"), el("todo-start")], pressed = buttons[start ? 1 : 0], label = pressed.innerHTML;
   const failed = (what, { res, body }) => toast(`${what}: ${body.error || `that did not work (${res.status})`}`, null, true);
-  let unanswered = "Not moved: this board did not answer";
+  let unanswered = "Not moved: this board did not answer", made = false;
   MOVE_RUNNING = true;
   buttons.forEach(b => { b.disabled = true; });
+  pressed.textContent = "Moving…";
   try {
     const res = await fetch(`${API}todo/handover?id=${encodeURIComponent(id)}`, { cache: "no-store" });
     const along = await res.json().catch(() => ({}));
@@ -97,10 +98,7 @@ async function moveCard(card, start) {
         + (undone && undone.res.ok ? "" : ". A copy of the card is still there"), null, true);
       return;
     }
-    if (TODO_MOVING && TODO_EDITING === id) {
-      el("todo-prompt").value = "";
-      await todoAction("close");
-    }
+    made = true;
     unanswered = `The task is in ${there} now, but this board did not answer, so its card may still be here too`;
     const removed = await postTodo({ action: "remove", id, end: true, moved_to: repo });
     if (!removed.res.ok) { failed(`The task is in ${there} now, but its card here stayed`, removed); return; }
@@ -114,6 +112,12 @@ async function moveCard(card, start) {
   } finally {
     MOVE_RUNNING = false;
     buttons.forEach(b => { b.disabled = false; });
+    pressed.innerHTML = label;
+    // Also when a later step failed, since a second press would make another card.
+    if (made && TODO_MOVING && TODO_EDITING === id) {
+      el("todo-prompt").value = "";
+      await todoAction("close");
+    }
     readBoards();
     ETAG = null;
     await poll();

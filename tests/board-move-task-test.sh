@@ -173,11 +173,13 @@ WORK_CARDS = {
   prd: { branch: "x", prs: [{ number: 1, state: "open" }], facts: {} },
 };
 const sent = [];
+sent.sheet = [];
 let fails = {}, answers = {};
 fetch = async (url, opts) => {
   const body = opts.body ? JSON.parse(opts.body) : null, what = body ? body.action : "handover";
   if (!/todo/.test(url)) return { ok: true, json: async () => ({}) };
   sent.push(`${what}@${url.replace(/api.*/, "")}`);
+  sent.sheet.push(`${el("compose").hidden ? "shut" : "open"}:${el("todo-start").textContent}`);
   if (body) sent.last = { ...sent.last, [what]: body };
   if (fails[what] === "gone") throw new Error("gone");
   if (fails[what]) return { ok: false, status: 409, json: async () => ({ error: fails[what] }) };
@@ -192,8 +194,9 @@ const tabs = () => el("compose-repos").hidden ? "hidden"
 const offered = id => { WORK_MENU = id; return /Move to repo…/.test(workMenuHTML()); };
 const said = () => el("toast-text").textContent;
 const note = () => el("compose-note").hidden ? "-" : el("compose-note").textContent;
+const sheet = () => `${sent.sheet.join(" ")} ${el("compose").hidden ? "shut" : "open"}`;
 const go = async (id, kind, failing = {}) => {
-  sent.length = 0; sent.last = {}; fails = failing;
+  sent.length = 0; sent.last = {}; sent.sheet = []; fails = failing;
   await todoAction("move", id);
   await todoAction(kind);
   fails = {};
@@ -239,6 +242,7 @@ const go = async (id, kind, failing = {}) => {
   console.log("saved", sent.join(" "), said(), el("compose").hidden);
   await go("run", "addstart");
   console.log("started", sent.join(" "), said());
+  console.log("sheet started", sheet());
   console.log("add", JSON.stringify(sent.last.add));
   console.log("remove", JSON.stringify(sent.last.remove), "start", sent.last.start.id);
   await go("run", "addstart", { add: "that board is paused" });
@@ -260,8 +264,12 @@ const go = async (id, kind, failing = {}) => {
   await todoAction("close");
   await go("run", "addstart", { remove: "restarting" });
   console.log("stayed", sent.join(" "), said());
+  console.log("sheet stayed", sheet());
+  await go("run", "addstart", { remove: "gone" });
+  console.log("sheet unanswered", sheet());
   await go("run", "addstart", { start: "no backend" });
   console.log("unstarted", sent.join(" "), said());
+  console.log("sheet unstarted", sheet());
 
   sent.length = 0;
   await todoAction("move", "run");
@@ -297,6 +305,10 @@ expect "bare true The new session starts without the earlier conversation, since
     "a Gemini card says its conversation does not come along, and one without a command gets none"
 expect "saved handover@/ add@/b/shop/ remove@/ Moved to shop true" "Save makes the card there, then removes the one here"
 expect "started handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop and started" "Start waits until the old session has ended"
+expect "sheet started open:Moving… open:Moving… open:Moving… open:Moving… shut" "the sheet stays up and says so until the new session was started"
+expect "sheet stayed open:Moving… open:Moving… open:Moving… shut" "and closes when the old card can't be removed"
+expect "sheet unanswered open:Moving… open:Moving… open:Moving… shut" "or this board does not answer"
+expect "sheet unstarted open:Moving… open:Moving… open:Moving… open:Moving… shut" "or the start is refused"
 expect 'add {"prompt":"build it\n\nNOTE","plain":false,"model":null,"effort":null,"category":null,"action":"add","title":"Build","name":"Mine","queue":["next"],"held":true}' \
     "the new card gets the prompt with the note, both titles and the queue"
 expect 'remove {"action":"remove","id":"run","end":true,"moved_to":"shop"} start n1' "the old card ends its session and says where it went"
