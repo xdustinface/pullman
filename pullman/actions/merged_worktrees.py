@@ -117,9 +117,10 @@ def for_reply(
     An open or closed PR gets its folder only while that still belongs to it. If the
     folder is gone, a reply is refused, but with `starting` it gets None, since a
     start can begin a new conversation. `rebuild` checks out that PR's head commit
-    there instead, so its conversation can resume. An existing folder outside this repo's
-    worktrees gets None, or with `rebuild` the folder itself. A missing one is never
-    recreated, so `rebuild` raises `PermanentRefusal` for it. `cid` names an earlier
+    there instead, so its conversation can resume. A fork's head is refused with
+    `PermanentRefusal`, since nobody here may have reviewed it. An existing folder outside
+    this repo's worktrees gets None, or with `rebuild` the folder itself. A missing one is
+    never recreated, so `rebuild` raises `PermanentRefusal` for it. `cid` names an earlier
     conversation to bring back, and one the session never replaced gets None.
     """
     if cid:
@@ -144,6 +145,12 @@ def for_reply(
             state = pull.get("state")
             unmerged = state in ("OPEN", "CLOSED")
             at_head = rebuild and missing and unmerged and _under_worktrees(home, path)
+            if at_head and pull.get("fork"):
+                raise PermanentRefusal(
+                    f"#{number}'s worktree is gone, and its code comes from a fork. "
+                    "Review the pull request before checking it out again",
+                    409,
+                )
             unmerged = unmerged and not at_head
             if unmerged and not exists and not rebuild:
                 if starting:

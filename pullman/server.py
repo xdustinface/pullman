@@ -657,6 +657,11 @@ PAUSE_READS = {
 PAUSE_WRITES = {"/api/pause", "/api/restart", "/api/term/resize", "/api/clipboard"}
 
 
+def _session_ended(name: str, engine: object, drivers) -> bool:
+    """Whether no agent runs in session `name`, in a driver or a terminal."""
+    return drivers.running(name) is None and (not engine.exists(name) or engine.exited(name))
+
+
 class BoardHandler(BaseHTTPRequestHandler):
     server_version = "pullman"
     # The page served at `/`.
@@ -1177,9 +1182,7 @@ in <code>{path}</code>.</p></main>
             name = sessions.session_name(number, kind)
             engine = backends.current()
             cid = str(payload.get("cid") or "") or None
-            ended = drivers.running(name) is None and (
-                not engine.exists(name) or engine.exited(name)
-            )
+            ended = _session_ended(name, engine, drivers)
             # A running session is only attached to, so it needs no worktree. An earlier
             # conversation replaces it.
             if cid or ended:
@@ -1594,7 +1597,7 @@ in <code>{path}</code>.</p></main>
         Each session resumes its conversation. A kind that fails to reopen is
         reported, not fatal. A listed merged card shows again even when no session reopens.
         An unlisted one, or an open or closed one, gets a new main session when no retry can
-        bring its conversations back.
+        bring its conversations back and no main session is running.
         """
         number = pr_number(payload.get("pr"))
         entry = next((e for e in workflow.recently_dismissed() if str(e.get("pr")) == number), None)
@@ -1646,6 +1649,11 @@ in <code>{path}</code>.</p></main>
             elif board.listed_merged(number):
                 show_card(f". Its sessions did not reopen: {'; '.join(refused)}")
                 return
+            elif permanent and not _session_ended(
+                sessions.session_name(number, "main"), backends.current(), self.server.drivers
+            ):
+                # A main session started since the removal already draws the card.
+                opened.append("main (already running)")
             elif permanent:
                 # No retry brings the old sessions back, and an unlisted card needs one to show.
                 session_action(

@@ -1450,6 +1450,7 @@ import pullman.actions.pr_sessions
 import pullman.sessions
 from pullman import actions, server, state, workflow
 state.adopt(pathlib.Path('$WORK/h5/state'))
+pullman.sessions.adopt('rocket')
 root = pathlib.Path('$WORK/h5').resolve()
 def git(where, *args):
     return subprocess.check_output(['git', '-C', str(where), *args], text=True).strip()
@@ -1524,8 +1525,11 @@ Board.github = merged_github
 
 # Removing a merged card with no sessions hides it, and putting it back only shows it again.
 class Engine:
+    running = ()
     def live(self): return []
     def kill(self, name): opened.append(('killed', name))
+    def exists(self, name): return name in self.running
+    def exited(self, name): return False
 server.backends.current = lambda: Engine()
 Board.listed_merged = lambda self, n: n == '600'
 opened.clear()
@@ -1608,9 +1612,30 @@ for number, state in (('605', 'CLOSED'), ('606', 'OPEN')):
             all(kind + ' (Cannot reopen' in told for kind in kinds), sibling.exists())
     print(state.lower(), 'start', actions.merged_worktrees.for_reply(handler.server.board, number, 'converge', starting=True))
 
+# A main session started since the removal keeps running.
+Engine.running = (pullman.sessions.session_name('605', 'main'),)
+workflow.remember_dismissed('605', 'opened again', ['converge'], '')
+opened.clear()
+server.BoardHandler._restore_pr(handler, {'pr': '605'})
+print('already running', opened, removed('605'), 'main (already running)' in replies[-1]['message'])
+Engine.running = ()
+
+# A fork's latest head may be unreviewed, so it is never checked out for an agent.
+for number, state in (('609', 'OPEN'), ('610', 'CLOSED')):
+    Board.github = types.SimpleNamespace(lookup=lambda n: None,
+        view=lambda n, state=state: {'state': state, 'headRefOid': head, 'isCrossRepository': True})
+    folder = root / '.claude/worktrees' / ('fork-' + number)
+    path = actions.claude._conversation_path(folder, 'fork-' + number)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'type': 'user', 'cwd': str(folder)}) + chr(10))
+    workflow.set_claude_id(number, 'main', 'fork-' + number)
+    workflow.remember_dismissed(number, 'from a fork', ['main'], '')
+    opened.clear()
+    server.BoardHandler._restore_pr(handler, {'pr': number})
+    print('fork', state.lower(), opened, removed(number), 'comes from a fork' in replies[-1]['message'], folder.exists())
+
 # A folder still on disk is resumed in when it lies outside the worktree directory. One inside
 # that holds something else is left alone. Only the launch itself is replaced here.
-pullman.sessions.adopt('rocket')
 actions.pr_sessions.opens_in_driver = lambda *a, **k: True
 actions.pr_sessions.picked_launch = lambda pr, spec, where, *a: where
 actions.pr_sessions._open_in_driver = lambda name, where, *a: opened.append((name, where))
@@ -1660,6 +1685,10 @@ for state in closed open; do
 		expect "$state sibling $kinds [('open', True)] [] True True False" "a $state pull request that ran outside the worktree directory comes back in a new conversation, and Restore says so ($kinds)"
 	done
 	expect "$state start None" "and opening a session of that $state pull request is planned normally"
+done
+expect "already running [] [] True" "a main session started since the removal is kept, not replaced"
+for state in open closed; do
+	expect "fork $state [('open', True)] [] True False" "the $state pull request of a fork gets a new main session, and its head is not checked out"
 done
 expect "outside True []" "a conversation whose folder outside the worktree directory still exists resumes there"
 expect "taken [('open', True)] [] True mine" "and one whose worktree folder holds something else gets a new main session"
