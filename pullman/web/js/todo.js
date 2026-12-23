@@ -549,12 +549,14 @@ function modelAgent(id, models = boardModels(), standard = boardSetting("model")
   return wanted === "antigravity:neon" ? "antigravity" : /^codex(:|$)/.test(wanted) ? "codex" : "claude";
 }
 
-/* The model the sheet's prompt would run on, or "" for Claude's own default. */
+/* The model a new task gets when its card picks none, or "" without a default. */
 function taskDefault() {
-  const prefs = composeSetting("personal");
-  return prefs?.repo?.job_work || prefs?.all?.job_work || composeSetting("model");
+  // Without the fallback `personalValues` would read the layers of the repo on screen.
+  const layers = composeSetting("personal") || { all: {}, repo: {} };
+  return personalValues("repo", layers).job_work || composeSetting("model");
 }
 
+/* The model the sheet's prompt would run on, or "" for Claude's own default. */
 const composeModel = () => (el("todo-model") || { value: "" }).value
   || defaultModel({ model: taskDefault(), config_model: composeSetting("config_model") });
 
