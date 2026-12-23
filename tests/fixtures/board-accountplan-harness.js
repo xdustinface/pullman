@@ -168,6 +168,9 @@ html = kinds(onKey({ ...stored, step: "already_added", error: "sk-proj-***wxyz1 
 check("a key added before asks for another one, not for another browser", has(html, "Paste another key") && !html.includes("private window"), true);
 check("a key the provider refuses says so", has(kinds(onKey({ ...stored, step: "failed", error: "Codex refused it" }))[1], "Codex did not take the key", "Codex refused it."), true);
 const added = onKey({ ...stored, step: "done", email: "sk-proj-***wxyz1", signed: "codex-0" });
+html = kinds(added, [], [byKey()])[1];
+check("a provider's first account is in use already", has(html, "is added", "New sessions start on it.") && !html.includes('data-acct="use"'), true);
+check("a second one is not", has(kinds(added, [], [byKey(), byKey({ id: "codex-1" })])[1], "until you switch to it", ">Use it now<"), true);
 html = kinds(onKey({ account: "codex-0" }), [], [byKey()])[1];
 check("a new key goes to the account it replaces", has(html, "Replace the key of sk-proj-***wxyz1", '>Replace key</button><span class="sp">'), true);
 check("and running sessions may need a new start", has(kinds({ ...added, account: "codex-0" }, [], [byKey()])[1], "has a new key", "may have to be started again"), true);

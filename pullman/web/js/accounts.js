@@ -118,8 +118,8 @@ function waysFold(q) {
 }
 
 /* Where the sign-in stands. `again` is the name of the account signed in to once more, empty
-   while one is added. */
-function signInFold(flow, vendor, again) {
+   while one is added. `first` says that its provider has no other account, so it is in use already. */
+function signInFold(flow, vendor, again, first = false) {
   const name = esc(vendor), way = flow.api ? apiWay(flow.provider) : {}, step = keyStep(flow);
   // Who has the page that does the signing in.
   const whose = way.biller || name;
@@ -154,8 +154,8 @@ function signInFold(flow, vendor, again) {
   if (flow.step === "done") {
     return fold(`<i class="dot ok"></i>${esc(flow.email || vendor)} ${!again ? "is added" : way.key ? "has a new key" : "is signed in again"}`,
       again ? (flow.api ? "New sessions use it. One that is running may have to be started again." : "Its limits are being checked.")
-        : "Sessions stay where they are until you switch to it.",
-      `${again ? "" : button("use", "Use it now")}<span class="sp"></span>${button("cancel", "Done", "go")}`);
+        : first ? "New sessions start on it." : "Sessions stay where they are until you switch to it.",
+      `${again || first ? "" : button("use", "Use it now")}<span class="sp"></span>${button("cancel", "Done", "go")}`);
   }
   if (flow.step === "already_added") {
     return fold(`<i class="dot warn"></i>${esc(flow.error)}`, way.key ? "Paste another key to add a second account."
@@ -205,7 +205,8 @@ function accountsPane() {
       + `<span class="sp"></span><button class="acct-refresh${data.checking ? " spin" : ""}" data-acct="refresh" title="${label}" aria-label="${label}">${REFRESH_SVG}</button>`
       + (google && q.views.length ? "" : `<button class="rbtn" data-acct="${q.ways.length ? "ways" : "add"}" data-provider="${esc(q.id)}" aria-label="Add ${esc(q.label)} account"`
       + `${q.ways.length ? ` aria-expanded="${asks}"` : ` title="Opens ${esc(q.label)}'s own sign-in in your browser"`}>Add account</button>`) + "</div>"
-      + (asks ? waysFold(q) : flow && flow.provider === q.id && !flow.account ? signInFold(flow, q.label, "") : "")
+      + (asks ? waysFold(q) : flow && flow.provider === q.id && !flow.account
+        ? signInFold(flow, q.label, "", q.views.every(v => v.id === flow.signed)) : "")
       + (q.views.length ? q.views.map(v => accountCard(v, keys, t, flow)).join("")
         : google ? '<div class="ax"><div class="who"><span class="st">Add account links the Google login shared by Antigravity on this machine. Choose your personal subscription when signing in. One Google account can be linked at a time.</span></div></div>'
         : `<div class="ax"><div class="who"><span class="st">No ${esc(q.label)} account yet. Add one to start`
