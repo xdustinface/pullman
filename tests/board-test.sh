@@ -6849,6 +6849,18 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   firstSnapshot();
   console.log("refused before the first snapshot", storedEarly, heldEarly, sheet(), "/", composeDraft()?.text);
   localStorage.setItem(COMPOSE_DRAFT_KEY, early);
+  hideToast();
+  await typeEarly("typed early");
+  firstSnapshot();
+  const keptTyped = `${box.value} / ${composeDraft().text} / ${el("toast").hidden ? "no offer" : el("toast-undo").textContent}`;
+  await press();
+  console.log("typed before the first snapshot", keptTyped, "/", sheet());
+  await todoAction("close");
+  asked = 0;
+  const exchange = { question: "Could it wait?", answer: "Yes." };
+  await AskPane.prototype.act.call({ quick: false }, "work", exchange);
+  console.log("from Chat", asked, [box.value, composeDraft().text].every(text => text === askWorkPrompt(exchange)), el("toast").hidden);
+  localStorage.setItem(COMPOSE_DRAFT_KEY, early);
   reload();
   await openCompose();
   const storeElsewhere = text => localStorage.setItem(COMPOSE_DRAFT_KEY,
@@ -7202,6 +7214,8 @@ expect_bar "card gone null - /pr - - a card, rewritten" "a card gone meanwhile g
 expect_bar "emptied - /pr - - |" "an emptied prompt leaves no draft"
 expect_bar "before the first snapshot - /pr - - early" "a sheet opened before the first snapshot gets its draft with it"
 expect_bar "refused before the first snapshot null true - /pr - - refused early / refused early" "a prompt refused before it is stored once the project is known, and holds the reload until then"
+expect_bar "typed before the first snapshot typed early / typed early / Open the prompt / - /pr - - early" "text typed before it stays, and the draft it replaces is offered back"
+expect_bar "from Chat 1 true true" "an answer turned into a task asks before it replaces the draft, and does not offer it again"
 expect_bar "early for another repo shop /pr - - early" "and a draft for another repo waits until that repo is read"
 expect_bar "typed while it was read - /pr - - typed meanwhile / Open the prompt" "text typed meanwhile stays, and the draft it replaces is offered back"
 expect_bar "offered back shop /pr - - early" "for the repo it was written for"

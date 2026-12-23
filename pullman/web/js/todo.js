@@ -623,6 +623,9 @@ function restoreCompose() {
     pickComposeRepo(null);
   }
   renderCompose();
+  // Text typed before the first snapshot is about to replace a draft that was never shown.
+  const other = !TODO_EDITING && !el("compose").hidden && box.value.trim() ? otherDraft() : null;
+  if (other) offerPrompt(other, "You had another unsent task prompt when you typed this one");
   keepComposeDraft();
 }
 
