@@ -7,6 +7,7 @@ operator was told the prompt is saved.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import re
 import threading
@@ -14,7 +15,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import todos
+from . import agents, todos
 from .providers import UnreadableState, read_state, write_json
 
 MAX_ITEMS = 50
@@ -32,6 +33,7 @@ BACKLOG_DIR: Path | None = None
 # Every change loads a backlog, edits it and saves it back, and the autosend timer changes it
 # from its own thread.
 _lock = threading.Lock()
+_sending: dict[str, str] = {}
 
 
 def _locked(change):
@@ -100,6 +102,9 @@ def _rows(raw: object, cap: int, sent: bool = False) -> list[dict]:
         }
         if sent:
             row["sent_at"] = entry.get("sent_at")
+            for key in ("turn", "message"):
+                if agents.receipt_id(entry.get(key)):
+                    row[key] = entry[key]
         rows.append(row)
         if len(rows) >= cap:
             break
@@ -138,6 +143,8 @@ def add(subject: str, prompt: str, at: int | None = None) -> dict:
 def edit(subject: str, item_id: str, prompt: str) -> dict | None:
     """Rewrite a queued prompt in place, keeping its position."""
     subject = clean_subject(subject)
+    if _sending.get(subject) == item_id:
+        raise BacklogError("that prompt is already on its way")
     text = prompt.strip()[: todos.MAX_PROMPT]
     if not text:
         raise BacklogError("the prompt is empty")
@@ -163,6 +170,8 @@ def set_held(subject: str, held: bool) -> None:
 def remove(subject: str, item_id: str) -> dict | None:
     """Drops a queued prompt. There is no trash, so the page confirms first or offers Undo."""
     subject = clean_subject(subject)
+    if _sending.get(subject) == item_id:
+        raise BacklogError("that prompt is already on its way")
     data = load(subject)
     gone = next((i for i in data["items"] if i["id"] == item_id), None)
     if gone is None:
@@ -192,8 +201,26 @@ def move(subject: str, item_id: str, delta: int) -> list[dict] | None:
     return items
 
 
+@contextlib.contextmanager
+def sending(subject: str):
+    """Reserve only the top row. Other rows and their order remain editable during I/O."""
+    subject = clean_subject(subject)
+    with _lock:
+        if subject in _sending:
+            raise BacklogError("a prompt is already on its way to that session")
+        items = load(subject)["items"]
+        if not items:
+            raise BacklogError("there is nothing queued to run")
+        _sending[subject] = items[0]["id"]
+    try:
+        yield items[0]
+    finally:
+        with _lock:
+            del _sending[subject]
+
+
 @_locked
-def mark_sent(subject: str, item_id: str) -> dict | None:
+def mark_sent(subject: str, item_id: str, receipt: dict | None = None) -> dict | None:
     """Moves the queued prompt `item_id` to the sent list, or returns None when it is gone.
 
     Taken by id rather than from the top, so a reorder during the send never retires a
@@ -206,7 +233,12 @@ def mark_sent(subject: str, item_id: str) -> dict | None:
     if item is None:
         return None
     data["items"].remove(item)
-    data["sent"].insert(0, {**item, "sent_at": time.time()})
+    sent = {**item, "sent_at": time.time()}
+    if isinstance(receipt, dict):
+        for key in ("turn", "message"):
+            if agents.receipt_id(receipt.get(key)):
+                sent[key] = receipt[key]
+    data["sent"].insert(0, sent)
     data["sent"] = data["sent"][:MAX_SENT]
     _save(subject, data)
     return item
@@ -223,7 +255,9 @@ def restore_sent(subject: str, item_id: str) -> dict | None:
     if len(data["items"]) >= MAX_ITEMS:
         raise BacklogError("the queue is full, so there is no room to put that back")
     data["sent"] = [i for i in data["sent"] if i["id"] != item_id]
-    data["items"].insert(0, {k: v for k, v in item.items() if k != "sent_at"})
+    data["items"].insert(
+        0, {k: v for k, v in item.items() if k not in ("sent_at", "turn", "message")}
+    )
     _save(subject, data)
     return item
 

@@ -23,6 +23,7 @@ from .agent_driver import (
     AgentError,
     LogTail,
     agents_dir,
+    deliver,
     dispatch,
     last_state,
     load_meta,
@@ -135,7 +136,10 @@ class Followed:
             if kind == "turn.start":
                 self.turn, self.end, self.error = event.get("turn"), "", ""
             elif kind == "turn.end" and event.get("turn") == self.turn:
-                self.end, self.error = event.get("status"), event.get("error") or ""
+                # A turn cut off by a lost connection can continue, like one its process left open.
+                lost = event.get("lost")
+                self.end = "interrupted" if lost else event.get("status")
+                self.error = "" if lost else event.get("error") or ""
             elif kind == "workflow":
                 self.workflow_items[event["run"]] = event.get("item")
                 (self.runs.add if event.get("status") == "running" else self.runs.discard)(
@@ -572,29 +576,27 @@ class Drivers:
             raise AgentError("that session has no agent running")
         if isinstance(driver, Starting):
             driver = driver.started()
-        # The page can send before it has read that a turn runs. A session can wait on a request
-        # between turns, when it takes no steer. Antigravity never takes one.
-        state = driver.state()
-        if driver.agent != agents.ANTIGRAVITY and state in BUSY_STATES:
+        if command["command"] in ("send", "steer"):
+            text = command.get("text")
+            if not isinstance(text, str) or not text:
+                raise AgentError(f"{command['command']} needs text")
             # Only for a message, so a failed lookup never blocks an answer or a stop.
-            if state != "working" and command["command"] in ("send", "steer"):
+            if driver.state() != "working":
                 self.adopt_turn(session)
-            # Codex can hold a turn before its start is logged, and `ClaudeDriver` holds no turn.
-            running = (
-                state == "working"
-                or getattr(driver, "turn", None) is not None
-                or self.runs_turn(session)
-            )
-            if command["command"] == "send" and not command.get("skill") and running:
-                command = {"command": "steer", "text": command.get("text")}
-            elif command["command"] == "steer" and not running:
-                command = {"command": "send", "text": command.get("text")}
+            # The page picks one from a state that may be old, so a turn can have begun or ended.
+            # It has no use for the receipt.
+            deliver(driver, text, command.get("skill") or None, self._in_turn(session, driver))
+            return None
         host = converge.of(driver)
         if host and (
             command["command"] == "stop_workflow"
             or (command["command"] == "approve" and str(command.get("request")).startswith("flow-"))
         ):
             return host.command(command)
+        if command["command"] == "stop_task" and "items" in command:
+            if not isinstance(driver, CodexDriver) or "item" in command:
+                raise AgentError("This request needs a Codex list of tool calls")
+            return driver.stop_tasks(command["items"])
         return dispatch(driver, command)
 
     def facts(self, now: float) -> dict[str, tuple[str, float]]:
@@ -618,6 +620,16 @@ class Drivers:
             found[session] = (state, quiet)
         return found
 
+    def _in_turn(self, session: str, driver: AgentDriver) -> bool:
+        """Whether `driver` runs a turn. It can also wait on a request between turns."""
+        state = driver.state()
+        # Codex can hold a turn before its start is logged, and `ClaudeDriver` holds no turn.
+        return state in BUSY_STATES and (
+            state == "working"
+            or getattr(driver, "turn", None) is not None
+            or self.runs_turn(session)
+        )
+
     def runs_turn(self, session: str) -> bool:
         """Whether the log of `session` holds a turn that has not ended."""
         with self._changed:
@@ -628,13 +640,18 @@ class Drivers:
         """The last turn and stop targets for running background work."""
         with self._changed:
             f = self._follow(session)
-            items = f.task_items | {f.workflow_items[key] for key in f.runs}
+            items = {f.workflow_items[key] for key in f.runs}
+            # `stop_commands` ends the commands of Codex, once its turn was interrupted.
+            if not isinstance(self._drivers.get(session), CodexDriver):
+                items |= f.task_items
             return f.turn, f.end, items
 
     def stop_task(self, session: str, item: str) -> None:
         """Stops the background task `item` of `session`, also a Converge the board hosts."""
         driver = self.get(session)
-        if host := converge.of(driver):
+        host = converge.of(driver)
+        # A session that hosts a Converge can have background commands of its own.
+        if host and host.flow and host.flow.item == item:
             host.command({"command": "stop_workflow", "item": item})
         elif driver:
             driver.stop_task(item)
@@ -664,6 +681,14 @@ class Drivers:
         """Stops the commands a Codex session left running. Returns whether any still runs."""
         driver = self.running(session)
         return isinstance(driver, CodexDriver) and driver.stop_commands(pending)
+
+    def poll_tasks(self) -> None:
+        """Asks providers without task notifications for changes, without waiting."""
+        with self._changed:
+            held = list(self._drivers.values())
+        for driver in held:
+            if isinstance(driver, CodexDriver) and driver.state() != "exited":
+                driver.poll_tasks()
 
     def runs_background(self, session: str) -> bool:
         """Whether a workflow, subagent or other background task still runs in `session`."""

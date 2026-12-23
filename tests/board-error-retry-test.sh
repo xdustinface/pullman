@@ -44,6 +44,10 @@ print("retried", read("retried.jsonl", asked + error(offline) + asked))
 log = line({"seq": 1, "type": "turn.start", "at": 4000.0}) + line(
     {"seq": 2, "type": "turn.end", "at": 5000.0, "status": "failed", "error": "Connection lost mid-response"})
 print("driver", read("driver.log", log, log=True))
+full = line({"seq": 2, "type": "usage", "at": 4500.0, "limits": {"five_hour": {"used_percentage": 100}}})
+gone = line({"seq": 1, "type": "turn.start", "at": 4000.0}) + full + line(
+    {"seq": 3, "type": "turn.end", "at": 5000.0, "status": "failed", "error": "Claude exited", "lost": True})
+print("lost", read("lost.log", gone, log=True))
 rollout = line({"type": "event_msg", "timestamp": iso(5000.0), "payload": {
     "type": "error", "message": "stream disconnected", "codex_error_info": "response_stream_disconnected"}})
 print("codex", read("codex.jsonl", rollout, agent=agents.CODEX))
@@ -57,6 +61,7 @@ expect "answered (None, None)" "an answer after the error clears it"
 expect "retried (None, None)" "and so does a prompt sent after it"
 expect "driver (TurnError(at=5000.0, text='Connection lost mid-response', limit=False), None)" \
 	"a driver session's failed turn is read from its event log"
+expect "lost (None, None)" "a turn cut off by a lost agent is neither an API error nor a usage limit"
 expect "codex (TurnError(at=5000.0, text='stream disconnected', limit=False), None)" \
 	"and a Codex error from its rollout"
 

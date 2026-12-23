@@ -260,10 +260,12 @@ with patch.object(pause.backends, "current") as engine:
         assert (leftover.report()["phase"],leftover.report()["detail"]) == (phase,detail)
     # A main turn that works while its subagent waits for an answer is interrupted, and its
     # commands are left alone until it ended.
-    child._set_state = Mock()
+    child._task_publication = threading.Lock()
+    child._channel, child._state, child._main_state = object(), "idle", "idle"
+    child._publish, child._deliver = Mock(), Mock()
     child._child_states = {"sub":"waiting_approval"}
     child._settle("working")
-    child._set_state.assert_called_once_with("waiting_approval")
+    child._publish.assert_called_once_with("state",state="waiting_approval")
     parent = Agent()
     parent.status = "waiting_approval"
     split = make("split",{"agent":parent})
@@ -283,7 +285,7 @@ with patch.object(pause.backends, "current") as engine:
     split.server.drivers.stop_commands.assert_called_once()
     # A subagent that still waits for an answer does not keep the main turn from continuing.
     main = Agent()
-    child._set_state.side_effect = lambda status: setattr(main,"status",status)
+    child._publish.side_effect = lambda kind, state: setattr(main,"status",state)
     child._settle("working")
     assert main.status == "waiting_approval"
     halted = make("halted",{"agent":main})
@@ -852,6 +854,13 @@ try:
     log.append(name,"tasks",{"tasks":[]})
     log.append(name,"workflow",{"status":"completed","run":"r","item":"w"})
     assert drivers.pause_facts(name) == ("a","interrupted",set())
+    # The commands of a Codex conversation are ended by `stop_commands`, not one by one.
+    from pullman.codex_driver import CodexDriver
+    log.append(name,"tasks",{"tasks":[{"item":"i"}]})
+    with patch.dict(drivers._drivers,{name:CodexDriver.__new__(CodexDriver)}):
+        assert drivers.pause_facts(name)[2] == set()
+    assert drivers.pause_facts(name)[2] == {"i"}
+    log.append(name,"tasks",{"tasks":[]})
     # A restart of the agent's process keeps the turn, even one that never logged its end.
     for turn in ("a","b"):
         for event in ("exited","starting","idle"):
@@ -863,6 +872,9 @@ try:
     assert drivers.turn_error(name) == "no credit"
     log.append(name,"turn.start",{"turn":"c"})
     assert drivers.turn_error(name) == ""
+    # A turn cut off by a lost connection can continue once the pause ends.
+    log.append(name,"turn.end",{"turn":"c","status":"failed","error":"gone","lost":True})
+    assert drivers.pause_facts(name)[:2] == ("c","interrupted") and not drivers.turn_error(name)
 finally:
     if build.poll() is None:
         build.terminate()

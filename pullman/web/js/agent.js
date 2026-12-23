@@ -1576,12 +1576,13 @@ function agentDrafts() {
 /* Keeps what the open view's composer holds as its session's draft, or drops the draft
    once the composer is empty. */
 function agentKeepDraft() {
-  const v = AGENT_VIEW;
-  if (!v) return;
+  if (AGENT_VIEW) agentSaveDraft(AGENT_VIEW.session, el("agv-in").value);
+}
+
+function agentSaveDraft(session, text) {
   const drafts = agentDrafts();
-  delete drafts[v.session];
-  const text = el("agv-in").value;
-  if (text.trim()) drafts[v.session] = text;
+  delete drafts[session];
+  if (text.trim()) drafts[session] = text;
   // The latest draft goes last, so the sessions dropped first are the longest untouched.
   const kept = Object.fromEntries(Object.entries(drafts).slice(-AGENT_DRAFT_MAX));
   try { localStorage.setItem(AGENT_DRAFT_KEY, JSON.stringify(kept)); } catch (e) {}
@@ -2106,11 +2107,23 @@ function agentTaskRow(task, v) {
   return `<div class="agtask">${checkGlyph("running")}${name}<span class="m">${facts}</span><span class="now">${now}</span>${stop}</div>`;
 }
 
+/* The tasks a Stop on `item` ends, where `*` is every one listed. */
+function agentStopItems(v, item) {
+  return v.m.tasks.map(task => task.item).filter(id => id != null && (item === "*" || id === item));
+}
+
+/* Whether the reader pressed Stop on `item` once, and it still ends the same tasks. */
+function agentStopArmed(v, item) {
+  const items = agentStopItems(v, item);
+  return v.taskStop === item && items.length === v.stopSelection.length && items.every(id => v.stopSelection.includes(id));
+}
+
 /* What runs in the background, above the message box: one line, and the list under it once opened. */
 function agentDrawTasks(v) {
   const box = el("agv-tasks");
   const tasks = v.m.tasks;
   if (!tasks.length) v.tasksOpen = false;
+  if (v.taskStop != null && !agentStopArmed(v, v.taskStop)) v.taskStop = null;
   box.hidden = !tasks.length;
   box.classList.toggle("open", v.tasksOpen);
   if (!v.tasksOpen) {
@@ -2119,10 +2132,13 @@ function agentDrawTasks(v) {
   }
   const stoppable = tasks.filter(task => task.item != null).length > 1 && agentHostTakes(v, "stop_task");
   const all = v.taskStop === "*";
+  const note = tasks.some(task => task.stale) ? "Showing the last known commands. Pullman will check again."
+    : v.spec.backgrounds ? `${v.spec.name} reports on each one when it is back. A message reaches ${v.spec.name} meanwhile.`
+    : `You can keep messaging ${v.spec.name} while these commands run.`;
   patchHTML(box, `<div class="agtaskh">${agentTasksLine(v)}`
     + `${stoppable ? `<button class="rbtn tiny${all ? " stop" : ""}" data-agact="task-stop" data-item="*">${all ? "Stop all of them" : "Stop all"}</button>` : ""}</div>`
     + `<div class="agtaskl">${tasks.map(task => agentTaskRow(task, v)).join("")}</div>`
-    + `<div class="agtaskf">${esc(v.spec.name)} reports on each one when it is back. A message reaches ${esc(v.spec.name)} meanwhile.</div>`);
+    + `<div class="agtaskf">${esc(note)}</div>`);
 }
 
 /* Shows the notice of a host on older code, and Background when the host can take it. */
@@ -2450,6 +2466,20 @@ async function agentCommand(command) {
   return false;
 }
 
+/* Sends the reader's message. The words of a refused one go back ahead of what was typed since. */
+async function agentDeliver(v, command) {
+  if (await agentCommand(command) !== false) return;
+  // The same session may have been closed and opened again meanwhile.
+  const here = !!AGENT_VIEW && AGENT_VIEW.session === v.session;
+  const typed = here ? el("agv-in").value : agentDrafts()[v.session] || "";
+  const text = typed.trim() ? `${command.text}\n\n${typed}` : command.text;
+  agentSaveDraft(v.session, text);
+  if (!here) return;
+  el("agv-in").value = text;
+  agentRenderSkills();
+  agentFitComposer();
+}
+
 /* Sends what the composer holds: a new turn when the agent is free, else steered into
    the running turn. Claude takes a steered message between two steps, so it waits in
    the composer until then. */
@@ -2458,17 +2488,14 @@ function agentSubmit(text) {
   text = String(text || "").trim();
   if (!v || !text) return;
   if (v.rest) { restStart(v, text); return; }
-  if (AGENT_BUSY.has(v.m.state)) {
+  // A message sent before the first one's turn starts joins that turn.
+  if (AGENT_BUSY.has(v.m.state) || v.sent) {
     if (v.agent !== "codex") v.queued.push(text);
-    agentCommand({ command: "steer", text });
+    agentDeliver(v, { command: "steer", text });
   } else {
-    // A later message sent before the first one's turn starts would take that turn, so the
-    // first one keeps standing in until its echo or turn end.
-    if (!v.sent) {
-      v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
-      v.m = agentFold(v.events, v.sent);
-    }
-    agentCommand({ command: "send", text });
+    v.sent = { text, at: Date.now() / 1000, after: v.m.turns.length };
+    v.m = agentFold(v.events, v.sent);
+    agentDeliver(v, { command: "send", text });
   }
   agentRender();
 }
@@ -2573,11 +2600,14 @@ function agentAct(act, data = {}) {
     if (row) row.scrollIntoView({ block: "center", behavior: "smooth" });
   } else if (act === "task-stop") {
     // The first press asks, since what the task has done so far is lost.
-    if (v.taskStop !== data.item) v.taskStop = data.item;
-    else {
+    if (!agentStopArmed(v, data.item)) {
+      v.taskStop = data.item;
+      v.stopSelection = agentStopItems(v, data.item);
+    } else {
       v.taskStop = null;
-      const items = data.item === "*" ? v.m.tasks.map(task => task.item).filter(item => item != null) : [data.item];
-      for (const item of items) agentCommand({ command: "stop_task", item });
+      const items = v.stopSelection;
+      if (v.agent === "codex" && items.length > 1) agentCommand({ command: "stop_task", items });
+      else for (const item of items) agentCommand({ command: "stop_task", item });
     }
     agentRender(true);
   } else if (act === "unqueue") {
@@ -2592,8 +2622,8 @@ function agentAct(act, data = {}) {
   } else if (act === "reveal") {
     revealPath(data.path);
   } else if (act === "send") {
-    // Antigravity takes no message while it works.
-    if (v.agent === "antigravity" && agentMayRun(v)) return;
+    // Antigravity takes no message while it works or starts a turn.
+    if (v.agent === "antigravity" && (agentMayRun(v) || v.sent)) return;
     const box = el("agv-in");
     if (box.holdFor(el("agv-send"), () => agentAct("send"))) return;
     agentSubmit(box.value);
@@ -2733,6 +2763,12 @@ function agentFieldKey(ev) {
     return;
   }
   if (ev.target.id !== "agv-in") return;
+  // Later takes the whole prompt even when Enter alone would complete a skill name.
+  if (upnextSubject() && shortcutIs("queue", ev)) {
+    ev.preventDefault();
+    if (!el("agv-in").held) agentAct("later");
+    return;
+  }
   const list = agentSkillMatches();
   if (list && list.length && !el("agv-skills").hidden) {
     const step = { ArrowDown: 1, ArrowUp: list.length - 1 }[ev.key];
@@ -2743,11 +2779,6 @@ function agentFieldKey(ev) {
       return;
     }
     if (ev.key === "Escape") { el("agv-skills").hidden = true; ev.stopPropagation(); return; }
-  }
-  if (upnextSubject() && shortcutIs("queue", ev)) {
-    ev.preventDefault();
-    if (!el("agv-in").held) agentAct("later");
-    return;
   }
   const plain = !ev.shiftKey && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !ev.isComposing;
   const step = { ArrowUp: -1, ArrowDown: 1 }[ev.key];

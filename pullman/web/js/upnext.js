@@ -50,13 +50,19 @@ async function upnextLoad() {
   } finally {
     UPNEXT_LOADING = false;
   }
-  if (UPNEXT_AGAIN) { UPNEXT_AGAIN = false; return upnextLoad(); }
   upnextRefresh();
+  if (UPNEXT_AGAIN) { UPNEXT_AGAIN = false; return upnextLoad(); }
 }
 
-/* Draws the stack again, when the agent view shows. */
+/* The transcript may already have drawn before the sent list arrived. */
 function upnextRefresh() {
-  if (upnextShown()) upnextDraw(AGENT_VIEW);
+  if (!upnextShown()) return;
+  const data = upnextData();
+  const sent = data ? JSON.stringify(data.sent.map(i => [i.id, i.sent_at, i.turn, i.message])) : "";
+  if (sent !== AGENT_VIEW.upSentSnapshot) {
+    AGENT_VIEW.upSentSnapshot = sent;
+    agentRender(true);
+  } else upnextDraw(AGENT_VIEW);
 }
 
 /* Reads the backlog again once a turn starts or ends, since the board sends a prompt then. */
@@ -70,14 +76,52 @@ function upnextLeft(data, v) {
   return Math.max(0, Math.ceil(data.sends_at - Date.now() / 1000));
 }
 
-/* Whether turn `t` began after `item` was sent and has its prompt. */
-function upnextFits(t, item) {
-  return t.at >= (item.sent_at || 0) - 5 && !!t.prompt && String(t.prompt.text || "").trim() === String(item.prompt || "").trim();
+/* Match Python str.strip(), which preserves a leading or trailing byte order mark. */
+function upnextStrip(text) {
+  const space = /[\p{White_Space}\x1c-\x1f]/u;
+  let start = 0, end = text.length;
+  while (start < end && space.test(text[start])) start++;
+  while (end > start && space.test(text[end - 1])) end--;
+  return text.slice(start, end);
 }
 
-/* The turn a sent prompt started: the first one after it was sent whose prompt it is. */
+/* Terminal sends and older records without an ID have only words and time. */
+function upnextFits(t, item) {
+  if (item.turn) return t.id === item.turn;
+  if (item.message) return t.prompt?.id === item.message;
+  if (!t.prompt || t.at < (item.sent_at || 0) - 5) return false;
+  const actual = upnextStrip(String(t.prompt.text || "")), queued = String(item.prompt || "");
+  if (actual === upnextStrip(queued)) return true;
+  // A driver can translate the leading skill sigil before echoing it (agents.skill_call).
+  return AGENT_VIEW.agent !== "antigravity" && /^[/$][\p{L}\p{N}][\p{L}\p{N}_:-]*(?=[\p{White_Space}\x1c-\x1f]|$)/u.test(queued)
+    && actual === upnextStrip(AGENT_VIEW.spec.sigil + queued.slice(1));
+}
+
+/* The turn each of the `sent` prompts started, by prompt. A prompt known only by its words and
+   time is left out unless exactly one turn can be its own. */
+function upnextPairs(m, sent) {
+  const pairs = new Map(), taken = new Set();
+  const pair = (item, t) => { pairs.set(item, t); taken.add(t); };
+  for (const item of sent) {
+    const t = (item.turn || item.message) && m.turns.find(t => upnextFits(t, item));
+    if (t) pair(item, t);
+  }
+  let open = sent.filter(item => !item.turn && !item.message)
+    .map(item => ({ item, fits: m.turns.filter(t => upnextFits(t, item)) }));
+  for (let before = -1; before !== pairs.size;) {
+    before = pairs.size;
+    open = open.map(o => ({ item: o.item, fits: o.fits.filter(t => !taken.has(t)) }));
+    const sure = open.filter(o => o.fits.length === 1);
+    for (const o of sure) if (sure.filter(x => x.fits[0] === o.fits[0]).length === 1) pair(o.item, o.fits[0]);
+    open = open.filter(o => !pairs.has(o.item));
+  }
+  return pairs;
+}
+
+/* The Sent link and transcript label must choose the same turn. */
 function upnextTurnOf(m, item) {
-  return m.turns.find(t => upnextFits(t, item)) || null;
+  const data = upnextData();
+  return upnextPairs(m, data && data.sent.includes(item) ? data.sent : [item]).get(item) || null;
 }
 
 /* Whether turn `t` was started by a prompt the backlog sent. */
@@ -355,6 +399,7 @@ function mountUpnext(v) {
   const box = el("agv-upnext");
   v.upOpen = false;
   v.upSent = false;
+  v.upSentSnapshot = "";
   v.upEdit = null;
   // Why the last read of the backlog failed, or "".
   v.upWhy = "";

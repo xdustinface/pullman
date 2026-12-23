@@ -13,6 +13,7 @@ import contextlib
 import difflib
 import fcntl
 import json
+import math
 import os
 import re
 import select
@@ -103,6 +104,10 @@ class AgentError(Exception):
     """A command the agent refused or could not carry out, worded for the page."""
 
 
+class WrongTurn(AgentError):
+    """A `send` refused because a turn runs, or a `steer` because none does. Nothing was sent."""
+
+
 @runtime_checkable
 class AgentDriver(Protocol):
     """Everything the board asks of an agent it drives through events rather than a screen."""
@@ -126,8 +131,8 @@ class AgentDriver(Protocol):
         agent's own.
         """
 
-    def send(self, text: str, skill: str | None = None) -> None:
-        """Starts a turn on `text`, called as `skill` when one is named."""
+    def send(self, text: str, skill: str | None = None) -> dict | None:
+        """Starts a turn and returns its turn or prompt id when available."""
 
     def steer(self, text: str) -> None:
         """Adds `text` to the running turn."""
@@ -183,6 +188,30 @@ class AgentDriver(Protocol):
         """Returns the logged events whose `seq` is above `after`."""
 
     def state(self) -> str: ...
+
+
+def deliver(
+    driver: AgentDriver, text: str, skill: str | None = None, steer: bool | None = None
+) -> dict | None:
+    """Sends `text`, or adds it to the turn that runs, and returns what `send` did.
+
+    `steer` says which to try first, or None to go by the driver's state. A turn can start or
+    end between the look at the state and the command, so a refusal for that reason tries the
+    other command.
+    """
+    if steer is None:
+        steer = driver.state() in BUSY_STATES
+    added = f"/{skill} {text}".rstrip() if skill else text
+    for last in (False, False, True):
+        try:
+            if steer:
+                return driver.steer(added)
+            return driver.send(text, skill) if skill else driver.send(text)
+        except WrongTurn:
+            if last:
+                raise
+            steer = not steer
+    return None
 
 
 def dispatch(driver: AgentDriver, command: dict) -> object:
@@ -684,11 +713,14 @@ class Emitter:
                 self.listener(event)
             return event
         event = self.log.append(self.session, kind, fields)
+        self._notify(event)
+        return event
+
+    def _notify(self, event: dict) -> None:
         if self.listener is not None:
             # A listener's failure is its own and must not stop the log.
             with contextlib.suppress(Exception):
                 self.listener(event)
-        return event
 
     def _set_state(self, state: str) -> None:
         if state != self._state:
@@ -757,25 +789,118 @@ class Replies:
             waiter[0].set()
 
 
+# History can contain long tool outputs. Bound a complete incoming message even
+# when a child never finishes a line or splits its reply across many frames.
+MESSAGE_LIMIT = 64 * 1024 * 1024
+
+
+# How long writing a message to an agent may take when its sender sets no deadline.
+WRITE_TIMEOUT = 15.0
+# How often a blocked write looks whether its input is being closed.
+CLOSE_CHECK = 0.1
+# How often a waiting read looks whether the agent has exited.
+EXIT_CHECK = 0.5
+
+
+class WriteCut(TimeoutError):
+    """A write timed out partway through a message, so the agent's input was closed."""
+
+
+def ready(fd: int, event: int, deadline: float | None) -> bool:
+    """Whether `fd` is ready for `event` by `deadline`. Unlike `select`, takes any descriptor."""
+    poll = select.poll()
+    poll.register(fd, event)
+    if deadline is None:
+        return bool(poll.poll())
+    return bool(poll.poll(max(0, math.ceil((deadline - time.monotonic()) * 1000))))
+
+
+class ChildInput:
+    """A child's stdin, written by one thread at a time and always within a deadline.
+
+    `close` ends a blocked write before it closes the stream. The descriptor number can then
+    never be reused while a writer still holds it.
+    """
+
+    def __init__(self, stream):
+        self._stream = stream
+        self._lock = threading.Lock()
+        self._closing = False
+        os.set_blocking(stream.fileno(), False)
+
+    @property
+    def closed(self) -> bool:
+        return self._closing or self._stream.closed
+
+    def write(self, data: bytes, deadline: float | None = None) -> None:
+        """Writes all of `data`. Raises `WriteCut` when only part of it went out in time."""
+        if deadline is None:
+            deadline = time.monotonic() + WRITE_TIMEOUT
+        if not self._lock.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise TimeoutError("agent writer busy")
+        try:
+            view = memoryview(data)
+            try:
+                while view:
+                    self._wait(deadline)
+                    with contextlib.suppress(BlockingIOError):
+                        view = view[os.write(self._stream.fileno(), view) :]
+            except OSError as exc:
+                if len(view) == len(data):
+                    raise
+                # No following request may be written into a partial frame.
+                self._closing = True
+                self._stream.close()
+                if isinstance(exc, TimeoutError):
+                    raise WriteCut(str(exc)) from exc
+                raise
+        finally:
+            self._lock.release()
+
+    def _wait(self, deadline: float) -> None:
+        while not self.closed:
+            now = time.monotonic()
+            if now >= deadline:
+                raise TimeoutError("agent write timed out")
+            if ready(self._stream.fileno(), select.POLLOUT, min(deadline, now + CLOSE_CHECK)):
+                return
+        raise BrokenPipeError("agent input closed")
+
+    def close(self) -> None:
+        self._closing = True
+        with self._lock:
+            self._stream.close()
+
+
 class Pipe:
-    """A child's stdin and stdout as bytes, with a deadline on reads and one writer at a time."""
+    """A child's stdin and stdout as bytes, with a deadline on reads and writes.
+
+    A read ends when the child exits, even while a process it started holds the output open.
+    """
 
     def __init__(self, proc: subprocess.Popen):
-        self._in = proc.stdin.fileno()
+        self._proc = proc
+        # Kept on the process, so whoever closes its stdin goes through `ChildInput.close`.
+        proc.stdin = self._stdin = ChildInput(proc.stdin)
         self._out = proc.stdout.fileno()
         self._buf = bytearray()
-        self._write_lock = threading.Lock()
 
-    def write(self, data: bytes) -> None:
-        view = memoryview(data)
-        with self._write_lock:
-            while view:
-                view = view[os.write(self._in, view) :]
+    def write(self, data: bytes, deadline: float | None = None) -> None:
+        self._stdin.write(data, deadline)
 
     def _fill(self, deadline: float | None) -> None:
-        if deadline is not None:
-            left = deadline - time.monotonic()
-            if left <= 0 or not select.select([self._out], [], [], left)[0]:
+        while True:
+            # Looked at before the output, which then holds everything the child wrote.
+            exited = self._proc.poll() is not None
+            now = time.monotonic()
+            until = now if exited else now + EXIT_CHECK
+            if deadline is not None:
+                until = min(until, deadline)
+            if ready(self._out, select.POLLIN, until):
+                break
+            if exited:
+                raise EOFError
+            if deadline is not None and time.monotonic() >= deadline:
                 raise TimeoutError
         chunk = os.read(self._out, 65536)
         if not chunk:
@@ -793,9 +918,11 @@ class Pipe:
         start = 0
         while (at := self._buf.find(sep, start)) < 0:
             if limit and len(self._buf) > limit:
-                raise ValueError("no end of header")
+                raise ValueError("message too large")
             start = max(0, len(self._buf) - len(sep) + 1)
             self._fill(deadline)
+        if limit and at > limit:
+            raise ValueError("message too large")
         data = bytes(self._buf[: at + len(sep)])
         del self._buf[: at + len(sep)]
         return data
@@ -804,19 +931,20 @@ class Pipe:
 class JsonLines:
     """Messages as one JSON document per line over a child's stdio."""
 
-    def __init__(self, pipe: Pipe):
+    def __init__(self, pipe: Pipe, limit: int = MESSAGE_LIMIT):
         self.pipe = pipe
+        self.limit = limit
 
     def handshake(self, deadline: float) -> None:
         pass
 
-    def send(self, text: str) -> None:
-        self.pipe.write(text.encode() + b"\n")
+    def send(self, text: str, deadline: float | None = None) -> None:
+        self.pipe.write(text.encode() + b"\n", deadline)
 
     def recv(self, deadline: float | None = None) -> str | None:
         """Returns the next line, or None once the child closed. Raises `TimeoutError`."""
         try:
-            return self.pipe.until(b"\n", deadline).decode()
+            return self.pipe.until(b"\n", deadline, self.limit).decode()
         except EOFError:
             return None
 
@@ -868,6 +996,11 @@ def last_words(proc: subprocess.Popen, lines: collections.deque, fallback: str) 
         causes = [re.sub(r"^\d+: ", "", line) for line in said[at + 1 :]]
         return ": ".join([said[at - 1].removeprefix("Error: "), *causes])
     return said[-1] if said else fallback
+
+
+def end_child_later(proc: subprocess.Popen) -> None:
+    """Ends `proc` on a thread of its own, for a caller that must not wait for the exit."""
+    threading.Thread(target=end_child, args=(proc,), daemon=True).start()
 
 
 def end_child(proc: subprocess.Popen, grace: float = 0.0) -> None:

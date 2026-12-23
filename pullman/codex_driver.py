@@ -32,6 +32,7 @@ from .agent_driver import (
     BUSY_STATES,
     DECISIONS,
     LIMIT_WINDOWS,
+    MESSAGE_LIMIT,
     AgentError,
     Emitter,
     EventLog,
@@ -39,11 +40,14 @@ from .agent_driver import (
     Listener,
     Pipe,
     Replies,
+    WriteCut,
+    WrongTurn,
     check_level,
     checked_session,
     counted_change,
     drain,
     end_child,
+    end_child_later,
     is_number,
     last_words,
     load_meta,
@@ -65,12 +69,21 @@ SESSION_ENV_PREFIXES = ("PULLMAN_", "CLAUDE", "ZMX_")
 # Fixed by RFC 6455 for the handshake's accept key.
 WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 HEADER_LIMIT = 16384
+FRAME_LIMIT = 65536
+TASK_LIMIT = 256
+# How many events wait in memory for a slow listener.
+PUBLICATION_LIMIT = 1000
+TASK_PAGE = 64
+TASK_TITLE = 512
 # How long the daemon keeps a conversation nobody listens to. It holds the conversation's only
 # writer lock until then, so nothing else can resume it. A restarting board is back within it.
 UNLOAD_DELAY = 5
 # How long a handover waits for the daemon to let go, and how often it asks.
 UNLOAD_TIMEOUT = 30.0
 UNLOAD_POLL = 0.25
+# How often the board lists the background commands, and how long it waits after a failed read.
+TASK_POLL_SECONDS = 3
+TASK_RETRY_SECONDS = 30
 # How far back a reattach reads the turns it missed.
 BACKFILL_PAGE = 20
 BACKFILL_PAGES = 5
@@ -105,7 +118,7 @@ AGENT_ENDS = ("completed", "interrupted")
 # The collab tools that message a subagent already started.
 AGENT_MESSAGES = ("sendInput", "sendMessage", "followupTask")
 TOOL_ENDS = {"completed": "completed", "failed": "failed", "declined": "declined"}
-WAITING = ("waiting_approval", "waiting_input")
+WAITING = ("waiting_input", "waiting_approval")
 # The `CollabAgentStatus` values of a subagent that has not stopped. Every other one in the
 # app-server schema means it has.
 AGENT_ALIVE = (None, "pendingInit", "running")
@@ -213,12 +226,15 @@ class _WebSocket:
         if headers.get("sec-websocket-accept") != ws_accept(key):
             raise AgentError("the proxy's WebSocket handshake did not match")
 
-    def send(self, text: str) -> None:
-        self.pipe.write(ws_frame(0x1, text.encode()))
+    def send(self, text: str, deadline: float | None = None) -> None:
+        self.pipe.write(ws_frame(0x1, text.encode()), deadline)
 
     def recv(self) -> str | None:
-        parts: list[bytes] = []
-        while True:
+        """Returns the next text message, or None once the daemon closed. Raises `ValueError`."""
+        message = bytearray()
+        # The frames of the message under way. Control frames can come between them.
+        frames = 0
+        while frames < FRAME_LIMIT:
             try:
                 first, second = self.pipe.exact(2)
             except EOFError:
@@ -228,11 +244,18 @@ class _WebSocket:
                 (size,) = struct.unpack(">H", self.pipe.exact(2))
             elif size == 127:
                 (size,) = struct.unpack(">Q", self.pipe.exact(8))
+            opcode = first & 0x0F
+            if opcode >= 8:
+                if opcode not in (8, 9, 10) or not first & 0x80 or size > 125:
+                    raise ValueError("Invalid Codex control frame")
+            elif opcode != (0x0 if frames else 0x1):
+                raise ValueError("Codex sent a frame out of order")
+            elif len(message) + size > MESSAGE_LIMIT:
+                raise ValueError("Codex message too large")
             key = self.pipe.exact(4) if second & 0x80 else b""
             payload = self.pipe.exact(size)
             if key:
                 payload = _masked(payload, key)
-            opcode = first & 0x0F
             if opcode == 0x8:
                 return None
             if opcode == 0x9:
@@ -240,19 +263,21 @@ class _WebSocket:
                 continue
             if opcode == 0xA:
                 continue
-            parts.append(payload)
+            frames += 1
+            message.extend(payload)
             if first & 0x80:
-                return b"".join(parts).decode()
+                return message.decode()
+        raise ValueError("Too many Codex frames in one message")
 
 
 def _state_of(status: dict | None) -> str:
     kind = (status or {}).get("type")
     if kind == "active":
         flags = status.get("activeFlags") or []
-        if "waitingOnApproval" in flags:
-            return "waiting_approval"
         if "waitingOnUserInput" in flags:
             return "waiting_input"
+        if "waitingOnApproval" in flags:
+            return "waiting_approval"
         return "working"
     return "error" if kind == "systemError" else "idle"
 
@@ -443,6 +468,15 @@ def _answer(method: str, params: dict, decision: str, answers: dict | None) -> d
     return {"decision": CODEX_DECISIONS[decision]}
 
 
+def check_model(model: str | None) -> None:
+    """Raises `AgentError` unless `model` is `codex` or `codex:<model>`, or None for the default."""
+    if model and (
+        agents.of_model(model) != agents.CODEX
+        or (model != agents.CODEX and agents.codex_model(model) is None)
+    ):
+        raise AgentError(f"{model!r} is not a Codex model")
+
+
 def check_mode(mode: dict) -> dict:
     """Returns `mode` without unset values, raising `AgentError` for a setting Codex lacks."""
     unknown = set(mode) - {"approval_policy", "sandbox"}
@@ -454,6 +488,14 @@ def check_mode(mode: dict) -> dict:
     if sandbox is not None and sandbox not in SANDBOXES:
         raise AgentError(f"unknown sandbox {sandbox!r}")
     return {key: value for key, value in mode.items() if value is not None}
+
+
+class _Refused(AgentError):
+    """Codex answered a request with an error."""
+
+
+class _MethodMissing(_Refused):
+    """The server does not implement this RPC."""
 
 
 class CodexDriver(Emitter):
@@ -542,6 +584,23 @@ class CodexDriver(Emitter):
         # Held until a start is logged, so the reader thread cannot log that turn's end before it.
         self._begin_lock = threading.RLock()
         self._meta_lock = threading.Lock()
+        # Codex only reports background terminals on request. Check once at open and after
+        # each turn, then only while a turn or a previously listed command is running.
+        self._tasks_lock = threading.Lock()
+        self._stop_lock = threading.Lock()
+        self._sending = threading.Lock()
+        # The reader can log an exit while a list request waits for it. Never hold
+        # the publication lock over that request.
+        self._task_publication = threading.Lock()
+        self._tasks_supported = True
+        self._known_tasks: collections.OrderedDict[str, None] = collections.OrderedDict()
+        self._publications: collections.deque[dict] = collections.deque()
+        self._delivering = False
+        # The last event queued before the listener fell behind. Later ones are read from the log.
+        self._unread: int | None = None
+        self._tasks: list[dict] = []
+        self._tasks_due = True
+        self._next_task_poll = 0.0
 
     @classmethod
     def reattach(cls, session: str, **kwargs) -> CodexDriver:
@@ -585,17 +644,42 @@ class CodexDriver(Emitter):
         thread_id = (conversation or "").removeprefix(agents.CODEX_PREFIX)
         if conversation and not agents.CODEX_ID_RE.fullmatch(thread_id):
             raise AgentError(f"not a Codex conversation id: {conversation!r}")
+        if self.thread is not None and self._channel is not None:
+            raise AgentError("A Codex conversation is already open")
+        if not Path(cwd).is_dir():
+            raise AgentError(f"{cwd} is not a directory")
+        check_model(model)
+        if effort:
+            check_level(effort)
+        if mode is not None:
+            mode = check_mode(mode)
+        kept = self.model, self.effort, self.mode, self._picked, self._effort_picked
+        try:
+            return self._open(cwd, thread_id if conversation else None, model, mode, effort)
+        except AgentError:
+            self.model, self.effort, self.mode, self._picked, self._effort_picked = kept
+            raise
+
+    def _open(
+        self,
+        cwd: Path,
+        conversation: str | None,
+        model: str | None,
+        mode: dict | None,
+        effort: str | None,
+    ) -> str:
+        """Opens the thread `conversation`, or a new one, with settings `open` has checked."""
         # Read before anything here writes the meta again.
-        held = self._held(agents.CODEX_PREFIX + thread_id) if conversation else {}
+        held = self._held(agents.CODEX_PREFIX + conversation) if conversation else {}
         if model is not None:
-            self.set_model(model)
+            self.model = model or None
         if effort:
             # A thread's own level must not stop it from opening once its model left the catalog.
-            check_level(effort)
             self.effort = effort
         if mode is not None:
-            self.set_mode(mode)
+            self.mode = mode
         self._connect(Path(cwd))
+        self._main_state = "starting"
         if effort == "":
             try:
                 self.effort = self._own_effort(cwd)
@@ -614,11 +698,19 @@ class CodexDriver(Emitter):
         # the first live item of the turn or by `adopt_turn`.
         self.turn = None
         self._running = self._recorded(held)
+        self._tasks = []
+        self._known_tasks.clear()
+        self._tasks_supported = True
+        self._next_task_poll = 0.0
+        self._tasks_due = True
         self._left_open = self._open_steps() if conversation else {}
         self._started, self._ended = self._known_turns() if conversation else (set(), set())
         self._begun = None
         if conversation:
-            self._end_left_requests()
+            self._restore_pending()
+        elif self.log.seq:
+            # A new conversation inherits no commands, even after an unclean exit.
+            self._emit("tasks", tasks=[], reset=True)
         params = {"cwd": str(cwd), **self._settings(thread=True)}
         if self.folder:
             # Codex keeps these roots across mode changes, and a read-only sandbox ignores them.
@@ -629,8 +721,8 @@ class CodexDriver(Emitter):
         self.cwd = Path(cwd)
         try:
             if conversation:
-                self.thread = thread_id
-                params.update(threadId=thread_id, excludeTurns=True)
+                self.thread = conversation
+                params.update(threadId=conversation, excludeTurns=True)
                 result = self._request("thread/resume", params)
             else:
                 if self.instructions:
@@ -640,8 +732,8 @@ class CodexDriver(Emitter):
             opened = thread.get("id")
             if not isinstance(opened, str) or not agents.CODEX_ID_RE.fullmatch(opened):
                 raise AgentError(f"Codex opened a thread without a valid id: {opened!r}")
-            if conversation and opened != thread_id:
-                raise AgentError(f"Codex resumed thread {opened} instead of {thread_id}")
+            if conversation and opened != conversation:
+                raise AgentError(f"Codex resumed thread {opened} instead of {conversation}")
         except AgentError:
             self.thread, self.cwd = previous
             raise
@@ -658,7 +750,18 @@ class CodexDriver(Emitter):
             self._ask_skills()
         return agents.CODEX_PREFIX + self.thread
 
-    def send(self, text: str, skill: str | None = None) -> None:
+    def send(self, text: str, skill: str | None = None) -> dict:
+        """Starts a turn. Refused while one runs or starts, since Codex would add to that one."""
+        if not self._sending.acquire(blocking=False):
+            raise WrongTurn("Codex is already starting a turn")
+        try:
+            if self.turn:
+                raise WrongTurn("Codex is already working on a turn")
+            return self._start_turn(text, skill)
+        finally:
+            self._sending.release()
+
+    def _start_turn(self, text: str, skill: str | None) -> dict:
         if skill:
             text = f"/{skill} {text}".rstrip()
         model, effort = self.model, self.effort
@@ -667,28 +770,45 @@ class CodexDriver(Emitter):
             "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
             **self._settings(thread=False),
         }
-        turn = (self._request("turn/start", params).get("turn") or {}).get("id")
-        if turn:
-            self.turn = turn
+
+        # Adopt on the reader before a fast completion can clear the turn.
+        def adopt(reply: dict) -> None:
+            result = reply.get("result")
+            turn = result.get("turn") if isinstance(result, dict) else None
+            if isinstance(turn, dict) and agents.receipt_id(turn.get("id")):
+                self.turn = turn["id"]
+
+        turn = self._request("turn/start", params, on_result=adopt).get("turn")
         with self._meta_lock:
             if self._picked or self._effort_picked:
                 # One picked while the turn started still waits for the next turn.
                 self._picked = self._picked and self.model != model
                 self._effort_picked = self._effort_picked and self.effort != effort
                 self._save()
+        if not isinstance(turn, dict) or not agents.receipt_id(turn.get("id")):
+            raise AgentError("Codex did not confirm a turn ID")
+        return {"turn": turn["id"]}
 
     def steer(self, text: str) -> None:
+        # A turn still starting has no id yet, so wait for Codex to name it.
+        if not self.turn and self._sending.acquire(timeout=self.timeout):
+            self._sending.release()
         self.adopt_turn()
-        if not self.turn:
-            raise AgentError("no turn is running to steer")
-        self._request(
-            "turn/steer",
-            {
-                "threadId": self._thread(),
-                "expectedTurnId": self.turn,
-                "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
-            },
-        )
+        turn = self.turn
+        if not turn:
+            raise WrongTurn("no turn is running to steer")
+        params = {
+            "threadId": self._thread(),
+            "expectedTurnId": turn,
+            "input": [{"type": "text", "text": agents.skill_call(text, agents.CODEX)}],
+        }
+        try:
+            self._request("turn/steer", params)
+        except _Refused as exc:
+            # Codex reports the end of a turn before it refuses a message meant for it.
+            if self.turn != turn:
+                raise WrongTurn(str(exc)) from exc
+            raise
 
     def unqueue(self, item: str) -> None:
         raise AgentError(f"Codex queues no message {item}")
@@ -704,13 +824,21 @@ class CodexDriver(Emitter):
                 turn = params.get("turnId")
                 if params.get("threadId") == self.thread and turn and turn not in self._ended:
                     self._begin(turn)
-                    self.turn = turn
+                    self._take(turn)
                     return
             latest = self._latest_turn(self._thread(), items="notLoaded") or {}
             # The turn can end while the answer is on its way.
             if latest.get("status") == "inProgress" and latest["id"] not in self._ended:
                 self._begin(latest["id"], latest.get("startedAt"))
-                self.turn = latest["id"]
+                self._take(latest["id"])
+
+    def _take(self, turn: str) -> None:
+        """Makes `turn` the running one, unless the reader thread logs its end meanwhile."""
+        self.turn = turn
+        # The reader records an end before it clears `turn`, so one of the two always clears it.
+        # It may also have started the next turn by then, which stays.
+        if turn in self._ended and self.turn == turn:
+            self.turn = None
 
     def interrupt(self) -> None:
         self.adopt_turn()
@@ -773,7 +901,9 @@ class CodexDriver(Emitter):
             # Added before the read, so a turn that starts during it takes the thread out again.
             self._commandless.add(thread)
             try:
-                if not self.background_commands(thread):
+                # Counts any row, since one Codex describes badly still has to stop.
+                listed = self._request("thread/backgroundTerminals/list", {"threadId": thread})
+                if not listed.get("data"):
                     pending.discard(key)
                     continue
                 self._commandless.discard(thread)
@@ -782,7 +912,8 @@ class CodexDriver(Emitter):
                     pending.add(key)
                 running = True
             except AgentError as exc:
-                if any(word in str(exc) for word in (*THREAD_GONE, UNKNOWN_REQUEST)):
+                missing = isinstance(exc, _MethodMissing)
+                if missing or any(word in str(exc) for word in (*THREAD_GONE, UNKNOWN_REQUEST)):
                     self._commandless.add(thread)
                 else:
                     self._commandless.discard(thread)
@@ -798,7 +929,71 @@ class CodexDriver(Emitter):
         raise AgentError(f"Codex runs no background workflow {item}")
 
     def stop_task(self, item: str) -> None:
-        raise AgentError(f"Codex runs no background task {item}")
+        self.stop_tasks([item])
+
+    def stop_tasks(self, items: list[str]) -> None:
+        """Stop only the calls the page confirmed, sharing one lookup and time budget."""
+        if (
+            not isinstance(items, list)
+            or not 0 < len(items) <= TASK_LIMIT
+            or not all(isinstance(item, str) and item for item in items)
+        ):
+            raise AgentError("Codex needs the tool calls to stop")
+        deadline = time.monotonic() + self.timeout
+        # At most one Stop waits for a poll. Never queue a server thread per command.
+        if not self._stop_lock.acquire(blocking=False):
+            raise AgentError("Codex is already stopping background commands")
+        try:
+            if not self._tasks_lock.acquire(timeout=min(2, self.timeout)):
+                raise AgentError("Codex is still listing background commands. Try again shortly.")
+            try:
+                self._stop_commands(set(items), deadline)
+            finally:
+                self._tasks_lock.release()
+        finally:
+            self._stop_lock.release()
+
+    def _stop_commands(self, wanted: set[str], deadline: float) -> None:
+        channel = self._channel
+        thread = self._thread()
+        try:
+            commands = self._background_terminals(deadline)
+        except AgentError as exc:
+            self._unlisted(channel, exc)
+            raise
+        live = {c["itemId"]: c for c in commands}
+        if wanted - live.keys() - self._known_tasks.keys():
+            raise AgentError("That background command is not from this Codex thread")
+        self._remember_tasks(live)
+        try:
+            for item in wanted:
+                if item not in live:
+                    continue
+                if (
+                    channel is not self._channel
+                    or thread != self.thread
+                    or self.state() == "exited"
+                ):
+                    raise AgentError("The Codex session ended")
+                params = {"threadId": thread, "processId": live[item]["processId"]}
+                result = self._request(
+                    "thread/backgroundTerminals/terminate", params, deadline=deadline
+                )
+                if not isinstance(result.get("terminated"), bool):
+                    raise AgentError("Codex did not confirm the background command stopped")
+                if result["terminated"]:
+                    del live[item]
+            if wanted.intersection(live):
+                # A command may have finished between the lookup and termination.
+                live = {c["itemId"]: c for c in self._background_terminals(deadline)}
+                if wanted.intersection(live):
+                    raise AgentError("Codex could not stop that background command")
+        except AgentError:
+            # A lost reply does not say whether Codex acted on the request.
+            self._retry_tasks()
+            self._list_tasks(channel, list(live.values()), stale=True)
+            raise
+        self._list_tasks(channel, list(live.values()))
 
     def approve(self, request: str, decision: str, answers: dict | None = None) -> None:
         if decision not in DECISIONS:
@@ -809,16 +1004,19 @@ class CodexDriver(Emitter):
         rpc_id, method, params = held
         result = _answer(method, params, decision, answers)
         self._pending.pop(request, None)
-        self._send({"id": rpc_id, "result": result})
+        try:
+            self._send({"id": rpc_id, "result": result})
+        except AgentError:
+            # Codex still waits, so the answer can be given again unless the connection is gone.
+            self._pending[request] = held
+            if self._channel is None:
+                self._drop_pending()
+            raise
         self._emit("approval.resolved", request=request, decision=decision)
 
     def set_model(self, model: str | None) -> None:
         """Takes the board's model value, `codex` or `codex:<model>`, for the next turn."""
-        if model and (
-            agents.of_model(model) != agents.CODEX
-            or (model != agents.CODEX and agents.codex_model(model) is None)
-        ):
-            raise AgentError(f"{model!r} is not a Codex model")
+        check_model(model)
         self.model = model or None
         with self._meta_lock:
             self._picked = True
@@ -909,7 +1107,7 @@ class CodexDriver(Emitter):
 
     def detach(self) -> None:
         self._close()
-        self.turn = None
+        self._end_turn()
         # A private app-server runs the conversation itself, so closing it ends the conversation.
         if self.transport == "stdio":
             self._settle("exited")
@@ -928,8 +1126,15 @@ class CodexDriver(Emitter):
             except AgentError:
                 pass
         self._close()
-        self.turn = None
+        self._end_turn()
         self._settle("exited")
+
+    def _end_turn(self) -> None:
+        """Lets go of the running turn, and logs its end when it ended with a private app-server."""
+        with self._task_publication:
+            turn, self.turn = self.turn, None
+        if turn and self.transport == "stdio":
+            self._emit("turn.end", turn=turn, status="interrupted")
 
     def _wait_unloaded(self) -> None:
         """Waits until the daemon unloaded the conversation, or `UNLOAD_TIMEOUT` passed."""
@@ -939,13 +1144,174 @@ class CodexDriver(Emitter):
                 return
             time.sleep(UNLOAD_POLL)
 
-    def background_commands(self, thread: str | None = None) -> int:
-        """Returns how many commands the conversation left running, which end with its process.
+    def background_commands(self) -> int:
+        """Returns how many commands the conversation left running, which end with its process."""
+        return len(self._background_terminals())
 
-        With `thread`, counts those of that thread, such as a subagent's.
+    def _background_terminals(self, deadline: float | None = None) -> list[dict]:
+        if deadline is None:
+            deadline = time.monotonic() + self.timeout
+        params = {"threadId": self._thread(), "limit": TASK_PAGE}
+        commands = []
+        items: set[str] = set()
+        processes: set[str] = set()
+        for _ in range(50):
+            page = self._request("thread/backgroundTerminals/list", params, deadline=deadline)
+            rows = page.get("data")
+            if not isinstance(rows, list) or len(rows) + len(commands) > TASK_LIMIT:
+                raise AgentError("Codex returned an invalid or oversized background command list")
+            for row in rows:
+                if not isinstance(row, dict) or not all(
+                    isinstance(row.get(k), str) and row[k]
+                    for k in ("itemId", "processId", "command")
+                ):
+                    raise AgentError("Codex returned an invalid background command")
+                item, process = row["itemId"], row["processId"]
+                if (
+                    len(item) > 256
+                    or len(process) > 256
+                    or item == "*"
+                    or item in items
+                    or process in processes
+                ):
+                    raise AgentError("Codex returned ambiguous background command IDs")
+                items.add(item)
+                processes.add(process)
+                commands.append(
+                    {"itemId": item, "processId": process, "command": row["command"][:TASK_TITLE]}
+                )
+            cursor = page.get("nextCursor")
+            if cursor is None:
+                return commands
+            if not isinstance(cursor, str) or not cursor or len(cursor) > 4096:
+                raise AgentError("Codex returned an invalid background command cursor")
+            params["cursor"] = cursor
+        raise AgentError("Codex did not finish listing its background commands")
+
+    def poll_tasks(self) -> None:
+        """Refreshes background commands off the board request path, once per poll interval."""
+        channel = self._channel
+        if channel is None or not self._tasks_supported or self.state() == "exited":
+            return
+        if not self._tasks_due and not self._tasks and self.state() == "idle":
+            return
+        if time.monotonic() < self._next_task_poll or not self._tasks_lock.acquire(blocking=False):
+            return
+        self._next_task_poll = time.monotonic() + TASK_POLL_SECONDS
+        self._tasks_due = False
+
+        def refresh() -> None:
+            try:
+                self._list_tasks(channel, self._background_terminals())
+            except AgentError as exc:
+                self._unlisted(channel, exc)
+            finally:
+                self._tasks_lock.release()
+
+        try:
+            threading.Thread(target=refresh, name="board-codex-tasks", daemon=True).start()
+        except RuntimeError:
+            self._retry_tasks()
+            self._tasks_lock.release()
+
+    def _unlisted(self, channel, exc: AgentError) -> None:
+        """Marks the last list as stale after a failed read, or drops it when none can work."""
+        if not isinstance(exc, _MethodMissing):
+            self._retry_tasks()
+            self._publish_tasks(channel, [{**task, "stale": True} for task in self._tasks])
+        elif self._publish_tasks(channel, []):
+            # An older server cannot verify a list restored from the log.
+            self._tasks_supported = False
+
+    def _retry_tasks(self) -> None:
+        self._tasks_due = True
+        self._next_task_poll = time.monotonic() + TASK_RETRY_SECONDS
+
+    def _remember_tasks(self, items) -> None:
+        # Recent calls may finish between a page render and a Stop request.
+        for item in items:
+            self._known_tasks[item] = None
+            self._known_tasks.move_to_end(item)
+            if len(self._known_tasks) > TASK_LIMIT * 4:
+                self._known_tasks.popitem(last=False)
+
+    def _list_tasks(self, channel, commands: list[dict], *, stale: bool = False) -> None:
+        """Logs changed commands only. Resource usage varies with every read."""
+        tasks = [
+            {"item": c["itemId"], "kind": "command", "title": c["command"], "started": None}
+            for c in commands
+        ]
+        if stale:
+            for task in tasks:
+                task["stale"] = True
+        self._publish_tasks(channel, tasks)
+
+    def _publish_tasks(self, channel, tasks: list[dict]) -> bool:
+        with self._task_publication:
+            if channel is None or channel is not self._channel or self.state() == "exited":
+                return False
+            self._remember_tasks(task["item"] for task in tasks)
+            if tasks == self._tasks:
+                return True
+            try:
+                self._publish("tasks", tasks=tasks)
+            except OSError:
+                # A successful Stop stays successful. Retry the snapshot later.
+                self._retry_tasks()
+                return False
+            self._tasks = tasks
+        self._deliver()
+        return True
+
+    def _emit(self, kind: str, /, **fields) -> dict:
+        with self._task_publication:
+            event = self._publish(kind, **fields)
+        self._deliver()
+        return event
+
+    def _publish(self, kind: str, /, **fields) -> dict:
+        """Logs an event and queues it for the listener. The caller holds the publication lock
+        and calls `_deliver` after letting go of it."""
+        if self.transient:
+            # No log holds the event, so it waits here however slow the listener is.
+            event = {"type": kind, **fields}
+            self._publications.append(event)
+            return event
+        event = self.log.append(self.session, kind, fields)
+        if self._unread is None and len(self._publications) < PUBLICATION_LIMIT:
+            self._publications.append(event)
+        elif self._unread is None:
+            # The log holds the rest, so a slow listener costs no memory.
+            self._unread = event["seq"] - 1
+        return event
+
+    def _deliver(self) -> None:
+        """Hands the queued events to the listener in log order, on one thread at a time.
+
+        A listener that logs an event itself, such as by closing the session, hears it next.
         """
-        params = {"threadId": thread or self._thread()}
-        return len(self._request("thread/backgroundTerminals/list", params).get("data") or ())
+        with self._task_publication:
+            if self._delivering:
+                return
+            self._delivering = True
+        while True:
+            with self._task_publication:
+                if not self._publications and self._unread is not None:
+                    self._read_missed(self._unread)
+                if not self._publications:
+                    self._delivering = False
+                    return
+                event = self._publications.popleft()
+            self._notify(event)
+
+    def _read_missed(self, after: int) -> None:
+        """Queues the next events the log holds after `after`, up to the limit."""
+        self._unread = None
+        with contextlib.suppress(OSError):
+            missed = self.log.read(after)
+            self._publications.extend(missed[:PUBLICATION_LIMIT])
+            if len(missed) > PUBLICATION_LIMIT:
+                self._unread = self._publications[-1]["seq"]
 
     def history(self, after: int = 0) -> list[dict]:
         return self.log.read(after)
@@ -1099,7 +1465,8 @@ class CodexDriver(Emitter):
         return last_words(proc, self._stderr, fallback)
 
     def _close(self) -> None:
-        proc, self._proc, self._channel = self._proc, None, None
+        with self._task_publication:
+            proc, self._proc, self._channel = self._proc, None, None
         self._fail_waiting("the connection to Codex was closed")
         self._drop_pending()
         # A new connection hears no more from the subagents of this one.
@@ -1119,42 +1486,68 @@ class CodexDriver(Emitter):
         for key in pending:
             self._emit("approval.resolved", request=key, decision=None)
 
-    def _send(self, message: dict) -> None:
+    def _send(self, message: dict, deadline: float | None = None) -> None:
         channel = self._channel
         if channel is None:
             raise AgentError("Codex is not connected")
         try:
-            channel.send(json.dumps(message, separators=(",", ":")))
+            channel.send(json.dumps(message, separators=(",", ":")), deadline)
+        except WriteCut as exc:
+            reason = "Codex stopped reading in the middle of a message"
+            self._lost(channel, reason)
+            raise AgentError(reason) from exc
+        except TimeoutError as exc:
+            raise AgentError("Timed out writing to Codex") from exc
         except OSError as exc:
             raise AgentError("Codex's app-server is gone") from exc
 
-    def _request(self, method: str, params: dict, on_result=None) -> dict:
+    def _request(
+        self, method: str, params: dict, on_result=None, *, deadline: float | None = None
+    ) -> dict:
         """Sends a request and returns its result. `on_result` sees the reply first."""
+        if deadline is not None and deadline <= time.monotonic():
+            raise AgentError(f"Codex ran out of time for {method}")
         rpc_id, waiter = self._replies.open(on_result)
         try:
-            self._send({"id": rpc_id, "method": method, "params": params})
+            self._send({"id": rpc_id, "method": method, "params": params}, deadline)
         except AgentError:
             self._replies.drop(rpc_id)
             raise
-        reply = self._replies.wait(rpc_id, waiter, self.timeout)
+        timeout = self.timeout if deadline is None else max(0, deadline - time.monotonic())
+        reply = self._replies.wait(rpc_id, waiter, timeout)
         if reply is None:
             raise AgentError(f"Codex did not answer {method} in time")
         if "error" in reply:
             error = reply["error"] if isinstance(reply["error"], dict) else {}
-            raise AgentError(f"Codex refused {method}: {error.get('message') or 'no reason given'}")
+            unknown = error.get("code") == -32601 or UNKNOWN_REQUEST in str(error.get("message"))
+            refusal = _MethodMissing if unknown else _Refused
+            if "code" not in error:
+                # Pullman's own answer to a lost connection, so Codex may have taken the request.
+                refusal = AgentError
+            raise refusal(f"Codex refused {method}: {error.get('message') or 'no reason given'}")
         result = reply.get("result")
         return result if isinstance(result, dict) else {}
 
     def _read(self, proc: subprocess.Popen, channel) -> None:
+        failure = None
         while True:
             try:
                 text = channel.recv()
-            except (EOFError, OSError, ValueError):
+            except ValueError as exc:
+                failure = f"Invalid Codex frame: {exc}"
+                break
+            except TimeoutError:
+                failure = "Codex stopped reading"
+                break
+            except (EOFError, OSError):
                 text = None
             if text is None:
                 break
             try:
                 message = json.loads(text)
+            except RecursionError:
+                failure = "Codex sent a message nested too deeply"
+                break
             except ValueError:
                 continue
             if not isinstance(message, dict):
@@ -1163,16 +1556,25 @@ class CodexDriver(Emitter):
                 self._on_message(message)
             except Exception as exc:  # noqa: BLE001 - one odd message must not end the session
                 self._emit("notice", level="error", text=f"Pullman could not read Codex: {exc}")
-        if proc is self._proc:
-            reason = self._gone(proc, "Codex's app-server exited")
-            self._proc = self._channel = None
-            self._fail_waiting(reason)
-            self._drop_pending()
-            self.turn = None
-            # Before a conversation opens, the failed request reports the exit itself.
-            if self.thread is not None:
-                self._emit("notice", level="error", text=self._exit_notice(reason))
-                self._settle("exited")
+        if channel is self._channel:
+            self._lost(channel, failure or self._gone(proc, "Codex's app-server exited"))
+
+    def _lost(self, channel, reason: str) -> None:
+        """Ends the connection over `channel` once, whichever thread first finds it broken."""
+        with self._task_publication:
+            if channel is not self._channel:
+                return
+            proc, self._proc, self._channel = self._proc, None, None
+            turn, self.turn = self.turn, None
+        end_child_later(proc)
+        self._fail_waiting(reason)
+        self._drop_pending()
+        if self.transport == "stdio" and turn:
+            self._emit("turn.end", turn=turn, status="failed", error=reason, lost=True)
+        # Before a conversation opens, the failed request reports the exit itself.
+        if self.thread is not None:
+            self._emit("notice", level="error", text=self._exit_notice(reason))
+            self._settle("exited")
 
     def _exit_notice(self, reason: str) -> str:
         if self.transport != "proxy":
@@ -1312,6 +1714,7 @@ class CodexDriver(Emitter):
             fields = {"turn": done.get("id"), "status": TURN_ENDS.get(done.get("status"), "failed")}
             if done.get("error"):
                 fields["error"] = done["error"].get("message")
+            self._tasks_due = True
             self._emit("turn.end", **fields)
         elif method == "item/started":
             self._item_started(turn, params.get("item") or {})
@@ -1366,13 +1769,19 @@ class CodexDriver(Emitter):
 
     def _settle(self, main: str | None = None) -> None:
         """Sets the state to the main thread's, or to a subagent's that waits on a person."""
-        if main is not None:
-            self._main_state = main
-        waiting = [s for s in self._child_states.values() if s in WAITING]
-        if waiting and self._main_state == "working":
-            self._set_state(waiting[0])
-        else:
-            self._set_state(self._main_state)
+        with self._task_publication:
+            if main != "exited" and (self._channel is None or self._main_state == "exited"):
+                return
+            if main is not None:
+                self._main_state = main
+            state = self._main_state
+            if state == "working":
+                state = next((s for s in WAITING if s in self._child_states.values()), state)
+            if self._state == state:
+                return
+            self._state = state
+            self._publish("state", state=state)
+        self._deliver()
 
     def _adopt(self, turn: str | None, item: dict) -> list[str]:
         """Follows the subagent threads `item` starts, under its call. Returns the new ones."""
@@ -1520,9 +1929,13 @@ class CodexDriver(Emitter):
             return self._begun
 
     def _logged(self) -> tuple[set, set]:
-        """Returns the ids of the turns the log saw end and of the items it holds finished."""
+        """Returns the ids of the turns the log saw end and of the items it holds finished.
+
+        A turn that only ended here because the connection broke is left out, since Codex may
+        have finished it.
+        """
         events = self.log.read()
-        ended = {e.get("turn") for e in events if e.get("type") == "turn.end"}
+        ended = {e.get("turn") for e in events if e.get("type") == "turn.end" and not e.get("lost")}
         logged = {e.get("item") for e in events if e.get("type") in ("message", "tool.end")}
         return ended, logged
 
@@ -1537,19 +1950,26 @@ class CodexDriver(Emitter):
             if e.get("type") == "tool.start" and e.get("parent") and e.get("item") not in ended
         }
 
-    def _end_left_requests(self) -> None:
-        """Resolves the requests the log holds open since its last `exited`.
+    def _restore_pending(self) -> None:
+        """Restores the last task list and resolves requests left open since the last exit.
 
         Their keys belong to a closed connection. Codex asks again for what it still waits on.
         """
         left: dict[str, None] = {}
         for event in self.log.read():
-            if event.get("type") == "approval.request":
+            if event.get("type") == "tasks":
+                if event.get("reset"):
+                    self._known_tasks.clear()
+                self._tasks = event["tasks"]
+                self._remember_tasks(t["item"] for t in self._tasks if t.get("item"))
+            elif event.get("type") == "approval.request":
                 left[event["request"]] = None
             elif event.get("type") == "approval.resolved":
                 left.pop(event["request"], None)
             elif event.get("type") == "state" and event.get("state") == "exited":
                 left.clear()
+                self._tasks = []
+                self._known_tasks.clear()
         for key in left:
             self._emit("approval.resolved", request=key, decision=None)
 
@@ -1598,6 +2018,7 @@ class CodexDriver(Emitter):
             self._emit("notice", level="warning", text=f"The earlier history is missing: {exc}")
         # The reader logs in order, so what Codex sent live before the last page is in the log now.
         ended, logged = self._logged()
+        lost = {e.get("turn") for e in self.log.read() if e.get("type") == "turn.end"} - ended
         shown = self._shown()
         # An agent call whose end is logged is never ended again.
         self._agents_ended |= logged
@@ -1647,7 +2068,10 @@ class CodexDriver(Emitter):
                         self._emit("tool.start", **ids, **tool, backfill=True)
                 if finished:
                     self._log_steps(child, finished)
-            if turn.get("status") in TURN_ENDS and turn.get("id") not in ended:
+            # Only a completed turn corrects one the log ended with its broken connection, since
+            # Codex reports any other as interrupted, without the reason.
+            corrects = turn.get("id") not in lost or turn.get("status") == "completed"
+            if turn.get("status") in TURN_ENDS and turn.get("id") not in ended and corrects:
                 fields = {"turn": turn.get("id"), "status": TURN_ENDS[turn["status"]]}
                 if turn.get("completedAt") is not None:
                     fields["at"] = turn["completedAt"]

@@ -25,10 +25,12 @@ from .agent_driver import (
     JsonLines,
     Listener,
     Pipe,
+    WrongTurn,
     board_env_pairs,
     checked_session,
     drain,
     end_child,
+    end_child_later,
     last_words,
     load_meta,
     log_path,
@@ -95,6 +97,10 @@ def neon_option(result: dict) -> tuple[dict, str]:
     raise AgentError("Gemini Neon is unavailable. Check the models listed by agy models.")
 
 
+# How long `stop` waits for a command under way before it ends the process without cancelling.
+LOCK_WAIT = 1.0
+
+
 class AntigravityDriver(Emitter):
     agent = agents.ANTIGRAVITY
 
@@ -152,13 +158,19 @@ class AntigravityDriver(Emitter):
         try:
             self._lines.send(json.dumps({"jsonrpc": "2.0", **fields}))
         except (OSError, ValueError) as exc:
+            if isinstance(exc, TimeoutError):
+                # The reader then sees the exit and ends the turn.
+                end_child_later(self._proc)
             raise Disconnected(DISCONNECTED) from exc
 
     def _read(self, deadline=None) -> dict:
         line = self._lines.recv(deadline)
         if line is None:
             raise Disconnected(DISCONNECTED)
-        msg = json.loads(line)
+        try:
+            msg = json.loads(line)
+        except RecursionError:
+            raise AgentError("Antigravity sent a reply nested too deeply") from None
         if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0":
             raise AgentError("Invalid Antigravity reply")
         return msg
@@ -429,8 +441,10 @@ class AntigravityDriver(Emitter):
         if not self._pending:
             self._set_state("working")
 
-    def send(self, text: str, skill=None) -> None:
+    def send(self, text: str, skill=None) -> dict:
         with self._lock:
+            if self._state == "exited":
+                raise AgentError(DISCONNECTED)
             if not self._confirmed:
                 raise AgentError("Antigravity has not confirmed Gemini Neon")
             if self._state != "idle" or skill:
@@ -457,6 +471,12 @@ class AntigravityDriver(Emitter):
             except AgentError:
                 self._finish("failed", DISCONNECTED, exited=True)
                 raise
+            return {"turn": self._turn}
+
+    def steer(self, text: str) -> None:  # noqa: ARG002 - refused either way
+        if not self._turn:
+            raise WrongTurn("no turn is running to steer")
+        raise AgentError("Antigravity takes no message during a turn. Send it once it is idle")
 
     def interrupt(self) -> None:
         with self._lock:
@@ -475,14 +495,21 @@ class AntigravityDriver(Emitter):
             self._emit("tool.end", **tool, status="failed")
         self._tools.clear()
         fields = {"error": error} if error else {}
+        if exited and status == "failed":
+            fields["lost"] = True
         self._emit("turn.end", turn=self._turn, status=status, **fields)
         self._turn = ""
         self._set_state("exited" if exited else "idle")
 
     def stop(self, hand_over: bool = False) -> None:  # noqa: ARG002
         if self._reader is not None:
-            with contextlib.suppress(AgentError):
-                self.interrupt()
+            # A blocked `send` holds the lock. Closing stdin below ends it.
+            if self._lock.acquire(timeout=LOCK_WAIT):
+                try:
+                    with contextlib.suppress(AgentError):
+                        self.interrupt()
+                finally:
+                    self._lock.release()
             if self._reader.is_alive():
                 with contextlib.suppress(OSError):
                     self._proc.stdin.close()
@@ -508,5 +535,5 @@ class AntigravityDriver(Emitter):
     def _unsupported(self, *args) -> None:  # noqa: ARG002
         raise AgentError("Antigravity does not support that session command")
 
-    steer = unqueue = background = stop_workflow = stop_task = _unsupported
+    unqueue = background = stop_workflow = stop_task = _unsupported
     set_model = set_effort = set_mode = _unsupported
