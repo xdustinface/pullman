@@ -904,8 +904,9 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
     && !storedDrafts().length, storedDrafts());
   ASK_TAB.field.value = "Sent here";
   ASK_TAB.field.oninput();
-  const storeElsewhere = text => localStorage.setItem("board.askdrafts",
-    JSON.stringify(text ? { [repoKey(ask)]: { text, model: "" } } : {}));
+  const storeElsewhere = (text, model = "") => localStorage.setItem("board.askdrafts",
+    JSON.stringify(text ? { [repoKey(ask)]: { text, model } } : {}));
+  const pickedModel = pane => /value="([^"]*)" selected/.exec(pane.select.innerHTML)?.[1];
   const storedText = () => storedDrafts().map(([, draft]) => draft.text).join();
   storeElsewhere("Unsent elsewhere");
   ASK_TAB.sendButton.disabled = false;
@@ -929,6 +930,9 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   storeElsewhere("Open elsewhere");
   hear();
   check("an open box shows the draft another tab stores", ASK_TAB.field.value === "Open elsewhere", ASK_TAB.field.value);
+  storeElsewhere("Open elsewhere", "opus");
+  hear();
+  check("and the model picked for it there", pickedModel(ASK_TAB) === "opus" && ASK_TAB.field.value === "Open elsewhere", pickedModel(ASK_TAB));
   storeElsewhere("Later elsewhere");
   ASK_TAB.sending = true;
   hear();
@@ -946,9 +950,12 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   storeElsewhere("In both boxes");
   hear();
   const popup = QUICK_ASK.field.value;
+  QUICK_ASK.select.value = "retired";
+  QUICK_ASK.select.onchange();
   closeQuickAsk();
   check("the popup shows it too, and the box under it once the popup closes", popup === "In both boxes"
     && ASK_TAB.field.value === "In both boxes", [popup, ASK_TAB.field.value]);
+  check("a model picked in the popup reaches the box under it, even one no longer listed", pickedModel(ASK_TAB) === "retired", pickedModel(ASK_TAB));
   storeElsewhere("");
   hear();
   check("an open box empties when another tab sends its reply", !ASK_TAB.field.value, ASK_TAB.field.value);

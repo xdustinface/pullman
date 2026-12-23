@@ -43,8 +43,8 @@ const ASK_DRAFT_KEY = "board.askdrafts";
 // Drafts the browser's storage does not hold, by `repoKey` of their session: a model picked for
 // an empty box, or text that could not be stored.
 const ASK_DRAFTS = new Map();
-// The text this tab last showed or kept for each question, by the same key. A stored draft with
-// other text comes from another tab.
+// The text and model this tab last showed or kept for each question, by the same key. A stored
+// draft that differs comes from another tab. The model is undefined until one is picked.
 const ASK_SYNCED = new Map();
 
 /* Returns what the box of `session` holds unsent and the model picked for it. Storage is read
@@ -60,8 +60,8 @@ function keepAskDraft(session, draft = null) {
   const id = repoKey(session), drafts = storedIn(ASK_DRAFT_KEY);
   const text = draft?.text || "", shown = ASK_SYNCED.get(id);
   if (draft) ASK_DRAFTS.set(id, draft); else ASK_DRAFTS.delete(id);
-  ASK_SYNCED.set(id, text);
-  if (draft && !text.trim() && drafts[id] && drafts[id].text !== shown) return;
+  ASK_SYNCED.set(id, { text, model: draft?.model });
+  if (draft && !text.trim() && drafts[id] && drafts[id].text !== shown?.text) return;
   delete drafts[id];
   if (text.trim()) drafts[id] = draft;
   // The latest draft goes last, so the ones dropped first are the longest untouched.
@@ -77,7 +77,7 @@ function keepAskDraft(session, draft = null) {
 function dropSentAskDraft(session, text) {
   const id = repoKey(session);
   if (askDraft(session)?.text.trim() === text) keepAskDraft(session);
-  else if (ASK_SYNCED.get(id)?.trim() === text) ASK_SYNCED.set(id, "");
+  else if (ASK_SYNCED.get(id)?.text.trim() === text) ASK_SYNCED.set(id, { text: "" });
 }
 
 const askNew = () => `${sessionNames().ask}-new`;
@@ -183,7 +183,7 @@ class AskPane {
     this.stopButton = find('[data-ask="stop"]');
     // A draft holds a model only once the reader picks one, so typing never pins the default.
     this.field.oninput = () => {
-      keepAskDraft(this.key, { text: this.field.value, model: askDraft(this.key)?.model });
+      keepAskDraft(this.key, { text: this.field.value, model: ASK_SYNCED.get(repoKey(this.key))?.model });
     };
     this.select.onchange = () => {
       keepAskDraft(this.key, { text: this.field.value, model: this.select.value });
@@ -251,31 +251,31 @@ class AskPane {
 
   /* The model picked for this question, else the conversation's own or the Chat default. */
   wantedModel() {
-    const picked = askDraft(this.key)?.model ?? this.questions.find(q => q.session === this.key)?.model;
+    const picked = ASK_SYNCED.get(repoKey(this.key))?.model ?? this.questions.find(q => q.session === this.key)?.model;
     return picked ?? (this.session ? "" : personalValues()["job_chat-question"] || "");
-  }
-
-  drawModel() {
-    const selected = this.wantedModel();
-    const choices = boardModels().filter(m => m.agent === "claude");
-    if (selected && !choices.some(m => m.id === selected)) choices.push({ id: selected, label: modelName(selected), agent: "claude" });
-    this.select.innerHTML = modelOptions(selected, "Claude default", choices);
-    this.select.value = selected;
   }
 
   /* Puts a changed Chat default into a question not sent yet. An unchanged list stays as it is,
      since redrawing would close it while open. */
   followDefault() {
-    if (!this.session && !this.sending && this.select.value !== this.wantedModel()) this.drawModel();
+    if (!this.session && !this.sending && this.select.value !== this.wantedModel()) this.pickModel(this.wantedModel());
   }
 
   /* Puts the question's draft and its model in the box. */
   fillDraft() {
     const saved = askDraft(this.key);
-    this.drawModel();
+    ASK_SYNCED.set(repoKey(this.key), { text: saved?.text || "", model: saved?.model });
+    this.pickModel(this.wantedModel());
     this.field.release();
     this.field.value = saved?.text || "";
-    ASK_SYNCED.set(repoKey(this.key), saved?.text || "");
+  }
+
+  /* Picks model `id` in the list, which offers it even when the board no longer does. */
+  pickModel(id) {
+    const choices = boardModels().filter(m => m.agent === "claude");
+    if (id && !choices.some(m => m.id === id)) choices.push({ id, label: modelName(id), agent: "claude" });
+    this.select.innerHTML = modelOptions(id, "Claude default", choices);
+    this.select.value = id;
   }
 
   /* Shows the draft another tab stored, or empties the box when that tab sent it. Newer text in
@@ -283,8 +283,9 @@ class AskPane {
   refreshDraft() {
     const shown = this.field.value;
     if (this.sending || this.field.files?.("sending").length) return;
-    if (shown !== (ASK_SYNCED.get(repoKey(this.key)) || "") || shown === (askDraft(this.key)?.text || "")) return;
-    this.fillDraft();
+    const synced = ASK_SYNCED.get(repoKey(this.key)), draft = askDraft(this.key);
+    if (shown !== (synced?.text || "")) return;
+    if (shown !== (draft?.text || "") || (draft && draft.model !== synced?.model)) this.fillDraft();
   }
 
   drawList(items) {
@@ -477,8 +478,9 @@ function closeQuickAsk() {
   QUICK_ASK = null;
   if (ASK_TAB) {
     // Not the stored draft, which another tab may have replaced while this box was open.
-    const text = ASK_SYNCED.get(repoKey(ASK_TAB.key)) || "";
+    const { text, model } = ASK_SYNCED.get(repoKey(ASK_TAB.key)) || { text: "" };
     if (!ASK_TAB.field.files?.("sending").length && ASK_TAB.field.value !== text) ASK_TAB.field.value = text;
+    if (model !== undefined) ASK_TAB.pickModel(model);
     if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
     ASK_TAB.refresh();
   }
