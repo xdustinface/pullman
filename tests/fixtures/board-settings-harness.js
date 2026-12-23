@@ -166,8 +166,14 @@ const act = (settings, data = {}) => settingsAction({ dataset: { settings, ...da
     KEYMAP.every(s => pane().includes(`data-id="${s.id}"`)) && pane().includes("Shares ⌘K with Quick chat"), null);
   check("the app window's own keys show only inside it", !pane().includes("Full screen"), null);
 
+  // Reads the list back as a browser does, which closes an empty tag in full.
+  let navHTML = nav(), navWrites = 0;
+  Object.defineProperty(el("settings-nav"), "innerHTML", {
+    get: () => navHTML.replace(/(<path [^>]*)\/>/g, "$1></path>"), set: v => { navHTML = v; navWrites++; },
+  });
   act("record", { id: "settings" });
   check("a key cap waits for the new keys", pane().includes("Press the new keys"), null);
+  check("a change to the pane alone leaves the section list as it is", navWrites === 0, navWrites);
   rebind("settings", "meta+n");
   check("a taken key unfolds the conflict instead of saving",
     SETTINGS_FOLD && SETTINGS_FOLD.kind === "key" && SETTINGS_FOLD.conflict.kind === "taken", SETTINGS_FOLD);

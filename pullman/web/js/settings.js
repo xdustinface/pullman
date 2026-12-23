@@ -19,6 +19,9 @@ let SETTINGS_INITIAL = {};
 let SETTINGS_PALETTES = {};
 // The markup last drawn, so a poll that changes nothing never shuts an open list.
 let SETTINGS_DRAWN = "";
+// The section list last drawn. A browser reads its icons back in other markup, so
+// `innerHTML` never equals it.
+let SETTINGS_NAV_DRAWN = "";
 
 const SETTINGS_FIX = {
   lanes: '[[pools]]\nkind    = "slots"\nname    = "build lanes"\n'
@@ -510,7 +513,7 @@ function renderSettings() {
   // A limit read meanwhile redraws the accounts, which must not lose a half-pasted code.
   const typed = el("acct-code"), code = typed && typed.value, focused = typed && typed === document.activeElement;
   el("settings-body").classList.toggle("wide", current.id === "accounts");
-  if (el("settings-nav").innerHTML !== nav) el("settings-nav").innerHTML = nav;
+  if (nav !== SETTINGS_NAV_DRAWN) el("settings-nav").innerHTML = SETTINGS_NAV_DRAWN = nav;
   const active = document.activeElement;
   const range = active?.dataset?.appearance && active.type === "range" ? active.id : "";
   el("settings-pane").innerHTML = pane;
