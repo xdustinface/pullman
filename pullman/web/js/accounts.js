@@ -124,7 +124,7 @@ function signInFold(flow, vendor, again, first = false) {
   // Who has the page that does the signing in.
   const whose = way.biller || name;
   const fold = (head, note, acts, after = "") => `<div class="sfold signin"><div class="head">${head}</div>`
-    + `${note ? `<div class="composenote">${note}</div>` : ""}<div class="composeacts">${acts}</div>${after}</div>`;
+    + `${note ? `<div class="composenote">${note}</div>` : ""}${acts ? `<div class="composeacts">${acts}</div>` : ""}${after}</div>`;
   const button = (act, label, cls = "") => `<button class="rbtn ${cls}" data-acct="${act}" data-provider="${esc(flow.provider)}"`
     + ` data-id="${esc((act === "use" ? flow.signed : flow.account) || "")}" data-api="${flow.api ? 1 : ""}">${label}</button>`;
   const cancel = `<span class="sp"></span>${button("cancel", "Cancel")}`;
@@ -135,7 +135,8 @@ function signInFold(flow, vendor, again, first = false) {
         + `${KEY_REFUSED ? ` aria-invalid="true" aria-describedby="acct-refused"` : ""}>${button("code", again ? way.again : "Add account", "go")}${cancel}`,
       KEY_REFUSED && `<p class="refused" id="acct-refused" role="alert">${esc(sentence(KEY_REFUSED))}</p>`);
   }
-  if (step === "store") return fold(`<span class="acct-spin">${REFRESH_SVG}</span>${name} is storing the key`, "", cancel);
+  // Nothing takes a key back once it is on its way, so there is no Cancel.
+  if (step === "store") return fold(`<span class="acct-spin">${REFRESH_SVG}</span>${name} is storing the key`, "", "");
   if (flow.step === "waiting") {
     const links = flow.url ? ` ${extLink(flow.url, `class="linkbtn"`, "Open the page again", "")}`
       + ` · <button class="linkbtn" data-copy="${esc(flow.url)}">Copy its link</button>` : "";

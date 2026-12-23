@@ -163,7 +163,8 @@ KEY_REFUSED = "that key has a <b>space</b> in it";
 check("a refused key says why under its field", has(kinds(onKey())[1], 'aria-invalid="true"', 'role="alert">That key has a &lt;b&gt;space&lt;/b&gt; in it.</p>'), true);
 KEY_REFUSED = "";
 html = kinds(onKey(stored))[1];
-check("a key on its way in shows no field", has(html, "Codex is storing the key") && !html.includes("acct-code"), true);
+check("a key on its way in shows no field, and no Cancel that could not stop it",
+  has(html, "Codex is storing the key") && !html.includes("acct-code") && !html.includes('data-acct="cancel"'), true);
 html = kinds(onKey({ ...stored, step: "already_added", error: "sk-proj-***wxyz1 is already added" }))[1];
 check("a key added before asks for another one, not for another browser", has(html, "Paste another key") && !html.includes("private window"), true);
 check("a key the provider refuses says so", has(kinds(onKey({ ...stored, step: "failed", error: "Codex refused it" }))[1], "Codex did not take the key", "Codex refused it."), true);
