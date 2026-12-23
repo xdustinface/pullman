@@ -2249,6 +2249,19 @@ const H = (name, attrs, ...kids) => new Node(name, attrs, kids);
     await settled();
     check(`${agent} gives a refused message back to a view of its session opened since`,
       box.value === "sent before leaving", [agentDrafts(), box.value]);
+    v = mount(agent, [E("turn.start", { turn: "old" }), E("message", { turn: "old", item: "old", role: "user", text: "an older ask" }),
+      E("turn.end", { turn: "old", status: "completed" })]);
+    box.value = "refused ask";
+    agentAct("send");
+    box.value = "my draft";
+    box.setSelectionRange(0, 0);
+    composerKey("ArrowUp");
+    const recalled = box.value;
+    answer(false);
+    await settled();
+    check(`${agent} gives a refused message back ahead of the draft, not of a recalled message`, recalled === "an older ask"
+      && box.value === "refused ask\n\nmy draft" && agentDrafts()[v.session] === box.value && v.recall === null,
+      [recalled, box.value, agentDrafts(), v.recall]);
     agentCommand = taking;
     box.value = "";
     agentKeepDraft();
