@@ -75,6 +75,22 @@ function fileButton(action, title, key = "", style = "linkbtn") {
 function fileValue(value) {
   return Array.isArray(value) ? value.join("\n") : String(value);
 }
+/* Drops a file's drafts, and each drafted field goes back to showing the value in force. */
+function dropDrafts(scope) {
+  for (const key of Object.keys(FILE_EDIT.drafts[scope])) delete FILE_EDIT.targets[key];
+  FILE_EDIT.drafts[scope] = {};
+}
+/* Shows `key` for one file. A new override starts from the project's value, so it can be saved
+   unchanged. The server refuses most empty values, so an empty one is not drafted. */
+function targetFile(key, scope) {
+  const { view, drafts, targets } = FILE_EDIT;
+  targets[key] = scope;
+  if (Object.hasOwn(view.personal, key)) return;
+  const shared = view.project[key] ?? view.fields[key].default;
+  if (scope === "project") {
+    if (fileValue(drafts.personal[key]) === fileValue(shared)) delete drafts.personal[key];
+  } else if (fileValue(shared)) drafts.personal[key] ??= shared;
+}
 function fileRow(key) {
   const { view, targets, drafts } = FILE_EDIT;
   const [, label, help] = fileField(key);
@@ -173,7 +189,7 @@ async function fileRequest(action, scope) {
     else {
       edit.view = response;
       if (action === "save") {
-        edit.drafts[request.scope] = {};
+        dropDrafts(request.scope);
         edit.saved = FIXTURE ? "Updated the example for this preview." : "Saved. Restart the board to apply changes.";
       }
       edit.review = null;
@@ -199,7 +215,10 @@ document.addEventListener("input", ev => {
   const value = Array.isArray(fallback) ? raw.split("\n").map(x => x.trim()).filter(Boolean)
     : typeof fallback === "number" && raw ? Number(raw) : typeof fallback === "boolean" ? raw === "true" : raw;
   const before = view[scope][key] ?? view.project[key] ?? fallback;
-  if (fileValue(before) === fileValue(value)) delete drafts[scope][key];
+  // An override can hold the project's current value, so a later project change does not apply.
+  const pins = scope === "personal" && view.paths.project && !view.fields[key].private
+    && !Object.hasOwn(view.personal, key) && fileValue(value);
+  if (!pins && fileValue(before) === fileValue(value)) delete drafts[scope][key];
   else drafts[scope][key] = raw === "" && view.fields[key].choices.length ? null : value;
   FILE_EDIT.error = FILE_EDIT.saved = "";
   el("file-footer").innerHTML = fileFooter();
@@ -220,11 +239,11 @@ document.addEventListener("click", ev => {
     edit.error = "";
   }
   if (action === "cancel") edit.review = null;
-  if (action === "personal" || action === "project") edit.targets[key] = action;
+  if (action === "personal" || action === "project") targetFile(key, action);
   if (action === "remove") edit.drafts.personal[key] = null;
   if (action === "undo") delete edit.drafts.personal[key];
   if (action === "discard") {
-    edit.drafts[key] = {};
+    dropDrafts(key);
     edit.error = "";
   }
   renderSettings();

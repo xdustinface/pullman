@@ -174,6 +174,18 @@ if page_js - <<'JS'
   check(el("settings-nav").innerHTML.includes('data-section="general"'), "search by TOML key");
   check(fileRow("github.trunk").includes("Override for me only"), "visible override");
   check(!fileRow("coordinator.every_minutes").includes("Edit project"), "personal timing");
+  press("personal", "github.trunk");
+  type("github.trunk", "personal", "main");
+  await fileRequest("review", "personal");
+  check(requests.at(-1).changes["github.trunk"] === "main", "an override can keep the project value");
+  press("cancel");
+  press("project", "github.trunk");
+  check(!fileFooter().includes("pending"), "switching back leaves nothing pending");
+  press("personal", "work.prefix");
+  check(!fileFooter().includes("pending"), "an empty value is not drafted");
+  press("personal", "github.trunk");
+  press("discard", "personal");
+  check(fileRow("github.trunk").includes("Override for me only"), "discard returns to the project value");
   FILE_EDIT.targets["github.trunk"] = "personal";
   type("github.trunk", "personal", "<mine>");
   await fileRequest("review","personal");
