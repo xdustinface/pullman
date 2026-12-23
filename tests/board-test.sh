@@ -6858,6 +6858,15 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const unsent = composeDraft().text;
   await openCompose();
   console.log("sent here", unsent, "/", box.value);
+  await todoAction("close");
+  STATE.todos = [{ id: "a", plain: false, prompt: "a saved card" }, { id: "b", plain: false, prompt: "another card" }];
+  pending();
+  const starting = todoAction("start", "b");
+  await todoAction("edit", "a");
+  type("an edit in progress");
+  reply(200, { ok: true, session: "rocket-work-b", message: "started" });
+  await starting;
+  console.log("started meanwhile", TODO_EDITING, el("compose").hidden ? "shut" : box.value, "/", el("toast-undo").textContent);
   const openAt = async root => {
     reload();
     STATE = { ...FIXTURE_STATE, project: { ...FIXTURE_STATE.project, repo: null, root } };
@@ -6904,6 +6913,7 @@ expect_bar "reload held true true false" "a reload waits while a prompt is being
 expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
+expect_bar "started meanwhile a an edit in progress / Open it" "a session that finishes starting is offered, not opened over a card being edited"
 expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "reloaded - /review opus c1 half a thought" "a board on its own keeps the draft too"

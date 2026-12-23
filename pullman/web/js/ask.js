@@ -370,7 +370,7 @@ class AskPane {
     if (this.archive || this.sendButton.disabled || this.field.holdFor(this.sendButton, () => this.send())) return;
     const text = this.field.value.trim();
     if (!text) return;
-    const key = this.key;
+    const key = this.key, opening = BOARD_OPEN;
     this.sending = true;
     this.error = "";
     this.update(this.model);
@@ -382,7 +382,7 @@ class AskPane {
       dropSentAskDraft(key, text);
       if (!this.mounted || this.key !== key) return;
       if (this.quick && !this.session) this.show(session, questions);
-      else if (!this.session) openWorkSession(session, questions);
+      else if (!this.session && opening === BOARD_OPEN) openWorkSession(session, questions);
       else {
         if (this.field.value.trim() === text) this.field.value = "";
         this.questions = questions;
@@ -390,6 +390,8 @@ class AskPane {
         else this.drawList(questions);
         this.history.scrollTop = this.history.scrollHeight;
         if (FIXTURE) this.update(agentFold(askFixtureEvents(key)));
+        // The reader opened something else meanwhile, such as the New task sheet over this chat.
+        if (!this.session) toast("Your question was sent", () => openWorkSession(session, questions), false, "Open it");
       }
     } catch (err) {
       this.error = err.message;

@@ -910,6 +910,14 @@ agentEvents = (...args) => { draws++; drawEvents(...args); };
   check("a sent reply leaves the draft another tab stored", !askDraft(ask)
     && storedDrafts().map(([, draft]) => draft.text).join() === "Unsent elsewhere", storedDrafts());
   keepAskDraft(ask);
+  ASK_TAB.show(askNew(), [question]);
+  ASK_TAB.field.value = "A new question";
+  const asking = ASK_TAB.send();
+  navigate("todo");
+  await asking;
+  check("a question sent while something else was opened is offered, not opened over it", ASK_TAB.key === askNew()
+    && !ASK_TAB.field.value && toasts.at(-1)[0] === "Your question was sent", [ASK_TAB.key, toasts.at(-1)]);
+  setViewHash(shownHash());
   ASK_TAB.show(sessionNames().ask, []);
   check("the old shared conversation opens read only", ASK_TAB.archive && log.querySelector(".askbox").hidden);
   ASK_TAB.show(ask, [question]);

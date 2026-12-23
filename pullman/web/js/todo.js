@@ -950,7 +950,9 @@ async function postTodo(payload, repo = null) {
   return { res, body: await res.json().catch(() => ({})) };
 }
 
-async function todoAction(kind, id, confirmed = null) {
+/* `opening` is `BOARD_OPEN` when the reader asked. The session this starts opens only while
+   nothing else was opened since. */
+async function todoAction(kind, id, confirmed = null, opening = BOARD_OPEN) {
   if (kind === "workprs") { toggleWorkFold(WORK_UNFOLDED, id); return; }
   if (kind === "whatsleft") { askWhatsLeft(id); return; }
   if (kind === "workprompt") { toggleWorkFold(WORK_PROMPTS_OPEN, id); return; }
@@ -1101,9 +1103,13 @@ async function todoAction(kind, id, confirmed = null) {
     await poll();
     // The whole board: the overview cards may show the removed prompt too.
     render(true);
-    if (res.ok && body.session && kind !== "addstart") openWorkSession(body.session);
+    if (res.ok && body.session && kind !== "addstart") {
+      const open = () => openWorkSession(body.session);
+      if (opening === BOARD_OPEN) open();
+      else toast(said, open, !body.ok, "Open it");
+    }
     if (res.ok && body.ok && editedId && kind === "addstart") {
-      await todoAction("start", editedId);
+      await todoAction("start", editedId, null, opening);
     }
   } catch {
     if (kept) returnPrompt(kept, `${from}the board did not answer`);
