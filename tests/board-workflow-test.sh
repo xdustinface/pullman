@@ -2396,7 +2396,14 @@ class Engine:
     def exists(self, name): return name in self.alive
     def kill(self, name): self.alive.remove(name)
 class Drivers:
-    def __init__(self): self.alive, self.rejoining = ['rocket-pr-909-converge', 'rocket-pr-910-review'], []
+    def __init__(self):
+        self.alive, self.rejoining, self.busy = ['rocket-pr-909-converge', 'rocket-pr-910-review'], [], []
+    def running(self, name):
+        agent = 'codex' if name == 'rocket-pr-913-converge' else 'claude'
+        return types.SimpleNamespace(agent=agent, state=lambda: 'idle', runs_subagents=lambda: False,
+                                     runs_commands=lambda: name in self.busy) if name in self.alive else None
+    def runs_background(self, name): return name in self.busy
+    def outdated(self, name): return False
     def unjoined(self): return self.rejoining
     def live(self):
         return [sessions.Session(name=n, pr=n.split('-')[2], kind=n.split('-')[3], touched=0.0) for n in self.alive]
@@ -2422,7 +2429,7 @@ drivers = Drivers()
 server = types.SimpleNamespace(terminals=Terms(), board=Board(), merged_checked_at=0.0, drivers=drivers)
 engine = Engine()
 by_pr = {str(pr): {'number': pr, 'state': 'OPEN' if pr == 904 else 'MERGED', 'title': f'pull {pr}', 'branch': f'fix/{pr}'}
-         for pr in range(901, 912)}
+         for pr in range(901, 914)}
 by_pr['909']['fork'] = True
 workflow.set_pinned('906', True)
 workflow._record_path('908').write_text('{')
@@ -2471,6 +2478,16 @@ drivers.rejoining = []
 server.merged_checked_at = 0.0
 print('rejoined', check(), filed())
 print('cleaned later', cleaned())
+# 912 rests in a Claude session and 913 in a Codex one, each with a command left running.
+drivers.busy = ['rocket-pr-912-converge', 'rocket-pr-913-converge']
+drivers.alive += drivers.busy
+for n in drivers.busy:
+    driver_facts[n] = ('idle', merged_cards.MERGED_REST_SECONDS + 1)
+server.merged_checked_at = 0.0
+print('left running', check())
+drivers.busy = []
+server.merged_checked_at = 0.0
+print('nothing left', check())
 drivers.alive.append('rocket-pr-911-converge')
 drivers.end = lambda name: True
 server.merged_checked_at = 0.0
@@ -2491,6 +2508,8 @@ expect "rejoining [] True []" "a session the board has yet to rejoin keeps the w
 expect "rejoined ['rocket-pr-911-converge', 'rocket-pr-911-review'] [['converge', 'review']]" \
 	"once it has rejoined, both sessions end and both can be put back"
 expect "cleaned later ['901', '909', '911']" "and its worktrees are cleaned up then"
+expect "left running []" "an agent view session that still runs a command in the background keeps its card, on Claude and on Codex"
+expect "nothing left ['rocket-pr-912-converge', 'rocket-pr-913-converge']" "and is ended on a later check once the command is gone"
 expect "survived ['rocket-pr-911-converge'] 1" "a session that outlives its end keeps the worktrees"
 
 echo "== a session cut off by a usage limit is moved at once and told to carry on =="

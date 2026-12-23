@@ -17,7 +17,7 @@ from .actions import merged_worktrees
 from .actions.accounts import conversation_file, move_conversation
 from .actions.claude import session_agent
 from .actions.common import ActionError
-from .actions.pr_sessions import dismiss_sessions, live_sessions, subagents_wrote
+from .actions.pr_sessions import dismiss_sessions, live_sessions, runs_behind, subagents_wrote
 from .providers import UnreadableState
 from .providers.worktrees import local_branch
 
@@ -25,7 +25,7 @@ from .providers.worktrees import local_branch
 MERGED_REST_SECONDS = 600.0
 # Each check reads the whole process table, so it does not ride every poll.
 CHECK_SECONDS = 30.0
-# The driver states in which an agent has finished its turn and waits for nothing it started.
+# The driver states in which an agent has finished its turn and waits for no answer.
 DRIVER_AT_REST = ("idle", "error")
 
 
@@ -129,17 +129,20 @@ def _at_rest(
 ) -> bool:
     """Whether this session can end without cutting anything off.
 
-    A driver session is at rest once its agent has finished and logged nothing for
-    `MERGED_REST_SECONDS`. A terminal session gets the judgement an account move makes before a
-    restart, with the conversation and folder vouched for: they only decide whether a restart is
-    possible, and this restarts nothing.
+    A driver session is at rest once its agent has finished, logged nothing for
+    `MERGED_REST_SECONDS` and runs nothing in the background. A terminal session gets the
+    judgement an account move makes before a restart, with the conversation and folder vouched
+    for: they only decide whether a restart is possible, and this restarts nothing.
     """
     name = sess.name
     if account_moves.is_moving(name):
         return False
     if name in driver_facts:
         state, quiet = driver_facts[name]
-        return state in DRIVER_AT_REST and quiet >= MERGED_REST_SECONDS
+        if state not in DRIVER_AT_REST or quiet < MERGED_REST_SECONDS:
+            return False
+        driver = server.drivers.running(name)
+        return driver is not None and not runs_behind(name, driver, server.drivers)
     if name not in facts:
         return False
     launched_in, root = engine.launched(name)
