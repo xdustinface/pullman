@@ -592,8 +592,10 @@ function reviewChanges() {
   const merged = of("merge"), removed = of("remove"), plain = ({ id, name, note }) => ({ id, name, note });
   const edited = of("edit");
   const categories = [...REVIEW.was.filter(c => !merged.has(c.id) && !removed.has(c.id)).map(c => edited.get(c.id) || c), ...of("add").values()].map(plain);
+  // Filing can put a card into a column that ends here after the review read it, and it has to leave that column too.
+  const ends = t => t && !t.placed && (merged.has(t.category) || removed.has(t.category));
   const moves = REVIEW.moves.filter(m => REVIEW_PICKS.has(m.id) && categories.some(c => c.id === m.to))
-    .map(({ id, from, to }) => ({ id, from, to }));
+    .map(({ id, from, to }) => { const t = reviewCard(id); return { id, from: ends(t) ? t.category : from, to }; });
   const moving = new Set(moves.map(m => m.id));
   for (const t of (STATE && STATE.todos) || []) {
     if (merged.has(t.category) && !t.placed && !moving.has(t.id)) moves.push({ id: t.id, from: t.category, to: merged.get(t.category).into });
