@@ -91,10 +91,11 @@ async function moveCard(card, start) {
       title: item.auto_title, name: item.title, queue: along.queue, held: along.held }, repo);
     if (!added.res.ok) { failed(`Not moved, ${there}`, added); return; }
     const queued = (along.queue || []).length;
-    // A board still on older code takes the card but drops its queue without an error.
-    if (queued && added.body.queued !== queued) {
+    // A board still on older code takes the card but drops its queue and its typed name without an
+    // error. It never answers with `queued`, not even for a card without a queue.
+    if (added.body.queued !== queued) {
       const undone = await postTodo({ action: "remove", id: added.body.added }, repo).catch(() => null);
-      toast(`Not moved: ${there} has to be restarted before it can take the queued prompts`
+      toast(`Not moved: ${there} has to be restarted before it can take the card`
         + (undone && undone.res.ok ? "" : ". A copy of the card is still there"), null, true);
       return;
     }

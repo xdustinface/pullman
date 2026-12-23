@@ -1310,8 +1310,8 @@ in <code>{path}</code>.</p></main>
             extra["removed"] = result.command[0]
         if action == "add" and result.command and not session:
             extra["added"] = result.command[0]
-            # The page moves a card only when its queue arrived. A board on older code drops the
-            # queue without an error.
+            # The page moves a card only when this count matches, 0 included. A board on older code
+            # sends none, and drops the queue and the typed name without an error.
             extra["queued"] = len(payload.get("queue") or [])
         self._reply(result, extra)
 

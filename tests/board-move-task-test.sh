@@ -174,7 +174,7 @@ WORK_CARDS = {
 };
 const sent = [];
 sent.sheet = [];
-let fails = {}, answers = {};
+let fails = {}, answers = {}, along = {};
 fetch = async (url, opts) => {
   const body = opts.body ? JSON.parse(opts.body) : null, what = body ? body.action : "handover";
   if (!/todo/.test(url)) return { ok: true, json: async () => ({}) };
@@ -183,7 +183,7 @@ fetch = async (url, opts) => {
   if (body) sent.last = { ...sent.last, [what]: body };
   if (fails[what] === "gone") throw new Error("gone");
   if (fails[what]) return { ok: false, status: 409, json: async () => ({ error: fails[what] }) };
-  const said = { handover: { note: "NOTE", queue: ["next"], held: true }, add: { ok: true, added: "n1", queued: 1, ...answers },
+  const said = { handover: { note: "NOTE", queue: ["next"], held: true, ...along }, add: { ok: true, added: "n1", queued: 1, ...answers },
     remove: { ok: true, removed: body && body.id }, start: { ok: true, session: "shop-work-n1" } }[what];
   return { ok: true, status: 200, json: async () => said };
 };
@@ -258,6 +258,11 @@ const go = async (id, kind, failing = {}) => {
   await go("run", "addstart", { remove: "busy" });
   console.log("copied", sent.join(" "), said());
   await todoAction("close");
+  along = { queue: [], held: false };
+  await go("run", "addstart");
+  console.log("unnamed", sent.join(" "), sent.last.add.name, sent.last.remove.id, said());
+  await todoAction("close");
+  along = {};
   answers = {};
   await go("run", "addstart", { handover: "unreadable" });
   console.log("unreadable", sent.join(" "), said());
@@ -314,10 +319,12 @@ expect 'add {"prompt":"build it\n\nNOTE","plain":false,"model":null,"effort":nul
 expect 'remove {"action":"remove","id":"run","end":true,"moved_to":"shop"} start n1' "the old card ends its session and says where it went"
 expect "refused handover@/ add@/b/shop/ Not moved, shop: that board is paused false build it false" "a board that refuses leaves the old card alone and the sheet open"
 expect "silent handover@/ add@/b/shop/ shop did not answer, so the task stays here. Look there before you move it again false" "so does one that does not answer"
-expect "dropped handover@/ add@/b/shop/ remove@/b/shop/ n1 Not moved: shop has to be restarted before it can take the queued prompts false build it" \
+expect "dropped handover@/ add@/b/shop/ remove@/b/shop/ n1 Not moved: shop has to be restarted before it can take the card false build it" \
     "a board that drops the queue gives the new card back, and the old one stays"
-expect "copied handover@/ add@/b/shop/ remove@/b/shop/ Not moved: shop has to be restarted before it can take the queued prompts. A copy of the card is still there" \
+expect "copied handover@/ add@/b/shop/ remove@/b/shop/ Not moved: shop has to be restarted before it can take the card. A copy of the card is still there" \
     "and a copy it keeps is named"
+expect "unnamed handover@/ add@/b/shop/ remove@/b/shop/ Mine n1 Not moved: shop has to be restarted before it can take the card" \
+    "a board that drops only the typed name gives the new card back too"
 expect "unreadable handover@/ Not moved: unreadable" "nothing is made when the old card can't hand over"
 expect "stayed handover@/ add@/b/shop/ remove@/ The task is in shop now, but its card here stayed: restarting" "a card that can't be removed is not worked on twice"
 expect "unstarted handover@/ add@/b/shop/ remove@/ start@/b/shop/ Moved to shop, but not started: no backend" "a start that is refused says the card did move"
