@@ -6938,8 +6938,11 @@ const ask = async () => {
   await poll();
   return reloads;
 };
-let boxes = [], looked = "";
+let boxes = [], looked = "", tabBoxes = [];
 document.querySelectorAll = wanted => {
+  if (wanted.includes("[data-upedit]")) {
+    return tabBoxes.filter(box => wanted.includes(`#${box.pane}:not([hidden])`) && !el(box.pane).hidden);
+  }
   if (!wanted.includes("prompt-field")) return [];
   looked = wanted;
   return boxes;
@@ -6988,6 +6991,17 @@ const field = (value, { shown = true, drafts = false } = {}) => ({ value, getCli
   el("cv-msg").value = "";
   el("start-text").value = "start with the tests";
   console.log("hidden start card", await ask());
+  el("start-text").value = "";
+  for (const pane of ["pv-backlog", "agv-upnext"]) {
+    tabBoxes = [{ pane, value: "run the tests", defaultValue: "run the tests" }];
+    const unchanged = isWriting();
+    tabBoxes[0].value = "run the tests twice";
+    const held = await ask();
+    el(pane).hidden = true;
+    console.log(`hidden ${pane}`, held, unchanged, isWriting());
+    el(pane).hidden = false;
+  }
+  el("start-text").value = "start with the tests";
   // A closed view leaves its markup in the page.
   el("cv-msg").value = "after the release";
   PRVIEW = PRVIEW_BUILT = null;
@@ -7010,6 +7024,8 @@ expect_bar "agent tab 0" "nor one with an own answer to an agent on a question t
 expect_bar "coordinator tab 0" "nor one with such an answer to the coordinator"
 expect_bar "hidden message 0" "nor one with a message to the coordinator behind its terminal"
 expect_bar "hidden start card 0" "nor one with a first message on a start card behind another tab"
+expect_bar "hidden pv-backlog 0 false false" "nor one with a backlog prompt behind another tab, unless it is unchanged or its drawer is closed"
+expect_bar "hidden agv-upnext 0 false false" "nor one with an edited Up next prompt, by the same rules"
 expect_bar "done 1 1" "it reloads once when the writing is done, even if the board has nothing new to say"
 
 section "the repo tabs stay above every view, in an order of the reader's own"

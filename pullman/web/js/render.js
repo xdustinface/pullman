@@ -157,6 +157,8 @@ document.addEventListener("keydown", ev => {
 // These boxes bring their text back after a reload by themselves.
 const DRAFT_BOXES = "#agv-in, [data-pvr-draft]";
 const WRITING_BOXES = "textarea, prompt-field, input.askinput, input[data-agown], input[data-coown], #acct-code";
+// Prompt boxes that come back with their tab. Text in a closed pane never does.
+const TAB_BOXES = "#pv-backlog:not([hidden]) textarea, #agv-upnext:not([hidden]) [data-upedit]";
 
 /* Whether a question still waiting has an own answer typed. A card draws only its open tab's
    box, so the answers on its other tabs are looked up where they are kept. */
@@ -178,6 +180,9 @@ function isWriting() {
   // Hidden behind the coordinator's terminal or another tab, these boxes keep their text.
   // The markup of a closed view stays in the page, but its text can never come back.
   if (PRVIEW_BUILT && (startCardUsed() || el("cv-msg")?.value.trim())) return true;
+  // One of these opens with the saved prompt in it, which is no unsent text.
+  if (PRVIEW_BUILT && [...document.querySelectorAll(TAB_BOXES)].some(box =>
+    box.value.trim() && box.value !== box.defaultValue)) return true;
   return [...document.querySelectorAll(WRITING_BOXES)].some(box =>
     box.value.trim() && box.getClientRects().length && !box.matches(DRAFT_BOXES) && !box.closest(".xterm"));
 }
