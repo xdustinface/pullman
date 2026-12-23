@@ -2526,7 +2526,12 @@ while (cycle < budget) {
       const repeats = fixes.filter((f) => botFixed.has(f.title) && !f.newCase)
       if (repeats.length > 0) {
         stop = 'not-converging'
-        pending = [...repeats, ...fixes.filter((f) => !repeats.includes(f))].map((f) => f.title + ' — ' + f.rationale)
+        // The questions stay out of `needsInput`, because this stop is not resumed with answers.
+        pending = [
+          ...[...repeats, ...fixes.filter((f) => !repeats.includes(f))].map((f) => f.title + ' — ' + f.rationale),
+          ...asks.map((q) => q.finding + ' — ' + q.title),
+          ...rejects.map((r) => r.title + ' — judged wrong, reply not posted: ' + r.reply),
+        ]
         history.push('cycle ' + cycle + ': ' + repeats.length + ' review item(s) came back after a fix')
         log('Cycle ' + cycle + ': not converging, ' + repeats.length + ' review item(s) came back after a fix')
         break
