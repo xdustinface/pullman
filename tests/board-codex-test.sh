@@ -490,6 +490,14 @@ for agent in ("antigravity", "codex", "claude"):
     assert len(launched) == before + 1 and launched[-1].conversation == cid
     remove()
     assert not old.exists()
+# Later conversations of the session replace its record, whichever agent holds them.
+first = next(c for c in workflow.superseded_ids(number, "converge") if c.startswith(agents.ANTIGRAVITY_PREFIX))
+for later in (agents.ANTIGRAVITY_PREFIX + str(uuid.uuid4()), str(uuid.uuid4())):
+    agent_driver.save_meta(name, {"conversation": later, "cwd": str(tree)})
+assert started_in(cid=first) == old, "an earlier Antigravity conversation gets its worktree back"
+assert git(old, "rev-parse", "HEAD") == merged
+remove()
+assert not old.exists()
 pull["state"] = "OPEN"
 old.mkdir()
 (old / "notes").write_text("mine")
@@ -644,6 +652,13 @@ def edited(state):
         handler._open_editor({"pr": number})
     return pathlib.Path(editor.call_args.args[0]["path"])
 assert edited("CLOSED") == old and edited("MERGED") == old
+# Work done in that worktree is what the editor should show.
+(old / "notes").write_text("mine")
+assert edited("OPEN") == old
+(old / "notes").unlink()
+commit(old, "not pushed yet")
+assert edited("OPEN") == old
+git(old, "reset", "-q", "--hard", merged)
 current = edited("OPEN")
 assert current == old.parent / (old.name + "-42") and edited("OPEN") == current
 assert git(current, "rev-parse", "HEAD") == pull["head_sha"] and git(current, "branch", "--show-current") == old.name
@@ -676,6 +691,18 @@ assert open_refused(resume=True, text="hi")
 workflow.set_claude_id(number, "main", str(uuid.uuid4()))
 assert open_refused(cid=main_cid)
 assert opened() == (False, False)
+# `resume` also holds when the pull request is open, or the transcript itself is gone.
+def resume_refused():
+    try:
+        handler._session({"pr": number, "action": "open", "resume": True, "text": "hi"})
+    except ActionError as exc:
+        return str(exc)
+assert "no saved conversation" in resume_refused()
+workflow.set_claude_id(number, "main", main_cid)
+pull["state"] = "OPEN"
+assert "conversation is gone" in resume_refused()
+assert workflow.claude_id(number, "main") == main_cid
+pull["state"] = "MERGED"
 remove()
 assert not old.exists()
 with patch.object(pathlib.Path, "write_text", side_effect=OSError("marker failed")) as write:

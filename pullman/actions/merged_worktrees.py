@@ -274,11 +274,17 @@ def rebuilt(board, number: str) -> Path | None:
 
 
 def outdated(board, number: str, path: Path) -> bool:
-    """Whether the open PR has moved on from the commit checked out at `path`."""
+    """Whether the open PR moved on from the rebuilt worktree at `path`, which holds no work.
+
+    One with commits or changes made there is never outdated, since the PR lacks them.
+    """
     pull = _read_pull(board, number)
-    if pull.get("state") != "OPEN" or not pull.get("head_sha"):
+    git = ["git", "-C", str(path)]
+    head = run([*git, "rev-parse", "HEAD"]).strip()
+    if pull.get("state") != "OPEN" or pull.get("head_sha") in (None, "", head):
         return False
-    return run(["git", "-C", str(path), "rev-parse", "HEAD"]).strip() != pull["head_sha"]
+    made_at = (_private_dir(path) / f"pullman-merged-{number}").read_text("ascii")
+    return head == made_at and not run([*git, "status", "--porcelain"])
 
 
 def remove_clean(board, number: str) -> list[str]:

@@ -203,7 +203,9 @@ def recorded_cwd(pr: str, kind: str, cid: str) -> Path | None:
         meta = load_meta(sessions.session_name(pr, kind))
     except AgentError:
         return None
-    return Path(meta["cwd"]) if meta.get("conversation") == cid and meta.get("cwd") else None
+    current = meta.get("conversation") == cid
+    where = meta.get("cwd") if current else (meta.get("earlier") or {}).get(cid)
+    return Path(where) if where else None
 
 
 def conversation_exists(cid: str) -> bool:

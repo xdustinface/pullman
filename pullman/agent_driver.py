@@ -28,7 +28,7 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from . import efforts, sessions, todos
+from . import agents, efforts, sessions, todos
 from .providers import UnreadableState, file_stamp, read_state, write_json
 
 STATES = ("starting", "working", "waiting_approval", "waiting_input", "idle", "exited", "error")
@@ -448,9 +448,25 @@ def load_record(path: Path) -> dict:
         raise AgentError(str(exc)) from exc
 
 
+# How many replaced conversations a session's record keeps the directory of.
+EARLIER_MAX = 20
+
+
 def save_meta(session: str, meta: dict, *, keep: bool = False) -> None:
     """Records what a reattach needs: the agent, its conversation, directory, model, effort and
-    mode. `keep` is as in `save_record`."""
+    mode. `keep` is as in `save_record`.
+
+    `earlier` keeps the directories of replaced Antigravity conversations by id, since no
+    transcript on this machine names them.
+    """
+    with contextlib.suppress(AgentError):
+        before = load_meta(session)
+        earlier, was = dict(before.get("earlier") or {}), before.get("conversation")
+        if before.get("cwd") and agents.of_conversation(was) == agents.ANTIGRAVITY:
+            earlier[was] = before["cwd"]
+        earlier.pop(meta.get("conversation"), None)
+        if earlier:
+            meta = {**meta, "earlier": dict(list(earlier.items())[-EARLIER_MAX:])}
     save_record(meta_path(session), meta, keep=keep)
 
 

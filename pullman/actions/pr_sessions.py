@@ -438,6 +438,12 @@ def _launch_lock(name: str) -> threading.Lock:
     return _launch_locks.setdefault(name, threading.Lock())
 
 
+def session_ended(name: str, engine: object, drivers) -> bool:
+    """Whether no agent runs in session `name`, in a driver or a terminal."""
+    driven = drivers is not None and drivers.running(name) is not None
+    return not driven and (not engine.exists(name) or engine.exited(name))
+
+
 def _not_resumable(pr: str, kind: str, wanted_cid: str | None) -> ActionError:
     """Returns the refusal for a conversation that cannot be brought back."""
     # A waiting Codex launch is newer than the recorded conversation.
@@ -528,9 +534,14 @@ def session_action(
     wanted_cid = str(payload.get("cid") or "") or None
     if wanted_cid and wanted_cid not in workflow.superseded_ids(pr, spec["kind"]):
         raise ActionError("that conversation is not one this session replaced", 409)
-    if action in REOPEN_ACTIONS and not resumable_conversation(
-        pr, spec["kind"], where, home, wanted_cid
-    ):
+    name = sessions.session_name(pr, spec["kind"])
+    must_resume = action in REOPEN_ACTIONS or (
+        action == "open"
+        and not spec["fresh"]
+        and bool(payload.get("resume"))
+        and session_ended(name, engine, drivers)
+    )
+    if must_resume and not resumable_conversation(pr, spec["kind"], where, home, wanted_cid):
         raise _not_resumable(pr, spec["kind"], wanted_cid)
     if spec.get("needs_worktree") and not (cwd and cwd.is_dir()):
         raise PermanentRefusal(
@@ -539,7 +550,6 @@ def session_action(
             409,
         )
 
-    name = sessions.session_name(pr, spec["kind"])
     with _launch_lock(name):
         # During an account move the session's name is briefly gone, so opening it
         # would create a duplicate.

@@ -100,6 +100,7 @@ from .actions.pr_sessions import (
     live_sessions,
     park_sessions,
     session_action,
+    session_ended,
     switch_view,
 )
 from .actions.preferences import settings_action
@@ -657,11 +658,6 @@ PAUSE_READS = {
 PAUSE_WRITES = {"/api/pause", "/api/restart", "/api/term/resize", "/api/clipboard"}
 
 
-def _session_ended(name: str, engine: object, drivers) -> bool:
-    """Whether no agent runs in session `name`, in a driver or a terminal."""
-    return drivers.running(name) is None and (not engine.exists(name) or engine.exited(name))
-
-
 class BoardHandler(BaseHTTPRequestHandler):
     server_version = "pullman"
     # The page served at `/`.
@@ -1183,7 +1179,7 @@ in <code>{path}</code>.</p></main>
             name = sessions.session_name(number, kind)
             engine = backends.current()
             cid = str(payload.get("cid") or "") or None
-            ended = _session_ended(name, engine, drivers)
+            ended = session_ended(name, engine, drivers)
             # A running session is only attached to, so it needs no worktree. An earlier
             # conversation replaces it.
             if cid or ended:
@@ -1659,7 +1655,7 @@ in <code>{path}</code>.</p></main>
             elif board.listed_merged(number):
                 show_card(f". Its sessions did not reopen: {'; '.join(refused)}")
                 return
-            elif permanent and not _session_ended(
+            elif permanent and not session_ended(
                 sessions.session_name(number, "main"), backends.current(), self.server.drivers
             ):
                 # A main session started since the removal already draws the card.
