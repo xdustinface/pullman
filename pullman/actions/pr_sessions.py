@@ -248,24 +248,15 @@ def runs_behind(name: str, driver, drivers) -> bool:
     return subagents_wrote(name) or runs_under(drivers.root(name), driver.agent)
 
 
-def refuse_busy_replace(
-    pr: str,
-    kind: str,
-    engine: object,
-    force: bool,
-    ending: str = "replace it",
-    drivers=None,
-    timers: bool = False,
-) -> None:
-    """Refuses to end this session while it is busy, unless `force` is set.
+def ending_reason(
+    pr: str, kind: str, engine: object, drivers=None, timers: bool = False
+) -> str | None:
+    """Returns why this session should not end without a word, or None when it may.
 
-    An idle session is ended silently, unless it still runs something in the background, which
-    ends with its process. `ending` names what a second press does to it. With `timers`, a
-    driver session that set itself a timer is refused too. That is not the default, since a
-    timer that already fired still counts.
+    A session at rest may still run something in the background, which ends with its process.
+    With `timers`, a driver session that set itself a timer counts too. That is not the default,
+    since a timer that already fired still counts.
     """
-    if force:
-        return
     name = sessions.session_name(pr, kind)
     driver = drivers.running(name) if drivers is not None else None
     why = busy_reason(pr, kind, engine, driver)
@@ -282,12 +273,55 @@ def refuse_busy_replace(
         elif timers and driver is not None and drivers.keeps_timer(name):
             why = "it set itself a timer, which would be lost"
     if why is None:
-        return
+        return None
     called = "chat" if kind == sessions.ASK_KIND else kind
     who = f"the {called} session" if kind in sessions.FIXED else f"#{pr}'s {kind} session"
-    reason = f"{who} is busy: {why}"
+    return f"{who} is busy: {why}"
+
+
+def refuse_busy_replace(
+    pr: str,
+    kind: str,
+    engine: object,
+    force: bool,
+    ending: str = "replace it",
+    drivers=None,
+    timers: bool = False,
+) -> None:
+    """Refuses to end this session while `ending_reason` names one, unless `force` is set.
+
+    `ending` names what a second press does to it.
+    """
+    reason = None if force else ending_reason(pr, kind, engine, drivers, timers)
+    if reason is None:
+        return
     raise ActionError(
         f"{reason}. Press again to {ending}, or open it to see what it is doing.",
+        409,
+        retry=True,
+        reason=reason,
+    )
+
+
+def refuse_busy_holders(
+    pr: str, holders: list[str], replaces: bool, engine: object, drivers=None
+) -> None:
+    """Refuses a Converge that would park a busy session of `holders`.
+
+    A second press ends every session in the way, so the refusal names each busy one. With
+    `replaces`, that includes the converge session itself.
+    """
+    reasons = [r for kind in holders if (r := ending_reason(pr, kind, engine, drivers))]
+    if not reasons:
+        return
+    own = ending_reason(pr, "converge", engine, drivers) if replaces else None
+    reasons += [own] if own else []
+    ending, look = "park it", "it to see what it is"
+    if len(reasons) > 1:
+        ending, look = "end them", "them to see what they are"
+    reason = ". ".join(reasons)
+    raise ActionError(
+        f"{reason}. Press again to {ending} and start the converge, or open {look} doing.",
         409,
         retry=True,
         reason=reason,
@@ -610,15 +644,10 @@ def session_action(
         # A converge parks the sessions in its way, since it is the next step
         # for that branch. A holder's own request is its consent to end.
         asker = str(payload.get("from") or "")
-        for holder in holders:
-            refuse_busy_replace(
-                pr,
-                holder,
-                engine,
-                bool(payload.get("force")) or asker == sessions.session_name(pr, holder),
-                ending="park it and start the converge",
-                drivers=drivers,
-            )
+        if not payload.get("force"):
+            asked = [h for h in holders if asker != sessions.session_name(pr, h)]
+            replaces = spec["fresh"] or bool(payload.get("cid"))
+            refuse_busy_holders(pr, asked, replaces, engine, drivers)
     elif holders:
         raise ActionError(
             f"#{pr}'s {holders[0]} session is already in that worktree. Open it rather than "
