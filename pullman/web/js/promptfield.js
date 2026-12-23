@@ -320,6 +320,16 @@ class PromptField extends HTMLElement {
     if (here) this.setSelectionRange(this.value.length, this.value.length);
   }
 
+  /* Puts `text` and a blank line ahead of what is in here, and keeps the files that are not in
+     the text yet. Starts a new undo history. */
+  putAhead(text) {
+    const rest = this.contents(true), caret = this.range() && this.selectionStart;
+    const ahead = rest.trim() ? `${text}\n\n` : text;
+    this.show(rest.trim() ? ahead + rest : text);
+    this.dropHistory();
+    if (caret !== null) this.setSelectionRange(ahead.length + caret, ahead.length + caret);
+  }
+
   /* Draws `text`, which can hold the marks of `contents(true)`. */
   show(text) {
     const uploads = this.hasAttribute("data-upload-only");

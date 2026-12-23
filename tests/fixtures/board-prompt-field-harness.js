@@ -416,6 +416,27 @@ const states = f => f.chips().map(n => n.dataset.state || "landed").join(" ");
   check("removing a file stops its upload and the wait for it",
     uploads[0].aborted && !f.held && gone === sentBefore && !f.chips().length, [uploads[0].aborted, gone]);
 
+  // --- a refused message put back ahead of files ---
+  const back = newField();
+  uploads = [];
+  drop(back, file("lost.log"));
+  uploads[0].answer(413, { error: "that file is too large" });
+  await turn();
+  drop(back, file("late.log"));
+  back.putAhead("first ask");
+  check("a text put ahead of files alone keeps both the failed one and the one on its way",
+    states(back) === "failed sending" && !uploads[1].aborted && /^first ask\n\n\s*$/.test(back.value), [states(back), back.value]);
+  uploads[1].answer(200, { path: LOG });
+  await turn();
+  check("which still lands", states(back) === "failed landed" && back.value.trim().endsWith(LOG), [states(back), back.value]);
+  back.value = "typed since";
+  back.setSelectionRange(5, 5);
+  back.putAhead("first ask");
+  check("typed text keeps its caret", back.value === "first ask\n\ntyped since" && back.selectionStart === 16, [back.value, back.selectionStart]);
+  back.value = "";
+  back.putAhead("first ask");
+  check("and an empty field gets the text alone", back.value === "first ask", back.value);
+
   // --- several at once, and a paste ---
   f.value = "";
   uploads = [];

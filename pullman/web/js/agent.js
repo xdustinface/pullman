@@ -1596,21 +1596,19 @@ function agentKeepDraft() {
    longer open. It goes ahead of what was typed since and leaves the caret in that text. A draft
    set aside while browsing sent messages comes back with it. */
 function agentGiveBack(session, text) {
-  const ahead = held => (held && held.trim() ? `${text}\n\n${held}` : text);
   // The same session may have been closed and opened again meanwhile.
   if (AGENT_VIEW && AGENT_VIEW.session === session) {
     const box = el("agv-in");
-    const { recall } = AGENT_VIEW;
-    const { selectionStart: from, selectionEnd: to } = box;
-    const typed = !recall && !!box.value.trim();
-    box.value = ahead(recall ? recall.draft : box.value);
-    const moved = text.length + 2;
-    if (typed) box.setSelectionRange(from + moved, to + moved);
+    if (AGENT_VIEW.recall) box.value = AGENT_VIEW.recall.draft;
     AGENT_VIEW.recall = null;
+    box.putAhead(text);
     agentKeepDraft();
     agentRenderSkills();
     agentFitComposer();
-  } else agentSaveDraft(session, ahead(agentDrafts()[session]));
+    return;
+  }
+  const held = agentDrafts()[session] || "";
+  agentSaveDraft(session, held.trim() ? `${text}\n\n${held}` : text);
 }
 
 const agentModeOptions = spec => spec.modes.map(([id, label]) =>

@@ -289,6 +289,7 @@ async function restStart(v, text) {
   v.m = agentFold(v.events);
   refreshStarterAgents();
   agentRender();
+  agentFitComposer();
 }
 
 // ---------------------------------------------------------------------------
