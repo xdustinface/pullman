@@ -348,12 +348,19 @@ class WorktreeProvider:
             )
 
         # A newer record that settles nothing, such as a push's partial pass or a blocked
-        # rerun, must not hide an older real result.
+        # rerun, must not hide an older real result. The one exception is an older failure
+        # of the same partial or fast run, which its newer pass clears.
         exact.sort(key=lambda c: str(c.get("end_ts") or ""), reverse=True)
         newest_run = None
+        passed = set()
         for art in exact:
             judged = self._judge_artifact(path, label, art, tree_hash, head)
-            if judged.verdict in SETTLED:
+            tier = str(art.get("gate_tier") or "full")
+            covers = (self._partial(label, art), tier, str(art.get("command")))
+            # A `skipped` record checked nothing, so it clears nothing.
+            if judged.verdict == "unverified" and not judged.skipped:
+                passed.add(covers)
+            elif judged.verdict in SETTLED and covers not in passed:
                 if newest_run and newest_run.verdict in ("blocked", "superseded"):
                     detail = f"{judged.detail}. Since then, {newest_run.detail}"
                     return dataclasses.replace(judged, detail=detail)

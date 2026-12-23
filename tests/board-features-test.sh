@@ -843,6 +843,10 @@ for name, more in (("blocked", {"could_not_run": True, "exit_code": 70}), ("supe
 print("none settles", pick({**whole, "skipped": True}, {**later, "could_not_run": True}))
 tiered = config.GateConfig(labels=("ios",), tiered_labels=("ios",))
 print("then fast", pick({**whole, "gate_tier": "full"}, later, gate=tiered), pick({**red, "gate_tier": "full"}, later, gate=tiered))
+broke, mended = {**part, "exit_code": 1, "end_ts": "2026-01-01T11:00:00Z"}, {**part, "end_ts": "2026-01-01T12:00:00Z"}
+print("partial mended", pick(broke, mended), pick(whole, broke, mended))
+print("partial not mended", pick(broke, {**mended, "command": "make lint"}), pick(broke, {**mended, "skipped": True}))
+print("fast mended", pick({**red, "gate_tier": "fast"}, later, gate=tiered))
 print("tiered", judge(tiered, "ios"))
 ')
 expect "plain ('verified', None)" "without tier or push keys, a passing artifact is a plain pass"
@@ -864,6 +868,9 @@ expect "after superseded | the \`hooks\` gate exited 1. Since then, the \`hooks\
 expect "after skipped | the \`hooks\` gate exited 1" "but a later skipped one adds nothing"
 expect "none settles blocked" "when no record settles the matter, the newest is reported"
 expect "then fast verified failed" "a later fast pass that is not enough leaves the full result standing"
+expect "partial mended unverified verified" "a later pass of the same partial run clears its failure, so an older full pass counts again"
+expect "partial not mended failed failed" "but a partial pass of another command does not, nor one with nothing in scope"
+expect "fast mended unverified" "a later fast pass clears an earlier fast failure"
 expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no tier script is not taken as enough"
 
 section "[claude]: how sessions launch, and the prompts switch"
