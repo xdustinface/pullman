@@ -6866,7 +6866,7 @@ base = {"now": 1.0, "pulls": [], "panels": {
 def answer(state, query, tag=None):
     sent = {}
     handler = BoardHandler.__new__(BoardHandler)
-    handler.server = types.SimpleNamespace(board=types.SimpleNamespace(
+    handler.server = types.SimpleNamespace(matching_page_version=lambda: "1", update=lambda: None, board=types.SimpleNamespace(
         snapshot=lambda: copy.deepcopy(state), accounts=None),
         pause=types.SimpleNamespace(activity=lambda: contextlib.nullcontext(True), report=dict))
     handler.headers = {"If-None-Match": tag} if tag else {}

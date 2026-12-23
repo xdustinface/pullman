@@ -311,6 +311,28 @@ class Drivers:
         driver = self.get(session)
         return driver if driver is not None and driver.state() != "exited" else None
 
+    def cut_by_restart(self) -> bool:
+        """Whether a restart of the board would cut a session off.
+
+        That is one that starts or is joined again, and a turn of an agent that runs as the
+        board's own child. Every other agent outlives the board.
+        """
+        with self._changed:
+            if self._rejoining:
+                return True
+            held = list(self._drivers.values())
+        for driver in held:
+            state = driver.state()
+            if state == "starting":
+                return True
+            own = driver.driver if isinstance(driver, Starting) else driver
+            child = isinstance(own, AntigravityDriver) or (
+                isinstance(own, CodexDriver) and own.transport == "stdio"
+            )
+            if child and state in BUSY_STATES:
+                return True
+        return False
+
     def launch(
         self,
         session: str,

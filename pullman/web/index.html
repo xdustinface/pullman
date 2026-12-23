@@ -64,6 +64,8 @@
     <button class="runnerbtn trunkred waiting" id="cleanupbtn" hidden
       title="Older cards lose their conversation. Click to see how to keep them."></button>
     <div id="pause-controls"></div>
+    <button class="runnerbtn" id="updatebtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="update-panel"
+      title="Pullman was updated. Click to restart the board." hidden></button>
     <button class="runnerbtn gear" id="settingsbtn" data-settings="open" aria-label="Settings"
       data-keytitle="settings Settings" title="Settings (⌘,)"><svg viewBox="-1 -1 18 18" fill="none"
       stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path
@@ -227,6 +229,18 @@
   <div class="ipop" id="text-menu" role="menu" hidden></div>
   <!-- The "⋯" menu of a file in the Artifacts panel. -->
   <div class="ipop" id="artifact-menu" role="menu" hidden></div>
+
+  <!-- What the header's "Update ready" button opens. -->
+  <div class="ipop updatepanel" id="update-panel" role="dialog" aria-labelledby="update-head" hidden>
+    <b id="update-head">Pullman was updated</b>
+    <p>This board still runs the version it started with. Until you restart it, a page you reload can be newer
+      than the board, so a new feature may look broken.</p>
+    <div id="update-cuts" hidden><p>Restarting now cuts off:</p><ul id="update-cut-list"></ul></div>
+    <p id="update-keeps"></p>
+    <div class="composeacts"><span class="sp"></span>
+      <button class="rbtn" id="update-later">Later</button>
+      <button class="rbtn go" id="update-restart">Restart</button></div>
+  </div>
 
   <!-- One issue, full-cover, over a pull request when it was opened from one. -->
   <div class="runner" id="issueview" hidden>

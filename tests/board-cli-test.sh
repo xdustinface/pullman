@@ -658,6 +658,44 @@ out="$(cd "$LOCAL" && pullman restart --from "$T/run-good" 2>&1 && pullman resta
 [ $? = 0 ] && [ "$(lock_field home)" = "$main" ] && [ "$(lock_field launch_home)" = "$main" ] &&
     pass "and a bare restart from a worktree goes back there" || fail "restart to the main checkout: $out"
 
+# The board runs the copy in the main checkout now.
+token="${url#*t=}"
+state_field() {
+    curl -s -H "X-Board-Token: $token" "${url%%/\?*}/api/state" |
+        python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)[sys.argv[1]]))' "$1"
+}
+press_restart() {
+    curl -s -H "X-Board-Token: $token" -H "Content-Type: application/json" -d '{"home": null}' "${url%%/\?*}/api/restart"
+}
+started="$(lock_field started_at)" was="$(state_field page_version)"
+echo '/* new */' >>"$LOCAL/pullman/web/board.css"
+[ "$(state_field update)" = null ] && [ "$(state_field page_version)" != "$was" ] &&
+    pass "a change to the page alone reloads it and offers no restart" || fail "page edit: $(state_field update)"
+was="$(state_field page_version)"
+cp "$LOCAL/pullman/cli.py" "$T/cli.good"
+printf 'raise SystemExit("half an update")\n' >>"$LOCAL/pullman/cli.py"
+echo '/* newer */' >>"$LOCAL/pullman/web/board.css"
+[ "$(state_field update)" = '{"home": null, "cuts": []}' ] && [ "$(state_field page_version)" = "$was" ] &&
+    pass "updated code is offered to the page, which does not reload yet" || fail "updated code: $(state_field update)"
+press_restart | contains "half an update" && [ "$(lock_field started_at)" = "$started" ] &&
+    pass "a restart onto code that does not start is refused, and the board keeps running" ||
+    fail "broken code: $(tail -5 "$T/serve.log")"
+cp "$T/cli.good" "$LOCAL/pullman/cli.py"
+echo '# new' >>"$LOCAL/pullman/server.py"
+sleep 1
+[ "$(lock_field started_at)" = "$started" ] && pass "nothing restarts until it is asked for" || fail "the board restarted by itself"
+press_restart >/dev/null
+for _ in $(seq 100); do
+    at="$(lock_field started_at 2>/dev/null)" && [ -n "$at" ] && [ "$at" != "$started" ] && [ -n "$(lock_field url)" ] && break
+    sleep 0.2
+done
+[ "$(lock_field pid)" = "$SERVER" ] && [ "$(lock_field url)" = "$url" ] && [ "$(lock_field home)" = "$main" ] &&
+    [ "$(state_field update)" = null ] && [ "$(state_field page_version)" != "$was" ] &&
+    pass "the page's restart keeps the URL, runs the new code and reloads the page" ||
+    fail "restart from the page: $(state_field update), $(tail -5 "$T/serve.log")"
+cd "$LOCAL" && pullman restart --from "$T/run-good" >/dev/null 2>&1
+cd - >/dev/null || exit
+
 out="$(PYTHONPATH="$BOARD" python3 - "$T/run-good" 2>&1 <<'PY'
 import json, os, pathlib, subprocess, sys, time
 from pullman import restart

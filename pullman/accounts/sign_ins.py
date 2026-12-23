@@ -114,6 +114,11 @@ class SignIns:
         if thread is not None:
             thread.join(CLOSE_SECONDS)
 
+    def waiting(self) -> bool:
+        """Whether a sign-in still waits for its browser page. One that ended stays `shown`."""
+        current = self._current
+        return current is not None and current.step == WAITING
+
     def shown(self) -> dict | None:
         """Returns the current sign-in as the page gets it."""
         current = self._current

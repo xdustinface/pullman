@@ -372,6 +372,8 @@ pullman restart [--from <worktree>]
 
 Restarts the running board in place, so it keeps its process, its URL and its token. With `--from`, the board runs the Pullman in that worktree of its own repo, which must hold `pullman/restart.py`. Without it, the board goes back to the code it was launched with. Restarting from the repo's main checkout counts as a new launch, so the board goes back there from then on. It waits up to 60 seconds for the board to serve again. A board in the middle of another restart is waited for first.
 
+A board never restarts by itself. After its code was updated, for example by a `git pull` in the clone it runs from, its page says so and offers the same restart. Until then the board runs the code it started with, while a page that is reloaded comes from the updated files.
+
 | Exit | Meaning |
 |------|---------|
 | `0` | The board serves again |

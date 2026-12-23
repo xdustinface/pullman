@@ -166,4 +166,81 @@ expect "asset 200" "and a real one is served"
 expect "feature off every gated route refused" "a route whose feature is off answers 404 and never reaches its handler"
 expect "core still 200" "while a core route answers on the same board"
 
+section "the page learns of updated code, and what a restart would cut off"
+
+out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
+import pathlib, threading, types
+from pullman import account_moves, adbpair, restart, server, state as board_state
+from pullman.actions import categories
+from pullman.antigravity_driver import AntigravityDriver
+from pullman.codex_driver import CodexDriver
+
+board_state.adopt(board_state.default_dir("routes"))
+signing = [False]
+accounts = types.SimpleNamespace(sign_ins=types.SimpleNamespace(waiting=lambda: signing[0]))
+board = types.SimpleNamespace(cfg=types.SimpleNamespace(name="routes"), features={}, accounts=accounts, forget_snapshot=lambda: None)
+httpd = server.BoardServer(("127.0.0.1", 0), board, "tok", False)
+
+page = ["1"]
+server.page_version = lambda: page[0]
+print("same code", httpd.update(), httpd.matching_page_version())
+page[0] = "2"
+print("page alone", httpd.update(), httpd.matching_page_version())
+httpd.code_watch.code = {**httpd.code_watch.code, server.__file__: "older"}
+page[0] = "3"
+print("new code", httpd.update(), httpd.matching_page_version())
+restart._launch_home = pathlib.Path("/elsewhere")
+print("on a worktree", httpd.update()["home"] == str(restart.home()))
+restart._launch_home = None
+
+cut = {}
+def holds(what):
+    cut[what] = httpd.update()["cuts"]
+account_moves.claim("routes-pr-1")
+holds("moving to another account")
+account_moves.release("routes-pr-1")
+signing[0] = True
+holds("sign-in")
+signing[0] = False
+paired = threading.Event()
+adbpair._run, adbpair.qr_svg = lambda pairing: paired.wait(10), lambda payload: ""
+pairing = adbpair.start()
+holds("phone")
+adbpair.cancel(pairing.id)
+paired.set()
+with categories._filing:
+    holds("filing")
+httpd.autosend._waits["w"] = (0.0, None)
+holds("queued prompt")
+httpd.autosend._waits.clear()
+
+state = ["starting"]
+class Agy(AntigravityDriver):
+    def state(self):
+        return state[0]
+class Codex(CodexDriver):
+    def state(self):
+        return state[0]
+httpd.drivers.add("routes-pr-2", Agy("routes-pr-2"))
+holds("agent that is starting")
+state[0] = "working"
+holds("runs inside the board")
+codex = Codex("routes-pr-2", proxy_argv=["x"], stdio_argv=["x"])
+httpd.drivers.add("routes-pr-2", codex)
+codex.transport = "stdio"
+holds("inside the board")
+codex.transport = "proxy"
+print("names each", all(len(said) == 1 and what in said[0] for what, said in cut.items()), cut)
+print("free again", httpd.update()["cuts"])
+httpd.server_close()
+PY
+)
+
+expect "same code None 1" "a board on current code offers no restart"
+expect "page alone None 2" "nor does a change to the page alone, which an open page takes at once"
+expect "new code {'home': None, 'cuts': []} 2" "updated code is offered, and an open page waits for it"
+expect "on a worktree True" "a board on a worktree picked by hand restarts on that worktree"
+printf '%s' "$out" | contains "names each True" && pass "each thing a restart would cut off is named" || fail "cuts: $out"
+expect "free again []" "and none once those are over"
+
 finish

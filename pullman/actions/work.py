@@ -516,6 +516,11 @@ class BacklogAutosend:
             wait = self._waits.get(subject)
         return wait[0] if wait else None
 
+    def busy(self) -> bool:
+        """Whether a prompt is about to be sent. Only this process knows of it."""
+        with self._lock:
+            return bool(self._waits)
+
     def _fire(self, subject: str) -> None:
         with self._lock:
             wait = self._waits.get(subject)
