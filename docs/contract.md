@@ -165,7 +165,7 @@ A running board holds an exclusive `flock` on `board.lock` in its state director
 | `repo` | string | The repo's `org/repo` on GitHub. Absent for a board without `[github]` |
 | `config` | string | The config file `--config` or `PULLMAN_CONFIG` named when the board started, as an absolute path. Absent for a board that found its config from the repo, and for one running an older Pullman |
 
-The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content, which is the last board's. Only `pullman context` and `pullman merge-check` read `root` and `config` from it then. A board that restarts in place lets go of the lock for a moment, so ask again for a few seconds before you act on a missing board. `pullman locate --json` makes this check once and does not wait.
+The lock decides whether a board runs, not the pid, since a pid left by a crash can be reused. To check, open the file and try a non-blocking exclusive `flock`. If it fails, a board holds it and the file's content is current. If it succeeds, no board runs: release it and ignore the content, which is the last board's. Pullman itself still reads some of it then, such as the `config` that `pullman context`, `pullman merge-check` and `pullman doctor` use in a session that outlives its board. A board that restarts in place lets go of the lock for a moment, so ask again for a few seconds before you act on a missing board. `pullman locate --json` makes this check once and does not wait.
 
 The file is mode `0600` because the URL carries the token.
 
