@@ -117,6 +117,19 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   await act("reset", { key: "cursors/palette" });
   check("Reset makes the repo follow All repos again", saved() === inherits && follows(), cursors());
 
+  const layers = { page: STATE.settings.personal, cursors: cursors().personal };
+  const accents = colour => ({ accent_day: colour, accent_night: colour });
+  const paintedAccent = personal => { cursors().personal = personal; return repoScheme("cursors").tokens.accent; };
+  STATE.settings.personal = { all: {}, repo: accents("#111111") };
+  check("another repo is painted in its own custom accent",
+    paintedAccent({ all: accents("#222222"), repo: accents("#333333") }) === "#333333", repoScheme("cursors"));
+  check("or in the All repos accent it inherits",
+    paintedAccent({ all: accents("#222222"), repo: {} }) === "#222222", repoScheme("cursors"));
+  check("and in its project colour when its snapshot has no personal settings",
+    paintedAccent(undefined) === projectTokens(REPO_READS.get("cursors").state.project).accent, repoScheme("cursors"));
+  STATE.settings.personal = layers.page;
+  cursors().personal = layers.cursors;
+
   await pick("cursors/coordinator_merge", "on");
   await pick("cursors/coordinator_merge", "off");
   check("the coordinator's merging is sent as yes or no", saved() === '[["/b/cursors/api/settings",{"coordinator_merge":true}],'
