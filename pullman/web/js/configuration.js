@@ -79,13 +79,17 @@ function fileButton(action, title, key = "", style = "linkbtn") {
 function fileValue(value) {
   return Array.isArray(value) ? value.join("\n") : String(value);
 }
+/* Whether an override can hold `value`. The server refuses empty text except for these two keys. */
+function canPin(key, value) {
+  return value !== "" || key === "work.prefix" || key === "gate.run";
+}
 /* Drops a file's drafts, and each drafted field goes back to showing the value in force. */
 function dropDrafts(scope) {
   for (const key of Object.keys(FILE_EDIT.drafts[scope])) delete FILE_EDIT.targets[key];
   FILE_EDIT.drafts[scope] = {};
 }
 /* Shows `key` for one file. A new override starts from the project's value, so it can be saved
-   unchanged. The server refuses most empty values, so an empty one is not drafted. */
+   unchanged. A value the server refuses is not drafted. */
 function targetFile(key, scope) {
   const { view, drafts, targets } = FILE_EDIT;
   targets[key] = scope;
@@ -93,7 +97,7 @@ function targetFile(key, scope) {
   const shared = view.project[key] ?? view.fields[key].default;
   if (scope === "project") {
     if (fileValue(drafts.personal[key]) === fileValue(shared)) delete drafts.personal[key];
-  } else if (fileValue(shared)) drafts.personal[key] ??= shared;
+  } else if (canPin(key, shared)) drafts.personal[key] ??= shared;
 }
 function fileRow(key) {
   const { view, targets, drafts } = FILE_EDIT;
@@ -221,7 +225,7 @@ document.addEventListener("input", ev => {
   const before = view[scope][key] ?? view.project[key] ?? fallback;
   // An override can hold the project's current value, so a later project change does not apply.
   const pins = scope === "personal" && view.paths.project && !view.fields[key].private
-    && !Object.hasOwn(view.personal, key) && fileValue(value);
+    && !Object.hasOwn(view.personal, key) && canPin(key, value);
   if (!pins && fileValue(before) === fileValue(value)) delete drafts[scope][key];
   else drafts[scope][key] = raw === "" && view.fields[key].choices.length ? null : value;
   FILE_EDIT.error = FILE_EDIT.saved = "";

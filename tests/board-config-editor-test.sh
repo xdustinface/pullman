@@ -213,8 +213,19 @@ if page_js - <<'JS'
   press("cancel");
   press("project", "github.trunk");
   check(!fileFooter().includes("pending"), "switching back leaves nothing pending");
-  press("personal", "work.prefix");
-  check(!fileFooter().includes("pending"), "an empty value is not drafted");
+  press("personal", "appruns.runner");
+  check(!fileFooter().includes("pending"), "an empty value the server refuses is not drafted");
+  for (const [key, empty] of [["github.trunk_patterns", []], ["work.prefix", ""]]) {
+    press("personal", key);
+    check(fileFooter().includes("1 pending"), `an override starts from an empty ${key}`);
+    type(key, "personal", "");
+    check(fileFooter().includes("1 pending"), `an override can keep an empty ${key}`);
+    await fileRequest("review", "personal");
+    check(JSON.stringify(requests.at(-1).changes) === JSON.stringify({ [key]: empty }), `an empty ${key} is sent`);
+    press("cancel");
+    press("project", key);
+    check(!fileFooter().includes("pending"), `switching ${key} back leaves nothing pending`);
+  }
   press("personal", "github.trunk");
   press("discard", "personal");
   check(fileRow("github.trunk").includes("Override for me only"), "discard returns to the project value");
