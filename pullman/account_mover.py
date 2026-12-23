@@ -32,6 +32,7 @@ from .actions.pr_sessions import (
     left_running,
     reopen,
     resume_launch,
+    runs_behind,
     send_to_driver,
     subagents_wrote,
 )
@@ -139,8 +140,11 @@ def advance_account_move(
             # Claude's subagents and workflows run inside its process. A usage limit stops those
             # of a session it cut off.
             if not ended and name not in cut_off:
-                delegated = server.drivers.runs_background if driver else subagents_wrote
-                busy_below = busy_below or delegated(name)
+                if driver is not None:
+                    busy_below = busy_below or server.drivers.runs_background(name)
+                # Neither a terminal nor a Claude host on older code logs its subagents.
+                if driver is None or server.drivers.outdated(name):
+                    busy_below = busy_below or subagents_wrote(name)
             term = server.terminals.get(name)
             try:
                 found = launched_in and move_conversation(sess, launched_in, repo_root)
@@ -469,7 +473,7 @@ def move_in_background(
                     return
                 if state in BUSY_STATES and not stuck:
                     return
-                if not (stuck or carry_on) and server.drivers.runs_background(sess.name):
+                if not (stuck or carry_on) and runs_behind(sess.name, driver, server.drivers):
                     return
                 at_rest = state not in BUSY_STATES
                 launch = resume_launch(repo_root, sess.pr, sess.kind, engine, server.drivers)

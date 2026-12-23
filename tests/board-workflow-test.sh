@@ -2873,6 +2873,7 @@ expect "restarted True" "a restart alone does not, since the process start time 
 out=$(REST="$REST" py "
 import json, os, threading, time, types, pathlib
 from pullman import account_mover, account_watch, agent_driver, backends, sessions, workflow, account_moves as m
+from pullman.actions import pr_sessions
 from pullman.drivers import Drivers
 
 d = pathlib.Path('$WORK/driven'); d.mkdir(exist_ok=True)
@@ -2973,6 +2974,16 @@ print('workflow', held('workflow', {'run': 'wf_1', 'status': 'running'}))
 log.append('rocket-pr-3', 'workflow', {'run': 'wf_1', 'status': 'completed'})
 print('subagent', held('tasks', {'tasks': [{'item': 'a', 'kind': 'agent', 'title': 'Review'}]}), [r[0] for r in reopened].count('rocket-pr-3'))
 log.append('rocket-pr-3', 'tasks', {'tasks': []})
+# A host on older code may not log its subagent, whose transcript still shows it.
+account_mover.subagents_wrote = pr_sessions.subagents_wrote = lambda name: name == 'rocket-pr-3'
+board.outdated = lambda name: name == 'rocket-pr-3'
+print('older host', poll()['waiting'].get('rocket-pr-3'))
+# The subagent starts after the verdict but before the restart.
+account_mover.move_in_background(server, live[2], d, 'claude', d / 'rocket-pr-3.jsonl', 0, d, driven=True)
+deadline = time.time() + 5
+while time.time() < deadline and m.is_moving('rocket-pr-3'): time.sleep(0.02)
+print('older raced', [r[0] for r in reopened].count('rocket-pr-3'))
+board.outdated = lambda name: False
 poll()
 print('idle', [r[0] for r in reopened][-1], stubs['rocket-pr-3'].sent)
 # A driver waiting on an approval since before the login ended keeps it, and the stuck one
@@ -3039,7 +3050,9 @@ expect "then ['rocket-pr-1'] ['rocket-pr-2', 'rocket-pr-4', 'rocket-pr-6'] ['roc
 	"the terminal session and the pinned driver one move in the same switch, one per poll, with no prompt"
 expect "workflow it is still running something in the background" "one at its prompt waits for the workflow it started"
 expect "subagent it is still running something in the background 0" "and for a background subagent"
-expect "idle rocket-pr-3 []" "and the working one moves once its turn and what it started end"
+expect "older host it is still running something in the background" "one on an older host waits for a subagent only its transcript shows"
+expect "older raced 0" "also when that subagent starts just before the restart"
+expect "idle rocket-pr-3 []" "and the working one moves once its turn and what it started end, whatever a current host's transcripts say"
 expect "stuck ['rocket-pr-6'] ['rocket-pr-3', 'rocket-pr-5'] it waits for an approval" \
 	"a driver session waiting on an approval keeps it however long it waits, and does not hold up the one behind it"
 expect "raced 1 []" "nor is it restarted when the approval came up just before the restart"
