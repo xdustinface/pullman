@@ -39,7 +39,7 @@ The workflow is `${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js`. Launch it with:
 ```
 Workflow({
   scriptPath: "${CLAUDE_PLUGIN_ROOT}/skills/converge/loop.js",
-  args: { cwd, base, gate, pluginRoot: "${CLAUDE_PLUGIN_ROOT}", depth, cycleCap, ownerPid, blockersOnly, areas, branchFiles, reviewBot }
+  args: { cwd, base, gate, pluginRoot: "${CLAUDE_PLUGIN_ROOT}", depth, cycleCap, ownerPid, blockersOnly, areas, branchFiles, territories, reviewBot }
 })
 ```
 
