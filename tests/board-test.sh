@@ -6815,7 +6815,18 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   renderModels();
   console.log("before the first snapshot", sheet());
   const storeElsewhere = text => localStorage.setItem(COMPOSE_DRAFT_KEY,
-    JSON.stringify({ ...storedIn(COMPOSE_DRAFT_KEY), [repoKey("new")]: { ...composeDraft(), text } }));
+    JSON.stringify({ ...storedIn(COMPOSE_DRAFT_KEY), [repoKey("new")]: { repo: null, ...composeDraft(), text } }));
+  const sendElsewhere = () => {
+    const drafts = storedIn(COMPOSE_DRAFT_KEY);
+    delete drafts[repoKey("new")];
+    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts));
+  };
+  // The browser tells the other tabs of a change.
+  const hear = async () => {
+    windowListeners.storage.forEach(fn => fn({ type: "storage", key: COMPOSE_DRAFT_KEY }));
+    await new Promise(done => setTimeout(done));
+    return box.value || "-";
+  };
   await todoAction("close");
   storeElsewhere("newer elsewhere");
   await openCompose();
@@ -6847,9 +6858,7 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
     await todoAction("open");
     type("sent elsewhere");
     await todoAction("close");
-    const drafts = storedIn(COMPOSE_DRAFT_KEY);
-    delete drafts[repoKey("new")];
-    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts));
+    sendElsewhere();
     if (file) type(`sent elsewhere${file}`);
     await openCompose();
     console.log(`removed elsewhere${file}`, box.value || "-", composeDraft());
@@ -6861,6 +6870,33 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const unsent = composeDraft().text;
   await openCompose();
   console.log("sent here", unsent, "/", box.value);
+  storeElsewhere("open elsewhere");
+  const heard = await hear();
+  storeElsewhere("later elsewhere");
+  box.files = () => [{}];
+  const uploading = await hear();
+  delete box.files;
+  console.log("open sheet", heard, "/", uploading, "/", await hear());
+  sendElsewhere();
+  console.log("open and sent elsewhere", await hear(), composeDraft());
+  storeElsewhere("kept elsewhere");
+  el("compose").dispatchEvent({ type: "change" });
+  console.log("picked in an empty sheet", composeDraft().text);
+  REPO_READS.delete("acme-web");
+  localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify({ [repoKey("new")]: { ...composeDraft(), repo: "acme-web" } }));
+  await hear();
+  console.log("open for another repo", COMPOSE_REPO, box.value);
+  if (HOSTED) await todoAction("repo", "rocket");
+  type("newer here");
+  storeElsewhere("older elsewhere");
+  box.value = "newest here";
+  console.log("both changed", await hear());
+  type("a saved card");
+  await todoAction("close");
+  STATE.todos = [{ id: "a", plain: false, prompt: "a saved card" }];
+  await todoAction("edit", "a");
+  storeElsewhere("a new prompt elsewhere");
+  console.log("heard over an edit", TODO_EDITING, await hear());
   await todoAction("close");
   STATE.todos = [{ id: "a", plain: false, prompt: "a saved card" }, { id: "b", plain: false, prompt: "another card" }];
   pending();
@@ -6917,6 +6953,12 @@ expect_bar "dismissed true true true false" "dismissing that offer leaves the dr
 expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
 expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
 expect_bar "sent here unsent elsewhere / unsent elsewhere" "sending a prompt leaves the draft another tab stored meanwhile, and the next open shows it"
+expect_bar "open sheet open elsewhere / open elsewhere / later elsewhere" "an open sheet shows the draft another tab stores, but not while a file is on its way into it"
+expect_bar "open and sent elsewhere - null" "and empties when the other tab sends it"
+expect_bar "picked in an empty sheet kept elsewhere" "a pick in an empty sheet leaves the draft another tab stored"
+expect_bar "open for another repo acme-web kept elsewhere" "a draft for another repo is shown once that repo is read"
+expect_bar "both changed newest here" "text not stored yet is not replaced by another tab's draft"
+expect_bar "heard over an edit a a saved card" "nor is a card being edited"
 expect_bar "started meanwhile a an edit in progress / Open it" "a session that finishes starting is offered, not opened over a card being edited"
 expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)

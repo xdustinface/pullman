@@ -237,11 +237,7 @@ class AskPane {
     this.host.querySelector(".askrecent").setAttribute("aria-expanded", "false");
     this.questions = questions;
     this.drawList(questions);
-    const saved = askDraft(key);
-    this.drawModel();
-    this.field.release();
-    this.field.value = saved?.text || "";
-    ASK_SYNCED.set(repoKey(key), saved?.text || "");
+    this.fillDraft();
     this.field.setAttribute("placeholder", this.session ? "Ask a follow-up…" : "Ask a question, paste a log or drop a file…");
     this.sendButton.textContent = this.session ? "Reply ↑" : "Ask ↑";
     this.field.setAttribute("aria-label", this.session ? "Follow up in this conversation" : "New question");
@@ -271,6 +267,24 @@ class AskPane {
      since redrawing would close it while open. */
   followDefault() {
     if (!this.session && !this.sending && this.select.value !== this.wantedModel()) this.drawModel();
+  }
+
+  /* Puts the question's draft and its model in the box. */
+  fillDraft() {
+    const saved = askDraft(this.key);
+    this.drawModel();
+    this.field.release();
+    this.field.value = saved?.text || "";
+    ASK_SYNCED.set(repoKey(this.key), saved?.text || "");
+  }
+
+  /* Shows the draft another tab stored, or empties the box when that tab sent it. Newer text in
+     the box stays, and so does a file still on its way into it. */
+  refreshDraft() {
+    const shown = this.field.value;
+    if (this.sending || this.field.files?.("sending").length) return;
+    if (shown !== (ASK_SYNCED.get(repoKey(this.key)) || "") || shown === (askDraft(this.key)?.text || "")) return;
+    this.fillDraft();
   }
 
   drawList(items) {
@@ -468,6 +482,12 @@ function closeQuickAsk() {
     if (FIXTURE) ASK_TAB.update(agentFold(askFixtureEvents(ASK_TAB.key)));
     ASK_TAB.refresh();
   }
+}
+
+function refreshAskBoxes() {
+  QUICK_ASK?.refreshDraft();
+  // `closeQuickAsk` updates the box under a popup on the same question.
+  if (ASK_TAB?.key !== QUICK_ASK?.key) ASK_TAB?.refreshDraft();
 }
 
 function openQuickAsk() {

@@ -531,10 +531,13 @@ function composeDraft() {
 }
 
 /* Keeps what the open sheet holds as the draft, or drops the draft once the prompt is empty.
-   An edited card is no draft, since the card still has its text. Never called by a redraw, which
-   can fall back to this page's repo while the draft's own is not read. */
+   An empty sheet leaves a draft that another tab stored. An edited card is no draft, since the
+   card still has its text. Never called by a redraw, which can fall back to this page's repo
+   while the draft's own is not read. */
 function keepComposeDraft() {
   if (!STATE || TODO_EDITING || el("compose").hidden) return;
+  const stored = composeDraft();
+  if (!el("todo-prompt").value.trim() && stored && stored.text !== COMPOSE_SYNCED) return;
   storeComposeDraft({ repo: COMPOSE_REPO, text: el("todo-prompt").value, cmd: TODO_CMD, model: el("todo-model").value,
     effort: el("todo-effort").value, category: el("todo-category").value });
 }
@@ -562,7 +565,7 @@ function unsentPrompt() {
   return el("todo-prompt").value.trim() || (composeDraft() || { text: "" }).text;
 }
 
-/* Fills the sheet just opened with the draft and its picks, unless the box holds a prompt
+/* Fills the open sheet with the draft and its picks, unless the box holds a prompt
    that was never stored, which then becomes the draft. */
 function restoreCompose() {
   const draft = composeDraft(), text = el("todo-prompt").value;
@@ -577,15 +580,37 @@ function restoreCompose() {
   keepComposeDraft();
 }
 
+/* The other repo the draft goes to while it is not read yet, or null. */
+function unreadDraftRepo() {
+  const { repo } = composeDraft() || {};
+  return HOSTED && repo && !REPO_READS.has(repo) ? repo : null;
+}
+
 /* Opens the sheet for a new prompt. The other repo its draft goes to is read first, since
    the sheet can only point at a repo it has read. It stays shut when the reader has opened
    something else by then. */
 async function openCompose() {
-  const opening = BOARD_OPEN;
-  const { repo } = composeDraft() || {};
-  if (HOSTED && repo && !REPO_READS.has(repo)) await readRepo(repo);
+  const opening = BOARD_OPEN, repo = unreadDraftRepo();
+  if (repo) await readRepo(repo);
   if (opening === BOARD_OPEN) todoAction("open");
 }
+
+/* Shows in the open sheet the draft another tab stored, or empties it when that tab sent the
+   prompt. Newer text in the sheet stays, and so does a file still on its way into it. */
+async function refreshCompose() {
+  const synced = () => STATE && !TODO_EDITING && !el("compose").hidden
+    && !el("todo-prompt").files?.("sending").length && el("todo-prompt").value === (COMPOSE_SYNCED || "");
+  if (!synced()) return;
+  const repo = unreadDraftRepo();
+  if (repo) await readRepo(repo);
+  if (synced()) restoreCompose();
+}
+
+// Only a change made by another tab is heard here.
+window.addEventListener("storage", ev => {
+  if (ev.key === COMPOSE_DRAFT_KEY) refreshCompose();
+  if (ev.key === ASK_DRAFT_KEY) refreshAskBoxes();
+});
 
 /* --- the command a prompt is typed after ------------------------------------ */
 
