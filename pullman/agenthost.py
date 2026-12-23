@@ -11,7 +11,8 @@ Each message on the socket is one JSON object per line. The board sends `{"id", 
 and gets `{"id", "result"}` or `{"id", "error"}` back. `attach` subscribes the connection to the
 events, which then arrive as `{"event": ...}`. While the disk is full, `held` beside the event
 lists the events the log could not write since the last message. An `attach` is followed by a
-message with `held` alone when the log holds any.
+message with `held` alone when the log holds any. While the disk has not taken the session's
+settings, `unsaved` beside the event holds them.
 """
 
 from __future__ import annotations
@@ -142,9 +143,12 @@ class Host:
     def broadcast(self, event: dict) -> None:
         # Sent under the lock, so a client gets the held events in the order of the log.
         with self._lock:
+            message = {"event": event}
+            # Claude changes some settings by itself, which the board never asked for.
+            if unsaved := unsaved_meta(self.session.session):
+                message["unsaved"] = unsaved
             sent = {
-                client: client.put({"event": event, **self._held(client)})
-                for client in self._subscribed
+                client: client.put({**message, **self._held(client)}) for client in self._subscribed
             }
         for client, taken in sent.items():
             if not taken:

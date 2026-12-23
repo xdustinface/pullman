@@ -2521,7 +2521,14 @@ probe "the board reads what was picked for a Claude session on a full disk, also
 from pullman.drivers import Drivers
 name = "rocket-pr-83"
 board = Drivers()
-driver = ClaudeDriver(name, **fake("interrupt"))
+# After the picks, Claude changes its mode by itself during a turn.
+steps = [json.loads(line) for line in (CLAUDE / "interrupt.ndjson").read_text().splitlines()]
+own = {"dir": "in", "msg": {"type": "system", "subtype": "status", "status": None, "permissionMode": "acceptEdits"}}
+script = home / "own-mode-disk.ndjson"
+script.write_text("".join(json.dumps(s) + "\n" for s in steps[:9] + steps[12:16] + [own, steps[-1]] + steps[9:12]))
+claude = fake("interrupt")
+claude["claude"][2] = str(script)
+driver = ClaudeDriver(name, **claude)
 driver.open(WORK, mode={"permission_mode": "bypassPermissions"})
 board.add(name, driver)
 path = agent_driver.meta_path(name)
@@ -2541,6 +2548,12 @@ try:
         if agent_driver.load_meta(name).get(key) != value:
             raise SystemExit("a picked " + key + " reads as " + repr(agent_driver.load_meta(name)))
     check("on a full disk", board)
+    driver.send("Go ahead.")
+    picks["mode"] = {"permission_mode": "acceptEdits"}
+    end = time.time() + 60
+    while agent_driver.load_meta(name).get("mode") != picks["mode"] and time.time() < end:
+        time.sleep(0.02)
+    check("after Claude changed its mode", board)
     # A restarted board has no copies, and gets them from the host.
     driver.detach()
     agent_driver._copied_meta.clear()

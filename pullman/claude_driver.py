@@ -1921,9 +1921,9 @@ class ClaudeDriver:
         with contextlib.suppress(AgentError):
             self._copy_unsaved(self._call("info"))
 
-    def _copy_unsaved(self, info: dict) -> None:
+    def _copy_unsaved(self, message: dict) -> None:
         # A host on older code sends no `unsaved`.
-        if unsaved := info.get("unsaved"):
+        if unsaved := message.get("unsaved"):
             copy_unsaved_meta(self.session, *unsaved)
 
     def _call(self, command: str, on_reply=None, **args):
@@ -1974,6 +1974,7 @@ class ClaudeDriver:
         if sock is not self._sock:
             # A line still in flight on a connection `detach` dropped.
             return
+        self._copy_unsaved(message)
         event, held = message.get("event"), message.get("held")
         log = shared_log(log_path(self.session))
         if isinstance(held, list):
