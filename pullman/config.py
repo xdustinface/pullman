@@ -1129,12 +1129,13 @@ def _build(
                     f"{source or '<config>'} [github] steps: {step.name} names {bid!r}, "
                     "which is not an [[actions.buttons]] button with run"
                 )
-    offered = {bid for step in github.steps for bid in step.buttons} if github else set()
+    waiting = [step for step in github.steps if step.waiting_label] if github else []
+    offered = {bid for step in waiting for bid in step.buttons}
     for button in actions.buttons if github else ():
         if button.when == "waiting" and button.id not in offered:
             raise ConfigError(
                 f'{source or "<config>"} [actions]: button {button.id} has when = "waiting", '
-                "but no [[github.steps]] step names it in buttons"
+                "but no [[github.steps]] step with a waiting_label names it in buttons"
             )
 
     seen: set[str] = set()

@@ -664,7 +664,8 @@ print("held required", refused(gh + "required_checks = [\"PR Hygiene\"]\n" + out
 print("held none", refused(gh + "verdict = \"none\"\n" + out + run))
 print("held artifacts", refused(gh + out + run + "[gate]\nlabels = [\"test\"]\n"))
 waits = run.replace("draft", "waiting")
-print("waiting button", refused(gh + step + waits), "|", refused(gh + waits), "|", refused("name = \"rocket\"\n" + waits))
+unlabelled = "[[github.steps]]\nname = \"A\"\ncheck = \"x\"\nbuttons = [\"selfreview\"]\n"
+print("waiting button", refused(gh + step + waits), "|", refused(gh + waits), "|", refused(gh + unlabelled + waits), "|", refused("name = \"rocket\"\n" + waits))
 held = config.GitHubConfig(repo="a/b", steps=load(gh + out + run).github.steps)
 pr = to_pull_request({"number": 1, "statusCheckRollup": rollup}, held)
 print("held", [c["name"] for c in pr.check_list], pr.step_checks)
@@ -697,8 +698,9 @@ expect 'held none refused: Self-review'"'"'s in_verdict = false applies only und
 	"under any other verdict it is refused, since nothing there would read it"
 expect 'held artifacts refused: Self-review'"'"'s in_verdict = false applies only under verdict = "checks"' \
 	"as it is under the artifact verdict gate labels choose"
-expect 'waiting button loaded | refused: button selfreview has when = "waiting", but no [[github.steps]] step names it in buttons | loaded' \
-	"a waiting-only button that no step names would never show, so it is refused, unless the board reads no GitHub"
+NEVER='refused: button selfreview has when = "waiting", but no [[github.steps]] step with a waiting_label names it in buttons'
+expect "waiting button loaded | $NEVER | $NEVER | loaded" \
+	"a waiting-only button that no step with a waiting label names would never show, so it is refused, unless the board reads no GitHub"
 expect "unreported {}" "a check not reported yet has no state"
 expect "no steps None" "and a board without steps reads none"
 expect "snapshot [{'name': 'Self-review', 'check': 'PR Hygiene', 'waiting_label': 'waiting-self-review', 'done_label': 'ready-for-human', 'in_verdict': True, 'buttons': ['selfreview']}]" \
