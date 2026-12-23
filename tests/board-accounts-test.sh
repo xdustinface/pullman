@@ -836,6 +836,13 @@ for pasted, ended, held in ((refused_one, "failed", second), (first, "done", fir
     asked(op="code", code=pasted)
     same((step(ended)["error"], key.read_text(), daemon.read_text()),
         ("" if ended == "done" else "Codex refused: [API key] is not allowed", held, held), ended)
+# A daemon that does not answer as one keeps its key, so none is stored past it.
+key.with_name(".deaf").touch()
+asked(op="sign_in", provider="codex", account=done["signed"])
+waits()
+asked(op="code", code=second)
+same((step("failed")["error"], key.read_text(), daemon.read_text()),
+    ("Codex\u0027s daemon could not be asked: the proxy answered \u0027HTTP/1.1 400 Bad Request\u0027", first, first), "a deaf daemon")
 asked(op="remove", provider="codex", account=done["signed"])
 same(((homes("codex"), accounts.listed()), left_by(first), left_by(second)), (had, [], []), "removed again")
 print("ok")'

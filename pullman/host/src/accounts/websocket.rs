@@ -26,12 +26,17 @@ const CLOSE: u8 = 0x8;
 const IN_TWO: u8 = 126;
 const IN_EIGHT: u8 = 127;
 
-/// Reads the answer to `OPENING`, and returns whether a WebSocket server gave it.
-pub(super) fn opened(reader: &mut impl BufRead) -> bool {
+/// Reads the answer to `OPENING`, and returns whether a WebSocket server gave it, or None when
+/// the output ended before a whole answer.
+pub(super) fn opened(reader: &mut impl BufRead) -> Option<bool> {
     let mut accepted = false;
-    for line in reader.lines().map_while(Result::ok) {
+    for line in reader.lines() {
+        // Not text, so no answer to `OPENING`.
+        let Ok(line) = line else {
+            return Some(false);
+        };
         if line.is_empty() {
-            return accepted;
+            return Some(accepted);
         }
         if let Some((name, value)) = line.split_once(':')
             && name.eq_ignore_ascii_case("sec-websocket-accept")
@@ -39,7 +44,7 @@ pub(super) fn opened(reader: &mut impl BufRead) -> bool {
             accepted = value.trim() == ACCEPT;
         }
     }
-    false
+    None
 }
 
 /// Adds the next text message to `message`. Returns false once the server closed the connection.
@@ -106,15 +111,20 @@ mod tests {
             "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nsec-websocket-accept: {ACCEPT}\r\n\r\nrest"
         );
         let mut answer = upgraded.as_bytes();
-        assert!(opened(&mut answer));
+        assert_eq!(opened(&mut answer), Some(true));
         assert_eq!(answer, b"rest");
-        for other in [
-            "HTTP/1.1 400 Bad Request\r\n\r\n",
-            "HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: another\r\n\r\n",
-            &upgraded[..60],
-            "",
-        ] {
-            assert!(!opened(&mut other.as_bytes()), "{other:?}");
+        let answers: [(&[u8], _); 5] = [
+            (b"HTTP/1.1 400 Bad Request\r\n\r\n", Some(false)),
+            (
+                b"HTTP/1.1 101 Switching Protocols\r\nSec-WebSocket-Accept: another\r\n\r\n",
+                Some(false),
+            ),
+            (b"\xFF\r\n", Some(false)),
+            (&upgraded.as_bytes()[..60], None),
+            (b"", None),
+        ];
+        for (mut answer, want) in answers {
+            assert_eq!(opened(&mut answer), want, "{answer:?}");
         }
     }
 

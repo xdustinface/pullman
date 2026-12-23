@@ -74,6 +74,10 @@ PRIVATE_STARTS = (".", "app-server", "auth", "models_cache")
 PRIVATE_ENDS = ("-shm", "-wal")
 
 
+class NoDaemon(ProviderError):
+    """No daemon runs the account's sessions, or this Codex has none to join."""
+
+
 def _private(name: str) -> bool:
     return name in PRIVATE or name.startswith(PRIVATE_STARTS) or name.endswith(PRIVATE_ENDS)
 
@@ -161,11 +165,18 @@ def app_server(
 def daemon(
     command: list[str], env: dict[str, str], timeout: float = ASK_SECONDS
 ) -> Iterator[AppServer]:
-    """Joins the daemon that runs the account's sessions. Raises `ProviderError` when none does."""
+    """Joins the daemon that runs the account's sessions.
+
+    Raises `NoDaemon` when none does, and another `ProviderError` when it does not answer as one.
+    """
     try:
         with running([*command, "app-server", "proxy"], env) as proc:
             channel = WebSocket(Pipe(proc))
-            channel.handshake(time.monotonic() + timeout)
+            try:
+                channel.handshake(time.monotonic() + timeout)
+            except (EOFError, BrokenPipeError) as exc:
+                # The proxy exits at once when it has no daemon to connect to.
+                raise NoDaemon("no Codex daemon is running") from exc
             yield AppServer(channel, timeout)
     except (AgentError, EOFError, OSError, ValueError) as exc:
         raise ProviderError(f"Codex's daemon could not be asked: {exc}") from exc
@@ -206,7 +217,7 @@ class CodexAccounts(Provider):
             try:
                 # It sends the key it holds in memory, so one stored past it would reach no session.
                 server = servers.enter_context(daemon(command, env))
-            except ProviderError:
+            except NoDaemon:
                 server = servers.enter_context(app_server(command, env))
             try:
                 # Codex stores it unchecked. A session's first request finds out whether it works.

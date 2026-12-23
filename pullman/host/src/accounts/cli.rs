@@ -36,6 +36,11 @@ enum Output {
     WebSocket,
 }
 
+/// The first line of `Output::WebSocket` when the server opened the connection.
+const OPENED: &str = "";
+/// The first line of `Output::WebSocket` when something else answered.
+const NOT_OPENED: &str = "refused";
+
 /// The CLI ran out of time before it answered.
 #[derive(Debug, PartialEq)]
 pub(super) struct TimedOut;
@@ -75,18 +80,30 @@ impl Running {
     }
 
     /// Starts `call` as `start` does, for a CLI that passes on what a WebSocket server says, and
-    /// returns once that server answered. Each message counts as a line.
+    /// returns once that server answered. Each message counts as a line. Fails with
+    /// `ErrorKind::NotConnected` when the CLI ended before it passed on an answer.
     pub(super) fn start_websocket(
         call: &Call,
         extra: &[&str],
         deadline: Instant,
     ) -> io::Result<Self> {
         let mut running = Self::spawn(call, extra, true, Output::WebSocket, deadline)?;
-        running.write(websocket::OPENING.as_bytes())?;
+        let ended = || io::Error::new(ErrorKind::NotConnected, "no WebSocket server answered");
+        running
+            .write(websocket::OPENING.as_bytes())
+            .map_err(|e| match e.kind() {
+                ErrorKind::BrokenPipe => ended(),
+                _ => e,
+            })?;
         // A server drops a connection that goes on before it answered.
         match running.recv() {
-            Ok(Some(_)) => Ok(running),
-            Ok(None) | Err(TimedOut) => Err(io::Error::other("no WebSocket server answered")),
+            Ok(Some(first)) if first == OPENED => Ok(running),
+            Ok(Some(_)) => Err(io::Error::other("something else than a WebSocket answered")),
+            Ok(None) => Err(ended()),
+            Err(TimedOut) => Err(io::Error::new(
+                ErrorKind::TimedOut,
+                "the WebSocket server did not answer in time",
+            )),
         }
     }
 
@@ -136,11 +153,14 @@ impl Running {
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
-            // The empty line tells `start_websocket` that the server answered.
-            if output == Output::WebSocket
-                && (!websocket::opened(&mut reader) || tx.send(String::new()).is_err())
-            {
-                return;
+            if output == Output::WebSocket {
+                let Some(opened) = websocket::opened(&mut reader) else {
+                    return;
+                };
+                let first = if opened { OPENED } else { NOT_OPENED };
+                if tx.send(first.to_string()).is_err() || !opened {
+                    return;
+                }
             }
             let mut raw = Vec::new();
             loop {

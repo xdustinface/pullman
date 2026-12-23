@@ -5,7 +5,8 @@
 # Both stand-ins keep a login as a `.login` file in the account's folder, holding the email, and
 # `codex` an API key as a `.key` file. It refuses one that starts with "sk-refused", and repeats it.
 # A `.daemon` file stands for a running daemon, which `codex app-server proxy` joins. It holds the
-# key in the daemon's memory, which only a sign-in through the daemon changes.
+# key in the daemon's memory, which only a sign-in through the daemon changes. With a `.deaf` file
+# beside it, the daemon answers with something other than the WebSocket handshake.
 # `claude auth login --console` signs in to an account that pays by API usage.
 # With FAKE=browser, `claude` waits for the code "right" and `codex` for a `finish` file in ~.
 # `claude` repeats a refused code that starts with "repeat-" in its error, whole and halved.
@@ -114,6 +115,10 @@ else:
     if joined and not daemon.exists():
         sys.exit("Error: failed to connect to the app-server control socket")
     conn = Conn(joined, None)
+    if joined and (home / ".deaf").exists():
+        conn.line(b"\r\n\r\n")
+        conn.write(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+        sys.exit(1)
     conn.handshake()
     while True:
         ask = conn.recv()

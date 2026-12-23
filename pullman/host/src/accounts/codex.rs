@@ -1,7 +1,7 @@
 //! Codex accounts, asked as `accounts/codex.py` asks them, through a short-lived
 //! `codex app-server`, which runs no turn and so spends no usage.
 
-use std::io;
+use std::io::{self, ErrorKind};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -51,11 +51,15 @@ impl AppServer {
         Self::introduced(started, timeout)
     }
 
-    /// Joins the daemon that runs the sessions of `call`. Fails when none does.
-    fn daemon(call: &Call, timeout: Duration) -> Result<Self, String> {
+    /// Joins the daemon that runs the sessions of `call`. Returns None when none does, and fails
+    /// when it does not answer as one.
+    fn daemon(call: &Call, timeout: Duration) -> Result<Option<Self>, String> {
         let lasts = Instant::now() + timeout;
-        let started = Running::start_websocket(call, &["app-server", "proxy"], lasts);
-        Self::introduced(started, timeout)
+        match Running::start_websocket(call, &["app-server", "proxy"], lasts) {
+            // The proxy exits at once when it has no daemon to connect to.
+            Err(e) if e.kind() == ErrorKind::NotConnected => Ok(None),
+            started => Self::introduced(started, timeout).map(Some),
+        }
     }
 
     /// Introduces the host to a server just started, so it takes requests. Each request gives up
@@ -204,8 +208,10 @@ pub(super) fn sign_in(
 /// Signs the folder of `call` in with an API key.
 fn store_key(call: &Call, timeout: Duration, key: &str) -> Result<(), String> {
     // The daemon sends the key it holds in memory, so one stored past it would reach no session.
-    let mut server = AppServer::daemon(call, timeout)
-        .or_else(|_| AppServer::start(call, timeout, Instant::now() + timeout))?;
+    let mut server = match AppServer::daemon(call, timeout)? {
+        Some(daemon) => daemon,
+        None => AppServer::start(call, timeout, Instant::now() + timeout)?,
+    };
     // Codex stores it unchecked. A session's first request finds out whether it works.
     let params = json!({"type": "apiKey", "apiKey": key});
     server
