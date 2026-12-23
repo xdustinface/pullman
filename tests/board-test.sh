@@ -6984,6 +6984,24 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   await openCompose();
   console.log("file landed in text", textHeld, "/", box.value, "/", el("toast-undo").textContent, "/", composeDraft().text);
   el("toast-dismiss").click();
+  for (const how of ["open", "shut"]) {
+    await openCompose();
+    box.files = failed;
+    type("text beside a file");
+    await todoAction("close");
+    storeElsewhere("over text and a file");
+    delete box.files;
+    type("text beside a file /tmp/e.png");
+    await openCompose();
+    // The open sheet offers the newer prompt again. The shut one leaves the first offer.
+    if (how === "shut") await todoAction("close");
+    else el("toast-dismiss").click();
+    storeElsewhere(`newest over the ${how} sheet`);
+    await hear();
+    const offeredNewest = !el("toast").hidden;
+    await press();
+    console.log(`newer prompt offered ${how}`, offeredNewest, box.value, "/", composeDraft().text);
+  }
   box.files = state => (state === "sending" ? [{}] : []);
   type("text in an open sheet");
   storeElsewhere("stored while it was sent");
@@ -7189,6 +7207,8 @@ expect_bar "failed file and sent elsewhere sent beside a file null" "a prompt an
 expect_bar "opened over it over a file / over a file true" "which opens when asked for"
 expect_bar "lone file landed over a lone file / /tmp/e.png  / Open the prompt / over a lone file" "a file landing alone in the shut sheet stays beside a draft another tab stored, also once reopened"
 expect_bar "file landed in text true / text beside a file /tmp/e.png / Open the prompt / over text and a file" "and so does one landing in a prompt whose draft another tab replaced"
+expect_bar "newer prompt offered open true newest over the open sheet / newest over the open sheet" "the open sheet offers what the other tab writes after that, and the press opens the newest text"
+expect_bar "newer prompt offered shut true newest over the shut sheet / newest over the shut sheet" "also when the sheet was shut before the press"
 expect_bar "file landed in an open sheet stored while it was sent / text in an open sheet /tmp/e.png / Open the prompt / true" "and one landing in an open sheet, which offers that draft and holds the reload"
 expect_bar "reload held for a landed file true false true false true false" "and holds the reload until its prompt is stored, sent or emptied"
 expect_bar "file for an unread repo - /pr - - for the shop / shop /review opus c1 for the shop / shop" "a prompt with a file keeps its repo and picks when it is reopened while that repo cannot be read"
