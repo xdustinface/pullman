@@ -728,8 +728,9 @@ document.addEventListener("error", ev => {
 // ---------------------------------------------------------------------------
 const PEEK_OPEN_MS = 350;
 const PEEK_CLOSE_MS = 150;
+// `path` is the file of `node` when the pointer reached it, since a redraw can give a row another.
 // `rests` while the popup waits for the pointer to stop on a row of the panel.
-const PEEK = { node: null, timer: 0, rests: false };
+const PEEK = { node: null, path: "", timer: 0, rests: false };
 // What the board said of each file, by path. Such a file never changes. `gone` is the board's own
 // word, so a failed answer is not kept and says nothing about the file.
 const FILE_LOOKS = new Map();
@@ -837,8 +838,14 @@ async function showPeek(node) {
 
 function hidePeek() {
   clearTimeout(PEEK.timer);
-  Object.assign(PEEK, { node: null, rests: false });
+  Object.assign(PEEK, { node: null, path: "", rests: false });
   el("filepeek").hidden = true;
+}
+
+/* Closes the popup when a redraw of the panel removed its row or gave it another file. */
+function settlePeek() {
+  const { node, path } = PEEK;
+  if (node && (!node.isConnected || node.dataset.file !== path || (!RELATED && node.closest("#pv-related")))) hidePeek();
 }
 
 function awaitPeek(node) {
@@ -855,7 +862,7 @@ document.addEventListener("mouseover", ev => {
   }
   if (node && node.dataset.file) {
     hidePeek();
-    Object.assign(PEEK, { node, rests: !node.matches(".filechip") });
+    Object.assign(PEEK, { node, path: node.dataset.file, rests: !node.matches(".filechip") });
     awaitPeek(node);
   } else if (PEEK.node) {
     clearTimeout(PEEK.timer);

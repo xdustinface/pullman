@@ -176,7 +176,11 @@ function relatedGroup(key, label, rows) {
 
 function drawRelated() {
   const box = el("pv-related"), toggle = el("pv-fold");
-  if (!RELATED) { box.hidden = toggle.hidden = true; return; }
+  if (!RELATED) {
+    box.hidden = toggle.hidden = true;
+    settlePeek();
+    return;
+  }
   const { pulls, cards } = RELATED;
   const links = pulls ? pulls.map(relatedLink) : cards.map(relatedSession);
   const files = relatedArtifacts(RELATED);
@@ -186,6 +190,7 @@ function drawRelated() {
   el("pv-fold-label").textContent = RELATED_FOLDED ? "Expand" : "Fold";
   patchHTML(box, relatedGroup("links", pulls ? "Pull requests" : "Tasks", links)
     + relatedGroup("files", "Artifacts", files));
+  settlePeek();
 }
 
 // Query only the current view and its direct neighbours. The workflow poll also

@@ -464,7 +464,7 @@ assert(menu.hidden);
   setTimeout = fn => timers.push(fn);
   clearTimeout = () => { timers.length = 0; };
   showPeek = node => shown.push(node.dataset.file);
-  const row = { dataset: { file: "/s/a.md" }, matches: () => false, closest: sel => (sel.includes("#pv-related") ? row : null) };
+  const row = { dataset: { file: "/s/a.md" }, isConnected: true, matches: () => false, closest: sel => (sel.includes("#pv-related") ? row : null) };
   const fire = type => document.listeners[type].forEach(fn => fn({ type, target: row }));
   fire("mouseover");
   const early = timers[0];
@@ -477,6 +477,17 @@ assert(menu.hidden);
   assert.equal(timers.length, 0);
   click("pv-related", "none", {});
   assert.equal(PEEK.node, null);
+  // A redraw closes it when the row is gone or has another file.
+  const panel = RELATED;
+  for (const [stays, change] of [[true, () => {}], [false, () => { row.dataset.file = "/s/b.txt"; }],
+    [false, () => { row.isConnected = false; }], [false, () => { RELATED = null; }]]) {
+    fire("mouseover");
+    change();
+    drawRelated();
+    assert.equal(PEEK.node === row, stays);
+    RELATED = panel;
+    Object.assign(row, { dataset: { file: "/s/a.md" }, isConnected: true });
+  }
   console.log("peek checked");
 })().catch(err => { console.error(err); process.exit(1); });
 STATE.capabilities = { desktop: { reveal: false } };
