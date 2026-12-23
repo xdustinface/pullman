@@ -29,7 +29,11 @@ function openMoveSheet(id) {
   if (!item) { toast("that card is not on the board any more", null, true); return; }
   if (!target) { toast("no other repo is running", null, true); return; }
   composeReset();
-  const [cmd, text] = composeSplit(item);
+  // Set before the split, which looks for the command among those of the sheet's model.
+  renderModels(item.model || "");
+  setComposePicks(item.model, item.effort);
+  // Without a work prefix every card runs as written, so its text can start with a command of its own.
+  const [cmd, text] = composeSplit(workPrefixCommand() ? item : { ...item, plain: true });
   TODO_EDITING = id;
   TODO_MOVING = { cmd: cmd === workPrefixCommand() ? null : cmd };
   el("compose-head").textContent = "Move to repo";

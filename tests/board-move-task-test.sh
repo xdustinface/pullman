@@ -161,6 +161,7 @@ STATE.todos = [
   { id: "new", prompt: "do it", title: "", auto_title: "Do it", plain: false },
   { id: "run", prompt: "build it", title: "Mine", auto_title: "Build", plain: false, session: "rocket-work-run", running: true },
   { id: "own", prompt: "/review the cart", plain: true, session: "rocket-work-own" },
+  { id: "cmd", prompt: "/review the cart", plain: false },
   { id: "bare", prompt: "just look", plain: true, session: "rocket-work-bare" },
   { id: "prd", prompt: "has a pr", plain: false, session: "rocket-work-prd" },
 ];
@@ -223,6 +224,13 @@ const go = async (id, kind, failing = {}) => {
   console.log("own", el("todo-cmd-name").textContent, el("todo-prompt").value, note());
   await todoAction("repo", "cursors");
   console.log("picked", COMPOSE_REPO, el("todo-cmd-name").textContent);
+  const prefix = STATE.project.work_prefix;
+  STATE.project.work_prefix = "";
+  for (const id of ["cmd", "new"]) {
+    await todoAction("move", id);
+    console.log("unprefixed", el("todo-cmd-name").textContent, el("todo-prompt").value);
+  }
+  STATE.project.work_prefix = prefix;
   await todoAction("move", "bare");
   console.log("bare", el("todo-cmd").hidden, note());
   await todoAction("close");
@@ -283,6 +291,8 @@ expect "running This ends the running session. The new session is told to read t
 expect "own /review the cart The new session is told to read the earlier conversation and carry on from there. The code on feat/here stays in mintkite/rocket, so shop would need it built again." \
     "a branch of this repo is said to stay, and the card keeps a command of its own"
 expect "picked cursors /review" "also when another repo is picked"
+expect "unprefixed /review the cart" "a card of a repo without a work prefix keeps its command too"
+expect "unprefixed /create do it" "and one without a command takes the other repo's"
 expect "bare true The new session starts without the earlier conversation, since a Gemini one can't be read. Its branch and files stay where they are." \
     "a Gemini card says its conversation does not come along, and one without a command gets none"
 expect "saved handover@/ add@/b/shop/ remove@/ Moved to shop true" "Save makes the card there, then removes the one here"
