@@ -6,6 +6,7 @@ costs a call per worktree, so it runs off the request thread.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import os
@@ -353,6 +354,9 @@ class WorktreeProvider:
         for art in exact:
             judged = self._judge_artifact(path, label, art, tree_hash, head)
             if judged.verdict in SETTLED:
+                if newest_run and newest_run.verdict in ("blocked", "superseded"):
+                    detail = f"{judged.detail}. Since then, {newest_run.detail}"
+                    return dataclasses.replace(judged, detail=detail)
                 return judged
             newest_run = newest_run or judged
         return newest_run

@@ -825,8 +825,10 @@ pushy = config.GateConfig(labels=("hooks",), push_subset_label="hooks", run="mak
 print("push", judge(pushy, "hooks"), WorktreeProvider(work, config.WorktreeConfig(), "main", pushy)._judge_label(str(work), "hooks", [art], "h", "head").detail.endswith("run `make gate`"))
 print("says whole", judge(pushy, "hooks", partial=False), "says partial", judge(plain, "hooks", command="make lint", partial=True), "says neither", judge(pushy, "hooks", partial=None))
 whole, part = {**art, "partial": False, "end_ts": "2026-01-01T10:00:00Z"}, {**art, "partial": True}
+def picked(*arts, gate=plain):
+    return WorktreeProvider(work, config.WorktreeConfig(), "main", gate)._judge_label(str(work), gate.labels[0], list(arts), "h", "head")
 def pick(*arts, gate=plain):
-    return WorktreeProvider(work, config.WorktreeConfig(), "main", gate)._judge_label(str(work), gate.labels[0], list(arts), "h", "head").verdict
+    return picked(*arts, gate=gate).verdict
 for when in ("09", "11"):
     timed = {**part, "end_ts": f"2026-01-01T{when}:00:00Z"}
     print("both at", when, pick(whole, timed), pick(timed, whole))
@@ -837,6 +839,7 @@ print("rerun", pick(whole, rerun), pick(rerun, whole))
 red, later = {**whole, "exit_code": 1}, {**whole, "end_ts": "2026-01-01T11:00:00Z"}
 for name, more in (("blocked", {"could_not_run": True, "exit_code": 70}), ("superseded", {"outcome": "superseded", "exit_code": 71}), ("skipped", {"skipped": True})):
     print("then", name, pick(whole, {**later, **more}), pick(red, {**later, **more}))
+    print("after", name, "|", picked(red, {**later, **more, "reason": "the disk was full"}).detail)
 print("none settles", pick({**whole, "skipped": True}, {**later, "could_not_run": True}))
 tiered = config.GateConfig(labels=("ios",), tiered_labels=("ios",))
 print("then fast", pick({**whole, "gate_tier": "full"}, later, gate=tiered), pick({**red, "gate_tier": "full"}, later, gate=tiered))
@@ -854,6 +857,11 @@ expect "rerun failed failed" "of two whole records the newest is judged"
 for name in blocked superseded skipped; do
 	expect "then $name verified failed" "a later $name record hides neither a full pass nor a full failure"
 done
+expect "after blocked | the \`hooks\` gate exited 1. Since then, the \`hooks\` gate could not run: the disk was full. This is not a verdict on the branch, so run it again" \
+	"a later blocked record adds its reason after the older result"
+expect "after superseded | the \`hooks\` gate exited 1. Since then, the \`hooks\` gate was replaced by a newer run: the disk was full. This is not a verdict on the branch" \
+	"and so does a later superseded one"
+expect "after skipped | the \`hooks\` gate exited 1" "but a later skipped one adds nothing"
 expect "none settles blocked" "when no record settles the matter, the newest is reported"
 expect "then fast verified failed" "a later fast pass that is not enough leaves the full result standing"
 expect "tiered ('unverified', 'fast')" "a fast pass on a tiered label with no tier script is not taken as enough"
