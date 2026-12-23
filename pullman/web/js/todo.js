@@ -590,7 +590,11 @@ function composeSplit(item) {
 /* The prompt to store for `text` under the sheet's command, and whether it skips the work
    prefix. A command alone is a prompt, the work prefix alone is not. */
 function composePrompt(text) {
-  if (composeAgent() === "antigravity") return { prompt: text.trim(), plain: true };
+  if (composeAgent() === "antigravity") {
+    // A card on Default gets its agent only when it starts, so it keeps the work prefix.
+    const picked = !!(el("todo-model") || { value: "" }).value;
+    return { prompt: text.trim(), plain: picked || composeCall(TODO_CMD) !== composeCall(workPrefixCommand()) };
+  }
   const prefix = workPrefixCommand(), cmd = composeCall(TODO_CMD), body = text.trim();
   const asPrefix = !!prefix && cmd === composeCall(prefix);
   if (asPrefix || !cmd) return { prompt: body, plain: !!prefix && !asPrefix };
@@ -775,7 +779,7 @@ function composeKey(ev) {
     if (ev.key === "Escape") { TODO_SKILLS_ALL = false; el("todo-skills").hidden = true; ev.stopPropagation(); return; }
   }
   const box = ev.target;
-  if (ev.key === "Backspace" && TODO_CMD && box.atStart()) {
+  if (ev.key === "Backspace" && !el("todo-cmd").hidden && box.atStart()) {
     ev.preventDefault();
     COMPOSE_CMD_ACTS.cmdclear();
   }
