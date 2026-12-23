@@ -186,7 +186,7 @@ function renderUpdate() {
   el("update-cuts").hidden = !cuts.length;
   el("update-cut-list").innerHTML = cuts.map(cut => `<li>${esc(cut)}</li>`).join("");
   el("update-keeps").textContent = `${cuts.length ? "Everything else keeps" : "Running sessions keep"} running. `
-    + "Idle Claude sessions then restart onto the new version, one by one.";
+    + "Idle Claude sessions in the agent view then restart onto the new version, one by one.";
   // The header can shift under an open panel.
   if (!el("update-panel").hidden) placeUpdate();
 }
