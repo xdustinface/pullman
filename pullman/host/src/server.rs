@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::convert::Infallible;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
@@ -11,8 +11,8 @@ use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::MACHINE_CONFIG;
@@ -46,6 +46,8 @@ pub(crate) struct Host {
     pub(crate) logs: PathBuf,
     /// When the host last started each board.
     pub(crate) started: Mutex<HashMap<String, Instant>>,
+    /// The hidden repo that has a tab for now. Only in memory, so a new host starts without one.
+    pub(crate) peek: Mutex<Option<Peek>>,
     pub(crate) machine: Arc<Machine>,
     pub(crate) accounts: Arc<Accounts>,
 }
@@ -122,13 +124,14 @@ async fn answer(req: Request<Incoming>, host: &Host) -> Response<Body> {
         (&Method::GET, "/host/launch.js") => asset("text/javascript; charset=utf-8", LAUNCH_JS),
         (&Method::GET, "/host/api/boards") => json_response(
             StatusCode::OK,
-            &json!({ "boards": boards::scan(&host.state_root) }),
+            &json!({ "boards": boards::scan(&host.state_root), "peek": *peek(host) }),
         ),
         (&Method::GET, "/host/api/machine") => machine_route(host).await,
         (&Method::GET, "/host/api/accounts") => accounts_route(host).await,
         (&Method::POST, "/host/api/accounts") => account_action_route(req, host).await,
         (&Method::POST, "/host/api/start") => start_route(req, host).await,
         (&Method::POST, "/host/api/hidden") => hidden_route(req, host).await,
+        (&Method::POST, "/host/api/peek") => peek_route(req, host).await,
         (&Method::POST, "/host/api/order") => order_route(req, host).await,
         (&Method::POST, "/host/api/lanes") => lanes_route(req, host).await,
         (&Method::POST, "/host/api/reprioritize") => reprioritize_route(req, host).await,
@@ -190,7 +193,7 @@ fn home(host: &Host) -> Response<Body> {
         "<p>No board has run on this machine yet. Start one with <code>pullman</code> in a repo's checkout.</p>".to_string()
     } else {
         format!(
-            "<p>Every repo is hidden from the bar. Open one to show it there again:</p><ul>{list}</ul>"
+            "<p>Every repo is off the bar. Open one, and pin its tab to keep it there:</p><ul>{list}</ul>"
         )
     };
     page(StatusCode::OK, "Pullman", &body)
@@ -403,6 +406,9 @@ async fn hidden_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
     }
     match boards::set_hidden(&host.state_root, &name, hidden) {
         Ok(()) => {
+            if !hidden {
+                peek(host).take_if(|open| open.name == name);
+            }
             let message = if hidden {
                 format!("{name} is hidden from the bar")
             } else {
@@ -415,6 +421,41 @@ async fn hidden_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
         }
         Err(why) => error(StatusCode::CONFLICT, &why),
     }
+}
+
+/// A hidden repo open for now, and the repo that closing its tab goes back to.
+#[derive(Deserialize, Serialize)]
+pub(crate) struct Peek {
+    name: String,
+    from: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PeekRequest {
+    peek: Option<Peek>,
+}
+
+fn peek(host: &Host) -> MutexGuard<'_, Option<Peek>> {
+    host.peek.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Gives one hidden repo a tab in every window, in place of the last one, or closes it.
+async fn peek_route(req: Request<Incoming>, host: &Host) -> Response<Body> {
+    let shape = "{\"peek\": {\"name\": \"<board>\", \"from\": \"<board>\"}}, or null to close it";
+    let PeekRequest { peek: wanted } = match json_body(req, shape).await {
+        Ok(body) => body,
+        Err(res) => return res,
+    };
+    if let Some(Peek { name, .. }) = &wanted
+        && find(host, name).is_none()
+    {
+        return error(
+            StatusCode::NOT_FOUND,
+            &format!("no board called {name} has run on this machine"),
+        );
+    }
+    *peek(host) = wanted;
+    json_response(StatusCode::OK, &json!({ "ok": true }))
 }
 
 #[derive(Deserialize)]
