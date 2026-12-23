@@ -1984,8 +1984,10 @@ function renderBacklog() {
       >${BACKLOG_SENT_OPEN ? "Hide" : "Show"} sent (${sent.length})</button>` : ""}
     ${BACKLOG_SENT_OPEN ? sentRows : ""}`; });
 
-  const box = el("bl-new");
+  const box = el("bl-new"), edit = pane.querySelector("[data-bl-box]");
+  if (edit) edit.holdOn(pane.querySelector("[data-bl=save]"));
   if (box) {
+    box.holdOn(pane.querySelector("[data-bl=add]"));
     box.onkeydown = ev => {
       if (shortcutIs("queue", ev)) {
         ev.preventDefault();

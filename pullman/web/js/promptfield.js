@@ -653,6 +653,15 @@ class PromptField extends HTMLElement {
     this.held = null;
   }
 
+  /* Moves the wait onto `button`, drawn again in place of the one pressed. */
+  holdOn(button) {
+    const was = this.held && this.held.button;
+    if (!was || !button || was === button) return;
+    this.held.button = button;
+    this.held.label = button.innerHTML;
+    button.textContent = was.textContent;
+  }
+
   // A file landed or failed, so a prompt held back for it may go.
   filesMoved() {
     if (!this.held || this.files("sending").length) return;

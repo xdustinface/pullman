@@ -3506,6 +3506,12 @@ console.log("rows", el("pv-backlog").innerHTML.split(`class="filechip" data-file
     await landed();
     console.log("switch", waits, posted.map(p => `${p.action} ${p.id} ${p.prompt}`).join(), BACKLOG_EDITING);
   }
+  const pane = el("pv-backlog"), moved = [];
+  box.holdOn = button => moved.push(`new ${button}`);
+  row.holdOn = button => moved.push(`row ${button}`);
+  pane.querySelector = sel => ({ "[data-bl-box]": row, "[data-bl=add]": "add", "[data-bl=save]": "save" })[sel] || null;
+  renderBacklog();
+  console.log("redrawn", moved.sort().join());
 })();
 JS
 )
@@ -3513,8 +3519,9 @@ JS
 add true 1 true true
 pasted true
 switch true edit a new a a
-switch true edit a new a c" ] \
-        && pass "the backlog shows a file as a chip, Add and Save wait for one on its way, and Edit on another row waits for the save" \
+switch true edit a new a c
+redrawn new add,row save" ] \
+        && pass "the backlog shows a file as a chip, Add and Save wait for one on its way, also through a redraw, and Edit on another row waits for the save" \
         || fail "backlog files: $OUT"
 fi
 grep -q 'window.addEventListener(type, refuseStrayFile)' "$PKG/web/js/boot.js" \
