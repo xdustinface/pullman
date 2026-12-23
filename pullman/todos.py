@@ -34,8 +34,9 @@ STATE_DIR: Path | None = None
 
 _CHECKOUTS: dict[str, Path] = {}
 
-# Every change loads the whole list, edits it and saves it back.
-_lock = threading.Lock()
+# Every change loads the whole list, edits it and saves it back. A caller holds this around
+# several steps that belong together, such as checking that a category exists before using it.
+changing = threading.RLock()
 
 
 def _locked(change):
@@ -43,7 +44,7 @@ def _locked(change):
 
     @functools.wraps(change)
     def alone(*args, **kwargs):
-        with _lock:
+        with changing:
             return change(*args, **kwargs)
 
     return alone

@@ -2767,9 +2767,9 @@ no Claude Claude is not installed on this machine"
 # Claude reviews how the cards are sorted. The stub above answers with a file's content.
 OUT=$(PATH="$STATE_HOME/filebin:$PATH" FILE_LOG="$STATE_HOME/review.log" REVIEW_SAYS="$STATE_HOME/review.says" \
     PYTHONPATH="$BOARD" python3 -u -c "
-import json, os, pathlib
+import json, os, pathlib, threading
 from pullman import settings, state, todos
-from pullman.actions import categories, haiku
+from pullman.actions import categories, haiku, work as tasks
 from pullman.actions.common import ActionError
 state.adopt(pathlib.Path('$STATE_HOME/review'))
 says = pathlib.Path(os.environ['REVIEW_SAYS'])
@@ -2847,6 +2847,24 @@ late(new, **done['undo'])
 back = ask('apply', **done['undo'])
 print('undone', names(), where(), back['skipped'])
 
+# A card is filed, one dragged and one added into the column while it is being removed.
+write, reply, said = settings.set_categories, haiku.ask, []
+others = lambda: [t for t in threading.enumerate() if t is not threading.main_thread()]
+def race(value):
+    categories.request(todos.load()[5])
+    for payload in ({'action': 'place', 'id': ids[2]}, {'action': 'add', 'prompt': 'new'}):
+        threading.Thread(target=lambda p=payload: said.append(refused(tasks.todo_action, pathlib.Path('.'), {**p, 'category': 'cccc'}))).start()
+    for t in others():
+        t.join(0.3)
+    return write(value)
+settings.set_categories, haiku.ask = race, lambda *_, **__: '1: Old'
+done = ask('apply', was=was, categories=[c for c in was if c['id'] != 'cccc'], moves=[])
+for t in others():
+    t.join(15)
+settings.set_categories, haiku.ask = write, reply
+print('raced', names(), where(), said)
+ask('apply', **done['undo'])
+
 def full(items):
     raise OSError('disk full')
 keep, todos.save = todos.save, full
@@ -2888,6 +2906,7 @@ applied Payments,Docs,Mine,Manuals,Search NEW bbbb bbbb* dddd* eeee gone 1
 stale 409 the columns changed in the meantime, so nothing was applied
 late 409 Search got a card since the review, so nothing was applied True
 undone Billing,Docs,Old,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone 0
+raced Billing,Docs,Mine,Manuals aaaa bbbb bbbb* dddd* eeee gone ['400 that category is not on the board any more', '400 that category is not on the board any more']
 failed disk full True True
 fits [] []
 bad 502 Claude's answer could not be read. Try again

@@ -84,14 +84,16 @@ def todo_action(
         if not prompt:
             raise ActionError("the prompt is empty")
         _refuse_long_prompt(prompt)
-        item = todos.add(
-            prompt,
-            plain=bool(payload.get("plain")),
-            **_picks(payload),
-            issues=payload.get("issues"),
-            auto_title=payload.get("title"),
-            category=_category(payload),
-        )
+        picks = _picks(payload)
+        with todos.changing:
+            item = todos.add(
+                prompt,
+                plain=bool(payload.get("plain")),
+                **picks,
+                issues=payload.get("issues"),
+                auto_title=payload.get("title"),
+                category=_category(payload),
+            )
         if not item["auto_title"]:
             titles.request(item)
         if not item["placed"]:
@@ -155,7 +157,8 @@ def _todo_set(action: str, payload: dict) -> ActionResult:
         item = todos.set_pinned(card, bool(payload.get("pinned")))
         said = "pinned" if item and item["pinned"] else "unpinned"
     else:
-        item = todos.place(card, _category(payload))
+        with todos.changing:
+            item = todos.place(card, _category(payload))
         said = "moved"
     if item is None:
         raise ActionError("no saved prompt with that id")

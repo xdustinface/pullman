@@ -83,7 +83,6 @@ _LINE = re.compile(r"\s*(\d+)\s*:\s*(.+?)\s*")
 # One filing at a time, so a press during another one is refused.
 _filing = threading.Lock()
 _reviewing = threading.Lock()
-_applying = threading.Lock()
 # No text of a card may open or close the tags around the cards and columns.
 _TAG = re.compile(r"<(?=/?(?:card|columns|categories)\b)", re.IGNORECASE)
 
@@ -298,7 +297,7 @@ def apply(payload: dict) -> dict:
     changed since, and in `undo` the payload that reverses it.
     """
     moves = payload.get("moves")
-    with _applying:
+    with todos.changing:
         was, wanted = (settings.clean_categories(payload.get(k)) for k in ("was", "categories"))
         if was is None or was != settings.categories():
             raise ActionError("the columns changed in the meantime, so nothing was applied", 409)
@@ -397,10 +396,11 @@ def _file(cards: list[dict] | None) -> None:
                 for line in answer.splitlines():
                     said = _LINE.fullmatch(line)
                     category = by_name.get(said[2].casefold()) if said else None
-                    # Applying a review may have ended the category since Claude was asked.
-                    kept = category in {c["id"] for c in settings.categories()}
-                    if kept and 1 <= int(said[1]) <= len(batch):
-                        todos.file_unsorted(batch[int(said[1]) - 1]["id"], category, unsorted)
+                    with todos.changing:
+                        # Applying a review may have ended the category since Claude was asked.
+                        kept = category in {c["id"] for c in settings.categories()}
+                        if kept and 1 <= int(said[1]) <= len(batch):
+                            todos.file_unsorted(batch[int(said[1]) - 1]["id"], category, unsorted)
             if retry:
                 path.unlink(missing_ok=True)
         except (
