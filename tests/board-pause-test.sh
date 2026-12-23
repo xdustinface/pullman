@@ -590,7 +590,8 @@ fi
 
 if out=$(PYTHONPATH="$BOARD" python3 - 2>&1 <<'PY'
 import http.client, json, os, threading, time, urllib.request, urllib.error
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.parse import urlencode
 from pullman import config, server, state
 from pullman.snapshot import Board
 from pullman.agent_driver import EventLog, log_path
@@ -616,6 +617,24 @@ def call(route="pause", data=None, code=200):
     except urllib.error.HTTPError as e:
         assert e.code == code, (e.code, e.read())
 
+def pr_file():
+    """Returns the reply for a pull request's video, and the activity while it was read and sent."""
+    seen, send = [], server.BoardHandler._send_file
+    def blob(*_args):
+        seen.append(("read",httpd.pause.active))
+        return b"clip"
+    def sending(handler, *args):
+        seen.append(("sent",httpd.pause.active))
+        send(handler,*args)
+    with patch.object(board,"github",Mock(blob=blob)), patch.dict(board.features,{"github":True}), \
+         patch.object(server.BoardHandler,"_send_file",sending):
+        kept = http.client.HTTPConnection("127.0.0.1",httpd.server_address[1],timeout=5)
+        kept.request("GET","/api/pr-file?number=2&path=clip.mp4&blob=b1",headers={"X-Board-Token":httpd.token})
+        reply = kept.getresponse()
+        body = reply.read()
+        kept.close()
+    return reply.status, body, seen
+
 def wait(phase):
     for _ in range(60):
         seen = call()
@@ -634,6 +653,8 @@ try:
     start_gate({"pr": 7}, root, config.GateConfig(run="sleep 30"))
     gate = workflow._load("7")["gate"]
     call(data={"scope":"repo","paused":"yes"},code=400)
+    # Only the GitHub read holds up a pause, since a video left open is never sent to its end.
+    assert pr_file() == (200,b"clip",[("read",1),("sent",0)])
     with httpd.pause.activity() as admitted:
         assert admitted
         call(data={"scope":"all","paused":True})
@@ -662,6 +683,8 @@ try:
     with patch.dict(server.BoardHandler.GET_ROUTES, {"/api/term":stream}):
         assert call("term") == {"active":0}
     call("term/input",{},409)
+    status, _, seen = pr_file()
+    assert (status,seen) == (409,[]), (status,seen)
     with patch.dict(server.BoardHandler.POST_ROUTES, {"/api/restart":stream}):
         assert call("restart",{}) == {"active":0}
     # Neither starts work, and the terminal stays readable.
@@ -756,7 +779,7 @@ try:
     # A session the pause interrupted reads as waiting only when it also asks something, and a
     # finished pull request stays on its card.
     merged = {"8":{"number":8,"title":"Eight","state":"MERGED"}}
-    for turns, state, waits in ((set(),"idle",True),({task,name},"idle",False),({task,name},"waiting_input",True)):
+    for turns, status, waits in ((set(),"idle",True),({task,name},"idle",False),({task,name},"waiting_input",True)):
         with patch("pullman.workflow_poll.poll", side_effect=AssertionError), \
              patch.object(httpd,"last_state",{}), \
              patch.object(httpd,"last_workflow",{}), \
@@ -764,10 +787,10 @@ try:
              patch.object(board,"work_cards",return_value=cards), \
              patch.object(board,"finished_prs",return_value=merged) as finished, \
              patch.object(labels,"pull_requests",return_value=["8"]), \
-             patch.object(httpd.drivers,"facts",return_value={n:(state,90.0) for n in (task,name)}):
+             patch.object(httpd.drivers,"facts",return_value={n:(status,90.0) for n in (task,name)}):
             cold = call("workflow")
-        assert ("card1" in cold["work_attention"]) == ("card1" in cold["work_waits"]) == waits, (state,cold)
-        assert bool((cold["workflow"].get("2") or {}).get("attention")) == waits, (state,cold)
+        assert ("card1" in cold["work_attention"]) == ("card1" in cold["work_waits"]) == waits, (status,cold)
+        assert bool((cold["workflow"].get("2") or {}).get("attention")) == waits, (status,cold)
         assert finished.call_args.args[0] == {"8"}, finished.call_args
         assert cold["work_cards"]["card1"]["prs"] == [{"number":8,"title":"Eight","state":"merged"}], cold
     # A board restarted while paused reads what its cards opened from the last scan on disk.
@@ -792,6 +815,16 @@ try:
         assert [s["name"] for s in call("sessions?pr=2")["sessions"]] == [name]
         assert "resumable" in call("review?pr=2")
         assert call("artifacts?pr=2") == {"files":[]}
+        listed = root.resolve() / "artifacts" / name / "notes.md"
+        listed.parent.mkdir(parents=True)
+        listed.write_bytes(b"listed")
+        assert [f["path"] for f in call("artifacts?pr=2")["files"]] == [str(listed)]
+        for shown, body in ((listed,b"listed"),(state.store_drop("a.txt",[b"upload"]),b"upload")):
+            kept = http.client.HTTPConnection("127.0.0.1",httpd.server_address[1],timeout=5)
+            kept.request("GET","/api/artifact?"+urlencode({"pr":2,"path":shown}),headers=token)
+            reply = kept.getresponse()
+            assert (reply.status,reply.read()) == (200,body), shown
+            kept.close()
         assert call("history")["events"] == []
         # A session and a card whose start finished after the last poll show over its answer.
         kept = {"attention":4.0,"choosing":{"at":4},"work_session":"running"}
@@ -836,7 +869,6 @@ try:
     log = EventLog(log_path(name))
     log.append(name,"turn.start",{"turn":"a"})
     from pullman.claude_driver import ClaudeSession
-    from unittest.mock import Mock
     agent = ClaudeSession.__new__(ClaudeSession)
     agent._runs, agent._task_items = {}, {}
     agent._listed = [{"task_id":"bg"}]

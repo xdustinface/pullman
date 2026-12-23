@@ -55,9 +55,5 @@ function bootViews() {
 }
 const DEVICE_REFRESH_MS = 10000;
 setInterval(refreshDevices, DEVICE_REFRESH_MS);
-// These prompts Claude reads are rendered, so one mount on the document covers each draw. A
-// `<prompt-field>` takes files by itself.
-mountPathTarget(document, (text, box) => { if (box.isConnected) insertAtCaret(box, text); },
-  "#bl-new, [data-bl-box], #cv-msg, [data-coown], #issue-form textarea[name=prompt]");
 window.addEventListener("focus", focusSession);
 for (const type of ["dragover", "drop"]) window.addEventListener(type, refuseStrayFile);

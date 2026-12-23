@@ -290,7 +290,7 @@ function workRow(t) {
   const says = gone && workShows("gone") ? "Its conversation was not found on this machine."
     : t.session ? workSays(t) : workShows("prompt") ? esc(promptBesideTitle(t)) : "";
   const act = !t.session ? ["start", "Start"] : workGroup(t) === "part" && !gone ? ["opensession", "Resume"] : null;
-  return `<div class="wrow"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}" title="${esc(t.prompt)}">`
+  return `<div class="wrow"${workBy() === "category" ? ' draggable="true"' : ""} data-todo="${open}" data-id="${id}" title="${esc(labelPaths(t.prompt || ""))}">`
     + `<div class="wt"><button class="wname" data-todo="${open}" data-id="${id}">${esc(cardName(t))}</button>${workAge(t)}${workMore(id)}</div>`
     + `<div class="wrl"><div class="ws"${gone ? ` title="${WORK_GONE}"` : ""}>${[workGot(t), says].filter(Boolean).join(" ")}</div>`
     + `${act ? `<button class="rbtn tiny" data-todo="${act[0]}" data-id="${id}">${act[1]}</button>` : ""}</div></div>`;

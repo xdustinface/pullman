@@ -131,7 +131,7 @@ function upnextFrom(t) {
 }
 
 function upnextEditHTML(text) {
-  return `<div class="upedit"><div class="composefield"><textarea rows="1" data-upedit aria-label="Edit the prompt">${esc(text)}</textarea></div>`
+  return `<div class="upedit"><div class="composefield"><prompt-field data-upedit placeholder="Edit the prompt">${esc(text)}</prompt-field></div>`
     + `<div class="upeditbar"><span class="hint">↩ save · ⇧↩ new line · esc cancel</span><span class="sp"></span>`
     + `<button class="rbtn tiny" data-agact="up-cancel">Cancel</button><button class="rbtn tiny go" data-agact="up-save">Save</button></div></div>`;
 }
@@ -234,7 +234,7 @@ function upnextDraw(v) {
     html += (open ? items : items.slice(0, 1)).map((item, at) => upnextRow(item, at, data, v)).join("");
     const rest = items.length - 1;
     if (rest > 0 && !open) {
-      html += `<button class="agmore upmore" data-agact="up-open">${rest} more<span>${items.slice(1).map(i => esc(i.prompt)).join("  ·  ")}</span></button>`;
+      html += `<button class="agmore upmore" data-agact="up-open">${rest} more<span>${items.slice(1).map(i => chipPaths(esc(i.prompt))).join("  ·  ")}</span></button>`;
     } else if (rest > 0) html += `<button class="agmore upmore" data-agact="up-open">Show less</button>`;
   }
   if (v.upSent && sent.length) html += `<div class="upsent"><div class="upcap">Sent</div>${sent.map(item => upnextSentRow(item, v)).join("")}</div>`;
@@ -246,7 +246,6 @@ function upnextDraw(v) {
     if (field) {
       field.focus();
       field.setSelectionRange(field.value.length, field.value.length);
-      upnextFit(field);
     }
     // Started part way through, so a redraw during the wait keeps the bar where it was.
     const bar = box.querySelector(".upr.cd .bar");
@@ -259,11 +258,6 @@ function upnextDraw(v) {
 function upnextShowLeft(data) {
   const left = document.querySelector("#agv-upnext [data-upleft]");
   if (left) left.textContent = `Sends in ${Math.max(0, Math.ceil(data.sends_at - Date.now() / 1000))}s`;
-}
-
-function upnextFit(field) {
-  field.style.height = "auto";
-  field.style.height = `${field.scrollHeight}px`;
 }
 
 /* Keeps the countdown's seconds current, and reads the backlog again once it is overdue. */
@@ -322,7 +316,7 @@ async function upnextRemove(id) {
   const prompt = data.items[at].prompt;
   const subject = BACKLOG_SUBJECT;
   if (!await backlogPost({ action: "remove", id }, true, subject)) return false;
-  toast(`Removed “${upnextShort(prompt)}”`, () => backlogPost({ action: "add", prompt, at }, true, subject));
+  toast(`Removed “${upnextShort(labelPaths(prompt))}”`, () => backlogPost({ action: "add", prompt, at }, true, subject));
   return true;
 }
 
@@ -337,9 +331,16 @@ async function upnextSave(v, text) {
   return true;
 }
 
+/* Saves the open edit field of view `v`, once its files have landed. */
+function upnextSaveOpen(v) {
+  const field = el("agv-upnext").querySelector("[data-upedit]");
+  if (!awaitsFiles(field, () => upnextSaveOpen(v))) upnextSave(v, (field || {}).value);
+}
+
 /* Opens row `id` for editing. Another row still open is saved first, and stays open when that fails. */
 async function upnextEdit(v, id) {
   const field = el("agv-upnext").querySelector("[data-upedit]");
+  if (awaitsFiles(field, () => upnextEdit(v, id))) return;
   if (field && v.upEdit && v.upEdit !== id && !await upnextSave(v, field.value)) return;
   v.upEdit = id;
   upnextRefresh();
@@ -375,7 +376,7 @@ function upnextAct(act, data, v) {
   else if (act === "up-later") upnextLaterSteer(v, data.item);
   else if (act === "up-edit") upnextEdit(v, id);
   else if (act === "up-cancel") { v.upEdit = null; upnextDraw(v); }
-  else if (act === "up-save") upnextSave(v, (el("agv-upnext").querySelector("[data-upedit]") || {}).value);
+  else if (act === "up-save") upnextSaveOpen(v);
   else if (act === "up-turn") {
     v.open.delete(`-${data.key}`);
     v.open.add(data.key);
@@ -390,11 +391,11 @@ function upnextAct(act, data, v) {
 function upnextKey(ev, v) {
   if (!ev.target.matches || !ev.target.matches("[data-upedit]")) return false;
   if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); upnextAct("up-cancel", {}, v); return true; }
-  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); upnextSave(v, ev.target.value); return true; }
+  if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); upnextSaveOpen(v); return true; }
   return false;
 }
 
-/* Wires the stack's dragging and its edit field's sizing onto `box`. */
+/* Wires the stack's dragging. */
 function mountUpnext(v) {
   const box = el("agv-upnext");
   v.upOpen = false;
@@ -403,7 +404,6 @@ function mountUpnext(v) {
   v.upEdit = null;
   // Why the last read of the backlog failed, or "".
   v.upWhy = "";
-  box.addEventListener("input", ev => { if (ev.target.matches("[data-upedit]")) upnextFit(ev.target); });
   mountSort(box, ".upr.q[data-up]", row => row.dataset.up, (id, beside, after) => {
     const { items } = upnextData() || { items: [] };
     const from = items.findIndex(i => i.id === id);

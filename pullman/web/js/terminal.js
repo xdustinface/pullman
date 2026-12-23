@@ -805,20 +805,12 @@ async function sendPaste(session, text) {
 /* Dropping or pasting a file types its path, the form Claude Code reads. A
    browser hides a dropped file's path, so the bytes go to the board, which writes
    a copy and answers with its path. A drag naming a path uses it as-is. Returns
-   a function that stops `node` taking them.
-   With `fields`, a selector, only the fields in `node` matching it take files, so
-   one mount covers fields that are drawn again. `deliver` gets the field as well. */
-function mountPathTarget(node, deliver, fields = null) {
+   a function that stops `node` taking them. */
+function mountPathTarget(node, deliver) {
   const stop = ev => { ev.preventDefault(); ev.stopPropagation(); };
-  const target = ev => !fields ? node : (ev.target && ev.target.closest && ev.target.closest(fields)) || null;
-  const take = (ev, dt, pasted) => {
-    const field = target(ev);
-    if (!field) return;
-    stop(ev);
-    handOffFiles(field, dt, text => deliver(text, field), pasted);
-  };
+  const take = (ev, dt, pasted) => { stop(ev); handOffFiles(node, dt, deliver, pasted); };
   const listeners = {
-    dragover: ev => { if (!target(ev)) return; stop(ev); ev.dataTransfer.dropEffect = "copy"; },
+    dragover: ev => { stop(ev); ev.dataTransfer.dropEffect = "copy"; },
     drop: ev => take(ev, ev.dataTransfer),
     // A text paste is the browser's to handle.
     paste: ev => { if (pastesFiles(ev.clipboardData)) take(ev, ev.clipboardData, true); },

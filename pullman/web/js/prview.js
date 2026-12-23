@@ -1010,7 +1010,8 @@ function hidePRView() {
   if (!PRVIEW) return;
   el("prview").hidden = true;
   RELATED = null;
-  if (el("pv-preview").open) el("pv-preview").close();
+  closeArtifactMenu();
+  if (el("picview").open) closePicture();
   // An armed override stays with its view, so it never fires on a pull request
   // nobody is looking at.
   [...PR_ACTION_ARMED].filter(k => k.startsWith(`${PRVIEW}:`))
@@ -1027,7 +1028,7 @@ function hidePRView() {
 
 // A link to a local file gets no `href`, which would open a board URL. `linkPaths` makes
 // it a control where the agent view can show the file.
-const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:\/(?!\/)|~\/|file:)(?:[^()\n]|\([^()\n]*\))*?))(?: +&quot;(?:(?!&quot;)[^\n])*&quot;)?\)/gi;
+const MD_LOCAL_LINK = /\[([^\]]+)\]\((?:&lt;((?:\/(?!\/)|~\/|file:).*?)&gt;|((?:\/(?!\/)|~\/|file:)(?:[^()\n]|\([^()\n]*\))*?))(?:(?<! ) +&quot;(?:(?!&quot;)[^\n])*&quot;)?\)/gi;
 
 // A markdown subset for what agents write: headings, paragraphs, bullets, inline
 // code, fences, tables, bold, links and `#123` mentions. GitHub renders its own text. Text is escaped first and
@@ -1886,10 +1887,13 @@ async function openBacklog() {
       nowhere to keep a backlog for it.</div>`;
     return;
   }
-  pane.innerHTML = `<div class="empty">Reading the backlog…</div>`;
+  // A prompt in a drawn pane can still wait for its file, and taking its field out would drop it.
+  const drawn = () => !!pane.querySelector("#bl-new");
+  if (!drawn()) pane.innerHTML = `<div class="empty">Reading the backlog…</div>`;
   const why = await loadBacklog(subject);
   if (why) {
-    pane.innerHTML = `<div class="empty">${esc(why)}</div>`;
+    if (drawn()) toast(why, null, true);
+    else pane.innerHTML = `<div class="empty">${esc(why)}</div>`;
     return;
   }
   renderBacklog();
@@ -1937,7 +1941,7 @@ function renderBacklog() {
   const rows = items.map((item, at) => {
     if (BACKLOG_EDITING === item.id) {
       return `<div class="blrow editing">
-        <textarea class="bledit" data-bl-box="${esc(item.id)}">${esc(item.prompt)}</textarea>
+        <prompt-field class="bledit" data-bl-box="${esc(item.id)}" data-keep="${esc(item.id)}" placeholder="Edit the prompt">${esc(item.prompt)}</prompt-field>
         <span class="acts">
           <button class="rbtn tiny go" data-bl="save" data-id="${esc(item.id)}">Save</button>
           <button class="rbtn tiny" data-bl="canceledit" data-id="${esc(item.id)}">Cancel</button>
@@ -1945,7 +1949,7 @@ function renderBacklog() {
     }
     return `<div class="blrow">
       <span class="blpos mono">${at + 1}</span>
-      <span class="blwhat">${esc(item.prompt)}</span>
+      <span class="blwhat">${chipPaths(esc(item.prompt))}</span>
       <span class="acts">
         <button class="rbtn tiny" data-bl="up" data-id="${esc(item.id)}"
           title="Move it earlier"${at === 0 ? " disabled" : ""}>&uarr;</button>
@@ -1957,14 +1961,14 @@ function renderBacklog() {
   }).join("");
 
   const sentRows = sent.map(item => `<div class="blrow sent">
-      <span class="blwhat">${esc(item.prompt)}</span>
+      <span class="blwhat">${chipPaths(esc(item.prompt))}</span>
       <span class="acts">
         <span class="age">${item.sent_at ? ageSpan(item.sent_at) : ""}</span>
         <button class="rbtn tiny" data-bl="restore" data-id="${esc(item.id)}"
           title="Put it back at the top of the queue">Put back</button>
       </span></div>`).join("");
 
-  pane.innerHTML = `
+  keepFields(pane, () => { pane.innerHTML = `
     <div class="blhead">
       <b>Backlog</b>
       <span class="sp"></span>
@@ -1977,19 +1981,21 @@ function renderBacklog() {
     ${rows || `<div class="empty">Nothing queued.
       <br>Write what this session should be asked next, and it waits here until you send it.</div>`}
     <div class="bladd">
-      <textarea id="bl-new" placeholder="What should this session do next?"></textarea>
+      <prompt-field id="bl-new" data-keep="new:${esc(BACKLOG_SUBJECT)}" placeholder="What should this session do next?"></prompt-field>
       <button class="rbtn go" data-bl="add">Add</button>
     </div>
     ${sent.length ? `<button class="rbtn tiny blsent" data-bl="sent"
       >${BACKLOG_SENT_OPEN ? "Hide" : "Show"} sent (${sent.length})</button>` : ""}
-    ${BACKLOG_SENT_OPEN ? sentRows : ""}`;
+    ${BACKLOG_SENT_OPEN ? sentRows : ""}`; });
 
-  const box = el("bl-new");
+  const box = el("bl-new"), edit = pane.querySelector("[data-bl-box]");
+  if (edit) edit.holdOn(pane.querySelector("[data-bl=save]"));
   if (box) {
+    box.holdOn(pane.querySelector("[data-bl=add]"));
     box.onkeydown = ev => {
       if (shortcutIs("queue", ev)) {
         ev.preventDefault();
-        backlogAdd();
+        if (!box.held) backlogAdd();
       }
     };
   }
@@ -1998,23 +2004,43 @@ function renderBacklog() {
 
 async function backlogAdd() {
   const box = el("bl-new");
-  const prompt = ((box && box.value) || "").trim();
+  if (box && box.holdFor(document.querySelector("[data-bl=add]"), backlogAdd)) return;
+  const taken = (box && box.value) || "", prompt = taken.trim();
   if (!prompt) { toast("write the prompt first", null, true); return; }
-  if (await backlogPost({ action: "add", prompt })) renderBacklog();
+  if (!await backlogPost({ action: "add", prompt })) return;
+  // What the reader typed while the board answered stays. A file still on its way shows only
+  // as a space in the value.
+  if (box.value === taken) box.value = "";
+  renderBacklog();
 }
 
+/* Runs one of the drawer's buttons. A save returns whether the board stored it. */
 async function backlogAction(what, id) {
   if (what === "sent") { BACKLOG_SENT_OPEN = !BACKLOG_SENT_OPEN; renderBacklog(); return; }
-  if (what === "edit") { BACKLOG_EDITING = id; renderBacklog(); return; }
+  if (what === "edit") {
+    const open = document.querySelector("[data-bl-box]");
+    // Opening another row removes this field, and a save that waits for its file with it.
+    if (open && open.held) {
+      const next = async () => { if (await backlogAction("save", open.dataset.blBox)) await backlogAction("edit", id); };
+      open.release();
+      if (!awaitsFiles(open, next)) await next();
+      return;
+    }
+    BACKLOG_EDITING = id;
+    renderBacklog();
+    return;
+  }
   if (what === "canceledit") { BACKLOG_EDITING = null; renderBacklog(); return; }
   if (what === "add") { await backlogAdd(); return; }
   if (what === "save") {
     const box = document.querySelector(`[data-bl-box="${CSS.escape(id)}"]`);
+    if (box && box.holdFor(document.querySelector("[data-bl=save]"), () => backlogAction(what, id))) return false;
     const prompt = ((box && box.value) || "").trim();
-    if (!prompt) { toast("write the prompt first", null, true); return; }
-    BACKLOG_EDITING = null;
-    if (await backlogPost({ action: "edit", id, prompt })) renderBacklog();
-    return;
+    if (!prompt) { toast("write the prompt first", null, true); return false; }
+    if (!await backlogPost({ action: "edit", id, prompt })) return false;
+    if (BACKLOG_EDITING === id) BACKLOG_EDITING = null;
+    renderBacklog();
+    return true;
   }
   if (what === "up" || what === "down") {
     if (await backlogPost({ action: "move", id, delta: what === "up" ? -1 : 1 })) renderBacklog();
@@ -2022,7 +2048,8 @@ async function backlogAction(what, id) {
   }
   if (what === "remove") {
     const item = ((BACKLOG_DATA && BACKLOG_DATA.items) || []).find(i => i.id === id);
-    const what_ = item ? `\n\n“${item.prompt.slice(0, 160)}${item.prompt.length > 160 ? "…" : ""}”` : "";
+    const text = item ? labelPaths(item.prompt) : "";
+    const what_ = item ? `\n\n“${text.slice(0, 160)}${text.length > 160 ? "…" : ""}”` : "";
     if (!await askConfirm(`Remove this queued prompt?${what_}`, { ok: "Remove", danger: true })) return;
     if (await backlogPost({ action: "remove", id })) renderBacklog();
     return;

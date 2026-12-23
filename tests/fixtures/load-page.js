@@ -95,7 +95,10 @@ class FakeElement {
   // A prompt field with no file in it, which has nothing to wait for.
   holdFor() { return false; }
   release() {}
+  holdOn() {}
+  dropHistory() {}
   rangeOf() { return this; }
+  atStart() { return !this.selectionStart && !this.selectionEnd; }
   setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
   setRangeText(text, start, end) {
     const value = this.value || "";

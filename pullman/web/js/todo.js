@@ -760,7 +760,7 @@ function composeKey(ev) {
     if (ev.key === "Escape") { TODO_SKILLS_ALL = false; el("todo-skills").hidden = true; ev.stopPropagation(); return; }
   }
   const box = ev.target;
-  if (ev.key === "Backspace" && TODO_CMD && box.selectionStart === 0 && box.selectionEnd === 0) {
+  if (ev.key === "Backspace" && TODO_CMD && box.atStart()) {
     ev.preventDefault();
     COMPOSE_CMD_ACTS.cmdclear();
   }
