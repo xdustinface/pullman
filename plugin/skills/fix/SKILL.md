@@ -9,7 +9,9 @@ disable-model-invocation: true
 
 Take the findings of the most recent code review in this conversation and have one agent address them in the working tree they apply to. The findings come from the conversation, not from GitHub.
 
-Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter, for example about pushing, commit messages or which checks to run.
+Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about pushing, commit messages or which checks to run.
+
+**Run `pullman context --rules fix` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, so there are none. On any other failure, stop and report the error.
 
 ## Arguments
 

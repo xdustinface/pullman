@@ -9,7 +9,9 @@ disable-model-invocation: true
 
 Rebase a branch on top of a base branch, resolve the conflicts you are sure about, ask about the rest, and verify the result independently.
 
-Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter, for example about pushing or rewriting history.
+Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about pushing or rewriting history.
+
+**Run `pullman context --rules rebase` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, so there are none. On any other failure, stop and report the error.
 
 ## Arguments
 

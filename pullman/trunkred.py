@@ -110,8 +110,8 @@ def lead_step(open_ids: list[str], lead: str, memory: dict, now: float) -> str:
 
 
 def brief() -> Path:
-    """The lead's brief, which `[claude] brief_dir` can supply."""
-    return claude.brief_file(claude.TRUNK_RED_BRIEF)
+    """The lead's brief with its extra rules, which `[claude] brief_dir` can supply."""
+    return claude.saved_brief(claude.TRUNK_RED_BRIEF)
 
 
 def launch_message(open_ids: list[str], checkout: Path, trunk: str, script: Path) -> str:

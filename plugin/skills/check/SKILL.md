@@ -9,7 +9,9 @@ disable-model-invocation: true
 
 Review a pull request before it merges, with four questions: is the diff clean, does it reuse what exists, does it duplicate anything, and does it follow the specs it relies on. The review reads code. It never builds, tests or runs a gate on its own.
 
-Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter, for example about pushing or what a review must cover.
+Your own instructions and the repository's (`CLAUDE.md`, `AGENTS.md`, a contributing guide) take precedence over this skill wherever they are stricter or more specific, for example about pushing or what a review must cover.
+
+**Run `pullman context --rules check` first and follow what it prints.** Those are extra rules for this skill, from the repository and from the user, and they win over the text below. Exit `127` means no Pullman is installed, so there are none. On any other failure, stop and report the error.
 
 ## Arguments
 
