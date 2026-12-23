@@ -656,8 +656,21 @@ assert edited("CLOSED") == old and edited("MERGED") == old
 (old / "notes").write_text("mine")
 assert edited("OPEN") == old
 (old / "notes").unlink()
-commit(old, "not pushed yet")
+made_here = commit(old, "not pushed yet")
 assert edited("OPEN") == old
+with patch.object(github, "commits", side_effect=RuntimeError("offline")):
+    assert edited("OPEN") == old
+with patch.object(board, "github", None):
+    assert edited("OPEN") == old
+# Once pushed, the commit is part of the PR, so the newer head is what the editor should show.
+with patch.object(github, "commits", lambda n: [made_here, pull["head_sha"]]):
+    (old / "notes").write_text("mine")
+    assert edited("OPEN") == old
+    (old / "notes").unlink()
+    pushed = edited("OPEN")
+assert pushed != old and git(pushed, "rev-parse", "HEAD") == pull["head_sha"]
+git(tree, "worktree", "remove", str(pushed))
+git(tree, "branch", "-D", old.name)
 git(old, "reset", "-q", "--hard", merged)
 current = edited("OPEN")
 assert current == old.parent / (old.name + "-42") and edited("OPEN") == current

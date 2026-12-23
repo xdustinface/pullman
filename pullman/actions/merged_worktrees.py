@@ -276,7 +276,8 @@ def rebuilt(board, number: str) -> Path | None:
 def outdated(board, number: str, path: Path) -> bool:
     """Whether the open PR moved on from the rebuilt worktree at `path`, which holds no work.
 
-    One with commits or changes made there is never outdated, since the PR lacks them.
+    Changes and unpushed commits made there count as work, commits the PR has do not. When
+    GitHub cannot tell whether a commit was pushed, it counts as work.
     """
     pull = _read_pull(board, number)
     git = ["git", "-C", str(path)]
@@ -284,7 +285,14 @@ def outdated(board, number: str, path: Path) -> bool:
     if pull.get("state") != "OPEN" or pull.get("head_sha") in (None, "", head):
         return False
     made_at = (_private_dir(path) / f"pullman-merged-{number}").read_text("ascii")
-    return head == made_at and not run([*git, "status", "--porcelain"])
+    if run([*git, "status", "--porcelain"]):
+        return False
+    if head == made_at:
+        return True
+    try:
+        return board.github is not None and head in board.github.commits(number)
+    except (OSError, RuntimeError):
+        return False
 
 
 def remove_clean(board, number: str) -> list[str]:
