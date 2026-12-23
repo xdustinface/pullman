@@ -662,9 +662,12 @@ class BoardHandler(BaseHTTPRequestHandler):
                     return
                 self.wfile.write(chunk)
                 start += len(chunk)
-        except (BrokenPipeError, ConnectionResetError):
-            # A video player drops a request it no longer needs, as when the reader seeks.
+        except OSError as exc:
+            # The promised length cannot be met, so the connection cannot be kept.
             self.close_connection = True
+            # A video player drops a request it no longer needs, as when the reader seeks.
+            if not isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+                raise
 
     def _json(self, status: int, payload: dict, extra: dict | None = None) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")

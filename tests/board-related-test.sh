@@ -5,8 +5,9 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PYTHONPATH="$BOARD" python3 - "$(mktemp -d)" <<'PY'
-import contextlib, http.client, io, json, os, sys, threading, types
+import contextlib, errno, http.client, io, json, os, sys, threading, types
 from pathlib import Path
+from unittest import mock
 from urllib.parse import urlencode
 from pullman import artifacts, conversations, features, server, sessions, state, todos, workflow
 from pullman.actions import claude
@@ -189,6 +190,19 @@ with contextlib.redirect_stderr(io.StringIO()) as printed:
     # On the same connection, so the requests before it are over and have printed what they would.
     assert get(linked / 'empty.txt', 'bytes=0-9', conn=conn, work='abcd')[0].status == 416
 assert not printed.getvalue(), printed.getvalue()
+# A disk that fails after the headers ends the reply, so the viewer does not wait for the rest.
+class Failing(io.FileIO):
+    def read(self, size=-1):
+        raise OSError(errno.EIO, 'the disk is gone')
+with contextlib.redirect_stderr(io.StringIO()) as printed, \
+     mock.patch.object(server.session_outputs, 'open_file', Failing):
+    try:
+        get(linked / 'clip.mp4', work='abcd')
+    except http.client.IncompleteRead:
+        pass
+    else:
+        raise AssertionError('a failed read looked complete')
+assert 'the disk is gone' in printed.getvalue(), printed.getvalue()
 httpd.shutdown()
 PY
 pass "only shared files from the requested conversation appear, including new complete records and excluding rolled-back turns"
