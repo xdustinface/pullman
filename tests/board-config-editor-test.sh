@@ -85,6 +85,15 @@ print("checked local overrides, resets, scopes and merged validation")
 body = request("project",{"github.trunk":"new"})
 personal.write_text(personal.read_text()+"# external\n")
 refused(body)
+valid = personal.read_text()
+personal.write_text("[github\n")
+try:
+    read()
+except config.ConfigError as exc:
+    assert str(exc).startswith(f"{personal}: "), exc
+else:
+    raise AssertionError("invalid TOML was read")
+personal.write_text(valid)
 project.unlink()
 standalone = personal.with_name("rocket.toml")
 standalone.write_text('[github]\nrepo="org/rocket"\n')

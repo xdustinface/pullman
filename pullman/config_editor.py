@@ -251,8 +251,8 @@ def fields_for(cfg: config.BoardConfig) -> dict[str, Field]:
 
 
 def _validate(cfg: config.BoardConfig, paths: dict, files: dict) -> tuple[dict, dict]:
-    base = tomllib.loads(files.get("project", b"").decode())
-    user = tomllib.loads(files["personal"].decode())
+    base = config._decode(files.get("project", b""), paths.get("project"))
+    user = config._decode(files["personal"], paths["personal"])
     source = paths.get("project", paths["personal"])
     if "project" in paths:
         if any(k in user for k in config.PROJECT_ONLY_KEYS):
