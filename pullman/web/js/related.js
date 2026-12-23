@@ -51,18 +51,19 @@ function viewableArtifacts({ cards, files }) {
 }
 
 /* Where the viewer reads the files of `view`, which is `RELATED` when it opens. `look` returns a
-   file's `size`, or why it cannot be read as `gone`, or its path as `unshown` when it has no preview. */
+   file's `size`, or why it cannot be read as `gone`. It returns the path as `unshown` when the file
+   has no preview or the board does not serve it. */
 function artifactSource(view) {
-  const query = String(view.query);
+  const query = String(view.query), list = viewableArtifacts(view);
   const url = path => showsImage(path) ? dropUrl(path)
     : `${DROP_PATH_RE.test(path) ? dropUrl(path, "artifact") : `${API}artifact?${new URLSearchParams({ path })}`}&${query}`;
   const look = async path => {
     const res = await fetch(url(path), { method: "HEAD" }).catch(() => null);
     if (res && res.ok) return { size: Number(res.headers.get("Content-Length")) };
     if (res && res.status === 404 && DROP_PATH_RE.test(path)) return { gone: FILE_GONE };
-    return res && res.status === 415 || !viewerKind(path) ? { unshown: path } : { gone: FILE_UNREAD };
+    return res && res.status === 415 || !list.includes(path) ? { unshown: path } : { gone: FILE_UNREAD };
   };
-  return { list: viewableArtifacts(view), url, look, name: fileLabel, both: () => false, reveal: true };
+  return { list, url, look, name: fileLabel, both: () => false, reveal: true };
 }
 
 /* `button`, which opens the file at `path`, with the menu of what else to do with it. */
@@ -240,7 +241,7 @@ async function openArtifact(path) {
   if (!source.list.includes(path) && desktopCan("reveal")) {
     const look = await source.look(path);
     if (RELATED !== view) return;
-    if (look.unshown || look.gone === FILE_UNREAD) { revealPath(path); return; }
+    if (look.unshown) { revealPath(path); return; }
   }
   openPicture(path, null, source);
 }

@@ -80,7 +80,7 @@ const drawable = text => text.split("\n").reduce((sum, line) => sum + line.lengt
 function viewerBody(kind, url, name, look, loaded) {
   const src = esc(url), title = esc(name);
   if (look && look.gone && !loaded) return `<p>${look.gone === true ? FILE_GONE : look.gone}</p>`;
-  if (look && look.unshown) return `<div class="picnone"><p>There is no preview for this kind of file.</p><p class="mono">${esc(look.unshown)}</p></div>`;
+  if (look && look.unshown) return `<div class="picnone"><p>There is no preview for this file.</p><p class="mono">${esc(look.unshown)}</p></div>`;
   if (kind === "video") return `<video class="picfile" src="${src}" controls playsinline preload="metadata"></video>`;
   if (kind === "pdf") return `<iframe class="picfile sheet" src="${src}" title="${title}"></iframe>`;
   // The empty `sandbox` keeps a page from running script. The board's own policy has no `frame-src`,

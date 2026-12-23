@@ -384,6 +384,8 @@ assert.deepEqual((await pick(makefile)).slice(0, 2), ["open", makefile]);
 assert.deepEqual(asked, [["HEAD", makefile]]);
 assert.deepEqual(await source.look(makefile), { size: 5 });
 assert.deepEqual(await source.look(blob), { unshown: blob });
+// The board does not serve a file attached from its own place, though it could show the kind.
+assert.deepEqual(await source.look(attached), { unshown: attached });
 // The viewer says that an upload is gone, which its folder cannot.
 assert.equal((await pick(gone))[0], "open");
 assert.deepEqual(await source.look(gone), { gone: FILE_GONE });
@@ -395,7 +397,7 @@ RELATED = { ...view };
 await settled();
 assert.equal(calls.length, 0);
 STATE.capabilities = { desktop: { reveal: false } };
-assert.equal((await pick("/tmp/build.zip"))[0], "open");
+for (const other of ["/tmp/build.zip", attached]) assert.equal((await pick(other))[0], "open");
 STATE.capabilities = {};
 const menu = el("artifact-menu"), more = () => click("pv-related", "[data-artifact-menu]", { artifactMenu: "/tmp/b.md" });
 assert.match(el("pv-related").innerHTML, /data-artifact-menu="\/tmp\/b.md"/);
