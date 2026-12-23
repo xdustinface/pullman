@@ -94,10 +94,17 @@ const picked = (key, value) => new RegExp(`data-key="${key}" data-value="${value
   openSettings("repo/cursors");
   const inherits = '[["/b/cursors/api/settings",{"personal":{"palette":null},"scope":"repo"}]]';
   const follows = () => cursors().palette === "nord" && JSON.stringify(cursors().personal) === '{"all":{"palette":"nord"},"repo":{}}';
+  const reset = () => (/data-settings="reset" data-key="cursors\/palette"[^>]*>Reset to ([^<]*)</.exec(pane()) || [])[1] ?? null;
+  await savePersonal({ palette: "heather" }, "all");
+  check("a repo that follows All repos offers no reset when that theme changes",
+    picked("cursors/palette", "heather") && reset() === null, reset());
+  await savePersonal({ palette: "nord" }, "all");
   await pick("cursors/palette", "umber");
   check("a pick becomes that repo's own theme", cursors().personal.repo.palette === "umber", cursors().personal);
+  check("and offers a reset naming the theme it would follow again", reset() === "Nord", reset());
   saved();
   toasts.at(-1).undo();
+  check("which is gone as soon as Undo is pressed", reset() === null, reset());
   await settle();
   check("Undo makes the repo follow All repos again", saved() === inherits && follows(), cursors());
   await pick("cursors/palette", "umber");

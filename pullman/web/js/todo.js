@@ -245,11 +245,12 @@ async function postSetting(change, earlier, repo = null) {
    sent as null, the setting's "no preference". `said` replaces the board's message, `undo` replaces
    putting the previous value back, and `extra` is sent along with the setting. `quiet` says
    nothing when it worked, for a pick that shows on screen at once. `post` saves it somewhere
-   other than the board, taking and answering what `postSetting` does. */
-async function setBoardSetting(key, value, render, { said, undo, extra, quiet, post = postSetting } = {}) {
+   other than the board, taking and answering what `postSetting` does. `own` is the repo's own
+   pick behind a value that can be inherited, held for `ownPalette`. */
+async function setBoardSetting(key, value, render, { said, undo, extra, quiet, own, post = postSetting } = {}) {
   const previous = boardSetting(key) || "";
   const earlier = BOARD_SETTING_HELD.get(key);
-  const held = { value: value === false ? value : value || null, after: null };
+  const held = { value: value === false ? value : value || null, own, after: null };
   const { repo, name } = settingAt(key);
   held.saved = post({ [name]: held.value, ...extra }, earlier && earlier.saved, repo);
   BOARD_SETTING_HELD.set(key, held);

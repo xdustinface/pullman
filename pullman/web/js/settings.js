@@ -283,13 +283,14 @@ const paletteName = id => (PALETTES.find(p => p.id === id) || {}).label || id;
 
 /* The theme of `repo`, or of this page's own board. */
 function paletteRow(repo, now) {
-  const key = repoKeyOf(repo, "palette");
+  const key = repoKeyOf(repo, "palette"), was = SETTINGS_PALETTES[key];
+  const inherited = boardSetting(repoKeyOf(repo, "personal"))?.all.palette;
   return settingRow({
     id: key, label: "Theme",
     help: "The board's colours. Each theme has a day and a night version, which Mode picks between.",
     wide: paletteCards(key, now[key]),
     meta: ["applies now"],
-    reset: resetTo(key, paletteName),
+    reset: key in SETTINGS_PALETTES && ownPalette(key) !== was ? paletteName(was || inherited || PALETTES[0].id) : null,
   });
 }
 
@@ -597,14 +598,12 @@ function pickPalette(key, value, restore = false) {
   const layers = boardSetting(repoKeyOf(repo, "personal"));
   const shown = value || layers?.all.palette || PALETTES[0].id;
   const patch = restore && layers ? { personal: { palette: value }, scope: "repo" } : null;
-  const saving = setBoardSetting(key, shown, renderSettings, {
+  return setBoardSetting(key, shown, renderSettings, {
     said: `${repo ? repoLabel(repo) : "the board"} uses the ${paletteName(shown)} theme`,
     undo: () => pickPalette(key, before, true),
     post: (change, earlier, at) => postSetting(patch || change, earlier, at),
+    own: value,
   });
-  // Kept with the held pick, so a second pick before the next poll still knows what to undo to.
-  BOARD_SETTING_HELD.get(key).own = value;
-  return saving;
 }
 
 /* Saves what the Tasks tab's columns stand for, keeping what its cards show. */

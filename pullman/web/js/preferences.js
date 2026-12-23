@@ -29,7 +29,12 @@ function personalChange(layers, scope, patch) {
 
 /* Puts a saved `patch` of the `scope` layer into `settings`, with the values that follow from it. */
 function applyPersonal(settings, scope, patch) {
-  settings.personal = personalChange(settings.personal || { all: {}, repo: {} }, scope, patch);
+  // Without layers it is unknown whether the palette is the repo's own, so it stays.
+  if (!settings.personal) {
+    if ("mode" in patch) settings.mode = patch.mode || "system";
+    return;
+  }
+  settings.personal = personalChange(settings.personal, scope, patch);
   const values = personalValues("repo", settings.personal);
   if ("palette" in patch) settings.palette = values.palette || PALETTES[0].id;
   if ("mode" in patch) settings.mode = values.mode || "system";
