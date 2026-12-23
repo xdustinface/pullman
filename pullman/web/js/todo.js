@@ -563,6 +563,8 @@ function restoreCompose() {
     fillCompose(draft);
     return;
   }
+  // The text was stored and its draft is gone, so another tab sent or emptied this prompt.
+  if (STATE && !draft && text && text === COMPOSE_SYNCED) el("todo-prompt").value = "";
   renderCompose();
   keepComposeDraft();
 }
@@ -911,11 +913,11 @@ el("todo-prompt").addEventListener("input", () => {
   TODO_SKILLS_ALL = false;
   renderComposeSkills();
   // A file can land after the sheet was closed, when only the draft still has the prompt's picks.
-  const shut = el("compose").hidden && !TODO_EDITING && composeDraft();
+  const shut = STATE && el("compose").hidden && !TODO_EDITING, draft = shut && composeDraft();
   if (!shut) keepComposeDraft();
-  else if (shut.text === COMPOSE_SYNCED) storeComposeDraft({ ...shut, text: el("todo-prompt").value });
-  // Another tab's draft replaced this prompt, so the next open must not store it again.
-  else if (COMPOSE_SYNCED !== null) COMPOSE_SYNCED = el("todo-prompt").value;
+  else if (draft && draft.text === COMPOSE_SYNCED) storeComposeDraft({ ...draft, text: el("todo-prompt").value });
+  // Another tab replaced or removed this prompt's draft, so the next open must not store it again.
+  else if (draft ? COMPOSE_SYNCED !== null : COMPOSE_SYNCED) COMPOSE_SYNCED = el("todo-prompt").value;
 });
 el("compose").addEventListener("change", keepComposeDraft);
 el("todo-model").addEventListener("change", () => {

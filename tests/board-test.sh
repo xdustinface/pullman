@@ -6840,6 +6840,17 @@ const answer = (status, body) => { fetch = async () => ({ ok: status < 400, stat
   const offered = isWriting();
   toast("something else");
   console.log("reload held", sending, offered, isWriting());
+  for (const file of ["", " /tmp/c.png"]) {
+    await todoAction("open");
+    type("sent elsewhere");
+    await todoAction("close");
+    const drafts = storedIn(COMPOSE_DRAFT_KEY);
+    delete drafts[repoKey("new")];
+    localStorage.setItem(COMPOSE_DRAFT_KEY, JSON.stringify(drafts));
+    if (file) type(`sent elsewhere${file}`);
+    await openCompose();
+    console.log(`removed elsewhere${file}`, box.value || "-", composeDraft());
+  }
   const openAt = async root => {
     reload();
     STATE = { ...FIXTURE_STATE, project: { ...FIXTURE_STATE.project, repo: null, root } };
@@ -6883,6 +6894,8 @@ expect_bar "before the first snapshot - /pr - - early" "a sheet opened before th
 expect_bar "another tab newer elsewhere / newer elsewhere" "a newer draft from another tab replaces the text left in the closed sheet"
 expect_bar "landed late newest elsewhere / newest elsewhere / newest elsewhere" "and a file landing in that text does not replace the draft"
 expect_bar "reload held true true false" "a reload waits while a prompt is being sent and while its toast offers it back"
+expect_bar "removed elsewhere - null" "a prompt another tab sent or emptied does not come back from the closed sheet"
+expect_bar "removed elsewhere /tmp/c.png - null" "nor when a file lands in it afterwards"
 expect_bar "no repo - / for one / for two" "boards without a GitHub repo each keep their own draft"
 OUT=$(printf '%s' "$DRAFT_JS" | page_js - --search '?fixture=1' 2>&1)
 expect_bar "reloaded - /review opus c1 half a thought" "a board on its own keeps the draft too"
