@@ -592,10 +592,6 @@ function composeSplit(item) {
 /* The prompt to store for `text` under the sheet's command, and whether it skips the work
    prefix. A command alone is a prompt, the work prefix alone is not. */
 function composePrompt(text) {
-  if (composeAgent() === "antigravity") {
-    // The board leaves the work prefix off a Google session itself, so the card keeps it for another model.
-    return { prompt: text.trim(), plain: composeCall(TODO_CMD) !== composeCall(workPrefixCommand()) };
-  }
   const prefix = workPrefixCommand(), cmd = composeCall(TODO_CMD), body = text.trim();
   const asPrefix = !!prefix && cmd === composeCall(prefix);
   if (asPrefix || !cmd) return { prompt: body, plain: !!prefix && !asPrefix };
@@ -711,8 +707,11 @@ function returnPrompt(kept, why, offer) {
    removed, and the command list. */
 function renderCompose() {
   renderComposeRepos();
-  const google = composeAgent() === "antigravity";
-  const cmd = google ? "" : composeCall(TODO_CMD), prefix = google ? "" : workPrefixCommand();
+  // The board leaves the work prefix off a Google session, so the sheet hides it. The card still
+  // keeps it for another model.
+  const google = composeAgent() === "antigravity", call = composeCall(TODO_CMD);
+  const cmd = google && call === composeCall(workPrefixCommand()) ? "" : call;
+  const prefix = google ? "" : workPrefixCommand();
   el("todo-cmd").hidden = !cmd;
   el("todo-cmd-name").textContent = cmd;
   el("todo-cmd-add").hidden = !!cmd || !prefix;
@@ -732,7 +731,8 @@ const COMPOSE_CMD_ACTS = {
     const list = composeSkillMatches() || [];
     if (TODO_SKILLS_ALL && !list.length) {
       TODO_SKILLS_ALL = false;
-      toast("No commands to pick yet. They show once a session on this board has started.");
+      toast(composeAgent() === "antigravity" ? "Commands can't be picked for Gemini."
+        : "No commands to pick yet. They show once a session on this board has started.");
     }
     TODO_SKILL = Math.max(0, list.findIndex(s => composeCall(`/${s.name}`) === composeCall(TODO_CMD)));
     renderComposeSkills();

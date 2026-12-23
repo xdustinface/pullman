@@ -3096,6 +3096,14 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   STATE.todos = [{ id: "a", plain: false, prompt: "x", model: "antigravity:neon" }];
   await todoAction("edit", "a"); el("todo-model").value = ""; el("todo-model").dispatchEvent({ type: "change" });
   console.log("gemini picked, back to default", await save("y"));
+  STATE.todos = [{ id: "a", plain: true, prompt: "/converge 12", model: "opus" }, { id: "b", plain: true, prompt: "/converge", model: "opus" }];
+  for (const [id, model] of [["a", "antigravity:neon"], ["a", ""], ["b", "antigravity:neon"]]) {
+    await todoAction("edit", id); el("todo-model").value = model; el("todo-model").dispatchEvent({ type: "change" });
+    console.log("to gemini", id, model || "default", cmd(), await save(box.value));
+  }
+  await todoAction("edit", "a"); el("todo-model").value = "antigravity:neon"; el("todo-model").dispatchEvent({ type: "change" });
+  box.selectionStart = box.selectionEnd = 0; key("Backspace");
+  console.log("to gemini, removed", cmd(), await save(box.value));
   delete STATE.settings.personal;
   STATE.todos = [{ id: "a", plain: true, prompt: "/converge 12" }, { id: "b", plain: true, prompt: "/Users/me/a.png why" },
     { id: "c", plain: false, prompt: "do it" }, { id: "d", plain: true, prompt: "/pr\nsplit lines" }];
@@ -3189,6 +3197,10 @@ JS
     expect 'gemini default without prefix "x" plain=true' "unless the work prefix was removed"
     expect 'gemini picked "x" plain=false' "a prompt that picks Gemini itself keeps the work prefix for another model"
     expect 'gemini picked, back to default "y" plain=false' "and still has it once edited back to the default model"
+    expect 'to gemini a antigravity:neon /converge "/converge 12" plain=true' "a card's own command stays when the card moves to Gemini"
+    expect 'to gemini a default /converge "/converge 12" plain=true' "and when it moves to a Gemini default"
+    expect 'to gemini b antigravity:neon /converge "/converge" plain=true' "and when the command is the whole prompt"
+    expect 'to gemini, removed none "12" plain=true' "and Backspace at the start removes it there"
     expect 'edit a /converge "12"' "a saved card's command shows as the command"
     expect 'edit b none "/Users/me/a.png why"' "a path in a saved card is never read as a command"
     expect 'edit c /pr "do it"' "a work-prefix card opens on the work prefix"
