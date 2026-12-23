@@ -4,6 +4,7 @@
 # lane. Trimmed to that, and copied as it stood on 2026-12-18. It exists only to prove that
 # `pullman-lane` and that script speak the same files, so both can share one pool directory.
 # Do not change it to match `pullman-lane`: a change here would hide the very drift it checks.
+# Its one addition is in `read_lock_state`, which also works with GNU `stat`.
 #
 #   lane-script.sh <pool dir> <lanes> <label> <command...>
 #
@@ -40,7 +41,10 @@ read_lock_state() {
     holder=$(cat "$dir/pid" 2>/dev/null || true)
     nonce=$(cat "$dir/nonce" 2>/dev/null || true)
     ts=$(cat "$dir/ts" 2>/dev/null || true)
-    [ -n "$ts" ] || ts=$(stat -f %m "$dir" 2>/dev/null || stat -c %Y "$dir" 2>/dev/null || echo "$now")
+    # GNU `stat -f` prints the file system's status, so the BSD form comes second. It still runs
+    # on Linux when the folder is gone for the first call, so anything but a number is dropped.
+    [ -n "$ts" ] || ts=$(stat -c %Y "$dir" 2>/dev/null || stat -f %m "$dir" 2>/dev/null || true)
+    case "$ts" in '' | *[!0-9]*) ts="$now" ;; esac
 }
 
 steal_lock_acquire() {
