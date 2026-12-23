@@ -235,11 +235,14 @@ def refuse_busy_replace(
     force: bool,
     ending: str = "replace it",
     drivers=None,
+    timers: bool = False,
 ) -> None:
     """Refuses to end this session while it is busy, unless `force` is set.
 
     An idle session is ended silently, unless a driver session still runs something in the
-    background, which ends with its process. `ending` names what a second press does to it.
+    background, which ends with its process. `ending` names what a second press does to it. With
+    `timers`, a driver session that set itself a timer is refused too. That is not the
+    default, since a timer that already fired still counts.
     """
     if force:
         return
@@ -248,6 +251,8 @@ def refuse_busy_replace(
     why = busy_reason(pr, kind, engine, driver)
     if why is None and driver is not None and runs_behind(name, driver, drivers):
         why = "it still runs something in the background, which would stop"
+    if why is None and timers and driver is not None and drivers.keeps_timer(name):
+        why = "it set itself a timer, which would be lost"
     if why is None:
         return
     called = "chat" if kind == sessions.ASK_KIND else kind
@@ -924,7 +929,7 @@ def switch_view(
         if view == "terminal":
             refuse_without_terminals(engine)
         ending = "restart it" if restart else "move it"
-        refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+        refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers, timers=True)
         had_terminal = engine.exists(name)
         if restore is not None:
             where = _ran_in(name, engine, drivers)
@@ -935,7 +940,9 @@ def switch_view(
             started = driver is None and drivers.running(name) is not None
             if started or (not had_terminal and engine.exists(name)):
                 raise ActionError("the session was started meanwhile, try again", 409)
-            refuse_busy_replace(pr, kind, engine, force, ending=ending, drivers=drivers)
+            refuse_busy_replace(
+                pr, kind, engine, force, ending=ending, drivers=drivers, timers=True
+            )
             launch = resume_launch(repo_root, pr, kind, engine, drivers)
             holders = worktree_holders(pr, kind, engine, launch.cwd, drivers)
             if holders:

@@ -1643,8 +1643,8 @@ function mountAgentView(host, opts) {
       <div class="agtasks" id="agv-tasks" hidden></div>
       <div class="upn" id="agv-upnext" hidden></div>
       <div class="cp" id="agv-cp">
-        <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing. It restarts by itself once it is idle with nothing running in the background, and the board runs the current code.
-          <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops.">Restart</button></div></div>
+        <div class="cpq" id="agv-old" hidden><div class="agquiet warn">This session runs older Pullman code, so newer features are missing. It restarts by itself once it is idle with nothing running in the background and the board runs the current code, unless it has set itself a timer.
+          <button class="rbtn tiny" data-agact="restart" title="Resumes the same conversation on the board's current code. Anything it runs in the background stops, and a timer it set is lost.">Restart</button></div></div>
         <div class="sk" id="agv-skills" hidden></div>
         <div class="composefield"><prompt-field id="agv-in" placeholder="Message ${esc(spec.name)}.${opts.agent === "antigravity" ? "" : ` ${esc(spec.sigil)} for a skill.`}"></prompt-field></div>
         <div class="cpbar" id="agv-cpbar">

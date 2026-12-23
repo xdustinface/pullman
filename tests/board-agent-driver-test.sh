@@ -4394,6 +4394,17 @@ def check_free(what, free):
     if refused is free:
         raise SystemExit(what + " read as " + ("refused" if refused else "free to end"))
 check_free("a session that runs nothing", True)
+with agent_driver.log_path(name).open("a") as out:
+    out.write(json.dumps({"seq": 10**6, "at": 0, "session": name, "type": "tool.start", "title": "ScheduleWakeup", "kind": "tool"}) + "\n")
+# Only a move or a restart asks about a timer, so this must not raise.
+pr_sessions.refuse_busy_replace("7", "main", term, False, drivers=board)
+for view, restart, ending in (("agent", True, "restart it"), ("terminal", False, "move it")):
+    try:
+        pr_sessions.switch_view(WORK, name, view, term, board, restart=restart)
+        raise SystemExit("a timer was lost without asking to " + ending)
+    except ActionError as exc:
+        if not exc.retry or "set itself a timer" not in str(exc) or "Press again to " + ending not in str(exc):
+            raise SystemExit("the refusal over a timer was " + str(exc))
 
 # A host on older code logs no background command, so only its processes show one.
 from pullman import account_moves
