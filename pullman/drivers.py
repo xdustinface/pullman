@@ -73,12 +73,13 @@ def lost_path() -> Path:
 def left_running(driver) -> bool:
     """Whether a Codex driver session at rest left commands running, which end with its process.
 
-    Also when Codex does not say, since a build would be lost without a word.
+    Its subagents count too. Also true when Codex does not say, since a build would be lost
+    without a word.
     """
     if driver.state() in BUSY_STATES:
         return False
     try:
-        return driver.background_commands() > 0
+        return any(driver.background_commands(thread) for thread in driver.command_threads())
     except AgentError:
         return True
 

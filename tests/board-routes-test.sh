@@ -228,7 +228,7 @@ state = ["starting"]
 class Agy(AntigravityDriver):
     def state(self):
         return state[0]
-commands = [0]
+commands = {}
 answers, asked = threading.Event(), []
 class Codex(CodexDriver):
     def state(self):
@@ -236,14 +236,14 @@ class Codex(CodexDriver):
     def background_commands(self, thread=None):
         asked.append(thread)
         answers.wait(10)
-        return commands[0]
+        return commands.get(thread, 0)
 httpd.drivers.add("routes-pr-2", Agy("routes-pr-2"))
 holds("agent that is starting")
 state[0] = "working"
 holds("runs inside the board")
 codex = Codex("routes-pr-2", proxy_argv=["x"], stdio_argv=["x"])
 httpd.drivers.add("routes-pr-2", codex)
-codex.transport = "stdio"
+codex.transport, codex.thread = "stdio", "main"
 holds("inside the board")
 state[0] = "idle"
 began = time.monotonic()
@@ -260,12 +260,17 @@ answered(False)
 codex._remember("child", "turn", {"id": "call"})
 holds("or runs inside the board")
 codex._forget("child")
-commands[0] = 1
+commands["main"] = 1
 answered(True)
 holds("starting or runs inside the board")
+commands.clear()
+print("command over", answered(False))
+codex._children["ended"] = ("call", "turn")
+commands["ended"] = 1
+print("ended subagent", answered(True) == cut["starting or runs inside the board"])
 state[0] = "exited"
 print("exited inside", httpd.update()["cuts"])
-state[0], commands[0] = "working", 0
+state[0] = "working"
 codex.transport = "proxy"
 codex.converge = types.SimpleNamespace(proc=object())
 holds("Converge run")
@@ -283,6 +288,8 @@ expect "on a worktree True" "a board on a worktree picked by hand restarts on th
 printf '%s' "$out" | contains "names each True" && pass "each thing a restart would cut off is named" || fail "cuts: $out"
 expect "silent Codex True True" "a Codex that does not answer holds up no update, is asked once and is named"
 expect "idle inside []" "an idle Codex session inside the board that left nothing running is not named"
+expect "command over []" "nor once its command ended"
+expect "ended subagent True" "a command that an ended subagent left running is named"
 expect "exited inside []" "nor is one whose process is gone"
 expect "free again []" "and none once those are over"
 

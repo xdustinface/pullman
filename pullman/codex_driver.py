@@ -891,10 +891,8 @@ class CodexDriver(Emitter):
 
         A Codex version without these requests counts as running none.
         """
-        with self._meta_lock:
-            threads = [self._thread(), *list(self._children), *self._running]
         running, failed = False, None
-        for thread in dict.fromkeys(threads):
+        for thread in self.command_threads():
             if thread in self._commandless:
                 continue
             key = (thread, "commands")
@@ -1149,11 +1147,20 @@ class CodexDriver(Emitter):
         with self._meta_lock:
             return bool(self._running.keys() - self._idle_children)
 
-    def background_commands(self, thread: str | None = None) -> int:
-        """Returns how many commands the conversation left running, which end with its process.
+    def command_threads(self) -> list[str]:
+        """Returns the conversation's thread and those of its subagents, the ended ones too.
 
-        With `thread`, counts those of that thread, such as a subagent's. A thread that is gone
-        and a Codex version without this request count as running none.
+        Any of them can have left a command running.
+        """
+        with self._meta_lock:
+            threads = [self._thread(), *list(self._children), *self._running]
+        return list(dict.fromkeys(threads))
+
+    def background_commands(self, thread: str | None = None) -> int:
+        """Returns how many commands a thread left running, which end with its process.
+
+        That is the main thread unless `thread` names another, such as a subagent's. A thread
+        that is gone and a Codex version without this request count as running none.
         """
         try:
             return len(self._background_terminals(thread=thread))
