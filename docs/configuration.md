@@ -515,7 +515,7 @@ In **Settings → Repository**, search for a label or a key such as `github.trun
 
 **Review changes** shows the destination and diff for one file. Pullman checks the combined configuration and refuses a save if either file has changed since you loaded it. **Save file** writes just that file. It never commits. Restart the board to use the saved configuration. Appearance, model preferences and other controls outside the configuration form apply separately.
 
-The editor covers common fields on configured features. Coordinator timing, device preferences, account visibility and resource alerts always save to your personal file. Continue using TOML for board identity, feature setup, provider definitions, environment variables and complex entries such as arrays with embedded comments. Only use commands and runner scripts you trust.
+The editor covers common fields on configured features. Coordinator timing, device preferences, account visibility and resource alerts always save to your personal file. When [the host reads `machine.toml`](#the-machines-file-machinetoml), process alerts are set in that file and Settings does not offer them. Continue using TOML for board identity, feature setup, provider definitions, environment variables and complex entries such as arrays with embedded comments. Only use commands and runner scripts you trust.
 
 ## Settings every repo shares
 

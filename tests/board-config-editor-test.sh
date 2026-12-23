@@ -205,6 +205,12 @@ if page_js - <<'JS'
   await new Promise(resolve => setTimeout(resolve, 0));
   check(pane().includes('value="mine"') && pane().includes("Use default")
     && !pane().includes("Edit project") && !pane().includes("Override for me only"), "personal-only board");
+  el("settings-search").value = "";
+  renderSettings();
+  check(el("settings-nav").innerHTML.includes('data-section="resources"'), "process alerts without a host");
+  HOST_MACHINE = { panels: {}, lanes: {} };
+  renderSettings();
+  check(!el("settings-nav").innerHTML.includes('data-section="resources"'), "process alerts left to the host");
   console.log("checked configuration view, search, typed draft, preview and save");
 })()
 JS

@@ -58,6 +58,8 @@ function fileField(key) {
 }
 
 function sectionKeys(id) {
+  // The host takes these limits from `machine.toml`, so the board's own have no effect on this page.
+  if (id === "resources" && HOST_MACHINE) return [];
   return (STATE?.settings?.configuration || []).filter(k => fileField(k)?.[0] === id);
 }
 function configurationKeywords(id) {
