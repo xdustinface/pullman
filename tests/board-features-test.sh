@@ -257,10 +257,13 @@ enabled = false
 devices = [{ id = "a", enabled = false }, { id = "gone", enabled = false }]
 """).values()])
 print("emptied", {kind: len(found) for kind, found in combined("pools = []\n[actions]\nbuttons = []\n").items()})
+own = shared.removeprefix("name = \"rocket\"\n")
 def told(over):
-    said = error(shared.removeprefix("name = \"rocket\"\n"), over)
+    said = error(own, over)
     return said.removeprefix(str(personal)).lstrip(": ") if said.startswith(str(personal)) else said
 print("named twice", told("[[actions.buttons]]\nid = \"ship\"\n[[actions.buttons]]\nid = \"ship\"\nlabel = \"x\"\nrun = \"x\"\n"))
+print("device twice", error(own, "[appruns.lanes.phone]\ndevices = [{ id = \"b\" }, { id = \"b\", virtual = true }]\n") == f"{personal}: [appruns.lanes.phone] devices names two devices the same")
+print("provider twice", error(own, "[[providers]]\nname = \"disk\"\n[[providers]]\nname = \"disk\"\ncommand = [\"du\"]\n") == f"{personal}: [[providers]] names two providers the same")
 print("both kinds", told("[[actions.buttons]]\nid = \"ship\"\ncommand = \"/ship\"\nrun = \"ship\"\n"))
 print("broken entry", told("[[pools]]\nname = \"mine\"\nkind = \"slots\"\ndir = \"m\"\n"))
 for total in ("6.5", "6.0", "\"6\"", "true"):
@@ -299,6 +302,8 @@ expect "combined devices [('a', 'A', False), ('b', 'B', True), ('c', 'c', False)
 expect "dropped [['Docs'], ['audit'], ['lint'], ['net'], ['Studio'], ['b']]" "enabled = false drops one of the project's entries"
 expect "emptied {'steps': 2, 'buttons': 0, 'pools': 0, 'providers': 2, 'apps': 2, 'devices': 2}" "and an empty list drops them all"
 expect "named twice [actions]: button id 'ship' names another button already" "one file cannot name an entry twice"
+expect "device twice True" "nor a device of a lane"
+expect "provider twice True" "nor a provider, and both errors name the personal file"
 expect "both kinds [actions]: button ship needs either a command or a run, not both" "nor give a button both a command and a run"
 expect "broken entry [[pools]] #3 (mine): a slots pool needs total >= 1" "an error in an added entry names it and the personal file"
 for total in 6.5 6.0 '"6"' true; do

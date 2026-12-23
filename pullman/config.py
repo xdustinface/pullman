@@ -1111,6 +1111,8 @@ def _build(
         if pool.name in seen:
             raise ConfigError(f"{source or '<config>'}: two pools are both named '{pool.name}'")
         seen.add(pool.name)
+    if len({provider.name for provider in providers}) != len(providers):
+        raise ConfigError(f"{source or '<config>'}: [[providers]] names two providers the same")
 
     return BoardConfig(
         name=name,
@@ -1716,6 +1718,8 @@ def _apprun_lane(lane_id: str, table: object, runner: Path | None) -> AppRunLane
         for i, entry in enumerate(devices)
     ]
     listed = tuple(device for device in parsed if device is not None)
+    if len({device.id for device in listed}) != len(listed):
+        raise ConfigError(f"{where} devices names two devices the same")
     source = text("source", "runner" if runner is not None and not listed else None)
     if source is not None and source not in DEVICE_SOURCES:
         raise ConfigError(f"{where} source must be one of {', '.join(DEVICE_SOURCES)}")

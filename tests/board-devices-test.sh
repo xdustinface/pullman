@@ -290,6 +290,7 @@ for name, body in (
     ("source", "[appruns.lanes.web]\nsource = \"bluetooth\"\n"),
     ("defaults", "[appruns.lanes.a]\ndefault = true\n[appruns.lanes.b]\ndefault = true\n"),
     ("device id", "[appruns.lanes.web]\ndevices = [{ id = \"a b\" }]\n"),
+    ("device twice", "[appruns.lanes.web]\ndevices = [{ id = \"a\" }, { id = \"a\" }]\n"),
 ):
     try:
         load("name = \"rocket\"\n[appruns]\n" + body)
@@ -311,6 +312,7 @@ expect "refused source | [appruns.lanes.web] source must be one of runner, adb" 
 expect "refused defaults | [appruns] only one lane can be the default" "only one lane is the default"
 expect "refused device id | [appruns.lanes.web] devices #1 (a b) id must be 1 to 64 letters, digits or . _ : -" \
     "a listed device's id must be one a runner can be handed"
+expect "refused device twice | [appruns.lanes.web] devices names two devices the same" "a lane lists a device once"
 
 # Pairing by QR code, end to end against stand-in `dns-sd`, `adb` and `qrencode`.
 PAIR_DIR=$(mktemp -d)
