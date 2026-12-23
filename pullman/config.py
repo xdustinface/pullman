@@ -9,10 +9,12 @@ from __future__ import annotations
 import difflib
 import fnmatch
 import functools
+import itertools
 import json
 import os
 import re
 import shlex
+import string
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
@@ -1090,7 +1092,7 @@ def _build(
     if port is not None and (type(port) is not int or not 0 <= port <= 65535):
         raise ConfigError(f"{source or '<config>'}: port must be a whole number from 0 to 65535")
 
-    table, notes = _self_review_as_step(table, source)
+    table, notes, added = _self_review_as_step(table, source)
     theme = table.get("theme") or {}
     # Not resolved against `repo_root`, so the state directory never lands inside a checkout.
     stored = table.get("state") or {}
@@ -1099,7 +1101,7 @@ def _build(
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
     on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
     gate = _gate(on["gate"], repo_root, source)
-    github = _github(on["github"], gate, source)
+    github = _github(on["github"], gate, source, added)
     pools = tuple(
         _pool(entry, repo_root, i, source)
         for i, entry in enumerate(table.get("pools", []))
@@ -1441,7 +1443,9 @@ def _converge(table: object, source: Path | None) -> ConvergeConfig:
     return ConvergeConfig(push=push, model=model)
 
 
-def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitHubConfig | None:
+def _github(
+    table: object, gate: GateConfig | None, source: Path | None, added_steps: int
+) -> GitHubConfig | None:
     if table is None:
         return None
     if not isinstance(table, dict):
@@ -1476,7 +1480,7 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
     probe = table.get("probe_seconds", 5.0)
     if isinstance(probe, bool) or not isinstance(probe, (int, float)) or probe < 0:
         raise ConfigError(f"{where}: probe_seconds must be a number of seconds, 0 to turn it off")
-    steps = _steps(table.get("steps", []), where)
+    steps = _steps(table.get("steps", []), where, added_steps)
     for step in steps:
         if step.in_verdict:
             continue
@@ -1509,12 +1513,14 @@ def _github(table: object, gate: GateConfig | None, source: Path | None) -> GitH
     )
 
 
-def _steps(entries: object, where: str) -> tuple[StepConfig, ...]:
+def _steps(entries: object, where: str, added: int) -> tuple[StepConfig, ...]:
+    """The `[[github.steps]]` entries. The limit leaves out the `added` ones no user wrote."""
     if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
         raise ConfigError(f"{where}: steps must be a list of [[github.steps]] tables")
     entries = [entry for entry in entries if _enabled(entry, f"{where} steps")]
-    if len(entries) > MAX_STEPS:
-        raise ConfigError(f"{where}: a card has room for {MAX_STEPS} steps, not {len(entries)}")
+    own = len(entries) - added
+    if own > MAX_STEPS:
+        raise ConfigError(f"{where}: a card has room for {MAX_STEPS} steps, not {own}")
     steps: list[StepConfig] = []
     for entry in entries:
         values = {}
@@ -1551,14 +1557,15 @@ def _steps(entries: object, where: str) -> tuple[StepConfig, ...]:
     return tuple(steps)
 
 
-def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[str, ...]]:
+def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[str, ...], int]:
     """Returns `table` with an older `[github.self_review]` as a step and a button, and a note.
 
-    The step that already reads the check takes it over. Without one a step is added.
+    The step that already reads the check takes it over. Without one a step is added, and the
+    last value counts it.
     """
     github = table.get("github")
     if not isinstance(github, dict) or "self_review" not in github:
-        return table, ()
+        return table, (), 0
     old = github["self_review"]
     where = f"{source or '<config>'} [github]"
     if not isinstance(old, dict):
@@ -1582,18 +1589,28 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
     lists = isinstance(steps, list) and isinstance(buttons, list)
     if not lists or not all(isinstance(entry, dict) for entry in [*steps, *buttons]):
         # `_steps` and `_actions` say what is wrong with them.
-        return {**table, "github": github}, (note,)
-    bid = "selfreviewed"
+        return {**table, "github": github}, (note,), 0
+    by_id = {str(b.get("id")).strip(): b for b in buttons}
+
+    def usable(bid: str) -> bool:
+        button = by_id.get(bid)
+        return button is None or (bool(button.get("run")) and button.get("when") == "waiting")
+
+    ids = ("selfreviewed", *(f"selfreview{letter}" for letter in string.ascii_lowercase))
+    bid = next(i for i in ids if usable(i))
     held = {"waiting_label": label, "in_verdict": False}
     at = next((i for i, s in enumerate(steps) if str(s.get("check")).strip() == check), None)
     if at is None:
-        steps = [*steps, {"name": "Self-review", "check": check, **held, "buttons": [bid]}]
+        taken = {str(s.get("name")).strip().lower() for s in steps}
+        names = itertools.chain(["Self-review"], (f"Self-review {n}" for n in itertools.count(2)))
+        name = next(n for n in names if n.lower() not in taken)
+        steps = [*steps, {"name": name, "check": check, **held, "buttons": [bid]}]
     else:
         offered = steps[at].get("buttons", [])
         if isinstance(offered, list) and bid not in offered:
             offered = [*offered, bid]
         steps = [*steps[:at], {**steps[at], **held, "buttons": offered}, *steps[at + 1 :]]
-    if not any(b.get("id") == bid for b in buttons):
+    if bid not in by_id:
         button = {
             "id": bid,
             "label": "Self-reviewed",
@@ -1602,11 +1619,12 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
             "confirm": f"Post {comment} on #{{pr}}? It goes out under your GitHub name.",
         }
         buttons = [*buttons, button]
-    return {
+    table = {
         **table,
         "github": {**github, "steps": steps},
         "actions": {**actions, "buttons": buttons},
-    }, (note,)
+    }
+    return table, (note,), int(at is None)
 
 
 def _review_bot(table: object, where: str) -> ReviewBotConfig | None:

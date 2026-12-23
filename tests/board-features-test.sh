@@ -1529,6 +1529,17 @@ own = "[[github.steps]]\nname = \"Hygiene\"\ncheck = \"PR Hygiene\"\nwaiting_lab
 own += "[actions]\npreset = \"claude-toolbox\"\n[[actions.buttons]]\nid = \"selfreview\"\nlabel = \"Ready\"\nrun = \"gh pr ready {pr}\"\nwhen = \"draft\"\n"
 cfg = load(gh + self_review + own)
 print("self_review joined", cfg.github.steps, [b.id for b in cfg.actions.buttons], cfg.actions.preset)
+others = [f"[[github.steps]]\nname = \"S{i}\"\ncheck = \"x{i}\"\n" for i in range(4)]
+print("self_review fourth", [s.name for s in load(gh + self_review + "".join(others[:3])).github.steps])
+print("self_review many", verdict(self_review + "".join(others)))
+named = "[[github.steps]]\nname = \"self-review\"\ncheck = \"x\"\n"
+print("self_review named", [(s.name, s.check) for s in load(gh + self_review + named).github.steps])
+def migrated(button):
+    cfg = load(gh + self_review + "[[actions.buttons]]\nid = \"selfreviewed\"\nlabel = \"Mine\"\n" + button)
+    return cfg.github.steps[0].buttons, [(b.id, b.run) for b in cfg.actions.buttons]
+print("self_review typed id", migrated("command = \"/mine\"\n"))
+print("self_review other id", migrated("run = \"mine\"\n"))
+print("self_review own id", migrated("run = \"mine\"\nwhen = \"waiting\"\n"))
 print("self_review steps", verdict("steps = 3\n" + self_review))
 print("self_review gap", verdict("self_review = { check = \"PR Hygiene\", comment = \"/self-reviewed\" }\n"))
 print("self_review blank", verdict("self_review = { check = \"PR Hygiene\", comment = \" \", waiting_label = \"x\" }\n"))
@@ -1562,6 +1573,14 @@ expect "self_review note ('[github.self_review] is an older setting. Replace it 
 	"and a note that says what to write instead"
 expect "self_review joined (StepConfig(name='Hygiene', check='PR Hygiene', waiting_label='waiting-self-review', done_label='done', buttons=('selfreview', 'selfreviewed'), in_verdict=False),) ['selfreview', 'selfreviewed'] claude-toolbox" \
 	"a step that already reads the check takes it over and keeps its own buttons"
+expect "self_review fourth ['S0', 'S1', 'S2', 'Self-review']" "the added step fits beside three steps of the repo's own"
+expect "self_review many refused: a card has room for 3 steps, not 4" "but four of the repo's own are still refused"
+expect "self_review named [('self-review', 'x'), ('Self-review 2', 'PR Hygiene')]" "and it takes a free name when a step reading another check has its own"
+expect "self_review typed id (('selfreviewa',), [('selfreviewed', ''), ('selfreviewa', 'gh pr comment {pr} --body /self-reviewed')])" \
+	"its button takes a free id when a button that types a command has its own"
+expect "self_review other id (('selfreviewa',), [('selfreviewed', 'mine'), ('selfreviewa', 'gh pr comment {pr} --body /self-reviewed')])" \
+	"or when one that runs something else does"
+expect "self_review own id (('selfreviewed',), [('selfreviewed', 'mine')])" "but a waiting-only run button of that id is the replacement, so it is used"
 expect "self_review steps refused: steps must be a list of [[github.steps]] tables" "steps that are not tables are still refused as such"
 expect "self_review gap refused: waiting_label must be one line of text" "a self-review missing a key is refused"
 expect "self_review blank refused: comment must be one line of text" "as is one with a blank value"
