@@ -1547,6 +1547,8 @@ print("self_review steps", verdict("steps = 3\n" + self_review))
 print("self_review gap", verdict("self_review = { check = \"PR Hygiene\", comment = \"/self-reviewed\" }\n"))
 print("self_review blank", verdict("self_review = { check = \"PR Hygiene\", comment = \" \", waiting_label = \"x\" }\n"))
 print("self_review kind", verdict("self_review = \"PR Hygiene\"\n"))
+print("self_review none", verdict("verdict = \"none\"\n" + self_review), "|", verdict("verdict = \"none\"\n" + self_review + own))
+print("self_review required", verdict("required_checks = [\"PR Hygiene\"]\n" + self_review))
 bot = "[github.review_bot]\nlogin = \"manki-review\"\ncheck = \"Manki\"\nalso = [\"coderabbitai\"]\nci_skip = [\"PR Hygiene\"]\nrequest = \"/manki review\"\n"
 print("review_bot", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n" + bot).github.review_bot)
 print("review_bot bare", load("name = \"rocket\"\n[github]\nrepo = \"a/b\"\n[github.review_bot]\nlogin = \"m\"\ncheck = \"M\"\n").github.review_bot)
@@ -1591,6 +1593,9 @@ expect "self_review steps refused: steps must be a list of [[github.steps]] tabl
 expect "self_review gap refused: waiting_label must be one line of text" "a self-review missing a key is refused"
 expect "self_review blank refused: comment must be one line of text" "as is one with a blank value"
 expect "self_review kind refused: self_review must be a table" "and one that is not a table"
+expect 'self_review none refused: self_review applies only under verdict = "checks" | refused: self_review applies only under verdict = "checks"' \
+	"under any other verdict the error names the table the user wrote, whether its step was added or taken over"
+expect "self_review required refused: the self_review check cannot also be a required check" "as it does when the check is also required"
 expect "review_bot ReviewBotConfig(login='manki-review', check='Manki', also=('coderabbitai',), ci_skip=('PR Hygiene',), request='/manki review')" \
 	"a review-bot table names the bot, its check, the bots read beside it, the checks CI leaves out and how to ask it to review"
 expect "review_bot bare ReviewBotConfig(login='m', check='M', also=(), ci_skip=(), request=None)" "and needs only the bot and its check"

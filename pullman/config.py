@@ -1092,7 +1092,7 @@ def _build(
     if port is not None and (type(port) is not int or not 0 <= port <= 65535):
         raise ConfigError(f"{source or '<config>'}: port must be a whole number from 0 to 65535")
 
-    table, notes, added = _self_review_as_step(table, source)
+    table, notes, added, self_review = _self_review_as_step(table, source)
     theme = table.get("theme") or {}
     # Not resolved against `repo_root`, so the state directory never lands inside a checkout.
     stored = table.get("state") or {}
@@ -1101,7 +1101,7 @@ def _build(
     state_dir = Path(_expand(str(stored["dir"]))) if stored.get("dir") else state.default_dir(name)
     on = {key: _switched(table.get(key), key, source) for key in SECTIONS}
     gate = _gate(on["gate"], repo_root, source)
-    github = _github(on["github"], gate, source, added)
+    github = _github(on["github"], gate, source, added, self_review)
     pools = tuple(
         _pool(entry, repo_root, i, source)
         for i, entry in enumerate(table.get("pools", []))
@@ -1444,8 +1444,13 @@ def _converge(table: object, source: Path | None) -> ConvergeConfig:
 
 
 def _github(
-    table: object, gate: GateConfig | None, source: Path | None, added_steps: int
+    table: object,
+    gate: GateConfig | None,
+    source: Path | None,
+    added_steps: int,
+    self_review: str | None,
 ) -> GitHubConfig | None:
+    """The `[github]` table. `self_review` is the check an older `[github.self_review]` named."""
     if table is None:
         return None
     if not isinstance(table, dict):
@@ -1484,12 +1489,18 @@ def _github(
     for step in steps:
         if step.in_verdict:
             continue
+        # A converted step has no `in_verdict` in the file, so its errors name `self_review`.
+        converted = step.check == self_review
         if verdict != "checks":
+            if converted:
+                raise ConfigError(f'{where}: self_review applies only under verdict = "checks"')
             raise ConfigError(
                 f"{where} steps: {step.name}'s in_verdict = false applies only under "
                 'verdict = "checks"'
             )
         if step.check in required:
+            if converted:
+                raise ConfigError(f"{where}: the self_review check cannot also be a required check")
             raise ConfigError(
                 f"{where} steps: {step.name} has in_verdict = false, so its check cannot also be "
                 "a required check"
@@ -1557,15 +1568,17 @@ def _steps(entries: object, where: str, added: int) -> tuple[StepConfig, ...]:
     return tuple(steps)
 
 
-def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[str, ...], int]:
+def _self_review_as_step(
+    table: dict, source: Path | None
+) -> tuple[dict, tuple[str, ...], int, str | None]:
     """Returns `table` with an older `[github.self_review]` as a step and a button, and a note.
 
     The step that already reads the check takes it over. Without one a step is added, and the
-    last value counts it.
+    third value counts it. The last value is the check the table named.
     """
     github = table.get("github")
     if not isinstance(github, dict) or "self_review" not in github:
-        return table, (), 0
+        return table, (), 0, None
     old = github["self_review"]
     where = f"{source or '<config>'} [github]"
     if not isinstance(old, dict):
@@ -1584,7 +1597,7 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
     lists = isinstance(steps, list) and isinstance(buttons, list)
     if not lists or not all(isinstance(entry, dict) for entry in [*steps, *buttons]):
         # `_steps` and `_actions` say what is wrong with them.
-        return {**table, "github": github}, (), 0
+        return {**table, "github": github}, (), 0, check
     by_id = {str(b.get("id")).strip(): b for b in buttons}
 
     def usable(bid: str) -> bool:
@@ -1629,7 +1642,7 @@ def _self_review_as_step(table: dict, source: Path | None) -> tuple[dict, tuple[
         "github": {**github, "steps": steps},
         "actions": {**actions, "buttons": buttons},
     }
-    return table, (note,), int(at is None)
+    return table, (note,), int(at is None), check
 
 
 def _review_bot(table: object, where: str) -> ReviewBotConfig | None:
