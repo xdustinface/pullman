@@ -1352,6 +1352,9 @@ def unsent_report():
         script = shlex.quote(str(converge.PLUGIN / "scripts/converge-base-check"))
         check = f"bash {script} --root {shlex.quote(str(root))} --base origin/main"
         assert check in sent[0].splitlines() and "CLAUDE_PLUGIN_ROOT" not in sent[0], sent
+        script = shlex.quote(str(converge.PLUGIN / "scripts/converge-result"))
+        check = f"python3 {script} check-pr --root {shlex.quote(str(root))} --pr 41"
+        assert check in sent[0].splitlines(), sent
         assert "`decision-unapplied` stop cannot resume" in sent[0], sent
         assert not attached().sent
     host.path.write_text(json.dumps(unsent))

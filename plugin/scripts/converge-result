@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Tie a converge result to its run before it is stamped or published.
+
+    converge-result stamp    --root <worktree> --pid <pid> --run-id <id> --output <file>
+    converge-result check-pr --root <worktree> --pr <n> [--pid <pid> --run-id <id> --output <file>]
+
+`--output` is the file the Workflow tool wrote for one launch. Its result must name the worktree,
+the session pid and the run id of that launch.
+
+`stamp` closes the run record with that result through `pullman stamp`. `check-pr` passes when the
+pull request is open, not from a fork, on the worktree's branch and at its HEAD. With `--output` it
+also needs a `ready` result and prints it as JSON.
+
+Exit 0 when it passed, 1 when it refused, with the reason, and 2 on bad arguments.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+def read_result(path, root, pid, run_id):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and "result" in data:
+        data = data["result"]
+        if isinstance(data, str):
+            data = json.loads(data)
+    if not isinstance(data, dict) or not data.get("stop"):
+        raise ValueError(f"{path} holds no converge result")
+    source = data.pop("source", None)
+    if not isinstance(source, dict) or not run_id or source.get("runId") != run_id:
+        raise ValueError("the result is from another run")
+    if not source.get("cwd") or Path(source["cwd"]).resolve() != root:
+        raise ValueError("the result is from another worktree")
+    if str(source.get("ownerPid")) != str(pid):
+        raise ValueError("the result is from another session")
+    return data
+
+
+def check_pr(root, pr):
+    def ask(*argv):
+        return subprocess.check_output(argv, cwd=root, text=True).strip()  # noqa: S603 - an argv list, never a shell
+
+    fields = "state,isCrossRepository,headRefName,headRefOid"
+    pull = json.loads(ask("gh", "pr", "view", str(pr), "--json", fields))
+    if pull["state"] != "OPEN":
+        raise ValueError(f"#{pr} is {pull['state']}, not open")
+    if pull["isCrossRepository"] is not False:
+        raise ValueError(f"#{pr} comes from a fork, so its owner decides")
+    branch = ask("git", "symbolic-ref", "--short", "HEAD")
+    if pull["headRefName"] != branch:
+        raise ValueError(f"#{pr} is on {pull['headRefName']}, but the worktree is on {branch}")
+    head = ask("git", "rev-parse", "HEAD")
+    if pull["headRefOid"] != head:
+        raise ValueError(f"#{pr} is at {pull['headRefOid']}, but the worktree is at {head}")
+
+
+def stamp(root, pid, result):
+    # Private to this call, so two runs that finish together never read each other's result.
+    with tempfile.TemporaryDirectory(prefix="converge-") as directory:
+        path = Path(directory) / "result.json"
+        path.write_text(json.dumps(result), encoding="utf-8")
+        argv = ["pullman", "stamp", "--root", str(root), "--phase", "done"]
+        argv += ["--stop", result["stop"], "--pid", str(pid), "--result", str(path)]
+        subprocess.run(argv, check=True)  # noqa: S603 - an argv list, never a shell
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("stamp", "check-pr"):
+        command = commands.add_parser(name)
+        command.add_argument("--root", type=Path, required=True)
+        for option, kind in (("--pid", int), ("--run-id", str), ("--output", Path)):
+            command.add_argument(option, type=kind, required=name == "stamp")
+        if name == "check-pr":
+            command.add_argument("--pr", type=int, required=True)
+    args = parser.parse_args()
+    run = (args.pid, args.run_id, args.output)
+    if any(value is not None for value in run) and None in run:
+        parser.error("--pid, --run-id and --output go together")
+
+    root = args.root.resolve(strict=True)
+    result = read_result(args.output, root, args.pid, args.run_id) if args.output else None
+    if args.command == "stamp":
+        stamp(root, args.pid, result)
+        return
+    if result and result["stop"] != "ready":
+        raise ValueError(f"the run stopped as {result['stop']}, not ready")
+    check_pr(root, args.pr)
+    if result:
+        print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, ValueError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(f"converge-result: {error}")

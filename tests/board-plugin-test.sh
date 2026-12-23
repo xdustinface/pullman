@@ -271,6 +271,81 @@ printf 'building\n' >"$H/running.output"
 [ "$(CONVERGE_WAIT_SECS=1 CONVERGE_WAIT_POLL=1 bash "$SCRIPTS/converge-wait" "$H/running.output")" = "__CONVERGE_STILL_RUNNING" ] &&
     pass "and returns still running once its window passes" || fail "wait on a running command"
 
+section "a converge result is stamped and published only for its own run"
+
+# `$H/wt` is on `feat` here. The fake `pullman` keeps what it was given to stamp, and the fake `gh`
+# answers with the pull request in `$H/pull.json`.
+mkdir -p "$H/bin"
+cat >"$H/bin/pullman" <<SH
+#!/bin/sh
+echo "\$*" >"$H/stamped.args"
+while [ "\$1" != --result ]; do shift; done
+cat "\$2" >"$H/stamped.json"
+SH
+printf '#!/bin/sh\ncat "%s"\n' "$H/pull.json" >"$H/bin/gh"
+chmod +x "$H/bin/pullman" "$H/bin/gh"
+WT_HEAD=$(git -C "$H/wt" rev-parse HEAD)
+
+# `result_of <python that changes d>` writes the output file of one launch.
+result_of() {
+    python3 - "$H" "$1" <<'PY'
+import json
+import sys
+
+h, change = sys.argv[1:]
+d = {"stop": "ready", "summaryBlock": "one", "source": {"cwd": f"{h}/wt", "ownerPid": 12, "runId": "r1"}}
+exec(change)
+with open(f"{h}/task.output", "w") as out:
+    json.dump({"result": json.dumps(d)}, out)
+PY
+}
+tied() {
+    rm -f "$H/stamped.json"
+    OUT=$(PATH="$H/bin:$PATH" python3 "$SCRIPTS/converge-result" "$@" --root "$H/wt" 2>&1) && RC=0 || RC=$?
+}
+RUN=(--pid 12 --run-id r1 --output "$H/task.output")
+
+result_of "pass"
+tied stamp "${RUN[@]}"
+[ "$RC" = 0 ] && contains -F -- "--phase done --stop ready --pid 12" <"$H/stamped.args" &&
+    contains -F '"summaryBlock": "one"' <"$H/stamped.json" &&
+    pass "the run's own result is stamped" || fail "stamp: exit $RC, $OUT"
+for change in 'd["source"]["runId"] = "r2"' 'd["source"]["ownerPid"] = 13' \
+    'd["source"]["cwd"] = "/elsewhere"' 'del d["source"]' 'del d["stop"]'; do
+    result_of "$change"
+    tied stamp "${RUN[@]}"
+    [ "$RC" = 1 ] && [ ! -e "$H/stamped.json" ] && pass "refused, and not stamped: $change" ||
+        fail "$change: exit $RC, $OUT"
+done
+
+pull_of() {
+    printf '{"state":"%s","isCrossRepository":%s,"headRefName":"%s","headRefOid":"%s"}' "$@" >"$H/pull.json"
+}
+result_of "pass"
+pull_of OPEN false feat "$WT_HEAD"
+tied check-pr --pr 4 "${RUN[@]}"
+[ "$RC" = 0 ] && printf '%s\n' "$OUT" | contains -F '"summaryBlock": "one"' &&
+    pass "a pull request at the pushed head passes, and the result is printed" ||
+    fail "check-pr: exit $RC, $OUT"
+tied check-pr --pr 4
+[ "$RC" = 0 ] && [ -z "$OUT" ] && pass "a run the board hosts checks the pull request alone" ||
+    fail "check-pr without a result: exit $RC, $OUT"
+while read -r state fork branch head; do
+    pull_of "$state" "$fork" "$branch" "$head"
+    tied check-pr --pr 4 "${RUN[@]}"
+    [ "$RC" = 1 ] && pass "refused: $state, fork $fork, on $branch at ${head:0:7}" ||
+        fail "check-pr took $state $fork $branch $head: exit $RC, $OUT"
+done <<PULLS
+MERGED false feat $WT_HEAD
+OPEN true feat $WT_HEAD
+OPEN false other $WT_HEAD
+OPEN false feat 0000000000000000000000000000000000000000
+PULLS
+pull_of OPEN false feat "$WT_HEAD"
+result_of 'd["stop"] = "needs-input"'
+tied check-pr --pr 4 "${RUN[@]}"
+[ "$RC" = 1 ] && pass "a run that did not finish ready publishes nothing" || fail "not ready: exit $RC, $OUT"
+
 section "the converge loop, driven with stubbed agents"
 
 if have node "the converge loop cannot be run"; then

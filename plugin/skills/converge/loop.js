@@ -1511,7 +1511,7 @@ the only way your turn may end is by calling StructuredOutput — ending it any 
 and your build, and no notification ever arrives. Do not use \`Monitor\` either; it ends your turn
 for you. Instead wrap the command so its exit code lands in the output, and BLOCK on that sentinel:
 
-  run_in_background:  { <your build command>; echo "__CONVERGE_RC=$?"; }
+  run_in_background, timeout 7200000:  { <your build command>; echo "__CONVERGE_RC=$?"; }
   then, timeout 600000:
     ${WAIT} "<the reported .output path>"
 
@@ -1654,6 +1654,7 @@ const BOT_JUDGED = {
         properties: {
           key: { type: 'string' },
           verdict: { enum: ['fix', 'reject', 'ask'] },
+          newCase: { type: 'boolean' },
           summary: { type: 'string' },
           severity: { enum: ['critical', 'warning', 'suggestion', 'nitpick'] },
           category: FINDINGS.properties.findings.items.properties.category,
@@ -1703,7 +1704,9 @@ Report \`state\`, \`head\` and \`draft\` from the last call, and for every entry
 
 Run nothing else. Do not read code, do not edit, do not commit, do not push, do not comment.`
 
-const botJudgePrompt = (items) => `Decide what to do about the ${items.length} open review item(s) on
+// The threads this run already sent a fix for are named, so a new case raised in one is told apart
+// from the same complaint coming back.
+const botJudgePrompt = (items, fixedBefore) => `Decide what to do about the ${items.length} open review item(s) on
 pull request #${BOT.pr} in ${BOT.repo}.
 
 Working tree: ${cwd} (its HEAD is the pull request's head)
@@ -1743,7 +1746,19 @@ For each item, read the real code at HEAD and decide:
 When unsure about a critical or warning, choose fix or ask, never reject. Reject is for certainty only.
 
 \`summary\`: one line saying what the item asks for, in your own words.
-
+${
+  fixedBefore.length
+    ? `
+This run already pushed a fix for these, and each came back: ${fixedBefore.map((it) => it.key).join(', ')}.
+Judge what the last comment in the thread says now, and set \`newCase\`:
+- true: the earlier fix settled what it was asked to, and the last comment names a different case, such
+  as another call site or the reverse order of the same steps. Cover only that case in \`summary\`,
+  \`rationale\` and \`recommendation\`.
+- false: the last comment repeats the earlier complaint, says the fix did not work, or disagrees with how
+  it was fixed. When you cannot tell, choose false.
+`
+    : ''
+}
 ${BATCH_TOOLS}
 
 Never build, never run tests, never edit anything, and never post anything.`
@@ -2293,8 +2308,9 @@ const gateRunPrompt = (cmd, note) => `Work in ${cwd}. Run exactly this command, 
 
 ${cmd}
 
-${A.hostStamps ? HOST_COMMAND : `This gate runs well past the 10-minute foreground Bash ceiling, so start it with \`run_in_background\`,
-wrapped so its exit code lands in the output as a sentinel:
+${A.hostStamps ? HOST_COMMAND : `This gate runs well past the 10-minute foreground Bash ceiling, so start it with \`run_in_background\`
+and \`timeout: 7200000\`, wrapped so its exit code lands in the output as a sentinel. The timeout is
+how long the background command may live, so a shorter one kills a slow gate with no verdict:
 
   { ${cmd}; echo "__CONVERGE_RC=$?"; }
 
@@ -2385,6 +2401,8 @@ let botStampWait = true
 const botDecided = new Map()
 // The decided items still open at the last read.
 let botOwed = []
+// Titles of the review items already handed to a fixer.
+const botFixed = new Set()
 
 while (cycle < budget) {
   cycle++
@@ -2445,7 +2463,8 @@ while (cycle < budget) {
     const asks = []
     if (items.length) {
       phase('Verify')
-      const judged = await agent(botJudgePrompt(items), {
+      const fixedBefore = items.filter((it) => botFixed.has(botTitle(it)))
+      const judged = await agent(botJudgePrompt(items, fixedBefore), {
         label: 'bot:judge:' + cycle,
         phase: 'Verify',
         schema: BOT_JUDGED,
@@ -2481,6 +2500,7 @@ while (cycle < budget) {
           recommendation: j.recommendation,
           thread: it.kind === 'thread' ? it.key.replace(/^thread:/, '') : null,
           source: it.source,
+          newCase: j.newCase === true,
         }
         // A maintainer's item is never acted on without the user's answer, whatever the judge said.
         const asking = it.source === 'maintainer' || j.verdict === 'ask'
@@ -2494,15 +2514,15 @@ while (cycle < budget) {
     }
 
     if (fixes.length) {
-      const repeats = fixes.filter((f) => seen.has(key(f)))
+      const repeats = fixes.filter((f) => botFixed.has(f.title) && !f.newCase)
       if (repeats.length > 0) {
         stop = 'not-converging'
-        pending = repeats.map((f) => f.title + ' — ' + f.rationale)
+        pending = [...repeats, ...fixes.filter((f) => !repeats.includes(f))].map((f) => f.title + ' — ' + f.rationale)
         history.push('cycle ' + cycle + ': ' + repeats.length + ' review item(s) came back after a fix')
         log('Cycle ' + cycle + ': not converging, ' + repeats.length + ' review item(s) came back after a fix')
         break
       }
-      fixes.forEach((f) => seen.set(key(f), cycle))
+      fixes.forEach((f) => botFixed.add(f.title))
       outstanding = fixes.map((f) => f.title + ' — ' + f.rationale)
 
       phase('Fix')
@@ -3061,6 +3081,7 @@ const readyReport =
 if (readyReport) log(readyReport)
 
 return {
+  source: { cwd, ownerPid, runId: A.runId },
   stop,
   summaryBlock,
   readyReport,
