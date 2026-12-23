@@ -3053,7 +3053,10 @@ const save = async (text, how = "add") => { type(text); posted.length = 0; await
   console.log("prefix", await save("fix the bug"));
   await todoAction("open");
   console.log("prefix alone", await save(""));
-  await todoAction("open"); box.selectionStart = box.selectionEnd = 0; key("Backspace");
+  await todoAction("open"); box.selectionStart = box.selectionEnd = 0;
+  box.atStart = () => false; key("Backspace"); delete box.atStart;
+  console.log("behind a file", cmd());
+  key("Backspace");
   console.log("removed", cmd(), el("todo-cmd-add").textContent, await save("why is it slow?"));
   await todoAction("open"); await todoAction("cmdclear");
   type("/c");
@@ -3152,6 +3155,7 @@ JS
         || fail "the model chip's logo sits in a box of its own, which puts it above the chip's middle"
     expect 'prefix "fix the bug" plain=false' "and saves as a work-prefix prompt, as before"
     expect 'prefix alone refused' "the work prefix alone is not a prompt"
+    expect 'behind a file /pr' "Backspace behind a file with no path yet keeps the command"
     expect 'removed none + /pr "why is it slow?" plain=true' "Backspace at the start removes the command, offers it back, and the prompt is sent as written"
     expect 'typed /converge /compact' "a command typed at the start lists the matching skills, then the commands"
     expect 'picked /compact "" "/compact 7" plain=true' "a row picked with the keys becomes the command and replaces what was typed to find it"
