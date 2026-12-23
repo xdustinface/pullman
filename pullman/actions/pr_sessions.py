@@ -211,7 +211,7 @@ def left_running(driver) -> bool:
     if driver.state() in BUSY_STATES:
         return False
     try:
-        return driver.background_commands() > 0 or driver.runs_subagents()
+        return driver.runs_commands() or driver.runs_subagents()
     except AgentError:
         return True
 

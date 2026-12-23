@@ -3070,7 +3070,7 @@ if agent_driver.load_meta("rocket-pr-3")["subagents"] != {}:
 driver.stop()
 print("ok")'
 
-probe "a Codex session at rest runs something while Codex says one of its subagents still works" '
+probe "a Codex session at rest runs something while a subagent works or left a command running" '
 from pullman.actions import pr_sessions
 lines = (SCRIPTS / "subagent.ndjson").read_text().splitlines()
 started = max(i for i, line in enumerate(lines) if '"'"'"kind":"started"'"'"' in line)
@@ -3079,10 +3079,16 @@ def asks(rpc_id, method, answer):
             json.dumps({"dir": "in", "msg": {"id": rpc_id, **answer}})]
 def turn(status): return {"result": {"data": [{"id": "t", "items": [], "status": status}]}}
 def refused(why): return {"error": {"code": -32600, "message": why}}
-cases = [(turn("inProgress"), True), (turn("completed"), False), (refused("thread not loaded: x"), False), (refused("busy"), True)]
+def commands(count): return {"result": {"data": [{"processId": "1"}] * count}}
+gone = refused("thread not loaded: x")
+cases = [(commands(0), turn("inProgress"), True), (commands(0), turn("completed"), False), (gone, gone, False), (commands(0), refused("busy"), True)]
 steps = lines[: started + 1] + lines[-2:]
-for i, (answer, _) in enumerate(cases):
-    steps += asks(90 + 2 * i, "thread/backgroundTerminals/list", {"result": {"data": []}}) + asks(91 + 2 * i, "thread/turns/list", answer)
+for i, (left, answer, _) in enumerate(cases):
+    steps += asks(90 + 3 * i, "thread/backgroundTerminals/list", commands(0)) + asks(91 + 3 * i, "thread/backgroundTerminals/list", left)
+    steps += asks(92 + 3 * i, "thread/turns/list", answer)
+# The subagent finishes, and its own thread still lists a command.
+steps += [line for line in lines if '"'"'"kind":"completed"'"'"' in line]
+steps += asks(200, "thread/backgroundTerminals/list", commands(0)) + asks(201, "thread/backgroundTerminals/list", commands(1))
 script = home / "subagent-outlives-turn.ndjson"
 script.write_text("\n".join(steps) + "\n")
 driver = CodexDriver("rocket-bg-1", **argvs(script))
@@ -3091,11 +3097,16 @@ driver.send("Spawn one subagent.")
 wait_for(driver, "the end of the turn", lambda e: e["type"] == "turn.end")
 if settled(driver, "idle") != "idle":
     raise SystemExit("the session reads " + driver.state())
-for answer, runs in cases:
+for left, answer, runs in cases:
     if pr_sessions.left_running(driver) is not runs:
-        raise SystemExit("a subagent Codex answers " + repr(answer) + " for reads as " + ("ended" if runs else "running"))
+        raise SystemExit("a subagent Codex answers " + repr((left, answer)) + " for reads as " + ("ended" if runs else "running"))
 if {p["threadId"] for p in asked("thread/turns/list")} != {"0b9e6a52-9004-7004-8a00-000000000004"}:
     raise SystemExit("asked about " + repr(asked("thread/turns/list")))
+wait_for(driver, "the end of the subagent", lambda e: e["type"] == "tool.end" and e["kind"] == "agent")
+if pr_sessions.left_running(driver) is not True:
+    raise SystemExit("the command a finished subagent left running went unnoticed")
+if [p["threadId"] for p in asked("thread/backgroundTerminals/list")][-2:] != [driver.thread, "0b9e6a52-9004-7004-8a00-000000000004"]:
+    raise SystemExit("asked for the commands of " + repr(asked("thread/backgroundTerminals/list")))
 driver.stop()
 print("ok")'
 
@@ -3949,7 +3960,7 @@ for below, want in (([], []), ([{"pid": 22, "ppid": 21, "command": "cargo build"
         raise SystemExit("a Codex terminal running " + repr(below) + " reads as " + repr(check(now, "codex")))
 httpd.drivers.root = lambda session: None
 for count, want in ((0, []), (1, ["codex"])):
-    httpd.drivers.add("codex", types.SimpleNamespace(agent="codex", session="codex", listener=None, state=lambda: "idle", background_commands=lambda: count, runs_subagents=lambda: False))
+    httpd.drivers.add("codex", types.SimpleNamespace(agent="codex", session="codex", listener=None, state=lambda: "idle", runs_commands=lambda: count > 0, runs_subagents=lambda: False))
     httpd.background_checked_at = 0.0
     if check(now, "codex", driven={"codex": ("idle", 3600.0)}) != want:
         raise SystemExit("a Codex session with " + str(count) + " commands left running does not read as " + repr(want))
@@ -4449,9 +4460,9 @@ board.end(name)
 # Only the Codex server knows of the commands a Codex session left running, and Antigravity
 # has no processes to read.
 def unreadable(): raise AgentError("no answer")
-for agent, commands, subagents, free in (("codex", 0, False, True), ("codex", 1, False, False), ("codex", 0, True, False), ("codex", None, False, False), ("antigravity", None, None, True)):
+for agent, commands, subagents, free in (("codex", False, False, True), ("codex", True, False, False), ("codex", False, True, False), ("codex", None, False, False), ("antigravity", None, None, True)):
     board.add(name, types.SimpleNamespace(agent=agent, session=name, listener=None, state=lambda: "idle", runs_subagents=lambda: subagents,
-                                          background_commands=unreadable if commands is None else lambda: commands))
+                                          runs_commands=unreadable if commands is None else lambda: commands))
     check_free("a session of " + agent, free)
 print("ok")'
 

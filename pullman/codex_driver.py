@@ -889,16 +889,21 @@ class CodexDriver(Emitter):
             raise failed
         return active
 
+    def _command_threads(self) -> list[str]:
+        """Returns the threads that can have left commands running: the conversation's own and
+        those of its subagents, finished ones included."""
+        with self._meta_lock:
+            threads = [self._thread(), *list(self._children), *self._running]
+        return list(dict.fromkeys(threads))
+
     def stop_commands(self, pending: set) -> bool:
         """Stops the commands this conversation and its subagents left running in the background.
         Returns whether any still runs. Raises the first error only after trying every thread.
 
         A Codex version without these requests counts as running none.
         """
-        with self._meta_lock:
-            threads = [self._thread(), *list(self._children), *self._running]
         running, failed = False, None
-        for thread in dict.fromkeys(threads):
+        for thread in self._command_threads():
             if thread in self._commandless:
                 continue
             key = (thread, "commands")
@@ -1311,6 +1316,17 @@ class CodexDriver(Emitter):
             self._publications.extend(missed[:PUBLICATION_LIMIT])
             if len(missed) > PUBLICATION_LIMIT:
                 self._unread = self._publications[-1]["seq"]
+
+    def runs_commands(self) -> bool:
+        """Whether the conversation or one of its subagents left a command running."""
+        for thread in self._command_threads():
+            try:
+                if self.background_commands(thread):
+                    return True
+            except AgentError as exc:
+                if not any(word in str(exc) for word in THREAD_GONE):
+                    raise
+        return False
 
     def runs_subagents(self) -> bool:
         """Whether a subagent still works, such as one that outlived the turn that started it.
