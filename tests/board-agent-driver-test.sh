@@ -3100,7 +3100,7 @@ if settled(driver, "idle") != "idle":
 for left, answer, runs in cases:
     if pr_sessions.left_running(driver) is not runs:
         raise SystemExit("a subagent Codex answers " + repr((left, answer)) + " for reads as " + ("ended" if runs else "running"))
-if {p["threadId"] for p in asked("thread/turns/list")} != {"0b9e6a52-9004-7004-8a00-000000000004"}:
+if {(p["threadId"], p["itemsView"]) for p in asked("thread/turns/list")} != {("0b9e6a52-9004-7004-8a00-000000000004", "notLoaded")}:
     raise SystemExit("asked about " + repr(asked("thread/turns/list")))
 wait_for(driver, "the end of the subagent", lambda e: e["type"] == "tool.end" and e["kind"] == "agent")
 if pr_sessions.left_running(driver) is not True:

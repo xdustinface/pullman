@@ -1337,7 +1337,7 @@ class CodexDriver(Emitter):
             recorded = list(self._running)
         for child in recorded:
             try:
-                latest = self._latest_turn(child)
+                latest = self._latest_turn(child, items="notLoaded")
             except AgentError as exc:
                 if any(word in str(exc) for word in THREAD_GONE):
                     continue
