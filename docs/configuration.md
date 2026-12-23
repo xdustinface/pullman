@@ -407,7 +407,7 @@ The agent accounts on this machine and their limits. Every board shares them, an
 
 Accounts are added, signed in again and removed in Settings, Accounts, or with [`pullman accounts`](contract.md#pullman-accounts) in a terminal, not here. Sessions start only on an account added there, never on the logins your terminal has in `~/.claude` and `~/.codex`, and an agent's first account added is in use until another is picked. The board checks the account in use every 5 minutes and the others every 15. Opening the table from the status bar checks them all at once when any check is more than a minute old.
 
-Claude and Codex each take two kinds of account, and you can add both side by side:
+Claude and Codex each take two kinds of account, and you can add both side by side. **Add account** asks which one:
 
 - **A subscription.** You sign in with your Claude or ChatGPT account, and sessions use what its plan includes.
 - **API usage.** The provider bills what sessions use. For Claude you sign in to the [Claude Console](https://platform.claude.com), so there is no key to paste, and Pullman takes no bare Anthropic API key. For Codex you paste an [OpenAI API key](https://platform.openai.com/api-keys). Codex only finds out whether the key works when a session first uses it. After you replace a key, new sessions use it, and one that is running may have to be started again.

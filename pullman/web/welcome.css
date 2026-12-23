@@ -64,6 +64,20 @@ html.shell .welcome { padding-top: 28px; }
 .welcome .waits { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--mut); }
 .welcome .signing { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surf2); font-size: 13px; color: var(--mut); }
 .welcome .signing:last-child { border-bottom: 0; }
+.welcome .signing.ways { display: grid; gap: 0; padding: 12px 16px 4px 58px; }
+.welcome .signing.ways p { margin: 0 0 9px; font-weight: 600; color: var(--ink); }
+.welcome .ways .two b { font-size: 13.5px; }
+.welcome .ways .two small { font-size: 12.5px; }
+.welcome .ways .btn { min-width: 108px; justify-content: center; }
+.welcome .signing.keyed { display: grid; gap: 9px; }
+.welcome .keyed b { font-size: 13.5px; color: var(--ink); }
+.welcome .keyed form { display: flex; gap: 8px; }
+.welcome .keyed input { flex: 1; }
+.welcome .keyed input[aria-invalid] { border-color: var(--bad); }
+.welcome .keyed .make { display: flex; align-items: center; }
+.welcome .keyed .make .sp { flex: 1; }
+.welcome .keyed .make a { color: var(--accent); }
+.welcome .keyed .make a:not(:hover) { text-decoration: none; }
 .welcome .text { padding: 6px 10px; border: 1px solid var(--line2); border-radius: 8px; background: var(--surf); font-size: 13px; }
 
 #w-pop .menu { position: fixed; z-index: 30; display: grid; width: 320px; padding: 5px; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surf); box-shadow: var(--shadow-lg); }

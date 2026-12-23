@@ -457,9 +457,10 @@ fi
 
 if page_js - <<'JS'
 function checkGoogle(ok, why) { if (!ok) throw new Error(why); }
-const google = {id:"antigravity", label:"Google Antigravity", accounts:[]};
+const google = {id:"antigravity", label:"Google Antigravity", api_plan:"", accounts:[]};
 HOST_ACCOUNTS = {present:true,data:{providers:[google]}};
 checkGoogle(accountsPane().includes("shared by Antigravity"), "no shared login notice");
+checkGoogle(accountsPane().includes('data-acct="add"') && !accountsPane().includes('data-acct="ways"'), "asks how you pay, with one way to");
 google.in_use = "antigravity-123";
 google.accounts.push({id:google.in_use, email:"demo@example.com", state:"ok"});
 const pane = accountsPane();

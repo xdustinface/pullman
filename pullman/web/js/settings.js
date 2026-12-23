@@ -471,12 +471,17 @@ function renderSettings() {
   SETTINGS_DRAWN = nav + pane;
   // A limit read meanwhile redraws the accounts, which must not lose a half-pasted code.
   const typed = el("acct-code"), code = typed && typed.value, focused = typed && typed === document.activeElement;
+  const caret = typed && typed.selectionStart;
   el("settings-body").classList.toggle("wide", current.id === "accounts");
   el("settings-nav").innerHTML = nav;
   el("settings-pane").innerHTML = pane;
   if (code || focused) {
     const again = el("acct-code");
-    if (again) { again.value = code; if (focused) again.focus(); }
+    // Never from one kind of field to the other, which could show a key that was hidden.
+    if (again && again.type === typed.type) {
+      again.value = code;
+      if (focused) { again.focus(); again.setSelectionRange(caret, caret); }
+    }
   }
   tickAges();
 }

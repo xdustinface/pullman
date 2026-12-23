@@ -577,7 +577,7 @@ function accountPanel(providers, t) {
 /* Every provider with its accounts, as both the status bar and Settings draw them. */
 function accountProviders(data, t) {
   return data.providers.map(q => ({
-    id: q.id, label: q.label,
+    id: q.id, label: q.label, ways: payWays(q),
     views: q.accounts.map(a => ({ ...accountView(a, q.in_use, t), provider: q.id, vendor: q.label,
       // Whether it pays by API usage, so it has no limits.
       api: !!q.api_plan && a.plan === q.api_plan })),
@@ -712,8 +712,7 @@ async function switchAccount(to) {
 /* Reads what an account action changed: the board's snapshot, and under a host its accounts. */
 function rereadAccounts() {
   ETAG = null;
-  if (HOSTED) readAccounts();
-  return poll();
+  return Promise.all([HOSTED && readAccounts(), poll()]);
 }
 
 /* Checks every account's limits now. `quiet` shows no toast, for a check nobody asked for. */

@@ -290,10 +290,42 @@ data.sign_in = { provider: "claude", account: null, step: "waiting", url: "", ta
 assert(!accountsScreen().includes(`data-op="add"`) && accountsScreen().includes("Finish signing in to Claude"), "a sign-in under way still offers to start one");
 data.sign_in = null;
 assert(footer().includes("Continue without one"), "no way on without an account");
+
+// An agent with two kinds of account asks how you pay before it starts a sign-in.
+const screen = accountsScreen;
+data.providers = [{ id: "claude", label: "Claude", installed: true, api_plan: "API billing" }, { id: "codex", label: "Codex", installed: true, api_plan: "API key" }];
+assert(screen().includes(`data-act="ways" data-provider="codex" aria-expanded="false">Add account<`) && !screen().includes(`data-op="add"`), "started a sign-in without asking how you pay");
+ACTS.ways({ dataset: { provider: "codex" } });
+assert(screen().includes("How do you pay for Codex?") && !screen().includes("How do you pay for Claude?"), "no question, or one for another agent too");
+assert(screen().includes(`data-provider="codex" data-api="">Sign in<`) && screen().includes(`data-provider="codex" data-api="1">Paste a key<`), "not one button for each kind");
+document.listeners.keydown.forEach(fn => fn({ key: "Escape" }));
+assert(!screen().includes("How do you pay"), "Escape leaves the question open");
+for (const [api, sends] of [["1", true], ["", false]]) {
+  ACTS.ways({ dataset: { provider: "codex" } });
+  ACTS.account({ dataset: { op: "add", provider: "codex", api } });
+  assert.equal(JSON.stringify(sent), `{"op":"add","provider":"codex","api":${sends}}`);
+  assert(!screen().includes("How do you pay"), "the question stays open once it is answered");
+}
+const flow = { provider: "codex", account: null, api: true, step: "waiting", url: "https://platform.openai.com/api-keys", takes_code: true, takes_key: true };
+data.sign_in = flow;
+assert(/<input [^>]*type="password"/.test(screen()) && screen().includes(`href="https://platform.openai.com/api-keys"`), "no hidden field for the key, or no page to make one on");
+refuse(`that key is ${bad}`);
+assert(screen().includes(`role="alert">That key is &#60;img`), "a refused key is not explained under its field");
+document.listeners.input.forEach(fn => fn({ target: { type: "password", dataset: {} } }));
+assert(!screen().includes(`role="alert"`), "typing another key leaves the refusal of the last one");
+data.sign_in = { ...flow, takes_code: false, takes_key: false };
+assert(screen().includes("Codex is storing the key") && !screen().includes("<input"), "a key on its way in still shows its field");
+data.sign_in = { ...flow, provider: "claude", url: "https://platform.claude.com/oauth", takes_key: false };
+assert(screen().includes("Finish signing in to the Claude Console") && !screen().includes(`type="password"`), "Claude asks for a key, which its Console never gives");
+data.sign_in = null;
+data.accounts = [{ provider: "claude", id: "claude-1", email: "", plan: "API billing", state: "ok" }, { provider: "codex", id: "codex-1", email: "sk-proj-***wxyz1", plan: "API key", state: "ok" }];
+assert(screen().includes("<span>Pays by API usage</span>") && screen().includes("<span>sk-proj-***wxyz1, pays by API usage</span>"), "does not say which accounts pay by use");
+data.accounts = data.accounts.map(a => ({ ...a, state: "signed_out" }));
+assert(screen().includes(`data-account="codex-1">Paste a key<`) && screen().includes(`data-account="claude-1">Sign in<`), "a signed out account does not ask for what it needs");
 // The page asks for news for as long as it is open.
 process.exit(0);
 JS
-    pass "it picks by itself until the user does, fills in the folders and escapes what it shows"
+    pass "it picks by itself until the user does, fills in the folders, asks how you pay and escapes what it shows"
 else
     fail "the setup page's own logic is wrong"
 fi
