@@ -184,7 +184,7 @@ A step of the repo's own on every pull request card, next to the built-in Review
 
 The card no longer shows the labels a step reads, since the step says the same.
 
-Use `in_verdict = false` for a check that stays pending until the author does something, such as a hygiene bot that waits for a self-review. Once every other check passed, a pull request with the `waiting_label` reads "waiting on Self-review", with the step's own name, and is not ready to merge. A draft does not wait, and neither does a pull request with changes requested. The check can stay pending for other reasons, such as a missing approval, so without the label it holds nothing up.
+Use `in_verdict = false` for a check that stays pending until the author does something, such as a hygiene bot that waits for a self-review. Once every other check passed, a pull request with the `waiting_label` reads "waiting on Self-review", with the step's own name, and is not ready to merge. A draft does not wait, and neither does a pull request with changes requested. The check can stay pending for other reasons, such as a missing approval, so without the label it does not hold up the verdict. The [merge requirements](#merge-requirements) still count it when `required_approvers` is set without `required_checks`. List the checks a merge needs in `required_checks` to leave it out.
 
 ```toml
 [[github.steps]]
