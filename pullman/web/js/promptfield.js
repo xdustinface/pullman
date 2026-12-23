@@ -313,8 +313,7 @@ class PromptField extends HTMLElement {
   set value(text) {
     const here = this.range();
     this.show(String(text == null ? "" : text));
-    this.past = [];
-    this.future = [];
+    this.dropHistory();
     // At the end, as in a text box. The browser would leave it at the start.
     if (here) this.setSelectionRange(this.value.length, this.value.length);
   }
@@ -483,6 +482,12 @@ class PromptField extends HTMLElement {
     if (!was) return;
     const typing = /^(?:insertText|delete)/.test(kind || "") && kind === was.kind && at - was.at < UNDO_PAUSE_MS;
     if (!typing) this.past = [...this.past, was].slice(-UNDO_MAX);
+    this.future = [];
+  }
+
+  /* Makes the text as it is now the oldest one an undo goes back to. */
+  dropHistory() {
+    this.past = [];
     this.future = [];
   }
 

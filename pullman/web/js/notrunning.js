@@ -367,6 +367,8 @@ function startCard(host, rest) {
       const caret = Math.max(0, box.selectionStart - typed[0].length);
       box.setSelectionRange(0, typed[0].length);
       insertText(box, "");
+      // An undo would put the command back beside its tag.
+      box.dropHistory();
       box.setSelectionRange(caret, caret);
       draw();
     } else drawSkills();
