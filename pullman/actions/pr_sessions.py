@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -14,6 +15,7 @@ from .. import (
     attention,
     backends,
     converge,
+    conversations,
     efforts,
     sessions,
     settings,
@@ -222,17 +224,28 @@ def runs_under(root: int | None, agent: str) -> bool:
     return rows is None or root is None or account_moves.agent_under(rows, root, agent)[1]
 
 
+def subagents_wrote(name: str) -> bool:
+    """Whether a Claude subagent of the session `name` wrote its transcript lately, or that
+    cannot be read."""
+    try:
+        written = conversations.subagents_written(workflow.claude_id(*sessions.parse_name(name)))
+    except UnreadableState:
+        return True
+    return written is not None and time.time() - written < conversations.WORK_QUIET_SECONDS
+
+
 def runs_behind(name: str, driver, drivers) -> bool:
     """Whether the driver session `name`, at rest, may still run something in the background."""
     if driver.agent == agents.CODEX:
         return left_running(driver)
     if drivers.runs_background(name):
         return True
-    # A Claude host on older code may not log its background commands, but its processes show them.
+    # A Claude host on older code may not log what it runs in the background. Its processes show
+    # the commands, and the subagents inside it show only by the transcripts they write.
     # A current host's log is enough, and an MCP server started with `sh -c` would read as work.
     if driver.agent != agents.CLAUDE or not drivers.outdated(name):
         return False
-    return runs_under(drivers.root(name), driver.agent)
+    return subagents_wrote(name) or runs_under(drivers.root(name), driver.agent)
 
 
 def refuse_busy_replace(

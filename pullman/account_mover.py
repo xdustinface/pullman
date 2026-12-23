@@ -35,15 +35,13 @@ from .actions.pr_sessions import (
     send_to_driver,
 )
 from .agent_driver import BUSY_STATES, AgentError, log_path
+from .conversations import WORK_QUIET_SECONDS
 from .providers import UnreadableState
 
 # A login ends rarely, so the process table is not read for it on every poll.
 LOGIN_CHECK_SECONDS = 30.0
 # Polls follow each other at once, so transcripts are checked for a usage limit less often.
 LIMIT_CHECK_SECONDS = 10.0
-# How long a session and its subagents may write nothing before it counts as resting. A
-# subagent writes nothing while it composes a reply, which can take over a minute.
-WORK_QUIET_SECONDS = 180.0
 ESCAPE = "\x1b"
 
 CARRY_ON = (
